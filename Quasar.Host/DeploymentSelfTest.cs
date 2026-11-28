@@ -436,12 +436,20 @@ internal static class DeploymentSelfTest
                 string refused = "";
                 try { snapshots.Capture(over); }
                 catch (InvalidDataException error) { refused = error.Message; }
-                Assert(refused.Contains("too many files") && refused.Contains("at most 3"), "an over-cap runtime was not refused up front: " + refused);
+                Assert(refused.Contains("too many files") && refused.Contains("at most 3") && refused.Contains("producing too many files"),
+                    "an over-cap runtime was not refused up front: " + refused);
                 string overPath = snapshots.ArchivePath("cluster", over.SnapshotId);
                 Assert(!File.Exists(overPath) && !File.Exists(overPath + ".tmp") && !File.Exists(overPath + ".tmp.manifest"),
                     "an over-cap capture left an archive behind");
+                // A snapshot taken under a higher cap is refused with the setting to change.
+                refused = "";
+                try { snapshots.Describe(snapshots.ArchivePath("cluster", smallFiles.SnapshotId), "cluster", smallFiles.SnapshotId); }
+                catch (InvalidDataException error) { refused = error.Message; }
+                Assert(refused.Contains("this Host allows") && refused.Contains("maxSnapshotFiles"), "an over-cap snapshot was not refused by name: " + refused);
             }
             finally { DeploymentSnapshots.MaxManifestFiles = cap; }
+            Assert(DeploymentSnapshots.MaxManifestFiles == 500_000 && DeploymentSnapshots.MaxManifestBytes == 512L * 1024 * 1024,
+                "the default snapshot caps are not 500,000 files and 512 MiB");
 
             // An archive this Host cannot read is taken again, not refused on every retry of its capture.
             var broken = request with { SnapshotId = Guid.NewGuid() };

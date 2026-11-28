@@ -1418,9 +1418,10 @@ configuration.
 A snapshot (an update, offline or online backup) of a runtime with more than
 500,000 files is refused before its archive is written. That many files means
 something in the runtime is writing too many of them; find and fix that first.
-`"maxSnapshotFiles"` in `host.json` raises the cap, up to 2,000,000. A Host that
-restores such a snapshot needs the same setting, and reading its manifest takes
-about 1 KB of memory per file.
+`"maxSnapshotFiles"` in `host.json` raises the cap, up to 2,000,000; the manifest
+size limit grows with it from 512 MiB, about 1 KB per file. A Host that restores
+such a snapshot needs the same setting, and reading its manifest takes about 1 KB
+of memory per file.
 
 Each state directory supports one running executor. If its lock is held, both
 `run` and `run --once` print the conflict and exit with code 5. For the local Host,

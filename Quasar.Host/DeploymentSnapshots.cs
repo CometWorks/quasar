@@ -608,7 +608,8 @@ internal sealed class DeploymentSnapshots(string stateDirectory, string hostId, 
     // MaxManifestFilesLimit: reading a manifest holds its path and hash tables, about 1 KB per file.
     internal static int MaxManifestFiles = 500_000;
     internal const int MaxManifestFilesLimit = 2_000_000;
-    internal const long MaxManifestBytes = 1024L * 1024 * 1024;
+    // 512 MiB at the default cap, about 1 KB per file above it.
+    internal static long MaxManifestBytes => Math.Max(512L * 1024 * 1024, MaxManifestFiles * 1024L);
 
     // Schema 2 archives start with the manifest. Schema 3 archives are written in one pass and end with it.
     // Schema 4 is schema 3 with content left out that a restore or a start writes again (SE-1348); a Host
@@ -633,6 +634,9 @@ internal sealed class DeploymentSnapshots(string stateDirectory, string hostId, 
                 last = true;
             }
         archive.Position = 0;
+        if (manifest?.Files is { Count: var count } && count > MaxManifestFiles)
+            throw new InvalidDataException($"The snapshot has {count} files, more than the {MaxManifestFiles} this Host allows. "
+                + "Set maxSnapshotFiles in host.json to the value of the Host that took it.");
         if (manifest is null || !(manifest.SchemaVersion == 2 && first || manifest.SchemaVersion is 3 or 4 && last)
             || manifest.Files.Count < 1 || manifest.Files.Count > MaxManifestFiles
             || manifest.Directories is null || manifest.Modes is null || manifest.Directories.Count > MaxManifestFiles
