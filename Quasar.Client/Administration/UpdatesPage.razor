@@ -472,11 +472,45 @@
             if (!next.AppSettingsConflict || loadConflict) _currentAppSettingsText = _incomingAppSettingsText = _resolvedAppSettingsText = "";
             if (next.Bootstrap is null) _bootstrapActivationRequested = false;
             _loadError = null;
+            await ShowCutoverAsync(next);
             if (loadConflict || next.AppSettingsConflict && string.IsNullOrEmpty(_incomingAppSettingsText)) await LoadAppSettingsConflictAsync();
         }
         catch (JSException error) { _loadError = error.Message; }
     }
     public void Dispose() { _stop.Cancel(); _stop.Dispose(); }
+
+    // The native updater now stops this release. Show the cutover popup so the outage reads as progress;
+    // it reloads Updates once Quasar answers again, with the new release or the restored previous one.
+    // The reloaded page runs the target version and needs no popup while the updater confirms health.
+    private Guid _cutoverShownFor;
+    private async Task ShowCutoverAsync(UpdatesDashboard next)
+    {
+        if (next.Operation is not { Stage: "Restarting" } operation || operation.Id == _cutoverShownFor
+            || string.Equals(operation.Version.TrimStart('v', 'V'), next.CurrentVersion.TrimStart('v', 'V'), StringComparison.OrdinalIgnoreCase))
+            return;
+        _cutoverShownFor = operation.Id;
+        try
+        {
+            await JS.InvokeVoidAsync("quasarConfigs.reloadWhenHealthy", "/settings/updates", new
+            {
+                requireUnhealthy = true,
+                initialDelayMs = 0,
+                // systemd allows Quasar 120 seconds to stop; accept a missed outage only after that.
+                stopWaitFallbackMs = 180000,
+                maxWaitMs = 600000,
+                showFeedback = true,
+                title = $"Updating Quasar to {operation.Version}",
+                message = "The updater is stopping Quasar, replacing the application and checking the new release. Game servers keep running. This page reloads when Quasar is back.",
+                initialStatus = "The updater is taking over.",
+                waitingForStopMessage = "Waiting for the current Quasar to stop.",
+                pollingMessage = "Waiting for Quasar to start and pass its health check.",
+                successMessage = "Quasar is back. Reloading Updates.",
+                timeoutMessage = "Quasar is taking longer than expected. Reloading Updates now.",
+                steps = new[] { "Update requested", "Stop current Quasar", "Start new release", "Reload page" },
+            });
+        }
+        catch (JSException) { }
+    }
 
     private async Task CheckClusterNowAsync()
     {

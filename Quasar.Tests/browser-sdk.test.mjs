@@ -223,3 +223,38 @@ test("other rejections are not retried and fetch fresh tokens next time", async 
     assert.equal(urls.filter(url => url.endsWith("/session")).length, 2);
     client.dispose();
 });
+
+test("session setup rides out a brief gateway outage without sending an operation twice", async t => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const urls = [];
+    let sessions = 0;
+    globalThis.fetch = async url => {
+        urls.push(String(url));
+        if (String(url).endsWith("/session")) {
+            if (++sessions === 1) throw new TypeError("Failed to fetch");
+            if (sessions === 2) return new Response("<html>Bad gateway</html>", { status: 502 });
+            return Response.json({ version: 1, headerName: "csrf", requestToken: "token" });
+        }
+        return Response.json({ ok: true });
+    };
+    const client = createClient({ baseUrl: "https://dash.test/my-panel/" });
+    const result = client.request("example.plugin", "read");
+    for (let i = 0; i < 20 && sessions < 3; i++) { await new Promise(resolve => setImmediate(resolve)); t.mock.timers.tick(1500); }
+    assert.deepEqual(await result, { ok: true });
+    assert.equal(sessions, 3);
+    assert.equal(urls.filter(url => url.endsWith("/read")).length, 1);
+    client.dispose();
+});
+
+test("a lasting gateway failure names its HTTP status", async t => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    let sessions = 0;
+    globalThis.fetch = async () => { sessions++; return new Response("Service unavailable", { status: 503 }); };
+    const client = createClient({ baseUrl: "https://dash.test/my-panel/" });
+    const rejected = assert.rejects(client.request("example.plugin", "read"), error => error instanceof QuasarSdkError
+        && error.status === 503 && error.message === "Quasar SDK request failed (HTTP 503).");
+    for (let i = 0; i < 20 && sessions < 3; i++) { await new Promise(resolve => setImmediate(resolve)); t.mock.timers.tick(1500); }
+    await rejected;
+    assert.equal(sessions, 3);
+    client.dispose();
+});

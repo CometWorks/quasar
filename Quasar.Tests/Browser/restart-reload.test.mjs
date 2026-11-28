@@ -166,3 +166,21 @@ for (const path of ['health', 'version']) {
         assert.equal(h.window.location.href, 'https://quasar.test/jack/settings/updates');
     });
 }
+
+test('a lost connection shows the reconnect popup and reloads the current page when Quasar is back', async () => {
+    const h = harness([response({ status: 'Healthy' })], '/my-panel/');
+    const shown = [];
+    h.window.quasarConfigs.showRestartFeedback = options => { shown.push(options.title); return true; };
+    h.window.quasarConfigs.updateRestartFeedback = () => true;
+    h.window.location.href = 'https://quasar.test/my-panel/servers/alpha';
+    assert.equal(h.window.quasarConfigs.awaitQuasarReconnect(), true);
+    assert.equal(h.window.quasarConfigs.awaitQuasarReconnect(), true);
+    assert.deepEqual(shown, ['Quasar connection interrupted'], 'one popup for many failed calls');
+    assert.equal(h.storage.size, 1, 'the wait survives a manual reload');
+    h.window.location.href = '';
+    await h.tick();
+    await h.tick();
+    assert.equal(h.window.location.href, 'https://quasar.test/my-panel/servers/alpha');
+    assert.equal(h.storage.size, 0);
+    assert.deepEqual(h.requests.map(request => request.path), ['/my-panel/api/health']);
+});

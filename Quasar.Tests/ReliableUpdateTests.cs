@@ -219,6 +219,34 @@ public sealed class ReliableUpdateTests : IDisposable
         Assert.Equal(0, catalog.Downloads);
     }
 
+    [Theory]
+    [InlineData("Restarting", "1.4.2", 1)]
+    [InlineData("Restarting", "v1.4.0", 0)] // The reloaded page already runs the target release.
+    [InlineData("Ready", "1.4.2", 0)]
+    [InlineData("Healthy", "1.4.2", 0)]
+    public async Task UpdatesPageShowsTheCutoverPopupOnceWhenTheUpdaterTakesOver(string stage, string version, int popups)
+    {
+        using var catalog = new PackageCatalog(_root);
+        using var updater = Create(catalog, false);
+        var snapshot = UpdatePageSnapshot(updater.GetSnapshot()) with { CurrentVersion = "1.4.0",
+            Operation = new UpdateProgress(Guid.NewGuid(), version, stage, "", DateTimeOffset.UtcNow, "") };
+        var js = new RecordingJsRuntime();
+        var page = new UpdatesPage();
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        typeof(UpdatesPage).GetProperty("JS", flags)!.SetValue(page, js);
+        var show = typeof(UpdatesPage).GetMethod("ShowCutoverAsync", flags)!;
+        await (Task)show.Invoke(page, [snapshot])!;
+        await (Task)show.Invoke(page, [snapshot])!;
+        Assert.Equal(popups, js.Calls.Count(call => call == "quasarConfigs.reloadWhenHealthy"));
+    }
+
+    private sealed class RecordingJsRuntime : Microsoft.JSInterop.IJSRuntime
+    {
+        public List<string> Calls { get; } = [];
+        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) { Calls.Add(identifier); return ValueTask.FromResult(default(TValue)!); }
+        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args) => InvokeAsync<TValue>(identifier, args);
+    }
+
     private static UpdatesDashboard UpdatePageSnapshot(QuasarUpdateSnapshot snapshot)
     {
         var json = new JsonSerializerOptions(JsonSerializerDefaults.Web);

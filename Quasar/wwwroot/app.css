@@ -573,6 +573,44 @@ td.quasar-actions-column > .plugin-actions {
     background: currentColor;
 }
 
+/* The 1.6 reconnect throbber: two rings expanding from the centre. */
+.quasar-restart-feedback-spinner {
+    position: relative;
+    justify-self: center;
+    width: 64px;
+    height: 64px;
+}
+
+.quasar-restart-feedback-spinner div {
+    position: absolute;
+    inset: 50%;
+    border: 3px solid var(--quasar-palette-primary, #0087ff);
+    border-radius: 50%;
+    opacity: 0;
+    animation: quasar-restart-feedback-ripple 1.5s cubic-bezier(0, 0.2, 0.8, 1) infinite;
+}
+
+.quasar-restart-feedback-spinner div:nth-child(2) {
+    animation-delay: -0.75s;
+}
+
+@keyframes quasar-restart-feedback-ripple {
+    0% { inset: 50%; opacity: 1; }
+    100% { inset: 0; opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .quasar-restart-feedback-spinner div {
+        inset: 0;
+        opacity: 0.6;
+        animation: none;
+    }
+
+    .quasar-restart-feedback-spinner div:nth-child(2) {
+        display: none;
+    }
+}
+
 .mud-main-content {
     background: var(--mud-palette-background);
 }

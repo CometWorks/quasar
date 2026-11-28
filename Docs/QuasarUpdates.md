@@ -103,6 +103,24 @@ success. Application updates and restarts preserve detached game-server processe
 and persist their adoption state, including when ordinary shutdown is configured to
 stop them. Machine reboot cannot preserve processes; normal persisted goals apply.
 
+### Browser during the cutover
+
+Updates opens an **Updating Quasar to <version>** popup when the operation reaches
+`Restarting`. It waits for Quasar to stop (up to 180 seconds, past systemd's
+120-second stop deadline) and then for `/api/health`, and reloads Updates. It
+accepts any healthy release, so a rolled-back update reloads into the previous
+release and shows its `Failed` reason. A page already running the target release
+shows no popup while the updater confirms health.
+
+Every first-party dashboard call goes through `quasar-sdk.js`. When a call fails
+and `/api/health` also fails, the page opens the **Quasar connection interrupted**
+popup and reloads when Quasar is healthy. The failed call never settles, so pages
+show no transport error. It is not replayed either. This covers automatic updates,
+restarts started elsewhere and hosted-relay outages. The public SDK client retries
+`GET session` up to three times on network errors and HTTP 502/503/504, because
+session setup runs no feature work. Operations are never retried. A generic failure
+message includes the HTTP status.
+
 ## Durable status and recovery
 
 `<data directory>/Updates/operation.json` records the operation ID, target version,
