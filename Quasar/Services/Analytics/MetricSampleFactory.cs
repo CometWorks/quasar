@@ -9,13 +9,17 @@ internal static class MetricSampleFactory
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(snapshot.Metrics);
 
-        var metrics = snapshot.Metrics;
+        return FromMetrics(snapshot.CapturedAtUtc, snapshot.Metrics);
+    }
+
+    public static MetricSample FromMetrics(DateTimeOffset capturedAtUtc, ServerMetrics metrics)
+    {
         var frameTimeMs = metrics.SimSpeed > 0.001f
             ? 1000f / (metrics.SimSpeed * 60f)
             : 0f;
 
         return new MetricSample(
-            timestampUnixSeconds: snapshot.CapturedAtUtc.ToUnixTimeSeconds(),
+            timestampUnixSeconds: capturedAtUtc.ToUnixTimeSeconds(),
             simSpeed: metrics.SimSpeed,
             cpuPercent: metrics.ServerCpuLoadPercent,
             memoryMb: metrics.MemoryWorkingSetMb ?? 0,

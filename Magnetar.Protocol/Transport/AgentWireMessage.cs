@@ -13,6 +13,10 @@ public class AgentWireMessage
 
     public AgentSnapshot? Snapshot { get; set; }
 
+    /// <summary>With the first snapshot of a connection: the chart metrics the agent recorded before it, oldest
+    /// first, so Quasar can fill in what it missed while the agent had no connection.</summary>
+    public List<MetricsBacklogEntry>? MetricsBacklog { get; set; }
+
     public ServerCommandEnvelope? Command { get; set; }
 
     public ServerCommandResult? CommandResult { get; set; }

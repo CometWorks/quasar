@@ -241,7 +241,7 @@ public sealed class AgentSocketHandler
         switch (message.Kind)
         {
             case WireMessageKind.Snapshot when message.Snapshot is not null:
-                _registry.UpdateSnapshot(message.Snapshot, connectionId);
+                _registry.UpdateSnapshot(message.Snapshot, connectionId, message.MetricsBacklog);
                 break;
 
             case WireMessageKind.CommandResult when message.CommandResult is not null:

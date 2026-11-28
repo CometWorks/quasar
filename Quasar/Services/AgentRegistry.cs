@@ -141,7 +141,11 @@ public sealed class AgentRegistry
         state.Sender = sender;
     }
 
-    public void UpdateSnapshot(AgentSnapshot snapshot, string connectionId)
+    // Twice what an agent keeps (half an hour at one sample per 2 s).
+    internal const int MaxMetricsBacklog = 1800;
+
+    /// <param name="metricsBacklog">Chart metrics the agent recorded before this snapshot, sent once per connection.</param>
+    public void UpdateSnapshot(AgentSnapshot snapshot, string connectionId, IReadOnlyList<MetricsBacklogEntry>? metricsBacklog = null)
     {
         AgentSnapshot latestSnapshot;
         string telemetryKey;
@@ -171,6 +175,13 @@ public sealed class AgentRegistry
         }
 
         if (!latestSnapshot.ClusterMode) _knownPlayers.ObserveSnapshot(latestSnapshot);
+        // SE-2038: what the agent recorded while Quasar was restarting or unreachable goes in first. The store keeps
+        // samples in time order and drops the ones it already has, so a full backlog after a short drop is harmless.
+        if (!string.IsNullOrWhiteSpace(snapshot.UniqueName) && metricsBacklog is not null)
+            foreach (var entry in metricsBacklog.Take(MaxMetricsBacklog))
+                if (entry?.Metrics is not null && entry.CapturedAtUtc < snapshot.CapturedAtUtc)
+                    _metricsStore.Enqueue(analyticsKey, MetricSampleFactory.FromMetrics(entry.CapturedAtUtc, entry.Metrics));
+
         if (!string.IsNullOrWhiteSpace(snapshot.UniqueName) && !snapshot.TelemetryPaused)
         {
             var sample = MetricSampleFactory.FromSnapshot(snapshot);
