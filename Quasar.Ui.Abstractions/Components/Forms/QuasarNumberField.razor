@@ -1,6 +1,6 @@
 @namespace Quasar.Ui.Components
 @typeparam T
-@inherits QuasarFieldBase<T>
+@inherits QuasarInputFieldBase<T>
 @using System.Globalization
 
 <div class="@FieldClass" aria-busy="@(IsValidating ? "true" : null)">
@@ -15,27 +15,9 @@
         </label>
     }
 
-    <input @key="_resetKey"
-           id="@FieldId"
-           type="number"
-           placeholder="@Placeholder"
-           disabled="@Disabled"
-           readonly="@ReadOnly"
-           min="@Min"
-           max="@Max"
-           step="@EffectiveStep"
-           inputmode="@(IsInteger ? "numeric" : "decimal")"
-           data-quasar-integer="@(IsInteger ? string.Empty : null)"
-           data-quasar-unsigned="@(IsInteger && IsUnsigned ? string.Empty : null)"
-           aria-invalid="@(Errors.Count > 0 ? "true" : null)"
-           aria-describedby="@DescribedBy"
-           value="@DisplayText"
-           @oninput="InputHandler"
-           @onchange="OnChangeAsync"
-           @onblur="OnBlurAsync"
-           @attributes="AdditionalAttributes" />
+    @Adorned(NumberInput)
 
-    <QuasarFieldMessages Hint="@Hint" HintId="@HintId" MessagesId="@MessagesId" Errors="@Errors" />
+    <QuasarFieldMessages Hint="@Hint" HintId="@HintId" MessagesId="@MessagesId" Errors="@Errors" Messages="@Messages" ShowMessages="@ShowMessages" Reserve="@ReserveMessages" />
 </div>
 
 @code {
@@ -52,7 +34,9 @@
 
     // Whole-number types cannot hold a decimal point or an exponent, or a minus sign
     // when the type is unsigned. The host script (quasar-ui.js) ignores those keys
-    // on inputs marked data-quasar-integer, so they cannot be typed at all.
+    // on inputs marked data-quasar-integer, so they cannot be typed at all. A field with a Culture is not marked: its
+    // text shows the culture's grouping separator (for example "1.234" with N0 in de-DE), which is one of those keys, so
+    // its text is checked when it is read instead, and a decimal there is not taken.
     private static readonly bool IsInteger =
         SupportedTypes.Contains(NumberType)
         && NumberType != typeof(float) && NumberType != typeof(double) && NumberType != typeof(decimal);
@@ -77,10 +61,26 @@
 
     /// <summary>
     /// Commits the value while the user types, after a short pause in typing,
-    /// instead of only when the field loses focus or Enter is pressed. Typed
-    /// values are not clamped until the field loses focus.
+    /// instead of only when the field loses focus or Enter is pressed. Only a
+    /// value inside <see cref="Min"/> and <see cref="Max"/> is committed while
+    /// typing; text outside them stays on screen and the change that ends the
+    /// edit commits it clamped.
     /// </summary>
     [Parameter] public bool Immediate { get; set; }
+
+    /// <summary>
+    /// Reads and shows the number in this culture, for example <c language="text">de-DE</c> for a
+    /// decimal comma and thousands separators. The field then becomes a text input with the
+    /// decimal keyboard, because a native number input cannot show a grouped number. Without it
+    /// the browser's own number input is used, which suits phones best.
+    /// </summary>
+    [Parameter] public CultureInfo? Culture { get; set; }
+
+    /// <summary>
+    /// Standard .NET numeric format used to show the value in <see cref="Culture"/> mode, for
+    /// example <c language="text">N2</c>. The default is the general format.
+    /// </summary>
+    [Parameter] public string? Format { get; set; }
 
     // An empty callback registers no event, so a field that is not Immediate sends
     // nothing to the server while the user types.
@@ -88,7 +88,39 @@
         ? EventCallback.Factory.Create<ChangeEventArgs>(this, OnInputAsync)
         : default;
 
-    private string? DisplayText => _editText ?? Format(CurrentValue);
+    private string? DisplayText => _editText ?? ToText(CurrentValue);
+
+    private RenderFragment NumberInput =>
+        @<input @key="_resetKey"
+                id="@FieldId"
+                type="@(Culture is null ? "number" : "text")"
+                placeholder="@Placeholder"
+                disabled="@Disabled"
+                readonly="@ReadOnly"
+                min="@(Culture is null ? Min : null)"
+                max="@(Culture is null ? Max : null)"
+                step="@(Culture is null ? EffectiveStep : null)"
+                inputmode="@(IsInteger ? "numeric" : "decimal")"
+                data-quasar-integer="@(IsInteger && Culture is null ? string.Empty : null)"
+                data-quasar-unsigned="@(IsInteger && Culture is null && IsUnsigned ? string.Empty : null)"
+                aria-invalid="@(Errors.Count > 0 ? "true" : null)"
+                aria-describedby="@DescribedBy"
+                value="@DisplayText"
+                @oninput="InputHandler"
+                @onchange="OnChangeAsync"
+                @onblur="OnNumberBlurAsync"
+                @attributes="AdditionalAttributes" />;
+
+    /// <summary>Only a nullable number can be emptied, so a non-nullable field never offers the clear button.</summary>
+    protected override bool HasClearableValue => IsNullable && (CurrentValue is not null || !string.IsNullOrEmpty(_editText));
+
+    /// <inheritdoc />
+    protected override Task ClearAsync()
+    {
+        _editText = null;
+        _resetKey++;
+        return SetValueAsync(default!);
+    }
 
     // A whole-number field steps by one unless the caller says otherwise.
     private string? EffectiveStep => Step ?? (IsInteger ? "1" : null);
@@ -115,9 +147,38 @@
     {
         base.OnParametersSet();
 
+        // A value the page sets while typed text is held replaces the held text.
+        if (_holdingText && !EqualityComparer<T>.Default.Equals(Value, _valueWhenHeld))
+            _holdingText = false;
+
         // The model changed without the user typing, for example a form reset.
-        if (_editText is not null && !HasPendingEdit && TextConflictsWith(_editText, CurrentValue))
+        if (_editText is not null && !HasPendingEdit && !_holdingText && TextConflictsWith(_editText, CurrentValue))
             _editText = null;
+    }
+
+    // The typed text is outside Min and Max: it stays on screen until the change that ends the edit clamps it, and a parent
+    // render meanwhile must not replace it.
+    private bool _holdingText;
+
+    // The page's value when the field started holding typed text.
+    private T? _valueWhenHeld;
+
+    /// <inheritdoc />
+    protected override void OnPendingEditDropped()
+    {
+        _editText = null;
+        _holdingText = false;
+        base.OnPendingEditDropped();
+    }
+
+    internal override string? DrawnInputText => DisplayText;
+
+    // Typed text outside Min and Max is held until the edit ends. Leaving the field ends it even when no change event
+    // follows (the text equals what the field showed when it got focus), so a later value from the page is shown again.
+    private Task OnNumberBlurAsync()
+    {
+        _holdingText = false;
+        return OnBlurAsync();
     }
 
     /// <summary>Only a nullable field can be empty, so <c>Required</c> never fails for a non-nullable type.</summary>
@@ -126,19 +187,39 @@
     private Task OnInputAsync(ChangeEventArgs args)
     {
         var text = args.Value?.ToString();
-        _editText = text;
 
         if (string.IsNullOrWhiteSpace(text))
         {
-            // A cleared field is a value only for a nullable type. A half-typed
-            // number such as "-" reads as empty and must not overwrite the model.
-            if (IsNullable)
-                EditValue(default!);
+            // A number input reports "" both for a box the user emptied and for a half-typed number such as "-" or "1e", so
+            // while typing "" is not a value. The drawn text is left as it is (writing it would wipe the "-" the user just
+            // typed) and so is the model; an edit still waiting for the pause is dropped, so the number that was on screen
+            // before is not committed under an empty box. The change that ends the edit commits a clear.
+            DiscardPendingEdit();
             return Task.CompletedTask;
         }
 
-        if (TryParse(text, out var value))
-            EditValue(value);
+        _editText = text;
+
+        // Only a value inside Min and Max is committed while typing. A value outside them (a half-typed "1" on the way to "15"
+        // with Min 10, or a forged input) waits: the change that ends the edit clamps it, so the model never holds it and never
+        // jumps while the user types. The typed text stays as it is on screen.
+        if (TryParseInput(text, out var value))
+        {
+            if (EqualityComparer<T>.Default.Equals(Clamp(value), value))
+            {
+                _holdingText = false;
+                EditValue(value);
+            }
+            else
+            {
+                // "150" with Max 100: the "15" typed on the way must not be committed by the pause in typing either.
+                if (!_holdingText)
+                    _valueWhenHeld = Value;
+
+                _holdingText = true;
+                DiscardPendingEdit();
+            }
+        }
 
         return Task.CompletedTask;
     }
@@ -147,6 +228,7 @@
     {
         var text = args.Value?.ToString();
         _editText = null;
+        _holdingText = false;
 
         T committed;
         if (string.IsNullOrWhiteSpace(text))
@@ -154,7 +236,7 @@
             // An empty non-nullable field restores the last value.
             committed = IsNullable ? default! : CurrentValue;
         }
-        else if (TryParse(text, out var parsed))
+        else if (TryParseInput(text, out var parsed))
         {
             committed = Clamp(parsed);
         }
@@ -163,11 +245,11 @@
             committed = CurrentValue;
         }
 
-        // The element keeps whatever the user typed, and a render that formats
-        // to the same text as before does not touch it. Recreate the element
-        // when the committed text differs from what is on screen.
-        if (!string.Equals(Format(committed) ?? string.Empty, text ?? string.Empty, StringComparison.Ordinal))
-            _resetKey++;
+        // The element keeps whatever the user typed, and a render that formats to the same text as before does not touch
+        // it. When the committed text differs from what is on screen (a clamp, "007", "1.50"), the script puts the drawn
+        // text into the input after the render. The element is kept, so Enter leaves focus in the field.
+        if (!string.Equals(ToText(committed) ?? string.Empty, text ?? string.Empty, StringComparison.Ordinal))
+            ResetInputInBrowser();
 
         await SetValueAsync(committed);
     }
@@ -188,7 +270,8 @@
     private static bool TryParse(string? text, out T value)
     {
         if (!string.IsNullOrWhiteSpace(text)
-            && BindConverter.TryConvertTo<T>(text, CultureInfo.InvariantCulture, out var parsed))
+            && BindConverter.TryConvertTo<T>(text, CultureInfo.InvariantCulture, out var parsed)
+            && IsFinite(parsed))
         {
             value = parsed;
             return true;
@@ -198,10 +281,64 @@
         return false;
     }
 
-    private static string? Format(T value) =>
-        value is null ? null : Convert.ToString(value, CultureInfo.InvariantCulture);
+    // "NaN", "Infinity" and a value too large for the type are not numbers a model can use.
+    private static bool IsFinite(object? number) => number switch
+    {
+        double d => double.IsFinite(d),
+        float f => float.IsFinite(f),
+        _ => true,
+    };
 
-    private static bool TextConflictsWith(string text, T value) =>
-        TryParse(text, out var parsed)
+    private string? ToText(T value) => value switch
+    {
+        null => null,
+        IFormattable formattable when Culture is not null => formattable.ToString(Format, Culture),
+        _ => Convert.ToString(value, CultureInfo.InvariantCulture),
+    };
+
+    // What the user typed, read in the field's culture when it has one.
+    private bool TryParseInput(string? text, out T value)
+    {
+        if (Culture is null)
+            return TryParse(text, out value);
+
+        value = default!;
+        if (string.IsNullOrWhiteSpace(text))
+            return false;
+
+        try
+        {
+            object parsed;
+            if (NumberType == typeof(double) || NumberType == typeof(float))
+            {
+                if (!double.TryParse(text, NumberStyles.Float | NumberStyles.AllowThousands, Culture, out var number)
+                    || !double.IsFinite(number) || (NumberType == typeof(float) && !float.IsFinite((float)number)))
+                {
+                    return false;
+                }
+                parsed = NumberType == typeof(float) ? (float)number : number;
+            }
+            else
+            {
+                if (!decimal.TryParse(text, NumberStyles.Number, Culture, out var number)
+                    || (IsInteger && number != decimal.Truncate(number)))
+                {
+                    return false;
+                }
+
+                parsed = Convert.ChangeType(number, NumberType, CultureInfo.InvariantCulture);
+            }
+
+            value = (T)parsed;
+            return true;
+        }
+        catch (Exception ex) when (ex is OverflowException or InvalidCastException)
+        {
+            return false;
+        }
+    }
+
+    private bool TextConflictsWith(string text, T value) =>
+        TryParseInput(text, out var parsed)
         && !EqualityComparer<T>.Default.Equals(parsed, value);
 }

@@ -1,0 +1,74 @@
+@namespace Quasar.Ui.Components
+@inherits QuasarInputFieldBase<string>
+
+<div class="@FieldClass" aria-busy="@(IsValidating ? "true" : null)">
+    @if (!string.IsNullOrWhiteSpace(Label))
+    {
+        <label class="quasar-input-label" for="@FieldId">
+            @Label
+            @if (Required)
+            {
+                <span class="quasar-input-required" aria-hidden="true">*</span>
+            }
+        </label>
+    }
+
+    @Adorned(MaskedInput)
+
+    <QuasarFieldMessages Hint="@Hint" HintId="@HintId" MessagesId="@MessagesId" Errors="@Errors" Messages="@Messages" ShowMessages="@ShowMessages" Reserve="@ReserveMessages" />
+</div>
+
+@code {
+    internal override string? DrawnInputText => CurrentValue;
+
+    private int _resetKey;
+
+    /// <summary>
+    /// The pattern. <c language="text">0</c> is a digit, <c language="text">a</c> a letter,
+    /// <c language="text">*</c> a letter or digit, and anything else is inserted as it is,
+    /// for example <c language="text">(000) 000-0000</c>.
+    /// </summary>
+    [Parameter, EditorRequired] public string Mask { get; set; } = string.Empty;
+
+    /// <summary>A required field must fill every slot of the mask.</summary>
+    protected override bool IsEmpty(string value) => !QuasarMask.IsComplete(Mask, value);
+
+    private RenderFragment MaskedInput =>
+        @<input @key="_resetKey"
+                id="@FieldId"
+                type="text"
+                data-quasar-mask="@Mask"
+                placeholder="@(Placeholder ?? Mask)"
+                disabled="@Disabled"
+                readonly="@ReadOnly"
+                autocomplete="off"
+                aria-invalid="@(Errors.Count > 0 ? "true" : null)"
+                aria-describedby="@DescribedBy"
+                value="@CurrentValue"
+                @onchange="OnChangeAsync"
+                @onblur="OnBlurAsync"
+                @attributes="AdditionalAttributes" />;
+
+    /// <inheritdoc />
+    protected override Task ClearAsync()
+    {
+        _resetKey++;
+        return SetValueAsync(string.Empty);
+    }
+
+    /// <inheritdoc />
+    protected override bool HasClearableValue => !string.IsNullOrEmpty(CurrentValue);
+
+    private async Task OnChangeAsync(ChangeEventArgs args)
+    {
+        var typed = args.Value?.ToString() ?? string.Empty;
+        var formatted = QuasarMask.Apply(Mask, typed);
+
+        // The browser script formats while typing; this is the same rule on the
+        // server, so a value that bypassed the script still ends up formatted.
+        if (!string.Equals(formatted, typed, StringComparison.Ordinal))
+            _resetKey++;
+
+        await SetValueAsync(formatted);
+    }
+}

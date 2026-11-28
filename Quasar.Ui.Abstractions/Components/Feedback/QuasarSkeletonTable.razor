@@ -1,0 +1,39 @@
+@namespace Quasar.Ui.Components
+
+<div class="quasar-skeleton-table @Class"
+     role="status"
+     style="--quasar-skeleton-columns:@ColumnCount"
+     @attributes="AdditionalAttributes">
+    <span class="quasar-sr-only">@Label</span>
+    @for (var row = 0; row < RowCount; row++)
+    {
+        <div class="quasar-skeleton-table-row @(row == 0 ? "is-head" : null)" aria-hidden="true">
+            @for (var column = 0; column < ColumnCount; column++)
+            {
+                <span class="quasar-skeleton is-text"></span>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    /// <summary>Rows drawn, including the header row. From 1 to 50.</summary>
+    [Parameter] public int Rows { get; set; } = 6;
+
+    /// <summary>Columns drawn. From 1 to 12.</summary>
+    [Parameter] public int Columns { get; set; } = 4;
+
+    /// <summary>Text read out to assistive technology while the table loads.</summary>
+    [Parameter] public string Label { get; set; } = "Loading";
+
+    /// <summary>Additional class applied to the placeholder.</summary>
+    [Parameter] public string? Class { get; set; }
+
+    /// <summary>Additional attributes forwarded to the placeholder.</summary>
+    [Parameter(CaptureUnmatchedValues = true)]
+    public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+
+    private int RowCount => Math.Clamp(Rows, 1, 50);
+
+    private int ColumnCount => Math.Clamp(Columns, 1, 12);
+}

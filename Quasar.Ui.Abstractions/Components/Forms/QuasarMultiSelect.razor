@@ -1,0 +1,602 @@
+@namespace Quasar.Ui.Components
+@typeparam T
+@using System.Globalization
+@inherits QuasarFieldBase<IReadOnlyList<T>>
+@inject IJSRuntime Js
+
+<div class="@FieldClass" aria-busy="@(IsValidating ? "true" : null)">
+    @if (!string.IsNullOrWhiteSpace(Label))
+    {
+        <label class="quasar-input-label" for="@FieldId">
+            @Label
+            @if (Required)
+            {
+                <span class="quasar-input-required" aria-hidden="true">*</span>
+            }
+        </label>
+    }
+
+    <QuasarPopover TriggerId="@FieldId"
+                   Label="@ListName"
+                   Disabled="@(Disabled || ReadOnly)"
+                   MatchTriggerWidth="true"
+                   TriggerClass="quasar-multiselect-trigger"
+                   Class="quasar-multiselect-panel"
+                   TriggerDescribedBy="@SummaryDescribedBy"
+                   TriggerInvalid="@(Errors.Count > 0)"
+                   OpenChanged="@(Filterable ? _panelOpenChanged : default)"
+                   AdditionalAttributes="AdditionalAttributes">
+        <TriggerContent>
+            <span id="@SummaryId" class="@(SelectedOptions.Count == 0 ? SummaryPlaceholderClass : SummaryClass)">@if (SummaryContent is not null && SelectedOptions.Count > 0) { @SummaryContent(SelectedOptions) } else { @Summary }</span>
+            <QuasarIcon Icon="@QuasarIcons.ExpandMore" />
+        </TriggerContent>
+        <ChildContent>
+            @if (Filterable)
+            {
+                <input type="search"
+                       class="quasar-multiselect-filter"
+                       autocomplete="off"
+                       aria-label="@FilterLabel"
+                       placeholder="@FilterLabel"
+                       value="@_filterText"
+                       @oninput="OnFilterInputAsync" />
+            }
+
+            @if (SelectAll && _visible.Count > 0)
+            {
+                <label class="quasar-choice quasar-multiselect-option quasar-multiselect-all">
+                    <input type="checkbox"
+                           id="@SelectAllId"
+                           checked="@_allChecked"
+                           disabled="@(_enabledVisible == 0 || Disabled || ReadOnly)"
+                           @onchange="OnSelectAllAsync" />
+                    <span class="quasar-choice-label">@SelectAllText</span>
+                    <span class="quasar-multiselect-count">@_allCountText</span>
+                </label>
+            }
+
+            <div class="quasar-multiselect-options" role="group" aria-label="@ListName">
+                @for (var position = 0; position < _visible.Count; position++)
+                {
+                    var optionIndex = _visible[position];
+                    var option = _options[optionIndex];
+                    <label class="quasar-choice quasar-multiselect-option">
+                        <input type="checkbox"
+                               checked="@IsSelected(option.Value)"
+                               disabled="@(option.Disabled || Disabled || ReadOnly)"
+                               @onchange="ToggleFor(optionIndex)" />
+                        <span class="quasar-choice-label">@option.Text</span>
+                    </label>
+                }
+            </div>
+
+            @if (Filterable && _visible.Count == 0)
+            {
+                <p class="quasar-multiselect-empty">@NoMatchesText</p>
+            }
+
+            @if (Filterable)
+            {
+                <div class="quasar-sr-only" role="status" aria-live="polite">@_announcement</div>
+            }
+        </ChildContent>
+    </QuasarPopover>
+
+    <QuasarFieldMessages Hint="@Hint" HintId="@HintId" MessagesId="@MessagesId" Errors="@Errors" Messages="@Messages" ShowMessages="@ShowMessages" Reserve="@ReserveMessages" />
+</div>
+
+@code {
+    private const int FilterDelayMilliseconds = 150;
+    private const string SummaryClass = "quasar-multiselect-summary";
+    private const string SummaryPlaceholderClass = "quasar-multiselect-summary is-placeholder";
+    private const int CachedToggles = 4096;
+
+    // The change handlers of the options are made once for a list of options, not on every render.
+    private (T Value, EventCallback<ChangeEventArgs> Toggle)[] _toggles = [];
+    private IReadOnlyList<QuasarOption<T>>? _togglesFor;
+    private int _togglesCount = -1;
+    private string? _idsOf;
+    private string _summaryId = string.Empty;
+    private string _selectAllId = string.Empty;
+
+    private IReadOnlyList<QuasarOption<T>> _options = [];
+
+    // The positions in _options that are shown: all of them, or the ones that match the filter.
+    private readonly List<int> _visible = [];
+    private string _filter = string.Empty;
+    private string _filterText = string.Empty;
+    private string _announcement = string.Empty;
+    private CancellationTokenSource? _filterDelay;
+    private bool _isDisposed;
+
+    // The state of the select-all row, worked out from the options that are shown and can be changed.
+    private int _enabledVisible;
+    private bool _allChecked;
+    private bool _allMixed;
+    private bool _shownMixed;
+    private string _allCountText = string.Empty;
+    private int _countSelected = -1;
+    private int _countEnabled = -1;
+    private string? _countTemplate;
+
+    /// <summary>The choices shown as a list of checkboxes.</summary>
+    [Parameter] public IEnumerable<QuasarOption<T>>? Items { get; set; }
+
+    /// <summary>
+    /// The largest number of selected names the trigger lists. More than that
+    /// shows a count instead, for example "5 selected".
+    /// </summary>
+    [Parameter] public int MaxSummaryItems { get; set; } = 3;
+
+    /// <summary>
+    /// Adds a first row that selects every option that is shown and can be changed, or clears them. It is checked when
+    /// all of them are selected and shows the mixed state when only some are. While a filter is typed it acts on the matches only.
+    /// </summary>
+    [Parameter] public bool SelectAll { get; set; }
+
+    /// <summary>Label of the select-all row.</summary>
+    [Parameter] public string SelectAllText { get; set; } = "Select all";
+
+    /// <summary>
+    /// Format of the count beside the select-all label, where <c language="text">{0}</c> is how many of the shown options are
+    /// selected and <c language="text">{1}</c> how many can be selected.
+    /// </summary>
+    [Parameter] public string SelectAllCountText { get; set; } = "{0} of {1}";
+
+    /// <summary>Adds a search box above the options. Only the options whose text contains the typed text are shown.</summary>
+    [Parameter] public bool Filterable { get; set; }
+
+    /// <summary>Placeholder and accessible name of the search box.</summary>
+    [Parameter] public string FilterLabel { get; set; } = "Filter";
+
+    /// <summary>Shown when the filter matches no option.</summary>
+    [Parameter] public string NoMatchesText { get; set; } = "No matches";
+
+    /// <summary>
+    /// What a screen reader hears after the filter changes, where <c language="text">{0}</c> is how many options are shown.
+    /// </summary>
+    [Parameter] public string FilterCountText { get; set; } = "Options shown: {0}";
+
+    /// <summary>
+    /// The accessible name of the list of options when the field has no label. The default is English: set it for
+    /// other languages.
+    /// </summary>
+    [Parameter] public string? ChoicesLabel { get; set; }
+
+    /// <summary>
+    /// Replaces the trigger's text with your own content, for example chips. It receives the selected options (a list
+    /// that is not changed afterwards) and is used only while something is selected; the placeholder text still shows when
+    /// nothing is. It sits inside the trigger button, so keep it to plain display content: a button or a link in it is
+    /// not valid and cannot be used.
+    /// </summary>
+    [Parameter] public RenderFragment<IReadOnlyList<QuasarOption<T>>>? SummaryContent { get; set; }
+
+    /// <summary>Shown on the trigger when nothing is selected and no <see cref="QuasarFieldBase{T}.Placeholder"/> is set.</summary>
+    [Parameter] public string NoneText { get; set; } = "None selected";
+
+    /// <summary>
+    /// Format of the trigger text when more than <see cref="MaxSummaryItems"/> are selected, where
+    /// <c language="text">{0}</c> is the number selected.
+    /// </summary>
+    [Parameter] public string CountText { get; set; } = "{0} selected";
+
+    private string ListName => string.IsNullOrWhiteSpace(Label) ? (ChoicesLabel ?? "Choices") : Label;
+
+    // The ids depend only on the field id, so they are made when it changes and not on every render.
+    private string SummaryId
+    {
+        get
+        {
+            EnsureIds();
+            return _summaryId;
+        }
+    }
+
+    private string SelectAllId
+    {
+        get
+        {
+            EnsureIds();
+            return _selectAllId;
+        }
+    }
+
+    private void EnsureIds()
+    {
+        var id = FieldId;
+        if (string.Equals(id, _idsOf, StringComparison.Ordinal))
+            return;
+
+        _idsOf = id;
+        _summaryId = id + "-summary";
+        _selectAllId = id + "-all";
+    }
+
+    // The handler holds the value of the option it was drawn for, so a click always acts on the option the user saw, even
+    // when the list changed between the render and the click (an older handler id stays callable until the browser has
+    // the next render). Handlers are cached per position and rebuilt only when the value at that position changes, so a
+    // list changed in place gets handlers for its new values and an unchanged list allocates nothing.
+    private EventCallback<ChangeEventArgs> ToggleFor(int optionIndex)
+    {
+        var value = _options[optionIndex].Value;
+        if ((uint)optionIndex >= CachedToggles)
+            return EventCallback.Factory.Create<ChangeEventArgs>(this, args => OnToggleAsync(value, args));
+
+        if (optionIndex >= _toggles.Length)
+            Array.Resize(ref _toggles, Math.Min(CachedToggles, Math.Max(optionIndex + 1, Math.Max(32, _toggles.Length * 2))));
+
+        var entry = _toggles[optionIndex];
+        if (!entry.Toggle.HasDelegate || !EqualityComparer<T>.Default.Equals(entry.Value, value))
+        {
+            entry = (value, EventCallback.Factory.Create<ChangeEventArgs>(this, args => OnToggleAsync(value, args)));
+            _toggles[optionIndex] = entry;
+        }
+
+        return entry.Toggle;
+    }
+
+    // The summary is the current value, so it is described to assistive technology
+    // together with the hint and messages; the trigger is otherwise named only by the label.
+    private string SummaryDescribedBy => DescribedBy is null ? SummaryId : $"{SummaryId} {DescribedBy}";
+
+    // The trigger text is built when the selection, the options or a text changes, not on every render.
+    private string? _summary;
+    private IReadOnlyList<T>? _summarySource;
+    private int _summarySelectionCount = -1;
+    private IReadOnlyList<QuasarOption<T>>? _summaryOptions;
+    private int _summaryOptionCount = -1;
+    private int _summaryMax = -1;
+    private string? _summaryNone;
+    private string? _summaryCountText;
+    private string? _summaryPlaceholder;
+    private List<QuasarOption<T>> _selectedOptions = [];
+
+    private IReadOnlyList<QuasarOption<T>> SelectedOptions
+    {
+        get
+        {
+            EnsureSummary();
+            return _selectedOptions;
+        }
+    }
+
+    private string? Summary
+    {
+        get
+        {
+            EnsureSummary();
+            return _summary;
+        }
+    }
+
+    private void EnsureSummary()
+    {
+        var selection = CurrentValue;
+        var count = selection?.Count ?? 0;
+        if (_summary is not null
+            && ReferenceEquals(selection, _summarySource)
+            && count == _summarySelectionCount
+            && ReferenceEquals(_options, _summaryOptions)
+            && _options.Count == _summaryOptionCount
+            && MaxSummaryItems == _summaryMax
+            && ReferenceEquals(NoneText, _summaryNone)
+            && ReferenceEquals(CountText, _summaryCountText)
+            && ReferenceEquals(Placeholder, _summaryPlaceholder))
+            return;
+
+        _summarySource = selection;
+        _summarySelectionCount = count;
+        _summaryOptions = _options;
+        _summaryOptionCount = _options.Count;
+        _summaryMax = MaxSummaryItems;
+        _summaryNone = NoneText;
+        _summaryCountText = CountText;
+        _summaryPlaceholder = Placeholder;
+
+        // A new list for each change, so the one a page's SummaryContent was given is never changed afterwards.
+        _selectedOptions = new List<QuasarOption<T>>(count);
+        foreach (var option in _options)
+        {
+            if (IsSelected(option.Value))
+                _selectedOptions.Add(option);
+        }
+
+        if (_selectedOptions.Count == 0)
+            _summary = Placeholder ?? NoneText;
+        else if (_selectedOptions.Count > MaxSummaryItems)
+            _summary = Format(CountText ?? "{0} selected", _selectedOptions.Count);
+        else
+        {
+            var names = new string[_selectedOptions.Count];
+            for (var index = 0; index < names.Length; index++)
+                names[index] = _selectedOptions[index].Text;
+
+            _summary = string.Join(", ", names);
+        }
+    }
+
+    /// <inheritdoc />
+    protected override bool ValuesEqual(IReadOnlyList<T> left, IReadOnlyList<T> right) =>
+        (left ?? []).SequenceEqual(right ?? []);
+
+    /// <summary>A required field needs at least one selection.</summary>
+    protected override bool IsEmpty(IReadOnlyList<T> value) => value is null || value.Count == 0;
+
+    /// <inheritdoc />
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+        _panelOpenChanged = EventCallback.Factory.Create<bool>(this, OnPanelOpenChanged);
+    }
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        base.OnParametersSet();
+
+        // The page may have changed the bound list in place, keeping its identity and its length (list[0] = other), so the
+        // selected set and the summary are built again from the value given now.
+        _selectedSource = null;
+        _summary = null;
+        _options = Items as IReadOnlyList<QuasarOption<T>> ?? new List<QuasarOption<T>>(Items ?? []);
+        if (!ReferenceEquals(_options, _togglesFor) || _options.Count != _togglesCount)
+        {
+            _togglesFor = _options;
+            _togglesCount = _options.Count;
+            _toggles = [];
+        }
+
+        RebuildVisible();
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // A native checkbox shows the mixed state only through a script property.
+        if (!SelectAll || _allMixed == _shownMixed)
+            return;
+
+        _shownMixed = _allMixed;
+        try
+        {
+            await Js.InvokeVoidAsync("quasarUi.setIndeterminate", SelectAllId, _allMixed);
+        }
+        catch (Exception ex) when (ex is JSException or InvalidOperationException or JSDisconnectedException or OperationCanceledException)
+        {
+            // The mixed state is only a refinement; the checkbox still works without it.
+        }
+    }
+
+    // Works out which options are shown and the state of the select-all row.
+    private void RebuildVisible()
+    {
+        _visible.Clear();
+        var compare = CultureInfo.CurrentCulture.CompareInfo;
+        for (var index = 0; index < _options.Count; index++)
+        {
+            if (_filter.Length == 0 || compare.IndexOf(_options[index].Text, _filter, CompareOptions.IgnoreCase) >= 0)
+                _visible.Add(index);
+        }
+
+        RefreshAllState();
+    }
+
+    private void RefreshAllState()
+    {
+        if (!SelectAll)
+        {
+            _enabledVisible = 0;
+            _allChecked = false;
+            _allMixed = false;
+
+            // The row is gone, and the checkbox that comes back with it has no mixed state until the script sets it again.
+            _shownMixed = false;
+            return;
+        }
+
+        var enabled = 0;
+        var selected = 0;
+        foreach (var index in _visible)
+        {
+            var option = _options[index];
+            if (option.Disabled)
+                continue;
+
+            enabled++;
+            if (IsSelected(option.Value))
+                selected++;
+        }
+
+        _enabledVisible = enabled;
+        _allChecked = enabled > 0 && selected == enabled;
+        _allMixed = selected > 0 && selected < enabled;
+
+        // The count text is formatted when a number or the format changes, not on every render.
+        if (selected != _countSelected || enabled != _countEnabled || !ReferenceEquals(SelectAllCountText, _countTemplate))
+        {
+            _countSelected = selected;
+            _countEnabled = enabled;
+            _countTemplate = SelectAllCountText;
+            _allCountText = Format(SelectAllCountText ?? "{0} of {1}", selected, enabled);
+        }
+    }
+
+    private HashSet<T>? _selectedSet;
+    private IReadOnlyList<T>? _selectedSource;
+    private int _selectedSnapshotCount;
+
+    // One set per list the field holds, built when the list changes.
+    private bool IsSelected(T value)
+    {
+        if (CurrentValue is not { Count: > 0 } selected)
+            return false;
+
+        // A list that the caller changes in place keeps its identity but not its length.
+        if (!ReferenceEquals(selected, _selectedSource) || selected.Count != _selectedSnapshotCount)
+        {
+            _selectedSource = selected;
+            _selectedSnapshotCount = selected.Count;
+            _selectedSet = [.. selected];
+        }
+
+        return _selectedSet!.Contains(value);
+    }
+
+    // The new list keeps option order whatever order the user ticks things in.
+    private async Task OnToggleAsync(T changed, ChangeEventArgs args)
+    {
+        // The items can change between the click and this call; ignore a value that is gone, and a disabled option,
+        // which the markup disables but a forged event could still name.
+        var found = false;
+        foreach (var option in _options)
+        {
+            if (!EqualityComparer<T>.Default.Equals(option.Value, changed))
+                continue;
+
+            if (option.Disabled)
+                return;
+
+            found = true;
+            break;
+        }
+
+        if (!found)
+            return;
+
+        var on = args.Value is bool ticked && ticked;
+        var next = new List<T>();
+        foreach (var option in _options)
+        {
+            var keep = EqualityComparer<T>.Default.Equals(option.Value, changed)
+                ? on
+                : IsSelected(option.Value);
+            if (keep)
+                next.Add(option.Value);
+        }
+
+        AppendUnknownSelections(next);
+        await SetValueAsync(next);
+        RefreshAllState();
+    }
+
+    // Selects, or clears, every option that is shown and can be changed. Options that are hidden by the filter or disabled keep their state.
+    private async Task OnSelectAllAsync(ChangeEventArgs args)
+    {
+        var on = args.Value is bool ticked && ticked;
+        var affected = new HashSet<int>(_visible);
+        var next = new List<T>();
+        for (var index = 0; index < _options.Count; index++)
+        {
+            var option = _options[index];
+            var keep = affected.Contains(index) && !option.Disabled ? on : IsSelected(option.Value);
+            if (keep)
+                next.Add(option.Value);
+        }
+
+        AppendUnknownSelections(next);
+        await SetValueAsync(next);
+        RefreshAllState();
+    }
+
+    // A selected value that is not among the items, for example while they load, stays selected.
+    private void AppendUnknownSelections(List<T> next)
+    {
+        if (CurrentValue is not { Count: > 0 } existing)
+            return;
+
+        foreach (var value in existing)
+        {
+            var known = false;
+            foreach (var option in _options)
+            {
+                if (EqualityComparer<T>.Default.Equals(option.Value, value))
+                {
+                    known = true;
+                    break;
+                }
+            }
+
+            if (!known)
+                next.Add(value);
+        }
+    }
+
+    // Built once. Only a filterable list listens for its panel opening and closing; the others cost nothing.
+    private EventCallback<bool> _panelOpenChanged;
+
+    // The filter text is cleared when the panel closes, so the next open shows every option again.
+    private void OnPanelOpenChanged(bool open)
+    {
+        if (open)
+            return;
+
+        CancelFilterDelay();
+        if (_filterText.Length == 0 && _filter.Length == 0)
+            return;
+
+        _filterText = string.Empty;
+        _filter = string.Empty;
+        RebuildVisible();
+        _announcement = string.Empty;
+    }
+
+    // The filter is applied a moment after the last keystroke, so a long list is not rebuilt for every letter.
+    private async Task OnFilterInputAsync(ChangeEventArgs args)
+    {
+        _filterText = args.Value?.ToString() ?? string.Empty;
+        CancelFilterDelay();
+        var source = new CancellationTokenSource();
+        _filterDelay = source;
+        try
+        {
+            await Task.Delay(FilterDelayMilliseconds, source.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        if (_isDisposed || source.IsCancellationRequested)
+            return;
+
+        _filter = _filterText.Trim();
+        RebuildVisible();
+        _announcement = Format(FilterCountText ?? "Options shown: {0}", _visible.Count);
+    }
+
+    private void CancelFilterDelay()
+    {
+        var source = _filterDelay;
+        if (source is null)
+            return;
+
+        _filterDelay = null;
+        source.Cancel();
+        source.Dispose();
+    }
+
+    // A text that is not a valid format must not take the page down, so the text is used as it is.
+    private static string Format(string template, params object[] values)
+    {
+        try
+        {
+            return string.Format(CultureInfo.CurrentCulture, template, values);
+        }
+        catch (FormatException)
+        {
+            return template;
+        }
+    }
+
+    /// <inheritdoc />
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _isDisposed = true;
+            CancelFilterDelay();
+        }
+
+        base.Dispose(disposing);
+    }
+}

@@ -73,7 +73,7 @@
             return sdk.connecting ? "connecting" : sdk.transport.path;
         },
         dashboardNavigated() {
-            document.querySelector(".quasar-shell")?.classList.remove("quasar-nav-open");
+            window.quasarUi?.drawers?.closeOverlays();
             for (const link of document.querySelectorAll(".quasar-nav-link")) {
                 const active = new URL(link.href).pathname === location.pathname;
                 link.classList.toggle("active", active);

@@ -1,22 +1,6 @@
 // Static shell controls work while the WASM runtime is downloading.
 function bindShell(shell) {
-    const menu = shell.querySelector("#quasar-wasm-menu");
-    const narrow = matchMedia("(max-width: 900px)");
-    const updateMenu = () => menu.setAttribute("aria-expanded", String(narrow.matches
-        ? shell.classList.contains("quasar-nav-open") : !shell.classList.contains("quasar-nav-collapsed")));
-    menu.addEventListener("click", () => {
-        shell.classList.toggle(narrow.matches ? "quasar-nav-open" : "quasar-nav-collapsed");
-        updateMenu();
-    });
-    shell.addEventListener("keydown", event => {
-        if (event.key === "Escape" && shell.classList.contains("quasar-nav-open")) {
-            shell.classList.remove("quasar-nav-open");
-            menu.focus();
-            updateMenu();
-        }
-    });
-    narrow.addEventListener("change", updateMenu);
-    updateMenu();
+    // The navigation drawer is handled by quasar-ui.js (QuasarDrawer).
 
     const theme = shell.querySelector("#quasar-wasm-theme");
     const system = matchMedia("(prefers-color-scheme: dark)");
@@ -93,7 +77,8 @@ export async function startDashboard({ hosted, release, frameworkIntegrity }, sh
         };
         indicator.textContent = "Opening panel connection…";
         access.then(() => quasarSdk.prepare()).then(() => {
-            refresh();
+            // A failed first check must not reach the unhandled-rejection handler that shows the failure screen.
+            refresh().catch(() => {});
             const timer = setInterval(() => { if (!document.hidden) refresh().catch(() => {}); }, 1500);
             window.addEventListener("pagehide", event => { if (!event.persisted) clearInterval(timer); });
         }).catch(() => { indicator.textContent = "Connection unavailable"; });

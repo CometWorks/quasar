@@ -1,0 +1,21 @@
+@namespace Quasar.Ui.Components
+
+@if (Vertical)
+{
+    <span class="quasar-divider is-vertical @(Inset ? "is-inset" : null) @Class" role="separator" aria-orientation="vertical"></span>
+}
+else
+{
+    <hr class="quasar-divider @(Inset ? "is-inset" : null) @Class" />
+}
+
+@code {
+    /// <summary>Draws a vertical rule between items laid out in a row.</summary>
+    [Parameter] public bool Vertical { get; set; }
+
+    /// <summary>Indents the rule from the edges.</summary>
+    [Parameter] public bool Inset { get; set; }
+
+    /// <summary>Additional class applied to the rule.</summary>
+    [Parameter] public string? Class { get; set; }
+}

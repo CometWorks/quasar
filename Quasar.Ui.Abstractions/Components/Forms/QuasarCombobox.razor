@@ -1,0 +1,166 @@
+@namespace Quasar.Ui.Components
+@typeparam T
+
+<QuasarAutocomplete Value="@_text"
+                    ValueChanged="OnTextChangedAsync"
+                    SearchAsync="SearchAsync"
+                    ItemDisabled="IsDisabled"
+                    ItemTemplate="@(ItemTemplate is null ? null : (RenderFragment<string>)ItemContent)"
+                    MinCharacters="0"
+                    MaxItems="MaxItems"
+                    Label="@Label"
+                    Hint="@Hint"
+                    Placeholder="@Placeholder"
+                    Disabled="Disabled"
+                    ReadOnly="ReadOnly"
+                    Required="Required"
+                    Class="@Class"
+                    Id="@Id"
+                    Validation="ValidateTextAsync"
+                    @attributes="AdditionalAttributes" />
+
+@code {
+    private IReadOnlyList<QuasarOption<T>> _options = [];
+    private Dictionary<string, QuasarOption<T>> _byText = new(StringComparer.Ordinal);
+    private HashSet<string> _disabledTexts = new(StringComparer.Ordinal);
+    private string _text = string.Empty;
+    private T? _lastValue;
+    private bool _seen;
+
+    // True while the shown text is the chosen option's text, false once the user has typed. Only text that came from the
+    // value follows the options when they change.
+    private bool _textFromValue = true;
+
+    /// <summary>The selected value.</summary>
+    [Parameter] public T? Value { get; set; }
+
+    /// <summary>Raised when the user picks an option, or empties the field when it is not required.</summary>
+    [Parameter] public EventCallback<T?> ValueChanged { get; set; }
+
+    /// <summary>The choices. Typing narrows the list to the options whose text contains what was typed.</summary>
+    [Parameter] public IEnumerable<QuasarOption<T>>? Items { get; set; }
+
+    /// <summary>
+    /// How one option looks in the list, for example with an icon or a second line. It receives the option.
+    /// Keep it to plain display content, without buttons or links. A native <see cref="QuasarSelect{T}"/>
+    /// cannot show templates because the browser draws its list; use this control when options need more
+    /// than text.
+    /// </summary>
+    [Parameter] public RenderFragment<QuasarOption<T>>? ItemTemplate { get; set; }
+
+    /// <summary>Most options shown at once.</summary>
+    [Parameter] public int MaxItems { get; set; } = 50;
+
+    /// <summary>Visible label.</summary>
+    [Parameter] public string? Label { get; set; }
+
+    /// <summary>Hint shown under the field.</summary>
+    [Parameter] public string? Hint { get; set; }
+
+    /// <summary>Placeholder text.</summary>
+    [Parameter] public string? Placeholder { get; set; }
+
+    /// <summary>Disables the field.</summary>
+    [Parameter] public bool Disabled { get; set; }
+
+    /// <summary>Prevents changes; the value stays readable.</summary>
+    [Parameter] public bool ReadOnly { get; set; }
+
+    /// <summary>An empty field is an error, and the user cannot clear the choice.</summary>
+    [Parameter] public bool Required { get; set; }
+
+    /// <summary>Optional id of the input.</summary>
+    [Parameter] public string? Id { get; set; }
+
+    /// <summary>Additional class applied to the field.</summary>
+    [Parameter] public string? Class { get; set; }
+
+    /// <summary>Validation run on the chosen value. Text that matches no option is always an error.</summary>
+    [Parameter] public QuasarValidator<T>? Validation { get; set; }
+
+    /// <summary>Message shown when the typed text matches no option. An empty text shows the default, so unmatched text is always an error.</summary>
+    [Parameter] public string NoMatchMessage { get; set; } = DefaultNoMatchMessage;
+
+    private const string DefaultNoMatchMessage = "Choose one of the options.";
+
+    /// <summary>Additional attributes forwarded to the input.</summary>
+    [Parameter(CaptureUnmatchedValues = true)]
+    public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        _options = Items as IReadOnlyList<QuasarOption<T>> ?? Items?.ToList() ?? [];
+
+        // Looked up by text once per parameter set, so drawing the list does not scan every option for each suggestion.
+        var byText = new Dictionary<string, QuasarOption<T>>(_options.Count, StringComparer.Ordinal);
+        var disabled = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var option in _options)
+        {
+            byText.TryAdd(option.Text, option);
+            if (option.Disabled)
+                disabled.Add(option.Text);
+        }
+
+        _byText = byText;
+        _disabledTexts = disabled;
+
+        // The text follows the value when the value changes, and also when the options change while the text still shows
+        // the value (options that arrive after the value, or a renamed option). Text the user is still typing, which
+        // matches no option yet, stays on screen when this component draws again.
+        if (!_seen || _textFromValue || !EqualityComparer<T?>.Default.Equals(Value, _lastValue))
+        {
+            _seen = true;
+            _lastValue = Value;
+            _textFromValue = true;
+            var current = _options.FirstOrDefault(option => EqualityComparer<T?>.Default.Equals(option.Value, Value));
+            _text = current?.Text ?? string.Empty;
+        }
+    }
+
+    private Task<IEnumerable<string>> SearchAsync(string text, CancellationToken token)
+    {
+        IEnumerable<string> found = _options
+            .Where(option => text.Length == 0 || option.Text.Contains(text, StringComparison.CurrentCultureIgnoreCase))
+            .Select(option => option.Text);
+        return Task.FromResult(found);
+    }
+
+    // The list gives back the option's text; the template wants the option.
+    private RenderFragment ItemContent(string text) =>
+        _byText.TryGetValue(text, out var option) && ItemTemplate is not null
+            ? ItemTemplate(option)
+            : builder => builder.AddContent(0, text);
+
+    private bool IsDisabled(string text) => _disabledTexts.Contains(text);
+
+    private QuasarOption<T>? Find(string text) =>
+        _options.FirstOrDefault(option => !option.Disabled && string.Equals(option.Text, text, StringComparison.CurrentCultureIgnoreCase));
+
+    private async Task OnTextChangedAsync(string text)
+    {
+        _text = text;
+        _textFromValue = false;
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            if (!Required)
+                await ValueChanged.InvokeAsync(default);
+            return;
+        }
+
+        if (Find(text) is { } match)
+            await ValueChanged.InvokeAsync(match.Value);
+    }
+
+    private async ValueTask<QuasarValidationResult> ValidateTextAsync(string text, CancellationToken token)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return QuasarValidationResult.Valid;
+
+        // A null or empty message would read as valid, and unmatched text must never be.
+        if (Find(text) is not { } match)
+            return string.IsNullOrWhiteSpace(NoMatchMessage) ? DefaultNoMatchMessage : NoMatchMessage;
+
+        return Validation is null ? QuasarValidationResult.Valid : await Validation(match.Value, token);
+    }
+}

@@ -1,0 +1,250 @@
+@namespace Quasar.Ui.Components
+@typeparam T
+@inject IJSRuntime Js
+@inject IServiceProvider QuasarServices
+
+<div class="quasar-reorder @Class" @attributes="AdditionalAttributes">
+    <ul class="quasar-reorder-list" aria-label="@Label">
+        @for (var index = 0; index < Entries.Count; index++)
+        {
+            var position = index;
+            var item = Entries[index];
+            <li @key="KeyOf(item, position)"
+                class="quasar-reorder-item @(position == _dragging ? "is-dragging" : null) @(position == _over && position != _dragging ? "is-over" : null)"
+                draggable="@(Disabled ? "false" : "true")"
+                data-quasar-reorder-item
+                @ondragstart="() => OnDragStart(position, item)"
+                @ondragenter="() => OnDragEnter(position)"
+                @ondragover:preventDefault="true"
+                @ondrop:preventDefault="true"
+                @ondrop="() => DropAsync(position)"
+                @ondragend="OnDragEnd">
+                <span class="quasar-reorder-handle" aria-hidden="true"><QuasarIcon Icon="@QuasarIcons.DragIndicator" /></span>
+                <div class="quasar-reorder-content">@ItemTemplate?.Invoke(item)</div>
+                <span class="quasar-reorder-actions">
+                    <button type="button"
+                            id="@ButtonId(position, Up)"
+                            class="quasar-icon-button"
+                            title="@QuasarText.Fill(MoveUpLabel, "Move {0} up", NameOf(item))"
+                            aria-label="@QuasarText.Fill(MoveUpLabel, "Move {0} up", NameOf(item))"
+                            disabled="@(Disabled || position == 0)"
+                            @onclick="() => MoveAsync(position, position - 1, item, Up)">
+                        <QuasarIcon Icon="@QuasarIcons.ArrowUpward" />
+                    </button>
+                    <button type="button"
+                            id="@ButtonId(position, Down)"
+                            class="quasar-icon-button"
+                            title="@QuasarText.Fill(MoveDownLabel, "Move {0} down", NameOf(item))"
+                            aria-label="@QuasarText.Fill(MoveDownLabel, "Move {0} down", NameOf(item))"
+                            disabled="@(Disabled || position == Entries.Count - 1)"
+                            @onclick="() => MoveAsync(position, position + 1, item, Down)">
+                        <QuasarIcon Icon="@QuasarIcons.ArrowDownward" />
+                    </button>
+                </span>
+            </li>
+        }
+    </ul>
+    <div class="quasar-sr-only" role="status" aria-live="polite">@_announcement</div>
+</div>
+
+@code {
+    private QuasarWarnings? _warnings;
+
+    // Reports mistakes in the page's parameters or data to the host's log, once per mistake; created on the first one.
+    private QuasarWarnings Warnings => _warnings ??= new QuasarWarnings(QuasarServices, GetType());
+    private const string Up = "up";
+    private const string Down = "down";
+
+    private readonly string _id = $"quasar-reorder-{Guid.NewGuid():n}";
+    private int _dragging = -1;
+    private T? _draggedItem;
+    private int _over = -1;
+    private string? _announcement;
+    private PendingFocus? _focusAfterRender;
+
+    // The move button to focus once the item is drawn at its new place. Settled is set when the page's OnReorder handler
+    // has finished: a move the page did not apply then gives up instead of waiting for a later, unrelated render.
+    private sealed class PendingFocus(T item, int position, string direction)
+    {
+        public T Item { get; } = item;
+
+        public int Position { get; } = position;
+
+        public string Direction { get; } = direction;
+
+        public bool Settled { get; set; }
+    }
+
+    /// <summary>The items in their current order.</summary>
+    [Parameter] public IEnumerable<T>? Items { get; set; }
+
+    /// <summary>How each item looks. It is placed between the drag handle and the move buttons.</summary>
+    [Parameter] public RenderFragment<T>? ItemTemplate { get; set; }
+
+    /// <summary>
+    /// A stable, unique key for each item, so state inside a row follows it when the order
+    /// changes. Two items with the same key, or a null key, are written to the log and the rows are matched by position. Without it
+    /// rows are matched by position.
+    /// </summary>
+    [Parameter] public Func<T, object>? ItemKey { get; set; }
+
+    /// <summary>
+    /// The name of an item for the move buttons and the announcement, for example
+    /// "Move Alpha up". Defaults to the item's text form.
+    /// </summary>
+    [Parameter] public Func<T, string>? ItemName { get; set; }
+
+    /// <summary>
+    /// Raised when the user drags an item to a new place or uses a move button.
+    /// The list is not changed for you: apply <see cref="QuasarReorderEventArgs.Apply{T}"/>
+    /// to your own list and render again. A move is dropped when the item at the starting
+    /// position is no longer the one the user picked, for example because the list changed meanwhile.
+    /// </summary>
+    [Parameter] public EventCallback<QuasarReorderEventArgs> OnReorder { get; set; }
+
+    /// <summary>Accessible name of the list.</summary>
+    [Parameter, EditorRequired] public string Label { get; set; } = string.Empty;
+
+    /// <summary>Name of the move up button. {0} is the item's name.</summary>
+    [Parameter] public string MoveUpLabel { get; set; } = "Move {0} up";
+
+    /// <summary>Name of the move down button. {0} is the item's name.</summary>
+    [Parameter] public string MoveDownLabel { get; set; } = "Move {0} down";
+
+    /// <summary>
+    /// What screen readers hear after a move. {0} is the item's name, {1} its new position and {2} the
+    /// number of items.
+    /// </summary>
+    [Parameter] public string MovedLabel { get; set; } = "{0} moved to position {1} of {2}.";
+
+    /// <summary>Turns off dragging and the move buttons.</summary>
+    [Parameter] public bool Disabled { get; set; }
+
+    /// <summary>Additional class applied to the wrapper.</summary>
+    [Parameter] public string? Class { get; set; }
+
+    /// <summary>Additional attributes forwarded to the wrapper.</summary>
+    [Parameter(CaptureUnmatchedValues = true)]
+    public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+
+    private IReadOnlyList<T> Entries { get; set; } = [];
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        Entries = Items as IReadOnlyList<T> ?? Items?.ToList() ?? [];
+
+        // Rows are matched by key, so two items with one key would swap or lose rows. Such keys are a mistake in the page's data:
+        // the rows are matched by position instead, and the log says so (a throw while drawing would end a Blazor Server user's
+        // connection).
+        _keysUsable = true;
+        if (ItemKey is not null)
+        {
+            var seen = new HashSet<object>();
+            var position = -1;
+            foreach (var entry in Entries)
+            {
+                position++;
+                var key = ItemKey(entry);
+                if (key is null || !seen.Add(key))
+                {
+                    _keysUsable = false;
+                    if (Warnings.Claim("key", key is null ? "null" : key as string ?? key.ToString() ?? string.Empty))
+                    {
+                        Warnings.Warning(string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                            $"Quasar QuasarReorderList: ItemKey must be different for every item and not null, but the {typeof(T).Name} at position {position} has {(key is null ? "no key" : "the key of an earlier item")}. Rows are matched by position instead."));
+                    }
+                    break;
+                }
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // Moving an item re-inserts its row, which drops the focus from the button that was used.
+        // Focus goes back to the same button on the item's new row, or to the other one when the item
+        // reached an end and that button is now disabled. A handler that awaits lets the list draw once in the old
+        // order first; the button at the new position then belongs to another item, so focus waits for the item to arrive.
+        if (_focusAfterRender is not { } target)
+            return;
+
+        var arrived = target.Position < Entries.Count && EqualityComparer<T>.Default.Equals(Entries[target.Position], target.Item);
+        if (!arrived)
+        {
+            if (target.Settled)
+                _focusAfterRender = null;
+            return;
+        }
+
+        _focusAfterRender = null;
+        var atEnd = target.Direction == Up ? target.Position == 0 : target.Position == Entries.Count - 1;
+        var direction = atEnd ? (target.Direction == Up ? Down : Up) : target.Direction;
+        try
+        {
+            await Js.InvokeVoidAsync("quasarUi.focus", ButtonId(target.Position, direction));
+        }
+        catch (Exception ex) when (ex is JSException or InvalidOperationException or JSDisconnectedException or OperationCanceledException)
+        {
+            // Focus is a courtesy; the order has already changed.
+        }
+    }
+
+    private string ButtonId(int position, string direction) => $"{_id}-{direction}-{position}";
+
+    private object KeyOf(T item, int position) => _keysUsable ? ItemKey?.Invoke(item) ?? position : position;
+
+    private bool _keysUsable = true;
+
+
+    private string NameOf(T item) => ItemName?.Invoke(item) ?? item?.ToString() ?? "item";
+
+    private void OnDragStart(int index, T item)
+    {
+        _dragging = index;
+        _draggedItem = item;
+    }
+
+    private void OnDragEnter(int index) => _over = index;
+
+    private void OnDragEnd()
+    {
+        _dragging = -1;
+        _draggedItem = default;
+        _over = -1;
+    }
+
+    private async Task DropAsync(int target)
+    {
+        var from = _dragging;
+        var item = _draggedItem;
+        OnDragEnd();
+        if (from >= 0 && item is not null)
+            await MoveAsync(from, target, item, null);
+    }
+
+    private async Task MoveAsync(int from, int to, T item, string? direction)
+    {
+        if (Disabled || from == to || from < 0 || to < 0 || from >= Entries.Count || to >= Entries.Count)
+            return;
+
+        // The rows can change between the click and this call, so act only on the item that was clicked.
+        if (!EqualityComparer<T>.Default.Equals(Entries[from], item))
+            return;
+
+        _announcement = QuasarText.Fill(MovedLabel, "{0} moved to position {1} of {2}.", NameOf(item), (to + 1).ToString(System.Globalization.CultureInfo.CurrentCulture), Entries.Count.ToString(System.Globalization.CultureInfo.CurrentCulture));
+        var pending = direction is null ? null : new PendingFocus(item, to, direction);
+        _focusAfterRender = pending;
+        try
+        {
+            await OnReorder.InvokeAsync(new QuasarReorderEventArgs(from, to));
+        }
+        finally
+        {
+            // The render that follows the handler is the last chance for this move's focus.
+            if (pending is not null)
+                pending.Settled = true;
+        }
+    }
+}

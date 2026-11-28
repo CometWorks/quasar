@@ -1,0 +1,37 @@
+@namespace Quasar.Ui.Components
+
+<button type="button"
+        class="quasar-icon-button quasar-drawer-toggle @Class"
+        data-quasar-drawer-toggle="@For"
+        aria-controls="@For"
+        aria-expanded="false"
+        aria-label="@Label"
+        title="@Label"
+        @attributes="AdditionalAttributes">
+    @if (ChildContent is not null)
+    {
+        @ChildContent
+    }
+    else
+    {
+        <QuasarIcon Icon="@QuasarIcons.Menu" />
+    }
+</button>
+
+@code {
+    /// <summary>The id of the <see cref="QuasarDrawer"/> this button opens and closes.</summary>
+    [Parameter, EditorRequired] public string For { get; set; } = string.Empty;
+
+    /// <summary>Accessible name of the button.</summary>
+    [Parameter] public string Label { get; set; } = "Toggle navigation";
+
+    /// <summary>Optional custom icon. Defaults to the menu icon.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>Additional class applied to the button.</summary>
+    [Parameter] public string? Class { get; set; }
+
+    /// <summary>Additional attributes forwarded to the button.</summary>
+    [Parameter(CaptureUnmatchedValues = true)]
+    public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+}

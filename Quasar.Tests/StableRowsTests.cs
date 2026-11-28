@@ -1,4 +1,4 @@
-using Quasar.Components.Shared;
+using Quasar.Ui.Components;
 using Xunit;
 
 namespace Quasar.Tests;

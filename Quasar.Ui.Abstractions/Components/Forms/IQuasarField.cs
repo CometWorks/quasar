@@ -8,7 +8,7 @@ namespace Quasar.Ui.Components;
 /// </remarks>
 public interface IQuasarField
 {
-    /// <summary>True when the field has no messages and is not validating.</summary>
+    /// <summary>True when the field has no error messages and is not validating. Warnings, information and success messages do not count.</summary>
     bool IsValid { get; }
 
     /// <summary>True while an asynchronous validation run is pending.</summary>
@@ -16,6 +16,20 @@ public interface IQuasarField
 
     /// <summary>True when the current value differs from the baseline value.</summary>
     bool IsDirty { get; }
+
+    /// <summary>The messages of the last validation. Used by <see cref="QuasarForm.ShowSummary"/>.</summary>
+    IReadOnlyList<string> Errors => [];
+
+    /// <summary>
+    /// Every message the field shows, whatever its severity. <see cref="Errors"/> holds only the error messages.
+    /// </summary>
+    IReadOnlyList<QuasarValidationMessage> Messages => [];
+
+    /// <summary>The visible name of the field, used to say which field a message belongs to.</summary>
+    string? Label => null;
+
+    /// <summary>The id of the field's input, so the summary can move focus to it.</summary>
+    string? ElementId => null;
 
     /// <summary>Runs validation immediately and cancels any pending debounce.</summary>
     Task ValidateAsync();

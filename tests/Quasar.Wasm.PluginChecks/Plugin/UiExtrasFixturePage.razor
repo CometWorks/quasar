@@ -1,0 +1,218 @@
+@page "/fixture/ui-extras"
+@using System.Globalization
+@using Microsoft.AspNetCore.Authorization
+@using Quasar.Ui
+@using Quasar.Ui.Components
+@attribute [Authorize(Policy = "CanView")]
+@inject IQuasarDialogService Dialogs
+
+<section class="quasar-panel">
+    <header class="quasar-panel-heading">
+        <div>
+            <h1>Native UI extras (test plugin)</h1>
+            <p class="quasar-page-description">The later native controls, used from a plugin that references only <code>Quasar.Ui.Abstractions</code>.</p>
+        </div>
+    </header>
+
+    <p data-testid="extras-state" role="status">@_state</p>
+
+    <div class="quasar-layout quasar-gap-4">
+        <QuasarCard Title="Popups">
+            <div class="quasar-row quasar-gap-4">
+                <QuasarTooltip Text="Opens below" Placement="QuasarPlacement.Bottom"><button type="button" class="quasar-button">Bottom tip</button></QuasarTooltip>
+                <QuasarTooltip Text="Opens at the end" Placement="QuasarPlacement.End" ShowDelay="300"><button type="button" class="quasar-button">End tip</button></QuasarTooltip>
+                <QuasarMenu Label="Actions" Placement="QuasarPlacement.Top">
+                    <QuasarMenuItem OnClick='() => _state = "item=one"'>One</QuasarMenuItem>
+                    <QuasarSubmenu Label="More">
+                        <QuasarMenuItem OnClick='() => _state = "item=deep"'>Deep item</QuasarMenuItem>
+                    </QuasarSubmenu>
+                </QuasarMenu>
+                <QuasarContextMenu Label="Row actions">
+                    <ChildContent><div id="context-region" class="quasar-panel" style="padding:24px">Right-click here</div></ChildContent>
+                    <MenuContent><QuasarMenuItem OnClick='() => _state = "item=context"'>Context item</QuasarMenuItem></MenuContent>
+                </QuasarContextMenu>
+                <QuasarButton OnClick="OpenDialogAsync">Open sheet</QuasarButton>
+                <QuasarButton OnClick="OpenFullDialogAsync">Open full dialog</QuasarButton>
+            </div>
+        </QuasarCard>
+
+        <QuasarCard Title="Navigation">
+            <QuasarTabs Tabs="_tabs" @bind-ActiveTab="_tab" Position="QuasarPlacement.Start" KeepAlive="true" OnClose="CloseTab" />
+            <QuasarAccordion>
+                <QuasarDisclosure Summary="First">First body</QuasarDisclosure>
+                <QuasarDisclosure Summary="Second">Second body</QuasarDisclosure>
+            </QuasarAccordion>
+            <QuasarList>
+                <QuasarListItem Description="Second line">
+                    <ChildContent>Parent</ChildContent>
+                    <NestedContent><QuasarListItem>Child one</QuasarListItem></NestedContent>
+                </QuasarListItem>
+            </QuasarList>
+            <QuasarBreadcrumbs Trail="_trail" MaxItems="4" />
+            <QuasarPagination @bind-Page="_page" PageCount="9" ShowEdges="true" />
+            <QuasarStepper Items="_steps" @bind-ActiveIndex="_step" ShowButtons="true" CanAdvance="_canAdvance" OnFinish='() => _state = "wizard=done"' />
+            <QuasarCarousel T="string" Label="Slides" Items="_slides" AutoPlayMilliseconds="600000">
+                <ItemTemplate Context="slide"><p>@slide</p></ItemTemplate>
+            </QuasarCarousel>
+            <QuasarTreeView T="Node" Label="Hosts" Items="_nodes" Key="n => n.Id" Text="n => n.Id" Children="n => n.Kids"
+                            HasChildren="n => n.Lazy && n.Kids.Count == 0" OnExpand="LoadKids" ShowCheckboxes="true"
+                            CheckedKeysChanged='keys => _state = "checked=" + string.Join(",", keys)' />
+        </QuasarCard>
+
+        <QuasarCard Title="Display">
+            <QuasarInlineNotice Severity="QuasarSeverity.Info" Icon="@QuasarIcons.Info" OnClose='() => _state = "notice=closed"'>
+                <ChildContent>Dismissible notice</ChildContent>
+            </QuasarInlineNotice>
+            <QuasarAvatarGroup Label="Members" Extra="3">
+                <QuasarAvatar Name="Ada Lovelace" />
+                <QuasarAvatar Name="Grace Hopper" />
+            </QuasarAvatarGroup>
+            <QuasarSkeletonTable Rows="3" Columns="3" />
+        </QuasarCard>
+
+        <QuasarCard Title="Fields">
+            <QuasarForm @ref="_form" ShowSummary="true">
+                <div class="quasar-fields">
+                    <QuasarTextField @bind-Value="_name" Label="Name" Id="extras-name" Required="true" MaxLength="20" ShowCounter="true" />
+                    <QuasarTextField @bind-Value="_notes" Label="Notes" Multiline="true" AutoGrow="true" MaxLines="6" />
+                    <QuasarNumberField T="double" @bind-Value="_price" Label="Price" Culture="_german" Format="N2" />
+                    <QuasarCheckbox @bind-Value="_all" Label="Select all" Indeterminate="_mixed" IndeterminateChanged="m => _mixed = m" />
+                    <QuasarSelect T="string" @bind-Value="_fruit" Label="Fruit" Items="_fruitOptions" Clearable="true" />
+                    <QuasarCombobox T="string" @bind-Value="_pick" Label="Pick" Items="_fruitOptions" />
+                    <QuasarChipGroup T="string" @bind-Value="_chips" Label="Tags" Items="_fruitOptions" Multiple="true" />
+                    <QuasarRangeSlider @bind-Value="_range" Label="Range" Unit="%" Ticks="10" />
+                    <QuasarSlider @bind-Value="_level" Label="Level" Ticks="5" />
+                    <QuasarColorPicker @bind-Value="_color" Label="Brand colour" Swatches="_swatches" AllowAlpha="true" />
+                    <QuasarDateRangeField @bind-Value="_dates" Label="Stay" />
+                </div>
+            </QuasarForm>
+            <QuasarButton OnClick="ValidateAsync">Validate form</QuasarButton>
+            <QuasarCalendar @bind-Value="_day" DisabledDate="day => day.DayOfWeek == DayOfWeek.Sunday" />
+        </QuasarCard>
+
+        <QuasarCard Title="Table">
+            <QuasarDataGrid T="GridRow" Items="_rows" ExportCsv="true" ShowFilters="true" StateKey="extras-table" RememberFilters="true" Caption="Servers" Class="servers-table" Height="260px" Virtualize="true" RowHeight="40">
+                <HeaderContent>
+                    <QuasarTableColumn T="GridRow" Title="Name" SortBy="r => r.Name" FilterBy="r => r.Name" />
+                    <QuasarTableColumn T="GridRow" Title="Load" SortBy="r => r.Load" FilterBy="r => r.Load.ToString(CultureInfo.InvariantCulture)" />
+                </HeaderContent>
+                <RowTemplate Context="row"><td>@row.Name</td><td>@row.Load</td></RowTemplate>
+            </QuasarDataGrid>
+        </QuasarCard>
+        <QuasarCard Title="Owned columns">
+            <QuasarDataGrid T="GridRow" Items="_rows" ColumnChooser="true" Resizable="true" Caption="Owned columns" Class="owned-table">
+                <HeaderContent>
+                    <QuasarTableColumn T="GridRow" Title="Server" CellText="r => r.Name" SortBy="r => r.Name" />
+                    <QuasarTableColumn T="GridRow" Title="Load" CellText="r => r.Load.ToString(CultureInfo.InvariantCulture)" />
+                    <QuasarTableColumn T="GridRow" Title="Health">
+                        <CellTemplate Context="r"><span>@(r.Load > 20 ? "busy" : "calm")</span></CellTemplate>
+                    </QuasarTableColumn>
+                </HeaderContent>
+            </QuasarDataGrid>
+        </QuasarCard>
+        <QuasarCard Title="Windowed grid">
+            <QuasarDataGrid T="GridRow" Items="_manyRows" Virtualize="true" Height="260px" RowHeight="40" RowKey="r => r.Name" Caption="Many rows" Class="windowed-table">
+                <HeaderContent>
+                    <QuasarTableColumn T="GridRow" Property="r => r.Name" />
+                    <QuasarTableColumn T="GridRow" Property="r => r.Load" Aggregate="QuasarAggregate.Sum" />
+                </HeaderContent>
+            </QuasarDataGrid>
+        </QuasarCard>
+        <QuasarCard Title="Grid features">
+            <QuasarDataGrid T="GridRow" Items="_featureRows" RowKey="r => r.Name" RowLabel="r => r.Name" RowReorder="true" OnRowReorder="MoveRow"
+                            CellNavigation="true" Caption="Features" Class="feature-table">
+                <HeaderContent>
+                    <QuasarTableColumn T="GridRow" Property="r => r.Name" Pin="QuasarColumnPin.Start" />
+                    <QuasarTableColumn T="GridRow" Property="r => r.Load" Aggregate="QuasarAggregate.Sum" />
+                </HeaderContent>
+            </QuasarDataGrid>
+        </QuasarCard>
+        <QuasarCard Title="Compare">
+            <QuasarCompareTable T="GridRow" Items="_rows" RowKey="r => r.Name" RowLabel="r => r.Name" HighlightDifferences="true" Caption="Compare servers" Class="compare-table">
+                <HeaderContent>
+                    <QuasarTableColumn T="GridRow" Property="r => r.Load" />
+                    <QuasarTableColumn T="GridRow" Title="Kind" CellText="r => r.Name.Length.ToString(CultureInfo.InvariantCulture)" />
+                    <QuasarTableColumn T="GridRow" Title="Same" CellText='r => "x"' />
+                </HeaderContent>
+            </QuasarCompareTable>
+        </QuasarCard>
+    </div>
+</section>
+
+@code {
+    private sealed record GridRow(string Name, int Load);
+
+    private sealed record Node(string Id, List<Node> Kids, bool Lazy = false);
+
+    private readonly CultureInfo _german = CultureInfo.GetCultureInfo("de-DE");
+    private readonly string[] _swatches = ["#00c0fd", "#ff5722"];
+    private QuasarForm? _form;
+    private string _state = "ready";
+    private string? _tab = "one";
+    private int _page = 5;
+    private int _step;
+    private readonly bool _canAdvance = true;
+    private string _name = string.Empty;
+    private string _notes = string.Empty;
+    private double _price = 1234.5;
+    private bool _all;
+    private bool _mixed = true;
+    private string? _fruit = "b";
+    private string? _pick;
+    private IReadOnlyList<string> _chips = [];
+    private QuasarRange _range = new(20, 60);
+    private double _level = 40;
+    private QuasarColor _color = new(0, 192, 253, 255);
+    private QuasarDateRange _dates = new(new DateOnly(2026, 3, 10), new DateOnly(2026, 3, 20));
+    private DateOnly? _day = new DateOnly(2026, 3, 15);
+
+    private List<QuasarTabItem> _tabs =
+    [
+        new("one", "One", b => b.AddContent(0, "Tab one body")) { Badge = "2" },
+        new("two", "Two", b => b.AddContent(0, "Tab two body")),
+    ];
+
+    private readonly IReadOnlyList<QuasarBreadcrumbItem> _trail =
+        [new("Home", "/"), new("A", "/a"), new("B", "/b"), new("C", "/c"), new("D", "/d"), new("Here", null)];
+
+    private readonly IReadOnlyList<QuasarStepItem> _steps =
+    [
+        new("Choose") { Content = b => b.AddContent(0, "Choose panel") },
+        new("Finish") { Content = b => b.AddContent(0, "Finish panel") },
+    ];
+
+    private readonly IReadOnlyList<string> _slides = ["First slide", "Second slide"];
+
+    private readonly List<Node> _nodes = [new("root", [], Lazy: true), new("plain", [])];
+
+    private readonly IReadOnlyList<QuasarOption<string>> _fruitOptions =
+    [
+        new("a", "Apple") { Group = "Pome" }, new("b", "Banana") { Group = "Tropical" }, new("c", "Cherry") { Group = "Stone" },
+    ];
+
+    private readonly IReadOnlyList<GridRow> _rows = [new("Alpha", 12), new("Bravo", 4), new("Charlie", 30)];
+    private readonly IReadOnlyList<GridRow> _manyRows = [.. Enumerable.Range(0, 2000).Select(index => new GridRow("Row " + index.ToString(CultureInfo.InvariantCulture), index % 50))];
+    private readonly List<GridRow> _featureRows = [new("Alpha", 12), new("Bravo", 4), new("Charlie", 30)];
+
+    private void MoveRow(QuasarReorderEventArgs move) => move.Apply(_featureRows);
+
+    private Task ValidateAsync() => _form is null ? Task.CompletedTask : _form.ValidateAsync();
+
+    private void CloseTab(string id)
+    {
+        _tabs = _tabs.Where(tab => tab.Id != id).ToList();
+        _state = "closed=" + id;
+    }
+
+    private void LoadKids(Node node)
+    {
+        node.Kids.Add(new Node("kid", []));
+        _state = "expanded=" + node.Id;
+    }
+
+    private async Task OpenFullDialogAsync() =>
+        await Dialogs.ShowAsync<UiExtrasFixtureDialog>("Full dialog", options: new QuasarDialogOptions { CloseButton = true, MaxWidth = QuasarDialogWidth.Medium });
+
+    private async Task OpenDialogAsync() =>
+        await Dialogs.ShowAsync<UiControlsFixtureDialog>("Sheet", options: new QuasarDialogOptions { Position = QuasarDialogPosition.Bottom });
+}

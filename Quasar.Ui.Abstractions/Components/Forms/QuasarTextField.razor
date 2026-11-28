@@ -1,5 +1,5 @@
 @namespace Quasar.Ui.Components
-@inherits QuasarFieldBase<string>
+@inherits QuasarInputFieldBase<string>
 
 <div class="@FieldClass" aria-busy="@(IsValidating ? "true" : null)">
     @if (!string.IsNullOrWhiteSpace(Label))
@@ -15,39 +15,34 @@
 
     @if (Multiline)
     {
-        <textarea id="@FieldId"
+        <textarea
+                  id="@FieldId"
                   rows="@Lines"
                   placeholder="@Placeholder"
                   disabled="@Disabled"
                   readonly="@ReadOnly"
                   maxlength="@MaxLength"
+                  class="@(AutoGrow ? "quasar-input-autogrow" : null)"
+                  style="@JoinStyle(AutoGrow && MaxLines > 0 ? "--quasar-input-max-lines:" + MaxLines.ToString(System.Globalization.CultureInfo.InvariantCulture) : null)"
                   aria-invalid="@(Errors.Count > 0 ? "true" : null)"
                   aria-describedby="@DescribedBy"
                   value="@CurrentValue"
                   @oninput="InputHandler"
                   @onchange="OnChangeAsync"
                   @onblur="OnBlurAsync"
-                  @attributes="AdditionalAttributes"></textarea>
+                  @attributes="AttributesWithoutStyle"></textarea>
     }
     else
     {
-        <input id="@FieldId"
-               type="@TypeAttribute"
-               placeholder="@Placeholder"
-               disabled="@Disabled"
-               readonly="@ReadOnly"
-               maxlength="@MaxLength"
-               autocomplete="@Autocomplete"
-               aria-invalid="@(Errors.Count > 0 ? "true" : null)"
-               aria-describedby="@DescribedBy"
-               value="@CurrentValue"
-               @oninput="InputHandler"
-               @onchange="OnChangeAsync"
-               @onblur="OnBlurAsync"
-               @attributes="AdditionalAttributes" />
+        @Adorned(SingleLineInput)
     }
 
-    <QuasarFieldMessages Hint="@Hint" HintId="@HintId" MessagesId="@MessagesId" Errors="@Errors" />
+    @if (ShowCounter)
+    {
+        <span class="quasar-input-counter">@CounterText</span>
+    }
+
+    <QuasarFieldMessages Hint="@Hint" HintId="@HintId" MessagesId="@MessagesId" Errors="@Errors" Messages="@Messages" ShowMessages="@ShowMessages" Reserve="@ReserveMessages" />
 </div>
 
 @code {
@@ -67,17 +62,93 @@
     [Parameter] public int? MaxLength { get; set; }
 
     /// <summary>
+    /// Shows the number of characters typed, as "12 / 50" when <see cref="MaxLength"/> is set. The
+    /// count is not announced on every key press; the native limit stops typing at the maximum.
+    /// </summary>
+    [Parameter] public bool ShowCounter { get; set; }
+
+    /// <summary>
+    /// Lets a <see cref="Multiline"/> field grow with its text, up to <see cref="MaxLines"/> when that
+    /// is set. It uses the browser's own sizing and needs no script; a browser without it keeps
+    /// the fixed number of <see cref="Lines"/> and scrolls.
+    /// </summary>
+    [Parameter] public bool AutoGrow { get; set; }
+
+    /// <summary>The tallest an auto-growing field gets, in lines. 0 means no limit.</summary>
+    [Parameter] public int MaxLines { get; set; }
+
+    private string CounterText => MaxLength is { } max
+        ? $"{Length.ToString(System.Globalization.CultureInfo.CurrentCulture)} / {max.ToString(System.Globalization.CultureInfo.CurrentCulture)}"
+        : Length.ToString(System.Globalization.CultureInfo.CurrentCulture);
+
+    private int Length => _typedLength ?? CurrentValue?.Length ?? 0;
+
+    /// <summary>
     /// Commits the value while the user types, after a short pause in typing,
     /// instead of only when the field loses focus or Enter is pressed. Use it for
     /// search and filter boxes.
     /// </summary>
     [Parameter] public bool Immediate { get; set; }
 
+    /// <inheritdoc />
+    protected override bool HasClearableValue => !string.IsNullOrEmpty(CurrentValue);
+
+    /// <inheritdoc />
+    protected override Task ClearAsync()
+    {
+        _typedLength = null;
+        return SetValueAsync(string.Empty);
+    }
+
+    private RenderFragment SingleLineInput =>
+        @<input
+                id="@FieldId"
+                type="@TypeAttribute"
+                placeholder="@Placeholder"
+                disabled="@Disabled"
+                readonly="@ReadOnly"
+                maxlength="@MaxLength"
+                autocomplete="@Autocomplete"
+                aria-invalid="@(Errors.Count > 0 ? "true" : null)"
+                aria-describedby="@DescribedBy"
+                value="@CurrentValue"
+                @oninput="InputHandler"
+                @onchange="OnChangeAsync"
+                @onblur="OnBlurAsync"
+                @attributes="AdditionalAttributes" />;
+
     // An empty callback registers no event, so a field that is not Immediate sends
     // nothing to the server while the user types.
-    private EventCallback<ChangeEventArgs> InputHandler => Immediate
+    private EventCallback<ChangeEventArgs> InputHandler => Immediate || ShowCounter
         ? EventCallback.Factory.Create<ChangeEventArgs>(this, OnInputAsync)
         : default;
+
+    // The length of what is typed so far, which the counter shows before the text is committed.
+    private int? _typedLength;
+
+    /// <inheritdoc />
+    protected override void OnPendingEditDropped()
+    {
+        _typedLength = null;
+        base.OnPendingEditDropped();
+    }
+
+    internal override string? DrawnInputText => CurrentValue;
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        base.OnParametersSet();
+
+        // A draw by the parent while the user types must not reset the count; a new value from the parent does.
+        if (!string.Equals(Value, _lastValue, StringComparison.Ordinal))
+        {
+            _lastValue = Value;
+            _typedLength = null;
+        }
+    }
+
+    private string? _lastValue;
 
     private string TypeAttribute => InputType switch
     {
@@ -91,10 +162,28 @@
 
     private Task OnInputAsync(ChangeEventArgs args)
     {
-        EditValue(args.Value?.ToString() ?? string.Empty);
+        var text = Limit(args.Value?.ToString() ?? string.Empty);
+        _typedLength = text.Length;
+        if (Immediate)
+            EditValue(text);
+
         return Task.CompletedTask;
     }
 
-    private Task OnChangeAsync(ChangeEventArgs args) =>
-        SetValueAsync(args.Value?.ToString() ?? string.Empty);
+    private Task OnChangeAsync(ChangeEventArgs args)
+    {
+        _typedLength = null;
+        return SetValueAsync(Limit(args.Value?.ToString() ?? string.Empty));
+    }
+
+    // The browser stops typing at maxlength, but a forged or scripted value can be longer, so the limit also holds here.
+    // Cut to MaxLength without splitting a surrogate pair (one character outside the basic plane is two chars).
+    private string Limit(string text)
+    {
+        if (MaxLength is not { } max || max < 0 || text.Length <= max)
+            return text;
+
+        var cut = max > 0 && char.IsHighSurrogate(text[max - 1]) ? max - 1 : max;
+        return text[..cut];
+    }
 }

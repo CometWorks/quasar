@@ -16,7 +16,6 @@ body { font-family: "DM Sans", system-ui, sans-serif; }
 .quasar-shell[data-theme="light"], .quasar-preview[data-theme="light"] { color-scheme: light; }
 .quasar-shell-body { min-width: 0; }
 .quasar-sidebar {
-    display: flex;
     flex-direction: column;
     position: sticky;
     top: 0;
@@ -83,9 +82,7 @@ body { font-family: "DM Sans", system-ui, sans-serif; }
     background: var(--quasar-palette-appbar-background);
     color: var(--quasar-palette-appbar-text);
 }
-.quasar-topbar-identity, .quasar-topbar-actions { display: flex; align-items: center; gap: 8px; }
-.quasar-topbar-identity { min-width: 0; font-size: 11px; }
-.quasar-topbar-actions, .quasar-topbar-identity .quasar-icon-button { flex-shrink: 0; }
+.quasar-topbar-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .quasar-inline-form { display: inline-flex; margin: 0; }
 .quasar-topbar-subtitle { opacity: .75; }
 .quasar-main { padding: 24px 28px 32px; min-width: 0; width: 100%; }
@@ -110,9 +107,6 @@ body { font-family: "DM Sans", system-ui, sans-serif; }
 .quasar-theme-select { display: flex; align-items: center; gap: 5px; padding-left: 7px; border: 1px solid var(--quasar-palette-lines-inputs); border-radius: 4px; }
 .quasar-theme-select select { min-height: 30px; padding: 4px 5px; font: inherit; font-size: 11px; border: 0; background: transparent; color: inherit; }
 .quasar-theme-select option { background: var(--quasar-palette-surface); color: var(--quasar-palette-text-primary); }
-.quasar-nav-collapsed { grid-template-columns: minmax(0, 1fr); }
-.quasar-nav-collapsed .quasar-sidebar { display: none; }
-.quasar-nav-scrim { display: none; }
 .quasar-skip-link { position: fixed; top: -70px; left: 16px; padding: 12px; z-index: 1500; background: var(--quasar-palette-surface); color: var(--quasar-palette-text-primary); }
 .quasar-skip-link:focus { top: 10px; }
 .quasar-shell :is(a, button, input, select, summary):focus-visible { outline: 2px solid var(--quasar-palette-primary); outline-offset: 3px; }
@@ -230,9 +224,6 @@ body { font-family: "DM Sans", system-ui, sans-serif; }
 @media (max-width: 1200px) { .quasar-color-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 900px) {
     .quasar-shell { grid-template-columns: minmax(0, 1fr); }
-    .quasar-sidebar, .quasar-nav-collapsed .quasar-sidebar { display: block; position: fixed; top: 0; bottom: 0; left: 0; width: var(--quasar-sidebar-width); z-index: 50; transform: translateX(-100%); visibility: hidden; }
-    .quasar-nav-open .quasar-sidebar { transform: none; visibility: visible; }
-    .quasar-nav-scrim { display: block; position: fixed; inset: 0; z-index: 40; border: 0; background: #0006; }
     .quasar-topbar, .quasar-main { padding: 16px 20px; }
     .quasar-topbar-subtitle { display: none; }
     .quasar-appearance-grid { grid-template-columns: minmax(0, 1fr); }
@@ -240,7 +231,6 @@ body { font-family: "DM Sans", system-ui, sans-serif; }
 }
 @media (max-width: 600px) {
     .quasar-topbar, .quasar-main { padding: 14px; }
-    .quasar-topbar-identity > span { display: none; }
     .quasar-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .quasar-metric:nth-child(2) { border-right: 0; }
     .quasar-metric:nth-child(-n+2) { border-bottom: 1px solid var(--quasar-palette-divider); }
@@ -249,7 +239,6 @@ body { font-family: "DM Sans", system-ui, sans-serif; }
 }
 
 /* Fleet table: keep every column and action available on narrow screens. */
-.quasar-mobile-nav-toggle { display: none; }
 .quasar-view-selector { margin: 0; }
 .quasar-server-table { position: relative; width: 100%; border-collapse: collapse; text-align: left; white-space: nowrap; font-size: 12px; }
 .quasar-table-scroll { overflow-x: auto; }
@@ -267,13 +256,13 @@ body { font-family: "DM Sans", system-ui, sans-serif; }
 .quasar-server-actions .quasar-dashboard-actions { gap: 1px; flex-wrap: nowrap; }
 .quasar-server-actions .quasar-icon-button { width: 26px; height: 26px; }
 .quasar-server-actions .quasar-icon { width: 17px; height: 17px; }
-.quasar-icon-button:disabled { opacity: .4; cursor: default; }
+.quasar-icon-button:disabled, .quasar-icon-button[aria-disabled="true"] { opacity: .4; cursor: default; }
+.quasar-icon-button[aria-disabled="true"] { pointer-events: none; }
 .quasar-server-table td.quasar-server-detail { padding: 12px 16px; background: var(--quasar-palette-background); white-space: normal; }
 .quasar-servers-panel { margin-bottom: 18px; }
 .quasar-servers-panel > .quasar-notice { margin: 15px; }
 .quasar-agent-details { padding: 12px 15px; border-bottom: 1px solid var(--quasar-palette-table-lines); }
 .quasar-agent-details summary { cursor: pointer; font-weight: 600; margin-bottom: 8px; }
-@media (max-width: 900px) { .quasar-mobile-nav-toggle { display: inline-flex; } .quasar-desktop-nav-toggle { display: none; } }
 
 /* Native setup, fleet details and account settings. */
 .quasar-stack { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
@@ -290,6 +279,7 @@ body { font-family: "DM Sans", system-ui, sans-serif; }
 .quasar-stack p, .quasar-card-heading p { margin: 0; }
 .quasar-caption { font-size: 11px; }
 .quasar-text-secondary { color: var(--quasar-palette-text-secondary); }
+.quasar-muted { color: var(--quasar-palette-text-muted); }
 .quasar-tone-primary { --quasar-control-color: var(--quasar-palette-primary); --quasar-control-text: var(--quasar-palette-primary-contrast-text); }
 .quasar-tone-info { color: var(--quasar-palette-info); --quasar-control-color: var(--quasar-palette-info); --quasar-control-text: var(--quasar-palette-info-contrast-text); }
 .quasar-tone-success { --quasar-control-color: var(--quasar-palette-success); --quasar-control-text: var(--quasar-palette-success-contrast-text); }
@@ -297,6 +287,10 @@ body { font-family: "DM Sans", system-ui, sans-serif; }
 .quasar-tone-error { --quasar-control-color: var(--quasar-palette-error); --quasar-control-text: var(--quasar-palette-error-contrast-text); }
 .quasar-button-fill { background: var(--quasar-control-color, var(--quasar-palette-primary)); color: var(--quasar-control-text, var(--quasar-palette-primary-contrast-text)); border-color: transparent; }
 .quasar-button-fill:hover:not(:disabled) { background: var(--quasar-control-color, var(--quasar-palette-primary)); color: var(--quasar-control-text, var(--quasar-palette-primary-contrast-text)); filter: brightness(1.1); }
+/* A toned button or chip that is not filled shows its tone in its text, on hover too; an outlined one also in its border. */
+:is(.quasar-button, .quasar-chip)[class*="quasar-tone-"]:not(.quasar-tone-default, .quasar-variant-filled, .quasar-button-fill, .quasar-button-primary),
+:is(.quasar-button, .quasar-chip)[class*="quasar-tone-"]:not(.quasar-tone-default, .quasar-variant-filled, .quasar-button-fill, .quasar-button-primary):hover { color: var(--quasar-control-color, var(--quasar-palette-text-primary)); }
+:is(.quasar-button, .quasar-chip)[class*="quasar-tone-"]:not(.quasar-tone-default, .quasar-variant-filled, .quasar-variant-text, .quasar-button-fill, .quasar-button-primary) { border-color: var(--quasar-control-color, var(--quasar-palette-lines-inputs)); }
 .quasar-status { display: inline-flex; align-items: center; gap: 5px; }
 .quasar-status .quasar-icon { width: 14px; height: 14px; }
 .quasar-detail-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 12px; margin-bottom: 12px; }
@@ -387,10 +381,6 @@ body { font-family: "DM Sans", system-ui, sans-serif; }
 .quasar-sidebar-footer { margin-top: auto; padding: 18px 20px; border-top: 1px solid var(--quasar-palette-divider); display: grid; gap: 7px; font-size: 10px; color: var(--quasar-palette-drawer-text); }
 .quasar-sidebar-footer strong { font-weight: 500; display: flex; justify-content: space-between; gap: 10px; }
 .quasar-sidebar-footer > span { opacity: .8; }
-.quasar-breadcrumb { display: flex; align-items: center; gap: 9px; font-size: 12px; min-width: 0; }
-.quasar-breadcrumb a { color: inherit; text-decoration: none; opacity: .7; white-space: nowrap; }
-.quasar-breadcrumb a:hover { opacity: 1; }
-.quasar-breadcrumb [aria-current] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .quasar-user-name { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 .quasar-layout { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .quasar-layout-row { flex-direction: row; }
@@ -456,13 +446,13 @@ body { font-family: "DM Sans", system-ui, sans-serif; }
 .quasar-activity strong { font-size: 12px; font-weight: 500; }
 .quasar-activity li > div { overflow-wrap: anywhere; }
 .quasar-activity-name { display: block; margin: 4px 0 0; color: var(--quasar-palette-text-secondary); font-size: 11px; }
-.quasar-activity-details { container-type: inline-size; padding-inline-start: 14px; overflow-wrap: anywhere; }
+.quasar-activity-details { container: quasar-activity / inline-size; padding-inline-start: 14px; overflow-wrap: anywhere; }
 .quasar-activity-details > summary { cursor: pointer; }
 .quasar-activity-details > summary::marker { color: var(--quasar-palette-primary); }
 .quasar-activity-details > dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; margin: 8px 0 0; padding-top: 8px; border-top: 1px solid var(--quasar-palette-divider); font-size: 11px; }
 .quasar-activity-details dt { color: var(--quasar-palette-text-secondary); }
 .quasar-activity-details dd { margin: 0; }
-@container (max-width: 220px) {
+@container quasar-activity (max-width: 220px) {
     .quasar-activity-details > dl { grid-template-columns: minmax(0, 1fr); }
     .quasar-activity-details dt:not(:first-child) { margin-top: 4px; }
 }
@@ -666,8 +656,6 @@ body { font-family: "DM Sans", system-ui, sans-serif; }
 @media (max-width: 900px) {
     .quasar-appearance-grid { grid-template-columns: minmax(0, 1fr); }
     .quasar-appearance-preview { position: static; }
-    .quasar-sidebar, .quasar-nav-collapsed .quasar-sidebar { display: flex; }
-    .quasar-breadcrumb { font-size: 11px; }
 }
 @media (max-width: 600px) {
     .quasar-main { padding: 18px 14px 28px; }
@@ -681,7 +669,6 @@ body { font-family: "DM Sans", system-ui, sans-serif; }
     .quasar-console-toolbar .quasar-field { min-width: 0; flex: 1 1 100%; }
     .quasar-shell .mud-dialog-content { padding: 16px; }
     .quasar-shell .mud-dialog-title { padding: 16px; }
-    .quasar-breadcrumb > a, .quasar-breadcrumb > span[aria-hidden] { display: none; }
 }
 .quasar-server-menu { padding: 8px; width: 240px; max-width: calc(100vw - 24px); white-space: normal; background: var(--quasar-palette-surface); color: var(--quasar-palette-text-primary); border: 1px solid var(--quasar-palette-lines-default); border-radius: 6px; box-shadow: 0 8px 32px #0005; }
 .quasar-server-menu > strong { display: block; padding: 8px 10px 12px; font-size: 12px; border-bottom: 1px solid var(--quasar-palette-divider); margin-bottom: 5px; }
@@ -701,7 +688,7 @@ body { font-family: "DM Sans", system-ui, sans-serif; }
 /* Fleet cards use the same flat sections and compact rows as the list view.
    Equal fractional rows share the tallest card height, including live updates
    and expanded details, without clipping content or measuring it in JavaScript. */
-.quasar-card-cell { display: flex; min-width: 0; container-type: inline-size; }
+.quasar-card-cell { display: flex; min-width: 0; container: quasar-card-cell / inline-size; }
 .quasar-fleet-card { display: flex; flex-direction: column; flex: 1; min-width: 0; }
 .quasar-fleet-card [class*="quasar-tone-"]:not(.quasar-button-fill) { color: var(--quasar-control-color, inherit); }
 .quasar-fleet-card .quasar-card-heading { padding: 16px 18px 14px; }
@@ -741,7 +728,7 @@ body { font-family: "DM Sans", system-ui, sans-serif; }
 .quasar-cluster-summary .quasar-stack > :is(p, .quasar-notice, .quasar-progress) { margin: 12px 18px; }
 .quasar-cluster-summary .quasar-detail-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .quasar-cluster-summary .quasar-detail-metrics > div:nth-child(2n) { border-right: 0; }
-@container (max-width: 420px) {
+@container quasar-card-cell (max-width: 420px) {
     .quasar-card-facts { grid-template-columns: minmax(0, 1fr); }
     .quasar-fleet-card .quasar-detail-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .quasar-fleet-card .quasar-detail-metrics > div { padding: 12px 16px; }
@@ -756,30 +743,20 @@ body { font-family: "DM Sans", system-ui, sans-serif; }
 }
 
 /* World import forms share labels and controls across server and template flows. */
-.world-import-form { display: grid; gap: 8px; width: 100%; max-width: 48rem; margin-inline: auto; min-width: 0; }
-.world-import-form p { margin: 0 0 8px; }
-.world-import-form .quasar-field, .world-path-field > label { font-size: 12px; font-weight: 500; }
+.world-path-field > label { font-size: 12px; font-weight: 500; }
 .world-text-input { box-sizing: border-box; display: block; width: 100%; min-width: 0; min-height: 40px; padding: 9px 12px; border: 1px solid var(--quasar-palette-lines-inputs); border-radius: 4px; background: var(--quasar-palette-surface); color: var(--quasar-palette-text-primary); font: inherit; }
 textarea.world-text-input { min-height: 88px; resize: vertical; }
 .world-text-input:focus-visible { outline: 2px solid var(--quasar-palette-primary); outline-offset: 2px; }
-.world-import-form small, .world-path-field > small { display: block; font-size: 12px; line-height: 1.5; color: var(--quasar-palette-text-secondary); }
-.world-import-source { display: grid; gap: 12px; margin-block: 8px; min-width: 0; }
+.world-path-field > small { display: block; font-size: 12px; line-height: 1.5; color: var(--quasar-palette-text-secondary); }
 .world-source-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
 .world-path-field { display: grid; gap: 6px; min-width: 0; }
 .world-path-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: stretch; gap: 8px; }
 .world-path-controls > .quasar-button { margin: 0; min-height: 40px; }
 .world-form-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 4px; }
-.world-import-checkbox, .world-profile-options label { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; line-height: 1.5; }
-.world-import-checkbox input, .world-profile-options input { margin-top: 4px; flex-shrink: 0; accent-color: var(--quasar-palette-primary); }
-.world-profile-options { display: grid; gap: 10px; border: 1px solid var(--quasar-palette-divider); border-radius: 4px; padding: 12px; margin: 8px 0; min-width: 0; }
-.world-profile-options legend { padding-inline: 4px; font-weight: 600; }
-.world-import-ready { color: var(--quasar-palette-success); }
-.world-import-warning { padding: 10px 12px; border-inline-start: 3px solid var(--quasar-palette-warning); background: color-mix(in srgb, var(--quasar-palette-warning) 8%, transparent); }
 .worlds-tab-content { padding-top: 16px; }
 @media (max-width: 600px) {
     .world-path-controls { grid-template-columns: minmax(0, 1fr); }
     .world-path-controls > .quasar-button { justify-self: start; }
-    .world-import-form { max-width: 100%; }
 }
 
 #quasar-wasm-loading:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; margin-block: 1rem; }
@@ -870,6 +847,18 @@ html.quasar-dialog-open {
     color: var(--quasar-dialog-text);
     box-shadow: var(--quasar-dialog-shadow);
     color-scheme: inherit;
+}
+
+/* A grid is an inline-size container and has no content width of its own, so a dialog that holds one cannot size itself to fit
+   its content: it takes the width a dialog may have instead (on phones the narrow-window width below, 100% - 1rem). */
+.quasar-dialog:has(.quasar-grid) {
+    width: min(calc(100% - 2rem), var(--quasar-dialog-max-width));
+}
+
+@media (max-width: 600px) {
+    .quasar-dialog:has(.quasar-grid) {
+        width: min(calc(100% - 1rem), var(--quasar-dialog-max-width));
+    }
 }
 
 /* ::backdrop only paints for showModal(). Modeless dialogs use show(), so they
@@ -1199,7 +1188,8 @@ html.quasar-dialog-open {
     color: var(--quasar-palette-text-secondary);
 }
 
-.quasar-input input:not([type="checkbox"], [type="radio"]),
+/* A slider is a .quasar-input too, but its range input draws its own track and must not get a text box's border. */
+.quasar-input input:not([type="checkbox"], [type="radio"], [type="range"]),
 .quasar-input select {
     width: 100%;
     min-width: 0;
@@ -1248,6 +1238,8 @@ label.quasar-input-label {
 
 .quasar-input-required { color: var(--quasar-palette-error); }
 
+.quasar-input-reserve { min-height: 17px; }
+
 .quasar-input-hint {
     display: block;
     font-size: 10px;
@@ -1274,7 +1266,74 @@ label.quasar-input-label {
 .quasar-input.is-validating :is(input, select, textarea) { border-color: var(--quasar-palette-info); }
 .quasar-input[aria-busy="true"] { cursor: progress; }
 
+/* Field adornments: an icon before or after the input, and a clear button.
+   The wrapper exists only when a field uses one of them. */
+.quasar-input-control {
+    position: relative;
+    display: flex;
+    align-items: center;
+    min-width: 0;
+}
+
+.quasar-input-control.has-start input:not([type="checkbox"], [type="radio"]) { padding-left: 32px; }
+.quasar-input-control.has-end input:not([type="checkbox"], [type="radio"]) { padding-right: 32px; }
+.quasar-input-control.has-end-pair input:not([type="checkbox"], [type="radio"]) { padding-right: 58px; }
+
+.quasar-input-adornment,
+.quasar-input-action {
+    position: absolute;
+    top: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    transform: translateY(-50%);
+    color: var(--quasar-palette-text-secondary);
+}
+
+.quasar-input-adornment .quasar-icon,
+.quasar-input-action .quasar-icon { width: 16px; height: 16px; }
+
+.quasar-input-adornment.is-start { left: 6px; pointer-events: none; }
+.quasar-input-adornment.is-end,
+.quasar-input-action.is-end { right: 6px; }
+.quasar-input-adornment.is-end { pointer-events: none; }
+.quasar-input-action.is-clear { right: 6px; }
+.quasar-input-control.has-end-pair .quasar-input-action.is-clear { right: 32px; }
+
+.quasar-input-action {
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    cursor: pointer;
+}
+
+.quasar-input-action:hover:not(:disabled) {
+    background: var(--quasar-palette-hover-background);
+    color: var(--quasar-palette-hover-contrast-text);
+}
+
+.quasar-input-action:focus-visible {
+    outline: 2px solid var(--quasar-palette-primary);
+    outline-offset: 1px;
+}
+
+.quasar-input-action:disabled { opacity: .5; cursor: default; }
+
 .quasar-form { display: grid; gap: 12px; min-width: 0; }
+/* The status region for form messages that are not errors is always in the page, because a live region that appears together with
+   its text is often not announced. While it holds no message it is taken out of the layout (so it adds no grid gap) but stays a real
+   box, which keeps it in the accessibility tree; display: contents can drop it from there in some browsers. */
+.quasar-form-live:not(:has(*)) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+}
 
 .quasar-form-errors {
     padding: 10px 12px;
@@ -1380,6 +1439,7 @@ label.quasar-input-label {
 
 .quasar-chip-close:hover { background: var(--quasar-palette-hover-background); color: var(--quasar-palette-hover-contrast-text); }
 .quasar-chip-text { min-width: 0; overflow-wrap: anywhere; }
+.quasar-chip-group-items { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 
 .quasar-variant-filled.quasar-chip {
     background: var(--quasar-control-color, var(--quasar-palette-primary));
@@ -1420,7 +1480,10 @@ label.quasar-input-label {
 .quasar-tip-text::before { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 8px; }
 
 .quasar-tip:hover .quasar-tip-text,
-.quasar-tip:focus-within .quasar-tip-text { opacity: 1; pointer-events: auto; }
+.quasar-tip:focus-within .quasar-tip-text,
+.quasar-tip.is-touch-open .quasar-tip-text { opacity: 1; pointer-events: auto; }
+.quasar-tip:hover .quasar-tip-text { transition-delay: var(--quasar-tip-delay, 0ms); }
+.quasar-tip:focus-within .quasar-tip-text { transition-delay: 0ms; }
 
 /* Escape dismisses the tooltip until the pointer or focus leaves the control. */
 .quasar-tip.is-dismissed .quasar-tip-text { opacity: 0; pointer-events: none; }
@@ -1436,6 +1499,17 @@ label.quasar-input-label {
         position-area: top;
         position-try-fallbacks: flip-block, flip-inline;
     }
+
+    .quasar-tip-bottom > .quasar-tip-text { margin: 6px 0 0; position-area: bottom; }
+    .quasar-tip-start > .quasar-tip-text { margin: 0 6px 0 0; position-area: inline-start; }
+    .quasar-tip-end > .quasar-tip-text { margin: 0 0 0 6px; position-area: inline-end; }
+}
+
+/* Without anchor positioning the tooltip is placed against its wrapper. */
+@supports not (position-area: top) {
+    .quasar-tip-bottom > .quasar-tip-text { top: calc(100% + 6px); bottom: auto; }
+    .quasar-tip-start > .quasar-tip-text { top: 50%; bottom: auto; left: auto; right: calc(100% + 6px); transform: translateY(-50%); }
+    .quasar-tip-end > .quasar-tip-text { top: 50%; bottom: auto; left: calc(100% + 6px); transform: translateY(-50%); }
 }
 
 /* Checkbox and switch */
@@ -1524,6 +1598,13 @@ label.quasar-choice input {
 .quasar-list-item:hover { background: var(--quasar-palette-hover-background); color: var(--quasar-palette-hover-contrast-text); }
 .quasar-list-item[aria-current="page"] { color: var(--quasar-palette-primary); background: color-mix(in srgb, var(--quasar-palette-primary) 10%, transparent); }
 .quasar-list-item .quasar-icon { width: 16px; height: 16px; }
+/* A disabled item (a disabled link or button) looks inactive and does not light up under the pointer. */
+.quasar-list-item[aria-disabled="true"], .quasar-list-item:disabled {
+    opacity: var(--quasar-list-item-disabled-opacity, .5);
+    cursor: default;
+    background: none;
+    color: inherit;
+}
 
 /* Menus */
 .quasar-menu-trigger {
@@ -1562,14 +1643,89 @@ label.quasar-choice input {
     .quasar-menu {
         inset: auto;
         margin: 4px 0;
-        position-area: bottom span-right;
+        position-area: var(--quasar-pos-area, bottom span-right);
         position-try-fallbacks: flip-block, flip-inline;
     }
 }
 
 @media (max-width: 600px) {
-    .quasar-menu { inset: 0; margin: auto; position-area: none; }
+    .quasar-menu:not(.quasar-submenu):not(.quasar-context-menu) { inset: 0; margin: auto; position-area: none; }
 }
+
+/* Popovers: an anchored panel that can hold any control. */
+:where(.quasar-popover-trigger) {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 32px;
+    padding: 4px 8px;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+
+.quasar-popover-trigger:disabled { opacity: .6; cursor: default; }
+.quasar-popover-trigger:focus-visible { outline: 2px solid var(--quasar-palette-primary); outline-offset: 1px; }
+
+.quasar-popover {
+    min-width: 180px;
+    max-width: min(480px, calc(100vw - 16px));
+    max-height: min(360px, 60vh);
+    overflow: auto;
+    padding: 8px;
+    border: 1px solid var(--quasar-palette-lines-default);
+    border-radius: 6px;
+    background: var(--quasar-palette-surface);
+    color: var(--quasar-palette-text-primary);
+    box-shadow: 0 8px 32px #0004;
+}
+
+.quasar-popover::backdrop { background: transparent; }
+
+@supports (position-area: bottom) {
+    .quasar-popover {
+        inset: auto;
+        margin: 4px 0;
+        position-area: var(--quasar-pos-area, bottom span-right);
+        position-try-fallbacks: flip-block, flip-inline;
+    }
+
+    .quasar-popover.is-anchor-width { min-width: anchor-size(width); }
+}
+
+@media (max-width: 600px) {
+    .quasar-popover:not(.quasar-autocomplete-list) { inset: 0; margin: auto; position-area: none; }
+}
+
+/* Multi-select: a field-styled trigger over a list of checkboxes. */
+.quasar-multiselect-trigger {
+    width: 100%;
+    min-height: 32px;
+    justify-content: space-between;
+    padding: 6px 9px;
+    font-size: 12px;
+    border-color: var(--quasar-palette-lines-inputs);
+    background: var(--quasar-palette-surface);
+    color: var(--quasar-palette-text-primary);
+}
+
+.quasar-multiselect-trigger .quasar-icon { flex: 0 0 auto; width: 16px; height: 16px; }
+.quasar-multiselect-summary { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.quasar-multiselect-summary.is-placeholder { color: var(--quasar-palette-text-secondary); }
+.quasar-input.is-invalid .quasar-multiselect-trigger { border-color: var(--quasar-palette-error); }
+.quasar-multiselect-options { display: grid; gap: 2px; }
+label.quasar-multiselect-option { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 4px; cursor: pointer; }
+label.quasar-multiselect-option:hover { background: var(--quasar-palette-hover-background); color: var(--quasar-palette-hover-contrast-text); }
+
+/* Autocomplete: a text input with a listbox of suggestions. */
+.quasar-autocomplete-list { margin: 4px 0; padding: 4px; list-style: none; box-sizing: border-box; }
+.quasar-autocomplete-option { padding: 6px 10px; border-radius: 4px; font-size: 12px; cursor: pointer; }
+.quasar-autocomplete-option:hover,
+.quasar-autocomplete-option.is-active { background: var(--quasar-palette-hover-background); color: var(--quasar-palette-hover-contrast-text); }
+.quasar-autocomplete-option[aria-disabled="true"] { opacity: .5; cursor: default; background: none; color: inherit; }
 
 .quasar-menu-item {
     display: flex;
@@ -1662,14 +1818,14 @@ label.quasar-choice input {
 
 .quasar-table caption {
     padding: 10px 14px;
-    text-align: left;
+    text-align: start;
     font-weight: 600;
     color: var(--quasar-palette-text-secondary);
     border-bottom: 1px solid var(--quasar-palette-divider);
 }
 
 .quasar-table th,
-.quasar-table td { padding: 8px 12px; border-bottom: 1px solid var(--quasar-palette-table-lines); text-align: left; vertical-align: top; }
+.quasar-table td { padding: 8px 12px; border-bottom: 1px solid var(--quasar-palette-table-lines); text-align: start; vertical-align: top; }
 
 .quasar-table th {
     position: relative;
@@ -1710,8 +1866,8 @@ label.quasar-choice input {
         & thead th { padding: 4px 8px; border: 0; }
         & tbody tr { padding: 6px 0; border-bottom: 1px solid var(--quasar-palette-table-lines); }
         & tbody tr:last-child { border-bottom: 0; }
-        & td { display: flex; gap: 12px; justify-content: space-between; padding: 4px 12px; border: 0; text-align: right; }
-        & td[data-label]::before { content: attr(data-label); flex: 0 0 auto; font-weight: 600; text-align: left; color: var(--quasar-palette-text-secondary); }
+        & td { display: flex; gap: 12px; justify-content: space-between; padding: 4px 12px; border: 0; text-align: end; }
+        & td[data-label]::before { content: attr(data-label); flex: 0 0 auto; font-weight: 600; text-align: start; color: var(--quasar-palette-text-secondary); }
     }
 }
 
@@ -1723,8 +1879,8 @@ label.quasar-choice input {
         & thead th { padding: 4px 8px; border: 0; }
         & tbody tr { padding: 6px 0; border-bottom: 1px solid var(--quasar-palette-table-lines); }
         & tbody tr:last-child { border-bottom: 0; }
-        & td { display: flex; gap: 12px; justify-content: space-between; padding: 4px 12px; border: 0; text-align: right; }
-        & td[data-label]::before { content: attr(data-label); flex: 0 0 auto; font-weight: 600; text-align: left; color: var(--quasar-palette-text-secondary); }
+        & td { display: flex; gap: 12px; justify-content: space-between; padding: 4px 12px; border: 0; text-align: end; }
+        & td[data-label]::before { content: attr(data-label); flex: 0 0 auto; font-weight: 600; text-align: start; color: var(--quasar-palette-text-secondary); }
     }
 }
 
@@ -1736,12 +1892,12 @@ label.quasar-choice input {
         & thead th { padding: 4px 8px; border: 0; }
         & tbody tr { padding: 6px 0; border-bottom: 1px solid var(--quasar-palette-table-lines); }
         & tbody tr:last-child { border-bottom: 0; }
-        & td { display: flex; gap: 12px; justify-content: space-between; padding: 4px 12px; border: 0; text-align: right; }
-        & td[data-label]::before { content: attr(data-label); flex: 0 0 auto; font-weight: 600; text-align: left; color: var(--quasar-palette-text-secondary); }
+        & td { display: flex; gap: 12px; justify-content: space-between; padding: 4px 12px; border: 0; text-align: end; }
+        & td[data-label]::before { content: attr(data-label); flex: 0 0 auto; font-weight: 600; text-align: start; color: var(--quasar-palette-text-secondary); }
     }
 }
 .quasar-table th.quasar-table-align-center, .quasar-table td.quasar-table-align-center { text-align: center; }
-.quasar-table th.quasar-table-align-end, .quasar-table td.quasar-table-align-end { text-align: right; }
+.quasar-table th.quasar-table-align-end, .quasar-table td.quasar-table-align-end { text-align: end; }
 .quasar-table th.quasar-table-align-center .quasar-table-sort { justify-content: center; }
 .quasar-table th.quasar-table-align-end .quasar-table-sort { justify-content: flex-end; }
 
@@ -1778,6 +1934,17 @@ label.quasar-choice input {
 }
 
 .quasar-table-pages { display: flex; flex-wrap: wrap; gap: 3px; }
+.quasar-table-pagesize { display: inline-flex; align-items: center; gap: var(--quasar-table-pagesize-gap, 6px); }
+.quasar-table-pagesize-select {
+    min-height: var(--quasar-table-pagesize-height, 28px);
+    padding: var(--quasar-table-pagesize-padding, 3px 6px);
+    border: var(--quasar-table-pagesize-border-width, 1px) solid var(--quasar-palette-lines-default);
+    border-radius: var(--quasar-table-pagesize-radius, 4px);
+    background: var(--quasar-palette-surface);
+    color: var(--quasar-palette-text-primary);
+    font: inherit;
+}
+.quasar-table-pagesize-select:focus-visible { outline: var(--quasar-focus-width, 2px) solid var(--quasar-palette-primary); outline-offset: var(--quasar-table-pagesize-focus-offset, 1px); }
 
 .quasar-page-button {
     min-width: 28px;
@@ -1825,8 +1992,28 @@ label.quasar-choice input {
 
 .quasar-copyable-path-button { flex: 0 0 auto; margin-left: 2px; vertical-align: middle; }
 
-/* 12-column grid utilities. */
-.quasar-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 12px; min-width: 0; }
+/* 12-column grid utilities. Columns with a breakpoint follow the width of the grid they sit in, not the window,
+   so a grid in a plugin pane, a dialog or beside the sidebar lays out for the space it really has.
+   Add .quasar-grid-viewport to a grid to follow the window width instead. Add .quasar-grid-auto for as many
+   columns as fit (minimum width from --quasar-grid-min) with no breakpoints. */
+.quasar-grid {
+    /* The gap is a step count times the theme's step size: 3 x 4px = 12px by default. QuasarGrid's Spacing writes only the
+       count on its own element, so this default also keeps a grid inside it from inheriting that count. A theme that sets
+       --quasar-grid-gap forces one fixed gap on every grid. The --quasar-grid-own-* values are QuasarGrid's per-grid settings;
+       every grid resets them for itself, so they are not inherited, while the theme tokens still are. */
+    --quasar-grid-spacing: 3;
+    --quasar-grid-own-min: initial;
+    --quasar-grid-own-intrinsic-width: initial;
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    gap: var(--quasar-grid-gap, calc(var(--quasar-grid-spacing) * var(--quasar-grid-unit, 4px)));
+    min-width: 0;
+    container: quasar-grid / inline-size;
+    /* Inline-size containment gives the grid no width of its own, so in a shrink-to-fit parent (a flex item, an inline-flex box,
+       a table cell, a dialog of your own width) it would shrink to the gaps. This is the width it takes there. A grid in a block
+       parent still fills the line, and a grid with a width of its own keeps it. */
+    contain-intrinsic-inline-size: var(--quasar-grid-own-intrinsic-width, var(--quasar-grid-intrinsic-width, 24rem));
+}
 .quasar-col-1 { grid-column: span 1; }
 .quasar-col-2 { grid-column: span 2; }
 .quasar-col-3 { grid-column: span 3; }
@@ -1840,58 +2027,1240 @@ label.quasar-choice input {
 .quasar-col-11 { grid-column: span 11; }
 .quasar-col-12 { grid-column: span 12; }
 
+/* Breakpoints measured against the grid (the default). */
+@container quasar-grid (min-width: 600px) {
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-sm-1 { grid-column: span 1; }
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-sm-2 { grid-column: span 2; }
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-sm-3 { grid-column: span 3; }
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-sm-4 { grid-column: span 4; }
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-sm-5 { grid-column: span 5; }
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-sm-6 { grid-column: span 6; }
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-sm-7 { grid-column: span 7; }
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-sm-8 { grid-column: span 8; }
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-sm-9 { grid-column: span 9; }
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-sm-10 { grid-column: span 10; }
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-sm-11 { grid-column: span 11; }
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-sm-12 { grid-column: span 12; }
+}
+
+@container quasar-grid (min-width: 960px) {
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-md-1 { grid-column: span 1; }
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-md-2 { grid-column: span 2; }
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-md-3 { grid-column: span 3; }
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-md-4 { grid-column: span 4; }
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-md-5 { grid-column: span 5; }
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-md-6 { grid-column: span 6; }
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-md-7 { grid-column: span 7; }
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-md-8 { grid-column: span 8; }
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-md-9 { grid-column: span 9; }
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-md-10 { grid-column: span 10; }
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-md-11 { grid-column: span 11; }
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-md-12 { grid-column: span 12; }
+}
+
+@container quasar-grid (min-width: 1280px) {
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-lg-1 { grid-column: span 1; }
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-lg-2 { grid-column: span 2; }
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-lg-3 { grid-column: span 3; }
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-lg-4 { grid-column: span 4; }
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-lg-5 { grid-column: span 5; }
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-lg-6 { grid-column: span 6; }
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-lg-7 { grid-column: span 7; }
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-lg-8 { grid-column: span 8; }
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-lg-9 { grid-column: span 9; }
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-lg-10 { grid-column: span 10; }
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-lg-11 { grid-column: span 11; }
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-lg-12 { grid-column: span 12; }
+}
+
+@container quasar-grid (min-width: 1920px) {
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-xl-1 { grid-column: span 1; }
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-xl-2 { grid-column: span 2; }
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-xl-3 { grid-column: span 3; }
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-xl-4 { grid-column: span 4; }
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-xl-5 { grid-column: span 5; }
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-xl-6 { grid-column: span 6; }
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-xl-7 { grid-column: span 7; }
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-xl-8 { grid-column: span 8; }
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-xl-9 { grid-column: span 9; }
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-xl-10 { grid-column: span 10; }
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-xl-11 { grid-column: span 11; }
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-xl-12 { grid-column: span 12; }
+}
+
+@container quasar-grid (min-width: 2560px) {
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-xxl-1 { grid-column: span 1; }
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-xxl-2 { grid-column: span 2; }
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-xxl-3 { grid-column: span 3; }
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-xxl-4 { grid-column: span 4; }
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-xxl-5 { grid-column: span 5; }
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-xxl-6 { grid-column: span 6; }
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-xxl-7 { grid-column: span 7; }
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-xxl-8 { grid-column: span 8; }
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-xxl-9 { grid-column: span 9; }
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-xxl-10 { grid-column: span 10; }
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-xxl-11 { grid-column: span 11; }
+    :where(.quasar-grid:not(.quasar-grid-viewport)) > .quasar-col-xxl-12 { grid-column: span 12; }
+}
+
+/* Breakpoints measured against the window, as MudBlazor does. */
 @media (min-width: 600px) {
-    .quasar-col-sm-1 { grid-column: span 1; }
-    .quasar-col-sm-2 { grid-column: span 2; }
-    .quasar-col-sm-3 { grid-column: span 3; }
-    .quasar-col-sm-4 { grid-column: span 4; }
-    .quasar-col-sm-5 { grid-column: span 5; }
-    .quasar-col-sm-6 { grid-column: span 6; }
-    .quasar-col-sm-7 { grid-column: span 7; }
-    .quasar-col-sm-8 { grid-column: span 8; }
-    .quasar-col-sm-9 { grid-column: span 9; }
-    .quasar-col-sm-10 { grid-column: span 10; }
-    .quasar-col-sm-11 { grid-column: span 11; }
-    .quasar-col-sm-12 { grid-column: span 12; }
+    .quasar-grid-viewport > .quasar-col-sm-1 { grid-column: span 1; }
+    .quasar-grid-viewport > .quasar-col-sm-2 { grid-column: span 2; }
+    .quasar-grid-viewport > .quasar-col-sm-3 { grid-column: span 3; }
+    .quasar-grid-viewport > .quasar-col-sm-4 { grid-column: span 4; }
+    .quasar-grid-viewport > .quasar-col-sm-5 { grid-column: span 5; }
+    .quasar-grid-viewport > .quasar-col-sm-6 { grid-column: span 6; }
+    .quasar-grid-viewport > .quasar-col-sm-7 { grid-column: span 7; }
+    .quasar-grid-viewport > .quasar-col-sm-8 { grid-column: span 8; }
+    .quasar-grid-viewport > .quasar-col-sm-9 { grid-column: span 9; }
+    .quasar-grid-viewport > .quasar-col-sm-10 { grid-column: span 10; }
+    .quasar-grid-viewport > .quasar-col-sm-11 { grid-column: span 11; }
+    .quasar-grid-viewport > .quasar-col-sm-12 { grid-column: span 12; }
 }
 
 @media (min-width: 960px) {
-    .quasar-col-md-1 { grid-column: span 1; }
-    .quasar-col-md-2 { grid-column: span 2; }
-    .quasar-col-md-3 { grid-column: span 3; }
-    .quasar-col-md-4 { grid-column: span 4; }
-    .quasar-col-md-5 { grid-column: span 5; }
-    .quasar-col-md-6 { grid-column: span 6; }
-    .quasar-col-md-7 { grid-column: span 7; }
-    .quasar-col-md-8 { grid-column: span 8; }
-    .quasar-col-md-9 { grid-column: span 9; }
-    .quasar-col-md-10 { grid-column: span 10; }
-    .quasar-col-md-11 { grid-column: span 11; }
-    .quasar-col-md-12 { grid-column: span 12; }
+    .quasar-grid-viewport > .quasar-col-md-1 { grid-column: span 1; }
+    .quasar-grid-viewport > .quasar-col-md-2 { grid-column: span 2; }
+    .quasar-grid-viewport > .quasar-col-md-3 { grid-column: span 3; }
+    .quasar-grid-viewport > .quasar-col-md-4 { grid-column: span 4; }
+    .quasar-grid-viewport > .quasar-col-md-5 { grid-column: span 5; }
+    .quasar-grid-viewport > .quasar-col-md-6 { grid-column: span 6; }
+    .quasar-grid-viewport > .quasar-col-md-7 { grid-column: span 7; }
+    .quasar-grid-viewport > .quasar-col-md-8 { grid-column: span 8; }
+    .quasar-grid-viewport > .quasar-col-md-9 { grid-column: span 9; }
+    .quasar-grid-viewport > .quasar-col-md-10 { grid-column: span 10; }
+    .quasar-grid-viewport > .quasar-col-md-11 { grid-column: span 11; }
+    .quasar-grid-viewport > .quasar-col-md-12 { grid-column: span 12; }
 }
 
 @media (min-width: 1280px) {
-    .quasar-col-lg-1 { grid-column: span 1; }
-    .quasar-col-lg-2 { grid-column: span 2; }
-    .quasar-col-lg-3 { grid-column: span 3; }
-    .quasar-col-lg-4 { grid-column: span 4; }
-    .quasar-col-lg-5 { grid-column: span 5; }
-    .quasar-col-lg-6 { grid-column: span 6; }
-    .quasar-col-lg-7 { grid-column: span 7; }
-    .quasar-col-lg-8 { grid-column: span 8; }
-    .quasar-col-lg-9 { grid-column: span 9; }
-    .quasar-col-lg-10 { grid-column: span 10; }
-    .quasar-col-lg-11 { grid-column: span 11; }
-    .quasar-col-lg-12 { grid-column: span 12; }
+    .quasar-grid-viewport > .quasar-col-lg-1 { grid-column: span 1; }
+    .quasar-grid-viewport > .quasar-col-lg-2 { grid-column: span 2; }
+    .quasar-grid-viewport > .quasar-col-lg-3 { grid-column: span 3; }
+    .quasar-grid-viewport > .quasar-col-lg-4 { grid-column: span 4; }
+    .quasar-grid-viewport > .quasar-col-lg-5 { grid-column: span 5; }
+    .quasar-grid-viewport > .quasar-col-lg-6 { grid-column: span 6; }
+    .quasar-grid-viewport > .quasar-col-lg-7 { grid-column: span 7; }
+    .quasar-grid-viewport > .quasar-col-lg-8 { grid-column: span 8; }
+    .quasar-grid-viewport > .quasar-col-lg-9 { grid-column: span 9; }
+    .quasar-grid-viewport > .quasar-col-lg-10 { grid-column: span 10; }
+    .quasar-grid-viewport > .quasar-col-lg-11 { grid-column: span 11; }
+    .quasar-grid-viewport > .quasar-col-lg-12 { grid-column: span 12; }
 }
+
+@media (min-width: 1920px) {
+    .quasar-grid-viewport > .quasar-col-xl-1 { grid-column: span 1; }
+    .quasar-grid-viewport > .quasar-col-xl-2 { grid-column: span 2; }
+    .quasar-grid-viewport > .quasar-col-xl-3 { grid-column: span 3; }
+    .quasar-grid-viewport > .quasar-col-xl-4 { grid-column: span 4; }
+    .quasar-grid-viewport > .quasar-col-xl-5 { grid-column: span 5; }
+    .quasar-grid-viewport > .quasar-col-xl-6 { grid-column: span 6; }
+    .quasar-grid-viewport > .quasar-col-xl-7 { grid-column: span 7; }
+    .quasar-grid-viewport > .quasar-col-xl-8 { grid-column: span 8; }
+    .quasar-grid-viewport > .quasar-col-xl-9 { grid-column: span 9; }
+    .quasar-grid-viewport > .quasar-col-xl-10 { grid-column: span 10; }
+    .quasar-grid-viewport > .quasar-col-xl-11 { grid-column: span 11; }
+    .quasar-grid-viewport > .quasar-col-xl-12 { grid-column: span 12; }
+}
+
+@media (min-width: 2560px) {
+    .quasar-grid-viewport > .quasar-col-xxl-1 { grid-column: span 1; }
+    .quasar-grid-viewport > .quasar-col-xxl-2 { grid-column: span 2; }
+    .quasar-grid-viewport > .quasar-col-xxl-3 { grid-column: span 3; }
+    .quasar-grid-viewport > .quasar-col-xxl-4 { grid-column: span 4; }
+    .quasar-grid-viewport > .quasar-col-xxl-5 { grid-column: span 5; }
+    .quasar-grid-viewport > .quasar-col-xxl-6 { grid-column: span 6; }
+    .quasar-grid-viewport > .quasar-col-xxl-7 { grid-column: span 7; }
+    .quasar-grid-viewport > .quasar-col-xxl-8 { grid-column: span 8; }
+    .quasar-grid-viewport > .quasar-col-xxl-9 { grid-column: span 9; }
+    .quasar-grid-viewport > .quasar-col-xxl-10 { grid-column: span 10; }
+    .quasar-grid-viewport > .quasar-col-xxl-11 { grid-column: span 11; }
+    .quasar-grid-viewport > .quasar-col-xxl-12 { grid-column: span 12; }
+}
+
+/* Intrinsic columns: as many as fit, no breakpoints. Column classes on the items are ignored. */
+.quasar-grid-auto { grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--quasar-grid-own-min, var(--quasar-grid-min, 16rem))), 1fr)); }
+.quasar-grid-auto > [class*="quasar-col-"] { grid-column: auto; }
 
 @media (prefers-reduced-motion: reduce) {
     .quasar-switch-track,
-    .quasar-switch-track::after,
-    .quasar-tip-text {
+    .quasar-switch-track::after {
         transition: none;
+    }
+    /* Keeps the show delay: only the fade is dropped. */
+    .quasar-tip-text {
+        transition-duration: .01ms;
     }
 
     .quasar-button-spinner { animation-duration: 2.4s; }
     .quasar-table-progress::after { animation: none; width: 100%; opacity: .5; }
+}
+
+/* ==========================================================================
+   Native control extras: layout, display, navigation and input controls.
+   Each control owns its classes. Tone comes from --quasar-control-color, set by
+   the quasar-tone-* classes.
+   ========================================================================== */
+
+/* Badge */
+.quasar-badge-host { position: relative; display: inline-flex; }
+.quasar-badge {
+    position: absolute;
+    top: 0;
+    right: 0;
+    transform: translate(35%, -35%);
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 8px;
+    background: var(--quasar-control-color, var(--quasar-palette-error));
+    color: var(--quasar-control-text, var(--quasar-palette-error-contrast-text));
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 1;
+    pointer-events: none;
+}
+.quasar-badge.is-dot { min-width: 8px; width: 8px; height: 8px; padding: 0; border-radius: 50%; transform: translate(30%, -30%); }
+.quasar-badge.is-inline { position: static; transform: none; margin-inline-start: 6px; }
+
+/* Avatar */
+.quasar-avatar {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    width: 36px;
+    height: 36px;
+    min-height: 0;
+    padding: 0;
+    overflow: hidden;
+    border-radius: 50%;
+    background: var(--quasar-control-color, var(--quasar-palette-lines-default));
+    color: var(--quasar-control-text, var(--quasar-palette-text-primary));
+    font-size: 13px;
+    font-weight: 600;
+    user-select: none;
+}
+.quasar-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.quasar-avatar.quasar-size-small { width: 28px; height: 28px; padding: 0; font-size: 11px; }
+.quasar-avatar.quasar-size-large { width: 48px; height: 48px; padding: 0; font-size: 16px; }
+
+/* Divider */
+.quasar-divider.is-inset { margin-inline: 16px; width: auto; }
+.quasar-divider.is-vertical { display: inline-block; width: 1px; height: auto; min-height: 1em; margin: 0 8px; border: 0; border-left: 1px solid var(--quasar-palette-divider); }
+
+/* Card */
+.quasar-card {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    border: 1px solid var(--quasar-palette-lines-default);
+    border-radius: 6px;
+    background: var(--quasar-palette-surface);
+    color: var(--quasar-palette-text-primary);
+}
+.quasar-card.is-elevated { box-shadow: 0 4px 16px #0003; }
+.quasar-card-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--quasar-palette-divider); }
+.quasar-card-title { font-size: 14px; font-weight: 700; }
+.quasar-card-subtitle { font-size: 11px; color: var(--quasar-palette-text-secondary); }
+.quasar-card-header-actions { display: flex; align-items: center; gap: 8px; }
+.quasar-card-body { flex: 1 1 auto; min-width: 0; padding: 16px; }
+.quasar-card.is-flush > .quasar-card-body { padding: 0; }
+.quasar-card-footer { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--quasar-palette-divider); }
+
+/* App bar */
+.quasar-appbar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 56px;
+    padding: 0 16px;
+    background: var(--quasar-palette-appbar-background, var(--quasar-palette-surface));
+    color: var(--quasar-palette-appbar-text, var(--quasar-palette-text-primary));
+    border-bottom: 1px solid var(--quasar-palette-lines-default);
+}
+.quasar-appbar.is-dense { min-height: 44px; }
+.quasar-appbar.is-sticky { position: sticky; top: 0; z-index: 30; }
+.quasar-appbar-start, .quasar-appbar-actions { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+.quasar-appbar-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-weight: 700; }
+.quasar-appbar-main { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; }
+
+/* Drawer. Wide screens keep it in the layout's first column; narrow screens
+   slide it over the page with a backdrop. State lives in data-open (wide) and
+   data-overlay-open (narrow), switched by quasar-ui.js. */
+.quasar-drawer {
+    display: none;
+    flex-direction: column;
+    width: var(--quasar-sidebar-width, 240px);
+    max-width: 85vw;
+    background: var(--quasar-palette-drawer-background, var(--quasar-palette-surface));
+    color: var(--quasar-palette-drawer-text, var(--quasar-palette-text-primary));
+    border-inline-end: 1px solid var(--quasar-palette-lines-default);
+    outline: none;
+}
+.quasar-drawer[data-side="end"] { border-inline-end: 0; border-inline-start: 1px solid var(--quasar-palette-lines-default); }
+.quasar-drawer[data-open] { display: flex; }
+.quasar-drawer-header { flex: 0 0 auto; }
+.quasar-drawer-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.quasar-drawer-footer { flex: 0 0 auto; }
+.quasar-drawer-scrim { display: none; }
+
+@media (max-width: 900px) {
+    .quasar-drawer {
+        display: flex;
+        position: fixed;
+        top: 0;
+        bottom: 0;
+        inset-inline-start: 0;
+        z-index: 50;
+        transform: translateX(-100%);
+        visibility: hidden;
+        transition: transform .18s ease, visibility 0s linear .18s;
+    }
+    .quasar-drawer[data-side="end"] { inset-inline-start: auto; inset-inline-end: 0; transform: translateX(100%); }
+    .quasar-drawer[data-overlay-open] { transform: none; visibility: visible; transition: transform .18s ease; }
+    .quasar-drawer[data-overlay-open] ~ .quasar-drawer-scrim {
+        display: block;
+        position: fixed;
+        inset: 0;
+        z-index: 40;
+        border: 0;
+        background: #0006;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .quasar-drawer, .quasar-drawer[data-overlay-open] { transition: none; }
+}
+
+/* A layout that holds a drawer in its first column drops the column when the
+   drawer is closed on a wide screen. */
+@media not all and (max-width: 900px) {
+    .quasar-shell:has(> .quasar-drawer:not([data-open])) { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Skeleton */
+.quasar-skeleton {
+    display: block;
+    background: linear-gradient(90deg, var(--quasar-palette-lines-default) 25%, color-mix(in srgb, var(--quasar-palette-lines-default) 50%, var(--quasar-palette-surface)) 50%, var(--quasar-palette-lines-default) 75%);
+    background-size: 200% 100%;
+    animation: quasar-skeleton-shimmer 1.4s linear infinite;
+    border-radius: 4px;
+}
+.quasar-skeleton.is-text { height: 1em; width: 100%; margin: 0.3em 0; }
+.quasar-skeleton.is-rect { height: 96px; width: 100%; }
+.quasar-skeleton.is-circle { width: 40px; height: 40px; border-radius: 50%; }
+.quasar-skeleton-lines { display: block; width: 100%; }
+.quasar-skeleton-lines .quasar-skeleton.is-last { width: 60%; }
+@keyframes quasar-skeleton-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .quasar-skeleton { animation: none; } }
+
+/* Spinner */
+.quasar-spinner { display: inline-flex; width: 24px; height: 24px; color: var(--quasar-control-color, var(--quasar-palette-primary)); }
+.quasar-spinner.quasar-size-small { width: 16px; height: 16px; padding: 0; min-height: 0; }
+.quasar-spinner.quasar-size-large { width: 40px; height: 40px; padding: 0; min-height: 0; }
+.quasar-spinner svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+.quasar-spinner-track { stroke: var(--quasar-palette-lines-default); stroke-width: 3; }
+.quasar-spinner-arc { stroke: currentColor; stroke-width: 3; stroke-linecap: round; }
+.quasar-spinner.is-indeterminate svg { animation: quasar-spinner-rotate 1s linear infinite; }
+@keyframes quasar-spinner-rotate { from { transform: rotate(-90deg); } to { transform: rotate(270deg); } }
+@media (prefers-reduced-motion: reduce) { .quasar-spinner.is-indeterminate svg { animation-duration: 3s; } }
+
+/* Button group */
+.quasar-button-group { display: inline-flex; }
+.quasar-button-group > .quasar-button { border-radius: 0; }
+.quasar-button-group > .quasar-button + .quasar-button { margin-inline-start: -1px; }
+.quasar-button-group > .quasar-button:first-child { border-start-start-radius: 4px; border-end-start-radius: 4px; }
+.quasar-button-group > .quasar-button:last-child { border-start-end-radius: 4px; border-end-end-radius: 4px; }
+.quasar-button-group > .quasar-button:focus-visible { position: relative; z-index: 1; }
+
+/* Breadcrumbs */
+.quasar-breadcrumbs ol { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 0; margin: 0; padding: 0; list-style: none; font-size: 12px; }
+.quasar-breadcrumbs li + li::before { content: "/"; margin: 0 8px; color: var(--quasar-palette-text-secondary); }
+.quasar-breadcrumbs a { color: var(--quasar-palette-primary); text-decoration: none; }
+.quasar-breadcrumbs a:hover { text-decoration: underline; }
+.quasar-breadcrumbs [aria-current="page"] { font-weight: 600; color: var(--quasar-palette-text-primary); }
+
+/* Pagination */
+.quasar-pagination ul { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.quasar-pagination-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 32px;
+    min-height: 32px;
+    padding: 4px 8px;
+    border: 1px solid var(--quasar-palette-lines-inputs);
+    border-radius: 4px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+}
+.quasar-pagination-button .quasar-icon { width: 16px; height: 16px; }
+.quasar-pagination-button:hover:not(:disabled) { background: var(--quasar-palette-hover-background); color: var(--quasar-palette-hover-contrast-text); }
+.quasar-pagination-button.is-current { background: var(--quasar-palette-primary); border-color: var(--quasar-palette-primary); color: var(--quasar-palette-primary-contrast-text); font-weight: 600; }
+.quasar-pagination-button:disabled { opacity: .5; cursor: default; }
+.quasar-pagination-button:focus-visible { outline: 2px solid var(--quasar-palette-primary); outline-offset: 1px; }
+.quasar-page-gap { padding: 0 4px; color: var(--quasar-palette-text-secondary); }
+
+/* Stepper */
+.quasar-stepper { display: flex; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.quasar-stepper.is-vertical { flex-direction: column; }
+.quasar-step { flex: 1 1 0; min-width: 0; position: relative; }
+.quasar-step-body, .quasar-step-button { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 6px 8px; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
+.quasar-step-button { cursor: pointer; border-radius: 4px; }
+.quasar-step-button:hover { background: var(--quasar-palette-hover-background); color: var(--quasar-palette-hover-contrast-text); }
+.quasar-step-button:focus-visible { outline: 2px solid var(--quasar-palette-primary); outline-offset: 1px; }
+.quasar-step-marker {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    border: 1px solid var(--quasar-palette-lines-inputs);
+    border-radius: 50%;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--quasar-palette-text-secondary);
+}
+.quasar-step-marker .quasar-icon { width: 14px; height: 14px; }
+.quasar-step.is-current .quasar-step-marker { background: var(--quasar-palette-primary); border-color: var(--quasar-palette-primary); color: var(--quasar-palette-primary-contrast-text); }
+.quasar-step.is-complete .quasar-step-marker { border-color: var(--quasar-palette-success); color: var(--quasar-palette-success); }
+.quasar-step.is-error .quasar-step-marker { border-color: var(--quasar-palette-error); color: var(--quasar-palette-error); }
+.quasar-step-text { display: grid; min-width: 0; }
+.quasar-step-title { font-size: 12px; font-weight: 600; }
+.quasar-step.is-upcoming .quasar-step-title { color: var(--quasar-palette-text-secondary); }
+.quasar-step-description { font-size: 11px; color: var(--quasar-palette-text-secondary); }
+
+/* Toggle group */
+.quasar-toggle-group { display: inline-flex; }
+.quasar-toggle-option {
+    min-height: 32px;
+    padding: 6px 12px;
+    border: 1px solid var(--quasar-palette-lines-inputs);
+    background: var(--quasar-palette-surface);
+    color: var(--quasar-palette-text-primary);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+}
+.quasar-toggle-option + .quasar-toggle-option { margin-inline-start: -1px; }
+.quasar-toggle-option:first-child { border-start-start-radius: 4px; border-end-start-radius: 4px; }
+.quasar-toggle-option:last-child { border-start-end-radius: 4px; border-end-end-radius: 4px; }
+.quasar-toggle-option:hover:not(:disabled) { background: var(--quasar-palette-hover-background); color: var(--quasar-palette-hover-contrast-text); }
+.quasar-toggle-option.is-selected { background: var(--quasar-palette-primary); border-color: var(--quasar-palette-primary); color: var(--quasar-palette-primary-contrast-text); position: relative; z-index: 1; }
+.quasar-toggle-option:disabled { opacity: .5; cursor: default; }
+.quasar-toggle-option:focus-visible { outline: 2px solid var(--quasar-palette-primary); outline-offset: 1px; z-index: 2; position: relative; }
+
+/* Slider */
+.quasar-slider-row { display: flex; align-items: center; gap: 12px; }
+.quasar-slider input[type="range"] { flex: 1 1 auto; min-width: 0; min-height: 24px; accent-color: var(--quasar-palette-primary); }
+.quasar-slider-value { flex: 0 0 auto; min-width: 3ch; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--quasar-palette-text-primary); }
+
+/* File upload */
+.quasar-file-drop { position: relative; }
+.quasar-file-input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.quasar-file-zone {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 20px 16px;
+    border: 2px dashed var(--quasar-palette-lines-inputs);
+    border-radius: 6px;
+    color: var(--quasar-palette-text-secondary);
+    font-size: 12px;
+    text-align: center;
+}
+.quasar-file-zone .quasar-icon { width: 20px; height: 20px; }
+.quasar-file-drop:hover .quasar-file-zone { border-color: var(--quasar-palette-primary); color: var(--quasar-palette-text-primary); }
+.quasar-file-drop:has(.quasar-file-input:focus-visible) .quasar-file-zone { outline: 2px solid var(--quasar-palette-primary); outline-offset: 2px; }
+.quasar-file-upload.is-disabled .quasar-file-input { cursor: default; }
+.quasar-file-upload.is-disabled .quasar-file-zone { opacity: .6; }
+.quasar-file-upload.is-invalid .quasar-file-zone { border-color: var(--quasar-palette-error); }
+.quasar-file-list { margin: 0; padding-left: 16px; font-size: 11px; color: var(--quasar-palette-text-secondary); overflow-wrap: anywhere; }
+
+/* Rating */
+.quasar-rating { display: inline-flex; align-items: center; gap: 2px; }
+.quasar-rating-star { position: relative; display: inline-flex; color: var(--quasar-palette-lines-inputs); cursor: pointer; }
+.quasar-rating-star.is-filled { color: var(--quasar-palette-warning); }
+.quasar-rating-star .quasar-icon { width: 22px; height: 22px; }
+.quasar-rating-star:has(input:focus-visible) { outline: 2px solid var(--quasar-palette-primary); outline-offset: 1px; border-radius: 4px; }
+.quasar-rating[role="img"] .quasar-rating-star { cursor: default; }
+.quasar-rating-clear { margin-inline-start: 8px; padding: 2px 6px; border: 0; background: none; color: var(--quasar-palette-text-secondary); font: inherit; font-size: 11px; text-decoration: underline; cursor: pointer; }
+
+/* One-time code: one input, spaced out so each character reads as its own cell. */
+.quasar-input .quasar-otp-input:not([type="checkbox"], [type="radio"]) {
+    width: calc(var(--quasar-otp-length, 6) * 2.6ch + 18px);
+    max-width: 100%;
+    padding: 6px 9px;
+    font-family: "JetBrains Mono", "Cascadia Code", ui-monospace, monospace;
+    font-size: 18px;
+    font-weight: 600;
+    letter-spacing: 1.6ch;
+    text-transform: uppercase;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Reorderable list */
+.quasar-reorder-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.quasar-reorder-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px;
+    border: 1px solid var(--quasar-palette-lines-default);
+    border-radius: 4px;
+    background: var(--quasar-palette-surface);
+}
+.quasar-reorder-item[draggable="true"] { cursor: grab; }
+.quasar-reorder-item.is-dragging { opacity: .5; }
+.quasar-reorder-item.is-over { border-color: var(--quasar-palette-primary); box-shadow: 0 -2px 0 var(--quasar-palette-primary) inset; }
+.quasar-reorder-handle { display: inline-flex; color: var(--quasar-palette-text-secondary); }
+.quasar-reorder-handle .quasar-icon { width: 18px; height: 18px; }
+.quasar-reorder-content { flex: 1 1 auto; min-width: 0; }
+.quasar-reorder-actions { display: inline-flex; gap: 2px; }
+
+/* Carousel */
+.quasar-carousel { display: grid; gap: 8px; min-width: 0; }
+.quasar-carousel:focus-visible { outline: 2px solid var(--quasar-palette-primary); outline-offset: 2px; border-radius: 4px; }
+.quasar-carousel-controls { display: flex; align-items: center; justify-content: center; gap: 12px; }
+.quasar-carousel-dots { display: inline-flex; gap: 6px; }
+.quasar-carousel-dot { width: 10px; height: 10px; padding: 0; border: 1px solid var(--quasar-palette-lines-inputs); border-radius: 50%; background: transparent; cursor: pointer; }
+.quasar-carousel-dot.is-active { background: var(--quasar-palette-primary); border-color: var(--quasar-palette-primary); }
+.quasar-carousel-dot:focus-visible { outline: 2px solid var(--quasar-palette-primary); outline-offset: 2px; }
+
+/* Timeline */
+.quasar-timeline { margin: 0; padding: 0; list-style: none; }
+.quasar-timeline-item { position: relative; display: flex; gap: 12px; padding-bottom: 16px; }
+.quasar-timeline-item:not(:last-child)::before { content: ""; position: absolute; top: 20px; bottom: 0; left: 9px; width: 2px; background: var(--quasar-palette-lines-default); }
+.quasar-timeline-marker {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: var(--quasar-control-color, var(--quasar-palette-text-secondary));
+    color: var(--quasar-control-text, var(--quasar-palette-surface));
+    z-index: 1;
+}
+.quasar-timeline-marker .quasar-icon { width: 12px; height: 12px; }
+.quasar-timeline-content { flex: 1 1 auto; min-width: 0; }
+.quasar-timeline-header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
+.quasar-timeline-title { font-size: 12px; }
+.quasar-timeline-time { font-size: 11px; color: var(--quasar-palette-text-secondary); }
+.quasar-timeline-body { margin-top: 4px; font-size: 12px; color: var(--quasar-palette-text-secondary); }
+
+/* Tree view */
+.quasar-tree, .quasar-tree ul { margin: 0; padding: 0; list-style: none; }
+.quasar-tree-item { outline: none; }
+.quasar-tree-row { display: flex; align-items: center; gap: 4px; min-height: 30px; padding-inline-end: 8px; border-radius: 4px; cursor: pointer; font-size: 12px; }
+.quasar-tree-row:hover { background: var(--quasar-palette-hover-background); color: var(--quasar-palette-hover-contrast-text); }
+.quasar-tree-item.is-selected > .quasar-tree-row { background: color-mix(in srgb, var(--quasar-palette-primary) 12%, transparent); color: var(--quasar-palette-primary); }
+.quasar-tree-item:focus-visible > .quasar-tree-row { outline: 2px solid var(--quasar-palette-primary); outline-offset: -2px; }
+.quasar-tree-toggle { flex: 0 0 20px; display: inline-flex; justify-content: center; }
+.quasar-tree-toggle .quasar-icon { width: 16px; height: 16px; }
+.quasar-tree-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Data grid additions to the table: toolbar, selection, filters, hidden columns */
+.quasar-table-toolbar { display: flex; justify-content: flex-end; padding: 4px 0; }
+.quasar-table-columns-trigger { border-color: var(--quasar-palette-lines-inputs); font-size: 12px; }
+.quasar-table-columns-trigger .quasar-icon { width: 16px; height: 16px; }
+th.quasar-table-select, td.quasar-table-select { width: 36px; text-align: center; }
+tr.is-selected { background: color-mix(in srgb, var(--quasar-palette-primary) 10%, transparent); }
+.quasar-table-filter {
+    display: block;
+    width: 100%;
+    min-width: 80px;
+    margin-top: 4px;
+    padding: 3px 6px;
+    font: inherit;
+    font-size: 11px;
+    border: 1px solid var(--quasar-palette-lines-inputs);
+    border-radius: 4px;
+    background: var(--quasar-palette-surface);
+    color: var(--quasar-palette-text-primary);
+}
+
+/* Masked input: nothing extra; the script formats as the user types. */
+
+/* Spacing utilities on a 4px scale, as MudBlazor uses: quasar-p-4 is 16px.
+   p/m = padding/margin; x, y, t, b, l, r = axis or side (inline start/end for l/r). */
+.quasar-p-0 { padding: 0; } .quasar-p-1 { padding: 4px; } .quasar-p-2 { padding: 8px; } .quasar-p-3 { padding: 12px; } .quasar-p-4 { padding: 16px; } .quasar-p-5 { padding: 20px; } .quasar-p-6 { padding: 24px; } .quasar-p-8 { padding: 32px; }
+.quasar-px-0 { padding-inline: 0; } .quasar-px-1 { padding-inline: 4px; } .quasar-px-2 { padding-inline: 8px; } .quasar-px-3 { padding-inline: 12px; } .quasar-px-4 { padding-inline: 16px; } .quasar-px-5 { padding-inline: 20px; } .quasar-px-6 { padding-inline: 24px; } .quasar-px-8 { padding-inline: 32px; }
+.quasar-py-0 { padding-block: 0; } .quasar-py-1 { padding-block: 4px; } .quasar-py-2 { padding-block: 8px; } .quasar-py-3 { padding-block: 12px; } .quasar-py-4 { padding-block: 16px; } .quasar-py-5 { padding-block: 20px; } .quasar-py-6 { padding-block: 24px; } .quasar-py-8 { padding-block: 32px; }
+.quasar-pt-0 { padding-top: 0; } .quasar-pt-1 { padding-top: 4px; } .quasar-pt-2 { padding-top: 8px; } .quasar-pt-3 { padding-top: 12px; } .quasar-pt-4 { padding-top: 16px; } .quasar-pt-6 { padding-top: 24px; }
+.quasar-pb-0 { padding-bottom: 0; } .quasar-pb-1 { padding-bottom: 4px; } .quasar-pb-2 { padding-bottom: 8px; } .quasar-pb-3 { padding-bottom: 12px; } .quasar-pb-4 { padding-bottom: 16px; } .quasar-pb-6 { padding-bottom: 24px; }
+.quasar-pl-0 { padding-inline-start: 0; } .quasar-pl-1 { padding-inline-start: 4px; } .quasar-pl-2 { padding-inline-start: 8px; } .quasar-pl-3 { padding-inline-start: 12px; } .quasar-pl-4 { padding-inline-start: 16px; } .quasar-pl-6 { padding-inline-start: 24px; }
+.quasar-pr-0 { padding-inline-end: 0; } .quasar-pr-1 { padding-inline-end: 4px; } .quasar-pr-2 { padding-inline-end: 8px; } .quasar-pr-3 { padding-inline-end: 12px; } .quasar-pr-4 { padding-inline-end: 16px; } .quasar-pr-6 { padding-inline-end: 24px; }
+.quasar-m-0 { margin: 0; } .quasar-m-1 { margin: 4px; } .quasar-m-2 { margin: 8px; } .quasar-m-3 { margin: 12px; } .quasar-m-4 { margin: 16px; } .quasar-m-5 { margin: 20px; } .quasar-m-6 { margin: 24px; } .quasar-m-8 { margin: 32px; }
+.quasar-mx-0 { margin-inline: 0; } .quasar-mx-1 { margin-inline: 4px; } .quasar-mx-2 { margin-inline: 8px; } .quasar-mx-3 { margin-inline: 12px; } .quasar-mx-4 { margin-inline: 16px; } .quasar-mx-6 { margin-inline: 24px; } .quasar-mx-auto { margin-inline: auto; }
+.quasar-my-0 { margin-block: 0; } .quasar-my-1 { margin-block: 4px; } .quasar-my-2 { margin-block: 8px; } .quasar-my-3 { margin-block: 12px; } .quasar-my-4 { margin-block: 16px; } .quasar-my-6 { margin-block: 24px; }
+.quasar-mt-0 { margin-top: 0; } .quasar-mt-1 { margin-top: 4px; } .quasar-mt-2 { margin-top: 8px; } .quasar-mt-3 { margin-top: 12px; } .quasar-mt-4 { margin-top: 16px; } .quasar-mt-5 { margin-top: 20px; } .quasar-mt-6 { margin-top: 24px; } .quasar-mt-8 { margin-top: 32px; }
+.quasar-mb-0 { margin-bottom: 0; } .quasar-mb-1 { margin-bottom: 4px; } .quasar-mb-2 { margin-bottom: 8px; } .quasar-mb-3 { margin-bottom: 12px; } .quasar-mb-4 { margin-bottom: 16px; } .quasar-mb-5 { margin-bottom: 20px; } .quasar-mb-6 { margin-bottom: 24px; } .quasar-mb-8 { margin-bottom: 32px; }
+.quasar-ml-0 { margin-inline-start: 0; } .quasar-ml-1 { margin-inline-start: 4px; } .quasar-ml-2 { margin-inline-start: 8px; } .quasar-ml-3 { margin-inline-start: 12px; } .quasar-ml-4 { margin-inline-start: 16px; } .quasar-ml-auto { margin-inline-start: auto; }
+.quasar-mr-0 { margin-inline-end: 0; } .quasar-mr-1 { margin-inline-end: 4px; } .quasar-mr-2 { margin-inline-end: 8px; } .quasar-mr-3 { margin-inline-end: 12px; } .quasar-mr-4 { margin-inline-end: 16px; } .quasar-mr-auto { margin-inline-end: auto; }
+
+/* Flex and display helpers that MudBlazor's utility classes were used for. */
+.quasar-d-none { display: none; } .quasar-d-block { display: block; } .quasar-d-inline { display: inline; } .quasar-d-inline-block { display: inline-block; }
+.quasar-d-flex { display: flex; } .quasar-d-inline-flex { display: inline-flex; } .quasar-d-grid { display: grid; }
+.quasar-flex-row { flex-direction: row; } .quasar-flex-column { flex-direction: column; } .quasar-flex-wrap { flex-wrap: wrap; } .quasar-flex-nowrap { flex-wrap: nowrap; }
+.quasar-flex-grow-1 { flex-grow: 1; } .quasar-flex-shrink-0 { flex-shrink: 0; } .quasar-flex-auto { flex: 1 1 auto; }
+.quasar-align-end { align-items: flex-end; } .quasar-align-stretch { align-items: stretch; }
+.quasar-justify-start { justify-content: flex-start; } .quasar-justify-center { justify-content: center; } .quasar-justify-end { justify-content: flex-end; } .quasar-justify-space-between { justify-content: space-between; }
+.quasar-w-100 { width: 100%; } .quasar-h-100 { height: 100%; } .quasar-min-w-0 { min-width: 0; }
+.quasar-text-start { text-align: start; } .quasar-text-center { text-align: center; } .quasar-text-end { text-align: end; }
+@media (max-width: 599px) { .quasar-hide-below-sm { display: none !important; } }
+@media (max-width: 959px) { .quasar-hide-below-md { display: none !important; } }
+
+/* A horizontal stepper has no room for its labels on a phone: stack the steps. */
+@media (max-width: 600px) {
+    .quasar-stepper:not(.is-vertical) { flex-direction: column; }
+}
+.quasar-timeline-item[class*="quasar-tone-"] { color: inherit; }
+
+/* Notice with an icon, actions or a close button */
+.quasar-notice-rich { display: flex; align-items: flex-start; gap: 10px; }
+.quasar-notice-rich > .quasar-notice-content { flex: 1 1 auto; min-width: 0; }
+.quasar-notice-icon { flex: none; color: var(--quasar-notice-accent, var(--quasar-notice-severity)); }
+.quasar-notice-actions { flex: none; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.quasar-notice-close { flex: none; margin: -4px -6px -4px 0; }
+
+/* Accordion: disclosures in one group sit together */
+.quasar-accordion > .quasar-disclosure + .quasar-disclosure { margin-top: 4px; }
+
+/* Text field extras */
+.quasar-input-counter { display: block; margin-top: 4px; text-align: end; font-size: 11px; color: var(--quasar-palette-text-secondary, inherit); font-variant-numeric: tabular-nums; }
+textarea.quasar-input-autogrow { field-sizing: content; min-height: 3lh; max-height: calc(var(--quasar-input-max-lines, 1000) * 1lh + 1.5em); resize: none; }
+
+/* Dialog corner close button: for a dialog whose content has no frame with a close button of its own */
+.quasar-dialog-corner-close { position: absolute; top: 6px; inset-inline-end: 6px; z-index: 2; }
+
+/* Dialog position and full screen */
+/* A modal dialog sits in the top layer and is placed against the window. Its position must be fixed: with
+   the position: relative above it would be placed against the document, and off screen once the page scrolls. */
+.quasar-dialog:modal { position: fixed; }
+.quasar-dialog.quasar-dialog-top:not(.quasar-dialog-modeless) { margin-top: 1rem; margin-bottom: auto; }
+.quasar-dialog.quasar-dialog-bottom:not(.quasar-dialog-modeless) { margin-top: auto; margin-bottom: 1rem; }
+.quasar-dialog.quasar-dialog-fullscreen:not(.quasar-dialog-modeless) { width: 100%; max-width: 100%; height: 100dvh; max-height: 100dvh; margin: 0; border: 0; border-radius: 0; }
+
+/* Avatar group */
+.quasar-avatar-group { display: inline-flex; align-items: center; }
+.quasar-avatar-group > .quasar-avatar { box-shadow: 0 0 0 2px var(--quasar-palette-surface); }
+.quasar-avatar-group > .quasar-avatar + .quasar-avatar { margin-inline-start: -8px; }
+
+/* Breadcrumbs that collapse the middle of a long trail */
+.quasar-breadcrumbs-more > details { position: relative; }
+.quasar-breadcrumbs-more > details > summary { list-style: none; cursor: pointer; padding: 0 4px; border-radius: 3px; }
+.quasar-breadcrumbs-more > details > summary::-webkit-details-marker { display: none; }
+.quasar-breadcrumbs-more > details > summary:hover { background: var(--quasar-palette-hover-background, rgb(127 127 127 / 15%)); color: var(--quasar-palette-hover-contrast-text, inherit); }
+.quasar-breadcrumbs-more > details[open] > ol { position: absolute; z-index: 20; top: 100%; inset-inline-start: 0; display: block; min-width: 160px; margin-top: 4px; padding: 6px 10px; border: 1px solid var(--quasar-palette-lines-default); border-radius: 4px; background: var(--quasar-palette-surface); box-shadow: 0 4px 16px #0003; }
+.quasar-breadcrumbs-more > details[open] > ol > li { display: block; padding: 3px 0; }
+.quasar-breadcrumbs-more > details[open] > ol > li::before { content: none; }
+
+/* Submenu item and context menu */
+.quasar-submenu-trigger { width: 100%; }
+.quasar-submenu-label { flex: 1 1 auto; text-align: start; }
+.quasar-submenu-chevron { margin-inline-start: auto; }
+.quasar-submenu-trigger[aria-expanded="true"] { background: var(--quasar-palette-hover-background); }
+.quasar-context-menu { position-area: none; position-anchor: none; inset: auto; left: var(--quasar-x, 0); top: var(--quasar-y, 0); margin: 0; }
+
+/* Tabs: position, icon and badge, close button */
+.quasar-tabs-bottom { display: flex; flex-direction: column-reverse; }
+.quasar-tabs-bottom > .quasar-tablist { border-bottom: 0; border-top: 1px solid var(--quasar-palette-divider); }
+.quasar-tabs-start, .quasar-tabs-end { display: flex; align-items: flex-start; gap: 12px; }
+.quasar-tabs-end { flex-direction: row-reverse; }
+.quasar-tabs-start > .quasar-tablist, .quasar-tabs-end > .quasar-tablist { flex-direction: column; flex-wrap: nowrap; border-bottom: 0; border-inline-end: 1px solid var(--quasar-palette-divider); }
+.quasar-tabs-end > .quasar-tablist { border-inline-end: 0; border-inline-start: 1px solid var(--quasar-palette-divider); }
+.quasar-tabs-start > .quasar-tabpanel, .quasar-tabs-end > .quasar-tabpanel { flex: 1 1 auto; }
+.quasar-tab { display: inline-flex; align-items: center; gap: 6px; }
+.quasar-tab .quasar-icon { width: 16px; height: 16px; }
+.quasar-tab-badge { padding: 0 6px; border-radius: 9px; background: var(--quasar-palette-primary); color: var(--quasar-palette-primary-contrast-text, #fff); font-size: 10px; line-height: 16px; }
+.quasar-tab-wrap { display: inline-flex; align-items: center; }
+.quasar-tab-close { display: inline-flex; padding: 2px; margin-inline-start: -4px; border-radius: 50%; color: inherit; cursor: pointer; opacity: .6; }
+.quasar-tab-close:hover { opacity: 1; background: var(--quasar-palette-hover-background); }
+/* A disabled tab cannot be closed (the click is refused), so its mark does not look clickable. */
+.quasar-tab.is-disabled ~ .quasar-tab-close { cursor: default; opacity: .3; }
+.quasar-tab.is-disabled ~ .quasar-tab-close:hover { opacity: .3; background: none; }
+.quasar-tab-close .quasar-icon { width: 14px; height: 14px; }
+
+/* List: nested items and a description line */
+.quasar-list-nested { margin: 0; padding: 0; padding-inline-start: 16px; list-style: none; }
+.quasar-list-text { display: flex; flex-direction: column; min-width: 0; }
+.quasar-list-description { color: var(--quasar-palette-text-secondary); font-size: 11px; }
+
+/* Slider tick marks and the two-thumb range slider */
+.quasar-slider-row.has-ticks input[type="range"],
+.quasar-range-track.has-ticks { background: linear-gradient(to right, var(--quasar-palette-text-secondary) 1px, transparent 1px) 8px 100% / calc((100% - 16px) / var(--quasar-slider-ticks, 1)) 6px repeat-x, linear-gradient(var(--quasar-palette-text-secondary), var(--quasar-palette-text-secondary)) calc(100% - 9px) 100% / 1px 6px no-repeat; }
+.quasar-range-track { position: relative; flex: 1 1 auto; min-width: 0; height: 24px; }
+.quasar-range-track::before { content: ""; position: absolute; left: 8px; right: 8px; top: 50%; height: 4px; transform: translateY(-50%); border-radius: 2px; background: linear-gradient(to right, var(--quasar-palette-lines-inputs) var(--quasar-range-low), var(--quasar-palette-primary) var(--quasar-range-low) var(--quasar-range-high), var(--quasar-palette-lines-inputs) var(--quasar-range-high)); }
+.quasar-range-track > input[type="range"] { position: absolute; inset: 0; width: 100%; margin: 0; background: none; appearance: none; pointer-events: none; }
+.quasar-range-track > input[type="range"]::-webkit-slider-runnable-track { background: transparent; }
+.quasar-range-track > input[type="range"]::-moz-range-track { background: transparent; }
+.quasar-range-track > input[type="range"]::-webkit-slider-thumb { appearance: none; pointer-events: auto; width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--quasar-palette-primary); background: var(--quasar-palette-surface); cursor: pointer; }
+.quasar-range-track > input[type="range"]::-moz-range-thumb { pointer-events: auto; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--quasar-palette-primary); background: var(--quasar-palette-surface); cursor: pointer; }
+.quasar-range-track > input[type="range"]:focus-visible { outline: none; }
+.quasar-range-track > input[type="range"]:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--quasar-palette-primary); outline-offset: 2px; }
+.quasar-range-track > input[type="range"]:focus-visible::-moz-range-thumb { outline: 2px solid var(--quasar-palette-primary); outline-offset: 2px; }
+.quasar-range-value { min-width: 8ch; }
+.quasar-slider-row.is-vertical { flex-direction: column; align-items: center; }
+.quasar-slider-row.is-vertical input[type="range"] { flex: none; writing-mode: vertical-lr; direction: rtl; width: 24px; height: 9rem; background: none; }
+.quasar-slider-row.is-vertical.has-ticks input[type="range"] { background: linear-gradient(to bottom, var(--quasar-palette-text-secondary) 1px, transparent 1px) 100% 8px / 6px calc((100% - 16px) / var(--quasar-slider-ticks, 1)) repeat-y, linear-gradient(var(--quasar-palette-text-secondary), var(--quasar-palette-text-secondary)) 100% calc(100% - 9px) / 6px 1px no-repeat; }
+
+/* Tree checkboxes */
+.quasar-tree .quasar-tree-check { flex: none; width: auto; min-height: 0; margin: 0; margin-inline-end: 6px; padding: 0; border: 0; accent-color: var(--quasar-palette-primary); }
+
+/* Stepper panel and buttons */
+.quasar-step-panel { margin-top: 14px; }
+.quasar-step-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+
+/* Skeleton table */
+.quasar-skeleton-table { display: grid; gap: 10px; padding: 8px 0; }
+.quasar-skeleton-table-row { display: grid; grid-template-columns: repeat(var(--quasar-skeleton-columns, 4), 1fr); gap: 16px; }
+.quasar-skeleton-table-row.is-head { padding-bottom: 8px; border-bottom: 1px solid var(--quasar-palette-lines-default); }
+
+/* Colour field */
+/* Element-qualified, because the legacy .quasar-fields rules widen every input inside them. */
+.quasar-colorpick .quasar-colorpick-row { display: flex; align-items: center; gap: 8px; }
+.quasar-colorpick .quasar-colorpick-row > .quasar-colorpick-input { flex: none; width: 36px; height: 32px; padding: 2px; border: 1px solid var(--quasar-palette-lines-inputs); border-radius: 4px; background: none; cursor: pointer; }
+.quasar-colorpick .quasar-colorpick-row > .quasar-colorpick-text { flex: 0 1 11ch; width: auto; min-width: 0; font-family: var(--quasar-font-mono, monospace); text-transform: lowercase; }
+.quasar-colorpick .quasar-colorpick-row > .quasar-colorpick-preview { flex: none; width: 20px; height: 20px; border: 1px solid var(--quasar-palette-lines-inputs); border-radius: 50%; background-clip: padding-box; }
+.quasar-colorpick .quasar-colorpick-row > .quasar-colorpick-alpha { flex: 1 1 80px; width: auto; min-width: 60px; accent-color: var(--quasar-palette-primary); }
+.quasar-colorpick-swatches { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.quasar-colorpick .quasar-colorpick-swatch { width: 22px; height: 22px; padding: 0; border: 1px solid var(--quasar-palette-lines-inputs); border-radius: 50%; cursor: pointer; }
+.quasar-colorpick-swatch:focus-visible { outline: 2px solid var(--quasar-palette-primary); outline-offset: 2px; }
+.quasar-colorpick-swatch.is-current { outline: 2px solid var(--quasar-palette-primary); outline-offset: 2px; }
+
+/* Calendar and date range */
+.quasar-calendar { display: block; width: 18.5rem; max-width: 100%; padding: 8px; border: 1px solid var(--quasar-palette-lines-default); border-radius: 6px; background: var(--quasar-palette-surface); }
+.quasar-calendar-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.quasar-calendar-title { font-weight: 600; font-size: 13px; }
+.quasar-calendar-grid { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.quasar-calendar-grid th { padding: 4px 0; font-size: 11px; font-weight: 600; text-align: center; color: var(--quasar-palette-text-secondary); }
+.quasar-calendar-grid td { padding: 1px; text-align: center; }
+.quasar-calendar-day { display: block; width: 2.25rem; height: 2.25rem; margin: 0 auto; padding: 0; border: 1px solid transparent; border-radius: 50%; background: none; color: inherit; font: inherit; font-size: 12px; cursor: pointer; }
+.quasar-calendar-day:hover { background: var(--quasar-palette-hover-background); }
+.quasar-calendar-day.is-today { border-color: var(--quasar-palette-primary); }
+.quasar-calendar-day.is-selected { background: var(--quasar-palette-primary); color: var(--quasar-palette-primary-contrast-text, #fff); }
+.quasar-calendar-day.is-disabled { opacity: .35; cursor: not-allowed; text-decoration: line-through; }
+.quasar-calendar-day:focus-visible { outline: 2px solid var(--quasar-palette-primary); outline-offset: 1px; }
+.quasar-date-range-row { display: flex; flex-wrap: wrap; gap: 12px; }
+.quasar-date-range-row > * { flex: 1 1 160px; }
+
+/* Form summary */
+.quasar-form-summary { margin-bottom: 12px; padding: 10px 14px; border: 1px solid var(--quasar-palette-error); border-left-width: 3px; border-radius: 4px; background: color-mix(in srgb, var(--quasar-palette-error) 8%, var(--quasar-palette-surface)); font-size: 12px; }
+.quasar-form-summary p { margin: 0 0 6px; font-weight: 600; }
+.quasar-form-summary ul { margin: 0; padding-left: 18px; }
+.quasar-form-summary-link { padding: 0; border: 0; background: none; color: var(--quasar-palette-primary); font: inherit; text-align: start; text-decoration: underline; cursor: pointer; }
+
+/* High contrast (Windows forced colours): anything drawn only with a fill, a shadow or an
+   accent colour needs a real border or system colour to stay visible. */
+@media (forced-colors: active) {
+    .quasar-button, .quasar-icon-button, .quasar-chip, .quasar-tab, .quasar-pagination-button,
+    .quasar-calendar-day, .quasar-colorpick-swatch, .quasar-badge, .quasar-avatar, .quasar-skeleton { border: 1px solid ButtonText; }
+    .quasar-tab[aria-selected="true"], .quasar-pagination-button.is-current, .quasar-calendar-day.is-selected,
+    .quasar-colorpick-swatch.is-current, .quasar-step.is-current .quasar-step-marker, .quasar-tree-item.is-selected > .quasar-tree-row { outline: 2px solid Highlight; outline-offset: -2px; forced-color-adjust: none; background: Highlight; color: HighlightText; }
+    .quasar-menu, .quasar-popover, .quasar-tip-text, .quasar-calendar, .quasar-dialog, .quasar-notice, .quasar-form-summary { border: 1px solid CanvasText; box-shadow: none; }
+    .quasar-calendar-day.is-disabled { color: GrayText; }
+    .quasar-carousel-dot.is-active { background: Highlight; }
+    .quasar-slider input[type="range"], .quasar-range-track > input[type="range"] { forced-color-adjust: auto; }
+    .quasar-range-track::before { background: ButtonText; }
+    .quasar-notice-icon, .quasar-input-error { forced-color-adjust: auto; }
+}
+
+/* Printing: the page content only, without navigation, floating panels or controls. */
+@media print {
+    .quasar-skip-link, .quasar-drawer, .quasar-topbar, .quasar-toast-host, .quasar-table-toolbar, .quasar-table-pager,
+    .quasar-carousel-controls, .quasar-tip-text, .quasar-notice-close, .quasar-tab-close, .quasar-step-actions { display: none !important; }
+    .quasar-shell { display: block; }
+    .quasar-tabpanel[hidden], .quasar-carousel-slide[hidden] { display: none; }
+    .quasar-table-viewport { overflow: visible; height: auto !important; }
+}
+
+/* Table: moving columns from the column menu */
+.quasar-table-chooser-row { display: flex; align-items: center; gap: 2px; }
+.quasar-table-chooser-row > label { flex: 1 1 auto; }
+.quasar-table-move { padding: 2px; }
+.quasar-table-move .quasar-icon { width: 14px; height: 14px; }
+
+/* Table: grouping, footer, resizing and the order of a multi-column sort */
+.quasar-table-group th { padding: 6px 12px; text-align: start; font-size: 11px; font-weight: 600; letter-spacing: .02em; background: var(--quasar-palette-background-gray); color: var(--quasar-palette-text-secondary); }
+.quasar-table-foot td { font-weight: 600; border-top: 2px solid var(--quasar-palette-table-lines); }
+.quasar-table.is-resized { table-layout: fixed; }
+.quasar-table-heading { position: relative; }
+.quasar-table-resize { padding: 0; border: 0; background: none; position: absolute; top: 0; inset-inline-end: -3px; z-index: 1; width: 7px; height: 100%; cursor: col-resize; touch-action: none; }
+.quasar-table-resize:hover, .quasar-table-resize:focus-visible { background: var(--quasar-palette-primary); opacity: .55; outline: none; }
+.quasar-table-rank { margin-inline-start: 2px; font-size: 9px; color: var(--quasar-palette-text-secondary); }
+@media (forced-colors: active) { .quasar-table-resize:hover, .quasar-table-resize:focus-visible { background: Highlight; opacity: 1; } }
+
+/* Table: drag grips, row move controls and the side-by-side comparison table */
+.quasar-table-grip { display: inline-flex; align-items: center; margin-inline-end: 2px; cursor: grab; color: var(--quasar-palette-text-secondary); vertical-align: middle; }
+.quasar-table-grip[draggable="false"] { cursor: not-allowed; opacity: .4; }
+.quasar-table-grip svg { width: 16px; height: 16px; }
+.quasar-table-handle { width: 1%; white-space: nowrap; }
+.quasar-table-handle .quasar-icon-button { width: 28px; height: 28px; min-height: 0; padding: 4px; }
+.quasar-compare-table { border-collapse: separate; border-spacing: 0; }
+.quasar-compare-table th[scope="row"] { position: sticky; inset-inline-start: 0; z-index: 1; text-align: start; white-space: nowrap; background: var(--quasar-palette-surface); }
+.quasar-compare-table th[scope="col"] { text-align: start; }
+.quasar-compare-table tr.is-different th[scope="row"], .quasar-compare-table tr.is-different td { background: color-mix(in srgb, var(--quasar-palette-warning) 14%, var(--quasar-palette-surface)); }
+.quasar-compare-mark { margin-inline-start: 6px; color: var(--quasar-palette-warning); font-weight: 700; }
+@media (forced-colors: active) { .quasar-compare-table tr.is-different th[scope="row"] { border-inline-start: 4px solid Highlight; } }
+
+/* Table: pinned and priority columns, the dimmed state while reloading, and the totals column of a compare table */
+.quasar-table-pin-start, .quasar-table-pin-end { position: sticky; z-index: 2; background: var(--quasar-palette-surface); }
+.quasar-table-pin-start { inset-inline-start: 0; }
+.quasar-table-pin-end { inset-inline-end: 0; }
+thead .quasar-table-pin-start, thead .quasar-table-pin-end { z-index: 3; }
+/* The heading rules set position and z-index with more weight than the pin classes, so a pinned heading restates both:
+   it stays in place while the row scrolls sideways, and stays above the pinned body cells under a fixed header. */
+.quasar-table th:is(.quasar-table-pin-start, .quasar-table-pin-end) { position: sticky; }
+.quasar-table-fixed thead th:is(.quasar-table-pin-start, .quasar-table-pin-end) { z-index: 3; }
+@media (max-width: 1000px) { .quasar-table-p3 { display: none; } }
+@media (max-width: 700px) { .quasar-table-p2 { display: none; } }
+.quasar-table-wrap[aria-busy="true"] tbody { opacity: .55; transition: opacity .15s; }
+@media (prefers-reduced-motion: reduce) { .quasar-table-wrap[aria-busy="true"] tbody { transition: none; } }
+.quasar-compare-total { font-weight: 600; border-inline-start: 1px solid var(--quasar-palette-lines-inputs); }
+.quasar-compare-corner { min-width: 2.5rem; }
+
+/* Table: changed-cell flash, group headings, and the pick-a-value filter */
+.quasar-table-groupheading { text-align: center; border-bottom: 1px solid var(--quasar-palette-lines-inputs); font-weight: 600; }
+select.quasar-table-filter { width: 100%; box-sizing: border-box; }
+@media (prefers-reduced-motion: no-preference) {
+    .quasar-table-changed { animation: quasar-cell-flash 1.4s ease-out; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .quasar-table-changed { box-shadow: inset 0 0 0 2px var(--quasar-palette-primary); }
+}
+@keyframes quasar-cell-flash {
+    from { background: color-mix(in srgb, var(--quasar-palette-primary) 30%, transparent); }
+    to { background: transparent; }
+}
+[data-quasar-cellnav] [data-quasar-cell-active]:focus-visible { outline: 2px solid var(--quasar-palette-primary); outline-offset: -2px; }
+.quasar-window-spacer > td, .quasar-window-spacer > th { padding: 0; border: 0; }
+.quasar-table-placeholder td { background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--quasar-palette-text-secondary) 12%, transparent), transparent); background-size: 200% 100%; }
+@media (prefers-reduced-motion: no-preference) { .quasar-table-placeholder td { animation: quasar-placeholder 1.2s linear infinite; } }
+@keyframes quasar-placeholder { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+.quasar-table-viewport { overflow-anchor: none; }
+.quasar-table-fixed .quasar-table-groups ~ tr th { top: var(--quasar-group-row-height, 2.25rem); }
+/* The second flash class alternates with the first and never joins it, so it carries the whole animation itself:
+   a name alone has no duration and would not flash. */
+@media (prefers-reduced-motion: no-preference) {
+    .quasar-table-changed-b { animation: quasar-cell-flash-b 1.4s ease-out; }
+}
+@keyframes quasar-cell-flash-b {
+    from { background: color-mix(in srgb, var(--quasar-palette-primary) 30%, transparent); }
+    to { background: transparent; }
+}
+@media (prefers-reduced-motion: reduce) { .quasar-table-changed-b { box-shadow: inset 0 0 0 2px var(--quasar-palette-primary); } }
+.quasar-table-placeholder td { padding-block: 0; }
+.quasar-table-retry { margin: 0; padding: 4px 8px; border: 1px solid var(--quasar-palette-lines-inputs); border-radius: 4px; background: var(--quasar-palette-surface); color: inherit; cursor: pointer; font: inherit; }
+.quasar-table-groups th { height: var(--quasar-group-row-height, 2.25rem); box-sizing: border-box; }
+.quasar-table-viewport { scroll-padding-block-start: 3rem; scroll-padding-inline-start: 6rem; }
+
+/* Field and form messages with a severity. Every part can be restyled with a token; the fallback is today's look. */
+.quasar-input-message {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--quasar-message-gap, 6px);
+    padding: var(--quasar-message-padding, 0);
+    border: var(--quasar-message-border-width, 0) solid var(--quasar-message-border-color, transparent);
+    border-radius: var(--quasar-message-radius, 4px);
+    background: var(--quasar-message-background, transparent);
+    font-size: var(--quasar-message-font-size, 11px);
+    line-height: 1.5;
+    color: var(--quasar-message-color, var(--quasar-palette-text-secondary));
+}
+
+.quasar-input-message.is-error {
+    color: var(--quasar-message-error-color, var(--quasar-palette-error));
+    background: var(--quasar-message-error-background, var(--quasar-message-background, transparent));
+    border-color: var(--quasar-message-error-border-color, var(--quasar-message-border-color, transparent));
+}
+
+.quasar-input-message.is-warning {
+    color: var(--quasar-message-warning-color, var(--quasar-palette-warning));
+    background: var(--quasar-message-warning-background, var(--quasar-message-background, transparent));
+    border-color: var(--quasar-message-warning-border-color, var(--quasar-message-border-color, transparent));
+}
+
+.quasar-input-message.is-info {
+    color: var(--quasar-message-info-color, var(--quasar-palette-info));
+    background: var(--quasar-message-info-background, var(--quasar-message-background, transparent));
+    border-color: var(--quasar-message-info-border-color, var(--quasar-message-border-color, transparent));
+}
+
+.quasar-input-message.is-success {
+    color: var(--quasar-message-success-color, var(--quasar-palette-success));
+    background: var(--quasar-message-success-background, var(--quasar-message-background, transparent));
+    border-color: var(--quasar-message-success-border-color, var(--quasar-message-border-color, transparent));
+}
+
+/* The icon is drawn from an image token with a mask, so a theme swaps it with one variable. It is decoration: the
+   severity reaches assistive technology through the label. Set --quasar-message-icon-display: none to hide it. */
+.quasar-message-icon {
+    display: var(--quasar-message-icon-display, block);
+    flex: 0 0 auto;
+    width: var(--quasar-message-icon-size, 14px);
+    height: var(--quasar-message-icon-size, 14px);
+    margin-block-start: var(--quasar-message-icon-offset, 1px);
+    background-color: currentColor;
+    -webkit-mask-image: var(--quasar-message-icon-image);
+    mask-image: var(--quasar-message-icon-image);
+    -webkit-mask-repeat: no-repeat;
+    mask-repeat: no-repeat;
+    -webkit-mask-position: center;
+    mask-position: center;
+    -webkit-mask-size: contain;
+    mask-size: contain;
+}
+
+.quasar-input-message.is-error .quasar-message-icon {
+    --quasar-message-icon-image: var(--quasar-message-error-icon, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z'/%3E%3C/svg%3E"));
+}
+
+.quasar-input-message.is-warning .quasar-message-icon {
+    --quasar-message-icon-image: var(--quasar-message-warning-icon, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z'/%3E%3C/svg%3E"));
+}
+
+.quasar-input-message.is-info .quasar-message-icon {
+    --quasar-message-icon-image: var(--quasar-message-info-icon, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z'/%3E%3C/svg%3E"));
+}
+
+.quasar-input-message.is-success .quasar-message-icon {
+    --quasar-message-icon-image: var(--quasar-message-success-icon, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z'/%3E%3C/svg%3E"));
+}
+
+.quasar-input-message.is-normal .quasar-message-icon { display: none; }
+@media (forced-colors: active) {
+    .quasar-message-icon { forced-color-adjust: none; background-color: CanvasText; }
+}
+
+/* The hidden word before the text (for example "Warning:"). It is in the page for screen readers. A theme shows it by
+   setting the position, size, margin and clip tokens back to their visible values. */
+.quasar-message-label {
+    position: var(--quasar-message-label-position, absolute);
+    width: var(--quasar-message-label-width, 1px);
+    height: var(--quasar-message-label-height, 1px);
+    margin: var(--quasar-message-label-margin, -1px);
+    overflow: hidden;
+    clip-path: var(--quasar-message-label-clip, inset(50%));
+    white-space: nowrap;
+    font-weight: var(--quasar-message-label-weight, 600);
+}
+
+.quasar-message-text { min-width: 0; overflow-wrap: anywhere; white-space: pre-line; }
+
+/* A list of messages: the icon takes the place of the bullet. */
+.quasar-input-errors:has(> .quasar-input-message) {
+    margin: 0;
+    padding-inline-start: 0;
+    list-style: none;
+}
+
+/* A field that holds a warning, a note or a success message but no error. */
+.quasar-input.has-warning :is(input, select, textarea) { border-color: var(--quasar-field-warning-border-color, var(--quasar-palette-warning)); }
+.quasar-input.has-info :is(input, select, textarea) { border-color: var(--quasar-field-info-border-color, var(--quasar-palette-info)); }
+.quasar-input.has-success :is(input, select, textarea) { border-color: var(--quasar-field-success-border-color, var(--quasar-palette-success)); }
+
+/* Form-level messages that are not errors. */
+.quasar-form-errors .is-warning { color: var(--quasar-message-warning-color, var(--quasar-palette-warning)); }
+.quasar-form-errors .is-info { color: var(--quasar-message-info-color, var(--quasar-palette-info)); }
+.quasar-form-errors .is-success { color: var(--quasar-message-success-color, var(--quasar-palette-success)); }
+
+/* Menus: long menus scroll (item N5), a lazy menu's loading row and a busy trigger (item C). */
+
+/* The same cap as .quasar-popover: 360px, never more than 60% of the window. A theme changes it with the token,
+   one menu changes it with the MaxHeight parameter. Submenus carry the same class and keep their own cap.
+   --quasar-menu-fit-height is set by the page script when a menu opens: the free space above or below its trigger,
+   whichever is larger, so a long menu in a short window scrolls inside the window instead of running off it. */
+.quasar-menu {
+    /* A menu's own MaxHeight (--quasar-menu-own-max-height) and the measured fit are set on its element only; every menu
+       resets them for itself, so a submenu drawn inside a menu does not inherit either and keeps the theme's cap. */
+    --quasar-menu-own-max-height: initial;
+    --quasar-menu-fit-height: initial;
+    max-height: min(var(--quasar-menu-own-max-height, var(--quasar-menu-max-height, 360px)), 60vh, var(--quasar-menu-fit-height, 100vh));
+    overflow-y: auto;
+}
+
+/* The row shown in a lazy menu while its items load. */
+.quasar-menu-status {
+    padding: var(--quasar-menu-status-padding, 8px 10px);
+    color: var(--quasar-palette-text-secondary);
+    font-size: var(--quasar-menu-status-font-size, 12px);
+}
+
+/* A trigger drawn as a button (Text, StartIcon or EndIcon set) is a .quasar-button and keeps the button's look.
+   It does not carry .quasar-menu-trigger, which styles the bare icon trigger. */
+.quasar-menu-button:focus-visible {
+    outline: var(--quasar-menu-button-focus-width, 2px) solid var(--quasar-palette-primary);
+    outline-offset: var(--quasar-menu-button-focus-offset, 2px);
+}
+
+/* ===== BEGIN f4 (tone, label placement, progress, list item icon, tooltip) ===== */
+/* The progress bar and the switch have rules of their own earlier in this file; the rules below come later and win for the
+   same selector. The shared ".quasar-choice input, label.quasar-choice input { all: revert; accent-color: ... }" rule stays
+   as it is, because the multi-select and the table toolbar still use it. The checkbox and the radio button override it
+   below with rules of their own. */
+
+/* Section tone: sets only --quasar-accent, never a text colour. Controls without a colour of their own use it. */
+.quasar-section-tone-primary { --quasar-accent: var(--quasar-palette-primary); }
+.quasar-section-tone-secondary { --quasar-accent: var(--quasar-palette-secondary); }
+.quasar-section-tone-info { --quasar-accent: var(--quasar-palette-info); }
+.quasar-section-tone-success { --quasar-accent: var(--quasar-palette-success); }
+.quasar-section-tone-warning { --quasar-accent: var(--quasar-palette-warning); }
+.quasar-section-tone-error { --quasar-accent: var(--quasar-palette-error); }
+
+/* Each control owns its colour token, --quasar-<control>-color. The lookup order is the control, then the section
+   (--quasar-accent), then the primary colour. */
+.quasar-checkbox-tone-primary { --quasar-checkbox-color: var(--quasar-palette-primary); }
+.quasar-checkbox-tone-secondary { --quasar-checkbox-color: var(--quasar-palette-secondary); }
+.quasar-checkbox-tone-info { --quasar-checkbox-color: var(--quasar-palette-info); }
+.quasar-checkbox-tone-success { --quasar-checkbox-color: var(--quasar-palette-success); }
+.quasar-checkbox-tone-warning { --quasar-checkbox-color: var(--quasar-palette-warning); }
+.quasar-checkbox-tone-error { --quasar-checkbox-color: var(--quasar-palette-error); }
+.quasar-radio-tone-primary { --quasar-radio-color: var(--quasar-palette-primary); }
+.quasar-radio-tone-secondary { --quasar-radio-color: var(--quasar-palette-secondary); }
+.quasar-radio-tone-info { --quasar-radio-color: var(--quasar-palette-info); }
+.quasar-radio-tone-success { --quasar-radio-color: var(--quasar-palette-success); }
+.quasar-radio-tone-warning { --quasar-radio-color: var(--quasar-palette-warning); }
+.quasar-radio-tone-error { --quasar-radio-color: var(--quasar-palette-error); }
+.quasar-switch-tone-primary { --quasar-switch-color: var(--quasar-palette-primary); }
+.quasar-switch-tone-secondary { --quasar-switch-color: var(--quasar-palette-secondary); }
+.quasar-switch-tone-info { --quasar-switch-color: var(--quasar-palette-info); }
+.quasar-switch-tone-success { --quasar-switch-color: var(--quasar-palette-success); }
+.quasar-switch-tone-warning { --quasar-switch-color: var(--quasar-palette-warning); }
+.quasar-switch-tone-error { --quasar-switch-color: var(--quasar-palette-error); }
+.quasar-progress-tone-primary { --quasar-progress-color: var(--quasar-palette-primary); }
+.quasar-progress-tone-secondary { --quasar-progress-color: var(--quasar-palette-secondary); }
+.quasar-progress-tone-info { --quasar-progress-color: var(--quasar-palette-info); }
+.quasar-progress-tone-success { --quasar-progress-color: var(--quasar-palette-success); }
+.quasar-progress-tone-warning { --quasar-progress-color: var(--quasar-palette-warning); }
+.quasar-progress-tone-error { --quasar-progress-color: var(--quasar-palette-error); }
+
+label.quasar-choice.quasar-checkbox input { accent-color: var(--quasar-checkbox-color, var(--quasar-accent, var(--quasar-palette-primary))); }
+label.quasar-choice.quasar-radio input { accent-color: var(--quasar-radio-color, var(--quasar-accent, var(--quasar-palette-primary))); }
+.quasar-switch input:checked + .quasar-switch-track { background: var(--quasar-switch-color, var(--quasar-accent, var(--quasar-palette-primary))); }
+.quasar-switch input:focus-visible + .quasar-switch-track { outline: var(--quasar-focus-width, 2px) solid var(--quasar-switch-color, var(--quasar-accent, var(--quasar-palette-primary))); outline-offset: var(--quasar-focus-offset, 2px); }
+
+/* Label placement. Logical, and done with order and flex direction, so the markup order (control, then label) never changes. */
+label.quasar-choice.is-full-width { width: 100%; box-sizing: border-box; }
+label.quasar-choice.is-label-start > input { order: 1; }
+label.quasar-choice.is-label-start.is-full-width { justify-content: space-between; }
+label.quasar-choice.is-label-top, label.quasar-choice.is-label-bottom { flex-direction: column; align-items: flex-start; }
+label.quasar-choice.is-label-top > input { order: 1; }
+
+/* The switch draws its track absolutely: move the track to the end, or give it back to the flow. */
+label.quasar-choice.quasar-switch.is-label-start { padding-inline: 0 var(--quasar-switch-track-space, 44px); }
+label.quasar-choice.quasar-switch.is-label-start > .quasar-switch-track { left: auto; inset-inline-start: auto; inset-inline-end: 0; }
+label.quasar-choice.quasar-switch.is-label-top, label.quasar-choice.quasar-switch.is-label-bottom { padding-inline: 0; }
+label.quasar-choice.quasar-switch.is-label-top > .quasar-switch-track, label.quasar-choice.quasar-switch.is-label-bottom > .quasar-switch-track { position: relative; inset: auto; margin: 0; flex: 0 0 auto; }
+label.quasar-choice.quasar-switch.is-label-top > .quasar-switch-track { order: 1; }
+
+/* Progress: its own colour and size tokens, and an optional visible value text. */
+.quasar-progress { width: var(--quasar-progress-width, 100%); height: var(--quasar-progress-height, 6px); accent-color: var(--quasar-progress-color, var(--quasar-accent, var(--quasar-palette-primary))); }
+.quasar-progress::-webkit-progress-value { background: var(--quasar-progress-color, var(--quasar-accent, var(--quasar-palette-primary))); }
+.quasar-progress::-moz-progress-bar { background: var(--quasar-progress-color, var(--quasar-accent, var(--quasar-palette-primary))); }
+.quasar-progress-wrap { display: flex; align-items: center; gap: var(--quasar-progress-gap, 8px); min-width: 0; width: 100%; }
+.quasar-progress-wrap > .quasar-progress { flex: 1 1 auto; min-width: 0; }
+.quasar-progress-text { flex: 0 0 auto; font-size: var(--quasar-progress-text-size, 11px); color: var(--quasar-palette-text-secondary); white-space: nowrap; }
+
+/* List item icon: the tone class sets this control's own token and applies it to the icon. */
+.quasar-list-item-icon { display: inline-flex; align-items: center; }
+.quasar-list-item-icon-tone-primary { --quasar-list-item-icon-color: var(--quasar-palette-primary); color: var(--quasar-list-item-icon-color); }
+.quasar-list-item-icon-tone-secondary { --quasar-list-item-icon-color: var(--quasar-palette-secondary); color: var(--quasar-list-item-icon-color); }
+.quasar-list-item-icon-tone-info { --quasar-list-item-icon-color: var(--quasar-palette-info); color: var(--quasar-list-item-icon-color); }
+.quasar-list-item-icon-tone-success { --quasar-list-item-icon-color: var(--quasar-palette-success); color: var(--quasar-list-item-icon-color); }
+.quasar-list-item-icon-tone-warning { --quasar-list-item-icon-color: var(--quasar-palette-warning); color: var(--quasar-list-item-icon-color); }
+.quasar-list-item-icon-tone-error { --quasar-list-item-icon-color: var(--quasar-palette-error); color: var(--quasar-list-item-icon-color); }
+
+/* Tooltip: pinned open (Visible=true), never shown (Visible=false), toggled by a click (ShowOnClick), and the arrow. */
+.quasar-tip.is-open > .quasar-tip-text { opacity: 1; pointer-events: auto; }
+.quasar-tip[data-quasar-tip-click] { cursor: pointer; }
+/* A click-only tooltip is not shown by hover or focus, so a click on it never looks like a no-op under the pointer.
+   The script sets data-quasar-tip-open on a click; a long press on a touch screen still shows it for a moment. */
+.quasar-tip[data-quasar-tip-click]:not([data-quasar-tip-open]):not(.is-open):not(.is-touch-open) > .quasar-tip-text { opacity: 0; pointer-events: none; }
+.quasar-tip[data-quasar-tip-click][data-quasar-tip-open] > .quasar-tip-text { opacity: 1; pointer-events: auto; }
+.quasar-tip.is-off > .quasar-tip-text,
+.quasar-tip.is-off:hover > .quasar-tip-text,
+.quasar-tip.is-off:focus-within > .quasar-tip-text,
+.quasar-tip.is-off.is-touch-open > .quasar-tip-text,
+.quasar-tip.is-off[data-quasar-tip-open] > .quasar-tip-text { opacity: 0; pointer-events: none; }
+.quasar-tip.has-arrow > .quasar-tip-text::after {
+    content: "";
+    position: absolute;
+    width: var(--quasar-tip-arrow-size, 8px);
+    height: var(--quasar-tip-arrow-size, 8px);
+    background: var(--quasar-tip-arrow-color, var(--quasar-palette-surface));
+    border: 0 solid var(--quasar-palette-lines-default);
+    /* The square is turned by a physical rotation, so the edges that show are physical too: they do not swap in a
+       right-to-left page for an arrow above or below the tooltip. */
+    border-right-width: 1px;
+    border-bottom-width: 1px;
+    inset-block-end: calc(var(--quasar-tip-arrow-size, 8px) / -2);
+    inset-inline-start: calc(50% - var(--quasar-tip-arrow-size, 8px) / 2);
+    transform: rotate(45deg);
+}
+.quasar-tip-bottom.has-arrow > .quasar-tip-text::after {
+    border-width: 0;
+    border-left-width: 1px;
+    border-top-width: 1px;
+    inset-block-end: auto;
+    inset-block-start: calc(var(--quasar-tip-arrow-size, 8px) / -2);
+}
+.quasar-tip-start.has-arrow > .quasar-tip-text::after {
+    border-width: 0;
+    border-inline-end-width: 1px;
+    border-block-start-width: 1px;
+    inset-block-end: auto;
+    inset-block-start: calc(50% - var(--quasar-tip-arrow-size, 8px) / 2);
+    inset-inline-start: auto;
+    inset-inline-end: calc(var(--quasar-tip-arrow-size, 8px) / -2);
+}
+.quasar-tip-end.has-arrow > .quasar-tip-text::after {
+    border-width: 0;
+    border-inline-start-width: 1px;
+    border-block-end-width: 1px;
+    inset-block-end: auto;
+    inset-block-start: calc(50% - var(--quasar-tip-arrow-size, 8px) / 2);
+    inset-inline-start: calc(var(--quasar-tip-arrow-size, 8px) / -2);
+}
+/* Beside the control the pointed corner depends on the reading direction: the tooltip sits on the other side. */
+.quasar-tip-start.has-arrow:dir(rtl) > .quasar-tip-text::after {
+    border-width: 0;
+    border-left-width: 1px;
+    border-bottom-width: 1px;
+}
+.quasar-tip-end.has-arrow:dir(rtl) > .quasar-tip-text::after {
+    border-width: 0;
+    border-top-width: 1px;
+    border-right-width: 1px;
+}
+/* ===== END f4 ===== */
+
+/* Disabled tabs (QuasarTabItem.Disabled). The tab stays focusable and only looks and acts disabled. */
+.quasar-tab.is-disabled,
+.quasar-tab.is-disabled:hover {
+    color: var(--quasar-tab-disabled-color, var(--quasar-palette-text-secondary));
+    opacity: var(--quasar-tab-disabled-opacity, .5);
+    cursor: var(--quasar-tab-disabled-cursor, not-allowed);
+}
+
+/* Disabled steps (QuasarStepItem.Disabled). */
+.quasar-step-button.is-disabled,
+.quasar-step-body.is-disabled {
+    opacity: var(--quasar-step-disabled-opacity, .5);
+}
+
+.quasar-step-button.is-disabled { cursor: var(--quasar-step-disabled-cursor, not-allowed); }
+.quasar-step-button.is-disabled:hover { background: none; color: inherit; }
+
+/* The current step when it is also completed (QuasarStepItem.Completed, or validated on the way out). */
+.quasar-step.is-current.is-done .quasar-step-marker {
+    box-shadow: 0 0 0 var(--quasar-step-done-ring-width, 2px) var(--quasar-step-done-color, var(--quasar-palette-success));
+}
+
+/* ===== Autocomplete states (N2) ===== */
+.quasar-autocomplete-status,
+.quasar-autocomplete-header,
+.quasar-autocomplete-footer {
+    padding: var(--quasar-autocomplete-status-padding, 6px 10px);
+    font-size: var(--quasar-autocomplete-status-font-size, 12px);
+    color: var(--quasar-autocomplete-status-color, var(--quasar-palette-text-secondary));
+    cursor: default;
+}
+
+.quasar-autocomplete-status.is-failed { color: var(--quasar-autocomplete-failed-color, var(--quasar-palette-error)); }
+.quasar-autocomplete-header { border-bottom: 1px solid var(--quasar-autocomplete-divider-color, var(--quasar-palette-divider)); margin-bottom: var(--quasar-autocomplete-divider-gap, 4px); }
+.quasar-autocomplete-footer { border-top: 1px solid var(--quasar-autocomplete-divider-color, var(--quasar-palette-divider)); margin-top: var(--quasar-autocomplete-divider-gap, 4px); }
+
+/* ===== Multi-select: filter, select all, no matches (N4) ===== */
+.quasar-multiselect-filter {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: var(--quasar-multiselect-filter-min-height, 30px);
+    margin-block-end: var(--quasar-multiselect-filter-gap, 6px);
+    padding: var(--quasar-multiselect-filter-padding, 4px 8px);
+    border: 1px solid var(--quasar-multiselect-filter-border-color, var(--quasar-palette-lines-inputs));
+    border-radius: var(--quasar-multiselect-filter-radius, 4px);
+    background: var(--quasar-multiselect-filter-background, var(--quasar-palette-surface));
+    color: inherit;
+    font: inherit;
+    font-size: var(--quasar-multiselect-filter-font-size, 12px);
+}
+
+.quasar-multiselect-filter:focus-visible { outline: 2px solid var(--quasar-palette-primary); outline-offset: 1px; }
+.quasar-multiselect-all { border-bottom: 1px solid var(--quasar-multiselect-divider-color, var(--quasar-palette-divider)); border-radius: 0; margin-block-end: var(--quasar-multiselect-divider-gap, 2px); font-weight: 600; }
+.quasar-multiselect-count { margin-inline-start: auto; font-size: var(--quasar-multiselect-count-font-size, 11px); font-weight: 400; color: var(--quasar-multiselect-count-color, var(--quasar-palette-text-secondary)); }
+.quasar-multiselect-empty { margin: 0; padding: var(--quasar-multiselect-empty-padding, 6px 8px); font-size: var(--quasar-multiselect-empty-font-size, 12px); color: var(--quasar-multiselect-empty-color, var(--quasar-palette-text-secondary)); }
+
+/* ===== Calendar week numbers (N8) ===== */
+.quasar-calendar.has-week-numbers { width: calc(18.5rem + var(--quasar-calendar-week-width, 2rem)); }
+.quasar-calendar-grid th.quasar-calendar-week-head,
+.quasar-calendar-grid th.quasar-calendar-week { width: var(--quasar-calendar-week-width, 2rem); }
+.quasar-calendar-grid th.quasar-calendar-week { font-size: var(--quasar-calendar-week-font-size, 11px); font-weight: 400; color: var(--quasar-calendar-week-color, var(--quasar-palette-text-secondary)); }
+
+/* ===== Listbox (N3) ===== */
+.quasar-listbox { display: grid; gap: var(--quasar-listbox-gap, 6px); min-width: 0; }
+.quasar-listbox-filter {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: var(--quasar-listbox-filter-min-height, 32px);
+    padding: var(--quasar-listbox-filter-padding, 6px 9px);
+    border: 1px solid var(--quasar-listbox-filter-border-color, var(--quasar-palette-lines-inputs));
+    border-radius: var(--quasar-listbox-radius, 4px);
+    background: var(--quasar-listbox-background, var(--quasar-palette-surface));
+    color: inherit;
+    font: inherit;
+    font-size: var(--quasar-listbox-font-size, 12px);
+}
+
+.quasar-listbox-filter:focus-visible { outline: 2px solid var(--quasar-palette-primary); outline-offset: 1px; }
+
+.quasar-listbox-list {
+    box-sizing: border-box;
+    margin: 0;
+    padding: var(--quasar-listbox-padding, 4px);
+    max-height: var(--quasar-listbox-max-height, 20rem);
+    overflow-y: auto;
+    list-style: none;
+    border: 1px solid var(--quasar-listbox-border-color, var(--quasar-palette-lines-inputs));
+    border-radius: var(--quasar-listbox-radius, 4px);
+    background: var(--quasar-listbox-background, var(--quasar-palette-surface));
+    color: var(--quasar-palette-text-primary);
+    font-size: var(--quasar-listbox-font-size, 12px);
+}
+
+.quasar-listbox-list:focus-visible { outline: 2px solid var(--quasar-palette-primary); outline-offset: 1px; }
+
+.quasar-listbox-option {
+    display: flex;
+    align-items: center;
+    gap: var(--quasar-listbox-option-gap, 8px);
+    min-height: var(--quasar-listbox-option-min-height, 30px);
+    padding: var(--quasar-listbox-option-padding, 4px 10px);
+    border-radius: var(--quasar-listbox-option-radius, 4px);
+    cursor: pointer;
+}
+
+.quasar-listbox-option:hover { background: var(--quasar-palette-hover-background); color: var(--quasar-palette-hover-contrast-text); }
+.quasar-listbox-option.is-active { outline: 2px solid var(--quasar-palette-primary); outline-offset: -2px; }
+.quasar-listbox-option.is-selected { background: color-mix(in srgb, var(--quasar-palette-primary) 14%, transparent); font-weight: 600; }
+.quasar-listbox-option.is-selected::after { content: "\2713"; content: "\2713" / ""; margin-inline-start: auto; color: var(--quasar-palette-primary); }
+.quasar-listbox-option.is-disabled { opacity: var(--quasar-listbox-disabled-opacity, .5); cursor: default; background: none; color: inherit; }
+.quasar-listbox-spacer { margin: 0; padding: 0; list-style: none; }
+.quasar-listbox-empty { margin: 0; padding: var(--quasar-listbox-empty-padding, 6px 8px); font-size: var(--quasar-listbox-font-size, 12px); color: var(--quasar-palette-text-secondary); }
+.quasar-listbox.is-disabled .quasar-listbox-list { opacity: var(--quasar-listbox-disabled-opacity, .5); }
+
+@media (forced-colors: active) {
+    .quasar-listbox-option.is-selected { border: 1px solid Highlight; }
+    .quasar-listbox-option.is-active { outline-color: Highlight; }
 }

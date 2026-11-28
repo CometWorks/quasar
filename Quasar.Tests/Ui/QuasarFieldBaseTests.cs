@@ -18,7 +18,7 @@ public sealed class QuasarFieldBaseTests
     private sealed class ContentListField : ListField
     {
         protected override bool ValuesEqual(IReadOnlyList<string> left, IReadOnlyList<string> right) =>
-            left.SequenceEqual(right);
+            left.SequenceEqual(right, StringComparer.Ordinal);
     }
 
     [Fact]
@@ -28,7 +28,7 @@ public sealed class QuasarFieldBaseTests
         QuasarValidator<IReadOnlyList<string>> validator = (_, _) =>
         {
             runs++;
-            return Task.FromResult(QuasarValidationResult.Valid);
+            return ValueTask.FromResult(QuasarValidationResult.Valid);
         };
 
         using var context = new BunitContext();
@@ -52,14 +52,14 @@ public sealed class QuasarFieldBaseTests
         QuasarValidator<IReadOnlyList<string>> validator = (_, _) =>
         {
             runs++;
-            return Task.FromResult(QuasarValidationResult.Valid);
+            return ValueTask.FromResult(QuasarValidationResult.Valid);
         };
 
-        using var context = new BunitContext();
+        await using var context = new BunitContext();
         using var cut = context.Render<ContentListField>(parameters => parameters
             .Add(p => p.Value, ["a"])
             .Add(p => p.Validation, validator));
-        cut.WaitForAssertion(() => Assert.Equal(1, runs));
+        await cut.WaitForAssertionAsync(() => Assert.Equal(1, runs));
         cut.Instance.CaptureBaseline();
 
         cut.Render(parameters => parameters
@@ -74,7 +74,7 @@ public sealed class QuasarFieldBaseTests
             .Add(p => p.Value, ["a", "b"])
             .Add(p => p.Validation, validator));
 
-        cut.WaitForAssertion(() => Assert.Equal(2, runs));
+        await cut.WaitForAssertionAsync(() => Assert.Equal(2, runs));
         Assert.True(cut.Instance.IsDirty);
     }
 
@@ -84,8 +84,8 @@ public sealed class QuasarFieldBaseTests
         var slow = new TaskCompletionSource<QuasarValidationResult>();
         QuasarValidator<string> validator = (value, _) =>
             value == "slow"
-                ? slow.Task
-                : Task.FromResult<QuasarValidationResult>("Fast error.");
+                ? new ValueTask<QuasarValidationResult>(slow.Task)
+                : ValueTask.FromResult<QuasarValidationResult>("Fast error.");
 
         using var context = new BunitContext();
         using var cut = context.Render<QuasarTextField>(parameters => parameters
@@ -110,27 +110,39 @@ public sealed class QuasarFieldBaseTests
     }
 
     [Fact]
-    public void NewerValidationCancelsThePreviousToken()
+    public async Task NewerValidationCancelsThePreviousToken()
     {
         var tokens = new List<CancellationToken>();
         QuasarValidator<string> validator = (_, token) =>
         {
             tokens.Add(token);
-            return new TaskCompletionSource<QuasarValidationResult>().Task;
+            return new ValueTask<QuasarValidationResult>(PendingUntilCancelledAsync(token));
         };
 
-        using var context = new BunitContext();
+        await using var context = new BunitContext();
         using var cut = context.Render<QuasarTextField>(parameters => parameters
             .Add(p => p.Validation, validator));
 
-        // The first run is the field validating its starting value when it appears.
-        cut.Find("input").Change("one");
-        cut.Find("input").Change("two");
+        // The first run is the field validating its starting value when it appears. Each change reaches the field through
+        // the renderer, which may take a moment when the first change is still being handled, so each run is waited for.
+        await cut.WaitForAssertionAsync(() => Assert.Single(tokens));
+        // The change event is not finished until its validation is, and that one never finishes by itself, so each change is
+        // started and the run it causes is what is waited for.
+        var first = cut.Find("input").ChangeAsync("one");
+        await cut.WaitForAssertionAsync(() => Assert.Equal(2, tokens.Count));
+        var second = cut.Find("input").ChangeAsync("two");
+        await cut.WaitForAssertionAsync(() => Assert.Equal(3, tokens.Count));
 
-        Assert.Equal(3, tokens.Count);
         Assert.True(tokens[0].IsCancellationRequested);
         Assert.True(tokens[1].IsCancellationRequested);
         Assert.False(tokens[2].IsCancellationRequested);
+
+        // The newer change cancelled the first one's validation, so the first change has finished. Disposing the context
+        // disposes the field, which cancels the last validation and so finishes the second change too.
+        await first.WaitAsync(QuasarTestWait.Gate, CancellationToken.None);
+        await context.DisposeAsync();
+        await second.WaitAsync(QuasarTestWait.Gate, CancellationToken.None);
+        Assert.True(tokens[2].IsCancellationRequested);
     }
 
     [Fact]
@@ -140,11 +152,11 @@ public sealed class QuasarFieldBaseTests
         QuasarValidator<string> validator = (_, token) =>
         {
             captured = token;
-            return new TaskCompletionSource<QuasarValidationResult>().Task;
+            return new ValueTask<QuasarValidationResult>(PendingUntilCancelledAsync(token));
         };
 
         using var context = new BunitContext();
-        var cut = context.Render<QuasarTextField>(parameters => parameters
+        using var cut = context.Render<QuasarTextField>(parameters => parameters
             .Add(p => p.Validation, validator));
 
         cut.Find("input").Change("x");
@@ -153,7 +165,8 @@ public sealed class QuasarFieldBaseTests
         // Disposing the context disposes the renderer and every component in it.
         context.Dispose();
 
-        Assert.True(captured.IsCancellationRequested);
+        // The renderer hands the disposal to its own thread, so the cancel may land a moment after Dispose returns.
+        Assert.True(SpinWait.SpinUntil(() => captured.IsCancellationRequested, TimeSpan.FromSeconds(5)));
     }
 
     [Fact]
@@ -226,7 +239,7 @@ public sealed class QuasarFieldBaseTests
     [Fact]
     public void LoadedValueThatFailsValidationIsShownAtOnce()
     {
-        QuasarValidator<string> validator = (value, _) => Task.FromResult<QuasarValidationResult>(
+        QuasarValidator<string> validator = (value, _) => ValueTask.FromResult<QuasarValidationResult>(
             value == "bad" ? "That value is not allowed." : QuasarValidationResult.Valid);
 
         using var context = new BunitContext();
@@ -247,7 +260,7 @@ public sealed class QuasarFieldBaseTests
     [Fact]
     public void ValueChangedFromOutsideIsValidatedWithoutBeingTouched()
     {
-        QuasarValidator<string> validator = (value, _) => Task.FromResult<QuasarValidationResult>(
+        QuasarValidator<string> validator = (value, _) => ValueTask.FromResult<QuasarValidationResult>(
             value == "bad" ? "That value is not allowed." : QuasarValidationResult.Valid);
 
         using var context = new BunitContext();
@@ -295,7 +308,7 @@ public sealed class QuasarFieldBaseTests
     [Fact]
     public async Task ValidatingADisabledFieldDoesNotMarkItInvalid()
     {
-        using var context = new BunitContext();
+        await using var context = new BunitContext();
         using var cut = context.Render<QuasarTextField>(parameters => parameters
             .Add(p => p.Required, true)
             .Add(p => p.Disabled, true));
@@ -310,6 +323,7 @@ public sealed class QuasarFieldBaseTests
     public void DisablingAndEnablingAFieldUpdatesItsValidity()
     {
         using var context = new BunitContext();
+        using var resetCall = context.JSInterop.SetupVoid("quasarUi.resetInputValue", _ => true).SetVoidResult();
         using var cut = context.Render<QuasarTextField>(parameters => parameters
             .Add(p => p.Required, true));
 
@@ -352,19 +366,19 @@ public sealed class QuasarFieldBaseTests
         {
             tokens.Add(token);
             return tokens.Count == 1
-                ? slowLoadCheck.Task
-                : Task.FromResult(QuasarValidationResult.Valid);
+                ? new ValueTask<QuasarValidationResult>(slowLoadCheck.Task)
+                : ValueTask.FromResult(QuasarValidationResult.Valid);
         };
 
-        using var context = new BunitContext();
+        await using var context = new BunitContext();
         using var cut = context.Render<QuasarTextField>(parameters => parameters
             .Add(p => p.Value, "loaded")
             .Add(p => p.Immediate, true)
             .Add(p => p.Validation, validator));
 
         // The check of the loaded value is still running when the user starts typing.
-        cut.WaitForAssertion(() => Assert.Single(tokens));
-        cut.Find("input").Input("typing");
+        await cut.WaitForAssertionAsync(() => Assert.Single(tokens));
+        await cut.Find("input").InputAsync("typing");
 
         Assert.True(tokens[0].IsCancellationRequested);
         Assert.False(cut.Instance.IsValidating);
@@ -408,5 +422,12 @@ public sealed class QuasarFieldBaseTests
             Assert.Equal(cut.Find(".quasar-input-error").Id, describedBy[1]);
             Assert.Equal("true", input.GetAttribute("aria-invalid"));
         });
+    }
+
+    /// <summary>A validation that never finishes by itself and ends when its token is cancelled.</summary>
+    private static async Task<QuasarValidationResult> PendingUntilCancelledAsync(CancellationToken token)
+    {
+        await Task.Delay(Timeout.Infinite, token);
+        return default!;
     }
 }

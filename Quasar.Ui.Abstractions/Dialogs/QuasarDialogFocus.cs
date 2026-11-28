@@ -12,8 +12,8 @@ namespace Quasar.Ui;
 public enum QuasarDialogFocus
 {
     /// <summary>Let the browser focus the first focusable descendant.</summary>
-    FirstFocusable,
+    FirstFocusable = 0,
 
     /// <summary>Focus the dialog container itself.</summary>
-    Dialog,
+    Dialog = 1,
 }

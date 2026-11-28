@@ -25,11 +25,31 @@ public sealed class QuasarToastHostOptions
     public bool NewestOnTop { get; set; } = true;
 
     /// <summary>
+    /// Shows a toast that repeats one already on screen (same text, same severity, no action
+    /// button) only once, and restarts the time the first one stays. Defaults to <c>false</c>. Turn it
+    /// on when a background loop could raise the same message over and over.
+    /// </summary>
+    public bool PreventDuplicates { get; set; }
+
+    /// <summary>
     /// Clears every toast when the application navigates. Defaults to
     /// <c>false</c>, so a toast raised by a background task survives a page
     /// change.
     /// </summary>
     public bool ClearAfterNavigation { get; set; }
+
+    /// <summary>
+    /// Returns a new options object with every setting of this one. Kept next to the properties so a new
+    /// setting is copied in the same place it is declared; <c>AddQuasarUi</c> registers the copy.
+    /// </summary>
+    internal QuasarToastHostOptions Copy() => new()
+    {
+        Position = Position,
+        MaxVisibleToasts = MaxVisibleToasts,
+        NewestOnTop = NewestOnTop,
+        PreventDuplicates = PreventDuplicates,
+        ClearAfterNavigation = ClearAfterNavigation,
+    };
 }
 
 /// <summary>
@@ -42,20 +62,20 @@ public sealed class QuasarToastHostOptions
 public enum QuasarToastPosition
 {
     /// <summary>Top-left corner, below the top bar.</summary>
-    TopLeft,
+    TopLeft = 0,
 
     /// <summary>Top center, below the top bar.</summary>
-    TopCenter,
+    TopCenter = 1,
 
     /// <summary>Top-right corner, below the top bar.</summary>
-    TopRight,
+    TopRight = 2,
 
     /// <summary>Bottom-left corner.</summary>
-    BottomLeft,
+    BottomLeft = 3,
 
     /// <summary>Bottom center.</summary>
-    BottomCenter,
+    BottomCenter = 4,
 
     /// <summary>Bottom-right corner.</summary>
-    BottomRight,
+    BottomRight = 5,
 }

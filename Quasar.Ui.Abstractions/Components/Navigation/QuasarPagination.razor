@@ -1,0 +1,215 @@
+@namespace Quasar.Ui.Components
+
+<nav class="quasar-pagination @Class" aria-label="@Label" @attributes="AdditionalAttributes">
+    <ul>
+        @if (ShowEdges)
+        {
+            <li>
+                <button type="button"
+                        class="quasar-pagination-button"
+                        aria-label="@FirstLabel"
+                        disabled="@(Disabled || _page <= 1)"
+                        @onclick="() => GoAsync(1)">
+                    <QuasarIcon Icon="@QuasarIcons.FirstPage" />
+                </button>
+            </li>
+        }
+        <li>
+            <button type="button"
+                    class="quasar-pagination-button"
+                    aria-label="@PreviousLabel"
+                    disabled="@(Disabled || _page <= 1)"
+                    @onclick="() => GoAsync(_page - 1)">
+                <QuasarIcon Icon="@QuasarIcons.ChevronLeft" />
+            </button>
+        </li>
+        @foreach (var entry in Entries())
+        {
+            @if (entry == 0)
+            {
+                <li aria-hidden="true"><span class="quasar-page-gap">…</span></li>
+            }
+            else
+            {
+                var number = entry;
+                <li>
+                    <button type="button"
+                            class="quasar-pagination-button @(number == _page ? "is-current" : null)"
+                            aria-label="@PageLabel(number)"
+                            aria-current="@(number == _page ? "page" : null)"
+                            disabled="@Disabled"
+                            @onclick="() => GoAsync(number)">@number.ToString(System.Globalization.CultureInfo.CurrentCulture)</button>
+                </li>
+            }
+        }
+        <li>
+            <button type="button"
+                    class="quasar-pagination-button"
+                    aria-label="@NextLabel"
+                    disabled="@(Disabled || _page >= PageCount)"
+                    @onclick="() => GoAsync(_page + 1)">
+                <QuasarIcon Icon="@QuasarIcons.ChevronRight" />
+            </button>
+        </li>
+        @if (ShowEdges)
+        {
+            <li>
+                <button type="button"
+                        class="quasar-pagination-button"
+                        aria-label="@LastLabel"
+                        disabled="@(Disabled || _page >= PageCount)"
+                        @onclick="() => GoAsync(PageCount)">
+                    <QuasarIcon Icon="@QuasarIcons.LastPage" />
+                </button>
+            </li>
+        }
+    </ul>
+</nav>
+
+@code {
+    /// <summary>The current page, counted from 1.</summary>
+    [Parameter] public int Page { get; set; } = 1;
+
+    /// <summary>Raised when the user picks another page.</summary>
+    [Parameter] public EventCallback<int> PageChanged { get; set; }
+
+    /// <summary>The number of pages.</summary>
+    [Parameter] public int PageCount { get; set; } = 1;
+
+    /// <summary>How many page buttons sit on each side of the current page before a gap.</summary>
+    [Parameter] public int Siblings { get; set; } = 1;
+
+    /// <summary>Adds buttons that jump to the first and the last page.</summary>
+    [Parameter] public bool ShowEdges { get; set; }
+
+    /// <summary>Accessible name of the first page button.</summary>
+    [Parameter] public string FirstLabel { get; set; } = "First page";
+
+    /// <summary>Accessible name of the last page button.</summary>
+    [Parameter] public string LastLabel { get; set; } = "Last page";
+
+    /// <summary>Disables every button.</summary>
+    [Parameter] public bool Disabled { get; set; }
+
+    /// <summary>Accessible name of the landmark.</summary>
+    [Parameter] public string Label { get; set; } = "Pagination";
+
+    /// <summary>Accessible name of the previous page button.</summary>
+    [Parameter] public string PreviousLabel { get; set; } = "Previous page";
+
+    /// <summary>Accessible name of the next page button.</summary>
+    [Parameter] public string NextLabel { get; set; } = "Next page";
+
+    /// <summary>Accessible name format of a page button. <c language="text">{0}</c> is the page number.</summary>
+    [Parameter] public string PageLabelFormat { get; set; } = "Page {0}";
+
+    /// <summary>Additional class applied to the landmark.</summary>
+    [Parameter] public string? Class { get; set; }
+
+    /// <summary>Additional attributes forwarded to the landmark.</summary>
+    [Parameter(CaptureUnmatchedValues = true)]
+    public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+
+    private int _seenPageCount;
+
+    // The page shown, and the page asked for (by the page's parameter or by the user), which can be past the page count
+    // while the real count is not known yet. The parameter is taken only when the page gives a new value, so a pager used
+    // without @bind keeps the page the user moved to when its parent draws again.
+    private int _page = 1;
+    private int _wanted = 1;
+    private int _lastPageParameter;
+    private bool _pageSeen;
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        PageCount = Math.Max(1, PageCount);
+        var previousCount = _seenPageCount;
+        _seenPageCount = PageCount;
+        Siblings = Math.Clamp(Siblings, 0, 20);
+
+        if (!_pageSeen || Page != _lastPageParameter)
+        {
+            _pageSeen = true;
+            _lastPageParameter = Page;
+            _wanted = Page;
+        }
+
+        _page = Math.Clamp(_wanted, 1, PageCount);
+        if (_page == _wanted)
+            return;
+
+        // Told only when the page count shrank under the page. On the first draw there may simply be no data yet,
+        // and a saved page must not be overwritten before the real count is known, so the wanted page is kept then.
+        if (previousCount > PageCount)
+        {
+            var clamped = _page;
+            _wanted = clamped;
+            if (PageChanged.HasDelegate)
+                _ = NotifyClampedAsync(clamped);
+        }
+    }
+
+    // Parameters are set synchronously, so the page hears of the clamped page after the render. A handler that throws is
+    // reported like any other component failure instead of being lost with the task.
+    private async Task NotifyClampedAsync(int clamped)
+    {
+        try
+        {
+            await InvokeAsync(() => PageChanged.InvokeAsync(clamped));
+        }
+        catch (Exception ex)
+        {
+            await DispatchExceptionAsync(ex);
+        }
+    }
+
+    private string PageLabel(int number)
+    {
+        var text = number.ToString(System.Globalization.CultureInfo.CurrentCulture);
+        return string.IsNullOrEmpty(PageLabelFormat) || PageLabelFormat.Length > 100
+            ? "Page " + text
+            : PageLabelFormat.Replace("{0}", text, StringComparison.Ordinal);
+    }
+
+    private async Task GoAsync(int page)
+    {
+        // A disabled pager has no usable buttons, but a click on an earlier handler id or a forged event can still arrive.
+        if (Disabled)
+            return;
+
+        page = Math.Clamp(page, 1, PageCount);
+        if (page == _page)
+            return;
+
+        _page = page;
+        _wanted = page;
+        await PageChanged.InvokeAsync(page);
+    }
+
+    /// <summary>The page numbers to show, with 0 standing for a gap.</summary>
+    private List<int> Entries()
+    {
+        var shown = new SortedSet<int> { 1, PageCount };
+        // long arithmetic: a page count near int.MaxValue must not wrap the loop counter
+        var first = Math.Max(1L, (long)_page - Siblings);
+        var last = Math.Min((long)PageCount, (long)_page + Siblings);
+        for (var page = first; page <= last; page++)
+            shown.Add((int)page);
+
+        var result = new List<int>();
+        var previous = 0;
+        foreach (var page in shown)
+        {
+            if (previous != 0 && page - previous == 2)
+                result.Add(previous + 1);
+            else if (previous != 0 && page - previous > 2)
+                result.Add(0);
+
+            result.Add(page);
+            previous = page;
+        }
+
+        return result;
+    }
+}

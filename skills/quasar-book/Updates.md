@@ -46,7 +46,7 @@ The Quasar release checks need Linux or Windows. On other platforms the Updates 
 
 ## The Updates page
 
-**Updates** (`/settings/updates`, in the Tools & settings group, admins only) has, from top to bottom:
+**Updates** (`/settings/updates`, under **Settings** in the sidebar, admins only) has, from top to bottom:
 
 - **Check Quasar**, and the result of the last check.
 - The restart capability: whether Quasar verified its native services. It names the supervisor, for example "systemd user units quasar.service + quasar-updater.service" or "Windows Services Quasar + QuasarUpdater", or says what is wrong and how to repair it. See [Native service checks](#native-service-checks).
@@ -379,7 +379,7 @@ Don't delete `operation.json`, `application-maintenance` or `Updates/LauncherTra
 - `Quasar.Client/Pages/Home.razor`
 - `Quasar/Components/Layout/NavMenu.razor`
 - `Quasar/Components/Layout/WasmPageLayout.razor`
-- `Quasar.Client/UiPlugins/QuasarOperationLoader.razor`
+- `Quasar.Ui.Abstractions/Components/Feedback/QuasarOperationLoader.razor`
 - `Quasar/wwwroot/quasar-ui.css`
 - `Quasar.Bootstrap/Program.cs`
 - `Quasar.Bootstrap/UpdateCli.cs`

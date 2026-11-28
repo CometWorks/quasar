@@ -808,7 +808,7 @@ public sealed class ClusterHostEnrollmentTests : IDisposable
         Assert.Contains("Existing Host credentials differ", error.Message);
     }
 
-    [LinuxFact]
+    [LinuxPythonFact]
     public async Task EnrolledUpdaterDownloadsVerifiedHostAndRollsBackFailedRestart()
     {
         var host = await hosts.RegisterAsync("one", "One", "127.0.0.1", 18400, default);
@@ -868,8 +868,9 @@ public sealed class ClusterHostEnrollmentTests : IDisposable
             start.Environment["HOME"] = home;
             start.Environment["PATH"] = fakeBin + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH");
             using var process = System.Diagnostics.Process.Start(start)!;
-            _ = await process.StandardOutput.ReadToEndAsync();
-            _ = await process.StandardError.ReadToEndAsync();
+            // Both pipes are drained at the same time: reading one to its end first would block for good once the
+            // updater filled the other pipe's buffer and waited for it to empty.
+            await Task.WhenAll(process.StandardOutput.ReadToEndAsync(), process.StandardError.ReadToEndAsync());
             await process.WaitForExitAsync();
             return process.ExitCode;
         }

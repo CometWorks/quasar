@@ -1,0 +1,67 @@
+@namespace Quasar.Ui.Components
+@typeparam T
+
+@* The export button and the column menu above a table. It is shared by the table components and is not meant to be used on its own. *@
+@if (Table is { } table && (table.ColumnChooser && (table.CanReorder || table._columns.Any(column => column.Hideable)) || table.Rich is { CanExport: true } || table.Rich is { CanCopy: true }))
+{
+    <div class="quasar-table-toolbar">
+        @if (table.Rich is { CanExport: true } exporter)
+        {
+            <QuasarButton Variant="QuasarVariant.Outlined"
+                          Size="QuasarSize.Small"
+                          StartIcon="@QuasarIcons.Download"
+                          OnClick="exporter.ExportAsync">@exporter.ExportLabel</QuasarButton>
+        }
+
+        @if (table.Rich is { CanCopy: true } copier)
+        {
+            <QuasarButton Variant="QuasarVariant.Outlined"
+                          Size="QuasarSize.Small"
+                          StartIcon="@QuasarIcons.ContentCopy"
+                          OnClick="copier.CopyAsync">@copier.CopyLabel</QuasarButton>
+        }
+
+        @if (table.ColumnChooser && (table.CanReorder || table._columns.Any(column => column.Hideable)))
+        {
+            <QuasarPopover Label="Visible columns" TriggerClass="quasar-table-columns-trigger">
+                <TriggerContent>
+                    <QuasarIcon Icon="@QuasarIcons.ViewList" />
+                    <span>Columns</span>
+                </TriggerContent>
+                <ChildContent>
+                    <div class="quasar-multiselect-options" role="group" aria-label="Visible columns">
+                        @foreach (var column in table.ChooserColumns())
+                        {
+                            var title = column.Title;
+                            <div class="quasar-table-chooser-row">
+                                <label class="quasar-choice quasar-multiselect-option">
+                                    <input type="checkbox"
+                                           checked="@(!table._hidden.Contains(title))"
+                                           disabled="@(!column.Hideable)"
+                                           @onchange="args => table.ToggleColumnAsync(title, args.Value is true)" />
+                                    <span class="quasar-choice-label">@column.Title</span>
+                                </label>
+                                @if (table.CanReorder)
+                                {
+                                    <button type="button" id="@(column.Id + "-up")" class="quasar-icon-button quasar-table-move" aria-label="@($"Move {title} earlier")"
+                                            @onclick="() => table.MoveColumnCoreAsync(title, -1, fromMenu: true)">
+                                        <QuasarIcon Icon="@QuasarIcons.ArrowUpward" />
+                                    </button>
+                                    <button type="button" id="@(column.Id + "-down")" class="quasar-icon-button quasar-table-move" aria-label="@($"Move {title} later")"
+                                            @onclick="() => table.MoveColumnCoreAsync(title, 1, fromMenu: true)">
+                                        <QuasarIcon Icon="@QuasarIcons.ArrowDownward" />
+                                    </button>
+                                }
+                            </div>
+                        }
+                    </div>
+                </ChildContent>
+            </QuasarPopover>
+        }
+    </div>
+}
+
+@code {
+    /// <summary>The table this toolbar belongs to.</summary>
+    [Parameter, EditorRequired] public QuasarTableBase<T>? Table { get; set; }
+}

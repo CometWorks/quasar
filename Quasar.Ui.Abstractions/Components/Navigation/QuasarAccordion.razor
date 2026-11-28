@@ -1,0 +1,41 @@
+@namespace Quasar.Ui.Components
+
+<CascadingValue Value="this" IsFixed="true">
+    <div class="quasar-accordion @Class" @attributes="AdditionalAttributes">@ChildContent</div>
+</CascadingValue>
+
+@code {
+    private readonly List<QuasarDisclosure> _members = [];
+
+    /// <summary>The disclosures in the group.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>
+    /// Lets several disclosures stay open. By default opening one closes the others, as an
+    /// accordion does.
+    /// </summary>
+    [Parameter] public bool AllowMultiple { get; set; }
+
+    /// <summary>Additional class applied to the group.</summary>
+    [Parameter] public string? Class { get; set; }
+
+    /// <summary>Additional attributes forwarded to the group element.</summary>
+    [Parameter(CaptureUnmatchedValues = true)]
+    public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+
+    internal void Add(QuasarDisclosure member) => _members.Add(member);
+
+    internal void Remove(QuasarDisclosure member) => _members.Remove(member);
+
+    internal async Task OpenedAsync(QuasarDisclosure opened)
+    {
+        if (AllowMultiple)
+            return;
+
+        foreach (var member in _members.ToArray())
+        {
+            if (!ReferenceEquals(member, opened))
+                await member.CloseAsync();
+        }
+    }
+}

@@ -1,0 +1,41 @@
+@using Quasar.Ui
+@using Quasar.Ui.Components
+@inject IQuasarDialogService Dialogs
+
+<header class="quasar-dialog-header">
+    <h2 class="quasar-dialog-title">@Dialog.Title</h2>
+</header>
+<div class="quasar-dialog-content">
+    <div class="quasar-layout quasar-gap-3">
+        <QuasarMenu Label="Dialog menu" Placement="QuasarPlacement.End">
+            <QuasarMenuItem OnClick='() => _status = "dialog-item=one"'>Dialog one</QuasarMenuItem>
+            <QuasarSubmenu Label="Dialog more">
+                <QuasarMenuItem OnClick='() => _status = "dialog-item=deep"'>Dialog deep</QuasarMenuItem>
+            </QuasarSubmenu>
+        </QuasarMenu>
+        <QuasarTooltip Text="Dialog tip" Placement="QuasarPlacement.Bottom">
+            <button type="button" class="quasar-button">Dialog tip button</button>
+        </QuasarTooltip>
+        <QuasarCombobox T="string" @bind-Value="_fruit" Label="Dialog fruit" Items="_options" />
+        <QuasarCalendar @bind-Value="_day" Label="Dialog calendar" />
+        <QuasarButton OnClick="OpenNestedAsync">Open nested</QuasarButton>
+        <p class="quasar-text" role="status" data-testid="extras-dialog-state">@_status; fruit=@_fruit; day=@_day</p>
+    </div>
+</div>
+<footer class="quasar-dialog-actions">
+    <QuasarButton OnClick="Dialog.Cancel">Close</QuasarButton>
+</footer>
+
+@code {
+    [CascadingParameter] private IQuasarDialogInstance Dialog { get; set; } = default!;
+
+    private string _status = "dialog-ready";
+    private string? _fruit;
+    private DateOnly? _day = new DateOnly(2026, 3, 15);
+
+    private readonly IReadOnlyList<QuasarOption<string>> _options =
+        [new("a", "Apple"), new("b", "Banana"), new("c", "Cherry")];
+
+    private async Task OpenNestedAsync() =>
+        await Dialogs.ShowAsync<UiControlsFixtureDialog>("Nested dialog", options: new QuasarDialogOptions { CloseButton = true });
+}

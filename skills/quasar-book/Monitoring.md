@@ -424,7 +424,7 @@ Everything on the Discord page is saved in `<data dir>/discord.json`. Quasar pro
 **Appearance** (`/settings/appearance`, needs `CanManageAppearance`) changes branding for all users. Saved changes apply live to every open session.
 
 - **Brand identity**: **App name** and **Subtitle**.
-- **Theme palette**: presets Quasar Default, CometWorks (Quasar default), Midnight Blue, Slate and High Contrast, or custom colors for the light and dark palette, with a live preview.
+- **Theme palette**: presets Quasar Default, CometWorks (Quasar default), Midnight Blue, Slate and High Contrast, or custom colors for the light and dark palette, with a live preview. The **Text** group has **Text primary**, **Text secondary** and **Muted text**. **Muted text** colours less important text, such as captions and notes, and can be set apart from secondary text. It starts at the preset's secondary text colour, and a `branding.json` saved before this field existed keeps its secondary text colour for it.
 - **Logos and favicon**: light and dark logos (`.png`, `.jpg`, `.jpeg`, `.webp`, `.svg`) and a favicon (`.ico`, `.png`), up to 10 MiB each. Uploads apply immediately; a cached favicon may need a browser refresh.
 - **Save changes** and **Reset to Quasar default**.
 

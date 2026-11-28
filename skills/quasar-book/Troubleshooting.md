@@ -210,7 +210,7 @@ UI plugins also need a .NET 10 SDK; see [UI plugins](UiPlugins.md#net-10-sdk).
 - Check the service runs: `systemctl --user status quasar.service` (system service: `systemctl status quasar.service`), `Get-Service Quasar` in PowerShell, or `docker compose ps`. If it keeps restarting, read the journal or `quasar.log` for the `[Quasar:FATAL]` line.
 - On the Quasar machine, open `http://127.0.0.1:8080/api/health`. A JSON answer means Quasar runs.
 - The shipped `Quasar:Host` is `0.0.0.0` (all interfaces) on port `8080`. If it is `127.0.0.1`, only local browsers can connect. Remote access also needs a firewall rule for the TCP port.
-- Quasar exits at once with "Quasar 1.5 and later require a completed Quasar 1.4.1 migration first. ...": see [Self-update failures](#self-update-failures).
+- An older package exits at once with "Quasar 1.5 and later require a completed Quasar 1.4.1 migration first. ...": current releases no longer have that check; see [Self-update failures](#self-update-failures).
 - "Cannot read this installation: ...": Quasar can't read `service-installation.json` or the protected file it points to. Run the command as the service account or from an elevated Windows shell, or repair the installation with its installer.
 - Permission denied on `Updates/operation.json`: Quasar stops because it can't read its update state. For Linux ownership repair, see [When an update fails](Updates.md#when-an-update-fails).
 - A UI plugin breaks the web UI: start in safe boot by creating `ui-plugins.safe-mode` in the data directory, then restart Quasar. Quasar no longer turns safe boot on by itself after repeated start failures. See [UI plugins](UiPlugins.md#safe-boot).
@@ -249,7 +249,7 @@ The mandatory 1.4.1 intermediate-release gate is removed. If an older package re
 | How | Effect |
 | --- | --- |
 | Power button in the top bar, **Shutdown Quasar** (admin) | Saves server state and stops Quasar with exit code 0. The service manager does not restart it. Servers keep running unsupervised. |
-| **Restart Quasar** in the same dialog | In a service installation, asks the updater service to restart Quasar; servers keep running. Grayed out with "Restart needs the Quasar launcher." in Docker and in a run without a service installation. |
+| **Restart Quasar** in the same dialog | In a service installation, asks the updater service to restart Quasar; servers keep running. Grayed out in Docker and in a run without a service installation, with "This standalone Quasar process must be restarted manually." and how to install or repair the native services. With a service installation whose check failed, it shows the check's reason and the repair step instead. |
 | **Save and stop all servers** | Saves and stops standalone servers and managed clusters, keeping Quasar online. Shows a loader and per-target progress until completion or a visible failure. |
 | Ctrl+C in a foreground run | Stops Quasar. |
 | `kill <pid>` (SIGTERM, Linux) | Same as Ctrl+C. |
@@ -329,7 +329,7 @@ Each server's agent connects to the Quasar that launched it, because that Quasar
 - `Quasar/Services/QuasarShutdownService.cs`
 - `Quasar/Services/ClusterCommandService.cs`
 - `Quasar/Services/ClusterReconciler.cs`
-- `Quasar.Client/UiPlugins/QuasarOperationLoader.razor`
+- `Quasar.Ui.Abstractions/Components/Feedback/QuasarOperationLoader.razor`
 - `Docs/QuasarUpdates.md`
 - `Quasar.Updater/QuasarUpdater.cs`
 - `Shared/Updates/GitHubUpdateTokenReader.cs`
@@ -354,3 +354,4 @@ Each server's agent connects to the Quasar that launched it, because that Quasar
 - `Docs/BuildingAndDevelopment.md`
 - `Tests/Updates/NativeFixture.cs`
 - `Tests/Updates/windows-services.ps1`
+- `Quasar/Services/Plugins/QuasarPowerOperations.cs`

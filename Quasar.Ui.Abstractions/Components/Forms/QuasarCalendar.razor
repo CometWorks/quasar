@@ -1,0 +1,350 @@
+@namespace Quasar.Ui.Components
+@using System.Globalization
+@using Microsoft.AspNetCore.Components.Web
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+
+<div class="quasar-calendar @(ShowWeekNumbers ? "has-week-numbers" : null) @Class" role="group" aria-label="@Label" @attributes="AdditionalAttributes">
+    <div class="quasar-calendar-head">
+        <button type="button" class="quasar-icon-button" aria-label="@PreviousMonthLabel" @onclick="() => MoveMonthAsync(-1)">
+            <QuasarIcon Icon="@QuasarIcons.ChevronLeft" />
+        </button>
+        <span class="quasar-calendar-title" aria-live="polite">@Title</span>
+        <button type="button" class="quasar-icon-button" aria-label="@NextMonthLabel" @onclick="() => MoveMonthAsync(1)">
+            <QuasarIcon Icon="@QuasarIcons.ChevronRight" />
+        </button>
+    </div>
+
+    <table class="quasar-calendar-grid" role="grid" aria-label="@Title" data-quasar-capture-keys="grid" data-quasar-mirror-keys @onkeydown="OnKeyDownAsync">
+        <thead>
+            <tr>
+                @if (ShowWeekNumbers)
+                {
+                    <th scope="col" class="quasar-calendar-week-head"><span aria-hidden="true">@WeekHeader</span><span class="quasar-sr-only">@WeekHeaderName</span></th>
+                }
+                @for (var offset = 0; offset < 7; offset++)
+                {
+                    var day = (DayOfWeek)(((int)StartOfWeek + offset) % 7);
+                    <th scope="col" abbr="@Culture.DateTimeFormat.GetDayName(day)">@Culture.DateTimeFormat.GetShortestDayName(day)</th>
+                }
+            </tr>
+        </thead>
+        <tbody>
+            @{
+                var grid = CurrentGrid();
+            }
+            @for (var row = 0; row < grid.Rows.Count; row++)
+            {
+                var week = grid.Rows[row];
+                <tr>
+                    @if (ShowWeekNumbers)
+                    {
+                        <th scope="row" class="quasar-calendar-week"><span aria-hidden="true">@grid.Numbers[row]</span><span class="quasar-sr-only">@grid.Labels[row]</span></th>
+                    }
+                    @foreach (var date in week)
+                    {
+                        @if (date is not { } day)
+                        {
+                            <td></td>
+                        }
+                        else
+                        {
+                            var disabled = IsDisabled(day);
+                            var selected = Value == day;
+                            <td role="gridcell" aria-selected="@(selected ? "true" : "false")">
+                                <button type="button"
+                                        id="@DayId(day)"
+                                        class="quasar-calendar-day @(selected ? "is-selected" : null) @(disabled ? "is-disabled" : null) @(day == Today ? "is-today" : null)"
+                                        tabindex="@(day == _focus ? "0" : "-1")"
+                                        aria-label="@day.ToString("D", Culture)"
+                                        aria-disabled="@(disabled ? "true" : null)"
+                                        aria-current="@(day == Today ? "date" : null)"
+                                        @onclick="() => PickAsync(day)">@day.Day.ToString(Culture)</button>
+                            </td>
+                        }
+                    }
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+
+@code {
+    private readonly string _id = Guid.NewGuid().ToString("n");
+    private DateOnly _focus;
+    private DateOnly _month;
+    private bool _ready;
+    private bool _focusSet;
+    private DateOnly? _lastValue;
+    private bool _refocus;
+
+    /// <summary>The chosen date, or nothing.</summary>
+    [Parameter] public DateOnly? Value { get; set; }
+
+    /// <summary>Raised when the user picks a date.</summary>
+    [Parameter] public EventCallback<DateOnly?> ValueChanged { get; set; }
+
+    /// <summary>The earliest date that can be picked.</summary>
+    [Parameter] public DateOnly? Min { get; set; }
+
+    /// <summary>The latest date that can be picked.</summary>
+    [Parameter] public DateOnly? Max { get; set; }
+
+    /// <summary>
+    /// Says which dates cannot be picked, for example weekends or days that are fully booked. They
+    /// are shown dimmed and are still reachable with the keyboard, so a screen reader can say they
+    /// are unavailable.
+    /// </summary>
+    [Parameter] public Func<DateOnly, bool>? DisabledDate { get; set; }
+
+    /// <summary>The first day of the week. Defaults to the reader's culture.</summary>
+    [Parameter] public DayOfWeek? FirstDayOfWeek { get; set; }
+
+    /// <summary>
+    /// Adds a first column with the number of each week. The number follows the reader's culture: ISO 8601 weeks where the
+    /// culture starts its week on Monday and counts the week with the year's first Thursday as week 1, otherwise the
+    /// culture's own rule and first day of the week (or <see cref="FirstDayOfWeek"/> when it is set).
+    /// </summary>
+    [Parameter] public bool ShowWeekNumbers { get; set; }
+
+    /// <summary>
+    /// What a screen reader says for a week number, where <c language="text">{0}</c> is the number. The number
+    /// itself is shown without this text.
+    /// </summary>
+    [Parameter] public string WeekLabel { get; set; } = "Week {0}";
+
+    /// <summary>Heading of the week number column, as short as the column needs.</summary>
+    [Parameter] public string WeekHeader { get; set; } = "Wk";
+
+    /// <summary>The full word for <see cref="WeekHeader"/>, which a screen reader says for the column. The default is English.</summary>
+    [Parameter] public string WeekHeaderName { get; set; } = "Week";
+
+    /// <summary>Accessible name of the calendar.</summary>
+    [Parameter] public string Label { get; set; } = "Calendar";
+
+    /// <summary>Accessible name of the previous month button.</summary>
+    [Parameter] public string PreviousMonthLabel { get; set; } = "Previous month";
+
+    /// <summary>Accessible name of the next month button.</summary>
+    [Parameter] public string NextMonthLabel { get; set; } = "Next month";
+
+    /// <summary>Additional class applied to the calendar.</summary>
+    [Parameter] public string? Class { get; set; }
+
+    /// <summary>Additional attributes forwarded to the calendar.</summary>
+    [Parameter(CaptureUnmatchedValues = true)]
+    public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+
+    private static CultureInfo Culture => CultureInfo.CurrentCulture;
+
+    private static DateOnly Today => DateOnly.FromDateTime(TimeProvider.System.GetLocalNow().DateTime);
+
+    private DayOfWeek StartOfWeek => FirstDayOfWeek ?? Culture.DateTimeFormat.FirstDayOfWeek;
+
+    private string Title => _month.ToString("MMMM yyyy", Culture);
+
+    private string DayId(DateOnly day) => $"quasar-cal-{_id}-{day.ToString("yyyyMMdd", CultureInfo.InvariantCulture)}";
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        if (!_ready || Value != _lastValue)
+        {
+            _ready = true;
+            _lastValue = Value;
+            _focus = Clamp(Value ?? (_ready && _focusSet ? _focus : Today));
+            _focusSet = true;
+            _month = new DateOnly(_focus.Year, _focus.Month, 1);
+        }
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_refocus)
+            return;
+
+        _refocus = false;
+        try
+        {
+            await Js.InvokeVoidAsync("quasarUi.focus", DayId(_focus));
+        }
+        catch (Exception ex) when (ex is JSException or InvalidOperationException or JSDisconnectedException or OperationCanceledException)
+        {
+            // Focus is a courtesy. Prerendering and a lost circuit have no DOM to focus.
+        }
+    }
+
+    private DateOnly Clamp(DateOnly day)
+    {
+        if (Min is { } min && day < min)
+            return min;
+        return Max is { } max && day > max ? max : day;
+    }
+
+    private bool IsDisabled(DateOnly day) =>
+        (Min is { } min && day < min) || (Max is { } max && day > max) || (DisabledDate?.Invoke(day) ?? false);
+
+    // The weeks of the shown month and their numbers, built when the month, the first day of the week, the culture or
+    // the week column changes, and reused by every other draw.
+    private sealed record MonthGrid(
+        DateOnly Month,
+        DayOfWeek Start,
+        CultureInfo GridCulture,
+        bool WithNumbers,
+        string WeekLabelFormat,
+        List<DateOnly?[]> Rows,
+        int[] Numbers,
+        string[] Labels);
+
+    private MonthGrid? _grid;
+
+    private MonthGrid CurrentGrid()
+    {
+        var culture = Culture;
+        var start = StartOfWeek;
+        if (_grid is { } grid
+            && grid.Month == _month
+            && grid.Start == start
+            && ReferenceEquals(grid.GridCulture, culture)
+            && grid.WithNumbers == ShowWeekNumbers
+            && ReferenceEquals(grid.WeekLabelFormat, WeekLabel))
+        {
+            return grid;
+        }
+
+        var weeks = Weeks();
+        var numbers = new int[ShowWeekNumbers ? weeks.Count : 0];
+        var labels = new string[numbers.Length];
+        for (var row = 0; row < numbers.Length; row++)
+        {
+            numbers[row] = WeekNumber(weeks[row], start, culture);
+            labels[row] = FormatWeek(WeekLabel, numbers[row]);
+        }
+
+        return _grid = new MonthGrid(_month, start, culture, ShowWeekNumbers, WeekLabel, weeks, numbers, labels);
+    }
+
+    // The number of the week a row of the grid shows. A week is numbered by one day of it, the one the rule decides by: a
+    // rule that counts the week holding January 1 decides by the last day, a rule that counts the first week with four days
+    // in the new year decides by the fourth day, and a rule that counts the first full week decides by the first day.
+    // ISO 8601 is the four-day rule with Monday as the first day, which the framework has its own method for. The numbers
+    // are worked out on the Gregorian calendar, because the days shown are Gregorian.
+    private static int WeekNumber(DateOnly?[] week, DayOfWeek start, CultureInfo culture)
+    {
+        var column = Array.FindIndex(week, static day => day is not null);
+        if (column < 0)
+            return 0;
+
+        var rowFirst = Shift(week[column]!.Value, -column, 0);
+        var rule = culture.DateTimeFormat.CalendarWeekRule;
+        var offset = rule switch
+        {
+            CalendarWeekRule.FirstDay => 6,
+            CalendarWeekRule.FirstFourDayWeek => 3,
+            _ => 0,
+        };
+
+        var date = Shift(rowFirst, offset, 0).ToDateTime(TimeOnly.MinValue);
+        return rule == CalendarWeekRule.FirstFourDayWeek && start == DayOfWeek.Monday
+            ? ISOWeek.GetWeekOfYear(date)
+            : CultureInfo.InvariantCulture.Calendar.GetWeekOfYear(date, rule, start);
+    }
+
+    // A text that is not a valid format must not take the page down, so the text is used as it is.
+    private static string FormatWeek(string? template, int number)
+    {
+        // A null text, for example from a resource lookup that found nothing, falls back to the default.
+        template ??= "Week {0}";
+        try
+        {
+            return string.Format(CultureInfo.CurrentCulture, template, number);
+        }
+        catch (FormatException)
+        {
+            return template;
+        }
+    }
+
+    // Weeks of the shown month, with nothing before the first day or after the last.
+    private List<DateOnly?[]> Weeks()
+    {
+        var weeks = new List<DateOnly?[]>();
+        var first = _month;
+        var lead = ((int)first.DayOfWeek - (int)StartOfWeek + 7) % 7;
+        var days = DateTime.DaysInMonth(first.Year, first.Month);
+        var week = new DateOnly?[7];
+        var slot = lead;
+        for (var day = 1; day <= days; day++)
+        {
+            week[slot++] = new DateOnly(first.Year, first.Month, day);
+            if (slot == 7)
+            {
+                weeks.Add(week);
+                week = new DateOnly?[7];
+                slot = 0;
+            }
+        }
+
+        if (slot > 0)
+            weeks.Add(week);
+        return weeks;
+    }
+
+    // The first and the last date have no neighbour to step to, so a step past them stays put.
+    private static DateOnly Shift(DateOnly from, int days, int months)
+    {
+        try
+        {
+            return from.AddMonths(months).AddDays(days);
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            return from;
+        }
+    }
+
+    private Task MoveMonthAsync(int months)
+    {
+        var target = Shift(new DateOnly(_month.Year, _month.Month, 1), 0, months);
+        _month = new DateOnly(target.Year, target.Month, 1);
+        var day = Math.Min(_focus.Day, DateTime.DaysInMonth(_month.Year, _month.Month));
+        _focus = new DateOnly(_month.Year, _month.Month, day);
+        return Task.CompletedTask;
+    }
+
+    private async Task PickAsync(DateOnly day)
+    {
+        _focus = day;
+        if (IsDisabled(day))
+            return;
+
+        Value = day;
+        await ValueChanged.InvokeAsync(day);
+    }
+
+    private Task OnKeyDownAsync(KeyboardEventArgs args)
+    {
+        var target = args.Key switch
+        {
+            "ArrowLeft" => Shift(_focus, -1, 0),
+            "ArrowRight" => Shift(_focus, 1, 0),
+            "ArrowUp" => Shift(_focus, -7, 0),
+            "ArrowDown" => Shift(_focus, 7, 0),
+            "PageUp" => Shift(_focus, 0, args.ShiftKey ? -12 : -1),
+            "PageDown" => Shift(_focus, 0, args.ShiftKey ? 12 : 1),
+            "Home" => Shift(_focus, -(((int)_focus.DayOfWeek - (int)StartOfWeek + 7) % 7), 0),
+            "End" => Shift(_focus, 6 - (((int)_focus.DayOfWeek - (int)StartOfWeek + 7) % 7), 0),
+            _ => (DateOnly?)null,
+        };
+
+        if (target is { } next)
+        {
+            _focus = next;
+            _month = new DateOnly(next.Year, next.Month, 1);
+            _refocus = true;
+        }
+
+        return Task.CompletedTask;
+    }
+}

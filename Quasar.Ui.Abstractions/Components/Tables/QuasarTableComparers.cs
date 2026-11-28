@@ -29,14 +29,18 @@ internal sealed class QuasarNullsLastComparer : IComparer<object?>
     private static int CompareValues(object x, object y)
     {
         if (x is string left && y is string right)
-            return string.Compare(left, right, StringComparison.CurrentCultureIgnoreCase);
+            return CompareText(left, right);
 
         if (x is IComparable comparable && x.GetType() == y.GetType())
             return comparable.CompareTo(y);
 
-        return string.Compare(
+        return CompareText(
             Convert.ToString(x, System.Globalization.CultureInfo.CurrentCulture),
-            Convert.ToString(y, System.Globalization.CultureInfo.CurrentCulture),
-            StringComparison.CurrentCultureIgnoreCase);
+            Convert.ToString(y, System.Globalization.CultureInfo.CurrentCulture));
     }
+
+    // Visible text sorts by the reader's language and ignores case, which is not an ordinal order.
+    private static int CompareText(string? left, string? right) =>
+        System.Globalization.CultureInfo.CurrentCulture.CompareInfo.Compare(
+            left, right, System.Globalization.CompareOptions.IgnoreCase);
 }

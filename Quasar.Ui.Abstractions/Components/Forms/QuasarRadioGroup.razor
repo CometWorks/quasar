@@ -2,7 +2,8 @@
 @typeparam T
 @inherits QuasarFieldBase<T>
 
-<fieldset class="quasar-radio-group @FieldClass"
+<fieldset id="@FieldId"
+          class="quasar-radio-group @FieldClass @_toneClass"
           role="radiogroup"
           aria-busy="@(IsValidating ? "true" : null)"
           aria-invalid="@(Errors.Count > 0 ? "true" : null)"
@@ -25,21 +26,43 @@
 
     @foreach (var option in _options)
     {
-        <label class="quasar-choice quasar-radio">
+        <label class="@_choiceClass">
             <input type="radio"
                    name="@FieldId"
                    checked="@IsSelected(option.Value)"
                    disabled="@(Disabled || ReadOnly || option.Disabled)"
-                   @onchange="() => SetValueAsync(option.Value)" />
+                   @onchange="() => ChooseAsync(option.Value)" />
             <span class="quasar-choice-label">@option.Text</span>
         </label>
     }
 
-    <QuasarFieldMessages Hint="@Hint" HintId="@HintId" MessagesId="@MessagesId" Errors="@Errors" />
+    <QuasarFieldMessages Hint="@Hint" HintId="@HintId" MessagesId="@MessagesId" Errors="@Errors" Messages="@Messages" ShowMessages="@ShowMessages" Reserve="@ReserveMessages" />
 </fieldset>
 
 @code {
     private IReadOnlyList<QuasarOption<T>> _options = [];
+    private string _choiceClass = "quasar-choice quasar-radio";
+    private string? _toneClass;
+
+    /// <summary>
+    /// The colour of the selected dot, from the palette. It sets only this control's own token,
+    /// <c language="css">--quasar-radio-color</c>, so nothing else on the page changes. Leave it unset to follow the
+    /// section's tone (<c language="css">--quasar-accent</c>) or the primary colour.
+    /// </summary>
+    [Parameter] public QuasarTone? Tone { get; set; }
+
+    /// <summary>
+    /// Where the label sits: after the button (the default), before it, above it or below it. The values are logical, so
+    /// <see cref="QuasarLabelPlacement.Start"/> flips in a right-to-left language. The markup order does not change, only the
+    /// look, so the reading and tab order stay the same.
+    /// </summary>
+    [Parameter] public QuasarLabelPlacement LabelPlacement { get; set; }
+
+    /// <summary>
+    /// Makes the control fill its row. With <see cref="QuasarLabelPlacement.Start"/> the label sits at the start and the
+    /// button at the far end, the usual layout of a settings row.
+    /// </summary>
+    [Parameter] public bool FullWidth { get; set; }
 
     /// <summary>Options rendered as radio buttons.</summary>
     [Parameter] public IEnumerable<QuasarOption<T>>? Items { get; set; }
@@ -48,8 +71,23 @@
     protected override void OnParametersSet()
     {
         base.OnParametersSet();
+        _toneClass = ToneClass("radio", Tone);
+        _choiceClass = QuasarChoiceClasses.Build("radio", LabelPlacement, FullWidth, null);
         _options = Items as IReadOnlyList<QuasarOption<T>> ?? Items?.ToList() ?? [];
     }
 
     private bool IsSelected(T value) => EqualityComparer<T>.Default.Equals(value, CurrentValue);
+
+    // The option is checked against the current list, not the one the handler was drawn with: an option the page disabled
+    // since, or removed, is refused even if an older handler is still reachable.
+    private Task ChooseAsync(T value)
+    {
+        foreach (var option in _options)
+        {
+            if (EqualityComparer<T>.Default.Equals(option.Value, value))
+                return option.Disabled ? Task.CompletedTask : SetValueAsync(value);
+        }
+
+        return Task.CompletedTask;
+    }
 }

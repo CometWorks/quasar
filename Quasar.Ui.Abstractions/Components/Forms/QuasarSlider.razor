@@ -1,0 +1,111 @@
+@namespace Quasar.Ui.Components
+@inherits QuasarFieldBase<double>
+@using System.Globalization
+
+<div class="@FieldClass quasar-slider" aria-busy="@(IsValidating ? "true" : null)">
+    @if (!string.IsNullOrWhiteSpace(Label))
+    {
+        <label class="quasar-input-label" for="@FieldId">
+            @Label
+            @if (Required)
+            {
+                <span class="quasar-input-required" aria-hidden="true">*</span>
+            }
+        </label>
+    }
+
+    <div class="quasar-slider-row @(Ticks > 0 ? "has-ticks" : null) @(Vertical ? "is-vertical" : null)" style="@TickStyle">
+        <input id="@FieldId"
+               type="range"
+               aria-orientation="@(Vertical ? "vertical" : null)"
+               min="@Number(Min)"
+               max="@Number(Max)"
+               step="@Number(Step)"
+               value="@Number(DisplayValue)"
+               disabled="@(Disabled || ReadOnly)"
+               aria-invalid="@(Errors.Count > 0 ? "true" : null)"
+               aria-describedby="@DescribedBy"
+               data-quasar-slider
+               data-unit="@Unit"
+               @oninput="InputHandler"
+               @onchange="OnChangeAsync"
+               @onblur="OnBlurAsync"
+               @attributes="AdditionalAttributes" />
+        @if (ShowValue)
+        {
+            <output @key="DisplayValue" class="quasar-slider-value" for="@FieldId">@Number(DisplayValue)@Unit</output>
+        }
+    </div>
+
+    <QuasarFieldMessages Hint="@Hint" HintId="@HintId" MessagesId="@MessagesId" Errors="@Errors" Messages="@Messages" ShowMessages="@ShowMessages" Reserve="@ReserveMessages" />
+</div>
+
+@code {
+    /// <summary>The smallest value.</summary>
+    [Parameter] public double Min { get; set; }
+
+    /// <summary>The largest value.</summary>
+    [Parameter] public double Max { get; set; } = 100;
+
+    /// <summary>The distance between values.</summary>
+    [Parameter] public double Step { get; set; } = 1;
+
+    /// <summary>
+    /// Stands the slider up, with the smallest value at the bottom. The arrow keys work as before, and
+    /// <see cref="Ticks"/> are drawn beside the track.
+    /// </summary>
+    [Parameter] public bool Vertical { get; set; }
+
+    /// <summary>Draws tick marks, this many intervals along the track. 0, the default, draws none.</summary>
+    [Parameter] public int Ticks { get; set; }
+
+    private string? TickStyle => Ticks > 0
+        ? "--quasar-slider-ticks:" + Math.Clamp(Ticks, 1, 100).ToString(CultureInfo.InvariantCulture)
+        : null;
+
+    /// <summary>Shows the current value beside the slider. The browser updates it while dragging.</summary>
+    [Parameter] public bool ShowValue { get; set; } = true;
+
+    /// <summary>Text shown after the value, for example <c language="text">%</c>.</summary>
+    [Parameter] public string? Unit { get; set; }
+
+    /// <summary>
+    /// Commits while the slider moves, after a short pause, instead of when it
+    /// is released.
+    /// </summary>
+    [Parameter] public bool Immediate { get; set; }
+
+    // An empty callback registers no event, so a slider that is not Immediate
+    // sends nothing to the server while it is dragged.
+    private EventCallback<ChangeEventArgs> InputHandler => Immediate
+        ? EventCallback.Factory.Create<ChangeEventArgs>(this, OnInputAsync)
+        : default;
+
+    // A browser keeps the thumb inside the range, so the text shows the same value.
+    private double DisplayValue => Math.Clamp(CurrentValue, Math.Min(Min, Max), Math.Max(Min, Max));
+
+    private static string Number(double value) => (value == 0 ? 0 : value).ToString("R", CultureInfo.InvariantCulture);
+
+    private Task OnInputAsync(ChangeEventArgs args)
+    {
+        if (TryRead(args, out var value))
+            EditValue(value);
+        return Task.CompletedTask;
+    }
+
+    private Task OnChangeAsync(ChangeEventArgs args) =>
+        TryRead(args, out var value) ? SetValueAsync(value) : Task.CompletedTask;
+
+    private bool TryRead(ChangeEventArgs args, out double value)
+    {
+        if (double.TryParse(args.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)
+            && !double.IsNaN(parsed) && !double.IsInfinity(parsed))
+        {
+            value = Math.Clamp(parsed, Math.Min(Min, Max), Math.Max(Min, Max));
+            return true;
+        }
+
+        value = default;
+        return false;
+    }
+}

@@ -47,6 +47,12 @@
             typeName = "ViewerFixture.UiFixturePage";
         else if (Navigation.Uri.Contains("ui=kit", StringComparison.Ordinal))
             typeName = "ViewerFixture.UiKitFixturePage";
+        else if (Navigation.Uri.Contains("ui=controls", StringComparison.Ordinal))
+            typeName = "ViewerFixture.UiControlsFixturePage";
+        else if (Navigation.Uri.Contains("ui=extras", StringComparison.Ordinal))
+            typeName = "ViewerFixture.UiExtrasFixturePage";
+        else if (Navigation.Uri.Contains("ui=shell", StringComparison.Ordinal))
+            typeName = "ViewerFixture.UiShellFixturePage";
 
         _component = assembly.GetType(typeName, throwOnError: true);
         if (typeName != "ViewerFixture.ViewerAction")

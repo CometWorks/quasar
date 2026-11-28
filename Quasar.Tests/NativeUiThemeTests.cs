@@ -46,10 +46,13 @@ public sealed class NativeUiThemeTests
             var color = QuasarTheme.NormalizeColor((string)property.GetValue(reloaded.DarkPalette)!, "#000000");
             Assert.Contains($"--quasar-palette-{token}:{color};", css);
             if (property.Name.StartsWith("Hover")) continue;
-            var mudProperty = typeof(MudBlazor.PaletteDark).GetProperty(property.Name)!;
+            // MudBlazor has no muted-text slot. The default muted colour is the palette's secondary text,
+            // so it must equal MudBlazor's TextSecondary for the same palette.
+            var mudName = property.Name == nameof(ThemePalette.TextMuted) ? nameof(MudBlazor.PaletteDark.TextSecondary) : property.Name;
+            var mudProperty = typeof(MudBlazor.PaletteDark).GetProperty(mudName)!;
             Assert.Equal(color, ((MudBlazor.Utilities.MudColor)mudProperty.GetValue(reloaded.DarkPalette.ToMudPaletteDark())!).ToString(MudBlazor.Utilities.MudColorOutputFormats.HexA));
         }
-        Assert.Equal(29, typeof(ThemePalette).GetProperties().Length);
+        Assert.Equal(30, typeof(ThemePalette).GetProperties().Length);
     }
 
     [Fact]
@@ -160,10 +163,10 @@ public sealed class NativeAppearanceTests : IDisposable
         context.JSInterop.Setup<bool>("quasarSdk.darkMode").SetResult(true);
         context.Services.AddSingleton(_branding);
         var page = context.Render<Quasar.Client.Administration.AppearancePage>();
-        Assert.Equal(58, page.FindAll("input[type=color]").Count);
+        Assert.Equal(60, page.FindAll("input[type=color]").Count);
         Assert.Equal("Quasar.png", page.Find("img[alt='Dark-mode logo preview']").GetAttribute("src"));
         Assert.Equal("Quasar-inverted-transparent.png", page.Find("img[alt='Light-mode logo preview']").GetAttribute("src"));
-        var darkPrimary = page.FindAll("input[type=text]")[31]; // Two identity inputs followed by 29 light fields.
+        var darkPrimary = page.FindAll("input[type=text]")[32]; // Two identity inputs followed by 30 light fields.
         darkPrimary.Change("invalid");
         Assert.True(page.Find("button[type=submit]").HasAttribute("disabled"));
         page.Find("button[aria-pressed='false']").Click();

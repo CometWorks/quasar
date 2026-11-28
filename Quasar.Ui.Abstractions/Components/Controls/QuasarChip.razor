@@ -13,7 +13,7 @@
                 class="quasar-chip-action"
                 aria-pressed="@(Selected is { } selected ? (selected ? "true" : "false") : null)"
                 disabled="@Disabled"
-                @onclick="OnClick">@ChildContent</button>
+                @onclick="@(Disabled ? default : GuardedClick)">@ChildContent</button>
     }
     else
     {
@@ -26,13 +26,28 @@
                 class="quasar-chip-close"
                 aria-label="@CloseLabel"
                 disabled="@Disabled"
-                @onclick="OnClose">
+                @onclick="@(Disabled ? default : GuardedClose)">
             <QuasarIcon Icon="@QuasarIcons.Close" />
         </button>
     }
 </span>
 
 @code {
+    // The chip draws handlers of its own that check Disabled when they run: Blazor keeps an earlier handler id working until
+    // the browser confirms the new render, so leaving the handler out of a disabled chip's markup alone does not stop a click.
+    private EventCallback? _guardedClick;
+    private EventCallback? _guardedClose;
+
+    // Made on first use, not in OnInitialized, so a subclass that overrides OnInitialized without calling base still
+    // gets it.
+    private EventCallback GuardedClick => _guardedClick ??= EventCallback.Factory.Create(this, ClickWhenAllowedAsync);
+
+    private EventCallback GuardedClose => _guardedClose ??= EventCallback.Factory.Create(this, CloseWhenAllowedAsync);
+
+    internal Task ClickWhenAllowedAsync() => Disabled ? Task.CompletedTask : OnClick.InvokeAsync();
+
+    internal Task CloseWhenAllowedAsync() => Disabled ? Task.CompletedTask : OnClose.InvokeAsync();
+
     /// <summary>Semantic colour role.</summary>
     [Parameter] public QuasarTone Tone { get; set; }
 

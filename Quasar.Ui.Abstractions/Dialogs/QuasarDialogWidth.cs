@@ -13,17 +13,17 @@ namespace Quasar.Ui;
 public enum QuasarDialogWidth
 {
     /// <summary>444 CSS pixels.</summary>
-    ExtraSmall,
+    ExtraSmall = 0,
 
     /// <summary>600 CSS pixels.</summary>
-    Small,
+    Small = 1,
 
     /// <summary>960 CSS pixels.</summary>
-    Medium,
+    Medium = 2,
 
     /// <summary>1280 CSS pixels.</summary>
-    Large,
+    Large = 3,
 
     /// <summary>1920 CSS pixels.</summary>
-    ExtraLarge,
+    ExtraLarge = 4,
 }

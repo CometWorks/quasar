@@ -1,18 +1,25 @@
 @namespace Quasar.Ui.Components
 
 <li class="quasar-list-row">
-    @if (Href is not null && QuasarUrlSafety.IsSafeHref(Href))
+    @if (Href is not null && QuasarUrlSafety.IsSafeHref(Href) && !Disabled)
     {
+        @* target and rel come after the extra attributes, so a target passed there also gets the rel that keeps the opened
+           page away from this one; a rel the page passed keeps its own words. *@
         <a class="@CssClass"
            href="@Href"
            aria-current="@(Selected ? "page" : null)"
-           @onclick="OnClick"
-           @attributes="AdditionalAttributes">
-            @if (!string.IsNullOrWhiteSpace(Icon))
-            {
-                <QuasarIcon Icon="@Icon" />
-            }
-            @ChildContent
+           @onclick="@(OnClick.HasDelegate ? GuardedClick : default)"
+           @attributes="AdditionalAttributes"
+           target="@LinkTarget"
+           rel="@LinkRel">
+            @Inner
+        </a>
+    }
+    else if (Href is not null && Disabled)
+    {
+        @* A disabled link item: no address to follow and no handler, as QuasarButton does for a disabled link. *@
+        <a class="@CssClass" role="link" aria-disabled="true" aria-current="@(Selected ? "page" : null)" @attributes="AdditionalAttributes">
+            @Inner
         </a>
     }
     else if (OnClick.HasDelegate)
@@ -21,30 +28,83 @@
                 class="@CssClass"
                 aria-current="@(Selected ? "page" : null)"
                 disabled="@Disabled"
-                @onclick="OnClick"
+                @onclick="@(Disabled ? default : GuardedClick)"
                 @attributes="AdditionalAttributes">
-            @if (!string.IsNullOrWhiteSpace(Icon))
-            {
-                <QuasarIcon Icon="@Icon" />
-            }
-            @ChildContent
+            @Inner
         </button>
     }
     else
     {
         <span class="@CssClass" aria-current="@(Selected ? "page" : null)" @attributes="AdditionalAttributes">
-            @if (!string.IsNullOrWhiteSpace(Icon))
-            {
-                <QuasarIcon Icon="@Icon" />
-            }
-            @ChildContent
+            @Inner
         </span>
+    }
+    @if (NestedContent is not null)
+    {
+        <ul class="quasar-list quasar-list-nested">@NestedContent</ul>
     }
 </li>
 
 @code {
+    // The item draws a handler of its own that checks Disabled when it runs: Blazor keeps an earlier handler id working until
+    // the browser confirms the new render, so leaving the handler out of a disabled item's markup alone does not stop a click.
+    private EventCallback? _guardedClick;
+
+    // Made on first use, not in OnInitialized, so a subclass that overrides OnInitialized without calling base still
+    // gets it.
+    private EventCallback GuardedClick => _guardedClick ??= EventCallback.Factory.Create(this, ClickWhenAllowedAsync);
+
+    internal Task ClickWhenAllowedAsync() => Disabled ? Task.CompletedTask : OnClick.InvokeAsync();
+
     /// <summary>Link target. Unsafe schemes are ignored.</summary>
     [Parameter] public string? Href { get; set; }
+
+    /// <summary>
+    /// Where the link opens, for example <c language="text">_blank</c>. A new window or tab, or any named frame, gets
+    /// <c language="text">noopener noreferrer</c>, as <see cref="QuasarButton"/> does, so the page it opens cannot reach this
+    /// one. A <c language="html">target</c> passed as an extra attribute is treated the same way.
+    /// </summary>
+    [Parameter] public string? Target { get; set; }
+
+    // The target the link really gets: the parameter, or else a target passed as an extra attribute.
+    private string? LinkTarget => !string.IsNullOrEmpty(Target) ? Target : ExtraAttribute("target");
+
+    // A link that opens anywhere but this frame cannot reach back to the panel (window.opener) or learn its address.
+    private string? LinkRel
+    {
+        get
+        {
+            var own = ExtraAttribute("rel");
+            var target = LinkTarget;
+            if (string.IsNullOrEmpty(target) || string.Equals(target, "_self", StringComparison.OrdinalIgnoreCase))
+                return own;
+
+            if (string.IsNullOrWhiteSpace(own))
+                return "noopener noreferrer";
+
+            var words = own.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            var rel = own.Trim();
+            if (!words.Contains("noopener", StringComparer.OrdinalIgnoreCase))
+                rel += " noopener";
+            if (!words.Contains("noreferrer", StringComparer.OrdinalIgnoreCase))
+                rel += " noreferrer";
+            return rel;
+        }
+    }
+
+    private string? ExtraAttribute(string name)
+    {
+        if (AdditionalAttributes is null)
+            return null;
+
+        foreach (var (key, value) in AdditionalAttributes)
+        {
+            if (string.Equals(key, name, StringComparison.OrdinalIgnoreCase))
+                return value?.ToString();
+        }
+
+        return null;
+    }
 
     /// <summary>Raised when the item is activated.</summary>
     [Parameter] public EventCallback OnClick { get; set; }
@@ -58,8 +118,31 @@
     /// <summary>Optional leading icon.</summary>
     [Parameter] public string? Icon { get; set; }
 
+    /// <summary>
+    /// The colour of the icon, from the palette. It sets only this control's own token,
+    /// <c language="css">--quasar-list-item-icon-color</c>. Colour alone does not carry a state: add
+    /// <see cref="IconLabel"/> so a screen-reader user hears it too.
+    /// </summary>
+    [Parameter] public QuasarTone? IconTone { get; set; }
+
+    /// <summary>
+    /// The accessible name of the icon, such as "Supported" or "Not supported", for a list where the icon alone shows a
+    /// state. When it is set the icon is exposed as an image with this name; when it is not, the icon stays hidden from
+    /// assistive technology as before. Translate it like any other text.
+    /// </summary>
+    [Parameter] public string? IconLabel { get; set; }
+
     /// <summary>Additional class applied to the item.</summary>
     [Parameter] public string? Class { get; set; }
+
+    /// <summary>Second, smaller line of text under the content.</summary>
+    [Parameter] public string? Description { get; set; }
+
+    /// <summary>
+    /// Items of a list that sits inside this one, indented under it. Give the items with
+    /// <see cref="QuasarListItem"/> as usual.
+    /// </summary>
+    [Parameter] public RenderFragment? NestedContent { get; set; }
 
     /// <summary>Item content.</summary>
     [Parameter] public RenderFragment? ChildContent { get; set; }
@@ -67,6 +150,30 @@
     /// <summary>Additional attributes forwarded to the item element.</summary>
     [Parameter(CaptureUnmatchedValues = true)]
     public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+
+    private RenderFragment Inner => @<text>
+        @if (!string.IsNullOrWhiteSpace(Icon))
+        {
+            @if (string.IsNullOrWhiteSpace(IconLabel))
+            {
+                <QuasarIcon Icon="@Icon" Class="@QuasarToneClasses.ListItemIcon(IconTone)" />
+            }
+            else
+            {
+                <span class="quasar-list-item-icon" role="img" aria-label="@IconLabel">
+                    <QuasarIcon Icon="@Icon" Class="@QuasarToneClasses.ListItemIcon(IconTone)" />
+                </span>
+            }
+        }
+        @if (string.IsNullOrWhiteSpace(Description))
+        {
+            @ChildContent
+        }
+        else
+        {
+            <span class="quasar-list-text">@ChildContent<small class="quasar-list-description">@Description</small></span>
+        }
+    </text>;
 
     private string CssClass => string.IsNullOrWhiteSpace(Class)
         ? "quasar-list-item"

@@ -56,6 +56,11 @@ level, so they cannot appear above a native modal. Keep those Mud controls in a
 modeless dialog or a legacy Mud dialog until Quasar provides a dialog-local
 popover provider. Native controls work inside either dialog mode.
 
+The same assembly also carries a set of native controls (fields, menus, tabs, tables, pickers
+and more) that replace those Mud controls. They need no extra setup: add
+`@using Quasar.Ui.Components` and use them. `Docs/QuasarNativeControls.md` in the repository
+is a short guide with an example for each.
+
 For simple confirmations, `IQuasarDialogService.ShowMessageBoxAsync` uses the
 same native host and returns `bool?`: `true` for Yes, `false` for No, and
 `null` for Cancel, the header close button, or dismissal. The header close
@@ -284,16 +289,25 @@ The QuasarHub installer always writes to `{install}/Plugins`. If you point `Quas
 
 `Docs/QuasarPluginSystem.md` mixes plans with implemented behavior. The current code differs from it in these points:
 
-- Extension points: Quasar renders outlets for `quasar.page.entities`, `quasar.component.entity-actions`, `quasar.entities.viewer-column-header`, `quasar.entities.viewer-column-cell` and `quasar.page.plugins` (bottom of **UI Plugins**). The constants for dashboard panels, entity detail tabs, server detail actions and the analytics page exist but nothing renders them. The finer outlets listed in the plan (toolbar actions, summary chips and so on) do not exist.
+- Extension points: Quasar renders outlets for `quasar.page.entities`, `quasar.component.entity-actions`, `quasar.entities.viewer-column-header`, `quasar.entities.viewer-column-cell`, `quasar.page.plugins` (bottom of **UI Plugins**) and `quasar.layout.drawer` (once on every page, for a drawer such as the assistant chat). The constants for dashboard panels, entity detail tabs, server detail actions and the analytics page exist but nothing renders them. The finer outlets listed in the plan (toolbar actions, summary chips and so on) do not exist.
 - Conflict rules: when several plugins `Replace` the same target, Quasar renders all of them in priority order. There is no single winner and no startup error.
 - Navigation zones: plugins can use `nav.main`, `nav.tools`, `nav.settings` and `nav.admin`. Admin links default to `CanManageSecurity`. `nav.hidden` is never rendered.
 - Trust checks: Quasar does not show a plugin's contributions before enabling it, does not ask for extra approval for plugins that replace pages, and does not show update diffs. It records the installed commit, not a package hash.
 - Last-known-good activation: Quasar does not mark a plugin set as good after a healthy start. The only automatic fallback is the Bootstrap crash-loop safe boot marker, which native service installs don't have.
-- Hub fields `DependencyIds`, `CompanionPluginIds` and `Platforms`, and the package manifest's `dependencies`, are read but not acted on. `QuasarVersion` only gates automatic updates; a manual install does not check it.
+- Hub fields `DependencyIds` and `Platforms`, and the package manifest's `dependencies`, are read but not acted on. `CompanionPluginIds` is used: after an update of a plugin that lists one, Quasar shows "UI plugin updated: restart game servers" while a game server still runs the old companion. `QuasarVersion` only gates automatic updates; a manual install does not check it.
 
 ## Native UI kit for plugins
 
-The dashboard's native controls ship in `Quasar.Ui.Abstractions.dll`, so a browser plugin can use the same buttons, fields, tables, tabs and menus as the dashboard without MudBlazor, and the same notices from `Quasar.Ui.Components`. Controls are in `Quasar.Ui.Components`; shared vocabulary (`QuasarTone`, `QuasarVariant`, `QuasarSize`) is in `Quasar.Ui`. Text and number fields commit on change; set `Immediate` to commit while typing, after a short pause. Field validation is asynchronous and can return several messages; `QuasarForm` aggregates validity and dirty state. Tables take in-memory `Items` or a `LoadData` callback, scroll sideways on narrow screens, and can stack rows into labelled cards instead. Styles come from the host's `quasar-ui.css`, and its `quasar-ui.js` adds keyboard handling for tabs, menus and tooltips. See the "Native controls" section of `Docs/QuasarPluginSystem.md`.
+The dashboard's native controls ship in `Quasar.Ui.Abstractions.dll`, so a browser plugin can use the same buttons, fields, tables, tabs and menus as the dashboard without MudBlazor, and the same notices from `Quasar.Ui.Components`. Controls are in `Quasar.Ui.Components`; shared vocabulary (`QuasarTone`, `QuasarVariant`, `QuasarSize`) is in `Quasar.Ui`. Text and number fields commit on change; set `Immediate` to commit while typing, after a short pause. Field validation is asynchronous and can return several messages; `QuasarForm` aggregates validity and dirty state. Tables take in-memory `Items` or a `LoadData` callback, scroll sideways on narrow screens, and can stack rows into labelled cards instead. The kit also has multi-select, date, time, masked, one-time code, slider, rating and file upload fields, an autocomplete, badges, avatars, cards, steppers, a tree view, a carousel, a drawer and app bar, and table row selection, filters and a column menu. Fields can show warnings and information as well as errors, and a form can wait for asynchronous rules before it submits. Menus and popovers report whether they are open, tables can add a class or attributes to a row and let people choose the rows per page, and a selectable list, tooltips that can be shown from code, tabs that guard unsaved changes and steppers that check their steps before moving on are included. Styles come from the host's `quasar-ui.css`, and its `quasar-ui.js` adds keyboard handling for tabs, menus, tooltips, drawers and the other composite controls. See the "Native controls" section of `Docs/QuasarPluginSystem.md`.
+
+For layout, `QuasarGrid` holds `QuasarGridItem` blocks on a 12-column grid (`Xs`, `Sm`, `Md`, `Lg`, `Xl`, `Xxl`, the same breakpoints as MudBlazor's grid). By default the breakpoints follow the grid's own width, so a grid in a narrow plugin pane lays out for the pane; `FollowWindow` (or the host's `AddQuasarUi(..., configureGrid: g => g.FollowWindow = true)`) makes them follow the window. `Spacing` sets the gap in 4 px steps (default 3, 12 px), and `OnSizeChanged` tells page code when the grid moves into another size band, so it can change prompts, columns or layout. See `Docs/QuasarNativeControls.md`.
+
+A UI plugin built against Quasar v1.7.1.21 or v1.7.1.22 must be recompiled by its author before it works with this release if it uses either of these, otherwise the page or control that uses them fails to load:
+
+- a field `Validation` rule: `QuasarValidator<T>` now returns `ValueTask<QuasarValidationResult>` instead of `Task<QuasarValidationResult>`;
+- `QuasarProgress`, `QuasarOperationLoader` or `StableRows<T>`: they moved from `Quasar.Components.Shared` to `Quasar.Ui.Components` (in `Quasar.Ui.Abstractions.dll`), and the old names are gone.
+
+The changes a plugin author makes are in the "UI migration and MudBlazor compatibility" section of `Docs/QuasarPluginSystem.md`.
 
 ## Common problems
 
@@ -347,6 +361,12 @@ The dashboard's native controls ship in `Quasar.Ui.Abstractions.dll`, so a brows
 - `Quasar.Ui.Abstractions/Components/Feedback/QuasarInlineNoticeVariant.cs`
 - `Quasar.Ui.Abstractions/Components/Forms/QuasarFieldBase.cs`
 - `Quasar.Ui.Abstractions/Components/Tables/QuasarTable.razor`
+- `Quasar.Ui.Abstractions/Components/Forms/QuasarMultiSelect.razor`
+- `Quasar.Ui.Abstractions/Components/Forms/QuasarFileUpload.razor`
+- `Quasar.Ui.Abstractions/Components/Forms/QuasarMask.cs`
+- `Quasar.Ui.Abstractions/Components/Forms/QuasarAutocomplete.razor`
+- `Quasar.Ui.Abstractions/Components/Navigation/QuasarTreeView.razor`
+- `Quasar.Ui.Abstractions/Components/Layout/QuasarDrawer.razor`
 - `Quasar.Ui.Abstractions/Components/Patterns/QuasarCopyablePath.razor`
 - `Quasar.Client/Components/Shared/QuasarDialogHost.razor`
 - `Quasar.Client/Components/Shared/QuasarDialogInstanceHost.razor`
@@ -395,9 +415,10 @@ The dashboard's native controls ship in `Quasar.Ui.Abstractions.dll`, so a brows
 - `Magnetar.Protocol/Runtime/MagnetarPaths.cs`
 - `Quasar.Tests/QuasarManagedDotNetSdkServiceTests.cs`
 - `Quasar.Tests/QuasarUiPluginStateStoreTests.cs`
-- `Quasar.Client/UiPlugins/QuasarOperationLoader.razor`
+- `Quasar.Ui.Abstractions/Components/Feedback/QuasarOperationLoader.razor`
 - `Quasar/wwwroot/quasar-ui.css`
 - `Quasar/Services/WebServiceOptions.cs`
 - `Quasar.Tests/QuasarShutdownTests.cs`
 - `Quasar/Services/Plugins/QuasarCoreOperations.cs`
 - `Docs/BrowserSdkRollout.md`
+- `Quasar.Client/Layout/DashboardDrawer.razor`

@@ -1,0 +1,92 @@
+@namespace Quasar.Ui.Components
+
+<nav class="quasar-breadcrumbs @Class" aria-label="@Label" @attributes="AdditionalAttributes">
+    <ol>
+        @for (var index = 0; index < Items.Count; index++)
+        {
+            if (index >= HiddenFrom && index < HiddenTo)
+            {
+                if (index == HiddenFrom)
+                {
+                    <li class="quasar-breadcrumbs-more">
+                        <details>
+                            <summary aria-label="@MoreLabel">&hellip;</summary>
+                            <ol>
+                                @for (var hidden = HiddenFrom; hidden < HiddenTo; hidden++)
+                                {
+                                    <li>@Crumb(hidden)</li>
+                                }
+                            </ol>
+                        </details>
+                    </li>
+                }
+
+                continue;
+            }
+
+            <li>@Crumb(index)</li>
+        }
+    </ol>
+</nav>
+
+@code {
+    /// <summary>The trail from the top level to the current page. The last item is the current page.</summary>
+    [Parameter] public IReadOnlyList<QuasarBreadcrumbItem>? Trail { get; set; }
+
+    /// <summary>Accessible name of the landmark.</summary>
+    [Parameter] public string Label { get; set; } = "Breadcrumb";
+
+    /// <summary>Additional class applied to the landmark.</summary>
+    [Parameter] public string? Class { get; set; }
+
+    /// <summary>Additional attributes forwarded to the landmark.</summary>
+    [Parameter(CaptureUnmatchedValues = true)]
+    public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+
+    /// <summary>
+    /// The most items shown at once. A longer trail keeps the first item and the last ones, and tucks
+    /// the middle behind an expander that lists them. 0, the default, or less shows every item. The first item and the
+    /// current page are always shown, so 1 counts as 2.
+    /// </summary>
+    [Parameter] public int MaxItems { get; set; }
+
+    /// <summary>Accessible name of the expander that holds the hidden items.</summary>
+    [Parameter] public string MoreLabel { get; set; } = "Show hidden levels";
+
+    private IReadOnlyList<QuasarBreadcrumbItem> Items => Trail ?? [];
+
+    // The most items shown: 0 for all, otherwise at least the first item and the current page.
+    private int Shown => MaxItems <= 0 ? 0 : Math.Max(2, MaxItems);
+
+    private bool Collapsed => Shown > 0 && Items.Count > Shown;
+
+    // The hidden run starts after the first item and ends before the last Shown - 1 items.
+    private int HiddenFrom => Collapsed ? 1 : int.MaxValue;
+
+    private int HiddenTo => Collapsed ? Items.Count - (Shown - 1) : int.MaxValue;
+
+    private RenderFragment Crumb(int index) => builder =>
+    {
+        var item = Items[index];
+        if (index == Items.Count - 1)
+        {
+            builder.OpenElement(0, "span");
+            builder.AddAttribute(1, "aria-current", "page");
+            builder.AddContent(2, item.Text);
+            builder.CloseElement();
+        }
+        else if (!string.IsNullOrWhiteSpace(item.Href) && QuasarUrlSafety.IsSafeHref(item.Href))
+        {
+            builder.OpenElement(3, "a");
+            builder.AddAttribute(4, "href", item.Href);
+            builder.AddContent(5, item.Text);
+            builder.CloseElement();
+        }
+        else
+        {
+            builder.OpenElement(6, "span");
+            builder.AddContent(7, item.Text);
+            builder.CloseElement();
+        }
+    };
+}

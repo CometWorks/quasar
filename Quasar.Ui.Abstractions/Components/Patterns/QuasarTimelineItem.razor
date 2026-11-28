@@ -1,0 +1,52 @@
+@namespace Quasar.Ui.Components
+@using Quasar.Ui
+
+<li class="quasar-timeline-item @QuasarClasses.Tone(Tone) @Class" @attributes="AdditionalAttributes">
+    <span class="quasar-timeline-marker" aria-hidden="true">
+        @if (!string.IsNullOrWhiteSpace(Icon))
+        {
+            <QuasarIcon Icon="@Icon" />
+        }
+    </span>
+    <div class="quasar-timeline-content">
+        <div class="quasar-timeline-header">
+            @if (!string.IsNullOrWhiteSpace(Title))
+            {
+                <strong class="quasar-timeline-title">@Title</strong>
+            }
+
+            @if (!string.IsNullOrWhiteSpace(Time))
+            {
+                <span class="quasar-timeline-time">@Time</span>
+            }
+        </div>
+        @if (ChildContent is not null)
+        {
+            <div class="quasar-timeline-body">@ChildContent</div>
+        }
+    </div>
+</li>
+
+@code {
+    /// <summary>Short heading of the event.</summary>
+    [Parameter] public string? Title { get; set; }
+
+    /// <summary>When it happened, already formatted for the viewer.</summary>
+    [Parameter] public string? Time { get; set; }
+
+    /// <summary>Optional icon shown in the marker.</summary>
+    [Parameter] public string? Icon { get; set; }
+
+    /// <summary>Semantic colour role of the marker.</summary>
+    [Parameter] public QuasarTone Tone { get; set; }
+
+    /// <summary>Details of the event.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>Additional class applied to the item.</summary>
+    [Parameter] public string? Class { get; set; }
+
+    /// <summary>Additional attributes forwarded to the item.</summary>
+    [Parameter(CaptureUnmatchedValues = true)]
+    public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+}

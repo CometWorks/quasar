@@ -48,7 +48,7 @@ public sealed class QuasarTextFieldTests
     [Fact]
     public void ValidationCanReturnSeveralMessages()
     {
-        QuasarValidator<string> validator = (_, _) => Task.FromResult(
+        QuasarValidator<string> validator = (_, _) => ValueTask.FromResult(
             QuasarValidationResult.FromErrors("One.", "Two."));
 
         using var context = new BunitContext();
@@ -96,36 +96,42 @@ public sealed class QuasarTextFieldTests
     }
 
     [Fact]
-    public void ImmediateCommitsOnlyAfterAPauseInTyping()
+    public async Task ImmediateCommitsOnlyAfterAPauseInTyping()
     {
         var values = new List<string>();
 
-        using var context = new BunitContext();
+        // The pause runs on a fake clock: nothing is committed until the test moves it past the 300 ms after the last key.
+        await using var context = QuasarFieldClock.Context(out var time);
         using var cut = context.Render<QuasarTextField>(parameters => parameters
             .Add(p => p.Immediate, true)
             .Add(p => p.ValueChanged, EventCallback.Factory.Create<string>(this, values.Add)));
 
-        var input = cut.Find("input");
-        input.Input("a");
-        input.Input("ab");
-        input.Input("abc");
+        await cut.Find("input").InputAsync("a");
+        time.Advance(TimeSpan.FromMilliseconds(299));
+        await cut.Find("input").InputAsync("ab");
+        time.Advance(TimeSpan.FromMilliseconds(299));
+        await cut.Find("input").InputAsync("abc");
+        time.Advance(TimeSpan.FromMilliseconds(299));
+        await QuasarFieldClock.SettleAsync(cut);
 
         Assert.Empty(values);
         Assert.True(cut.Instance.IsValid);
 
-        Eventually.Until(() => values.Count > 0, "the debounced commit");
+        time.Advance(TimeSpan.FromMilliseconds(1));
+        await QuasarFieldClock.SettleAsync(cut);
         Assert.Equal(["abc"], values);
     }
 
     [Fact]
-    public void ImmediateKeepsTypedTextWhenTheParentRendersBeforeTheCommit()
+    public async Task ImmediateKeepsTypedTextWhenTheParentRendersBeforeTheCommit()
     {
-        using var context = new BunitContext();
+        // On a fake clock the commit cannot happen between the typing and the parent's render.
+        await using var context = QuasarFieldClock.Context(out _);
         using var cut = context.Render<QuasarTextField>(parameters => parameters
             .Add(p => p.Immediate, true)
             .Add(p => p.Value, "start"));
 
-        cut.Find("input").Input("typed");
+        await cut.Find("input").InputAsync("typed");
         cut.Render(parameters => parameters
             .Add(p => p.Immediate, true)
             .Add(p => p.Value, "start"));
@@ -171,7 +177,7 @@ public sealed class QuasarTextFieldTests
         QuasarValidator<string> validator = (_, _) =>
         {
             runs++;
-            return Task.FromResult(QuasarValidationResult.Valid);
+            return ValueTask.FromResult(QuasarValidationResult.Valid);
         };
 
         using var context = new BunitContext();

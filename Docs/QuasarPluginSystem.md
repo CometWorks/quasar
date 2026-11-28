@@ -497,8 +497,11 @@ Shadow-copy root:
 Plugin navigation items are rendered by the main Quasar sidebar. Supported zones:
 
 - `QuasarNavZones.Main`
+- `QuasarNavZones.Tools`
 - `QuasarNavZones.Settings`
 - `QuasarNavZones.Admin`
+
+`QuasarNavZones.Hidden` also exists, but the sidebar never draws it.
 
 `QuasarNavZones.Admin` inherits `QuasarPolicyNames.CanManageSecurity` when the
 plugin item does not specify its own policy. Navigation policy checks only hide
@@ -518,6 +521,7 @@ hosted targets are:
 - `QuasarExtensionTargets.EntityViewerColumnHeader`
 - `QuasarExtensionTargets.EntityViewerColumnCell`
 - `QuasarExtensionTargets.PluginsPage`
+- `QuasarExtensionTargets.LayoutDrawer` (its parameters are under `quasar.layout.drawer` below)
 
 `EntitiesPage` wraps the body of the `/entities` page, so a plugin can render
 before/after it, wrap it with a component that accepts `ChildContent`, or replace
@@ -633,9 +637,10 @@ public sealed record QuasarNavItem(
 Suggested zones:
 
 - `nav.main`
+- `nav.tools`
 - `nav.settings`
 - `nav.admin`
-- `nav.hidden`
+- `nav.hidden` (reserved; the sidebar does not draw it)
 
 The native nav renderer applies auth policies, sort order, and Quasar link
 styling. `Icon` accepts a standard SVG drawing fragment or an existing font icon
@@ -1014,6 +1019,9 @@ Native content inside the shell can use `--quasar-palette-*` CSS tokens, such as
 `--quasar-palette-primary`, `--quasar-palette-surface`, and
 `--quasar-palette-text-primary`. These follow the current stored light/dark
 branding palette. Existing Mud components receive the equivalent Mud theme.
+For less important text, use the `quasar-muted` class or
+`--quasar-palette-text-muted`. Admins theme it separately from
+`--quasar-palette-text-secondary`, and it has no Mud equivalent.
 Tokens are scoped to the shell. Native browser dialogs inherit them through
 their DOM ancestry even when displayed in the top layer. Installed plugin asset
 URLs use `/_quasar/plugins/<id>/`, rather than preview-host `/_content/` URLs.
@@ -1026,6 +1034,29 @@ hard-coded palettes, and standalone app shells. Keep existing Mud controls until
 their replacement preserves validation, permissions, focus, keyboard operation,
 and busy/error states. Domain-specific surfaces such as Three.js viewers remain
 appropriate uses of custom HTML/CSS.
+
+Changes that need a plugin to be recompiled:
+
+- `QuasarValidator<T>` returns `ValueTask<QuasarValidationResult>`. In the
+  v1.7.1.21 and v1.7.1.22 releases it returned `Task<QuasarValidationResult>`,
+  so a plugin built against those releases that sets a field's `Validation`
+  must be changed and recompiled. An `async` lambda compiles unchanged. A
+  validator that returned a task changes its return, for example
+  `Task.FromResult<QuasarValidationResult>(...)` becomes
+  `ValueTask.FromResult<QuasarValidationResult>(...)`, and a method declared
+  `async Task<QuasarValidationResult>` becomes
+  `async ValueTask<QuasarValidationResult>`. A plain `string` result still
+  counts as an error.
+- `QuasarProgress`, `QuasarOperationLoader` and `StableRows<T>` moved from the
+  namespace `Quasar.Components.Shared` (in `Quasar.Client`) to
+  `Quasar.Ui.Components` (in `Quasar.Ui.Abstractions`). Quasar no longer
+  forwards the old names, so a plugin built against v1.7.1.21 or v1.7.1.22 that
+  uses any of them fails to load that type until it is recompiled. Change
+  `@using Quasar.Components.Shared` (or the full name
+  `Quasar.Components.Shared.QuasarProgress`) to `@using Quasar.Ui.Components`
+  and recompile. `StableRows<T>.Reuse` now returns `List<T>` instead of
+  `IReadOnlyList<T>`; code that keeps the result as an `IReadOnlyList<T>`
+  compiles unchanged.
 
 ### Native dialogs and toasts
 
@@ -1045,8 +1076,9 @@ Quasar 1.7.1 adds a native dialog and toast host with a public contract in
   `Show<TComponent>` returns the dialog reference immediately;
   `ShowAsync<TComponent>` returns the same reference as an awaitable task.
   Await `reference.Result` for the dialog result. Both render the
-  plugin component in a native modal `<dialog>`; the component can inject
-  `IQuasarDialogInstance` to close with a `QuasarDialogResult`. A supplied
+  plugin component in a native modal `<dialog>`; the component receives
+  `IQuasarDialogInstance` as a `[CascadingParameter]` (it is not a registered
+  service, so `@inject` fails) and calls its `Close` with a `QuasarDialogResult`. A supplied
   cancellation token is observed for the dialog's lifetime: canceling before it
   opens returns a canceled result, and canceling while it is open closes it with
   a canceled result. Toasts support severity, duration, actions, icons, and
@@ -1091,7 +1123,10 @@ Quasar 1.7.1 adds a native dialog and toast host with a public contract in
   `status`/`alert` roles. `Role` overrides the severity default; use
   `Role="status"` for a static warning that should not interrupt, or
   `Role="alert"` for an immediate one. The component renders its live region
-  before the content, so a notice inserted dynamically can be announced. Add
+  before the content, so a notice inserted dynamically can be announced. With an
+  `Icon`, `ActionContent` or `OnClose`, the live region is the message alone and
+  the notice around it is a `group`, so its buttons are not read out with the
+  message. Add
   `@using Quasar.Ui.Components` for the component and `@using Quasar.Ui` for
   `QuasarSeverity`.
 
@@ -1102,29 +1137,95 @@ live in `Quasar.Ui.Abstractions.dll` under `Quasar.Ui.Components`; shared
 vocabulary (`QuasarTone`, `QuasarVariant`, `QuasarSize`) is in `Quasar.Ui`.
 `QuasarClasses` maps that vocabulary to the dashboard's CSS classes, so a plugin
 can give its own controls the same tone, variant and size treatment.
+[QuasarNativeControls.md](QuasarNativeControls.md) is a short guide with an
+example for each control.
 
 - Form controls: `QuasarForm`, `QuasarTextField`, `QuasarNumberField<T>`,
   `QuasarSelect<T>`, `QuasarCheckbox`, `QuasarSwitch`, `QuasarRadioGroup<T>`,
   `QuasarButton`.
 - Display and navigation: `QuasarChip`, `QuasarTooltip`, `QuasarMenu` and
   `QuasarMenuItem`, `QuasarTabs` and `QuasarTabItem`, `QuasarDisclosure`,
-  `QuasarList` and `QuasarListItem`, `QuasarTable<T>`,
-  `QuasarTableColumn<T>`, `QuasarTableCell`, `QuasarTablePager`,
+  `QuasarList` and `QuasarListItem`, `QuasarTable<T>`, `QuasarDataGrid<T>`,
+  `QuasarCompareTable<T>`, `QuasarTableColumn<T>`, `QuasarTableCell`, `QuasarTablePager`,
   `QuasarCopyablePath`, `QuasarIcon`, `QuasarIconButton`, and `QuasarIcons`.
   `QuasarCopyablePath` shows a path with a copy button and reports the result
   through `IQuasarToastService`.
+- More form controls: `QuasarMultiSelect<T>` (a checkbox list in a popover),
+  `QuasarDateField` and `QuasarTimeField` (`DateOnly?` and `TimeOnly?`, with
+  `Min`, `Max` and, for time, `StepSeconds`), `QuasarAutocomplete`,
+  `QuasarMaskedField` with `QuasarMask`, `QuasarOtpField`, `QuasarSlider`,
+  `QuasarRating`, `QuasarToggleGroup<T>`, and `QuasarFileUpload`. Text, number,
+  date, time and masked fields take `StartIcon`, `EndIcon`, `EndIconLabel`,
+  `OnEndIconClick` and `Clearable`.
+- More display and navigation: `QuasarBadge`, `QuasarAvatar`, `QuasarCard`,
+  `QuasarDivider`, `QuasarSkeleton`, `QuasarSpinner`, `QuasarProgress`,
+  `QuasarOperationLoader`, `QuasarButtonGroup`, `QuasarBreadcrumbs`,
+  `QuasarPagination`, `QuasarStepper`, `QuasarCarousel<T>`, `QuasarTimeline`,
+  `QuasarTreeView<T>`, `QuasarReorderList<T>`, `QuasarPopover`, `QuasarAppBar`,
+  and `QuasarDrawer` with `QuasarDrawerToggle`. `QuasarColor` parses and formats
+  CSS color text: `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb()` and `rgba()`.
+- Messages and forms: every field built on the kit's field base takes `RequiredMessage` (with `{0}` for the label),
+  `ErrorText` with `ErrorSeverity`, `ShowMessages` and `OnValidated`. `QuasarCombobox<T>`, `QuasarCalendar` and
+  `QuasarFileUpload` are not built on it and take none of these; the combobox has `Required`, `Validation` and
+  `NoMatchMessage`. Validators can return messages with a severity, and only `Error`
+  blocks a field or form. `QuasarForm` takes `OnSubmit`, `OnInvalidSubmit`, `Model` and a form-level `Validation`, and
+  waits for async rules before it submits. `QuasarAutocomplete` has built-in no-results, searching and more-results
+  states, `QuasarMultiSelect` takes `SelectAll`, `Filterable` and `SummaryContent`, `QuasarCalendar` takes
+  `ShowWeekNumbers`, and `QuasarListbox<T>` is a selectable list.
+- Menus and popovers take `Open` and `OpenChanged`. `QuasarMenu` also has a button-style trigger, `Lazy` items with
+  `OnOpening`, type-ahead and `MaxHeight`.
+- Tables take `RowClass`, `RowAttributes` and `PageSizeOptions`. A click on a control inside a clickable row does not
+  count as a row click. `quasar-grid` columns follow the width of their own container.
+- `QuasarGrid` and `QuasarGridItem` (`Xs` to `Xxl` column counts) replace `MudGrid` and `MudItem`; the grid takes
+  `Spacing`, `FollowWindow`, `MinColumnWidth` and `OnSizeChanged`, which reports a `QuasarViewportSize` band change so a
+  page can change its texts or content by size.
+- `QuasarCheckbox`, `QuasarSwitch`, `QuasarRadioGroup<T>` and `QuasarProgress` take `Tone`, and each control owns its
+  colour token. The first three take `LabelPlacement` and `FullWidth`. `QuasarProgress` also takes `Min`, `Max`,
+  `ValueText` and `Bands`. `QuasarListItem` takes `IconTone`, `IconLabel` and `Target`, `QuasarTooltip` takes `Visible`,
+  `ShowOnClick` and `Arrow`, `QuasarTabItem` takes `Tooltip` and `Disabled`, `QuasarTabs` takes `GuardDirty`, `QuasarStepper` takes
+  `NonLinear` and `ValidateSteps`, and `QuasarStepItem` takes `Completed` and `Disabled`.
+- `QuasarTable<T>` also selects rows (`SelectionMode`, `SelectedItems`), shows a
+  filter box under the title of a filterable column (`ShowFilters` with
+  `Filterable`, `FilterBy` or a `Property`; `LoadData` receives the text in
+  `QuasarTableState.Filters`, keyed by the column's `SortKey`, its property path or its title; a filter commits on change, not while typing), and offers a menu to hide columns
+  (`ColumnChooser`). Give every `QuasarTableCell` the `Label` of its column: the menu hides a
+  cell together with the column whose title it matches. `RowLabel` names each row's select
+  control for screen readers. `SelectedItems` is applied when you pass a different collection,
+  so use `@bind-SelectedItems`.
+- `QuasarDrawer` needs no interop of its own: `quasar-ui.js` opens and closes it
+  from any `QuasarDrawerToggle`, so it also works before the WebAssembly runtime
+  has loaded. On a wide screen it takes the place its layout gives it; the
+  dashboard shell, a `.quasar-shell` grid, drops the drawer's column when it is
+  closed. On a narrow one it slides over the page from the edge `Side` names,
+  makes everything outside it inert, closes with Escape, a tap on the backdrop
+  or a link inside it, and returns focus to the button that opened it. The
+  breakpoint is 900 px.
+- Popup controls (`QuasarMenu`, `QuasarPopover`, `QuasarMultiSelect<T>`,
+  `QuasarAutocomplete`) render in the top layer next to their trigger, so they
+  open above a native modal dialog. On a screen 600 px wide or less, and in a browser without
+  CSS anchor positioning, a popover or menu opens centred in the viewport; the autocomplete
+  list stays under its input.
+- The grid and spacing classes (`quasar-grid`, `quasar-col-*`, `quasar-p-*`,
+  `quasar-m-*`, `quasar-d-flex` and others) replace MudBlazor's layout and
+  utility classes.
 - Each control has its own CSS classes and its own section in the host's
   `quasar-ui.css`, so a control can be restyled or replaced without touching
   another. Shared vocabulary is the exception: the tone, variant and size
   classes from `QuasarClasses`.
-- Fields do not use Blazor `EditForm`, `InputBase<T>`, or `EditContext`. Bind
-  with `@bind-Value`. A field commits its value when the user finishes an edit:
+- `ReadOnly` on the new controls: the rating shows as a labelled image; the toggle group, slider
+  and multi-select render as disabled, because they have no read-only state; the date,
+  time, masked and text fields use the native read-only state. The file upload has no `ReadOnly`;
+  use `Disabled` to stop it taking files. A non-nullable number field never shows a clear button.
+- Fields do not derive from Blazor's `InputBase<T>`, and they work without an `EditForm`. Bind
+  with `@bind-Value`. Inside a `QuasarForm` that has a `Model` or an `EditContext`, a field takes part in model
+  validation through that context. A field commits its value when the user finishes an edit:
   on change (blur or Enter) for text and number fields, and on selection for
   the other controls. Set `Immediate` on a text or number field to commit while
   the user types, after a 300 ms pause in typing, and on blur. Use it for
   search and filter boxes.
 - Validation is asynchronous: `QuasarValidator<T>` returns
-  `QuasarValidationResult`, which carries zero or more messages. `Required` runs
+  `ValueTask<QuasarValidationResult>` (return `ValueTask.FromResult(...)` for a
+  rule that finishes at once), which carries zero or more messages. `Required` runs
   first, and a required checkbox or switch must be checked. Validation runs
   after each commit, on the first blur of an untouched field, and on
   `QuasarForm.ValidateAsync()`. A newer run cancels the previous one, and stale
@@ -1134,12 +1235,18 @@ can give its own controls the same tone, variant and size treatment.
 - `QuasarNumberField<T>` supports the built-in integer and floating-point types
   and their nullable forms. A change commit clamps to `Min` and `Max`. An empty
   field is `null` for a nullable type and restores the last value otherwise.
-  With `Immediate`, a half-typed value is never written back and typed values
-  are not clamped until the field loses focus. A whole-number field steps by one
-  unless `Step` is set and shows a numeric keyboard. `quasar-ui.js` ignores the
-  keys `.`, `,`, `e`, `E` and `+` in it, and `-` when the type is unsigned or
-  `Min` is zero or more, so a decimal cannot be typed. A pasted decimal is
-  rejected and the last value is restored.
+  With `Immediate`, a half-typed value is never written back, and only a typed
+  value inside `Min` and `Max` is committed while typing; a value outside them
+  waits for the change that ends the edit, which clamps it. A box the browser
+  reports as empty while typing (a lone `-`) changes nothing until the edit ends.
+  When the committed text differs from what was typed (a clamp, `007`), the
+  input shows it and keeps its focus. A whole-number field steps by one
+  unless `Step` is set and shows a numeric keyboard. Without a `Culture`,
+  `quasar-ui.js` ignores the keys `.`, `,`, `e`, `E` and `+` in it, and `-` when
+  the type is unsigned or `Min` is zero or more, so a decimal cannot be typed.
+  With a `Culture` the field shows that culture's grouping separator, so those
+  keys can be typed and a decimal is refused when the text is read. A pasted
+  decimal is rejected and the last value is restored.
 - `QuasarForm` exposes `IsValid`, `IsValidating`, `IsDirty`,
   `ValidateAsync()`, `CaptureBaseline()`, and form-level `AddError`/`ClearErrors`.
   `CaptureBaseline()` also reports the form as clean through `IsDirtyChanged`;
@@ -1157,9 +1264,10 @@ can give its own controls the same tone, variant and size treatment.
   false and then true, so treat `IsValid` as final only when `IsValidating` is
   false. A field's `Errors` holds only the messages to show, so read `IsValid`,
   not `Errors`, to decide whether a value is acceptable.
-- Tables take either `Items` or `LoadData`, never both. `LoadData` receives a
+- Tables take either `Items` or `LoadData`; with both, `LoadData` is used and a
+  warning is written to the log. `LoadData` receives a
   `QuasarTableState` (one-based page, page size, sort key, direction) and
-  returns `QuasarTableData<T>`; it is called again on a page, sort or
+  returns `QuasarTableData<T>`; it is called again on a page, sort, filter or
   `RowsPerPage` change and on `ReloadAsync()`. Rows are matched by position
   unless `RowKey` is set; set it, with a unique value per row, when rows contain
   popovers, inputs or other stateful content. `Hover`, `Dense`, `FixedHeader`
@@ -1175,9 +1283,18 @@ can give its own controls the same tone, variant and size treatment.
   `QuasarTableCell` with a `Label` for each cell so every value is labelled.
 - Styles are in the dashboard's `quasar-ui.css`; the controls add no scoped CSS
   or static assets. A plugin built against the DLL alone still receives the host
-  stylesheet at runtime. `quasar-ui.js` adds keyboard refinements: tab keys that
-  do not scroll the page, arrow-key navigation and focus handling in menus, and
-  Escape to dismiss a tooltip. Without the script the controls still work.
+  stylesheet at runtime. `quasar-ui.js` adds keyboard and focus handling: tab keys
+  that do not scroll the page, arrow-key navigation and focus handling in menus
+  and popovers, Escape to dismiss a tooltip, and the key handling of the
+  composite controls. Most controls still work without it. These need it:
+  `QuasarDrawer` (opening and closing), the `QuasarAutocomplete` suggestion list,
+  live mask formatting in `QuasarMaskedField`, the value shown beside a
+  `QuasarSlider` while it moves, the mixed state of a box (`QuasarCheckbox`
+  with `Indeterminate`, and the select-all box of `QuasarMultiSelect<T>` and of
+  a table), copying (`QuasarCopyablePath` and a table's copy), a table's CSV
+  export, saved view (`StateKey`) and `Virtualize` windowing, `Virtualize` on
+  `QuasarListbox<T>`, `QuasarGrid.OnSizeChanged`, the `Open`/`OpenChanged`
+  link of `QuasarMenu` and `QuasarPopover`, and a `Lazy` menu's `OnOpening`.
 - `QuasarMenu` positions itself against its trigger with CSS anchor positioning.
   A browser without it opens the menu centred in the viewport.
 

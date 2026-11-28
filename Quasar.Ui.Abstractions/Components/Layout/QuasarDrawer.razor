@@ -1,0 +1,67 @@
+@namespace Quasar.Ui.Components
+
+<aside id="@Id"
+       class="quasar-drawer @Class"
+       data-quasar-drawer
+       data-side="@(Side == QuasarDrawerSide.End ? "end" : "start")"
+       data-open="@(DefaultOpen ? string.Empty : null)"
+       aria-label="@Label"
+       tabindex="-1"
+       @attributes="AdditionalAttributes">
+    @if (HeaderContent is not null)
+    {
+        <div class="quasar-drawer-header">@HeaderContent</div>
+    }
+
+    <div class="quasar-drawer-body">@ChildContent</div>
+
+    @if (FooterContent is not null)
+    {
+        <div class="quasar-drawer-footer">@FooterContent</div>
+    }
+</aside>
+<button type="button"
+        class="quasar-drawer-scrim"
+        data-quasar-drawer-scrim="@Id"
+        aria-label="@CloseLabel"
+        tabindex="-1"></button>
+
+@code {
+    /// <summary>Element id. A <see cref="QuasarDrawerToggle"/> points at it, so it is required.</summary>
+    [Parameter, EditorRequired] public string Id { get; set; } = string.Empty;
+
+    /// <summary>Accessible name of the drawer, for example "Main navigation".</summary>
+    [Parameter, EditorRequired] public string Label { get; set; } = string.Empty;
+
+    /// <summary>Content pinned to the top while the body scrolls, such as a logo.</summary>
+    [Parameter] public RenderFragment? HeaderContent { get; set; }
+
+    /// <summary>Scrolling content.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>Content pinned to the bottom while the body scrolls.</summary>
+    [Parameter] public RenderFragment? FooterContent { get; set; }
+
+    /// <summary>
+    /// The edge a narrow screen slides the drawer in from, and the side its border is on. On a wide
+    /// screen the drawer stays where its layout puts it.
+    /// </summary>
+    [Parameter] public QuasarDrawerSide Side { get; set; }
+
+    /// <summary>
+    /// Whether the drawer starts open on a wide screen, where it takes a column
+    /// beside the page. On a narrow screen it always starts closed and opens
+    /// over the page with a backdrop.
+    /// </summary>
+    [Parameter] public bool DefaultOpen { get; set; } = true;
+
+    /// <summary>Accessible name of the backdrop button that closes the drawer on a narrow screen.</summary>
+    [Parameter] public string CloseLabel { get; set; } = "Close navigation";
+
+    /// <summary>Additional class applied to the drawer.</summary>
+    [Parameter] public string? Class { get; set; }
+
+    /// <summary>Additional attributes forwarded to the drawer.</summary>
+    [Parameter(CaptureUnmatchedValues = true)]
+    public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+}

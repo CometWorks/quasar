@@ -37,7 +37,7 @@ public sealed class QuasarUiHostTests
         // The JS runtime bridge raises the native close event from the close
         // invocation, so the host removes the dialog without a manual callback.
         cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("dialog")));
-        var result = await reference.Result;
+        var result = await Bounded(reference.Result);
         Assert.False(result.Canceled);
         Assert.Equal("done", result.Data);
     }
@@ -86,7 +86,7 @@ public sealed class QuasarUiHostTests
             var text = string.Join(" | ", cut.FindAll(".quasar-toast").Select(element => element.TextContent));
             Assert.Contains("A success", text);
             Assert.Contains("A failure", text);
-        }, TimeSpan.FromSeconds(5));
+        });
 
         var items = cut.FindComponents<QuasarToastItem>();
         Assert.Equal(0, items[0].Instance.Order);
@@ -116,7 +116,7 @@ public sealed class QuasarUiHostTests
             cut.FindComponent<QuasarDialogInstanceHost>().Instance.OnNativeClosedAsync("dismissed"));
 
         cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("dialog")));
-        Assert.True((await reference.Result).Canceled);
+        Assert.True((await Bounded(reference.Result)).Canceled);
     }
 
     [Fact]
@@ -129,8 +129,11 @@ public sealed class QuasarUiHostTests
 
         var reference = await dialogs.ShowAsync<HostTestDialog>("Broken");
 
+        // "No dialog" also holds before the dialog is drawn, so the result is awaited first: it completes only when the
+        // host drew the dialog, tried to show it and gave up. Then the dialog must be gone.
+        Assert.True((await Bounded(reference.Result)).Canceled);
+        Assert.Contains(context.JSInterop.Invocations, invocation => invocation.Identifier == "quasarUi.dialogs.show");
         cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("dialog")));
-        Assert.True((await reference.Result).Canceled);
     }
 
     [Fact]
@@ -175,8 +178,11 @@ public sealed class QuasarUiHostTests
 
         var reference = await dialogs.ShowAsync<SelfClosingDialog>("Self-closing");
 
+        // The result first: "no dialog" also holds before the dialog is drawn. The host is mounted, so the result
+        // completes only after the dialog was drawn and its own close went through the host.
+        Assert.True((await Bounded(reference.Result)).Canceled);
+        Assert.Equal(1, SelfClosingDialog.Initialized(reference.Id));
         cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("dialog")));
-        Assert.True((await reference.Result).Canceled);
     }
 
     [Fact]
@@ -317,7 +323,7 @@ public sealed class QuasarUiHostTests
         await cut.FindAll("button").Single(button => button.TextContent.Trim() == buttonText).ClickAsync();
         await cut.WaitForAssertionAsync(() =>
             Assert.Contains(context.JSInterop.Invocations, invocation => invocation.Identifier == "quasarUi.dialogs.close"));
-        Assert.Equal(expected, await task);
+        Assert.Equal(expected, await Bounded(task));
     }
 
     [Fact]
@@ -368,7 +374,7 @@ public sealed class QuasarUiHostTests
         await cut.FindAll("button").Single(button => button.TextContent.Trim() == "Cancel").ClickAsync();
         await cut.WaitForAssertionAsync(() =>
             Assert.Contains(context.JSInterop.Invocations, invocation => invocation.Identifier == "quasarUi.dialogs.close"));
-        Assert.Null(await task);
+        Assert.Null(await Bounded(task));
     }
 
     [Fact]
@@ -385,7 +391,28 @@ public sealed class QuasarUiHostTests
         await cut.Find("button[aria-label='Close dialog']").ClickAsync();
         await cut.WaitForAssertionAsync(() =>
             Assert.Contains(context.JSInterop.Invocations, invocation => invocation.Identifier == "quasarUi.dialogs.close"));
-        Assert.Null(await task);
+        Assert.Null(await Bounded(task));
+    }
+
+    [Fact]
+    public async Task TheCornerCloseButtonCancelsTheDialog()
+    {
+        await using var context = CreateContext();
+        using var cut = context.Render<QuasarDialogHost>();
+        var dialogs = context.Services.GetRequiredService<IQuasarDialogService>();
+
+        var reference = await dialogs.ShowAsync<HostTestDialog>("Host dialog", options: new QuasarDialogOptions { CloseButton = true, CloseLabel = "Zu" });
+        await cut.WaitForAssertionAsync(() => Assert.Single(cut.FindAll("button.quasar-dialog-corner-close")));
+        var button = cut.Find("button.quasar-dialog-corner-close");
+
+        // The click handler must be a real event handler, not an attribute that only looks like one.
+        Assert.False(button.HasAttribute("@onclick"));
+        Assert.Equal("Zu", button.GetAttribute("aria-label"));
+
+        await button.ClickAsync();
+        await cut.WaitForAssertionAsync(() =>
+            Assert.Contains(context.JSInterop.Invocations, invocation => invocation.Identifier == "quasarUi.dialogs.close"));
+        Assert.True((await Bounded(reference.Result)).Canceled);
     }
 
     [Fact]
@@ -401,7 +428,7 @@ public sealed class QuasarUiHostTests
 
         wrapper.Render(parameters => parameters.Add(p => p.ShowHost, false));
 
-        Assert.Null(await task.WaitAsync(TimeSpan.FromSeconds(2)));
+        Assert.Null(await Bounded(task));
     }
 
     public sealed class DialogHostWrapper : ComponentBase
@@ -417,6 +444,9 @@ public sealed class QuasarUiHostTests
             builder.CloseComponent();
         }
     }
+
+    // A dialog result that never comes fails the test after the suite's usual wait instead of hanging the run.
+    private static Task<T> Bounded<T>(Task<T> task) => task.WaitAsync(QuasarUiTestDefaults.WaitTimeout, CancellationToken.None);
 
     private static QuasarBunitContext CreateContext()
     {
@@ -439,9 +469,19 @@ public sealed class QuasarUiHostTests
 
     public sealed class SelfClosingDialog : ComponentBase
     {
+        // Keyed by dialog id, so tests running at the same time do not see each other's counts.
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, int> InitializedById = new();
+
         [CascadingParameter] private IQuasarDialogInstance Dialog { get; set; } = default!;
 
-        protected override void OnInitialized() => Dialog.Cancel();
+        /// <summary>How often a dialog with this id was drawn and initialised.</summary>
+        public static int Initialized(Guid id) => InitializedById.GetValueOrDefault(id);
+
+        protected override void OnInitialized()
+        {
+            InitializedById.AddOrUpdate(Dialog.Id, 1, static (_, count) => count + 1);
+            Dialog.Cancel();
+        }
     }
 
     public sealed class ParameterCountingDialog : ComponentBase

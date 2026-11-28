@@ -1,0 +1,32 @@
+@namespace Quasar.Ui.Components
+
+<div class="quasar-avatar-group @Class" role="group" aria-label="@Label" @attributes="AdditionalAttributes">
+    @ChildContent
+    @if (Extra > 0)
+    {
+        <span class="quasar-avatar quasar-avatar-more" role="img" aria-label="@((ExtraLabel ?? "{0} more").Replace("{0}", Extra.ToString(System.Globalization.CultureInfo.CurrentCulture), StringComparison.Ordinal))">
+            <span aria-hidden="true">+@Extra.ToString(System.Globalization.CultureInfo.CurrentCulture)</span>
+        </span>
+    }
+</div>
+
+@code {
+    /// <summary>The avatars. They overlap, so give each its own name.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>Accessible name of the group, for example "Members".</summary>
+    [Parameter, EditorRequired] public string Label { get; set; } = string.Empty;
+
+    /// <summary>How many more people there are than avatars shown. Shown as "+3" after the last avatar.</summary>
+    [Parameter] public int Extra { get; set; }
+
+    /// <summary>Accessible name of the "+N" badge. {0} is replaced by the number.</summary>
+    [Parameter] public string ExtraLabel { get; set; } = "{0} more";
+
+    /// <summary>Additional class applied to the group.</summary>
+    [Parameter] public string? Class { get; set; }
+
+    /// <summary>Additional attributes forwarded to the group.</summary>
+    [Parameter(CaptureUnmatchedValues = true)]
+    public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+}

@@ -28,4 +28,16 @@ internal static class QuasarUrlSafety
 
         return !value.Contains(':', StringComparison.Ordinal);
     }
+
+    /// <summary>True for an absolute http(s) address, which the browser fetches from another site.</summary>
+    public static bool IsRemote(string? source) =>
+        Uri.TryCreate(source?.Trim(), UriKind.Absolute, out var uri)
+        && (uri.Scheme.Equals(Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase)
+            || uri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>An image source: a safe address that is a relative path or an http(s) address.</summary>
+    public static bool IsSafeImageSource(string? source) =>
+        IsSafeHref(source)
+        && !source!.Trim().StartsWith("mailto:", StringComparison.OrdinalIgnoreCase)
+        && !source.Trim().StartsWith("tel:", StringComparison.OrdinalIgnoreCase);
 }

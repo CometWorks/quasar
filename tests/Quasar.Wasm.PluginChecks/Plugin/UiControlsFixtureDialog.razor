@@ -1,0 +1,37 @@
+@using System.Threading
+@using Quasar.Ui
+@using Quasar.Ui.Components
+
+<header class="quasar-dialog-header">
+    <h2 class="quasar-dialog-title">@Dialog.Title</h2>
+</header>
+<div class="quasar-dialog-content">
+    <div class="quasar-layout quasar-gap-3">
+        <QuasarMultiSelect T="string" @bind-Value="_servers" Label="Dialog servers" Items="_options" />
+        <QuasarAutocomplete @bind-Value="_command" Label="Dialog command" SearchAsync="SearchAsync" />
+        <QuasarPopover Label="Dialog popover" TriggerClass="quasar-button">
+            <TriggerContent>Dialog popover</TriggerContent>
+            <ChildContent><QuasarButton OnClick='() => _status = "Popover action."'>Popover action</QuasarButton></ChildContent>
+        </QuasarPopover>
+        <p class="quasar-text" role="status" data-testid="dialog-controls-state">servers=@string.Join("+", _servers); command=@_command; @_status</p>
+    </div>
+</div>
+<footer class="quasar-dialog-actions">
+    <QuasarButton OnClick="Dialog.Cancel">Close</QuasarButton>
+</footer>
+
+@code {
+    [CascadingParameter] private IQuasarDialogInstance Dialog { get; set; } = default!;
+
+    private IReadOnlyList<string> _servers = [];
+    private string _command = string.Empty;
+    private string _status = string.Empty;
+
+    private readonly IReadOnlyList<QuasarOption<string>> _options =
+        [new("a", "Alpha"), new("b", "Bravo"), new("c", "Charlie")];
+
+    private static readonly string[] Commands = ["/save", "/say hello", "/stop"];
+
+    private static Task<IEnumerable<string>> SearchAsync(string text, CancellationToken token) =>
+        Task.FromResult(Commands.Where(command => command.StartsWith(text, StringComparison.Ordinal)));
+}

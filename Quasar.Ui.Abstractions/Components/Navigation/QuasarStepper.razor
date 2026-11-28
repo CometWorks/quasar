@@ -1,0 +1,571 @@
+@namespace Quasar.Ui.Components
+@using Microsoft.JSInterop
+@using Quasar.Ui
+@implements IDisposable
+@inject IJSRuntime Js
+
+<ol class="quasar-stepper @(Orientation == QuasarOrientation.Vertical ? "is-vertical" : null) @Class"
+    aria-label="@Label"
+    @attributes="AdditionalAttributes">
+    @for (var index = 0; index < _views.Length; index++)
+    {
+        var position = index;
+        var view = _views[position];
+        <li class="@view.Class" aria-current="@(position == ActiveIndex ? "step" : null)">
+            @if (CanPick(position))
+            {
+                <button type="button"
+                        class="@(view.Step.Disabled ? "quasar-step-button is-disabled" : "quasar-step-button")"
+                        aria-disabled="@(view.Step.Disabled ? "true" : null)"
+                        title="@view.Reason"
+                        @onclick="view.Pick">
+                    @view.ButtonBody
+                </button>
+            }
+            else
+            {
+                <div class="@(view.Step.Disabled ? "quasar-step-body is-disabled" : "quasar-step-body")" title="@view.Reason">@view.PlainBody</div>
+            }
+        </li>
+    }
+</ol>
+
+@if (Announces)
+{
+    <div class="quasar-sr-only" role="status" aria-live="polite">@_announcement</div>
+}
+
+@if (Steps.Count > 0 && ActiveIndex >= 0 && ActiveIndex < Steps.Count)
+{
+    var current = Steps[ActiveIndex];
+    @if (current.Content is not null)
+    {
+        <div @key="ActiveIndex" class="quasar-step-panel" id="@(ValidateSteps ? PanelId : null)">@PanelContent(current.Content)</div>
+    }
+}
+
+@if (ShowButtons && Steps.Count > 0)
+{
+    var last = IsLast;
+    <div class="quasar-step-actions">
+        <QuasarButton Variant="QuasarVariant.Text"
+                      Disabled="@(_busy || PreviousEnabled() < 0)"
+                      OnClick="BackAsync">@BackLabel</QuasarButton>
+        <QuasarButton Tone="QuasarTone.Primary"
+                      Variant="QuasarVariant.Filled"
+                      Loading="_busy"
+                      Disabled="@(!CanAdvance || (last && !OnFinish.HasDelegate))"
+                      OnClick="NextAsync">@(last ? FinishLabel : NextLabel)</QuasarButton>
+    </div>
+}
+
+@code {
+    // What the markup needs to draw one step. A view is kept while its step, state and texts stay the same, so a render
+    // only reads it: its texts, click handler and body are made when something it shows changes.
+    private sealed class StepView(QuasarStepItem step, string state, string cssClass, bool done)
+    {
+        public QuasarStepItem Step { get; } = step;
+
+        public string State { get; } = state;
+
+        public string Class { get; } = cssClass;
+
+        public bool Done { get; } = done;
+
+        public string Number { get; init; } = string.Empty;
+
+        public string StateText { get; init; } = string.Empty;
+
+        public string? Reason { get; init; }
+
+        public EventCallback Pick { get; set; }
+
+        public RenderFragment ButtonBody { get; set; } = static _ => { };
+
+        public RenderFragment PlainBody { get; set; } = static _ => { };
+    }
+
+    private (string? Complete, string? Current, string? Error, string? Upcoming) _viewLabels;
+
+    private readonly string _baseId = $"quasar-stepper-{Guid.NewGuid():n}";
+    private readonly HashSet<int> _validated = [];
+    private StepView[] _views = [];
+    private QuasarFormScope? _scope;
+
+    // The scope of a container around this stepper (a tab with GuardDirty, an outer stepper), so its forms count there too.
+    [CascadingParameter] internal QuasarFormScope? ParentScope { get; set; }
+    private int _scopeIndex = -1;
+    private string[] _stepTitles = [];
+    private bool _indexSeen;
+    private int _lastIndex;
+
+    // The index this stepper asked the page for (Back, Next or a picked step). The page answering with it is the stepper's
+    // own move; any other new index is the page's.
+    private int? _requestedIndex;
+
+    private bool SameSteps(IReadOnlyList<QuasarStepItem> steps)
+    {
+        if (steps.Count != _stepTitles.Length)
+            return false;
+
+        for (var index = 0; index < steps.Count; index++)
+        {
+            if (!string.Equals(steps[index].Title, _stepTitles[index], StringComparison.Ordinal))
+                return false;
+        }
+
+        return true;
+    }
+    private int _announcedIndex = -1;
+    private bool _seen;
+    private bool _busy;
+    private bool _disposed;
+    private string? _announcement;
+
+    private const string DefaultAnnouncement = "Step {0} of {1}: {2}";
+
+    /// <inheritdoc />
+    public void Dispose() => _disposed = true;
+
+    /// <summary>The steps in order.</summary>
+    [Parameter] public IReadOnlyList<QuasarStepItem>? Items { get; set; }
+
+    /// <summary>The index of the current step, counted from 0. Earlier steps are complete.</summary>
+    [Parameter] public int ActiveIndex { get; set; }
+
+    /// <summary>
+    /// Raised with the step index when the user picks a completed step. Without it, and without
+    /// <see cref="ActiveIndexChanged"/>, completed steps are not interactive.
+    /// </summary>
+    [Parameter] public EventCallback<int> OnStepClick { get; set; }
+
+    /// <summary>Raised with the new index when the Back or Next button moves to another step.</summary>
+    [Parameter] public EventCallback<int> ActiveIndexChanged { get; set; }
+
+    /// <summary>
+    /// Lets the user pick any step that is not disabled, not only the steps before the current one. A handler
+    /// (<see cref="OnStepClick"/> or <see cref="ActiveIndexChanged"/>) is still needed to make the steps interactive.
+    /// </summary>
+    [Parameter] public bool NonLinear { get; set; }
+
+    /// <summary>
+    /// Checks the current step before the user leaves it for a later one, with Next or by picking a later step. Every
+    /// <see cref="QuasarForm"/> inside the step's content is validated. If one is not valid the stepper stays where it
+    /// is and focus moves to the first invalid field; the form's own summary shows when it has
+    /// <see cref="QuasarForm.ShowSummary"/> set. Going back is never checked. A step that passed on the way out
+    /// is shown as completed unless <see cref="QuasarStepItem.Completed"/> says otherwise. When the page moves the
+    /// stepper itself, for example back to the first step, the passes of that step and the ones after it are forgotten;
+    /// steps with other titles forget them all.
+    /// </summary>
+    [Parameter] public bool ValidateSteps { get; set; }
+
+    /// <summary>
+    /// Shows Back and Next buttons under the step. They move <see cref="ActiveIndex"/> one step and
+    /// raise <see cref="ActiveIndexChanged"/>, so bind it with <c language="text">@bind-ActiveIndex</c>.
+    /// </summary>
+    [Parameter] public bool ShowButtons { get; set; }
+
+    /// <summary>
+    /// Whether Next is allowed. Set it to false until the current step is valid, which keeps the
+    /// user from skipping ahead.
+    /// </summary>
+    [Parameter] public bool CanAdvance { get; set; } = true;
+
+    /// <summary>
+    /// Raised when Next is pressed on the last step, which is the last one that is not disabled. The last button
+    /// is disabled without it.
+    /// </summary>
+    [Parameter] public EventCallback OnFinish { get; set; }
+
+    /// <summary>Text of the Back button.</summary>
+    [Parameter] public string BackLabel { get; set; } = "Back";
+
+    /// <summary>Text of the Next button.</summary>
+    [Parameter] public string NextLabel { get; set; } = "Next";
+
+    /// <summary>Text of the button on the last step.</summary>
+    [Parameter] public string FinishLabel { get; set; } = "Finish";
+
+    /// <summary>Text read after the title of a finished step, for screen readers.</summary>
+    [Parameter] public string CompleteLabel { get; set; } = "completed";
+
+    /// <summary>Text read after the title of the current step, for screen readers.</summary>
+    [Parameter] public string CurrentLabel { get; set; } = "current step";
+
+    /// <summary>Text read after the title of a step marked <c>Error</c>, for screen readers.</summary>
+    [Parameter] public string ErrorLabel { get; set; } = "has an error";
+
+    /// <summary>Text read after the title of a step that has not started, for screen readers.</summary>
+    [Parameter] public string UpcomingLabel { get; set; } = "not started";
+
+    /// <summary>
+    /// What a screen reader hears when the current step changes. <c language="text">{0}</c> is the step number,
+    /// <c language="text">{1}</c> the number of steps and <c language="text">{2}</c> the step's title. It is spoken only
+    /// when <see cref="NonLinear"/> or <see cref="ValidateSteps"/> is on.
+    /// </summary>
+    [Parameter] public string StepAnnouncement { get; set; } = DefaultAnnouncement;
+
+    /// <summary>Lays the steps out in a row or a column.</summary>
+    [Parameter] public QuasarOrientation Orientation { get; set; }
+
+    /// <summary>Accessible name of the list.</summary>
+    [Parameter] public string Label { get; set; } = "Progress";
+
+    /// <summary>Additional class applied to the list.</summary>
+    [Parameter] public string? Class { get; set; }
+
+    /// <summary>Additional attributes forwarded to the list.</summary>
+    [Parameter(CaptureUnmatchedValues = true)]
+    public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+
+    private IReadOnlyList<QuasarStepItem> Steps => Items ?? [];
+
+    private bool Announces => NonLinear || ValidateSteps;
+
+    private string PanelId => $"{_baseId}-panel";
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        var steps = Steps;
+        if (!SameSteps(steps))
+        {
+            // The remembered results belong to the steps that were there. A step is known by its title, so a page that
+            // builds its step list again on every render, or marks a step with an error, keeps them.
+            _validated.Clear();
+            _stepTitles = new string[steps.Count];
+            for (var index = 0; index < steps.Count; index++)
+                _stepTitles[index] = steps[index].Title;
+        }
+        else if (_indexSeen && ActiveIndex != _lastIndex && ActiveIndex != _requestedIndex)
+        {
+            // The page moved the stepper by itself (a reset to the first step, its own buttons): the steps from there on
+            // start again, so they are neither shown as completed nor pickable until they pass again.
+            _validated.RemoveWhere(index => index >= ActiveIndex);
+        }
+
+        // A render that does not move the stepper keeps the stepper's own request waiting for the page's answer.
+        if (!_indexSeen || ActiveIndex != _lastIndex)
+            _requestedIndex = null;
+
+        _indexSeen = true;
+        _lastIndex = ActiveIndex;
+
+        if (ValidateSteps)
+        {
+            // One scope per step shown: the forms of a step register with it, and it is dropped with the step.
+            if (_scope is null || _scopeIndex != ActiveIndex)
+            {
+                _scope = new QuasarFormScope { Parent = ParentScope };
+                _scopeIndex = ActiveIndex;
+            }
+        }
+        else
+        {
+            _scope = null;
+            _scopeIndex = -1;
+        }
+
+        RecomputeViews();
+        Announce();
+    }
+
+    private void RecomputeViews()
+    {
+        var steps = Steps;
+        var labels = (CompleteLabel, CurrentLabel, ErrorLabel, UpcomingLabel);
+        var labelsChanged = labels != _viewLabels;
+        _viewLabels = labels;
+        var previous = _views;
+        if (_views.Length != steps.Count)
+            _views = new StepView[steps.Count];
+
+        for (var index = 0; index < steps.Count; index++)
+        {
+            var step = steps[index];
+            var current = index == ActiveIndex;
+
+            // An explicit Completed wins. Otherwise a step is complete when it is before the current one, or when
+            // it passed validation on the way out.
+            var done = step.Completed ?? (index < ActiveIndex || _validated.Contains(index));
+            var state = step.Error ? "error" : current ? "current" : done ? "complete" : "upcoming";
+
+            // Only the current step needs the extra mark, because every other completed step is already "complete".
+            var marked = current && (step.Completed ?? _validated.Contains(index));
+
+            // Nothing this step shows has changed, so its view, with its handler and body, is reused.
+            if (!labelsChanged && index < previous.Length && previous[index] is { } kept
+                && ReferenceEquals(kept.Step, step) && kept.State == state && kept.Done == marked)
+            {
+                _views[index] = kept;
+                continue;
+            }
+
+            var position = index;
+            var view = new StepView(step, state, ClassOf(state, marked), marked)
+            {
+                Number = (index + 1).ToString(System.Globalization.CultureInfo.CurrentCulture),
+                StateText = state switch
+                {
+                    "complete" => CompleteLabel,
+                    "current" => marked ? CurrentLabel + ", " + CompleteLabel : CurrentLabel,
+                    "error" => ErrorLabel,
+                    _ => UpcomingLabel,
+                },
+                Reason = ReasonTitle(step),
+            };
+            view.Pick = EventCallback.Factory.Create(this, () => PickStepAsync(position));
+            view.ButtonBody = StepBody(view, false);
+            view.PlainBody = StepBody(view, true);
+            _views[index] = view;
+        }
+    }
+
+    // Fixed strings, so a render builds none.
+    private static string ClassOf(string state, bool done) => (state, done) switch
+    {
+        ("error", false) => "quasar-step is-error",
+        ("error", true) => "quasar-step is-error is-done",
+        ("complete", _) => "quasar-step is-complete",
+        ("current", false) => "quasar-step is-current",
+        ("current", true) => "quasar-step is-current is-done",
+        _ => "quasar-step is-upcoming",
+    };
+
+    private void Announce()
+    {
+        if (!Announces || !_seen)
+        {
+            // The first draw is not news.
+            _seen = true;
+            _announcedIndex = ActiveIndex;
+            return;
+        }
+
+        if (_announcedIndex == ActiveIndex)
+            return;
+
+        _announcedIndex = ActiveIndex;
+        var steps = Steps;
+        if (ActiveIndex < 0 || ActiveIndex >= steps.Count || ActiveIndex >= _views.Length)
+        {
+            _announcement = null;
+            return;
+        }
+
+        var text = FormatAnnouncement(ActiveIndex + 1, steps.Count, steps[ActiveIndex].Title);
+        _announcement = _views[ActiveIndex].Done ? text + ", " + CompleteLabel : text;
+    }
+
+    // A template that is not a valid format must not take the page down, so the text is used as it is.
+    private string FormatAnnouncement(int number, int count, string title)
+    {
+        // A null template (an unchecked resource lookup) is the default text, not a crash.
+        var template = StepAnnouncement ?? DefaultAnnouncement;
+        try
+        {
+            return string.Format(System.Globalization.CultureInfo.CurrentCulture, template, number, count, title);
+        }
+        catch (FormatException)
+        {
+            return template;
+        }
+    }
+
+    // A completed step is interactive when a handler is given (a step before the active one, a step validated earlier, or one
+    // the page marks Completed). With NonLinear, so is every other step. "Completed" here is the same test the step's look uses.
+    private bool CanPick(int position) =>
+        (OnStepClick.HasDelegate || ActiveIndexChanged.HasDelegate)
+        && position != ActiveIndex
+        && (NonLinear || position < ActiveIndex || IsDone(position));
+
+    private bool IsDone(int index) => Steps[index].Completed ?? (index < ActiveIndex || _validated.Contains(index));
+
+    private static string? ReasonTitle(QuasarStepItem step) =>
+        step.Disabled && !string.IsNullOrWhiteSpace(step.DisabledReason) ? step.DisabledReason : null;
+
+    private async Task PickStepAsync(int position)
+    {
+        // A disabled step is reachable with the keyboard so its reason can be read, but it cannot be opened.
+        // One move runs at a time, so a second click while a check is running cannot skip it.
+        // The button was drawn for an earlier render, so what the step can do now is asked again.
+        if (_busy || position < 0 || position >= Steps.Count || Steps[position].Disabled || !CanPick(position))
+            return;
+
+        _busy = true;
+        try
+        {
+            var from = ActiveIndex;
+            if (position > from && ValidateSteps && !await ValidateCurrentAsync(from))
+                return;
+
+            // The page moved to another step while the check ran, or disabled the target, so this pick no longer applies.
+            // A stepper that was removed meanwhile raises nothing.
+            if (_disposed || ActiveIndex != from || position >= Steps.Count || Steps[position].Disabled || !CanPick(position))
+                return;
+
+            // The step being left backwards was not checked, so it is not known to be valid any more.
+            if (position < from && _validated.Remove(from))
+                RecomputeViews();
+
+            _requestedIndex = position;
+            await OnStepClick.InvokeAsync(position);
+            await ActiveIndexChanged.InvokeAsync(position);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    // The last step is the last one the user can reach: no step after the current one is enabled. Next then finishes.
+    private bool IsLast => NextEnabled() < 0;
+
+    // Back and Next skip steps that are disabled.
+    private int PreviousEnabled()
+    {
+        var steps = Steps;
+        // A page that sets ActiveIndex beyond the last step still gets a step that exists.
+        for (var index = Math.Min(ActiveIndex, steps.Count) - 1; index >= 0; index--)
+        {
+            if (steps[index].Disabled)
+                continue;
+
+            return index;
+        }
+
+        return -1;
+    }
+
+    private int NextEnabled()
+    {
+        var steps = Steps;
+        for (var index = ActiveIndex + 1; index < steps.Count; index++)
+        {
+            if (!steps[index].Disabled)
+                return index;
+        }
+
+        return -1;
+    }
+
+    private async Task BackAsync()
+    {
+        if (_busy)
+            return;
+
+        var target = PreviousEnabled();
+        if (target < 0)
+            return;
+
+        // The step being left backwards is not checked, so it is not known to be valid any more.
+        if (_validated.Remove(ActiveIndex))
+            RecomputeViews();
+
+        _requestedIndex = target;
+        await ActiveIndexChanged.InvokeAsync(target);
+    }
+
+    private async Task NextAsync()
+    {
+        // One move runs at a time, so a second press while a check is running cannot skip the step being checked.
+        if (_busy || !CanAdvance)
+            return;
+
+        _busy = true;
+        try
+        {
+            var from = ActiveIndex;
+            if (ValidateSteps && !await ValidateCurrentAsync(from))
+                return;
+
+            // The page moved to another step, or turned Next off, while the check ran. A stepper that was removed
+            // meanwhile raises nothing.
+            if (_disposed || ActiveIndex != from || !CanAdvance)
+                return;
+
+            var target = NextEnabled();
+            if (target < 0)
+            {
+                await OnFinish.InvokeAsync();
+            }
+            else
+            {
+                _requestedIndex = target;
+                await ActiveIndexChanged.InvokeAsync(target);
+            }
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    // Validates the forms in the step being left. Returns false, with focus on the first invalid field, when one fails.
+    private async ValueTask<bool> ValidateCurrentAsync(int index)
+    {
+        // The scope of the step as it was when the check began; the page can move on while it runs.
+        var scope = _scope;
+        if (scope is null)
+            return true;
+
+        var invalid = await scope.ValidateAsync();
+        if (invalid is null)
+        {
+            _validated.Add(index);
+            RecomputeViews();
+            return true;
+        }
+
+        _validated.Remove(index);
+        RecomputeViews();
+        try
+        {
+            await Js.InvokeVoidAsync("quasarUi.focusFirstInvalid", PanelId);
+        }
+        catch (Exception ex) when (ex is JSException or InvalidOperationException or JSDisconnectedException or OperationCanceledException)
+        {
+            // Focus is a courtesy; the form shows its errors either way.
+        }
+
+        return false;
+    }
+
+    // With validation on, the forms of the step register with this step's scope. Without it the content is drawn as it is.
+    private RenderFragment PanelContent(RenderFragment content) =>
+        _scope is null
+            ? content
+            : @<CascadingValue Value="_scope" IsFixed="true">@content</CascadingValue>;
+
+    // The reason a disabled step is off reaches a screen reader once: a button carries it as its title (its description),
+    // and a step that is not a button has no reliable description, so the reason is part of its name.
+    private static RenderFragment StepBody(StepView view, bool reasonInName) =>
+        @<text>
+            <span class="quasar-step-marker" aria-hidden="true">
+                @if (view.State == "complete")
+                {
+                    <QuasarIcon Icon="@QuasarIcons.Check" />
+                }
+                else if (view.State == "error")
+                {
+                    <QuasarIcon Icon="@QuasarIcons.Warning" />
+                }
+                else
+                {
+                    @view.Number
+                }
+            </span>
+            <span class="quasar-step-text">
+                <span class="quasar-step-title">@view.Step.Title</span>
+                @if (!string.IsNullOrWhiteSpace(view.Step.Description))
+                {
+                    <span class="quasar-step-description">@view.Step.Description</span>
+                }
+                <span class="quasar-sr-only">@view.StateText</span>
+                @if (reasonInName && view.Reason is { } reason)
+                {
+                    <span class="quasar-sr-only">@reason</span>
+                }
+            </span>
+        </text>;
+}

@@ -1,0 +1,97 @@
+@namespace Quasar.Ui.Components
+@inherits QuasarStyledComponent
+
+<div class="@_class" @attributes="AdditionalAttributes">@ChildContent</div>
+
+@code {
+    // One class name per band and column count, built once: [band][columns], columns 1 to 12 at index 1 to 12.
+    private static readonly string[][] ColumnClasses = BuildColumnClasses();
+
+    private string _class = "quasar-col-12";
+    private (int Xs, int Sm, int Md, int Lg, int Xl, int Xxl) _last = (-1, -1, -1, -1, -1, -1);
+    private string? _lastClass;
+
+    /// <summary>Columns of the 12 the item takes at every width, unless a wider band says otherwise. 0 (the default) means the whole row.</summary>
+    [Parameter] public int Xs { get; set; }
+
+    /// <summary>Columns from 600 px wide (the grid's own width, or the window's when the grid follows the window). 0 means not set.</summary>
+    [Parameter] public int Sm { get; set; }
+
+    /// <summary>Columns from 960 px wide. 0 means not set.</summary>
+    [Parameter] public int Md { get; set; }
+
+    /// <summary>Columns from 1280 px wide. 0 means not set.</summary>
+    [Parameter] public int Lg { get; set; }
+
+    /// <summary>Columns from 1920 px wide. 0 means not set.</summary>
+    [Parameter] public int Xl { get; set; }
+
+    /// <summary>Columns from 2560 px wide. 0 means not set.</summary>
+    [Parameter] public int Xxl { get; set; }
+
+    /// <summary>The item's content.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        // The class is rebuilt only when a value or the extra class changed, never on every render, and a wrong value is
+        // logged once, when it arrives.
+        var values = (Xs, Sm, Md, Lg, Xl, Xxl);
+        if (values == _last && string.Equals(Class, _lastClass, StringComparison.Ordinal))
+            return;
+
+        _last = values;
+        _lastClass = Class;
+
+        // An item with no width at all takes the whole row, like an item with Xs="12".
+        var xs = Checked(nameof(Xs), Xs);
+        var classes = new List<string>(7) { ColumnClasses[0][xs == 0 ? 12 : xs] };
+        AddBand(classes, 1, Checked(nameof(Sm), Sm));
+        AddBand(classes, 2, Checked(nameof(Md), Md));
+        AddBand(classes, 3, Checked(nameof(Lg), Lg));
+        AddBand(classes, 4, Checked(nameof(Xl), Xl));
+        AddBand(classes, 5, Checked(nameof(Xxl), Xxl));
+        if (!string.IsNullOrWhiteSpace(Class))
+            classes.Add(Class.Trim());
+
+        _class = string.Join(' ', classes);
+    }
+
+    private static void AddBand(List<string> classes, int band, int columns)
+    {
+        if (columns > 0)
+            classes.Add(ColumnClasses[band][columns]);
+    }
+
+    // A value outside 0 to 12 is a mistake in the page: it is logged and left out, never thrown (a throw while drawing
+    // would end a Blazor Server user's connection).
+    private int Checked(string name, int value)
+    {
+        if (value is >= 0 and <= 12)
+            return value;
+
+        if (Warnings.Claim(name + "=" + value))
+            Warnings.Warning($"Quasar QuasarGridItem: {name}=\"{value}\" is not between 0 and 12 and is ignored.");
+
+        return 0;
+    }
+
+    private static string[][] BuildColumnClasses()
+    {
+        string?[] prefixes = [null, "sm", "md", "lg", "xl", "xxl"];
+        var table = new string[prefixes.Length][];
+        for (var band = 0; band < prefixes.Length; band++)
+        {
+            table[band] = new string[13];
+            for (var columns = 1; columns <= 12; columns++)
+            {
+                table[band][columns] = prefixes[band] is { } prefix
+                    ? $"quasar-col-{prefix}-{columns}"
+                    : $"quasar-col-{columns}";
+            }
+        }
+
+        return table;
+    }
+}

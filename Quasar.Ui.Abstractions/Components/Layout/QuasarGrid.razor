@@ -1,0 +1,320 @@
+@namespace Quasar.Ui.Components
+@inherits QuasarStyledComponent
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+@inject IServiceProvider Services
+
+<div @ref="_element" class="@_class" style="@_style" @attributes="_attributes">@ChildContent</div>
+
+@code {
+    // "--quasar-grid-spacing:N" for every allowed step count, built once. Only the count is written: the stylesheet turns it
+    // into a gap with the theme's step size, so a theme still controls every grid.
+    private static readonly string[] SpacingStyles = BuildSpacingStyles();
+
+    private const int MaxSpacing = 20;
+
+    private ElementReference _element;
+    private QuasarSizeObserver? _observer;
+    private QuasarGridOptions? _options;
+    private string _class = "quasar-grid";
+    private string? _style;
+    private IReadOnlyDictionary<string, object>? _attributes;
+    private IReadOnlyDictionary<string, object>? _splitSource;
+    private string? _splitStyle;
+    private bool _split;
+    private QuasarViewportSize? _lastBand;
+    private (int? Spacing, bool? FollowWindow, string? Min, string? Intrinsic, string? Class, string? CallerStyle) _last;
+    private bool _built;
+    private bool _followWindow;
+    private bool _observedFollowWindow;
+    private bool _observedReportInitial;
+    private bool _wantedObserving;
+    private bool _disposed;
+
+    /// <summary>
+    /// The gap between items, in steps of the theme's step size (<c language="text">--quasar-grid-unit</c>, 4 px by default),
+    /// from 0 to 20; the same steps as MudBlazor's grid. When it is not set, the grid uses the theme's gap
+    /// (3 steps, 12 px with the default step size). A theme that sets <c language="text">--quasar-grid-gap</c> forces that one gap on
+    /// every grid. A value outside 0 to 20 is logged and ignored.
+    /// </summary>
+    [Parameter] public int? Spacing { get; set; }
+
+    /// <summary>
+    /// When true, the item widths (<c language="text">Sm</c>, <c language="text">Md</c> and the rest) follow the browser window's
+    /// width instead of the grid's own box, and <see cref="OnSizeChanged"/> measures the window. When not set, the app's
+    /// <see cref="QuasarGridOptions.FollowWindow"/> decides (false unless the app changed it).
+    /// </summary>
+    [Parameter] public bool? FollowWindow { get; set; }
+
+    /// <summary>
+    /// Turns on auto-fit columns: as many columns as fit, each at least this wide (a CSS length such as
+    /// <c language="text">16rem</c>), and the items' column counts are ignored. A value that is not a plain CSS length is logged and ignored.
+    /// </summary>
+    [Parameter] public string? MinColumnWidth { get; set; }
+
+    /// <summary>
+    /// The width the grid takes inside a parent that sizes itself to its content, such as a small dialog of your own
+    /// (a CSS length; 24rem by default). A percentage cannot be used here (the browser would drop it and the grid would
+    /// shrink to its gaps). A value that is not a plain CSS length, or that holds a percentage, is logged and ignored.
+    /// </summary>
+    [Parameter] public string? IntrinsicWidth { get; set; }
+
+    /// <summary>
+    /// Raised when the measured width moves into another <see cref="QuasarViewportSize"/> band, for example from
+    /// <see cref="QuasarViewportSize.Md"/> to <see cref="QuasarViewportSize.Sm"/> when a tablet is turned upright or a sidebar
+    /// opens. Use it to change texts, prompts or what the page shows. It is never raised for a change inside the same band.
+    /// The grid measures its own box, or the window when it follows the window. Nothing is measured when no handler is set.
+    /// </summary>
+    [Parameter] public EventCallback<QuasarViewportSizeChange> OnSizeChanged { get; set; }
+
+    /// <summary>
+    /// Raises <see cref="OnSizeChanged"/> once for the first measurement too (with <see cref="QuasarViewportSizeChange.IsInitial"/>
+    /// set), so a page can set its first texts. Defaults to true.
+    /// </summary>
+    [Parameter] public bool ReportInitialSize { get; set; } = true;
+
+    /// <summary>The grid's items, normally <see cref="QuasarGridItem"/> elements.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    /// <inheritdoc />
+    protected override void OnInitialized()
+    {
+        // Read once. A host that registers nothing still works: the defaults apply.
+        _options = Services.GetService(typeof(QuasarGridOptions)) as QuasarGridOptions;
+    }
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        // A style the page passes joins the grid's own instead of replacing it (a later style attribute would win).
+        var callerStyle = SplitCallerStyle();
+        var current = (Spacing, FollowWindow, MinColumnWidth, IntrinsicWidth, Class, callerStyle);
+        if (_built && current == _last)
+            return;
+
+        _last = current;
+        _built = true;
+        _followWindow = FollowWindow ?? _options?.FollowWindow ?? false;
+
+        var spacing = Spacing;
+        if (spacing is < 0 or > MaxSpacing)
+        {
+            if (Warnings.Claim("Spacing=" + spacing))
+                Warnings.Warning($"Quasar QuasarGrid: Spacing=\"{spacing}\" is not between 0 and {MaxSpacing} and is ignored.");
+            spacing = null;
+        }
+
+        var min = Length(nameof(MinColumnWidth), MinColumnWidth);
+        var intrinsic = Length(nameof(IntrinsicWidth), IntrinsicWidth);
+        if (intrinsic is not null && intrinsic.Contains('%', StringComparison.Ordinal))
+        {
+            if (Warnings.Claim(nameof(IntrinsicWidth), intrinsic))
+            {
+                Warnings.Warning(
+                    $"Quasar QuasarGrid: IntrinsicWidth=\"{QuasarWarnings.Clean(intrinsic)}\" holds a percentage, which the browser cannot use for it, and is ignored. Use a length such as 24rem.");
+            }
+
+            intrinsic = null;
+        }
+
+        var classes = "quasar-grid";
+        if (_followWindow)
+            classes += " quasar-grid-viewport";
+
+        if (min is not null)
+            classes += " quasar-grid-auto";
+
+        if (!string.IsNullOrWhiteSpace(Class))
+            classes += " " + Class.Trim();
+
+        _class = classes;
+
+        // The grid's own values go in properties that every grid resets for itself, so a grid inside this one does not
+        // inherit them; the theme tokens (--quasar-grid-min, --quasar-grid-intrinsic-width) still reach every grid.
+        string? style = spacing is { } steps ? SpacingStyles[steps] : null;
+        if (min is not null)
+            style = Join(style, "--quasar-grid-own-min:" + min);
+
+        if (intrinsic is not null)
+            style = Join(style, "--quasar-grid-own-intrinsic-width:" + intrinsic);
+
+        if (!string.IsNullOrWhiteSpace(callerStyle))
+            style = Join(style, callerStyle.Trim().TrimEnd(';'));
+
+        _style = style;
+    }
+
+    // Returns the page's style attribute, if any, and leaves the other attributes for splatting. A copy of the attributes
+    // is made only when the page passed a style, and only once for the same attributes.
+    private string? SplitCallerStyle()
+    {
+        if (_split && ReferenceEquals(AdditionalAttributes, _splitSource))
+            return _splitStyle;
+
+        _split = true;
+        _splitSource = AdditionalAttributes;
+        _splitStyle = SplitCallerStyleCore();
+        return _splitStyle;
+    }
+
+    private string? SplitCallerStyleCore()
+    {
+        _attributes = AdditionalAttributes;
+        if (AdditionalAttributes is null)
+            return null;
+
+        string? callerStyle = null;
+        var found = false;
+        foreach (var (name, value) in AdditionalAttributes)
+        {
+            if (string.Equals(name, "style", StringComparison.OrdinalIgnoreCase))
+            {
+                callerStyle = value?.ToString();
+                found = true;
+            }
+        }
+
+        if (!found)
+            return null;
+
+        var rest = new Dictionary<string, object>(AdditionalAttributes.Count, StringComparer.OrdinalIgnoreCase);
+        foreach (var (name, value) in AdditionalAttributes)
+        {
+            if (!string.Equals(name, "style", StringComparison.OrdinalIgnoreCase))
+                rest[name] = value;
+        }
+
+        _attributes = rest;
+        return callerStyle;
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var want = OnSizeChanged.HasDelegate;
+        _observer ??= want ? new QuasarSizeObserver(JS, SizeChangedAsync) : null;
+        if (_observer is null)
+            return;
+
+        // Turning the handler off and on again allows one more try after the script was missing.
+        if (want && !_wantedObserving)
+            _observer.ResetFailure();
+
+        _wantedObserving = want;
+
+        if (!want)
+        {
+            await _observer.StopAsync();
+            return;
+        }
+
+        // A change of what is measured, or of the first report, starts over. Switching only between the grid's box and the
+        // window keeps the band reported last, so a different band in the new mode is reported as a change.
+        var modeSwitch = false;
+        if (_observer.IsObserving && (_observedFollowWindow != _followWindow || _observedReportInitial != ReportInitialSize))
+        {
+            modeSwitch = _observedReportInitial == ReportInitialSize;
+            await _observer.StopAsync();
+        }
+
+        if (!_observer.IsObserving && !_observer.HasFailed)
+        {
+            if (!modeSwitch)
+                _lastBand = null;
+            _observedFollowWindow = _followWindow;
+            _observedReportInitial = ReportInitialSize;
+
+            // After a switch between the box and the window the script's first measurement is asked for even without a first
+            // report: the band kept from before decides here whether it is a change, so the new mode's band is not swallowed.
+            await _observer.ObserveAsync(_element, _followWindow, ReportInitialSize || modeSwitch);
+        }
+    }
+
+    private Task SizeChangedAsync(int index, int previousIndex, double width, double height) => InvokeAsync(async () =>
+    {
+        if (_disposed)
+            return;
+
+        // The values come from the browser: a missing or odd number is treated as 0, a huge one is capped, and an index is
+        // clamped, never trusted as is.
+        width = double.IsFinite(width) && width > 0 ? Math.Min(width, QuasarViewportSizes.MaxReportedLength) : 0;
+        height = double.IsFinite(height) && height > 0 ? Math.Min(height, QuasarViewportSizes.MaxReportedLength) : 0;
+        // The band reported last, and whether the first report was made, are kept here: what the browser says about them is
+        // not trusted, so a forged call cannot raise a first report again or a change inside the same band.
+        var size = QuasarViewportSizes.FromIndex(index);
+        QuasarViewportSize previous;
+        bool initial;
+        if (_lastBand is { } last)
+        {
+            if (last == size)
+                return;
+
+            previous = last;
+            initial = false;
+        }
+        else if (_observedReportInitial)
+        {
+            previous = size;
+            initial = true;
+        }
+        else
+        {
+            // No first report was asked for, so the script's first call is already a change; the band it came from is only
+            // known from the browser, and it must at least be another band.
+            previous = QuasarViewportSizes.FromIndex(previousIndex);
+            if (previousIndex < 0 || previous == size)
+            {
+                _lastBand = size;
+                return;
+            }
+
+            initial = false;
+        }
+
+        _lastBand = size;
+
+        var orientation = width >= height ? QuasarViewportOrientation.Landscape : QuasarViewportOrientation.Portrait;
+        try
+        {
+            await OnSizeChanged.InvokeAsync(new QuasarViewportSizeChange(size, previous, width, height, orientation, initial));
+        }
+        catch (Exception ex)
+        {
+            await DispatchExceptionAsync(ex);
+        }
+    });
+
+    private string? Length(string name, string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return null;
+
+        var length = QuasarCssLength.Sanitize(value);
+        if (length is null && Warnings.Claim(name + "=" + value))
+            Warnings.Warning($"Quasar QuasarGrid: {name}=\"{QuasarWarnings.Clean(value)}\" is not a plain CSS length and is ignored.");
+
+        return length;
+    }
+
+    private static string Join(string? first, string second) => first is null ? second : first + ";" + second;
+
+    private static string[] BuildSpacingStyles()
+    {
+        var styles = new string[MaxSpacing + 1];
+        for (var steps = 0; steps <= MaxSpacing; steps++)
+            styles[steps] = "--quasar-grid-spacing:" + steps.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+        return styles;
+    }
+
+    /// <inheritdoc />
+    public async ValueTask DisposeAsync()
+    {
+        if (_disposed)
+            return;
+
+        _disposed = true;
+        if (_observer is not null)
+            await _observer.DisposeAsync();
+    }
+}

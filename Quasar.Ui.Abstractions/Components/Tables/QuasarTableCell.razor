@@ -1,11 +1,15 @@
 @namespace Quasar.Ui.Components
 
-<td class="@Class" data-label="@Label" @attributes="AdditionalAttributes">@ChildContent</td>
+<td class="@Class" data-label="@Label" hidden="@IsHidden" @attributes="AdditionalAttributes">@ChildContent</td>
 
 @code {
+    /// <summary>The titles of the columns the user hid, supplied by the table.</summary>
+    [CascadingParameter(Name = "QuasarTableHiddenColumns")] public IReadOnlySet<string>? HiddenColumns { get; set; }
+
     /// <summary>
     /// The column title. A table with a stacked narrow layout shows it beside the
-    /// value.
+    /// value, and a table with a column menu uses it to hide the cell together with
+    /// its column, so give every cell the title of its column.
     /// </summary>
     [Parameter] public string? Label { get; set; }
 
@@ -18,4 +22,6 @@
     /// <summary>Additional attributes forwarded to the cell.</summary>
     [Parameter(CaptureUnmatchedValues = true)]
     public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+
+    private bool IsHidden => Label is not null && HiddenColumns?.Contains(Label) == true;
 }

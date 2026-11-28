@@ -1,0 +1,280 @@
+@namespace Quasar.Ui.Components
+@typeparam T
+@inherits QuasarDataGrid<T>
+@using Microsoft.AspNetCore.Components.Web
+@using static Quasar.Ui.Components.QuasarTableParts
+
+@*
+    The same table, turned on its side: the records run across and the fields run down. Everything the grid does with
+    rows it does with these columns, and everything it does with columns it does with these rows. The fields are the
+    same QuasarTableColumn elements, so there is one way to describe a field.
+*@
+
+<div class="quasar-table-wrap quasar-compare @Class" aria-busy="@(_loading ? "true" : null)"
+     data-quasar-cellnav="@CellNavAttr" data-quasar-capture-keys="@CellNavAttr" tabindex="@(CellNavAttr is null ? null : "0")" @attributes="AdditionalAttributes">
+    <QuasarTableToolbar T="T" Table="this" />
+    <div class="quasar-sr-only" role="status" aria-live="polite">@_announcement</div>
+
+    @if (_loading)
+    {
+        <div class="quasar-table-progress" role="status"><span class="quasar-sr-only">Loading</span></div>
+    }
+
+    <div class="@ScrollClass" style="@HeightStyle" id="@(Windowed ? WindowId : null)">
+        <CascadingValue Value="this" IsFixed="true">
+            <CascadingValue Name="QuasarTableHiddenColumns" Value="_hiddenView">
+                @* The columns only describe their field; the grid below is drawn after they have, in the same pass. *@
+                @HeaderContent
+                @Deferred(Grid())
+            </CascadingValue>
+        </CascadingValue>
+
+        @if (!_loading && _loadError is null && VisibleCount == 0 && EmptyContent is not null)
+        {
+            <div class="quasar-table-empty">@EmptyContent</div>
+        }
+
+        @if (_loadError is not null)
+        {
+            <div class="quasar-table-empty quasar-table-error" role="alert">@_loadError</div>
+        }
+    </div>
+
+    @if (ShowPager && !Virtualized)
+    {
+        <QuasarTablePager Page="_page"
+                          PageSize="EffectivePageSize"
+                          TotalItems="_totalItems"
+                          PageChanged="SetPageAsync" />
+    }
+</div>
+
+@code {
+    /// <summary>
+    /// Marks the fields whose text is not the same for every record on the page, so differences stand out. It compares
+    /// the text of columns that have a <see cref="QuasarTableColumn{T}.Property"/> or
+    /// <see cref="QuasarTableColumn{T}.CellText"/>.
+    /// </summary>
+    [Parameter] public bool HighlightDifferences { get; set; }
+
+    /// <summary>Read out for a field whose values differ.</summary>
+    [Parameter] public string DifferentLabel { get; set; } = "differs";
+
+    /// <inheritdoc />
+    internal override bool Sideways => true;
+
+    // Whether a field differs is worked out once for the rows taken, not at every scroll step.
+    private readonly Dictionary<QuasarTableColumnInfo<T>, bool> _differs = [];
+
+    internal override void OnDataApplied()
+    {
+        base.OnDataApplied();
+        _differs.Clear();
+    }
+
+    private bool Differs(QuasarTableColumnInfo<T> column)
+    {
+        if (!HighlightDifferences || _items.Count < 2 || column.Text is not { } text)
+            return false;
+
+        if (_differs.TryGetValue(column, out var known))
+            return known;
+
+        return _differs[column] = ComputeDiffers(text);
+    }
+
+    private bool ComputeDiffers(Func<T, string?> text)
+    {
+        var first = text(_items[0]);
+        for (var index = 1; index < _items.Count; index++)
+        {
+            if (!string.Equals(first, text(_items[index]), StringComparison.Ordinal))
+                return true;
+        }
+
+        return false;
+    }
+
+    // Consecutive records with the same group text share one heading across their columns.
+    private List<(string Text, int Count)> GroupRuns(Func<T, string> groupBy)
+    {
+        var runs = new List<(string Text, int Count)>();
+        for (var index = FirstRecord; index <= LastRecord; index++)
+        {
+            var text = groupBy(_items[index]);
+            if (runs.Count > 0 && StringComparer.CurrentCultureIgnoreCase.Equals(runs[^1].Text, text))
+                runs[^1] = (runs[^1].Text, runs[^1].Count + 1);
+            else
+                runs.Add((text, 1));
+        }
+
+        return runs;
+    }
+
+    // The records that are drawn: all of them, or the ones in view when the table is windowed.
+    private int FirstRecord => Windowed ? Window.First : 0;
+
+    private int LastRecord => Windowed ? Window.Last : _items.Count - 1;
+
+    private string RecordTitle(T item) => RowLabel?.Invoke(item) ?? item?.ToString() ?? string.Empty;
+
+    // Worked out when the grid is drawn, which is after the columns have described themselves.
+    private RenderFragment Grid() => builder =>
+    {
+        // A RowTemplate, or a column without a cell, is a mistake in the page: the template is not used, a column without a cell is
+        // left out, and the log says so (a throw while drawing would end a Blazor Server user's connection).
+        if (RowTemplate is not null || (_columns.Count > 0 && !OwnsColumns))
+        {
+            Warnings.Once(RowTemplate is not null ? "template" : "cell",
+                "Quasar QuasarCompareTable: it draws one row for each column, so every column needs a Property, CellText or CellTemplate, "
+                + "and a RowTemplate cannot be used. The RowTemplate is not used and columns without a cell are left out.");
+        }
+
+        _ordered = OrderedColumns();
+        _ordered.RemoveAll(static column => column.Cell is null);
+        BeginRender();
+        SyncWindow();
+        GridContent(builder);
+    };
+
+    // A windowed table tells assistive technology how many columns there are: the field headings, every record and the totals.
+    private int? AriaColumnCount => Windowed ? Window.Count + 1 + (HasAggregates ? 1 : 0) : null;
+
+    // The totals column comes after the last record.
+    private int? TotalsColumnIndex => Windowed ? Window.Count + 2 : null;
+
+    private RenderFragment GridContent => @<table class="quasar-table quasar-compare-table" aria-colcount="@AriaColumnCount" data-quasar-win-count="@(Windowed ? Window.Count : null)" data-quasar-win-axis="@(Windowed ? "x" : null)">
+        @if (!string.IsNullOrWhiteSpace(Caption))
+        {
+            <caption class="quasar-table-caption">@Caption</caption>
+        }
+
+        <thead>
+            @{
+                var sums = HasAggregates ? AggregateTexts() : new Dictionary<QuasarTableColumnInfo<T>, string>();
+            }
+
+            @if (Rich?.GroupBy is { } groupBy)
+            {
+                <tr class="quasar-table-group">
+                    <td></td>
+                    @if (Windowed)
+                    {
+                        <td aria-hidden="true" style="min-width:@Px(Window.Before)"></td>
+                    }
+
+                    @foreach (var run in GroupRuns(groupBy))
+                    {
+                        <th scope="colgroup" colspan="@run.Count">@run.Text</th>
+                    }
+                </tr>
+            }
+
+            <tr>
+                <th scope="col" class="quasar-compare-corner">
+                    @if (SelectionMode == QuasarTableSelectionMode.Multiple && !Windowed)
+                    {
+                        <input type="checkbox"
+                               id="@_selectAllId"
+                               aria-label="@SelectAllLabel"
+                               checked="@(PageSelectionState == "all")"
+                               @onchange="args => SelectPageAsync(args.Value is true)" />
+                    }
+                </th>
+                @if (Windowed)
+                {
+                    <th aria-hidden="true" class="quasar-window-spacer" style="min-width:@Px(Window.Before);padding:0;border:0"></th>
+                }
+
+                @{ BeginRowKeys(); }
+                @for (var index = FirstRecord; index <= LastRecord; index++)
+                {
+                    var item = _items[index];
+                    var position = RowPosition(index);
+                    var title = RecordTitle(item);
+                    <th @key="KeyOf(item, index)" data-quasar-win-index="@(Windowed ? index : null)" aria-colindex="@(Windowed ? index + 2 : null)" scope="col" class="@(IsSelected(item) ? "is-selected" : null)"
+                        @ondragover:preventDefault="@CanMoveRows" @ondrop="RowDropHandler(index)">
+                        @if (SelectionMode != QuasarTableSelectionMode.None)
+                        {
+                            <input type="@(SelectionMode == QuasarTableSelectionMode.Single ? "radio" : "checkbox")"
+                                   name="@(SelectionMode == QuasarTableSelectionMode.Single ? _selectAllId : null)"
+                                   aria-label="@($"{SelectRowLabel} {title}")"
+                                   checked="@IsSelected(item)"
+                                   @onchange="args => SelectRowAsync(item, SelectionMode == QuasarTableSelectionMode.Single || args.Value is true)" />
+                        }
+
+                        @if (RowReorderShown)
+                        {
+                            <span class="quasar-table-grip" draggable="@(CanMoveRows ? "true" : "false")" data-quasar-reorder-item aria-hidden="true"
+                                  title="@(CanMoveRows ? RowMoveHint : RowReorderBlockedLabel)"
+                                  @ondragstart="RowDragStartHandler(index, item)" @ondragend="RowDragEndHandler"><QuasarIcon Icon="@QuasarIcons.DragIndicator" /></span>
+                            <button type="button" id="@RowButtonId(position, "up")" class="quasar-icon-button quasar-table-move"
+                                    title="@(CanMoveRows ? MoveUpText(title) : RowReorderBlockedLabel)"
+                                    aria-label="@MoveUpText(title)"
+                                    disabled="@(!CanMoveRows || position == 0)"
+                                    @onclick="() => MoveRowAsync(position, position - 1, item, RowUp)">
+                                <QuasarIcon Icon="@QuasarIcons.ArrowBack" />
+                            </button>
+                            <button type="button" id="@RowButtonId(position, "down")" class="quasar-icon-button quasar-table-move"
+                                    title="@(CanMoveRows ? MoveDownText(title) : RowReorderBlockedLabel)"
+                                    aria-label="@MoveDownText(title)"
+                                    disabled="@(!CanMoveRows || position >= _totalItems - 1)"
+                                    @onclick="() => MoveRowAsync(position, position + 1, item, RowDown)">
+                                <QuasarIcon Icon="@QuasarIcons.ArrowForward" />
+                            </button>
+                        }
+
+                        @title
+                    </th>
+                }
+
+                @if (Windowed)
+                {
+                    <th aria-hidden="true" class="quasar-window-spacer" style="min-width:@Px(Window.After);padding:0;border:0"></th>
+                }
+
+                @if (sums.Count > 0)
+                {
+                    <th scope="col" class="quasar-compare-total" aria-colindex="@TotalsColumnIndex">@TotalLabel</th>
+                }
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var column in _ordered)
+            {
+                var different = Differs(column);
+                <tr @key="column" class="@(different ? "is-different" : null)" hidden="@_hiddenView.Contains(column.Title)">
+                    @column.Header
+                    @if (Windowed)
+                    {
+                        <td aria-hidden="true" class="quasar-window-spacer" style="min-width:@Px(Window.Before);padding:0;border:0"></td>
+                    }
+
+                    @{ BeginRowKeys(); }
+                    @for (var index = FirstRecord; index <= LastRecord; index++)
+                    {
+                        var item = _items[index];
+                        <td @key="KeyOf(item, index)" class="@column.AlignClass @(ChangedClass(item, column))" data-label="@column.Title" aria-colindex="@(Windowed ? index + 2 : null)">
+                            @if (different && index == FirstRecord)
+                            {
+                                <span class="quasar-sr-only">@DifferentLabel</span>
+                            }
+
+                            @column.Cell!(item)
+                        </td>
+                    }
+
+                    @if (Windowed)
+                    {
+                        <td aria-hidden="true" class="quasar-window-spacer" style="min-width:@Px(Window.After);padding:0;border:0"></td>
+                    }
+
+                    @if (sums.Count > 0)
+                    {
+                        <td class="quasar-compare-total @column.AlignClass" aria-colindex="@TotalsColumnIndex">@(sums.TryGetValue(column, out var total) ? total : null)</td>
+                    }
+                </tr>
+            }
+        </tbody>
+    </table>;
+}

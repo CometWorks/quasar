@@ -1,0 +1,12 @@
+@namespace Quasar.Ui.Components
+
+@* Puts a heading above the columns written inside it. It draws nothing of its own. *@
+<CascadingValue Value="this" IsFixed="true">@ChildContent</CascadingValue>
+
+@code {
+    /// <summary>The heading shown above the columns of this group.</summary>
+    [Parameter, EditorRequired] public string Title { get; set; } = string.Empty;
+
+    /// <summary>The <see cref="QuasarTableColumn{T}"/> elements of the group, written next to each other.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

@@ -58,6 +58,31 @@ public sealed class QuasarDialogOptions
     public bool FullWidth { get; init; }
 
     /// <summary>
+    /// Fills the whole window, with no rounded corners. Use it for a dialog that is a task of its own,
+    /// or on a phone. Ignores <see cref="MaxWidth"/> and <see cref="Position"/>. Modeless dialogs are placed by dragging and
+    /// ignore it. Defaults to <c language="csharp">false</c>.
+    /// </summary>
+    public bool FullScreen { get; init; }
+
+    /// <summary>
+    /// Shows a close button in the top corner. It cancels the dialog, like Escape does. Defaults to
+    /// <c language="csharp">false</c>.
+    /// </summary>
+    public bool CloseButton { get; init; }
+
+    /// <summary>
+    /// Accessible name of the <see cref="CloseButton"/>, for a page that is not in English. Defaults to
+    /// <c language="csharp">"Close dialog"</c>.
+    /// </summary>
+    public string CloseLabel { get; init; } = "Close dialog";
+
+    /// <summary>
+    /// Where a modal dialog sits. Modeless dialogs are placed by dragging and ignore it. Defaults to
+    /// <see cref="QuasarDialogPosition.Center"/>.
+    /// </summary>
+    public QuasarDialogPosition Position { get; init; }
+
+    /// <summary>
     /// Allows Escape to close the dialog. Defaults to <c language="csharp">true</c>.
     /// </summary>
     /// <remarks>

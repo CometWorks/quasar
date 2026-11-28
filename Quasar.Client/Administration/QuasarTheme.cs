@@ -56,6 +56,9 @@ public static class QuasarTheme
         css.Append("--quasar-palette-appbar-text:").Append(NormalizeColor(palette.AppbarText, fallback.AppbarText)).Append(';');
         css.Append("--quasar-palette-text-primary:").Append(NormalizeColor(palette.TextPrimary, fallback.TextPrimary)).Append(';');
         css.Append("--quasar-palette-text-secondary:").Append(NormalizeColor(palette.TextSecondary, fallback.TextSecondary)).Append(';');
+        // A palette that was never normalized can still have a blank muted colour; show its secondary text, as Normalize does.
+        var muted = string.IsNullOrWhiteSpace(palette.TextMuted) ? palette.TextSecondary : palette.TextMuted;
+        css.Append("--quasar-palette-text-muted:").Append(NormalizeColor(muted, fallback.TextMuted)).Append(';');
         css.Append("--quasar-palette-lines-default:").Append(NormalizeColor(palette.LinesDefault, fallback.LinesDefault)).Append(';');
         css.Append("--quasar-palette-lines-inputs:").Append(NormalizeColor(palette.LinesInputs, fallback.LinesInputs)).Append(';');
         css.Append("--quasar-palette-table-lines:").Append(NormalizeColor(palette.TableLines, fallback.TableLines)).Append(';');

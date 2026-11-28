@@ -13,7 +13,7 @@
 
 @if (Cluster is null && _error is null)
 {
-    <Quasar.Components.Shared.QuasarProgress Label="Loading cluster" Indeterminate="true" />
+    <Quasar.Ui.Components.QuasarProgress Label="Loading cluster" Indeterminate="true" />
 }
 else if (Cluster is null)
 {
@@ -192,11 +192,13 @@ else
     private CancellationTokenSource? _selection;
     private Task? _poll;
     private int _request;
+    private bool _disposed;
     protected override void OnInitialized() => Navigation.LocationChanged += LocationChanged;
     protected override async Task OnParametersSetAsync()
     {
         if (_loadedName == UniqueName) return;
         await StopPollingAsync();
+        if (_disposed) return;
         _loadedName = UniqueName;
         Cluster = null; _runtime = null; _error = null; _runtimeError = null;
         _gatewayAvailable = null; _visited.Clear(); ReadView();
@@ -227,7 +229,7 @@ else
             var runtime = await Sdk.ReadClusterAsync<ClusterRuntime>("cluster.runtime", name, selection.Token);
             if (Current()) { _runtime = runtime; _runtimeError = null; GatewayAvailabilityChanged(runtime.Capabilities is not null); }
         }
-        catch (OperationCanceledException) when (selection.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (selection.IsCancellationRequested) { /* the page moved on */ }
         catch (JSException error)
         {
             if (Current()) { _runtime = null; _runtimeError = error.Message; GatewayAvailabilityChanged(false); }
@@ -241,19 +243,31 @@ else
             while (await timer.WaitForNextTickAsync(token))
                 await InvokeAsync(async () => { await RefreshAsync(); StateHasChanged(); });
         }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { /* polling was stopped */ }
     }
+    // Takes the selection and its poll off the page first, so a refresh that runs meanwhile finds no selection, then
+    // cancels it, waits for the poll to end and disposes it, also when cancelling or the poll throws.
     private async Task StopPollingAsync()
     {
-        if (_selection is not { } selection) return;
+        var selection = _selection;
+        var poll = _poll;
         _selection = null;
-        await selection.CancelAsync();
-        if (_poll is not null) await _poll;
         _poll = null;
-        selection.Dispose();
+        if (selection is null) return;
+        try
+        {
+            await selection.CancelAsync();
+            if (poll is not null) await poll;
+        }
+        finally
+        {
+            selection.Dispose();
+        }
     }
+    // The selection is disposed with the page; a parameter change still awaiting when the page goes starts no new one.
     public async ValueTask DisposeAsync()
     {
+        _disposed = true;
         Navigation.LocationChanged -= LocationChanged;
         await StopPollingAsync();
     }

@@ -72,6 +72,7 @@ public static class BrandingPresets
         palette.AppbarText = "#1e3a5f";
         palette.TextPrimary = "#16263f";
         palette.TextSecondary = "#3b5278";
+        palette.TextMuted = "#3b5278";
         palette.Info = "#1e3a5f";
         return palette;
     }
@@ -92,6 +93,7 @@ public static class BrandingPresets
         palette.AppbarText = "#dce6f7";
         palette.TextPrimary = "#dce6f7";
         palette.TextSecondary = "#9db4d8";
+        palette.TextMuted = "#9db4d8";
         palette.LinesDefault = "#2a3a57";
         palette.LinesInputs = "#3d5277";
         palette.TableLines = "#23314c";
@@ -117,6 +119,7 @@ public static class BrandingPresets
         palette.AppbarText = "#1e293b";
         palette.TextPrimary = "#1e293b";
         palette.TextSecondary = "#475569";
+        palette.TextMuted = "#475569";
         palette.Info = "#475569";
         return palette;
     }
@@ -137,6 +140,7 @@ public static class BrandingPresets
         palette.AppbarText = "#e2e8f0";
         palette.TextPrimary = "#e2e8f0";
         palette.TextSecondary = "#cbd5e1";
+        palette.TextMuted = "#cbd5e1";
         palette.LinesDefault = "#3a485f";
         palette.LinesInputs = "#4c5d78";
         palette.TableLines = "#313e54";
@@ -163,6 +167,7 @@ public static class BrandingPresets
         palette.AppbarText = "#000000";
         palette.TextPrimary = "#000000";
         palette.TextSecondary = "#1a1a1a";
+        palette.TextMuted = "#1a1a1a";
         palette.LinesDefault = "#000000";
         palette.LinesInputs = "#000000";
         palette.TableLines = "#767676";
@@ -196,6 +201,7 @@ public static class BrandingPresets
         palette.AppbarText = "#ffffff";
         palette.TextPrimary = "#ffffff";
         palette.TextSecondary = "#ffff00";
+        palette.TextMuted = "#ffff00";
         palette.LinesDefault = "#ffffff";
         palette.LinesInputs = "#ffffff";
         palette.TableLines = "#767676";

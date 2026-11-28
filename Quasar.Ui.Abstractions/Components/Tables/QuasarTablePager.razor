@@ -1,29 +1,44 @@
 @namespace Quasar.Ui.Components
+@using System.Globalization
 
 @if (TotalItems > 0)
 {
     <nav class="quasar-table-pager" aria-label="Table pagination">
         <span class="quasar-table-pageinfo">@StartItem&ndash;@EndItem of @TotalItems</span>
+        @if (ShowsPageSize)
+        {
+            <label class="quasar-table-pagesize">
+                <span class="quasar-table-pagesize-label">@QuasarText.Fill(PageSizeLabel, "Rows per page")</span>
+                <select class="quasar-table-pagesize-select" value="@_sizeText" @onchange="OnPageSizeAsync">
+                    @foreach (var text in _optionTexts)
+                    {
+                        <option value="@text">@text</option>
+                    }
+                </select>
+            </label>
+        }
+
         <div class="quasar-table-pages">
             <button type="button" class="quasar-page-button" aria-label="First page"
-                    disabled="@(Page <= 1)" @onclick="() => GoAsync(1)">&laquo;</button>
+                    disabled="@(CurrentPage <= 1)" @onclick="() => GoAsync(1)">&laquo;</button>
             <button type="button" class="quasar-page-button" aria-label="Previous page"
-                    disabled="@(Page <= 1)" @onclick="() => GoAsync(Page - 1)">&lsaquo;</button>
+                    disabled="@(CurrentPage <= 1)" @onclick="() => GoAsync(CurrentPage - 1)">&lsaquo;</button>
 
-            @for (var number = FirstVisible; number <= LastVisible; number++)
+            @* At most five numbers, counted by an offset, so the loop ends even when the last page is int.MaxValue. *@
+            @for (var offset = 0; offset < VisibleCount; offset++)
             {
-                var pageNumber = number;
+                var pageNumber = FirstVisible + offset;
                 <button type="button"
                         class="quasar-page-button"
                         aria-label="Page @pageNumber"
-                        aria-current="@(pageNumber == Page ? "page" : null)"
+                        aria-current="@(pageNumber == CurrentPage ? "page" : null)"
                         @onclick="() => GoAsync(pageNumber)">@pageNumber</button>
             }
 
             <button type="button" class="quasar-page-button" aria-label="Next page"
-                    disabled="@(Page >= PageCount)" @onclick="() => GoAsync(Page + 1)">&rsaquo;</button>
+                    disabled="@(CurrentPage >= PageCount)" @onclick="() => GoAsync(CurrentPage + 1L)">&rsaquo;</button>
             <button type="button" class="quasar-page-button" aria-label="Last page"
-                    disabled="@(Page >= PageCount)" @onclick="() => GoAsync(PageCount)">&raquo;</button>
+                    disabled="@(CurrentPage >= PageCount)" @onclick="() => GoAsync(PageCount)">&raquo;</button>
         </div>
     </nav>
 }
@@ -41,16 +56,71 @@
     /// <summary>Raised when the user requests another page.</summary>
     [Parameter] public EventCallback<int> PageChanged { get; set; }
 
-    private int PageCount => Math.Max(1, (int)Math.Ceiling(TotalItems / (double)Math.Max(1, PageSize)));
+    /// <summary>
+    /// The page sizes to offer in a "rows per page" list. The list is drawn only when it has more than one entry and
+    /// <see cref="PageSizeChanged"/> has a handler.
+    /// </summary>
+    [Parameter] public IReadOnlyList<int>? PageSizeOptions { get; set; }
 
-    private int FirstVisible => Math.Max(1, Math.Min(Page - 2, PageCount - 4));
+    /// <summary>Label of the "rows per page" list.</summary>
+    [Parameter] public string PageSizeLabel { get; set; } = "Rows per page";
 
-    private int LastVisible => Math.Min(PageCount, FirstVisible + 4);
+    /// <summary>Raised with the new size when the user picks another page size.</summary>
+    [Parameter] public EventCallback<int> PageSizeChanged { get; set; }
 
-    private int StartItem => TotalItems == 0 ? 0 : (Page - 1) * PageSize + 1;
+    // The texts of the options and of the size in use, made when the options or the size change and not on every render.
+    private string[] _optionTexts = [];
+    private IReadOnlyList<int>? _optionsFor;
+    private int _optionsCount;
+    private int _sizeFor = -1;
+    private string _sizeText = string.Empty;
 
-    private int EndItem => Math.Min(TotalItems, Page * PageSize);
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        var options = PageSizeOptions;
+        if (!ReferenceEquals(options, _optionsFor) || (options?.Count ?? 0) != _optionsCount)
+        {
+            _optionsFor = options;
+            _optionsCount = options?.Count ?? 0;
+            var texts = new string[_optionsCount];
+            for (var index = 0; index < texts.Length; index++)
+                texts[index] = options![index].ToString(CultureInfo.InvariantCulture);
 
-    private Task GoAsync(int page) =>
-        PageChanged.InvokeAsync(Math.Clamp(page, 1, PageCount));
+            _optionTexts = texts;
+        }
+
+        if (PageSize != _sizeFor)
+        {
+            _sizeFor = PageSize;
+            _sizeText = PageSize.ToString(CultureInfo.InvariantCulture);
+        }
+    }
+
+    private bool ShowsPageSize => PageSizeOptions is { Count: > 1 } && PageSizeChanged.HasDelegate;
+
+    private Task OnPageSizeAsync(ChangeEventArgs args) =>
+        int.TryParse(args.Value?.ToString(), NumberStyles.None, CultureInfo.InvariantCulture, out var size)
+            ? PageSizeChanged.InvokeAsync(size)
+            : Task.CompletedTask;
+
+    // The numbers are worked out in long: a total near int.MaxValue (a server's "very many") would overflow an int, and the
+    // page loop would never end.
+    private int Size => Math.Max(1, PageSize);
+
+    private int PageCount => (int)Math.Max(1, Math.Min(int.MaxValue, ((long)Math.Max(0, TotalItems) + Size - 1) / Size));
+
+    // The page shown, kept inside the pages there are.
+    private int CurrentPage => Math.Clamp(Page, 1, PageCount);
+
+    private int FirstVisible => Math.Max(1, Math.Min(CurrentPage - 2, PageCount - 4));
+
+    private int VisibleCount => Math.Min(5, PageCount - FirstVisible + 1);
+
+    private long StartItem => TotalItems <= 0 ? 0 : ((long)(CurrentPage - 1) * Size) + 1;
+
+    private long EndItem => Math.Min(TotalItems, (long)CurrentPage * Size);
+
+    private Task GoAsync(long page) =>
+        PageChanged.InvokeAsync((int)Math.Clamp(page, 1, PageCount));
 }

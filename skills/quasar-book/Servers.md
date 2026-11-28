@@ -50,7 +50,7 @@ Required fields:
 
 - **Server ID**: letters, numbers, underscore and hyphen only. Must be unique. Error: "Only letters, numbers, underscore, and hyphen are allowed." or "A server named '...' already exists."
 - **Configuration profile**: error "Configuration profile required." The **+** button next to it creates a profile without leaving the dialog.
-- **World save**: a folder name inside the saves path that contains `Sandbox.sbc`. **Create From Template** copies a world template into a new save folder (see [Config profiles](ConfigProfiles.md#creating-a-world-save-from-a-template)). Errors: "World save required.", "World save must be a folder name, not a path.", "Selected world save not found. Create it from a template first.", "Selected world save is missing Sandbox.sbc."
+- **World save**: a folder name inside the saves path that contains `Sandbox.sbc`. **Create From Template** copies a world template into a new save folder (see [Config profiles](ConfigProfiles.md#creating-a-world-save-from-a-template)). Errors: "World save required." (also for a value with a path in it, which Quasar drops), "Choose an available world save or create one from a template." (the name is not one of the saves found in the saves path) and, when saving, "Selected save is missing Sandbox.sbc.". Starting a server whose save has gone shows "Select a world save before starting this server.", "World save folder not found: <path>" or "World save '<path>' is missing Sandbox.sbc."
 
 Other identity fields:
 
@@ -69,7 +69,7 @@ New servers start with the goal **Off**. Nothing launches until you click **Star
 - **Edit server** (server menu, three dots) opens the same editor. Saving writes `server.json` and a history copy. Most changes apply on the next start or restart.
 - Renaming the **Server ID** requires a stopped server ("Stop the server before renaming it."). Quasar moves `Magnetars/<old ID>` to `Magnetars/<new ID>`. It fails if the target folder already exists.
 - **Clone server** creates `<ID>-copy` (or `-copy-2` and so on), picks the next free port from 27016 upward, clears all path overrides and the world save, and sets the goal Off. After the editor, Quasar asks "Clone world state?": **Copy World** copies the source world into the clone; **Keep Save** uses the save chosen in the editor. If the source is running, Quasar copies the newest Space Engineers `Backup` snapshot of the world instead of the live folder, and fails if none exists.
-- **Delete server** requires a stopped server ("Stop the server before deleting its definition."). It archives `server.json` into `History/` as `<timestamp>-deleted.json` and removes the server from Quasar. Quasar does **not** delete `Magnetars/<Server ID>/`; world saves, config and logs stay on disk. Delete that folder yourself to free the space. A new server with the same Server ID reuses whatever is left in that folder.
+- **Delete server** is grayed out until the server is stopped with the goal Off. It asks "Delete server?" and shows the server's folder; if the server changed or started in the meantime, Quasar refuses with "The server changed or is running. Refresh and confirm deletion again." It archives `server.json` into `History/` as `<timestamp>-deleted.json` and removes the server from Quasar. Quasar does **not** delete `Magnetars/<Server ID>/`; world saves, config and logs stay on disk. Delete that folder yourself to free the space. A new server with the same Server ID reuses whatever is left in that folder.
 - **Import World...** (server menu or Worlds > Server worlds) copies a folder/ZIP directly into a new save, selects it and retains the previous world. Requires an inactive server with goal Off. See [direct world import](ConfigProfiles.md#importing-a-world-directly-to-a-server).
 - **Create world template** (server menu) needs a stopped server with goal Off. See [Config profiles](ConfigProfiles.md#world-templates).
 - **Convert to cluster** is described in [Clusters](Clusters.md).
@@ -85,7 +85,7 @@ The **Dashboard** shows every server as a card (**Cards** view) or as a row in a
 | Button | Shown when | What it does |
 | --- | --- | --- |
 | **Start** | Stopped, Crashed, Faulted | Sets the goal On and starts the server. Disabled while the managed runtime is still preparing or no world save is selected. |
-| **Stop** | Running | Asks "Stop server?", sets the goal Off, then stops gracefully (see below). |
+| **Stop** | Running | Asks "Gracefully stop?" ("Save and stop <server>?"), sets the goal Off, then stops gracefully (see below). |
 | **Restart** | Running | Graceful stop, then start. Keeps the goal On. |
 | **Kill** | Starting, Restarting, Stopping | Asks "Kill server?", sets the goal Off and kills the process tree immediately. Changes since the last save are lost. Use it to cancel a wrong or stuck launch, or to end a server that doesn't finish stopping. |
 | **Show console output** | Always | Opens the log console. |
@@ -360,7 +360,7 @@ Without it, Quasar calls `renice`, which fails for negative values as a normal u
 
 Quasar updates don't rebuild the helper. An old one rejects launchers it doesn't know, such as `MagnetarInterim.bin`, and the server then shows that the helper may be outdated, with the command to reinstall it. An old one also renices only the main thread, so Quasar calls it once per thread and logs that it should be reinstalled. Run the install command again. A server that stays at Normal priority never calls it.
 
-Both warnings stay on the server while it runs, until a priority applies: on the card, in the expanded row of the List view, and as "Process priority not applied" under the row's status. Changing the ready priority to one that applies, such as Normal, clears the warning. After reinstalling the helper, restart the server so Quasar tries the priority again.
+Both warnings stay on the server while it runs, until a priority applies: on the card and in the expanded row of the List view. Changing the ready priority to one that applies, such as Normal, clears the warning. After reinstalling the helper, restart the server so Quasar tries the priority again.
 
 ## Save and stop the managed fleet
 
@@ -472,7 +472,7 @@ collisions, limits and the required Magnetar version.
 - `Quasar/Services/ClusterOverview.cs`
 - `Quasar/Services/ClusterCommandService.cs`
 - `Quasar/Services/ClusterReconciler.cs`
-- `Quasar.Client/UiPlugins/QuasarOperationLoader.razor`
+- `Quasar.Ui.Abstractions/Components/Feedback/QuasarOperationLoader.razor`
 - `Quasar.Client/Layout/QuasarControlDialog.razor`
 - `Quasar.Agent/SupervisedLifecycle.cs`
 - `Shared/Updates/QuasarServiceInstallation.cs`
@@ -488,3 +488,6 @@ collisions, limits and the required Magnetar version.
 - `Quasar.Agent/PlayerCommands.cs`
 - `Quasar.Agent/AdminPlugin.cs`
 - `Docs/PlayerAuthentication.md`
+- `Quasar/Services/Plugins/QuasarFleetDashboardOperations.Actions.cs`
+- `Quasar/Services/Plugins/QuasarServerOperations.cs`
+- `Quasar.Client/Components/FleetRuntimeDetails.razor`

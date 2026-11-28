@@ -105,6 +105,12 @@ public sealed class ThemePalette
     public string AppbarText { get; set; } = "#24262b";
     public string TextPrimary { get; set; } = "#24262b";
     public string TextSecondary { get; set; } = "#616773";
+    /// <summary>
+    /// Colour of less important text (the <c>quasar-muted</c> class), themed on its own.
+    /// Blank, as in a branding file saved before this field existed, means the palette's
+    /// own <see cref="TextSecondary"/>; <see cref="Normalize"/> fills it in.
+    /// </summary>
+    public string TextMuted { get; set; } = string.Empty;
     public string LinesDefault { get; set; } = "#d8dce2";
     public string LinesInputs { get; set; } = "#b1b7c0";
     public string TableLines { get; set; } = "#e3e6eb";
@@ -137,6 +143,7 @@ public sealed class ThemePalette
         AppbarText = "#24262b",
         TextPrimary = "#24262b",
         TextSecondary = "#616773",
+        TextMuted = "#616773",
         LinesDefault = "#d8dce2",
         LinesInputs = "#b1b7c0",
         TableLines = "#e3e6eb",
@@ -170,6 +177,7 @@ public sealed class ThemePalette
         AppbarText = "#f2f3f5",
         TextPrimary = "#f2f3f5",
         TextSecondary = "#adb1b8",
+        TextMuted = "#adb1b8",
         LinesDefault = "#3b3e43",
         LinesInputs = "#52565d",
         TableLines = "#34373c",
@@ -203,6 +211,7 @@ public sealed class ThemePalette
         AppbarText = "#111111",
         TextPrimary = "#111111",
         TextSecondary = "#4b5563",
+        TextMuted = "#4b5563",
         LinesDefault = "#d4d4d8",
         LinesInputs = "#a1a1aa",
         TableLines = "#e4e4e7",
@@ -236,6 +245,7 @@ public sealed class ThemePalette
         AppbarText = "#f5f5f5",
         TextPrimary = "#f5f5f5",
         TextSecondary = "#d4d4d8",
+        TextMuted = "#d4d4d8",
         LinesDefault = "#3f3f46",
         LinesInputs = "#5a5a63",
         TableLines = "#35353b",
@@ -271,6 +281,7 @@ public sealed class ThemePalette
             AppbarText = AppbarText,
             TextPrimary = TextPrimary,
             TextSecondary = TextSecondary,
+            TextMuted = TextMuted,
             LinesDefault = LinesDefault,
             LinesInputs = LinesInputs,
             TableLines = TableLines,
@@ -311,6 +322,8 @@ public sealed class ThemePalette
             AppbarText = Pick(palette.AppbarText, fallback.AppbarText),
             TextPrimary = Pick(palette.TextPrimary, fallback.TextPrimary),
             TextSecondary = Pick(palette.TextSecondary, fallback.TextSecondary),
+            // Older files have no muted colour: keep what they showed, their own secondary text.
+            TextMuted = Pick(palette.TextMuted, Pick(palette.TextSecondary, fallback.TextMuted)),
             LinesDefault = Pick(palette.LinesDefault, fallback.LinesDefault),
             LinesInputs = Pick(palette.LinesInputs, fallback.LinesInputs),
             TableLines = Pick(palette.TableLines, fallback.TableLines),

@@ -1,0 +1,198 @@
+@namespace Quasar.Ui.Components
+@using Quasar.Ui
+@using System.Globalization
+@inherits QuasarFieldBase<QuasarColor>
+
+<div class="@FieldClass quasar-colorpick" aria-busy="@(IsValidating ? "true" : null)">
+    @if (!string.IsNullOrWhiteSpace(Label))
+    {
+        <label class="quasar-input-label" for="@FieldId">
+            @Label
+            @if (Required)
+            {
+                <span class="quasar-input-required" aria-hidden="true">*</span>
+            }
+        </label>
+    }
+
+    <div class="quasar-colorpick-row">
+        @* The picker is never recreated: focus stays on it after a pick. Only the text box is drawn again when a value comes
+           from somewhere else, so text typed in it and not taken does not stay on screen. *@
+        <input type="color"
+               class="quasar-colorpick-input"
+               value="@CurrentValue.ToHex()"
+               disabled="@(Disabled || ReadOnly)"
+               aria-label="@PickerLabel"
+               @onchange="OnPickedAsync" />
+        <input @key="_textKey"
+               id="@FieldId"
+               type="text"
+               class="quasar-colorpick-text"
+               value="@Shown"
+               spellcheck="false"
+               autocomplete="off"
+               placeholder="@(Placeholder ?? "#rrggbb")"
+               disabled="@Disabled"
+               readonly="@ReadOnly"
+               aria-invalid="@(Errors.Count > 0 ? "true" : null)"
+               aria-describedby="@DescribedBy"
+               @onchange="OnTextAsync"
+               @onblur="OnBlurAsync"
+               @attributes="AdditionalAttributes" />
+        <span class="quasar-colorpick-preview" style="background:@(AllowAlpha ? CurrentValue.ToCss() : CurrentValue.ToHex())" aria-hidden="true"></span>
+        @if (AllowAlpha)
+        {
+            <input type="range"
+                   class="quasar-colorpick-alpha"
+                   min="0"
+                   max="255"
+                   value="@CurrentValue.A.ToString(CultureInfo.InvariantCulture)"
+                   disabled="@(Disabled || ReadOnly)"
+                   aria-label="@AlphaLabel"
+                   @onchange="OnAlphaAsync" />
+        }
+    </div>
+
+    @if (_swatches.Count > 0)
+    {
+        <div class="quasar-colorpick-swatches" role="group" aria-label="@SwatchesLabel">
+            @foreach (var swatch in _swatches)
+            {
+                var color = swatch;
+                <button type="button"
+                        class="quasar-colorpick-swatch @(color == CurrentValue ? "is-current" : null)"
+                        style="background:@color.ToCss()"
+                        aria-label="@color.ToHex()"
+                        aria-pressed="@(color == CurrentValue ? "true" : "false")"
+                        disabled="@(Disabled || ReadOnly)"
+                        @onclick="() => PickAsync(color)"></button>
+            }
+        </div>
+    }
+
+    <QuasarFieldMessages Hint="@Hint" HintId="@HintId" MessagesId="@MessagesId" Errors="@Errors" Messages="@Messages" ShowMessages="@ShowMessages" Reserve="@ReserveMessages" />
+</div>
+
+@code {
+    private const string DefaultInvalidMessage = "Enter a colour such as #00c0fd.";
+
+    private List<QuasarColor> _swatches = [];
+    private int _textKey;
+
+    /// <summary>
+    /// Lets the user choose how see-through the colour is. The text then shows eight digits when the
+    /// colour is not fully opaque. Without it the colour is always opaque.
+    /// </summary>
+    [Parameter] public bool AllowAlpha { get; set; }
+
+    /// <summary>
+    /// Ready-made colours shown as buttons, for example <c language="text">#00c0fd</c> or
+    /// <c language="text">rgb(10, 20, 30)</c>. Text that is not a colour is skipped. The list is read again when the page
+    /// gives another list; a list changed in place is not read again.
+    /// </summary>
+    [Parameter] public IEnumerable<string>? Swatches { get; set; }
+
+    /// <summary>Accessible name of the colour picker button.</summary>
+    [Parameter] public string PickerLabel { get; set; } = "Pick a colour";
+
+    /// <summary>Accessible name of the opacity slider.</summary>
+    [Parameter] public string AlphaLabel { get; set; } = "Opacity";
+
+    /// <summary>Accessible name of the group of ready-made colours.</summary>
+    [Parameter] public string SwatchesLabel { get; set; } = "Suggested colours";
+
+    /// <summary>
+    /// Message shown when the typed text is not a colour. It is one of the field's errors: while it shows, the field and its
+    /// form are not valid, so a save cannot keep the previous colour unnoticed. It goes when the user enters a colour, the
+    /// page sets a value, or the field locks.
+    /// </summary>
+    [Parameter] public string InvalidMessage { get; set; } = DefaultInvalidMessage;
+
+    private QuasarColor _lastColor;
+
+    internal override bool ReportsInputErrors => true;
+
+    private string Shown => AllowAlpha && CurrentValue.HasAlpha ? CurrentValue.ToHexA() : CurrentValue.ToHex();
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        base.OnParametersSet();
+
+        // A new colour from the parent makes an earlier typing mistake out of date.
+        if (Value != _lastColor)
+        {
+            _lastColor = Value;
+            SetInputError(null);
+        }
+
+        // Parsed when the page gives another list, not on every parameter set.
+        if (!ReferenceEquals(Swatches, _swatchesSource))
+        {
+            _swatchesSource = Swatches;
+            _swatches = (Swatches ?? [])
+                .Select(text => QuasarColor.TryParse(text, out var color) ? (QuasarColor?)color : null)
+                .Where(color => color is not null)
+                .Select(color => color!.Value)
+                .Take(48)
+                .ToList();
+        }
+    }
+
+    private IEnumerable<string>? _swatchesSource;
+
+    /// <inheritdoc />
+    /// <remarks>Text typed into the box and not taken, and the message about it, go when the field locks: the box is drawn
+    /// again with the colour's text.</remarks>
+    protected override void OnPendingEditDropped()
+    {
+        base.OnPendingEditDropped();
+        _textKey++;
+    }
+
+    // A value without alpha support is always opaque.
+    private QuasarColor Normalise(QuasarColor color) => AllowAlpha ? color : color.WithAlpha(255);
+
+    // The text box is drawn again only when a pick came from somewhere else (the picker, a swatch or the opacity slider,
+    // which keep their focus): typing in it must not take focus away.
+    private async Task PickAsync(QuasarColor color, bool resetText = true)
+    {
+        if (Disabled || ReadOnly)
+            return;
+
+        SetInputError(null);
+        if (resetText)
+            _textKey++;
+
+        await SetValueAsync(Normalise(color));
+        await NotifyMessagesChangedAsync();
+    }
+
+    private Task OnPickedAsync(ChangeEventArgs args) =>
+        QuasarColor.TryParse(args.Value?.ToString(), out var picked)
+            ? PickAsync(picked.WithAlpha(AllowAlpha && CurrentValue.A > 0 ? CurrentValue.A : (byte)255))
+            : Task.CompletedTask;
+
+    private Task OnAlphaAsync(ChangeEventArgs args) =>
+        byte.TryParse(args.Value?.ToString(), NumberStyles.None, CultureInfo.InvariantCulture, out var alpha)
+            ? PickAsync(CurrentValue.WithAlpha(alpha))
+            : Task.CompletedTask;
+
+    private async Task OnTextAsync(ChangeEventArgs args)
+    {
+        if (QuasarColor.TryParse(args.Value?.ToString(), out var typed))
+        {
+            await PickAsync(typed, resetText: false);
+            return;
+        }
+
+        // A locked field takes nothing from the browser.
+        if (Disabled || ReadOnly)
+            return;
+
+        // Keep what was typed on screen, and say why it was not taken. The message is an error of the field, so the form
+        // does not save the previous colour while it shows.
+        SetInputError(string.IsNullOrWhiteSpace(InvalidMessage) ? DefaultInvalidMessage : InvalidMessage);
+        await NotifyMessagesChangedAsync();
+    }
+}

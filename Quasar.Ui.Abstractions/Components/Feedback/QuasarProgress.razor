@@ -1,0 +1,179 @@
+@namespace Quasar.Ui.Components
+@using System.Globalization
+@inherits QuasarStyledComponent
+@if (_showText)
+{
+    <span class="quasar-progress-wrap @Class">
+        <progress class="@_progressClass"
+                  max="@_max"
+                  value="@_value"
+                  aria-label="@Label"
+                  aria-valuetext="@ValueText"
+                  @attributes="AdditionalAttributes"></progress>
+        <span class="quasar-progress-text" aria-hidden="true">@ValueText</span>
+    </span>
+}
+else
+{
+    <progress class="@_progressClass"
+              max="@_max"
+              value="@_value"
+              aria-label="@Label"
+              aria-valuetext="@ValueText"
+              title="@_title"
+              @attributes="AdditionalAttributes"></progress>
+}
+
+@code {
+    private string _progressClass = "quasar-progress";
+    private string _max = "100";
+    private string? _value;
+    private double _maxFor = double.NaN;
+    private double _valueFor = double.NaN;
+    private bool _showText;
+    private string? _title;
+    private QuasarProgressBand[] _bands = [];
+    private IReadOnlyList<QuasarProgressBand>? _bandsSource;
+    private int _bandsCount;
+
+    /// <summary>Accessible name of the bar.</summary>
+    [Parameter, EditorRequired] public string Label { get; set; } = string.Empty;
+
+    /// <summary>
+    /// The current value, from <see cref="Min"/> to <see cref="Max"/> (0 to 100 by default). A value outside the range is
+    /// pulled to the nearest end. Ignored while <see cref="Indeterminate"/> is set.
+    /// </summary>
+    [Parameter] public double Value { get; set; }
+
+    /// <summary>The value at which the bar is empty. The default is 0.</summary>
+    [Parameter] public double Min { get; set; }
+
+    /// <summary>
+    /// The value at which the bar is full. The default is 100. When it is not greater than <see cref="Min"/>, for example a
+    /// total that is still 0, or when a limit is not a finite number, the bar is empty: there is nothing to measure yet.
+    /// </summary>
+    [Parameter] public double Max { get; set; } = 100;
+
+    /// <summary>Shows a bar with no known progress.</summary>
+    [Parameter] public bool Indeterminate { get; set; }
+
+    /// <summary>
+    /// What the bar means in words, such as "12 of 16 threads". Assistive technology reads it instead of a percentage, and
+    /// it is the bar's tooltip while <see cref="ShowValueText"/> is off. Translate it like any other text.
+    /// </summary>
+    [Parameter] public string? ValueText { get; set; }
+
+    /// <summary>Draws <see cref="ValueText"/> next to the bar so it can be read without hovering.</summary>
+    [Parameter] public bool ShowValueText { get; set; }
+
+    /// <summary>
+    /// The colour of the bar. It sets only this control's own token, <c language="css">--quasar-progress-color</c>.
+    /// When <see cref="Bands"/> are set and the bar is not indeterminate, the band decides the tone.
+    /// </summary>
+    [Parameter] public QuasarTone? Tone { get; set; }
+
+    /// <summary>
+    /// Thresholds that change the tone with the value, such as green up to 70, amber up to 90 and red beyond. The list is
+    /// sorted once when it changes. Replace the list to change it; changing its items in place is not noticed.
+    /// </summary>
+    [Parameter] public IReadOnlyList<QuasarProgressBand>? Bands { get; set; }
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        base.OnParametersSet();
+
+        if (!ReferenceEquals(Bands, _bandsSource) || (Bands?.Count ?? 0) != _bandsCount)
+        {
+            _bandsSource = Bands;
+            _bandsCount = Bands?.Count ?? 0;
+            _bands = SortBands(Bands);
+        }
+
+        // A range that cannot be measured (a total that is still 0, or a limit that is not a number) draws an empty bar and
+        // never throws: a page binds Max to a count that is 0 until its data has loaded, and a throw would end its circuit.
+        var min = Min;
+        var max = Max;
+        var range = max - min;
+        var usable = double.IsFinite(min) && double.IsFinite(max) && double.IsFinite(range) && range > 0;
+        if (!usable)
+        {
+            min = 0;
+            max = 1;
+            range = 1;
+        }
+
+        var value = usable && !double.IsNaN(Value) ? Math.Clamp(Value, min, max) : min;
+        var shown = value - min;
+
+        // The number texts are made again only when the number changes.
+        if (BitConverter.DoubleToInt64Bits(range) != BitConverter.DoubleToInt64Bits(_maxFor))
+        {
+            _maxFor = range;
+            _max = range.ToString(CultureInfo.InvariantCulture);
+        }
+
+        if (Indeterminate)
+        {
+            _value = null;
+            _valueFor = double.NaN;
+        }
+        else if (_value is null || BitConverter.DoubleToInt64Bits(shown) != BitConverter.DoubleToInt64Bits(_valueFor))
+        {
+            _valueFor = shown;
+            _value = shown.ToString(CultureInfo.InvariantCulture);
+        }
+
+        _showText = ShowValueText && !string.IsNullOrWhiteSpace(ValueText);
+        _title = _showText ? null : ValueText;
+
+        var tone = Indeterminate || _bands.Length == 0 ? Tone : BandTone(value);
+        var toneClass = ToneClass("progress", tone);
+        // The wrapper carries the caller's class when there is one, so it is not added to the bar as well.
+        var extra = _showText ? null : Class;
+        _progressClass = string.Concat(
+            "quasar-progress",
+            toneClass is null ? string.Empty : " ",
+            toneClass,
+            string.IsNullOrWhiteSpace(extra) ? string.Empty : " ",
+            extra);
+    }
+
+    private static QuasarProgressBand[] SortBands(IReadOnlyList<QuasarProgressBand>? bands)
+    {
+        if (bands is null || bands.Count == 0)
+            return [];
+
+        var sorted = new QuasarProgressBand[bands.Count];
+        for (var index = 0; index < sorted.Length; index++)
+            sorted[index] = bands[index];
+
+        // An insertion sort keeps bands with the same limit in the order they were given: the first one wins, as written.
+        for (var index = 1; index < sorted.Length; index++)
+        {
+            var band = sorted[index];
+            var position = index - 1;
+            while (position >= 0 && sorted[position].Limit.CompareTo(band.Limit) > 0)
+            {
+                sorted[position + 1] = sorted[position];
+                position--;
+            }
+
+            sorted[position + 1] = band;
+        }
+
+        return sorted;
+    }
+
+    private QuasarTone BandTone(double value)
+    {
+        ReadOnlySpan<QuasarProgressBand> bands = _bands;
+        foreach (var band in bands)
+        {
+            if (value <= band.Limit)
+                return band.Tone;
+        }
+
+        return bands[^1].Tone;
+    }
+}

@@ -1,52 +1,385 @@
 @namespace Quasar.Ui.Components
 @using Microsoft.AspNetCore.Components.Web
+@implements IDisposable
+@inject IServiceProvider Services
 
-<div class="quasar-tabs @Class" @attributes="AdditionalAttributes">
-    <div class="quasar-tablist" role="tablist" aria-orientation="horizontal" @onkeydown="OnKeyDownAsync">
-        @for (var index = 0; index < Items.Count; index++)
+<div class="quasar-tabs @PositionClass @Class" @attributes="AdditionalAttributes">
+    <div class="quasar-tablist" role="tablist" aria-orientation="@(Vertical ? "vertical" : "horizontal")" data-quasar-mirror-keys @onkeydown="OnKeyDownAsync">
+        @for (var index = 0; index < _views.Length; index++)
         {
-            var position = index;
-            var item = Items[position];
-            var selected = IsActive(item);
-            <button type="button"
-                    role="tab"
-                    id="@TabId(position)"
-                    class="quasar-tab"
-                    aria-selected="@(selected ? "true" : "false")"
-                    aria-controls="@(selected ? PanelId(position) : null)"
-                    tabindex="@(selected ? "0" : "-1")"
-                    @ref="_buttons[position]"
-                    @onclick="() => SelectAsync(item, false)">@item.Title</button>
+            var view = _views[index];
+            if (OnClose.HasDelegate)
+            {
+                @* A tab list may contain only tabs, so the close mark is a pointer shortcut that screen
+                   readers skip. Keyboard and screen reader users close the focused tab with Delete. *@
+                <span class="@view.WrapClass" role="presentation" style="@view.WrapStyle">
+                    @view.Button
+                    <span class="quasar-tab-close"
+                          role="presentation"
+                          aria-hidden="true"
+                          title="@view.CloseTitle"
+                          @onclick="view.Close">
+                        <QuasarIcon Icon="@QuasarIcons.Close" />
+                    </span>
+                    @if (view.Tip is not null)
+                    {
+                        <span id="@view.TipId" role="tooltip" aria-hidden="true" class="quasar-tip-text" style="@view.TipStyle">@view.Tip</span>
+                    }
+                </span>
+            }
+            else if (view.Tip is not null)
+            {
+                @* Only a tab that has tooltip text gets a wrapper, so tabs without one render as before. *@
+                <span class="@view.WrapClass" role="presentation" style="@view.WrapStyle">
+                    @view.Button
+                    <span id="@view.TipId" role="tooltip" aria-hidden="true" class="quasar-tip-text" style="@view.TipStyle">@view.Tip</span>
+                </span>
+            }
+            else
+            {
+                @view.Button
+            }
         }
     </div>
 
-    @if (ActiveItem is { } active)
+    @if (KeepAlive)
     {
-        var activeIndex = ActiveIndex;
-        <div class="quasar-tabpanel"
+        _panelKeys.Clear();
+        @for (var index = 0; index < _views.Length; index++)
+        {
+            var view = _views[index];
+            var item = view.Item;
+            var active = IsActive(item);
+            @if (active || _visited.Contains(item.Id))
+            {
+                <div @key="PanelKey(item.Id, index)"
+                     class="quasar-tabpanel"
+                     role="tabpanel"
+                     id="@view.PanelId"
+                     aria-labelledby="@view.TabId"
+                     hidden="@(!active)"
+                     tabindex="0">
+                    @TabContent(item)
+                </div>
+            }
+        }
+    }
+    else if (ActiveItem is { } current && ActiveIndex is var activeIndex && activeIndex >= 0 && activeIndex < _views.Length)
+    {
+        <div @key="current.Id"
+             class="quasar-tabpanel"
              role="tabpanel"
-             id="@PanelId(activeIndex)"
-             aria-labelledby="@TabId(activeIndex)"
+             id="@_views[activeIndex].PanelId"
+             aria-labelledby="@_views[activeIndex].TabId"
              tabindex="0">
-            @active.Content
+            @TabContent(current)
         </div>
     }
 </div>
 
 @code {
+    private QuasarWarnings? _warnings;
+
+    // Reports mistakes in the page's parameters or data to the host's log, once per mistake; created on the first one.
+    private QuasarWarnings Warnings => _warnings ??= new QuasarWarnings(Services, GetType());
+
+    private readonly HashSet<string> _panelKeys = new(StringComparer.Ordinal);
+
+    // Blazor throws while drawing when two kept panels have the same key, so a tab Id used twice is matched by position.
+    private object PanelKey(string? id, int index)
+    {
+        if (id is not null && _panelKeys.Add(id))
+            return id;
+
+        if (Warnings.Claim("tab-id", id is null ? "null" : "duplicate"))
+            Warnings.Warning("Quasar QuasarTabs: two tabs have the same Id (or none); their kept panels are matched by position. Give every tab its own Id.");
+
+        return new QuasarDrawnPosition(index);
+    }
     private readonly string _baseId = $"quasar-tabs-{Guid.NewGuid():n}";
     private ElementReference[] _buttons = [];
     private string? _activeId;
     private string? _lastActiveParameter;
+    private readonly HashSet<string> _visited = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, QuasarFormScope> _scopes = new(StringComparer.Ordinal);
+    private int? _focusAfterClose;
+    private int _focused = -1;
+    private bool _changing;
+    private bool _disposed;
+    private readonly CancellationTokenSource _lifetime = new();
+    private IQuasarDialogService? _dialogs;
+    private bool _guardUsable;
+
+    // One focus handler per tab, made when the number of tabs changes instead of on every render. The handler has no
+    // receiver, so noting the focus does not draw the tab bar again.
+    private IReadOnlyDictionary<string, object>[] _focusAttributes = [];
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        _disposed = true;
+        _lifetime.Cancel();
+        _lifetime.Dispose();
+    }
+
+    private Task CloseAsync(int position, string id)
+    {
+        // The close mark was drawn for an earlier list of tabs, so the tab is found again by its id. A tab that is gone,
+        // or is disabled now, is not closed from its close mark.
+        var index = IndexOfId(id);
+        if (index < 0 || Items[index].Disabled)
+            return Task.CompletedTask;
+
+        _focusAfterClose = index;
+        return OnClose.InvokeAsync(id);
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // The tab that was closed is gone, so focus goes to the one that took its place, or the last one.
+        if (_focusAfterClose is not { } position)
+            return;
+
+        _focusAfterClose = null;
+        if (Items.Count == 0 || _buttons.Length == 0)
+            return;
+
+        await FocusButtonAsync(Math.Clamp(position, 0, Math.Min(Items.Count, _buttons.Length) - 1));
+    }
+
+    // Moves focus to a tab's button. Focus is a courtesy: a button that is not in the page yet, or a page that is closing,
+    // leaves focus where it is instead of failing the key press or the close.
+    private async Task FocusButtonAsync(int index)
+    {
+        if (index < 0 || index >= _buttons.Length || _buttons[index].Id is null)
+            return;
+
+        try
+        {
+            await _buttons[index].FocusAsync();
+        }
+        catch (Exception ex) when (ex is JSException or InvalidOperationException or JSDisconnectedException or OperationCanceledException)
+        {
+            // The button left the page while the call was on its way.
+        }
+    }
+
+    private bool Vertical => Position is QuasarPlacement.Start or QuasarPlacement.End;
+
+    private string? PositionClass => Position switch
+    {
+        QuasarPlacement.Bottom => "quasar-tabs-bottom",
+        QuasarPlacement.Start => "quasar-tabs-start",
+        QuasarPlacement.End => "quasar-tabs-end",
+        _ => null,
+    };
+
+    // The side the tooltip opens on, away from the tab bar: below a top bar, beside a side bar.
+    private string TipPlacementClass => Position switch
+    {
+        QuasarPlacement.Bottom => "quasar-tip",
+        QuasarPlacement.Start => "quasar-tip quasar-tip-end",
+        QuasarPlacement.End => "quasar-tip quasar-tip-start",
+        _ => "quasar-tip quasar-tip-bottom",
+    };
+
+    private string WrapClass(string? tip) =>
+        tip is null ? "quasar-tab-wrap" : "quasar-tab-wrap " + TipPlacementClass;
+
+    private string? WrapStyle(int position, string? tip) =>
+        tip is null ? null : "anchor-name:" + TipAnchor(position);
+
+    // The text of a tab's tooltip: the reason a disabled tab is off, or the tooltip of an enabled one.
+    private static string? TipText(QuasarTabItem item)
+    {
+        var text = item.Disabled ? item.DisabledReason ?? item.Tooltip : item.Tooltip;
+        return string.IsNullOrWhiteSpace(text) ? null : text;
+    }
+
+    // Drawn from the tab's cached view: its ids, texts and click handler are made when the tabs change, not on every render.
+    private RenderFragment TabButton(int position, TabView view) => @<button type="button"
+                role="tab"
+                id="@view.TabId"
+                class="@(view.Item.Disabled ? "quasar-tab is-disabled" : "quasar-tab")"
+                aria-keyshortcuts="@(OnClose.HasDelegate && !view.Item.Disabled ? "Delete" : null)"
+                aria-selected="@(IsActive(view.Item) ? "true" : "false")"
+                aria-controls="@(IsActive(view.Item) ? view.PanelId : null)"
+                aria-disabled="@(view.Item.Disabled ? "true" : null)"
+                aria-describedby="@(view.Tip is null ? null : view.TipId)"
+                tabindex="@(IsActive(view.Item) ? "0" : "-1")"
+                @ref="_buttons[position]"
+                @attributes="FocusAttributes(position)"
+                @onclick="view.Select">
+            @if (!string.IsNullOrWhiteSpace(view.Item.Icon))
+            {
+                <QuasarIcon Icon="@view.Item.Icon" />
+            }
+            @view.Item.Title
+            @if (!string.IsNullOrWhiteSpace(view.Item.Badge))
+            {
+                <span class="quasar-tab-badge">@view.Item.Badge</span>
+            }
+        </button>;
+
+    // What the tab bar needs to draw one tab. Built when the tabs, the bar's position, the close text or whether tabs can be
+    // closed changes; a render only reads it.
+    private sealed class TabView(QuasarTabItem item)
+    {
+        public QuasarTabItem Item { get; } = item;
+
+        public string TabId { get; init; } = string.Empty;
+
+        public string PanelId { get; init; } = string.Empty;
+
+        public string TipId { get; init; } = string.Empty;
+
+        public string? Tip { get; init; }
+
+        public string? TipStyle { get; init; }
+
+        public string WrapClass { get; init; } = string.Empty;
+
+        public string? WrapStyle { get; init; }
+
+        public string? CloseTitle { get; init; }
+
+        public EventCallback Select { get; set; }
+
+        public EventCallback Close { get; set; }
+
+        public RenderFragment Button { get; set; } = static _ => { };
+    }
+
+    private TabView[] _views = [];
+    private QuasarPlacement _viewsPosition;
+    private string? _viewsCloseFormat;
+    private bool _viewsClosable;
+
+    private void RebuildViews()
+    {
+        var items = Items;
+        var closable = OnClose.HasDelegate;
+        var same = _views.Length == items.Count
+            && _viewsPosition == Position
+            && _viewsClosable == closable
+            && string.Equals(_viewsCloseFormat, CloseLabelFormat, StringComparison.Ordinal);
+        for (var index = 0; same && index < items.Count; index++)
+            same = ReferenceEquals(_views[index].Item, items[index]);
+
+        if (same)
+            return;
+
+        _viewsPosition = Position;
+        _viewsClosable = closable;
+        _viewsCloseFormat = CloseLabelFormat;
+        var views = new TabView[items.Count];
+        for (var index = 0; index < items.Count; index++)
+        {
+            var position = index;
+            var item = items[index];
+            var tip = TipText(item);
+            var view = new TabView(item)
+            {
+                TabId = TabId(position),
+                PanelId = PanelId(position),
+                TipId = TipId(position),
+                Tip = tip,
+                TipStyle = tip is null ? null : "position-anchor:" + TipAnchor(position),
+                WrapClass = WrapClass(tip),
+                WrapStyle = WrapStyle(position, tip),
+                CloseTitle = closable ? FormatCloseTitle(item.Title) : null,
+            };
+            view.Select = EventCallback.Factory.Create(this, () => SelectAsync(item, false));
+            view.Close = EventCallback.Factory.Create(this, () => CloseAsync(position, item.Id));
+            view.Button = TabButton(position, view);
+            views[index] = view;
+        }
+
+        _views = views;
+    }
+
+    // A translated close text that is not a valid format shows as it is instead of taking the page down.
+    private string FormatCloseTitle(string title)
+    {
+        var format = string.IsNullOrWhiteSpace(CloseLabelFormat) ? "Close {0}" : CloseLabelFormat;
+        try
+        {
+            return string.Format(System.Globalization.CultureInfo.CurrentCulture, format, title);
+        }
+        catch (FormatException)
+        {
+            return format;
+        }
+    }
 
     /// <summary>Tabs rendered in order. Only the active tab's content is rendered.</summary>
     [Parameter] public IReadOnlyList<QuasarTabItem>? Tabs { get; set; }
 
-    /// <summary>Controlled active tab id. The first tab is used when omitted.</summary>
+    /// <summary>
+    /// Controlled active tab id. The first tab is used when omitted. Setting it from the page switches the tab
+    /// at once: <see cref="OnTabChanging"/> and <see cref="GuardDirty"/> only look at changes the user makes.
+    /// </summary>
     [Parameter] public string? ActiveTab { get; set; }
 
     /// <summary>Raised when the user selects a tab.</summary>
     [Parameter] public EventCallback<string?> ActiveTabChanged { get; set; }
+
+    /// <summary>
+    /// Keeps the content of every tab the user has opened, hidden while another tab is shown, so
+    /// typed text and scroll positions survive a switch. Without it only the shown tab is rendered.
+    /// </summary>
+    [Parameter] public bool KeepAlive { get; set; }
+
+    /// <summary>
+    /// Where the tab bar sits. <see cref="QuasarPlacement.Top"/> by default;
+    /// <see cref="QuasarPlacement.Start"/> and <see cref="QuasarPlacement.End"/> give a side bar and
+    /// switch the arrow keys to up and down. Tabs wrap onto more lines when there is no room.
+    /// </summary>
+    [Parameter] public QuasarPlacement Position { get; set; } = QuasarPlacement.Top;
+
+    /// <summary>
+    /// Raised with the tab id when the user closes a tab. Setting it adds a close mark to every tab
+    /// for the pointer, and the Delete key closes the focused tab for everyone else. The caller
+    /// removes the tab from <see cref="Tabs"/>. Closing is not checked by <see cref="GuardDirty"/>; ask the
+    /// question in this handler when a closing tab can have unsaved changes.
+    /// </summary>
+    [Parameter] public EventCallback<string> OnClose { get; set; }
+
+    /// <summary>Tooltip of the close mark. <c language="text">{0}</c> is the tab title.</summary>
+    [Parameter] public string CloseLabelFormat { get; set; } = "Close {0}";
+
+    /// <summary>
+    /// Raised before the active tab changes, with the tab being left and the one being opened. Set
+    /// <see cref="QuasarTabChangingEventArgs.Cancel"/> to stay on the current tab. The handler can be
+    /// asynchronous; the change waits for it. Setting it also switches the tab bar to manual
+    /// activation: the arrow keys move focus and Enter or Space opens the tab, so keyboard
+    /// movement alone never starts a change.
+    /// </summary>
+    [Parameter] public EventCallback<QuasarTabChangingEventArgs> OnTabChanging { get; set; }
+
+    /// <summary>
+    /// Asks before leaving a tab whose <see cref="QuasarForm"/> has unsaved changes. The question is
+    /// the kit's message box (<see cref="IQuasarDialogService"/>), so the page must call
+    /// <c language="text">AddQuasarUi</c>. Like <see cref="OnTabChanging"/>, it switches the bar to manual
+    /// activation. It runs after <see cref="OnTabChanging"/> and only when that did not cancel. The page
+    /// must have called <c language="text">AddQuasarUi</c> and <see cref="GuardTitle"/> must not be blank; otherwise the
+    /// guard stays off and a warning is written to the log. Turning this on or off while the page is open, like
+    /// <see cref="OnTabChanging"/>, draws the content of the tabs again from scratch.
+    /// </summary>
+    [Parameter] public bool GuardDirty { get; set; }
+
+    /// <summary>Title of the question <see cref="GuardDirty"/> asks.</summary>
+    [Parameter] public string GuardTitle { get; set; } = "Discard unsaved changes?";
+
+    /// <summary>Text of the question <see cref="GuardDirty"/> asks.</summary>
+    [Parameter] public string GuardMessage { get; set; } = "This tab has unsaved changes. Leave it anyway?";
+
+    /// <summary>Text of the button that leaves the tab.</summary>
+    [Parameter] public string DiscardText { get; set; } = "Leave";
+
+    /// <summary>Text of the button that stays on the tab.</summary>
+    [Parameter] public string StayText { get; set; } = "Stay";
 
     /// <summary>Additional class applied to the tab container.</summary>
     [Parameter] public string? Class { get; set; }
@@ -56,6 +389,13 @@
     public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
 
     private IReadOnlyList<QuasarTabItem> Items => Tabs ?? [];
+
+    // Forms inside a tab are tracked, so the tab bar can ask whether the tab being left has unsaved changes.
+    private bool TracksForms => GuardDirty || OnTabChanging.HasDelegate;
+
+    // With a guard in place, moving focus must not start a change that could prompt, so the arrow keys only move focus. A guard
+    // that could not be set up (logged) is off, so it does not turn the arrow keys into focus-only keys either.
+    private bool Manual => OnTabChanging.HasDelegate || (GuardDirty && _guardUsable);
 
     private int ActiveIndex
     {
@@ -87,25 +427,222 @@
         _lastActiveParameter = ActiveTab;
 
         if (_buttons.Length != Items.Count)
-            _buttons = new ElementReference[Items.Count];
+        {
+            // Resized, not replaced: Blazor captures a button's reference only when it inserts the element, and the buttons
+            // that stay are reused by the diff, so a new array would leave their references empty.
+            var kept = _focusAttributes.Length;
+            Array.Resize(ref _buttons, Items.Count);
+            Array.Resize(ref _focusAttributes, Items.Count);
+            for (var index = kept; index < _focusAttributes.Length; index++)
+            {
+                var position = index;
+                _focusAttributes[index] = new Dictionary<string, object>
+                {
+                    ["onfocus"] = new EventCallback<FocusEventArgs>(null, (Action<FocusEventArgs>)(_ => _focused = position)),
+                };
+            }
+        }
+
+        RebuildViews();
 
         if (IndexOfId(_activeId) < 0)
             _activeId = Items.Count == 0 ? null : Items[0].Id;
+
+        if (_activeId is not null)
+            _visited.Add(_activeId);
+
+        PruneScopes();
+        CheckGuardSetup();
     }
+
+    // A guard that cannot ask its question is a mistake in the page. It is written to the log when the tabs are drawn and
+    // the guard stays off, so tab changes keep working: a throw would end a Blazor Server user's connection.
+    private void CheckGuardSetup()
+    {
+        _guardUsable = false;
+        if (!GuardDirty)
+        {
+            _dialogs = null;
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(GuardTitle))
+        {
+            Warnings.Once("title",
+                "Quasar QuasarTabs: GuardDirty asks its question in a dialog, which needs a GuardTitle that is not blank. The guard is off.");
+            return;
+        }
+
+        _dialogs ??= Services.GetService(typeof(IQuasarDialogService)) as IQuasarDialogService;
+        if (_dialogs is null)
+        {
+            Warnings.Once("service",
+                "Quasar QuasarTabs: GuardDirty asks its question with IQuasarDialogService, which is not registered. Call AddQuasarUi() when the services are configured. The guard is off.");
+            return;
+        }
+
+        _guardUsable = true;
+    }
+
+    // A tab that is gone takes its form scope with it.
+    private void PruneScopes()
+    {
+        // A tab id that is gone is also forgotten as visited, so the same id added again starts as a new tab.
+        if (_visited.Count > 0)
+        {
+            List<string>? unseen = null;
+            foreach (var id in _visited)
+            {
+                if (IndexOfId(id) < 0)
+                    (unseen ??= []).Add(id);
+            }
+
+            if (unseen is not null)
+            {
+                foreach (var id in unseen)
+                    _visited.Remove(id);
+            }
+        }
+
+        if (_scopes.Count == 0)
+            return;
+
+        if (!TracksForms)
+        {
+            _scopes.Clear();
+            _wrapped.Clear();
+            return;
+        }
+
+        List<string>? gone = null;
+        foreach (var id in _scopes.Keys)
+        {
+            if (IndexOfId(id) < 0)
+                (gone ??= []).Add(id);
+        }
+
+        if (gone is null)
+            return;
+
+        foreach (var id in gone)
+        {
+            _scopes.Remove(id);
+            _wrapped.Remove(id);
+        }
+    }
+
+    // With a guard in place the forms of a tab register with that tab's scope. Without one the content is drawn as it is.
+    // The wrapped fragment is built once per tab and reused while the tab's content and scope stay the same.
+    private RenderFragment TabContent(QuasarTabItem item)
+    {
+        if (!TracksForms)
+            return item.Content;
+
+        var scope = ScopeOf(item.Id);
+        if (_wrapped.TryGetValue(item.Id, out var cached) && ReferenceEquals(cached.Content, item.Content) && ReferenceEquals(cached.Scope, scope))
+            return cached.Wrapped;
+
+        var content = item.Content;
+        RenderFragment wrapped = builder =>
+        {
+            builder.OpenComponent<CascadingValue<QuasarFormScope>>(0);
+            builder.AddComponentParameter(1, nameof(CascadingValue<QuasarFormScope>.Value), scope);
+            builder.AddComponentParameter(2, nameof(CascadingValue<QuasarFormScope>.IsFixed), true);
+            builder.AddComponentParameter(3, nameof(CascadingValue<QuasarFormScope>.ChildContent), content);
+            builder.CloseComponent();
+        };
+        _wrapped[item.Id] = (content, scope, wrapped);
+        return wrapped;
+    }
+
+    private readonly Dictionary<string, (RenderFragment Content, QuasarFormScope Scope, RenderFragment Wrapped)> _wrapped = new(StringComparer.Ordinal);
+
+    // The scope of a container around this tab bar (a stepper step, another tab bar), so its forms count there too.
+    [CascadingParameter] internal QuasarFormScope? ParentScope { get; set; }
+
+    private QuasarFormScope ScopeOf(string id)
+    {
+        if (!_scopes.TryGetValue(id, out var scope))
+            _scopes[id] = scope = new QuasarFormScope { Parent = ParentScope };
+
+        return scope;
+    }
+
+    // Every tab bar notes which tab has focus, because the arrow keys start from it even when that tab is disabled.
+    private IReadOnlyDictionary<string, object>? FocusAttributes(int position) =>
+        position >= 0 && position < _focusAttributes.Length ? _focusAttributes[position] : null;
 
     private async Task SelectAsync(QuasarTabItem item, bool moveFocus)
     {
+        // A disabled tab is reachable but cannot be opened. While a handler or the question is open, a further
+        // click or key that would open a tab is ignored, so a second change never starts on top of the first.
+        if (item.Disabled || _changing)
+            return;
+
         if (!string.Equals(_activeId, item.Id, StringComparison.Ordinal))
         {
+            var from = _activeId;
+            bool allowed;
+            _changing = true;
+            try
+            {
+                allowed = await AllowChangeAsync(item);
+            }
+            finally
+            {
+                _changing = false;
+            }
+
+            // The page can remove the tab, disable it or move the active tab while the handler or the question is open.
+            var target = IndexOfId(item.Id);
+            if (!allowed || _disposed || target < 0 || Items[target].Disabled
+                || !string.Equals(_activeId, from, StringComparison.Ordinal))
+                return;
+
             _activeId = item.Id;
+            _focused = target;
+            _visited.Add(item.Id);
             await ActiveTabChanged.InvokeAsync(item.Id);
         }
 
         if (moveFocus)
+            await FocusButtonAsync(IndexOfId(item.Id));
+    }
+
+    // Runs the veto handler, then the unsaved-changes question. Returns false to stay on the current tab.
+    private async Task<bool> AllowChangeAsync(QuasarTabItem target)
+    {
+        if (!TracksForms)
+            return true;
+
+        var from = ActiveItem;
+        var dirty = from is not null && _scopes.TryGetValue(from.Id, out var scope) && scope.IsDirty;
+
+        if (OnTabChanging.HasDelegate)
         {
-            var index = IndexOfId(item.Id);
-            if (index >= 0 && index < _buttons.Length)
-                await _buttons[index].FocusAsync();
+            var args = new QuasarTabChangingEventArgs(from?.Id, target.Id, dirty);
+            await OnTabChanging.InvokeAsync(args);
+            if (args.Cancel)
+                return false;
+        }
+
+        // The tab bar can be removed while the handler works; its token is disposed then, so nothing asks a question.
+        if (_disposed)
+            return false;
+
+        if (!GuardDirty || !_guardUsable || !dirty || _dialogs is null)
+            return true;
+
+        try
+        {
+            var leave = await _dialogs.ShowMessageBoxAsync(
+                GuardTitle, GuardMessage ?? string.Empty, yesText: DiscardText, noText: StayText, cancellationToken: _lifetime.Token);
+            return leave == true;
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
+        {
+            // The tab bar was removed while the question was open.
+            return false;
         }
     }
 
@@ -124,6 +661,12 @@
         return -1;
     }
 
+    private async Task FocusTabAsync(int index)
+    {
+        _focused = index;
+        await FocusButtonAsync(index);
+    }
+
     // The dashboard script stops the browser from also scrolling the page for
     // these keys. Without it the tabs still work.
     private async Task OnKeyDownAsync(KeyboardEventArgs args)
@@ -132,21 +675,46 @@
         if (items.Count == 0)
             return;
 
-        var current = ActiveIndex;
-        var target = args.Key switch
+        // The arrows start from the tab that has focus. It is not always the active one: focus can sit on a
+        // disabled tab, and with manual activation it moves without opening anything.
+        var current = _focused >= 0 && _focused < items.Count ? _focused : ActiveIndex;
+        if (args.Key == "Delete" && OnClose.HasDelegate && current >= 0)
         {
-            "ArrowRight" => (current + 1) % items.Count,
-            "ArrowLeft" => (current - 1 + items.Count) % items.Count,
+            if (items[current].Disabled)
+                return;
+
+            _focusAfterClose = current;
+            await OnClose.InvokeAsync(items[current].Id);
+            return;
+        }
+
+        var next = Vertical ? "ArrowDown" : "ArrowRight";
+        var previous = Vertical ? "ArrowUp" : "ArrowLeft";
+        var key = args.Key;
+        var target = key switch
+        {
+            _ when key == next => (current + 1) % items.Count,
+            _ when key == previous => (current - 1 + items.Count) % items.Count,
             "Home" => 0,
             "End" => items.Count - 1,
             _ => -1,
         };
 
-        if (target >= 0)
+        if (target < 0)
+            return;
+
+        // A disabled tab, or any tab while a guard is in place, only takes focus. Enter or Space opens it.
+        if (Manual || items[target].Disabled)
+            await FocusTabAsync(target);
+        else
             await SelectAsync(items[target], true);
     }
 
     private string TabId(int index) => $"{_baseId}-tab-{index}";
 
     private string PanelId(int index) => $"{_baseId}-panel-{index}";
+
+    private string TipId(int index) => $"{_baseId}-tip-{index}";
+
+    private string TipAnchor(int index) => $"--{_baseId}-tip-{index}";
 }

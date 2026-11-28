@@ -7,7 +7,7 @@
             class="@CssClass"
             disabled="@(Disabled || Loading)"
             aria-busy="@(Loading ? "true" : null)"
-            @onclick="OnClick"
+            @onclick="ClickHandler"
             @attributes="AdditionalAttributes">
         @Inner
     </button>
@@ -16,7 +16,9 @@ else if (IsNavigable)
 {
     <a class="@CssClass"
        href="@Href"
-       @onclick="OnClick"
+       target="@Target"
+       rel="@(!string.IsNullOrEmpty(Target) && !string.Equals(Target, "_self", StringComparison.OrdinalIgnoreCase) ? "noopener noreferrer" : null)"
+       @onclick="ClickHandler"
        @attributes="AdditionalAttributes">
         @Inner
     </a>
@@ -56,6 +58,12 @@ else
     /// </summary>
     [Parameter] public string? Href { get; set; }
 
+    /// <summary>
+    /// Where a link opens, for example <c language="text">_blank</c>. A new window or tab gets
+    /// <c language="text">noopener noreferrer</c>, as does any named frame, so the page it opens cannot reach this one.
+    /// </summary>
+    [Parameter] public string? Target { get; set; }
+
     /// <summary>Disables the control.</summary>
     [Parameter] public bool Disabled { get; set; }
 
@@ -65,7 +73,11 @@ else
     /// <summary>Stretches the control to the available width.</summary>
     [Parameter] public bool FullWidth { get; set; }
 
-    /// <summary>Native button type.</summary>
+    /// <summary>
+    /// Native button type. A disabled <see cref="QuasarButtonType.Submit"/> button refuses its own clicks, but it does not
+    /// stop the form being submitted another way (Enter in a field, or a forged submit event): the form's submit handler
+    /// must check the page's own state.
+    /// </summary>
     [Parameter] public QuasarButtonType Type { get; set; }
 
     /// <summary>Raised when the control is activated.</summary>
@@ -82,6 +94,20 @@ else
     public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
 
     private bool IsNavigable => !Disabled && !Loading && QuasarUrlSafety.IsSafeHref(Href);
+
+    // A disabled or busy button has no click handler in its markup. That is not enough on its own: Blazor keeps an earlier
+    // handler id working until the browser confirms the new render, so a fast second click on a busy button, or a forged
+    // event, can still reach it. The handler the button draws is its own and checks the state at the moment it runs.
+    // No handler without OnClick, so a plain submit or link button sends no server event on a click.
+    private EventCallback ClickHandler => Disabled || Loading || !OnClick.HasDelegate ? default : GuardedClick;
+
+    private EventCallback? _guardedClick;
+
+    // Made on first use, not in OnInitialized, so a subclass that overrides OnInitialized without calling base still
+    // gets it.
+    private EventCallback GuardedClick => _guardedClick ??= EventCallback.Factory.Create(this, ClickWhenAllowedAsync);
+
+    internal Task ClickWhenAllowedAsync() => Disabled || Loading ? Task.CompletedTask : OnClick.InvokeAsync();
 
     private string TypeAttribute => Type switch
     {

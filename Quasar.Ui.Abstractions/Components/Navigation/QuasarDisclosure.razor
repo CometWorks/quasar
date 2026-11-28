@@ -1,6 +1,15 @@
 @namespace Quasar.Ui.Components
+@implements IDisposable
 
-<details class="quasar-disclosure @Class" open="@_open" @attributes="AdditionalAttributes">
+@* The browser can open or close a details element itself (find in page opens the one that holds the match). The host
+   script compares the element with data-quasar-open and raises quasardisclosureopen or quasardisclosureclose, so the
+   component follows. *@
+<details class="quasar-disclosure @Class"
+         open="@_open"
+         data-quasar-open="@(_open ? "true" : "false")"
+         onquasardisclosureopen="@BrowserOpened"
+         onquasardisclosureclose="@BrowserClosed"
+         @attributes="AdditionalAttributes">
     <summary class="quasar-disclosure-summary"
              @onclick="ToggleAsync"
              @onclick:preventDefault="true">
@@ -19,6 +28,7 @@
 
 @code {
     private bool _open;
+    private bool _openedByParent;
     private bool _initialized;
     private bool _lastOpen;
 
@@ -47,22 +57,64 @@
     /// <inheritdoc />
     protected override void OnParametersSet()
     {
+        _openedByParent = false;
         if (!_initialized)
         {
             _open = Open;
             _initialized = true;
+            _openedByParent = _open;
         }
         else if (Open != _lastOpen)
         {
             _open = Open;
+            _openedByParent = _open;
         }
 
         _lastOpen = Open;
     }
 
-    private async Task ToggleAsync()
+    /// <summary>The accordion this disclosure belongs to, when it is inside one.</summary>
+    [CascadingParameter] public QuasarAccordion? Group { get; set; }
+
+    /// <inheritdoc />
+    protected override void OnInitialized() => Group?.Add(this);
+
+    /// <inheritdoc />
+    protected override Task OnParametersSetAsync() =>
+        _openedByParent && Group is not null ? Group.OpenedAsync(this) : Task.CompletedTask;
+
+    /// <inheritdoc />
+    public void Dispose() => Group?.Remove(this);
+
+    internal async Task CloseAsync()
     {
-        _open = !_open;
+        if (!_open)
+            return;
+
+        _open = false;
+        await OpenChanged.InvokeAsync(false);
+        StateHasChanged();
+    }
+
+    private Task ToggleAsync() => SetOpenAsync(!_open);
+
+    private EventCallback? _browserOpened;
+    private EventCallback? _browserClosed;
+
+    // Made once, on first use, so a render does not allocate new handlers.
+    private EventCallback BrowserOpened => _browserOpened ??= EventCallback.Factory.Create(this, () => SetOpenAsync(true));
+
+    private EventCallback BrowserClosed => _browserClosed ??= EventCallback.Factory.Create(this, () => SetOpenAsync(false));
+
+    // The user's click and the browser's own toggle end here. A state the component already has changes nothing.
+    private async Task SetOpenAsync(bool open)
+    {
+        if (_open == open)
+            return;
+
+        _open = open;
         await OpenChanged.InvokeAsync(_open);
+        if (_open && Group is not null)
+            await Group.OpenedAsync(this);
     }
 }

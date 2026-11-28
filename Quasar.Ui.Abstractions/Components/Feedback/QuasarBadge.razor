@@ -1,0 +1,83 @@
+@namespace Quasar.Ui.Components
+@using Quasar.Ui
+
+<span class="quasar-badge-host @Class" @attributes="AdditionalAttributes">
+    @ChildContent
+    @if (Visible && (Dot || !string.IsNullOrEmpty(DisplayText)))
+    {
+        <span class="@BadgeClass" aria-hidden="true">@(Dot ? null : DisplayText)</span>
+        @if (!string.IsNullOrWhiteSpace(Label))
+        {
+            <span class="quasar-sr-only">@Label</span>
+        }
+    }
+</span>
+
+@code {
+    /// <summary>The element the badge sits on, such as an icon button.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>Text shown in the badge. Wins over <see cref="Count"/>.</summary>
+    [Parameter] public string? Text { get; set; }
+
+    /// <summary>A number shown in the badge. Hidden at zero unless <see cref="ShowZero"/> is set.</summary>
+    [Parameter] public int? Count { get; set; }
+
+    /// <summary>The largest number shown; a larger count reads as, for example, "99+".</summary>
+    [Parameter] public int Max { get; set; } = 99;
+
+    /// <summary>Shows a small dot with no text.</summary>
+    [Parameter] public bool Dot { get; set; }
+
+    /// <summary>Shows the badge for a count of zero.</summary>
+    [Parameter] public bool ShowZero { get; set; }
+
+    /// <summary>Turns the badge off without removing the element it sits on.</summary>
+    [Parameter] public bool Visible { get; set; } = true;
+
+    /// <summary>
+    /// Text for screen readers, for example "3 unread alerts". The visible badge is
+    /// hidden from assistive technology, so give it a name that makes sense on its own.
+    /// </summary>
+    [Parameter] public string? Label { get; set; }
+
+    /// <summary>Semantic colour role. The default is the error tone.</summary>
+    [Parameter] public QuasarTone Tone { get; set; } = QuasarTone.Error;
+
+    /// <summary>Places the badge beside its content instead of over its corner.</summary>
+    [Parameter] public bool Inline { get; set; }
+
+    /// <summary>Additional class applied to the wrapper.</summary>
+    [Parameter] public string? Class { get; set; }
+
+    /// <summary>Additional attributes forwarded to the wrapper.</summary>
+    [Parameter(CaptureUnmatchedValues = true)]
+    public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+
+    private string? DisplayText
+    {
+        get
+        {
+            if (!string.IsNullOrEmpty(Text))
+                return Text;
+            if (Count is not { } count || (count == 0 && !ShowZero))
+                return null;
+            return count > Max
+                ? string.Create(System.Globalization.CultureInfo.CurrentCulture, $"{Max}+")
+                : count.ToString(System.Globalization.CultureInfo.CurrentCulture);
+        }
+    }
+
+    private string BadgeClass
+    {
+        get
+        {
+            var classes = "quasar-badge";
+            if (Dot)
+                classes += " is-dot";
+            if (Inline)
+                classes += " is-inline";
+            return QuasarClasses.Tone(Tone) is { } tone ? classes + " " + tone : classes;
+        }
+    }
+}

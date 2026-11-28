@@ -17,7 +17,7 @@ public sealed class QuasarFormTests
             .Add(p => p.IsDirtyChanged, EventCallback.Factory.Create<bool>(this, dirtyChanges.Add))
             .Add(p => p.ChildContent, TextField()));
 
-        cut.Find("input").Change("edited");
+        await cut.Find("input").ChangeAsync("edited");
         await cut.WaitForAssertionAsync(() => Assert.Equal([true], dirtyChanges));
         Assert.True(cut.Instance.IsDirty);
 
@@ -46,7 +46,7 @@ public sealed class QuasarFormTests
             Assert.Contains(false, validChanges);
         });
 
-        cut.Find("input").Change("now valid");
+        await cut.Find("input").ChangeAsync("now valid");
 
         await cut.WaitForAssertionAsync(() => Assert.True(cut.Instance.IsValid));
     }
@@ -106,7 +106,7 @@ public sealed class QuasarFormTests
         await cut.WaitForAssertionAsync(() =>
         {
             Assert.False(cut.Instance.IsValid);
-            Assert.Equal(false, validChanges.LastOrDefault(true));
+            Assert.False(validChanges.LastOrDefault(true));
         });
 
         // The item is removed again, and the form must report valid without any other change.
@@ -138,8 +138,8 @@ public sealed class QuasarFormTests
 
         await cut.InvokeAsync(() => cut.Instance.ValidateAsync());
 
-        // Give any validation that would wrongly run a chance to report.
-        await Task.Delay(100);
+        // The required check answers at once; a report it queued on the renderer has run once this queued call has.
+        await cut.InvokeAsync(() => { });
 
         Assert.True(cut.Instance.IsValid);
         Assert.DoesNotContain(false, validChanges);

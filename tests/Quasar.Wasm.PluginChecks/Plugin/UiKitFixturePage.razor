@@ -191,12 +191,12 @@
         ? _rows
         : _rows.Where(row => row.Name.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase));
 
-    private static Task<QuasarValidationResult> ValidateNameAsync(string value, CancellationToken cancellationToken)
+    private static ValueTask<QuasarValidationResult> ValidateNameAsync(string value, CancellationToken cancellationToken)
     {
         if (value.Contains(' ', StringComparison.Ordinal))
-            return Task.FromResult<QuasarValidationResult>("Use a name without spaces.");
+            return ValueTask.FromResult<QuasarValidationResult>("Use a name without spaces.");
 
-        return Task.FromResult(QuasarValidationResult.Valid);
+        return ValueTask.FromResult(QuasarValidationResult.Valid);
     }
 
     private void OnValidChanged(bool value) => _isValid = value;

@@ -1,26 +1,105 @@
 @namespace Quasar.Ui.Components
 
-@if (!string.IsNullOrWhiteSpace(Hint))
+@* The reserved line is in the page from the first render, so it is a polite live region: a message that appears or changes
+   in it is announced. A live region created together with its text is often not announced, so a field that reserves no
+   line has none. *@
+@if (Reserve)
 {
-    <span id="@HintId" class="quasar-input-hint">@Hint</span>
+    <div class="quasar-input-reserve" aria-live="polite">@Body</div>
 }
-
-@if (Errors.Count == 1)
+else
 {
-    <span id="@MessagesId" class="quasar-input-error">@Errors[0]</span>
-}
-else if (Errors.Count > 1)
-{
-    <ul id="@MessagesId" class="quasar-input-errors">
-        @foreach (var error in Errors)
-        {
-            <li>@error</li>
-        }
-    </ul>
+    @Body
 }
 
 @code {
-    /// <summary>Helper text shown while there are no messages.</summary>
+    // Built once: one class string and one name per severity, indexed by the enum value.
+    private static readonly string[] MessageClasses =
+    [
+        "quasar-input-message is-normal",
+        "quasar-input-message is-info",
+        "quasar-input-message is-success",
+        "quasar-input-message is-warning",
+        "quasar-input-message is-error quasar-input-error",
+    ];
+
+    private static readonly string[] HiddenMessageClasses =
+    [
+        "quasar-input-message is-normal quasar-sr-only",
+        "quasar-input-message is-info quasar-sr-only",
+        "quasar-input-message is-success quasar-sr-only",
+        "quasar-input-message is-warning quasar-sr-only",
+        "quasar-input-message is-error quasar-input-error quasar-sr-only",
+    ];
+
+    private static readonly string[] SeverityNames = ["normal", "info", "success", "warning", "error"];
+
+    private RenderFragment Body => @<text>
+        @if (!string.IsNullOrWhiteSpace(Hint))
+        {
+            <span id="@HintId" class="quasar-input-hint">@Hint</span>
+        }
+
+        @if (Messages is { Count: 1 } single)
+        {
+            <span id="@MessagesId" class="@ClassOf(single[0])" data-severity="@NameOf(single[0])"><span class="quasar-message-icon" aria-hidden="true"></span>@if (Labels.For(single[0].Severity) is { Length: > 0 } singleLabel){<span class="quasar-message-label">@singleLabel</span>}<span class="quasar-message-text">@single[0].Text</span></span>
+        }
+        else if (Messages is { Count: > 1 } several)
+        {
+            <ul id="@MessagesId" class="@ListClass">
+                @foreach (var message in several)
+                {
+                    <li class="@ClassOf(message)" data-severity="@NameOf(message)"><span class="quasar-message-icon" aria-hidden="true"></span>@if (Labels.For(message.Severity) is { Length: > 0 } label){<span class="quasar-message-label">@label</span>}<span class="quasar-message-text">@message.Text</span></li>
+                }
+            </ul>
+        }
+        else if (Errors.Count == 1)
+        {
+            <span id="@MessagesId" class="@(ShowMessages ? "quasar-input-error" : "quasar-input-error quasar-sr-only")">@Errors[0]</span>
+        }
+        else if (Errors.Count > 1)
+        {
+            <ul id="@MessagesId" class="@ListClass">
+                @foreach (var error in Errors)
+                {
+                    <li>@error</li>
+                }
+            </ul>
+        }
+    </text>;
+
+    // Each message is the icon (decoration drawn by CSS), a short hidden label for screen readers, and the text, written in the
+    // markup above so that drawing a message allocates no fragment.
+
+    private QuasarMessageLabels Labels => Form?.MessageLabels ?? QuasarMessageLabels.Default;
+
+    private string ListClass => ShowMessages ? "quasar-input-errors" : "quasar-input-errors quasar-sr-only";
+
+    private string ClassOf(QuasarValidationMessage message)
+    {
+        var index = SeverityIndex(message.Severity);
+        return ShowMessages ? MessageClasses[index] : HiddenMessageClasses[index];
+    }
+
+    private static string NameOf(QuasarValidationMessage message) => SeverityNames[SeverityIndex(message.Severity)];
+
+    private static int SeverityIndex(QuasarSeverity severity)
+    {
+        var index = (int)severity;
+        return (uint)index < (uint)MessageClasses.Length ? index : 0;
+    }
+
+    /// <summary>The form around the field, which can supply the labels for its messages.</summary>
+    [CascadingParameter] public QuasarForm? Form { get; set; }
+
+    /// <summary>
+    /// Keeps one line of space under the field even when there is nothing to say, so a message that
+    /// appears when the field loses focus does not move the controls below it. The line is a polite live region, so a
+    /// message that appears in it is announced.
+    /// </summary>
+    [Parameter] public bool Reserve { get; set; }
+
+    /// <summary>Helper text shown under the field, with or without messages.</summary>
     [Parameter] public string? Hint { get; set; }
 
     /// <summary>Element id of the hint.</summary>
@@ -29,6 +108,20 @@ else if (Errors.Count > 1)
     /// <summary>Element id of the message container.</summary>
     [Parameter, EditorRequired] public string MessagesId { get; set; } = string.Empty;
 
-    /// <summary>Validation messages to render.</summary>
+    /// <summary>
+    /// Error texts to render, for a field that passes only these. A field that passes <see cref="Messages"/> does not need
+    /// them.
+    /// </summary>
     [Parameter] public IReadOnlyList<string> Errors { get; set; } = Array.Empty<string>();
+
+    /// <summary>
+    /// Messages to render with their severity, an icon and a hidden label. When this is set, <see cref="Errors"/> is not
+    /// used.
+    /// </summary>
+    [Parameter] public IReadOnlyList<QuasarValidationMessage>? Messages { get; set; }
+
+    /// <summary>
+    /// Whether the messages are drawn. When false they are hidden visually and stay in the page for screen readers.
+    /// </summary>
+    [Parameter] public bool ShowMessages { get; set; } = true;
 }

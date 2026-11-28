@@ -1,7 +1,6 @@
-@namespace Quasar.Components.Shared
-@using Quasar.Client.Formatting
+@namespace Quasar.Ui.Components
 @implements IDisposable
-@inject TimeProvider Time
+@inject IServiceProvider Services
 
 <section class="quasar-operation-loader" aria-label="@Title">
     <div class="quasar-row quasar-between">
@@ -14,7 +13,7 @@
     </div>
     @if (Percent is { } percent)
     {
-        <span class="quasar-muted quasar-caption">@NumberText.Display(Math.Clamp(percent, 0, 100), "0")%</span>
+        <span class="quasar-muted quasar-caption">@Math.Clamp(percent, 0, 100).ToString("0", System.Globalization.CultureInfo.CurrentCulture)%</span>
     }
     @if (Elapsed.TotalSeconds >= 30)
     {
@@ -23,19 +22,34 @@
 </section>
 
 @code {
+    /// <summary>Name of the activity, shown as the heading and the accessible name.</summary>
     [Parameter, EditorRequired] public string Title { get; set; } = string.Empty;
+    /// <summary>Live status text, announced politely when it changes.</summary>
     [Parameter, EditorRequired] public string Message { get; set; } = string.Empty;
+    /// <summary>Reported progress from 0 to 100. Leave it unset when none is known; it is never estimated from elapsed time.</summary>
     [Parameter] public double? Percent { get; set; }
     private long _started;
     private ITimer? _timer;
     private bool _disposed;
+
+    // The clock comes from the app's services (AddQuasarUi registers TimeProvider.System, tests register a fake one); a host
+    // that registers none still works with the system clock instead of failing to inject.
+    private TimeProvider Time { get; set; } = TimeProvider.System;
+
     private TimeSpan Elapsed => Time.GetElapsedTime(_started);
 
+    /// <summary>
+    /// Starts the elapsed-time clock and a one-second timer that redraws the elapsed time.
+    /// </summary>
     protected override void OnInitialized()
     {
+        Time = Services.GetService(typeof(TimeProvider)) as TimeProvider ?? TimeProvider.System;
         _started = Time.GetTimestamp();
         var second = TimeSpan.FromSeconds(1);
         _timer = Time.CreateTimer(_ => InvokeAsync(() => { if (!_disposed) StateHasChanged(); }), null, second, second);
     }
+    /// <summary>
+    /// Stops the redraw timer. A tick already queued does not redraw a disposed loader.
+    /// </summary>
     public void Dispose() { _disposed = true; _timer?.Dispose(); }
 }

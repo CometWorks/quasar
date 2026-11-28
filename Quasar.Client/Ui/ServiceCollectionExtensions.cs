@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Quasar.Client.Ui.Dialogs;
 using Quasar.Client.Ui.Toasts;
 using Quasar.Ui;
+using Quasar.Ui.Components;
 
 namespace Quasar.Client.Ui;
 
@@ -16,8 +17,8 @@ public static class QuasarUiServiceCollectionExtensions
     /// </summary>
     /// <param name="services">The application service collection.</param>
     /// <param name="configureToasts">
-    /// Optional callback that changes global toast placement, stack size, and
-    /// navigation behavior. The values are copied into a singleton options
+    /// Optional callback that changes global toast placement, stack size,
+    /// duplicate handling and navigation behavior. The values are copied into a singleton options
     /// object; later changes to the callback's local object have no effect.
     /// A later configured call replaces the previous options; an unconfigured
     /// call keeps the existing options.
@@ -49,22 +50,46 @@ public static class QuasarUiServiceCollectionExtensions
     /// </example>
     public static IServiceCollection AddQuasarUi(
         this IServiceCollection services,
-        Action<QuasarToastHostOptions>? configureToasts = null)
+        Action<QuasarToastHostOptions>? configureToasts = null) =>
+        AddQuasarUi(services, configureToasts, configureGrid: null);
+
+    /// <summary>
+    /// Adds the native dialog and toast services, and sets the app-wide defaults of <see cref="QuasarGrid"/>.
+    /// </summary>
+    /// <param name="services">The application service collection.</param>
+    /// <param name="configureToasts">Optional toast settings, as in the overload without grid settings.</param>
+    /// <param name="configureGrid">
+    /// Optional callback that changes the app-wide grid defaults, for example
+    /// <c>grid =&gt; grid.FollowWindow = true</c>. The values are copied into a singleton; a later configured call replaces
+    /// them, an unconfigured call keeps them. A grid's own <see cref="QuasarGrid.FollowWindow"/> still wins.
+    /// </param>
+    /// <example>
+    /// <code>
+    /// builder.Services.AddQuasarUi(configureToasts: null, configureGrid: grid =&gt; grid.FollowWindow = true);
+    /// </code>
+    /// </example>
+    public static IServiceCollection AddQuasarUi(
+        this IServiceCollection services,
+        Action<QuasarToastHostOptions>? configureToasts,
+        Action<QuasarGridOptions>? configureGrid)
     {
         ArgumentNullException.ThrowIfNull(services);
 
+        // Every option is read and checked before anything is registered, so a refused setting leaves the services as they were.
         var toastOptions = new QuasarToastHostOptions();
         configureToasts?.Invoke(toastOptions);
         if (toastOptions.MaxVisibleToasts < 1)
             throw new InvalidOperationException("MaxVisibleToasts must be at least 1.");
 
-        var registeredOptions = new QuasarToastHostOptions
-        {
-            Position = toastOptions.Position,
-            MaxVisibleToasts = toastOptions.MaxVisibleToasts,
-            NewestOnTop = toastOptions.NewestOnTop,
-            ClearAfterNavigation = toastOptions.ClearAfterNavigation,
-        };
+        var gridOptions = new QuasarGridOptions();
+        configureGrid?.Invoke(gridOptions);
+        var registeredGrid = new QuasarGridOptions { FollowWindow = gridOptions.FollowWindow };
+        if (configureGrid is not null)
+            services.Replace(ServiceDescriptor.Singleton(registeredGrid));
+        else
+            services.TryAddSingleton(registeredGrid);
+
+        var registeredOptions = toastOptions.Copy();
 
         services.TryAddSingleton(TimeProvider.System);
         if (configureToasts is not null)

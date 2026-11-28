@@ -1,0 +1,120 @@
+@namespace Quasar.Ui.Components
+@inherits QuasarFieldBase<string>
+@inject IJSRuntime Js
+
+<div class="@FieldClass quasar-otp-field" aria-busy="@(IsValidating ? "true" : null)">
+    @if (!string.IsNullOrWhiteSpace(Label))
+    {
+        <label class="quasar-input-label" for="@FieldId">
+            @Label
+            @if (Required)
+            {
+                <span class="quasar-input-required" aria-hidden="true">*</span>
+            }
+        </label>
+    }
+
+    <input @key="_resetKey"
+           id="@FieldId"
+           type="text"
+           class="quasar-otp-input"
+           style="@JoinStyle(LengthStyle)"
+           inputmode="@(Numeric ? "numeric" : "text")"
+           autocomplete="one-time-code"
+           autocapitalize="characters"
+           spellcheck="false"
+           placeholder="@Placeholder"
+           disabled="@Disabled"
+           readonly="@ReadOnly"
+           aria-invalid="@(Errors.Count > 0 ? "true" : null)"
+           aria-describedby="@DescribedBy"
+           value="@CurrentValue"
+           @oninput="OnInputAsync"
+           @onblur="OnBlurAsync"
+           @attributes="AttributesWithoutStyle" />
+
+    <QuasarFieldMessages Hint="@Hint" HintId="@HintId" MessagesId="@MessagesId" Errors="@Errors" Messages="@Messages" ShowMessages="@ShowMessages" Reserve="@ReserveMessages" />
+</div>
+
+@code {
+    private int _resetKey;
+    private bool _refocus;
+
+    /// <summary>The number of characters.</summary>
+    [Parameter] public int Length { get; set; } = 6;
+
+    /// <summary>Accepts digits only. Turn it off to accept letters and digits.</summary>
+    [Parameter] public bool Numeric { get; set; } = true;
+
+    private int EffectiveLength => Math.Clamp(Length, 1, 12);
+
+    // The input's width follows the length; a style the page passes joins it and never replaces it.
+    private string LengthStyle
+    {
+        get
+        {
+            var length = EffectiveLength;
+            if (_lengthStyle is null || _lengthStyleFor != length)
+            {
+                _lengthStyleFor = length;
+                _lengthStyle = "--quasar-otp-length:" + length.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
+
+            return _lengthStyle;
+        }
+    }
+
+    private string? _lengthStyle;
+    private int _lengthStyleFor;
+
+    /// <summary>A required code must be complete, not just started.</summary>
+    protected override bool IsEmpty(string value) =>
+        string.IsNullOrEmpty(value) || value.Length < EffectiveLength;
+
+    /// <inheritdoc />
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_refocus)
+            return;
+
+        _refocus = false;
+        try
+        {
+            await Js.InvokeVoidAsync("quasarUi.focus", FieldId);
+        }
+        catch (Exception ex) when (ex is JSException or InvalidOperationException or JSDisconnectedException or OperationCanceledException)
+        {
+            // Focus is a courtesy; the cleaned text is already in place.
+        }
+    }
+
+    private bool Accepts(char value) => Numeric ? char.IsAsciiDigit(value) : char.IsAsciiLetterOrDigit(value);
+
+    // One native input keeps typing, paste and the browser's one-time-code
+    // autofill working with no focus handling of our own. The text is cleaned
+    // here: wrong characters are dropped, letters are upper-cased, and the code is
+    // cut to Length.
+    private async Task OnInputAsync(ChangeEventArgs args)
+    {
+        var typed = args.Value?.ToString() ?? string.Empty;
+        var clean = new string(typed.Where(Accepts).Select(char.ToUpperInvariant).Take(EffectiveLength).ToArray());
+
+        // The element keeps what was typed. Recreate it when the cleaned text differs.
+        if (!string.Equals(typed, clean, StringComparison.Ordinal))
+        {
+            _resetKey++;
+            _refocus = true;
+        }
+
+        if (clean.Length == EffectiveLength)
+        {
+            // Typing past the end cleans back to the code that is already committed.
+            if (HasPendingEdit || !string.Equals(clean, CurrentValue, StringComparison.Ordinal))
+                await SetValueAsync(clean);
+        }
+        else
+        {
+            EditValue(clean);
+        }
+    }
+}

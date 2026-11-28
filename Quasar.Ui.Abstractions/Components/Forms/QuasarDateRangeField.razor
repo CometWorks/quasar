@@ -1,0 +1,130 @@
+@namespace Quasar.Ui.Components
+@inherits QuasarFieldBase<QuasarDateRange>
+
+<fieldset id="@FieldId"
+          class="@FieldClass quasar-fieldset quasar-date-range"
+          aria-busy="@(IsValidating ? "true" : null)"
+          aria-describedby="@DescribedBy"
+          aria-invalid="@(Errors.Count > 0 ? "true" : null)">
+    @if (!string.IsNullOrWhiteSpace(Label))
+    {
+        <legend class="quasar-input-label">
+            @Label
+            @if (Required)
+            {
+                <span class="quasar-input-required" aria-hidden="true">*</span>
+            }
+        </legend>
+    }
+
+    @* The two dates are part of this one field, so they do not report to an enclosing form themselves. *@
+    <CascadingValue Value="NoForm" IsFixed="true">
+        <div class="quasar-date-range-row">
+            <QuasarTemporalField @ref="_startField" TValue="DateOnly" Label="@StartLabel"
+                             Value="CurrentValue.Start"
+                             ValueChanged="OnStartAsync"
+                             Min="Min"
+                             Max="Max"
+                             Disabled="Disabled"
+                             ReadOnly="ReadOnly" />
+            <QuasarTemporalField @ref="_endField" TValue="DateOnly" Label="@EndLabel"
+                             Value="CurrentValue.End"
+                             ValueChanged="OnEndAsync"
+                             Min="Min"
+                             Max="Max"
+                             Disabled="Disabled"
+                             ReadOnly="ReadOnly" />
+        </div>
+    </CascadingValue>
+
+    <QuasarFieldMessages Hint="@Hint" HintId="@HintId" MessagesId="@MessagesId" Errors="@Errors" Messages="@Messages" ShowMessages="@ShowMessages" Reserve="@ReserveMessages" />
+</fieldset>
+
+@code {
+    private static readonly QuasarForm? NoForm = null;
+    private QuasarValidator<QuasarDateRange>? _combined;
+    private QuasarValidator<QuasarDateRange>? _custom;
+    private QuasarTemporalField<DateOnly>? _startField;
+    private QuasarTemporalField<DateOnly>? _endField;
+
+    // The two dates do not report to the form, so a validation (the form's submit) first commits a date the user emptied
+    // and has not left yet: the range is then checked, and submitted, without it.
+    internal override async Task CommitInnerEditsAsync()
+    {
+        if (_startField is not null)
+            await _startField.ValidateAsync();
+        if (_endField is not null)
+            await _endField.ValidateAsync();
+    }
+
+    /// <summary>The earliest date either end can take.</summary>
+    [Parameter] public DateOnly? Min { get; set; }
+
+    /// <summary>The latest date either end can take.</summary>
+    [Parameter] public DateOnly? Max { get; set; }
+
+    /// <summary>
+    /// Says which dates cannot be chosen. A range that starts or ends on such a date fails
+    /// validation with <see cref="DisabledMessage"/>.
+    /// </summary>
+    [Parameter] public Func<DateOnly, bool>? DisabledDate { get; set; }
+
+    /// <summary>Label of the start date.</summary>
+    [Parameter] public string StartLabel { get; set; } = "From";
+
+    /// <summary>Label of the end date.</summary>
+    [Parameter] public string EndLabel { get; set; } = "To";
+
+    /// <summary>Message shown when the end is before the start.</summary>
+    [Parameter] public string OrderMessage { get; set; } = "The end date must not be before the start date.";
+
+    /// <summary>Message shown when an end falls on a date that <see cref="DisabledDate"/> rules out.</summary>
+    [Parameter] public string DisabledMessage { get; set; } = "Choose dates that are available.";
+
+    /// <summary>A required range needs both dates.</summary>
+    protected override bool IsEmpty(QuasarDateRange value) => value.Start is null || value.End is null;
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        // Keep the caller's own rule, and run the built-in checks first.
+        if (!ReferenceEquals(Validation, _combined))
+            _custom = Validation;
+
+        _combined ??= ValidateRangeAsync;
+        Validation = _combined;
+        base.OnParametersSet();
+    }
+
+    private async ValueTask<QuasarValidationResult> ValidateRangeAsync(QuasarDateRange range, CancellationToken token)
+    {
+        if (range.Start is { } start && range.End is { } end && end < start)
+            return OrderMessage;
+
+        if ((range.Start is { } first && (DisabledDate?.Invoke(first) ?? false))
+            || (range.End is { } last && (DisabledDate?.Invoke(last) ?? false)))
+        {
+            return DisabledMessage;
+        }
+
+        return _custom is null ? QuasarValidationResult.Valid : await _custom(range, token);
+    }
+
+    private Task OnStartAsync(DateOnly? start)
+    {
+        var end = CurrentValue.End;
+        if (start is { } from && end is { } to && to < from)
+            end = from;
+
+        return SetValueAsync(new QuasarDateRange(start, end));
+    }
+
+    private Task OnEndAsync(DateOnly? end)
+    {
+        var start = CurrentValue.Start;
+        if (start is { } from && end is { } to && to < from)
+            start = to;
+
+        return SetValueAsync(new QuasarDateRange(start, end));
+    }
+}

@@ -41,10 +41,10 @@ dialog and its competing reload attempts; clearing restart feedback restores nor
 reconnection handling. Short authorization, entity-query and Workshop-search
 indicators remain compact.
 
-This branch targets Quasar **1.3.0**, with the shared version declared in
-`Directory.Build.props`. The release workflow uses that version for upcoming PR
-builds, allowing the core UI changes to be tested through the regular prerelease
-update flow.
+The branch this assessment was written on targeted Quasar **1.3.0**. The shared
+version is declared in `Directory.Build.props` (1.7.1 now), and the release
+workflow uses it for PR builds, so core UI changes can be tested through the
+regular prerelease update flow.
 
 The approved visual overhaul now extends across the core workspace. Migrated surfaces:
 
@@ -194,6 +194,15 @@ Mud assets/providers remain for the tables, inputs, tabs, and unmigrated dialog
 and snackbar call sites. The native dialog and toast hosts are the preferred
 target for new UI and for plugin integrations; the Mud dependency is removed
 only after the remaining consumers and installed plugin binaries migrate.
+
+The native control kit in `Quasar.Ui.Abstractions` now has a control for every MudBlazor component the
+dashboard still uses: buttons, fields (text and number with adornments and a clear button, select and
+multi-select, date, time, masked, one-time code, autocomplete, checkbox, switch, radio), tables with row
+selection, filters and a column menu, menus and popovers, tabs, disclosures, steppers, a reorderable list,
+chips, tooltips, notices, progress and loaders, and the grid and spacing classes that replace MudBlazor's
+layout and utility classes. `QuasarColor` parses and formats CSS colors in place of `MudColor`. The
+navigation drawer of the shell is the shared `QuasarDrawer`. No page or dialog has moved to these controls
+yet.
 
 Focused verification passes 36 core component/service tests, including exact-default
 palette migration, custom-color preservation, live fleet totals, view switching,

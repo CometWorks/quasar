@@ -1,0 +1,1032 @@
+@namespace Quasar.Ui.Components
+@typeparam T
+@using System.Globalization
+@using System.Runtime.InteropServices
+@inherits QuasarStyledComponent
+@implements IDisposable
+@inject IJSRuntime Js
+
+<div class="quasar-listbox @(Disabled ? "is-disabled" : null) @Class">
+    @if (Filterable)
+    {
+        <input type="search"
+               id="@FilterId"
+               class="quasar-listbox-filter"
+               autocomplete="off"
+               aria-label="@FilterLabel"
+               aria-controls="@ListId"
+               placeholder="@FilterLabel"
+               disabled="@Disabled"
+               value="@_filterText"
+               @oninput="OnFilterInputAsync"
+               @onkeydown="OnFilterKeyDownAsync" />
+    }
+
+    <ul @attributes="AdditionalAttributes"
+        id="@ListId"
+        class="quasar-listbox-list"
+        role="listbox"
+        aria-label="@Label"
+        aria-multiselectable="@(Multiple ? "true" : null)"
+        aria-disabled="@(Disabled ? "true" : null)"
+        aria-activedescendant="@ActiveDescendant"
+        tabindex="@(Disabled ? null : "0")"
+        data-quasar-listbox
+        @onkeydown="OnKeyDownAsync"
+        @onmousedown="OnListMouseDown"
+        @onfocus="OnListFocus"
+        @onblur="OnListBlur">
+        @if (Virtualize && Window.Before > 0)
+        {
+            <li role="presentation" aria-hidden="true" class="quasar-listbox-spacer" style="@SpacerBeforeStyle()"></li>
+        }
+
+        @for (var position = FirstDrawn; position <= LastDrawn; position++)
+        {
+            var index = position;
+            var item = _view[index];
+            var selected = _selected.ContainsKey(_keys[index]);
+            var disabled = IsDisabledAt(index);
+            <li @key="_keys[index]"
+                id="@OptionId(index)"
+                role="option"
+                class="@QuasarListboxClasses.Option[(selected ? 1 : 0) | (index == _active ? 2 : 0) | (disabled ? 4 : 0)]"
+                aria-selected="@(selected ? "true" : "false")"
+                aria-disabled="@(disabled ? "true" : null)"
+                aria-setsize="@(Virtualize ? _view.Count : null)"
+                aria-posinset="@(Virtualize ? index + 1 : null)"
+                data-quasar-win-index="@index"
+                @onclick="ClickFor(index)">@if (ItemTemplate is null) { @TextOf(item) } else { @ItemTemplate(item) }</li>
+        }
+
+        @if (Virtualize && Window.After > 0)
+        {
+            <li role="presentation" aria-hidden="true" class="quasar-listbox-spacer" style="@SpacerAfterStyle()"></li>
+        }
+    </ul>
+
+    @if (_view.Count == 0)
+    {
+        <p class="quasar-listbox-empty">@(_filter.Length > 0 ? NoMatchesText : EmptyText)</p>
+    }
+
+    <div class="quasar-sr-only" role="status" aria-live="polite">@_announcement</div>
+</div>
+
+@code {
+    private const int Overscan = 6;
+    private const int PageStep = 10;
+    private const int TypeAheadMilliseconds = 500;
+    private const int FilterDelayMilliseconds = 150;
+
+    private readonly string _id = Guid.NewGuid().ToString("n");
+
+    // The ids and the click handlers of the options are made once, up to a limit, and not on every render.
+    private const int CachedOptions = 4096;
+    private string? _callerId;
+    private string? _defaultListId;
+    private string? _filterId;
+    private string[] _optionIds = [];
+    private EventCallback<MouseEventArgs>[] _clicks = [];
+    private double _spacerBeforeHeight = -1;
+    private string _spacerBefore = string.Empty;
+    private double _spacerAfterHeight = -1;
+    private string _spacerAfter = string.Empty;
+    private IReadOnlyDictionary<string, object>? _attributesSeen;
+    private Dictionary<object, T>? _rangeBaseline;
+
+    // Every item, and the ones that are shown (all of them, or the ones that match the filter), with the key and the
+    // disabled state of each shown item worked out once when the list is rebuilt.
+    private IReadOnlyList<T> _all = [];
+    private readonly List<T> _view = [];
+    private readonly List<object> _keys = [];
+    private readonly List<bool> _disabled = [];
+    private readonly HashSet<object> _allKeys = [];
+    private readonly List<object> _allKeyList = [];
+
+    private string[]? _texts;
+
+    // What the view was built from. The view is built again only when one of these changes, not on every render of the page.
+    private bool _viewBuilt;
+    private IEnumerable<T>? _builtItems;
+    private int _builtCount = -1;
+    private Func<T, object>? _builtKey;
+    private Func<T, bool>? _builtDisabled;
+    private Func<T, string>? _builtText;
+
+    // The selection is kept by key, with the item that was selected, so it survives a reload of the items.
+    private readonly Dictionary<object, T> _selected = [];
+    private bool _selectedValueSupplied;
+    private bool _selectedValuesSupplied;
+
+    private int _active = -1;
+    private object? _activeKey;
+    private int _anchor = -1;
+    private object? _anchorKey;
+    private bool _reveal;
+    private bool _pointerFocus;
+
+    private string _filter = string.Empty;
+    private string _filterText = string.Empty;
+    private string _announcement = string.Empty;
+    private CancellationTokenSource? _filterDelay;
+
+    private readonly char[] _typed = new char[32];
+    private int _typedLength;
+    private long _typedAt;
+
+    private DotNetObjectReference<QuasarListboxCallback>? _windowReference;
+    private bool _windowAttached;
+    private bool _windowAttachStarted;
+    private bool _isDisposed;
+
+    /// <summary>
+    /// The items to choose from. Pass a list. The list is built again when you pass another list, when its count changes, or
+    /// when <see cref="ItemKey"/>, <see cref="ItemText"/> or <see cref="ItemDisabled"/> is another delegate. Changing an item
+    /// inside the same list without changing the count is not noticed; pass a new list instead.
+    /// </summary>
+    [Parameter] public IEnumerable<T>? Items { get; set; }
+
+    /// <summary>
+    /// A key that identifies an item and stays the same when the items are loaded again. The selection is kept by key. It
+    /// defaults to the item itself. Two items must not share a key.
+    /// </summary>
+    [Parameter] public Func<T, object>? ItemKey { get; set; }
+
+    /// <summary>
+    /// The text of an item, used for the filter and for typing a letter to jump to an item. It defaults to
+    /// <see cref="object.ToString"/>.
+    /// </summary>
+    [Parameter] public Func<T, string>? ItemText { get; set; }
+
+    /// <summary>How an item looks. The default is its text. Keep it to plain display content: buttons and links cannot be used inside an option.</summary>
+    [Parameter] public RenderFragment<T>? ItemTemplate { get; set; }
+
+    /// <summary>
+    /// Says which items cannot be chosen. It is asked once for each item when the list is built (see <see cref="Items"/>), not
+    /// on every render, so it should depend only on the item.
+    /// </summary>
+    [Parameter] public Func<T, bool>? ItemDisabled { get; set; }
+
+    /// <summary>One item at a time, or any number. The default is <see cref="QuasarListSelectionMode.Single"/>.</summary>
+    [Parameter] public QuasarListSelectionMode SelectionMode { get; set; }
+
+    /// <summary>The selected item in <see cref="QuasarListSelectionMode.Single"/> mode. Use <c language="text">@bind-SelectedValue</c>.</summary>
+    [Parameter] public T? SelectedValue { get; set; }
+
+    /// <summary>Raised when the user chooses an item in <see cref="QuasarListSelectionMode.Single"/> mode.</summary>
+    [Parameter] public EventCallback<T?> SelectedValueChanged { get; set; }
+
+    /// <summary>
+    /// The selected items. Use <c language="text">@bind-SelectedValues</c> with <see cref="QuasarListSelectionMode.Multiple"/>.
+    /// In single mode it holds at most one item. The list is in the order of <see cref="Items"/>.
+    /// </summary>
+    [Parameter] public IReadOnlyCollection<T>? SelectedValues { get; set; }
+
+    /// <summary>Raised when the user changes the selection, with a new list.</summary>
+    [Parameter] public EventCallback<IReadOnlyCollection<T>> SelectedValuesChanged { get; set; }
+
+    /// <summary>Accessible name of the list.</summary>
+    [Parameter, EditorRequired] public string Label { get; set; } = string.Empty;
+
+    /// <summary>Turns the list off. Nothing can be chosen and the list takes no focus.</summary>
+    [Parameter] public bool Disabled { get; set; }
+
+    /// <summary>Adds a search box above the list. Only the items whose text contains the typed text are shown.</summary>
+    [Parameter] public bool Filterable { get; set; }
+
+    /// <summary>Placeholder and accessible name of the search box.</summary>
+    [Parameter] public string FilterLabel { get; set; } = "Filter";
+
+    /// <summary>Shown when the filter matches no item.</summary>
+    [Parameter] public string NoMatchesText { get; set; } = "No matches";
+
+    /// <summary>Shown when there are no items.</summary>
+    [Parameter] public string EmptyText { get; set; } = "No items";
+
+    /// <summary>What a screen reader hears after the filter changes, where <c language="text">{0}</c> is how many items are shown.</summary>
+    [Parameter] public string FilterCountText { get; set; } = "Items shown: {0}";
+
+    /// <summary>
+    /// Draws only the items in view, for a long list. The list scrolls inside a box whose height comes from the
+    /// <c language="css">--quasar-listbox-max-height</c> token.
+    /// </summary>
+    [Parameter] public bool Virtualize { get; set; }
+
+    /// <summary>The height of an item in pixels that a virtualized list assumes until it has measured the real one.</summary>
+    [Parameter] public double ItemHeight { get; set; } = 32;
+
+    internal QuasarWindowState Window { get; } = new();
+
+    private bool Multiple => SelectionMode == QuasarListSelectionMode.Multiple;
+
+    // A caller's own id (plain id attribute) is the id of the list, so the script that scrolls and measures the list finds it.
+    private string ListId => _callerId ?? (_defaultListId ??= $"quasar-listbox-{_id}");
+
+    private string FilterId => _filterId ??= ListId + "-filter";
+
+    private string OptionId(int index)
+    {
+        if ((uint)index >= CachedOptions)
+            return $"{ListId}-option-{index}";
+
+        if (index >= _optionIds.Length)
+            Array.Resize(ref _optionIds, Math.Min(CachedOptions, Math.Max(index + 1, Math.Max(32, _optionIds.Length * 2))));
+
+        return _optionIds[index] ??= $"{ListId}-option-{index}";
+    }
+
+    private EventCallback<MouseEventArgs> ClickFor(int index)
+    {
+        if ((uint)index >= CachedOptions)
+            return EventCallback.Factory.Create<MouseEventArgs>(this, args => OnOptionClickAsync(index, args));
+
+        if (index >= _clicks.Length)
+            Array.Resize(ref _clicks, Math.Min(CachedOptions, Math.Max(index + 1, Math.Max(32, _clicks.Length * 2))));
+
+        var click = _clicks[index];
+        if (!click.HasDelegate)
+            _clicks[index] = click = EventCallback.Factory.Create<MouseEventArgs>(this, args => OnOptionClickAsync(index, args));
+
+        return click;
+    }
+
+    // Reads the caller's id once for each change of the attributes. The ids made from the old one are dropped.
+    private void ReadCallerId()
+    {
+        if (ReferenceEquals(AdditionalAttributes, _attributesSeen) && _attributesSeen is not null)
+            return;
+
+        _attributesSeen = AdditionalAttributes;
+        var id = AdditionalAttributes is not null
+            && AdditionalAttributes.TryGetValue("id", out var value)
+            && value is string text
+            && text.Length > 0 ? text : null;
+        if (string.Equals(id, _callerId, StringComparison.Ordinal))
+            return;
+
+        // The script listener and the .NET reference belong to the element with the old id: release them before the id changes.
+        if (_windowAttachStarted)
+            _ = DetachWindowAsync(ListId);
+
+        _callerId = id;
+        _filterId = null;
+        _optionIds = [];
+        _windowAttached = false;
+        _windowAttachStarted = false;
+    }
+
+    private int FirstDrawn => Virtualize ? Window.First : 0;
+
+    private int LastDrawn => Virtualize ? Math.Min(Window.Last, _view.Count - 1) : _view.Count - 1;
+
+    private string? ActiveDescendant =>
+        _active >= FirstDrawn && _active <= LastDrawn && _active < _view.Count ? OptionId(_active) : null;
+
+    private bool IsDisabledAt(int index) => Disabled || ((uint)index < (uint)_disabled.Count && _disabled[index]);
+
+    // The same height is drawn render after render, so the style text is kept until the height changes.
+    private string SpacerBeforeStyle()
+    {
+        if (!QuasarListboxClasses.SameHeight(Window.Before, _spacerBeforeHeight))
+        {
+            _spacerBeforeHeight = Window.Before;
+            _spacerBefore = "height:" + Window.Before.ToString("0.##", CultureInfo.InvariantCulture) + "px";
+        }
+
+        return _spacerBefore;
+    }
+
+    private string SpacerAfterStyle()
+    {
+        if (!QuasarListboxClasses.SameHeight(Window.After, _spacerAfterHeight))
+        {
+            _spacerAfterHeight = Window.After;
+            _spacerAfter = "height:" + Window.After.ToString("0.##", CultureInfo.InvariantCulture) + "px";
+        }
+
+        return _spacerAfter;
+    }
+
+    private string TextOf(T item) => ItemText?.Invoke(item) ?? item?.ToString() ?? string.Empty;
+
+    // A null item or a null ItemKey result is a mistake in the page's data: it is written to the log and the item is left out,
+    // so the rest of the list keeps working.
+    private bool TryKeyOf(T item, out object key)
+    {
+        // A null item never reaches the page's ItemKey, where a typical x => x.Id would throw while the list draws.
+        var found = item is null ? null : ItemKey is null ? (object?)item : ItemKey(item);
+        if (found is not null)
+        {
+            key = found;
+            return true;
+        }
+
+        Warnings.Once("null",
+            "Quasar QuasarListbox: an item, or the ItemKey result for it, is null. That item is left out of the list.");
+        key = QuasarListboxClasses.NoKey;
+        return false;
+    }
+
+    /// <inheritdoc />
+    public override Task SetParametersAsync(ParameterView parameters)
+    {
+        // A value type has a default that looks like a choice, so whether SelectedValue was given is asked of the parameters.
+        _selectedValueSupplied = parameters.TryGetValue<T?>(nameof(SelectedValue), out _);
+        _selectedValuesSupplied = parameters.TryGetValue<IReadOnlyCollection<T>?>(nameof(SelectedValues), out _);
+        return base.SetParametersAsync(parameters);
+    }
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        // Mistakes in the parameters are written to the log and the list carries on: a throw while drawing would end a Blazor
+        // Server user's connection.
+        if (string.IsNullOrWhiteSpace(Label))
+        {
+            Warnings.Once("label",
+                "Quasar QuasarListbox: Label is blank. It is the accessible name of the list, so screen readers cannot name it.");
+        }
+
+        if (Multiple && (SelectedValueChanged.HasDelegate || _selectedValueSupplied))
+        {
+            Warnings.Once("multiple",
+                "Quasar QuasarListbox: SelectionMode Multiple reports through SelectedValues; SelectedValue and SelectedValueChanged are ignored.");
+        }
+        else if (!Multiple && SelectedValues is { Count: > 1 })
+        {
+            Warnings.Once("single",
+                "Quasar QuasarListbox: SelectionMode Single selects one item, but SelectedValues holds more. Only the first is used.");
+        }
+
+        ReadCallerId();
+        ReadSelection();
+
+        // Working out the key, the text and the disabled state of every item is the costly part, so it is done again only
+        // when the items or the functions that read them are not the ones the view was built from.
+        if (!ViewIsCurrent())
+        {
+            _all = Items as IReadOnlyList<T> ?? new List<T>(Items ?? []);
+            RebuildView();
+        }
+
+        if (Virtualize)
+            SyncWindow();
+    }
+
+    // The number of items without enumerating them, or -1 when that is not known (a lazy sequence): such a list is always built again.
+    private static int CountOf(IEnumerable<T>? items) => items switch
+    {
+        null => 0,
+        IReadOnlyCollection<T> collection => collection.Count,
+        ICollection<T> collection => collection.Count,
+        _ => -1,
+    };
+
+    private bool ViewIsCurrent()
+    {
+        if (!_viewBuilt || !ReferenceEquals(Items, _builtItems) || _builtCount < 0 || CountOf(Items) != _builtCount)
+            return false;
+
+        return ItemKey == _builtKey && ItemDisabled == _builtDisabled && ItemText == _builtText;
+    }
+
+    // When the page passes the selection in, the page owns it. A callback alone does not hand the selection to the page: the list
+    // keeps its own, as it does without any of the selection parameters.
+    private void ReadSelection()
+    {
+        if (!_selectedValuesSupplied && !_selectedValueSupplied)
+            return;
+
+        // A multiple list ignores SelectedValue (the log says so): without SelectedValues the list keeps its own selection, so a
+        // bound single value does not empty the user's ticks on every render.
+        if (Multiple && !_selectedValuesSupplied)
+            return;
+
+        _selected.Clear();
+        if (SelectedValues is not null)
+        {
+            foreach (var value in SelectedValues)
+            {
+                if (TryKeyOf(value, out var key))
+                {
+                    _selected[key] = value;
+
+                    // A single list keeps only the first selected value.
+                    if (!Multiple)
+                        break;
+                }
+            }
+        }
+        else if (!Multiple && _selectedValueSupplied && SelectedValue is not null && TryKeyOf(SelectedValue, out var single))
+        {
+            _selected[single] = SelectedValue;
+        }
+
+        // A selection the page changed itself (not the one this list last committed) ends a range in progress, so the next
+        // Shift selection starts from what the page chose instead of bringing back items the page removed.
+        if (_rangeBaseline is not null && !SameKeys(_selected, _committedKeys))
+            _rangeBaseline = null;
+    }
+
+    // The keys of the selection this list last reported, to tell its own echo from a change the page made.
+    private readonly HashSet<object> _committedKeys = [];
+
+    private static bool SameKeys(Dictionary<object, T> selected, HashSet<object> committed)
+    {
+        if (selected.Count != committed.Count)
+            return false;
+
+        foreach (var key in selected.Keys)
+        {
+            if (!committed.Contains(key))
+                return false;
+        }
+
+        return true;
+    }
+
+    private void RebuildView()
+    {
+        _viewBuilt = false;
+        var filtering = _filter.Length > 0;
+        var compare = CultureInfo.CurrentCulture.CompareInfo;
+        _view.Clear();
+        _keys.Clear();
+        _disabled.Clear();
+        _allKeys.Clear();
+        _allKeyList.Clear();
+        _texts = null;
+        for (var index = 0; index < _all.Count; index++)
+        {
+            var item = _all[index];
+
+            // An item without a key, or with the key of an earlier item, is left out and written to the log; its place in the
+            // key list holds a marker no selection matches, so the key list still lines up with the items.
+            if (!TryKeyOf(item, out var key))
+            {
+                _allKeyList.Add(QuasarListboxClasses.NoKey);
+                continue;
+            }
+
+            if (!_allKeys.Add(key))
+            {
+                if (Warnings.Claim("duplicate", key as string ?? key.ToString() ?? string.Empty))
+                {
+                    Warnings.Warning(string.Create(CultureInfo.InvariantCulture,
+                        $"Quasar QuasarListbox: the {typeof(T).Name} at position {index} has the key of an earlier item. The later one is left out of the list. Give every item its own ItemKey."));
+                }
+                _allKeyList.Add(QuasarListboxClasses.NoKey);
+                continue;
+            }
+
+            _allKeyList.Add(key);
+            if (filtering && compare.IndexOf(TextOf(item), _filter, CompareOptions.IgnoreCase) < 0)
+                continue;
+
+            _view.Add(item);
+            _keys.Add(key);
+            _disabled.Add(ItemDisabled?.Invoke(item) ?? false);
+        }
+
+        // The active item and the anchor of a range stay where they are, by key, when they are still shown.
+        _active = IndexOfKey(_activeKey);
+        if (_active < 0)
+            _activeKey = null;
+
+        _anchor = IndexOfKey(_anchorKey);
+        if (_anchor < 0)
+            _anchorKey = null;
+
+        _builtItems = Items;
+        _builtCount = CountOf(Items);
+        _builtKey = ItemKey;
+        _builtDisabled = ItemDisabled;
+        _builtText = ItemText;
+        _viewBuilt = true;
+    }
+
+    private int IndexOfKey(object? key)
+    {
+        if (key is null)
+            return -1;
+
+        var keys = CollectionsMarshal.AsSpan(_keys);
+        for (var index = 0; index < keys.Length; index++)
+        {
+            if (Equals(keys[index], key))
+                return index;
+        }
+
+        return -1;
+    }
+
+    private string[] EnsureTexts()
+    {
+        if (_texts is { } texts && texts.Length == _view.Count)
+            return texts;
+
+        texts = new string[_view.Count];
+        for (var index = 0; index < texts.Length; index++)
+            texts[index] = TextOf(_view[index]);
+
+        return _texts = texts;
+    }
+
+    // ---- Windowing, shared with the data grid's window logic ----
+
+    private void SyncWindow()
+    {
+        var estimate = Math.Clamp(ItemHeight, 16, 400);
+        if (Math.Abs(Window.Estimate - estimate) > 0.5)
+            Window.Reset(_view.Count, estimate);
+        else if (Window.Count != _view.Count)
+            Window.Resize(_view.Count);
+        else if (Window.Last < Window.First && Window.Count > 0)
+            Window.Update(Window.ScrollOffset, Window.Viewport, Overscan);
+    }
+
+    private Task HandleScrollAsync(double offset, double size) =>
+        InvokeAsync(() =>
+        {
+            // A report that was on its way when windowing was turned off draws nothing.
+            if (_isDisposed || !Virtualize || !Window.Update(offset, size, Overscan))
+                return;
+
+            StateHasChanged();
+        });
+
+    /// <inheritdoc />
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        try
+        {
+            if (Virtualize)
+            {
+                await AfterWindowDrawAsync();
+            }
+            else if (_windowAttachStarted)
+            {
+                // Windowing was turned off: the scroll watcher has nothing left to report, so it is released. Turning it on
+                // again attaches a new one.
+                _windowAttachStarted = false;
+                _windowAttached = false;
+                await DetachWindowAsync(ListId);
+            }
+
+            if (_reveal)
+            {
+                _reveal = false;
+                var top = Virtualize && _active >= 0 ? Window.OffsetOf(_active) : -1;
+                var bottom = Virtualize && _active >= 0 ? Window.OffsetOf(_active + 1) : -1;
+                await Js.InvokeVoidAsync("quasarUi.listbox.reveal", ListId, _active >= 0 ? OptionId(_active) : null, top, bottom);
+            }
+        }
+        catch (Exception ex) when (ex is JSException or InvalidOperationException or JSDisconnectedException or OperationCanceledException)
+        {
+            // Scrolling the active item into view is a courtesy; the list works without a browser.
+        }
+    }
+
+    private async Task AfterWindowDrawAsync()
+    {
+        if (!_windowAttached)
+        {
+            _windowReference ??= DotNetObjectReference.Create(new QuasarListboxCallback(HandleScrollAsync));
+
+            // Marked before the call, so a dispose or an id change that arrives while the call is in flight still releases it.
+            _windowAttachStarted = true;
+            await Js.InvokeVoidAsync("quasarUi.windows.attach", ListId, "y", _windowReference);
+
+            // Only an attach that ran counts: if it threw, the next render tries again and the list is not left on its first window.
+            _windowAttached = true;
+        }
+
+        var flat = await Js.InvokeAsync<double[]>("quasarUi.windows.measure", ListId, "y");
+        if (flat is null || flat.Length < 2)
+            return;
+
+        var changed = false;
+        for (var pair = 0; pair + 1 < flat.Length; pair += 2)
+            changed |= Window.SetSize((int)flat[pair], flat[pair + 1]);
+
+        if (!changed)
+            return;
+
+        Window.Update(Window.ScrollOffset, Window.Viewport, Overscan);
+        StateHasChanged();
+    }
+
+    // ---- Choosing ----
+
+    // The mouse goes down before the list gets focus, so this tells the focus handler that the user is about to click. Scrolling
+    // the list to the selected item at that moment would move the item under the pointer before the click is finished.
+    private void OnListMouseDown() => _pointerFocus = !Disabled;
+
+    // An active item with no focus would keep its ring drawn on a list the user has left.
+    private void OnListBlur()
+    {
+        _pointerFocus = false;
+        _active = -1;
+        _activeKey = null;
+    }
+
+    private void OnListFocus()
+    {
+        var pointer = _pointerFocus;
+        _pointerFocus = false;
+        if (_active >= 0 || _view.Count == 0 || Disabled)
+            return;
+
+        // Focus lands on the first selected item, or on the first one that can be chosen.
+        var target = -1;
+        for (var index = 0; index < _view.Count && target < 0; index++)
+        {
+            if (!IsDisabledAt(index) && _selected.ContainsKey(_keys[index]))
+                target = index;
+        }
+
+        if (target < 0)
+            target = NextEnabled(-1, +1);
+
+        if (target >= 0)
+            SetActive(target, moveAnchor: true, reveal: !pointer);
+    }
+
+    private void SetActive(int index, bool moveAnchor, bool reveal = true)
+    {
+        _active = index;
+        _activeKey = _keys[index];
+        _reveal = reveal;
+        if (moveAnchor)
+            SetAnchor(index);
+    }
+
+    // The anchor of a range is kept by key as well as by position, so a rebuilt list does not leave it on another item.
+    private void SetAnchor(int index)
+    {
+        _anchor = index;
+        _anchorKey = _keys[index];
+        _rangeBaseline = null;
+    }
+
+    // The next item that can be chosen after "from" in a direction, or -1. It does not wrap.
+    private int NextEnabled(int from, int direction)
+    {
+        for (var index = from + direction; index >= 0 && index < _view.Count; index += direction)
+        {
+            if (!IsDisabledAt(index))
+                return index;
+        }
+
+        return -1;
+    }
+
+    private async Task OnOptionClickAsync(int index, MouseEventArgs args)
+    {
+        if (Disabled || (uint)index >= (uint)_view.Count || IsDisabledAt(index))
+            return;
+
+        if (Multiple && args.ShiftKey && _anchor >= 0)
+        {
+            SetActive(index, moveAnchor: false);
+            await SelectRangeAsync(_anchor, index);
+            return;
+        }
+
+        SetActive(index, moveAnchor: true);
+        await ChooseAsync(index);
+    }
+
+    // Single mode selects the item and keeps it when it is chosen again. Multiple mode toggles it.
+    private async Task ChooseAsync(int index)
+    {
+        _rangeBaseline = null;
+        var key = _keys[index];
+        if (Multiple)
+        {
+            if (!_selected.Remove(key))
+                _selected[key] = _view[index];
+        }
+        else
+        {
+            if (_selected.Count == 1 && _selected.ContainsKey(key))
+                return;
+
+            _selected.Clear();
+            _selected[key] = _view[index];
+        }
+
+        await CommitAsync();
+    }
+
+    private async Task SelectRangeAsync(int from, int to)
+    {
+        // The selection from before the range began is kept, and the range is worked out again from it each time, so
+        // moving back towards the anchor takes the items that left the range out again.
+        _rangeBaseline ??= new Dictionary<object, T>(_selected);
+        _selected.Clear();
+        foreach (var pair in _rangeBaseline)
+            _selected[pair.Key] = pair.Value;
+
+        var low = Math.Min(from, to);
+        var high = Math.Max(from, to);
+        for (var index = Math.Max(0, low); index <= high && index < _view.Count; index++)
+        {
+            if (!IsDisabledAt(index))
+                _selected[_keys[index]] = _view[index];
+        }
+
+        await CommitAsync();
+    }
+
+    private async Task SelectAllShownAsync()
+    {
+        _rangeBaseline = null;
+        for (var index = 0; index < _view.Count; index++)
+        {
+            if (!IsDisabledAt(index))
+                _selected[_keys[index]] = _view[index];
+        }
+
+        await CommitAsync();
+    }
+
+    // The new list is in the order of the items, and keeps a selected item that is not among them, for example while they load.
+    private List<T> BuildSelectedList()
+    {
+        var list = new List<T>(_selected.Count);
+        if (_selected.Count == 0)
+            return list;
+
+        // The keys were worked out when the list was built, so the page's ItemKey is not asked again for every item.
+        var known = Math.Min(_all.Count, _allKeyList.Count);
+        for (var index = 0; index < known; index++)
+        {
+            if (_selected.ContainsKey(_allKeyList[index]))
+                list.Add(_all[index]);
+        }
+
+        if (list.Count < _selected.Count)
+        {
+            foreach (var pair in _selected)
+            {
+                if (!_allKeys.Contains(pair.Key))
+                    list.Add(pair.Value);
+            }
+        }
+
+        return list;
+    }
+
+    private async Task CommitAsync()
+    {
+        _committedKeys.Clear();
+        foreach (var key in _selected.Keys)
+            _committedKeys.Add(key);
+
+        var list = BuildSelectedList();
+        if (Multiple)
+        {
+            await SelectedValuesChanged.InvokeAsync(list);
+            return;
+        }
+
+        if (list.Count == 1)
+            await SelectedValueChanged.InvokeAsync(list[0]);
+
+        if (SelectedValuesChanged.HasDelegate)
+            await SelectedValuesChanged.InvokeAsync(list);
+    }
+
+    // ---- Keyboard ----
+
+    private async Task OnKeyDownAsync(KeyboardEventArgs args)
+    {
+        if (Disabled || _view.Count == 0)
+            return;
+
+        if (args.CtrlKey || args.MetaKey)
+        {
+            if (Multiple && string.Equals(args.Key, "a", StringComparison.OrdinalIgnoreCase))
+                await SelectAllShownAsync();
+
+            return;
+        }
+
+        if (args.AltKey)
+            return;
+
+        switch (args.Key)
+        {
+            case "ArrowDown":
+                await MoveAsync(NextEnabled(_active < 0 ? -1 : _active, +1), args.ShiftKey);
+                break;
+            case "ArrowUp":
+                await MoveAsync(NextEnabled(_active < 0 ? _view.Count : _active, -1), args.ShiftKey);
+                break;
+            case "Home":
+                await MoveAsync(NextEnabled(-1, +1), args.ShiftKey);
+                break;
+            case "End":
+                await MoveAsync(NextEnabled(_view.Count, -1), args.ShiftKey);
+                break;
+            case "PageDown":
+                await MoveAsync(PageTarget(+1), args.ShiftKey);
+                break;
+            case "PageUp":
+                await MoveAsync(PageTarget(-1), args.ShiftKey);
+                break;
+            case "Enter":
+                await ChooseActiveAsync();
+                break;
+            case " " when !TypeAheadActive():
+                await ChooseActiveAsync();
+                break;
+            default:
+                if (args.Key.Length == 1)
+                {
+                    var match = TypeAhead(args.Key[0]);
+                    if (match >= 0)
+                        await MoveAsync(match, extend: false);
+                }
+
+                break;
+        }
+    }
+
+    private int PageTarget(int direction)
+    {
+        var target = _active;
+        for (var step = 0; step < PageStep; step++)
+        {
+            var next = NextEnabled(target < 0 ? (direction > 0 ? -1 : _view.Count) : target, direction);
+            if (next < 0)
+                break;
+
+            target = next;
+        }
+
+        return target;
+    }
+
+    private async Task MoveAsync(int target, bool extend)
+    {
+        if (target < 0 || target >= _view.Count)
+            return;
+
+        if (Multiple && extend)
+        {
+            if (_anchor < 0)
+                SetAnchor(_active >= 0 ? _active : target);
+
+            SetActive(target, moveAnchor: false);
+            await SelectRangeAsync(_anchor, target);
+            return;
+        }
+
+        SetActive(target, moveAnchor: true);
+    }
+
+    private Task ChooseActiveAsync() => _active >= 0 && !IsDisabledAt(_active) ? ChooseAsync(_active) : Task.CompletedTask;
+
+    private TimeProvider? _clock;
+
+    // The clock comes from the app's services (AddQuasarUi registers TimeProvider.System, tests register a fake one); a host
+    // that registers none uses the system clock.
+    private TimeProvider Clock => _clock ??= QuasarServices?.GetService(typeof(TimeProvider)) as TimeProvider ?? TimeProvider.System;
+
+    private bool TypeAheadActive() =>
+        _typedLength > 0 && Clock.GetElapsedTime(_typedAt) <= TimeSpan.FromMilliseconds(TypeAheadMilliseconds);
+
+    // Typing letters jumps to the next item whose text starts with them. The same letter again moves to the next item with
+    // that letter. A pause of half a second starts the word again.
+    private int TypeAhead(char key)
+    {
+        if (!TypeAheadActive())
+            _typedLength = 0;
+
+        _typedAt = Clock.GetTimestamp();
+        if (_typedLength < _typed.Length)
+            _typed[_typedLength++] = key;
+
+        var typed = new ReadOnlySpan<char>(_typed, 0, _typedLength);
+        var repeated = true;
+        for (var index = 1; index < typed.Length; index++)
+        {
+            if (typed[index] != typed[0])
+            {
+                repeated = false;
+                break;
+            }
+        }
+
+        var needle = repeated ? typed[..1] : typed;
+        var texts = EnsureTexts();
+        var count = texts.Length;
+        var start = repeated || typed.Length == 1 ? _active + 1 : Math.Max(_active, 0);
+        for (var step = 0; step < count; step++)
+        {
+            var index = (start + step) % count;
+            if (!IsDisabledAt(index) && texts[index].AsSpan().StartsWith(needle, StringComparison.CurrentCultureIgnoreCase))
+                return index;
+        }
+
+        return -1;
+    }
+
+    // ---- Filter ----
+
+    private async Task OnFilterInputAsync(ChangeEventArgs args)
+    {
+        _filterText = args.Value?.ToString() ?? string.Empty;
+        CancelFilterDelay();
+        var source = new CancellationTokenSource();
+        _filterDelay = source;
+        try
+        {
+            await Task.Delay(FilterDelayMilliseconds, source.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        if (_isDisposed || source.IsCancellationRequested)
+            return;
+
+        _filter = _filterText.Trim();
+        RebuildView();
+        if (Virtualize)
+            SyncWindow();
+
+        _announcement = FormatCount(FilterCountText ?? "Items shown: {0}", _view.Count);
+    }
+
+    private async Task OnFilterKeyDownAsync(KeyboardEventArgs args)
+    {
+        if (args.Key != "ArrowDown" || _view.Count == 0)
+            return;
+
+        var first = NextEnabled(-1, +1);
+        if (first >= 0 && _active < 0)
+            SetActive(first, moveAnchor: true);
+
+        try
+        {
+            await Js.InvokeVoidAsync("quasarUi.focus", ListId);
+        }
+        catch (Exception ex) when (ex is JSException or InvalidOperationException or JSDisconnectedException or OperationCanceledException)
+        {
+            // Focus is a courtesy. Prerendering and a lost circuit have no DOM to focus.
+        }
+    }
+
+    private void CancelFilterDelay()
+    {
+        var source = _filterDelay;
+        if (source is null)
+            return;
+
+        _filterDelay = null;
+        source.Cancel();
+        source.Dispose();
+    }
+
+    // A text that is not a valid format must not take the page down, so the text is used as it is.
+    private static string FormatCount(string template, int count)
+    {
+        try
+        {
+            return string.Format(CultureInfo.CurrentCulture, template, count);
+        }
+        catch (FormatException)
+        {
+            return template;
+        }
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        _isDisposed = true;
+        CancelFilterDelay();
+        if (_windowAttachStarted)
+            _ = DetachWindowAsync(ListId);
+
+        _windowReference?.Dispose();
+    }
+
+    // Dispose cannot wait for the browser. The call is awaited here so that a failure is seen and dropped, not left unobserved.
+    private async Task DetachWindowAsync(string listId)
+    {
+        try
+        {
+            await Js.InvokeVoidAsync("quasarUi.windows.detach", listId);
+        }
+        catch (Exception ex) when (ex is JSException or InvalidOperationException or JSDisconnectedException or OperationCanceledException)
+        {
+            // The page is already gone.
+        }
+    }
+}

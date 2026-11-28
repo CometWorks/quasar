@@ -1,0 +1,94 @@
+@namespace Quasar.Ui.Components
+@using Quasar.Ui
+@inject IServiceProvider Services
+
+@if (HasImage)
+{
+    <span class="@CssClass" role="img" aria-label="@Name" @attributes="AdditionalAttributes"><img src="@ImageUrl" alt="" loading="lazy" referrerpolicy="no-referrer" /></span>
+}
+else
+{
+    <span class="@CssClass" role="img" aria-label="@Name" @attributes="AdditionalAttributes"><span aria-hidden="true">@Initials</span></span>
+}
+
+@code {
+    /// <summary>The person or thing the avatar stands for. It is the accessible name and the source of the initials.</summary>
+    [Parameter, EditorRequired] public string Name { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Optional picture. A relative path is rendered. An http(s) address on another site is rendered only when
+    /// <see cref="AllowRemoteImage"/> is on; until then the initials are shown.
+    /// </summary>
+    [Parameter] public string? ImageUrl { get; set; }
+
+    /// <summary>
+    /// Allows <see cref="ImageUrl"/> to be an http(s) address on another site. Defaults to <c>false</c>. The viewer's
+    /// browser fetches such a picture straight from that site, which tells the site who is looking (a tracking pixel
+    /// works the same way), so turn this on only for addresses you trust, never for text a user typed.
+    /// </summary>
+    [Parameter] public bool AllowRemoteImage { get; set; }
+
+    /// <summary>Control size.</summary>
+    [Parameter] public QuasarSize Size { get; set; }
+
+    /// <summary>Semantic colour role of the initials background.</summary>
+    [Parameter] public QuasarTone Tone { get; set; }
+
+    /// <summary>Additional class applied to the avatar.</summary>
+    [Parameter] public string? Class { get; set; }
+
+    /// <summary>Additional attributes forwarded to the avatar.</summary>
+    [Parameter(CaptureUnmatchedValues = true)]
+    public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+
+    private QuasarWarnings? _warnings;
+
+    // Reports mistakes in the page's parameters or data to the host's log, once per mistake; created on the first one.
+    private QuasarWarnings Warnings => _warnings ??= new QuasarWarnings(Services, GetType());
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        // A name bound to data that has none is a mistake in the page, not a reason to stop drawing it.
+        if (string.IsNullOrWhiteSpace(Name))
+            Warnings.Once("name", "Quasar QuasarAvatar: Name is empty, so the avatar has no accessible name and shows \"?\". Give every avatar a Name.");
+    }
+
+    private bool HasImage => !string.IsNullOrWhiteSpace(ImageUrl) && QuasarUrlSafety.IsSafeImageSource(ImageUrl)
+        && (AllowRemoteImage || !QuasarUrlSafety.IsRemote(ImageUrl));
+
+    private string Initials
+    {
+        get
+        {
+            var words = (Name ?? string.Empty).Split([' ', '\t', '-', '_', '.'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            return words.Length switch
+            {
+                0 => "?",
+                1 => FirstLetter(words[0]),
+                _ => FirstLetter(words[0]) + FirstLetter(words[^1]),
+            };
+        }
+    }
+
+    private static string FirstLetter(string word)
+    {
+        var info = new System.Globalization.StringInfo(word);
+        return info.LengthInTextElements == 0
+            ? string.Empty
+            : info.SubstringByTextElements(0, 1).ToUpperInvariant();
+    }
+
+    private string CssClass
+    {
+        get
+        {
+            var classes = "quasar-avatar";
+            if (QuasarClasses.Tone(Tone) is { } tone)
+                classes += " " + tone;
+            if (QuasarClasses.Size(Size) is { } size)
+                classes += " " + size;
+            return string.IsNullOrWhiteSpace(Class) ? classes : classes + " " + Class;
+        }
+    }
+}

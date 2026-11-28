@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>Quasar.Ui.Testing</AssemblyName>
+    <RootNamespace>Quasar.Ui.Testing</RootNamespace>
+    <PackageId>Quasar.Ui.Testing</PackageId>
+    <Description>bUnit helpers for testing Quasar UI plugins that use the native controls.</Description>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="bunit" Version="2.10.3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Quasar.Ui.Abstractions\Quasar.Ui.Abstractions.csproj" />
+  </ItemGroup>
+
+</Project>

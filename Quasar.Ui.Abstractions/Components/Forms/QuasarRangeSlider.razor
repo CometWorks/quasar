@@ -1,0 +1,191 @@
+@namespace Quasar.Ui.Components
+@inherits QuasarFieldBase<QuasarRange>
+@using System.Globalization
+
+<div class="@FieldClass quasar-slider quasar-range-slider" aria-busy="@(IsValidating ? "true" : null)">
+    @if (!string.IsNullOrWhiteSpace(Label))
+    {
+        <span id="@FieldId-label" class="quasar-input-label">
+            @Label
+            @if (Required)
+            {
+                <span class="quasar-input-required" aria-hidden="true">*</span>
+            }
+        </span>
+    }
+
+    <div class="quasar-slider-row">
+        <div class="quasar-range-track @(Ticks > 0 ? "has-ticks" : null)" style="@TrackStyle" role="group" aria-labelledby="@(string.IsNullOrWhiteSpace(Label) ? null : FieldId + "-label")">
+            <input @key="(_lowKey, 0)"
+                   @ref="_lowInput"
+                   id="@FieldId"
+                   type="range"
+                   min="@Number(Lowest)"
+                   max="@Number(Highest)"
+                   step="@Number(Step)"
+                   value="@Number(Current.Low)"
+                   disabled="@(Disabled || ReadOnly)"
+                   aria-label="@MinimumLabel"
+                   aria-invalid="@(Errors.Count > 0 ? "true" : null)"
+                   aria-describedby="@DescribedBy"
+                   @onchange="OnLowChangedAsync"
+                   @onblur="OnBlurAsync"
+                   @attributes="AdditionalAttributes" />
+            <input @key="(_highKey, 1)"
+                   @ref="_highInput"
+                   type="range"
+                   min="@Number(Lowest)"
+                   max="@Number(Highest)"
+                   step="@Number(Step)"
+                   value="@Number(Current.High)"
+                   disabled="@(Disabled || ReadOnly)"
+                   aria-label="@MaximumLabel"
+                   aria-invalid="@(Errors.Count > 0 ? "true" : null)"
+                   aria-describedby="@DescribedBy"
+                   @onchange="OnHighChangedAsync"
+                   @onblur="OnBlurAsync" />
+        </div>
+        @if (ShowValue)
+        {
+            <output class="quasar-slider-value quasar-range-value" for="@FieldId">@Number(Current.Low)@Unit &ndash; @Number(Current.High)@Unit</output>
+        }
+    </div>
+
+    <QuasarFieldMessages Hint="@Hint" HintId="@HintId" MessagesId="@MessagesId" Errors="@Errors" Messages="@Messages" ShowMessages="@ShowMessages" Reserve="@ReserveMessages" />
+</div>
+
+@code {
+    /// <summary>The smallest value either thumb can take.</summary>
+    [Parameter] public double Min { get; set; }
+
+    /// <summary>The largest value either thumb can take.</summary>
+    [Parameter] public double Max { get; set; } = 100;
+
+    /// <summary>The distance between values.</summary>
+    [Parameter] public double Step { get; set; } = 1;
+
+    /// <summary>Shows the chosen range beside the slider.</summary>
+    [Parameter] public bool ShowValue { get; set; } = true;
+
+    /// <summary>Text shown after each value, for example <c language="text">%</c>.</summary>
+    [Parameter] public string? Unit { get; set; }
+
+    /// <summary>
+    /// Draws tick marks, this many intervals along the track. 0, the default, draws none.
+    /// </summary>
+    [Parameter] public int Ticks { get; set; }
+
+    /// <summary>Accessible name of the lower thumb.</summary>
+    [Parameter] public string MinimumLabel { get; set; } = "Minimum";
+
+    /// <summary>Accessible name of the upper thumb.</summary>
+    [Parameter] public string MaximumLabel { get; set; } = "Maximum";
+
+    // A native range input does not hold itself back, and Blazor sends nothing when the value it renders is
+    // unchanged, so a thumb dragged past the other one is drawn again from scratch.
+    private ElementReference _lowInput;
+    private ElementReference _highInput;
+    private bool _refocusLow;
+    private bool _refocusHigh;
+
+    // Putting a thumb back replaces its element, which drops the focus. It goes back to the new element.
+    /// <inheritdoc />
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        try
+        {
+            if (_refocusLow)
+            {
+                _refocusLow = false;
+                await _lowInput.FocusAsync();
+            }
+
+            if (_refocusHigh)
+            {
+                _refocusHigh = false;
+                await _highInput.FocusAsync();
+            }
+        }
+        catch (Exception ex) when (ex is Microsoft.JSInterop.JSException or InvalidOperationException or Microsoft.JSInterop.JSDisconnectedException or OperationCanceledException)
+        {
+            // Focus is a courtesy.
+        }
+    }
+
+    private int _lowKey;
+    private int _highKey;
+
+    private double Lowest => Math.Min(Min, Max);
+
+    private double Highest => Math.Max(Min, Max);
+
+    // Both thumbs always sit inside the range, with the lower one at or below the upper one.
+    private QuasarRange Current
+    {
+        get
+        {
+            var low = Math.Clamp(CurrentValue.Low, Lowest, Highest);
+            var high = Math.Clamp(CurrentValue.High, Lowest, Highest);
+            return low <= high ? new QuasarRange(low, high) : new QuasarRange(high, low);
+        }
+    }
+
+    private string TrackStyle
+    {
+        get
+        {
+            var span = Highest - Lowest;
+            var low = span <= 0 ? 0 : (Current.Low - Lowest) / span * 100;
+            var high = span <= 0 ? 100 : (Current.High - Lowest) / span * 100;
+            var style = $"--quasar-range-low:{Percent(low)};--quasar-range-high:{Percent(high)}";
+            return Ticks > 0 ? $"{style};--quasar-slider-ticks:{Math.Clamp(Ticks, 1, 100).ToString(CultureInfo.InvariantCulture)}" : style;
+        }
+    }
+
+    private static string Percent(double value) => value.ToString("0.##", CultureInfo.InvariantCulture) + "%";
+
+    private static string Number(double value) => (value == 0 ? 0 : value).ToString("R", CultureInfo.InvariantCulture);
+
+    private Task OnLowChangedAsync(ChangeEventArgs args)
+    {
+        if (!TryRead(args, out var low))
+            return Task.CompletedTask;
+
+        var kept = Math.Min(low, Current.High);
+        if (low > Current.High)
+        {
+            _lowKey++;
+            _refocusLow = true;
+        }
+
+        return SetValueAsync(new QuasarRange(kept, Current.High));
+    }
+
+    private Task OnHighChangedAsync(ChangeEventArgs args)
+    {
+        if (!TryRead(args, out var high))
+            return Task.CompletedTask;
+
+        var kept = Math.Max(high, Current.Low);
+        if (high < Current.Low)
+        {
+            _highKey++;
+            _refocusHigh = true;
+        }
+
+        return SetValueAsync(new QuasarRange(Current.Low, kept));
+    }
+
+    private bool TryRead(ChangeEventArgs args, out double value)
+    {
+        if (double.TryParse(args.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)
+            && !double.IsNaN(parsed) && !double.IsInfinity(parsed))
+        {
+            value = Math.Clamp(parsed, Lowest, Highest);
+            return true;
+        }
+
+        value = default;
+        return false;
+    }
+}

@@ -137,9 +137,36 @@ public sealed class QuasarTableTests
             .Add(p => p.Items, Rows)
             .Add(p => p.RowKey, row => row.Name)
             .Add(p => p.HeaderContent, Header())
-            .Add(p => p.RowTemplate, RowTemplate()));
+            .Add(p => p.RowTemplate, row => builder =>
+            {
+                builder.OpenElement(0, "td");
+                builder.OpenComponent<InstanceCell>(1);
+                builder.AddComponentParameter(2, nameof(InstanceCell.Name), row.Name);
+                builder.CloseComponent();
+                builder.CloseElement();
+            }));
 
-        Assert.Equal(3, cut.FindAll("tbody tr").Count);
+        // Each row's cell is a component with its own instance number; the number must move with the row when the order changes.
+        var before = cut.FindAll("tbody td").Select(cell => cell.TextContent).ToDictionary(text => text.Split('#')[0], StringComparer.Ordinal);
+
+        cut.Find("th .quasar-table-sort").Click();
+        cut.Find("th .quasar-table-sort").Click();
+
+        var after = cut.FindAll("tbody td").Select(cell => cell.TextContent).ToArray();
+        Assert.StartsWith("Charlie#", after[0], StringComparison.Ordinal);
+        Assert.All(after, text => Assert.Equal(before[text.Split('#')[0]], text));
+    }
+
+    // A cell with state of its own: the number of the component instance that draws it.
+    private sealed class InstanceCell : ComponentBase
+    {
+        private static int _created;
+        private readonly int _instance = Interlocked.Increment(ref _created);
+
+        [Parameter] public string Name { get; set; } = string.Empty;
+
+        protected override void BuildRenderTree(Microsoft.AspNetCore.Components.Rendering.RenderTreeBuilder builder) =>
+            builder.AddContent(0, $"{Name}#{_instance.ToString(System.Globalization.CultureInfo.InvariantCulture)}");
     }
 
     [Fact]
@@ -191,7 +218,7 @@ public sealed class QuasarTableTests
             .Add(p => p.OnRowClick, EventCallback.Factory.Create<Row>(this, row => clicked = row))
             .Add(p => p.RowTemplate, RowTemplate()));
 
-        cut.FindAll("tbody tr")[1].Click();
+        cut.FindAll("tbody tr")[1].TriggerEvent("onquasarrowclick", EventArgs.Empty);
 
         Assert.Equal(Rows[1], clicked);
         Assert.Contains("quasar-table-row-clickable", cut.FindAll("tbody tr")[0].ClassList, StringComparer.Ordinal);
@@ -206,6 +233,7 @@ public sealed class QuasarTableTests
             .Add(p => p.RowTemplate, RowTemplate()));
 
         Assert.DoesNotContain("blazor:onclick", cut.Find("tbody").InnerHtml, StringComparison.Ordinal);
+        Assert.DoesNotContain("blazor:onquasarrowclick", cut.Find("tbody").InnerHtml, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -226,16 +254,21 @@ public sealed class QuasarTableTests
     }
 
     [Fact]
-    public void ItemsAndLoadDataTogetherAreRejected()
+    public async Task ItemsAndLoadDataTogetherUseLoadDataAndTheLogSaysSo()
     {
-        using var context = new BunitContext();
+        using var capture = new QuasarTraceCapture();
+        await using var context = new BunitContext();
+        var served = new[] { new Row("Served", 1) };
 
-        var exception = Assert.ThrowsAny<Exception>(() =>
-            context.Render<QuasarTable<Row>>(parameters => parameters
-                .Add(p => p.Items, Rows)
-                .Add(p => p.LoadData, (_, _) => Task.FromResult(new QuasarTableData<Row>(Rows, Rows.Count)))));
+        using var cut = context.Render<QuasarTable<Row>>(parameters => parameters
+            .Add(p => p.Items, Rows)
+            .Add(p => p.LoadData, (_, _) => Task.FromResult(new QuasarTableData<Row>(served, served.Length)))
+            .Add(p => p.HeaderContent, Header())
+            .Add(p => p.RowTemplate, RowTemplate()));
 
-        Assert.Contains("either Items or LoadData", exception.ToString(), StringComparison.Ordinal);
+        await cut.WaitForAssertionAsync(() => Assert.Single(cut.FindAll("tbody tr")));
+        Assert.Contains("Served", cut.Find("tbody tr").TextContent, StringComparison.Ordinal);
+        Assert.Contains(capture.Messages, message => message.Contains("Items and LoadData are both set", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -296,7 +329,7 @@ public sealed class QuasarTableTests
     {
         var rows = new[] { new Row("b", 1), new Row("a", 2) };
 
-        RenderFragment Header(bool sortable) => builder =>
+        static RenderFragment Header(bool sortable) => builder =>
         {
             builder.OpenComponent<QuasarTableColumn<Row>>(0);
             builder.AddAttribute(1, "Title", "Name");
@@ -334,14 +367,13 @@ public sealed class QuasarTableTests
     {
         var rows = new[] { new Row("b", 1), new Row("a", 2) };
 
-        RenderFragment Header(bool withNameColumn) => builder =>
+        static RenderFragment Header(bool withNameColumn) => builder =>
         {
-            var sequence = 0;
             if (withNameColumn)
             {
-                builder.OpenComponent<QuasarTableColumn<Row>>(sequence++);
-                builder.AddAttribute(sequence++, "Title", "Name");
-                builder.AddAttribute(sequence++, "SortBy", (Func<Row, object?>)(row => row.Name));
+                builder.OpenComponent<QuasarTableColumn<Row>>(0);
+                builder.AddAttribute(1, "Title", "Name");
+                builder.AddAttribute(2, "SortBy", (Func<Row, object?>)(row => row.Name));
                 builder.CloseComponent();
             }
 
@@ -377,7 +409,7 @@ public sealed class QuasarTableTests
     {
         var states = new List<QuasarTableState>();
 
-        RenderFragment Header(string? sortKey) => builder =>
+        static RenderFragment Header(string? sortKey) => builder =>
         {
             builder.OpenComponent<QuasarTableColumn<Row>>(0);
             builder.AddAttribute(1, "Title", "Name");
@@ -461,30 +493,40 @@ public sealed class QuasarTableTests
         var rows = new[] { new Row("b", 1), new Row("a", 2) };
 
         // A different sequence number makes the table create a new column and dispose the old one.
-        RenderFragment Header(int sequence) => builder =>
+        static RenderFragment Header(bool second) => builder =>
         {
-            builder.OpenComponent<QuasarTableColumn<Row>>(sequence);
-            builder.AddAttribute(sequence + 1, "Title", "Name");
-            builder.AddAttribute(sequence + 2, "SortBy", (Func<Row, object?>)(row => row.Name));
+            if (second)
+            {
+                builder.OpenComponent<QuasarTableColumn<Row>>(10);
+                builder.AddAttribute(11, "Title", "Name");
+                builder.AddAttribute(12, "SortBy", (Func<Row, object?>)(row => row.Name));
+            }
+            else
+            {
+                builder.OpenComponent<QuasarTableColumn<Row>>(0);
+                builder.AddAttribute(1, "Title", "Name");
+                builder.AddAttribute(2, "SortBy", (Func<Row, object?>)(row => row.Name));
+            }
+
             builder.CloseComponent();
         };
 
-        using var context = new BunitContext();
+        await using var context = new BunitContext();
         using var cut = context.Render<QuasarTable<Row>>(parameters => parameters
             .Add(p => p.Items, rows)
-            .Add(p => p.HeaderContent, Header(0))
+            .Add(p => p.HeaderContent, Header(false))
             .Add(p => p.RowTemplate, RowTemplate()));
 
-        cut.Find("th .quasar-table-sort").Click();
+        await cut.Find("th .quasar-table-sort").ClickAsync();
         Assert.StartsWith("a", cut.FindAll("tbody tr")[0].TextContent, StringComparison.Ordinal);
 
         cut.Render(parameters => parameters
             .Add(p => p.Items, rows)
-            .Add(p => p.HeaderContent, Header(10))
+            .Add(p => p.HeaderContent, Header(true))
             .Add(p => p.RowTemplate, RowTemplate()));
         cut.Render(parameters => parameters
             .Add(p => p.Items, rows)
-            .Add(p => p.HeaderContent, Header(10))
+            .Add(p => p.HeaderContent, Header(true))
             .Add(p => p.RowTemplate, RowTemplate()));
 
         // The table decides whether to drop the sort one step after the render that removed
@@ -518,13 +560,13 @@ public sealed class QuasarTableTests
     }
 
     [Fact]
-    public void LoadDataShowsALoadingStateInsteadOfTheEmptyMessage()
+    public async Task LoadDataShowsALoadingStateInsteadOfTheEmptyMessage()
     {
         var pending = new TaskCompletionSource<QuasarTableData<Row>>();
 
-        using var context = new BunitContext();
+        await using var context = new BunitContext();
         using var cut = context.Render<QuasarTable<Row>>(parameters => parameters
-            .Add(p => p.LoadData, (_, _) => pending.Task)
+            .Add(p => p.LoadData, async (_, _) => await pending.Task.WaitAsync(CancellationToken.None))
             .Add(p => p.EmptyContent, builder => builder.AddContent(0, "Nothing here."))
             .Add(p => p.RowTemplate, RowTemplate()));
 
@@ -534,7 +576,7 @@ public sealed class QuasarTableTests
 
         pending.SetResult(new QuasarTableData<Row>([], 0));
 
-        cut.WaitForAssertion(() =>
+        await cut.WaitForAssertionAsync(() =>
         {
             Assert.Contains("Nothing here.", cut.Markup, StringComparison.Ordinal);
             Assert.Null(cut.Find(".quasar-table-wrap").GetAttribute("aria-busy"));
@@ -557,26 +599,26 @@ public sealed class QuasarTableTests
     }
 
     [Fact]
-    public void StaleLoadIsDiscarded()
+    public async Task StaleLoadIsDiscarded()
     {
         var first = new TaskCompletionSource<QuasarTableData<Row>>();
         var calls = 0;
 
-        using var context = new BunitContext();
+        await using var context = new BunitContext();
         using var cut = context.Render<QuasarTable<Row>>(parameters => parameters
             .Add(p => p.RowsPerPage, 1)
             .Add(p => p.HeaderContent, Header())
             .Add(p => p.RowTemplate, RowTemplate())
-            .Add(p => p.LoadData, (state, _) => ++calls == 1
-                ? first.Task
-                : Task.FromResult(new QuasarTableData<Row>([Rows[2]], Rows.Count))));
+            .Add(p => p.LoadData, async (state, _) => ++calls == 1
+                ? await first.Task.WaitAsync(CancellationToken.None)
+                : new QuasarTableData<Row>([Rows[2]], Rows.Count)));
 
-        cut.InvokeAsync(() => cut.Instance.ReloadAsync());
-        cut.WaitForAssertion(() => Assert.Contains("Charlie", cut.Markup, StringComparison.Ordinal));
+        await cut.InvokeAsync(() => cut.Instance.ReloadAsync());
+        await cut.WaitForAssertionAsync(() => Assert.Contains("Charlie", cut.Markup, StringComparison.Ordinal));
 
         first.SetResult(new QuasarTableData<Row>([Rows[0]], Rows.Count));
 
-        cut.WaitForAssertion(() =>
+        await cut.WaitForAssertionAsync(() =>
         {
             Assert.Contains("Charlie", cut.Markup, StringComparison.Ordinal);
             Assert.DoesNotContain("Alpha", cut.Markup, StringComparison.Ordinal);

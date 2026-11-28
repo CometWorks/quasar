@@ -1,0 +1,492 @@
+@namespace Quasar.Ui.Components
+@typeparam T
+@inject IServiceProvider QuasarServices
+
+<ul class="quasar-tree @Class"
+    role="tree"
+    aria-label="@Label"
+    data-quasar-capture-keys="tree"
+    data-quasar-mirror-keys
+    @onkeydown="OnKeyDownAsync"
+    @attributes="AdditionalAttributes">
+    @{
+        var roots = RootList();
+        _nodeCount = 0;
+        _path.Clear();
+        _drawn.Clear();
+        SiblingKeys(1).Clear();
+    }
+    @for (var index = 0; index < roots.Count; index++)
+    {
+        @Node(roots[index], 1, index + 1, roots.Count)
+    }
+</ul>
+
+@code {
+    // A tree deeper than this shows no more levels, so data that loops back on itself cannot hang the page.
+    private const int MaxDepth = 64;
+
+    // The most rows one render draws or one keyboard walk visits, so data that is far too large cannot freeze the page.
+    private const int MaxNodes = 5_000;
+
+    // The keys from the top down to the item being drawn: a child that is already on this path is a loop and is skipped.
+    private readonly HashSet<string> _path = new(StringComparer.Ordinal);
+    private int _nodeCount;
+
+    // The keys of the items the last render drew, noted while drawing so the element references can be pruned without
+    // walking the tree again.
+    private readonly HashSet<string> _drawn = new(StringComparer.Ordinal);
+
+    private readonly HashSet<string> _expanded = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _checked = new(StringComparer.Ordinal);
+    private IEnumerable<string>? _lastChecked;
+    private readonly Dictionary<string, ElementReference> _refs = new(StringComparer.Ordinal);
+    private string? _focusKey;
+    private string? _pendingFocus;
+    private bool _seeded;
+
+    /// <summary>The top-level items.</summary>
+    [Parameter] public IEnumerable<T>? Items { get; set; }
+
+    /// <summary>
+    /// Returns the children of an item, or nothing for a leaf. Data that loops back on itself is cut
+    /// where it returns to an item above it, levels deeper than 64 are not shown, and no more than 5,000 rows are
+    /// drawn at once, so such data cannot hang the page.
+    /// </summary>
+    [Parameter, EditorRequired] public Func<T, IEnumerable<T>?> Children { get; set; } = _ => null;
+
+    /// <summary>Returns a key that is unique in the whole tree and stays the same while the item exists.</summary>
+    [Parameter, EditorRequired] public Func<T, string> Key { get; set; } = item => item?.ToString() ?? string.Empty;
+
+    /// <summary>How an item looks. Defaults to the text from <see cref="Text"/>.</summary>
+    [Parameter] public RenderFragment<T>? ItemTemplate { get; set; }
+
+    /// <summary>The text of an item when no <see cref="ItemTemplate"/> is given. Defaults to the item's text form.</summary>
+    [Parameter] public Func<T, string>? Text { get; set; }
+
+    /// <summary>The key of the selected item.</summary>
+    [Parameter] public string? SelectedKey { get; set; }
+
+    /// <summary>Raised when the user selects an item.</summary>
+    [Parameter] public EventCallback<string?> SelectedKeyChanged { get; set; }
+
+    /// <summary>Raised when the user activates an item with Enter, Space or a click.</summary>
+    [Parameter] public EventCallback<T> OnItemActivated { get; set; }
+
+    /// <summary>
+    /// Says whether an item can be opened before its children are loaded. Use it with
+    /// <see cref="OnExpand"/> for a tree that loads a level when the user opens it. By default an
+    /// item can be opened when <see cref="Children"/> returns something.
+    /// </summary>
+    [Parameter] public Func<T, bool>? HasChildren { get; set; }
+
+    /// <summary>
+    /// Raised each time the user opens an item, before its children are shown. Load the children into
+    /// your data here; the tree then draws them.
+    /// </summary>
+    [Parameter] public EventCallback<T> OnExpand { get; set; }
+
+    /// <summary>
+    /// Puts a checkbox before every item. The Space key then ticks the item instead of selecting it.
+    /// Ticking a parent does not tick its children; apply that rule in
+    /// <see cref="CheckedKeysChanged"/> if you want it.
+    /// </summary>
+    [Parameter] public bool ShowCheckboxes { get; set; }
+
+    /// <summary>The keys of the ticked items.</summary>
+    [Parameter] public IEnumerable<string>? CheckedKeys { get; set; }
+
+    /// <summary>Raised with the keys of all ticked items when the user ticks or unticks one.</summary>
+    [Parameter] public EventCallback<IReadOnlyCollection<string>> CheckedKeysChanged { get; set; }
+
+    /// <summary>Keys of the items that start expanded.</summary>
+    [Parameter] public IEnumerable<string>? InitiallyExpanded { get; set; }
+
+    /// <summary>Accessible name of the tree.</summary>
+    [Parameter, EditorRequired] public string Label { get; set; } = string.Empty;
+
+    /// <summary>Additional class applied to the tree.</summary>
+    [Parameter] public string? Class { get; set; }
+
+    /// <summary>Additional attributes forwarded to the tree.</summary>
+    [Parameter(CaptureUnmatchedValues = true)]
+    public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        if (!_seeded)
+        {
+            _seeded = true;
+            if (InitiallyExpanded is not null)
+            {
+                foreach (var key in InitiallyExpanded)
+                    _expanded.Add(key);
+            }
+        }
+
+        if (!ReferenceEquals(CheckedKeys, _lastChecked))
+        {
+            _lastChecked = CheckedKeys;
+            _checked.Clear();
+            foreach (var key in CheckedKeys ?? [])
+                _checked.Add(key);
+        }
+
+        var roots = RootList();
+        if (_focusKey is null || Find(_focusKey) is null)
+            _focusKey = SelectedKey is not null && Find(SelectedKey) is not null
+                ? SelectedKey
+                : roots.Count > 0 ? Key(roots[0]) : null;
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // Element references of items that are no longer rendered are dropped, so the
+        // map does not grow with every key the tree has ever shown.
+        if (_refs.Count > 64 && _refs.Count > _drawn.Count)
+        {
+            foreach (var stale in _refs.Keys.Where(key => !_drawn.Contains(key)).ToList())
+                _refs.Remove(stale);
+        }
+
+        if (_pendingFocus is { } key && _refs.TryGetValue(key, out var element))
+        {
+            _pendingFocus = null;
+            try
+            {
+                await element.FocusAsync();
+            }
+            catch (Exception ex) when (ex is JSException or InvalidOperationException or JSDisconnectedException or OperationCanceledException)
+            {
+                // Focus is a courtesy; the item may have gone in the same render.
+            }
+        }
+    }
+
+    private IReadOnlyList<T> RootList() => Items as IReadOnlyList<T> ?? Items?.ToList() ?? [];
+
+    private IReadOnlyList<T> ChildList(T item) => Children(item) is { } children
+        ? children as IReadOnlyList<T> ?? children.ToList()
+        : [];
+
+    // The children the tree draws under an item: an item listed as its own child is not one of them.
+    private List<T> OwnChildren(T item, string key) =>
+        ChildList(item).Where(child => !string.Equals(Key(child), key, StringComparison.Ordinal)).ToList();
+
+    private bool HasKids(T item, int level, IReadOnlyList<T> children) =>
+        level < MaxDepth && (children.Count > 0 || (HasChildren?.Invoke(item) ?? false));
+
+    private async Task ExpandAsync(T item)
+    {
+        if (_expanded.Add(Key(item)))
+            await OnExpand.InvokeAsync(item);
+    }
+
+    private async Task CheckAsync(T item)
+    {
+        // A click on an earlier handler id or a forged event can name an item the tree no longer shows, or arrive after the
+        // checkboxes were turned off.
+        var key = Key(item);
+        if (!ShowCheckboxes || !IsShown(key))
+            return;
+
+        if (!_checked.Remove(key))
+            _checked.Add(key);
+
+        await CheckedKeysChanged.InvokeAsync(_checked.ToList());
+    }
+
+    private string TextOf(T item) => Text?.Invoke(item) ?? item?.ToString() ?? string.Empty;
+
+    private QuasarWarnings? _warnings;
+
+    private QuasarWarnings Warnings => _warnings ??= new QuasarWarnings(QuasarServices, GetType());
+
+    // One set of keys per depth: siblings are drawn depth first, so a set is reused for every group at that depth.
+    private readonly List<HashSet<string>> _siblingKeys = [];
+
+    private HashSet<string> SiblingKeys(int level)
+    {
+        while (_siblingKeys.Count < level)
+            _siblingKeys.Add(new HashSet<string>(StringComparer.Ordinal));
+
+        return _siblingKeys[level - 1];
+    }
+
+    // Blazor throws while drawing when two siblings have the same key, so a key used twice among siblings is replaced by the
+    // item's position for that render, and written to the log once.
+    private object RenderKey(string? key, int level, int position)
+    {
+        if (key is not null && SiblingKeys(level).Add(key))
+            return key;
+
+        if (Warnings.Claim("sibling-key", key is null ? "null" : "duplicate"))
+        {
+            Warnings.Warning(key is null
+                ? "Quasar QuasarTreeView: Key gave no key for an item; it is matched by position."
+                : "Quasar QuasarTreeView: two sibling items have the same Key; they are matched by position. Give every item its own Key.");
+        }
+
+        return new QuasarDrawnPosition(position);
+    }
+
+    private RenderFragment Node(T item, int level, int position, int size) => builder =>
+    {
+        var key = Key(item);
+        if (++_nodeCount > MaxNodes)
+            return;
+
+        _drawn.Add(key);
+
+        // A child that is already on the path above, or is the item itself, is a loop: it is not drawn under the item.
+        var children = level < MaxDepth
+            ? ChildList(item).Where(child => Key(child) is var childKey && !_path.Contains(childKey) && !string.Equals(childKey, key, StringComparison.Ordinal)).ToList()
+            : [];
+        var hasChildren = HasKids(item, level, children);
+        var expanded = hasChildren && _expanded.Contains(key);
+        var selected = string.Equals(key, SelectedKey, StringComparison.Ordinal);
+
+        builder.OpenElement(0, "li");
+        builder.SetKey(RenderKey(key, level, position));
+        builder.AddAttribute(1, "role", "treeitem");
+        builder.AddAttribute(3, "aria-level", level);
+        builder.AddAttribute(4, "aria-setsize", size);
+        builder.AddAttribute(5, "aria-posinset", position);
+        builder.AddAttribute(6, "aria-selected", selected ? "true" : "false");
+        if (hasChildren)
+            builder.AddAttribute(7, "aria-expanded", expanded ? "true" : "false");
+        builder.AddAttribute(8, "tabindex", string.Equals(key, _focusKey, StringComparison.Ordinal) ? "0" : "-1");
+        builder.AddAttribute(9, "class", "quasar-tree-item" + (selected ? " is-selected" : string.Empty));
+        builder.AddAttribute(10, "onclick", EventCallback.Factory.Create<MouseEventArgs>(this, () => ActivateAsync(item)));
+        builder.AddEventStopPropagationAttribute(11, "onclick", true);
+        builder.AddElementReferenceCapture(12, element => _refs[key] = element);
+
+        builder.OpenElement(13, "div");
+        builder.AddAttribute(14, "class", "quasar-tree-row");
+        builder.AddAttribute(15, "style", $"padding-inline-start:{(level - 1) * 16}px");
+
+        builder.OpenElement(16, "span");
+        builder.AddAttribute(17, "class", "quasar-tree-toggle");
+        builder.AddAttribute(18, "aria-hidden", "true");
+        if (hasChildren)
+        {
+            builder.AddAttribute(19, "onclick", EventCallback.Factory.Create<MouseEventArgs>(this, () => ToggleAsync(item)));
+            builder.AddEventStopPropagationAttribute(20, "onclick", true);
+            builder.OpenComponent<QuasarIcon>(21);
+            builder.AddComponentParameter(22, nameof(QuasarIcon.Icon), expanded ? QuasarIcons.ExpandMore : QuasarIcons.ChevronRight);
+            builder.CloseComponent();
+        }
+
+        builder.CloseElement();
+
+        if (ShowCheckboxes)
+        {
+            var text = TextOf(item);
+            builder.OpenElement(40, "input");
+            builder.AddAttribute(41, "type", "checkbox");
+            builder.AddAttribute(42, "class", "quasar-tree-check");
+            builder.AddAttribute(43, "tabindex", "-1");
+            builder.AddAttribute(44, "aria-label", text);
+            builder.AddAttribute(45, "checked", _checked.Contains(key));
+            builder.AddAttribute(46, "onchange", EventCallback.Factory.Create<ChangeEventArgs>(this, () => CheckAsync(item)));
+            builder.AddEventStopPropagationAttribute(47, "onclick", true);
+            builder.AddEventStopPropagationAttribute(48, "onkeydown", true);
+            builder.CloseElement();
+        }
+
+        builder.OpenElement(23, "span");
+        builder.AddAttribute(24, "class", "quasar-tree-label");
+        // Keys pressed in interactive content of an item are not tree navigation.
+        builder.AddEventStopPropagationAttribute(30, "onkeydown", true);
+        if (ItemTemplate is not null)
+            builder.AddContent(25, ItemTemplate(item));
+        else
+            builder.AddContent(26, TextOf(item));
+        builder.CloseElement();
+
+        builder.CloseElement();
+
+        if (expanded)
+        {
+            builder.OpenElement(27, "ul");
+            builder.AddAttribute(28, "role", "group");
+            _path.Add(key);
+            SiblingKeys(level + 1).Clear();
+            for (var index = 0; index < children.Count; index++)
+                builder.AddContent(29, Node(children[index], level + 1, index + 1, children.Count));
+            _path.Remove(key);
+            builder.CloseElement();
+        }
+
+        builder.CloseElement();
+    };
+
+    // The items a keyboard user can reach, in order: every item whose parents are all open.
+    private List<(T Item, string Key, string? Parent, int Level)> Visible()
+    {
+        var list = new List<(T, string, string?, int)>();
+        var path = new HashSet<string>(StringComparer.Ordinal);
+        void Walk(IReadOnlyList<T> level, string? parent, int depth)
+        {
+            foreach (var item in level)
+            {
+                var key = Key(item);
+                if (list.Count >= MaxNodes || path.Contains(key))
+                    continue;
+
+                list.Add((item, key, parent, depth));
+                if (depth < MaxDepth && _expanded.Contains(key))
+                {
+                    path.Add(key);
+                    Walk(ChildList(item), key, depth + 1);
+                    path.Remove(key);
+                }
+            }
+        }
+
+        Walk(RootList(), null, 1);
+        return list;
+    }
+
+    // Whether the tree shows an item with this key now: handlers check it, so they act only on items that are still there.
+    private bool IsShown(string key)
+    {
+        foreach (var entry in Visible())
+        {
+            if (string.Equals(entry.Key, key, StringComparison.Ordinal))
+                return true;
+        }
+
+        return false;
+    }
+
+    // The item the tree shows now for this key, and its level.
+    private bool TryShown(string key, [System.Diagnostics.CodeAnalysis.MaybeNullWhen(false)] out T item, out int level)
+    {
+        foreach (var entry in Visible())
+        {
+            if (string.Equals(entry.Key, key, StringComparison.Ordinal))
+            {
+                item = entry.Item;
+                level = entry.Level;
+                return true;
+            }
+        }
+
+        item = default;
+        level = 0;
+        return false;
+    }
+
+    private T? Find(string key)
+    {
+        foreach (var entry in Visible())
+        {
+            if (string.Equals(entry.Key, key, StringComparison.Ordinal))
+                return entry.Item;
+        }
+
+        return default;
+    }
+
+    private async Task ToggleAsync(T item)
+    {
+        // The handler can carry an item object from an older render: the tree acts on the item it shows now, and expands it
+        // only when it has children now.
+        var key = Key(item);
+        if (!TryShown(key, out var current, out var level))
+            return;
+
+        if (!_expanded.Remove(key))
+        {
+            if (!HasKids(current, level, level < MaxDepth ? OwnChildren(current, key) : []))
+                return;
+
+            await ExpandAsync(current);
+        }
+
+        _focusKey = key;
+    }
+
+    private async Task ActivateAsync(T item)
+    {
+        var key = Key(item);
+        if (!TryShown(key, out var current, out _))
+            return;
+
+        _focusKey = key;
+        if (!string.Equals(SelectedKey, key, StringComparison.Ordinal))
+        {
+            SelectedKey = key;
+            await SelectedKeyChanged.InvokeAsync(key);
+        }
+
+        await OnItemActivated.InvokeAsync(current);
+    }
+
+    private async Task OnKeyDownAsync(KeyboardEventArgs args)
+    {
+        var visible = Visible();
+        var current = visible.FindIndex(entry => string.Equals(entry.Key, _focusKey, StringComparison.Ordinal));
+        if (current < 0)
+            return;
+
+        var (item, key, parent, level) = visible[current];
+        var hasChildren = HasKids(item, level, level < MaxDepth ? OwnChildren(item, key) : []);
+        var expanded = hasChildren && _expanded.Contains(key);
+        string? target = null;
+
+        switch (args.Key)
+        {
+            case "ArrowDown":
+                target = visible[Math.Min(current + 1, visible.Count - 1)].Key;
+                break;
+            case "ArrowUp":
+                target = visible[Math.Max(current - 1, 0)].Key;
+                break;
+            case "Home":
+                target = visible[0].Key;
+                break;
+            case "End":
+                target = visible[^1].Key;
+                break;
+            case "ArrowRight":
+                if (hasChildren && !expanded)
+                    await ExpandAsync(item);
+                else if (expanded)
+                    target = ChildKeyFirst(item);
+                break;
+            case "ArrowLeft":
+                if (expanded)
+                    _expanded.Remove(key);
+                else if (parent is not null)
+                    target = parent;
+                break;
+            case " " when ShowCheckboxes:
+                await CheckAsync(item);
+                return;
+            case "Enter":
+            case " ":
+                await ActivateAsync(item);
+                return;
+        }
+
+        if (target is not null && !string.Equals(target, _focusKey, StringComparison.Ordinal))
+        {
+            _focusKey = target;
+            _pendingFocus = target;
+        }
+        else if (args.Key is "ArrowRight" or "ArrowLeft")
+        {
+            _pendingFocus = _focusKey;
+        }
+    }
+
+    private string? ChildKeyFirst(T item)
+    {
+        var children = OwnChildren(item, Key(item));
+        return children.Count > 0 ? Key(children[0]) : null;
+    }
+}

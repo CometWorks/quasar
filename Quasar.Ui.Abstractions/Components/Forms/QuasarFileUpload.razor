@@ -1,0 +1,175 @@
+@namespace Quasar.Ui.Components
+@using Microsoft.AspNetCore.Components.Forms
+
+<div class="quasar-input quasar-file-upload @(Disabled ? "is-disabled" : null) @(_errors.Count > 0 ? "is-invalid" : null) @Class">
+    @if (!string.IsNullOrWhiteSpace(Label))
+    {
+        <label class="quasar-input-label" for="@_id">@Label</label>
+    }
+
+    <div class="quasar-file-drop">
+        <InputFile id="@_id"
+                   class="quasar-file-input"
+                   OnChange="OnChangeAsync"
+                   disabled="@Disabled"
+                   accept="@Accept"
+                   aria-label="@(string.IsNullOrWhiteSpace(Label) ? "Choose files" : null)"
+                   aria-describedby="@DescribedBy"
+                   @attributes="InputAttributes" />
+        <div class="quasar-file-zone" aria-hidden="true">
+            <QuasarIcon Icon="@QuasarIcons.CloudUpload" />
+            <span>@(Prompt ?? (Multiple ? "Drop files here or click to browse" : "Drop a file here or click to browse"))</span>
+        </div>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(Hint))
+    {
+        <span id="@(_id)-hint" class="quasar-input-hint">@Hint</span>
+    }
+
+    @if (_errors.Count > 0)
+    {
+        <ul id="@(_id)-errors" class="quasar-input-errors" role="alert">
+            @foreach (var error in _errors)
+            {
+                <li>@error</li>
+            }
+        </ul>
+    }
+
+    @if (_names.Count > 0)
+    {
+        <ul class="quasar-file-list" aria-label="Selected files">
+            @foreach (var name in _names)
+            {
+                <li>@name</li>
+            }
+        </ul>
+    }
+</div>
+
+@code {
+    private readonly string _id = $"quasar-file-{Guid.NewGuid():n}";
+    private List<string> _names = [];
+    private List<string> _errors = [];
+
+    /// <summary>Visible label.</summary>
+    [Parameter] public string? Label { get; set; }
+
+    /// <summary>Helper text shown below the drop zone.</summary>
+    [Parameter] public string? Hint { get; set; }
+
+    /// <summary>Text inside the drop zone. A default is used when omitted.</summary>
+    [Parameter] public string? Prompt { get; set; }
+
+    /// <summary>
+    /// A native <c language="text">accept</c> filter such as
+    /// <c language="text">.zip,.xml</c> or <c language="text">image/*</c>. It guides
+    /// the file picker; it is not a security check.
+    /// </summary>
+    [Parameter] public string? Accept { get; set; }
+
+    /// <summary>Allows more than one file.</summary>
+    [Parameter] public bool Multiple { get; set; }
+
+    /// <summary>The most files taken from one selection. More are rejected with a message.</summary>
+    [Parameter] public int MaxFiles { get; set; } = 10;
+
+    /// <summary>
+    /// The largest file size in bytes. A larger file is rejected with a message. Reading a file
+    /// with <c language="text">OpenReadStream()</c> has its own 512000 byte default limit, so pass a
+    /// larger maximum there when this one is larger.
+    /// </summary>
+    [Parameter] public long MaxFileSize { get; set; } = 10_000_000;
+
+    /// <summary>Disables the control.</summary>
+    [Parameter] public bool Disabled { get; set; }
+
+    /// <summary>
+    /// Raised with the files that passed the count and size limits. The name, size and content type come
+    /// from the browser: never use a name as a path, and read content with a bounded size.
+    /// </summary>
+    [Parameter] public EventCallback<IReadOnlyList<IBrowserFile>> OnFilesSelected { get; set; }
+
+    /// <summary>Additional class applied to the wrapper.</summary>
+    [Parameter] public string? Class { get; set; }
+
+    private string? DescribedBy
+    {
+        get
+        {
+            var hint = string.IsNullOrWhiteSpace(Hint) ? null : _id + "-hint";
+            var errors = _errors.Count == 0 ? null : _id + "-errors";
+            return (hint, errors) switch
+            {
+                (null, null) => null,
+                (not null, null) => hint,
+                (null, not null) => errors,
+                _ => hint + " " + errors,
+            };
+        }
+    }
+
+    private IReadOnlyDictionary<string, object>? InputAttributes =>
+        Multiple ? new Dictionary<string, object> { ["multiple"] = true } : null;
+
+    private async Task OnChangeAsync(InputFileChangeEventArgs args)
+    {
+        // The input is disabled in the markup; a forged change on Blazor Server is refused here.
+        if (Disabled)
+            return;
+
+        var accepted = new List<IBrowserFile>();
+        var errors = new List<string>();
+        var limit = Multiple ? Math.Max(1, MaxFiles) : 1;
+
+        // The browser reports how many files were chosen. A very long selection is refused outright, because
+        // each file becomes an object.
+        const int HardCap = 1_000;
+        IReadOnlyList<IBrowserFile> files = [];
+        if (args.FileCount > HardCap)
+        {
+            errors.Add($"Choose no more than {HardCap.ToString(System.Globalization.CultureInfo.CurrentCulture)} files at a time.");
+        }
+        else if (args.FileCount > 0)
+        {
+            files = args.GetMultipleFiles(args.FileCount);
+        }
+
+        for (var index = 0; index < files.Count; index++)
+        {
+            var file = files[index];
+            if (accepted.Count >= limit)
+            {
+                // The files taken are not always the first ones (a file that was too large was skipped), so the message says
+                // how many were left out instead.
+                var left = files.Count - index;
+                var culture = System.Globalization.CultureInfo.CurrentCulture;
+                errors.Add(Multiple
+                    ? $"No more than {limit.ToString(culture)} files can be chosen at a time; {left.ToString(culture)} more {(left == 1 ? "was" : "were")} not taken."
+                    : "Only one file can be chosen.");
+                break;
+            }
+
+            if (file.Size > MaxFileSize)
+            {
+                errors.Add($"{file.Name} is larger than {SizeText(MaxFileSize)}.");
+                continue;
+            }
+
+            accepted.Add(file);
+        }
+
+        _names = accepted.Select(file => file.Name).ToList();
+        _errors = errors;
+        await OnFilesSelected.InvokeAsync(accepted);
+    }
+
+    // The limit in the largest unit that still shows it as at least 1: a small limit is not written as "0 MB".
+    internal static string SizeText(long bytes) => bytes switch
+    {
+        >= 1_000_000 => $"{bytes / 1_000_000d:0.#} MB",
+        >= 1_000 => $"{bytes / 1_000d:0.#} KB",
+        _ => $"{bytes} bytes",
+    };
+}

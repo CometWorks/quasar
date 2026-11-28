@@ -1,0 +1,18 @@
+@namespace Quasar.Ui.Components
+
+<div class="quasar-button-group @Class" role="group" aria-label="@Label" @attributes="AdditionalAttributes">@ChildContent</div>
+
+@code {
+    /// <summary>Accessible name of the group.</summary>
+    [Parameter, EditorRequired] public string Label { get; set; } = string.Empty;
+
+    /// <summary>The buttons, usually <see cref="QuasarButton"/> elements.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>Additional class applied to the group.</summary>
+    [Parameter] public string? Class { get; set; }
+
+    /// <summary>Additional attributes forwarded to the group.</summary>
+    [Parameter(CaptureUnmatchedValues = true)]
+    public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+}

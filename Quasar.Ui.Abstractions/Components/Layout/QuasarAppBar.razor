@@ -1,0 +1,47 @@
+@namespace Quasar.Ui.Components
+
+<header class="quasar-appbar @(Sticky ? "is-sticky" : null) @(Dense ? "is-dense" : null) @Class" @attributes="AdditionalAttributes">
+    @if (StartContent is not null)
+    {
+        <div class="quasar-appbar-start">@StartContent</div>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(Title))
+    {
+        <div class="quasar-appbar-title">@Title</div>
+    }
+
+    <div class="quasar-appbar-main">@ChildContent</div>
+
+    @if (ActionsContent is not null)
+    {
+        <div class="quasar-appbar-actions">@ActionsContent</div>
+    }
+</header>
+
+@code {
+    /// <summary>Title text. Long text is cut off with an ellipsis.</summary>
+    [Parameter] public string? Title { get; set; }
+
+    /// <summary>Content before the title, usually a <see cref="QuasarDrawerToggle"/>.</summary>
+    [Parameter] public RenderFragment? StartContent { get; set; }
+
+    /// <summary>Flexible content between the title and the actions.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>Content at the end of the bar, usually icon buttons.</summary>
+    [Parameter] public RenderFragment? ActionsContent { get; set; }
+
+    /// <summary>Keeps the bar at the top of its scrolling container.</summary>
+    [Parameter] public bool Sticky { get; set; }
+
+    /// <summary>Uses a shorter bar.</summary>
+    [Parameter] public bool Dense { get; set; }
+
+    /// <summary>Additional class applied to the bar.</summary>
+    [Parameter] public string? Class { get; set; }
+
+    /// <summary>Additional attributes forwarded to the bar.</summary>
+    [Parameter(CaptureUnmatchedValues = true)]
+    public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+}

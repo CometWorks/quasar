@@ -1,0 +1,159 @@
+@namespace Quasar.Ui.Components
+@typeparam T
+@inherits QuasarFieldBase<T>
+
+<div class="@FieldClass" aria-busy="@(IsValidating ? "true" : null)">
+    @if (!string.IsNullOrWhiteSpace(Label))
+    {
+        <span class="quasar-input-label" id="@LabelId">
+            @Label
+            @if (Required)
+            {
+                <span class="quasar-input-required" aria-hidden="true">*</span>
+            }
+        </span>
+    }
+
+    <div class="quasar-toggle-group"
+         id="@FieldId"
+         role="radiogroup"
+         aria-labelledby="@(string.IsNullOrWhiteSpace(Label) ? null : LabelId)"
+         aria-label="@(string.IsNullOrWhiteSpace(Label) ? "Options" : null)"
+         aria-invalid="@(Errors.Count > 0 ? "true" : null)"
+         aria-describedby="@DescribedBy"
+         data-quasar-capture-keys="both"
+         data-quasar-mirror-keys
+         @onkeydown="OnKeyDownAsync">
+        @for (var index = 0; index < _options.Count; index++)
+        {
+            var position = index;
+            var option = _options[index];
+            var selected = IsSelected(option);
+            <button type="button"
+                    role="radio"
+                    class="quasar-toggle-option @(selected ? "is-selected" : null)"
+                    aria-checked="@(selected ? "true" : "false")"
+                    tabindex="@(position == TabStop ? "0" : "-1")"
+                    disabled="@(Disabled || ReadOnly || option.Disabled)"
+                    @ref="_buttons[position]"
+                    @onclick="() => ChooseValueAsync(option.Value)">@option.Text</button>
+        }
+    </div>
+
+    <QuasarFieldMessages Hint="@Hint" HintId="@HintId" MessagesId="@MessagesId" Errors="@Errors" Messages="@Messages" ShowMessages="@ShowMessages" Reserve="@ReserveMessages" />
+</div>
+
+@code {
+    private IReadOnlyList<QuasarOption<T>> _options = [];
+    private ElementReference[] _buttons = [];
+
+    /// <summary>The choices shown as a row of connected buttons.</summary>
+    [Parameter] public IEnumerable<QuasarOption<T>>? Items { get; set; }
+
+    private string LabelId => $"{FieldId}-label";
+
+    private bool IsSelected(QuasarOption<T> option) =>
+        EqualityComparer<T>.Default.Equals(option.Value, CurrentValue);
+
+    // Only one button is in the tab order: the selected one, or the first usable
+    // one when nothing is selected.
+    private int TabStop
+    {
+        get
+        {
+            for (var index = 0; index < _options.Count; index++)
+            {
+                if (IsSelected(_options[index]) && !_options[index].Disabled)
+                    return index;
+            }
+
+            for (var index = 0; index < _options.Count; index++)
+            {
+                if (!_options[index].Disabled)
+                    return index;
+            }
+
+            return -1;
+        }
+    }
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        base.OnParametersSet();
+        _options = Items as IReadOnlyList<QuasarOption<T>> ?? Items?.ToList() ?? [];
+
+        // Resized, not replaced: Blazor captures a button's reference only when the button is first drawn, so a button kept
+        // through a change in the number of options would otherwise hold an empty reference and could not take focus.
+        if (_buttons.Length != _options.Count)
+            Array.Resize(ref _buttons, _options.Count);
+    }
+
+    // The options can change between the click and this call, so the click is matched by value.
+    private Task ChooseValueAsync(T value)
+    {
+        for (var index = 0; index < _options.Count; index++)
+        {
+            if (EqualityComparer<T>.Default.Equals(_options[index].Value, value))
+                return ChooseAsync(index, false);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private async Task ChooseAsync(int index, bool moveFocus)
+    {
+        if (index < 0 || index >= _options.Count || _options[index].Disabled)
+            return;
+
+        // The value is taken at once; focus follows the arrow key before an asynchronous rule finishes, so it can never
+        // jump back here after the user has moved on. The commit's work (the page's handler, the rule) is awaited after.
+        var commit = SetValueAsync(_options[index].Value);
+        if (moveFocus && index < _buttons.Length)
+        {
+            try
+            {
+                await _buttons[index].FocusAsync();
+            }
+            catch (Exception ex) when (ex is JSException or InvalidOperationException or JSDisconnectedException or OperationCanceledException)
+            {
+                // Focus is a courtesy; the button may not be drawn yet (no reference) or may have been replaced.
+            }
+        }
+
+        await commit;
+    }
+
+    private async Task OnKeyDownAsync(KeyboardEventArgs args)
+    {
+        if (Disabled || ReadOnly || _options.Count == 0)
+            return;
+
+        var current = Math.Max(0, TabStop);
+        var target = args.Key switch
+        {
+            "ArrowRight" or "ArrowDown" => NextEnabled(current, +1),
+            "ArrowLeft" or "ArrowUp" => NextEnabled(current, -1),
+            "Home" => NextEnabled(-1, +1),
+            "End" => NextEnabled(_options.Count, -1),
+            _ => -1,
+        };
+
+        if (target >= 0)
+            await ChooseAsync(target, true);
+    }
+
+    private int NextEnabled(int from, int direction)
+    {
+        var count = _options.Count;
+        var index = from;
+        for (var attempt = 0; attempt < count; attempt++)
+        {
+            index = (index + direction + count) % count;
+            if (!_options[index].Disabled)
+                return index;
+        }
+
+        return -1;
+    }
+}

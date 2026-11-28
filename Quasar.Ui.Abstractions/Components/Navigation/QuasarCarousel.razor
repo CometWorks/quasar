@@ -1,0 +1,316 @@
+@namespace Quasar.Ui.Components
+@typeparam T
+@implements IDisposable
+@inject IServiceProvider Services
+
+<section class="quasar-carousel @Class"
+         role="region"
+         aria-roledescription="carousel"
+         aria-label="@Label"
+         tabindex="0"
+         data-quasar-capture-keys="horizontal"
+         data-quasar-mirror-keys
+         @onkeydown="OnKeyDownAsync"
+         @onmouseenter="PointerHandler(true)"
+         @onmouseleave="PointerHandler(false)"
+         @onfocusin="FocusHandler(true)"
+         @onfocusout="FocusHandler(false)"
+         @attributes="AdditionalAttributes">
+    <div class="quasar-carousel-viewport" aria-live="@(Playing ? "off" : "polite")">
+        @for (var index = 0; index < Entries.Count; index++)
+        {
+            var position = index;
+            <div class="quasar-carousel-slide"
+                 role="group"
+                 aria-roledescription="slide"
+                 aria-label="@QuasarText.Fill(SlideLabel, "{0} of {1}", SlideNumber(position), SlideCount)"
+                 @onkeydown:stopPropagation="true"
+                 hidden="@(position != _active)">
+                @if (position == _active)
+                {
+                    @ItemTemplate?.Invoke(Entries[position])
+                }
+            </div>
+        }
+    </div>
+
+    @if (Entries.Count > 1)
+    {
+        <div class="quasar-carousel-controls">
+            @if (AutoPlayMilliseconds > 0)
+            {
+                <button type="button"
+                        class="quasar-icon-button"
+                        aria-label="@(_paused ? PlayLabel : PauseLabel)"
+                        @onclick="TogglePause">
+                    <QuasarIcon Icon="@(_paused ? QuasarIcons.PlayArrow : QuasarIcons.Pause)" />
+                </button>
+            }
+            <button type="button" class="quasar-icon-button" aria-label="@PreviousLabel" @onclick="() => GoAsync(_active- 1)">
+                <QuasarIcon Icon="@QuasarIcons.ArrowBack" />
+            </button>
+            <div class="quasar-carousel-dots">
+                @for (var index = 0; index < Entries.Count; index++)
+                {
+                    var position = index;
+                    <button type="button"
+                            class="quasar-carousel-dot @(position == _active ? "is-active" : null)"
+                            aria-label="@QuasarText.Fill(GoToSlideLabel, "Go to slide {0}", SlideNumber(position), SlideCount)"
+                            aria-current="@(position == _active ? "true" : null)"
+                            @onclick="() => GoAsync(position)"></button>
+                }
+            </div>
+            <button type="button" class="quasar-icon-button" aria-label="@NextLabel" @onclick="() => GoAsync(_active+ 1)">
+                <QuasarIcon Icon="@QuasarIcons.ArrowForward" />
+            </button>
+        </div>
+    }
+</section>
+
+@code {
+    /// <summary>The slides' data.</summary>
+    [Parameter] public IEnumerable<T>? Items { get; set; }
+
+    /// <summary>How one slide looks. Only the visible slide is rendered.</summary>
+    [Parameter] public RenderFragment<T>? ItemTemplate { get; set; }
+
+    /// <summary>The index of the visible slide, counted from 0.</summary>
+    [Parameter] public int ActiveIndex { get; set; }
+
+    /// <summary>Raised when the user picks another slide.</summary>
+    [Parameter] public EventCallback<int> ActiveIndexChanged { get; set; }
+
+    /// <summary>Wraps from the last slide to the first, and back.</summary>
+    [Parameter] public bool Loop { get; set; } = true;
+
+    /// <summary>
+    /// Moves to the next slide on its own, this many milliseconds apart (at least 2,000). 0, the
+    /// default, never moves by itself. A pause button is shown, and moving stops while the pointer or
+    /// keyboard focus is inside the carousel.
+    /// </summary>
+    [Parameter] public int AutoPlayMilliseconds { get; set; }
+
+    /// <summary>Accessible name of the pause button.</summary>
+    [Parameter] public string PauseLabel { get; set; } = "Pause slideshow";
+
+    /// <summary>Accessible name of the play button.</summary>
+    [Parameter] public string PlayLabel { get; set; } = "Start slideshow";
+
+    /// <summary>Accessible name of the carousel.</summary>
+    [Parameter, EditorRequired] public string Label { get; set; } = string.Empty;
+
+    /// <summary>Accessible name of the previous slide button.</summary>
+    [Parameter] public string PreviousLabel { get; set; } = "Previous slide";
+
+    /// <summary>Accessible name of the next slide button.</summary>
+    [Parameter] public string NextLabel { get; set; } = "Next slide";
+
+    /// <summary>Accessible name of one slide. {0} is its number and {1} the number of slides.</summary>
+    [Parameter] public string SlideLabel { get; set; } = "{0} of {1}";
+
+    /// <summary>Accessible name of one dot button. {0} is the slide's number.</summary>
+    [Parameter] public string GoToSlideLabel { get; set; } = "Go to slide {0}";
+
+    /// <summary>Additional class applied to the carousel.</summary>
+    [Parameter] public string? Class { get; set; }
+
+    /// <summary>Additional attributes forwarded to the carousel.</summary>
+    [Parameter(CaptureUnmatchedValues = true)]
+    public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+
+    private IReadOnlyList<T> Entries { get; set; } = [];
+
+    private bool _paused;
+    private bool _hovered;
+    private bool _focused;
+    private bool _disposed;
+    private bool _loopStarted;
+
+    private bool _chosenPlay;
+
+    private TimeProvider? _time;
+
+    // The clock comes from the app's services (AddQuasarUi registers TimeProvider.System, tests register a fake one); a host
+    // that registers none uses the system clock.
+    private TimeProvider Time => _time ??= Services.GetService(typeof(TimeProvider)) as TimeProvider ?? TimeProvider.System;
+
+    // Pressing Play is a choice to keep moving until the pointer and focus have left, even though they are on the button.
+    private bool Playing => AutoPlayMilliseconds > 0 && !_paused && (_chosenPlay || (!_hovered && !_focused));
+
+    // Without autoplay no pointer or focus event is registered at all.
+    private EventCallback<MouseEventArgs> PointerHandler(bool inside) => AutoPlayMilliseconds > 0
+        ? EventCallback.Factory.Create<MouseEventArgs>(this, () =>
+        {
+            _hovered = inside;
+            if (!inside && !_focused)
+                _chosenPlay = false;
+        })
+        : default;
+
+    // Focus moving from one of the carousel's buttons to another sends focusout and then focusin, so a focusout alone does
+    // not mean focus has left: it does not forget a chosen Play. The next autoplay step does that when it finds both the
+    // pointer and focus outside (it cannot run between the two events of one move).
+    private EventCallback<FocusEventArgs> FocusHandler(bool inside) => AutoPlayMilliseconds > 0
+        ? EventCallback.Factory.Create<FocusEventArgs>(this, () => _focused = inside)
+        : default;
+
+    private void TogglePause()
+    {
+        _paused = !_paused;
+        _chosenPlay = !_paused;
+    }
+
+    /// <inheritdoc />
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (!_loopStarted && AutoPlayMilliseconds > 0)
+        {
+            _loopStarted = true;
+            _ = AutoPlayLoopAsync();
+        }
+    }
+
+    // The loop owns its cancellation source; the field only lets Dispose cut the wait short.
+    private sealed record PlayRun(CancellationTokenSource Source);
+
+    private PlayRun? _playRun;
+
+    private async Task AutoPlayLoopAsync()
+    {
+        using var cts = new CancellationTokenSource();
+        _playRun = new PlayRun(cts);
+        try
+        {
+            while (!_disposed)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(Math.Max(2000, AutoPlayMilliseconds)), Time, cts.Token);
+                if (_disposed || AutoPlayMilliseconds <= 0)
+                    break;
+
+                await InvokeAsync(async () =>
+                {
+                    if (_disposed)
+                        return;
+
+                    // The pointer and focus have both left since Play was pressed: the choice ends with that visit.
+                    if (!_hovered && !_focused)
+                        _chosenPlay = false;
+
+                    if (Playing)
+                    {
+                        await GoAsync(_active + 1);
+                        StateHasChanged();
+                    }
+                });
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Disposed while waiting.
+        }
+        catch (Exception ex)
+        {
+            // A handler that threw in ActiveIndexChanged is reported like any other component failure.
+            await DispatchExceptionAsync(ex);
+        }
+        finally
+        {
+            _playRun = null;
+            _loopStarted = false;
+        }
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        _disposed = true;
+        try
+        {
+            _playRun?.Source.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // The loop has already finished.
+        }
+    }
+
+    private int _seenCount;
+
+    // The slide shown, and the slide asked for (by the page's parameter, the user or autoplay), which can be past the end
+    // while the slides have not arrived yet. The parameter is taken only when the page gives a new value, so a carousel used
+    // without @bind keeps the slide it moved to when its parent draws again (its Items are set again on every parent render).
+    private int _active;
+    private int _wanted;
+    private int _lastActiveParameter;
+    private bool _activeSeen;
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        Entries = Items as IReadOnlyList<T> ?? Items?.ToList() ?? [];
+        if (!_activeSeen || ActiveIndex != _lastActiveParameter)
+        {
+            _activeSeen = true;
+            _lastActiveParameter = ActiveIndex;
+            _wanted = ActiveIndex;
+        }
+
+        var previousCount = _seenCount;
+        _seenCount = Entries.Count;
+        _active = Entries.Count == 0 ? 0 : Math.Clamp(_wanted, 0, Entries.Count - 1);
+        if (_active == _wanted)
+            return;
+
+        // Told only when the slides shrank under the index. On the first draw there may simply be no slides yet, and the
+        // wanted slide is kept for when they arrive.
+        if (previousCount > Entries.Count)
+        {
+            var clamped = _active;
+            _wanted = clamped;
+            if (ActiveIndexChanged.HasDelegate)
+                _ = NotifyClampedAsync(clamped);
+        }
+    }
+
+    // Parameters are set synchronously, so the page hears of the clamped slide after the render. A handler that throws is
+    // reported like any other component failure instead of being lost with the task.
+    private async Task NotifyClampedAsync(int clamped)
+    {
+        try
+        {
+            await InvokeAsync(() => ActiveIndexChanged.InvokeAsync(clamped));
+        }
+        catch (Exception ex)
+        {
+            await DispatchExceptionAsync(ex);
+        }
+    }
+
+    private static string SlideNumber(int position) => (position + 1).ToString(System.Globalization.CultureInfo.CurrentCulture);
+
+    private string SlideCount => Entries.Count.ToString(System.Globalization.CultureInfo.CurrentCulture);
+
+    private async Task GoAsync(int index)
+    {
+        var count = Entries.Count;
+        if (count == 0)
+            return;
+
+        index = Loop ? (index % count + count) % count : Math.Clamp(index, 0, count - 1);
+        if (index == _active)
+            return;
+
+        _active = index;
+        _wanted = index;
+        await ActiveIndexChanged.InvokeAsync(index);
+    }
+
+    private Task OnKeyDownAsync(KeyboardEventArgs args) => args.Key switch
+    {
+        "ArrowLeft" => GoAsync(_active- 1),
+        "ArrowRight" => GoAsync(_active+ 1),
+        "Home" => GoAsync(0),
+        "End" => GoAsync(Entries.Count - 1),
+        _ => Task.CompletedTask,
+    };
+}

@@ -23,6 +23,7 @@
     <ProjectReference Include="..\Quasar\Quasar.csproj" Aliases="global,Core" />
     <ProjectReference Include="..\Quasar.Host\Quasar.Host.csproj" Aliases="Host" />
     <ProjectReference Include="..\Quasar.Agent\Quasar.Agent.csproj" />
+    <ProjectReference Include="..\Quasar.Ui.Testing\Quasar.Ui.Testing.csproj" />
     <Reference Include="PluginSdk" HintPath="$(MagnetarBin)/PluginSdk.dll" />
     <!-- Command alias tests exercise the real SDK config serializer and dispatcher without a game process. -->
     <Reference Include="VRage.Math" HintPath="$(DS64)/VRage.Math.dll" Private="True" />

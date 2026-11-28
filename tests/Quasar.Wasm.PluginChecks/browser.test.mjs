@@ -5,6 +5,8 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { checkUiExtras } from "./ui-extras-check.mjs";
+import { checkUiExtrasDeep } from "./ui-extras-deep-check.mjs";
 
 const fixture = path.dirname(fileURLToPath(import.meta.url));
 const playwright = await import(process.env.PLAYWRIGHT_MODULE
@@ -37,7 +39,9 @@ async function checkUiKit(page, prefix) {
     await page.goto("https://panel.invalid" + prefix + "?ui=kit");
     await page.getByRole("heading", { name: "Native UI kit (test plugin)" }).waitFor({ timeout: 15000 });
     const formState = page.getByTestId("form-state");
-    assert.equal((await formState.textContent()).trim(), "valid / clean");
+    // A field validates the value it starts with, so the required name that starts empty makes the form invalid at once.
+    await page.getByText("invalid / clean").waitFor();
+    assert.equal((await formState.textContent()).trim(), "invalid / clean");
 
     // Fields commit on change, so a fill is followed by a blur.
     const name = page.getByLabel("Server name");
@@ -228,6 +232,313 @@ async function checkUiKit(page, prefix) {
     console.log("UI kit checks passed at " + prefix);
 }
 
+// Exercises the extra native controls from the same kind of plugin: adornments,
+// pickers, composite widgets, the data grid additions and the drawer, with the
+// popup controls repeated inside a native modal dialog.
+async function checkUiControls(page, prefix) {
+    const state = page.getByTestId("controls-state");
+    const stateText = async () => (await state.textContent()).replace(/\s+/g, " ");
+    const waitForState = async fragment => {
+        for (let attempt = 0; attempt < 60 && !(await stateText()).includes(fragment); attempt++)
+            await page.waitForTimeout(50);
+        assert.ok((await stateText()).includes(fragment), `Expected "${fragment}" in: ${await stateText()}`);
+    };
+    const isShown = locator => locator.evaluate(element => {
+        const box = element.getBoundingClientRect();
+        const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+        return hit !== null && element.contains(hit);
+    });
+
+    await page.goto("https://panel.invalid" + prefix + "?ui=controls");
+    await page.getByRole("heading", { name: "Native UI controls (test plugin)" }).waitFor({ timeout: 15000 });
+
+    // Screenshots are optional, taken for the root prefix only, for a person to look at.
+    const shot = async (name, options = {}) => {
+        if (!process.env.QUASAR_SHOTS || prefix !== "/")
+            return;
+        const engine = page.context().browser().browserType().name();
+        await page.screenshot({ path: path.join(process.env.QUASAR_SHOTS, `controls-${engine}-${name}.png`), ...options });
+    };
+    await shot("01-initial", { fullPage: true });
+
+    // Adornments and the clear button: it appears with a value, empties the field
+    // and puts focus back in the input.
+    const search = page.getByLabel("Search", { exact: true });
+    await search.fill("alpha");
+    await waitForState("search=alpha");
+    const clear = page.getByRole("button", { name: "Clear", exact: true }).first();
+    await clear.click();
+    await waitForState("search=;");
+    assert.equal(await search.evaluate(element => element === document.activeElement), true,
+        "Focus must return to the input after clearing");
+
+    // Date and time fields commit what the user picks.
+    await page.getByLabel("Start date").fill("2026-07-04");
+    await waitForState("date=2026-07-04");
+    await page.getByLabel("Start time").fill("09:30");
+    await waitForState("time=09:30");
+
+    // A date field with a minimum can be typed into: a browser raises change for every
+    // digit of the year, and the field must keep focus and the half-typed text.
+    // WebKit on Linux does not take segment-by-segment typing in a date input, so it is skipped there.
+    if (page.context().browser().browserType().name() !== "webkit") {
+        const notBefore = page.getByLabel("Not before");
+        await notBefore.click();
+        await page.keyboard.type("07042026");
+        await waitForState("notBefore=2026-07-04");
+        assert.equal(await notBefore.evaluate(element => element === document.activeElement), true,
+            "Typing a date must not move focus away from the field");
+        assert.equal(await notBefore.inputValue(), "2026-07-04");
+    }
+
+    // A mask formats while typing and keeps the caret in step.
+    const phone = page.getByLabel("Phone");
+    await phone.click();
+    await phone.pressSequentially("5551234567");
+    assert.equal(await phone.inputValue(), "(555) 123-4567");
+    await phone.blur();
+    await waitForState("phone=(555) 123-4567");
+
+    // One-time code: a pasted code is cleaned and cut to the length.
+    const code = page.getByLabel("Code", { exact: true });
+    await code.click();
+    await code.fill("98-76-54");
+    await waitForState("code=9876");
+    assert.equal(await code.inputValue(), "9876");
+
+    // Slider: the output follows the thumb with no round trip.
+    const slider = page.getByLabel("Volume");
+    await slider.evaluate(element => {
+        element.value = "70";
+        element.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    assert.equal((await page.locator(".quasar-slider output").textContent()).trim(), "70%");
+    await slider.evaluate(element => element.dispatchEvent(new Event("change", { bubbles: true })));
+    await waitForState("volume=70");
+
+    // Rating and toggle group, with the arrow keys moving the selection.
+    await page.getByRole("radio", { name: "4 of 5" }).check({ force: true });
+    await waitForState("rating=4");
+    const view = page.getByRole("radiogroup", { name: "View" });
+    await view.getByRole("radio", { name: "List" }).focus();
+    await page.keyboard.press("ArrowRight");
+    await waitForState("view=grid");
+    assert.equal(await view.getByRole("radio", { name: "Grid" }).getAttribute("aria-checked"), "true");
+
+    // Multi-select popover.
+    const servers = page.getByRole("button", { name: "Servers" });
+    await servers.click();
+    const panel = page.getByRole("dialog", { name: "Servers" });
+    await panel.waitFor({ state: "visible" });
+    assert.equal(await isShown(panel), true);
+    await panel.getByLabel("Alpha").check();
+    await panel.getByLabel("Echo").check();
+    await waitForState("servers=a+e");
+    assert.equal((await servers.textContent()).trim(), "Alpha, Echo");
+    await shot("03-multiselect-open");
+    await page.keyboard.press("Escape");
+    await panel.waitFor({ state: "hidden" });
+
+    // The button that owns a popover closes it again: the click must not hide the panel and
+    // then open it once more.
+    const quick = page.getByRole("button", { name: "Quick settings" });
+    await quick.click();
+    const quickPanel = page.getByRole("dialog", { name: "Quick settings" });
+    await quickPanel.waitFor({ state: "visible" });
+    await quick.click();
+    await quickPanel.waitFor({ state: "hidden" });
+
+    // Autocomplete: suggestions, arrow selection, Enter.
+    const command = page.getByRole("combobox", { name: "Command" });
+    await command.click();
+    await command.pressSequentially("/s");
+    const list = page.getByRole("listbox", { name: "Command" });
+    await list.waitFor({ state: "visible" });
+    assert.equal(await command.getAttribute("aria-expanded"), "true");
+    await shot("04-autocomplete-open");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await waitForState("command=/say hello");
+    await list.waitFor({ state: "hidden" });
+
+    // File upload: a chosen file is listed and reported; an oversized one is refused.
+    const upload = page.locator("input.quasar-file-input");
+    await upload.setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hello") });
+    await page.getByRole("list", { name: "Selected files" }).getByText("notes.txt").waitFor();
+    await waitForState("1 file(s) chosen.");
+    await upload.setInputFiles({ name: "big.bin", mimeType: "application/octet-stream", buffer: Buffer.alloc(10_000_001) });
+    await page.getByText("big.bin is larger than").waitFor();
+
+    // Stepper, pagination, carousel.
+    await page.getByRole("button", { name: "Next step" }).click();
+    await waitForState("step=2");
+    await page.getByRole("button", { name: /Choose/ }).click();
+    await waitForState("step=0");
+    await page.getByRole("button", { name: "Page 2" }).click();
+    await waitForState("page=2");
+    await page.getByRole("button", { name: "Next slide" }).click();
+    await waitForState("slide=1");
+    assert.equal(await page.getByRole("group", { name: "2 of 3" }).isVisible(), true);
+
+    // Tree: the keyboard opens and walks it, Enter selects.
+    const tree = page.getByRole("tree", { name: "Hosts" });
+    await tree.getByRole("treeitem", { name: "Fleet" }).focus();
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await waitForState("node=alpha");
+
+    // Reorderable list: the move buttons change the order.
+    await page.getByRole("button", { name: "Move A down" }).click();
+    await waitForState("order=BAC");
+    // The row was re-inserted, but focus stays on the moved item's own button.
+    await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Move A down");
+
+    // Data grid: select all, filter, hide a column.
+    const grid = page.locator(".quasar-table-wrap").filter({ has: page.getByRole("columnheader", { name: /Name/ }) });
+    await grid.getByLabel("Select all rows on this page").check();
+    await waitForState("selected=3");
+    await grid.getByLabel("Filter Region").fill("eu");
+    await grid.getByLabel("Filter Region").blur();
+    await page.waitForFunction(() => document.querySelectorAll(".quasar-table-wrap tbody tr").length === 2);
+    await grid.getByRole("button", { name: "Columns" }).click();
+    await page.getByRole("dialog", { name: "Visible columns" }).getByLabel("Players").uncheck();
+    assert.equal(await grid.getByRole("columnheader", { name: /Players/ }).isHidden(), true);
+    await shot("05-data-grid-column-menu");
+    await page.keyboard.press("Escape");
+    await shot("02-filled", { fullPage: true });
+
+    // Drawer: on a narrow screen it opens over the page, traps the page behind it
+    // as inert, closes with Escape and returns focus to its button.
+    const viewport = page.viewportSize();
+    await page.setViewportSize({ width: 600, height: 800 });
+    const toggle = page.locator("#fixture-drawer-toggle");
+    const drawer = page.locator("#fixture-drawer");
+    assert.equal(await drawer.evaluate(element => getComputedStyle(element).visibility), "hidden");
+    await toggle.click();
+    await page.waitForFunction(() => document.getElementById("fixture-drawer").hasAttribute("data-overlay-open"));
+    assert.equal(await toggle.getAttribute("aria-expanded"), "true");
+    // Let the slide-in finish: wait for the drawer's own transitions rather than a fixed time.
+    await drawer.evaluate(element => Promise.all(element.getAnimations().map(animation => animation.finished.catch(() => undefined))));
+    await shot("06-drawer-open-600");
+    assert.equal(await page.locator("section.quasar-panel").first().evaluate(element => element.inert === true), true,
+        "The page behind an open drawer must be inert");
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => !document.getElementById("fixture-drawer").hasAttribute("data-overlay-open"));
+    assert.equal(await toggle.evaluate(element => element === document.activeElement), true,
+        "Focus must return to the drawer button");
+    await toggle.click();
+    await page.locator('[data-quasar-drawer-scrim="fixture-drawer"]').click({ position: { x: 580, y: 400 } });
+    await page.waitForFunction(() => !document.getElementById("fixture-drawer").hasAttribute("data-overlay-open"));
+    await page.setViewportSize({ width: 390, height: 900 });
+    await shot("07-narrow-390", { fullPage: true });
+    await page.setViewportSize(viewport);
+
+    // The popup controls also work inside a native modal dialog.
+    await page.getByRole("button", { name: "Open controls dialog" }).click();
+    const dialog = page.locator('dialog.quasar-dialog[aria-label="Controls dialog"]');
+    await dialog.waitFor({ state: "visible" });
+    await dialog.getByRole("button", { name: "Dialog servers" }).click();
+    const dialogPanel = page.getByRole("dialog", { name: "Dialog servers" });
+    await dialogPanel.waitFor({ state: "visible" });
+    assert.equal(await isShown(dialogPanel), true, "The multi-select panel must open above the modal");
+    await dialogPanel.getByLabel("Bravo").check();
+    await dialog.getByTestId("dialog-controls-state").getByText("servers=b").waitFor();
+    await page.keyboard.press("Escape");
+    await dialogPanel.waitFor({ state: "hidden" });
+    assert.equal(await dialog.evaluate(element => element.open), true, "Escape closes the popover, not the dialog");
+
+    const dialogCommand = dialog.getByRole("combobox", { name: "Dialog command" });
+    await dialogCommand.click();
+    await dialogCommand.pressSequentially("/s");
+    const dialogList = page.getByRole("listbox", { name: "Dialog command" });
+    await dialogList.waitFor({ state: "visible" });
+    assert.equal(await isShown(dialogList), true, "The autocomplete list must open above the modal");
+    await shot("08-dialog-autocomplete-open");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await dialog.getByTestId("dialog-controls-state").getByText("command=/save").waitFor();
+
+    await dialog.getByRole("button", { name: "Close" }).click();
+    await dialog.waitFor({ state: "hidden" });
+    console.log("UI controls checks passed at " + prefix);
+}
+
+// The application shell's structure on the public drawer: the sidebar column on a
+// wide screen, collapsing it, and the overlay with a backdrop on a narrow one.
+async function checkUiShell(page, prefix) {
+    const shot = async (name, options = {}) => {
+        if (!process.env.QUASAR_SHOTS || prefix !== "/")
+            return;
+        const engine = page.context().browser().browserType().name();
+        await page.screenshot({ path: path.join(process.env.QUASAR_SHOTS, `shell-${engine}-${name}.png`), ...options });
+    };
+    const horizontal = locator => locator.evaluate(element => {
+        const box = element.getBoundingClientRect();
+        return { x: box.x, width: box.width };
+    });
+
+    const viewport = page.viewportSize();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("https://panel.invalid" + prefix + "?ui=shell");
+    await page.getByRole("heading", { name: "Shell fixture page" }).waitFor({ timeout: 15000 });
+    const drawer = page.locator("#shell-nav");
+    const toggle = page.locator("#shell-toggle");
+    const body = page.locator(".quasar-shell-body");
+
+    // Wide: the drawer is a column beside the page.
+    await drawer.waitFor({ state: "visible" });
+    const column = await horizontal(drawer);
+    assert.ok(column.width >= 180 && column.width <= 260, `The sidebar column is ${column.width}px wide`);
+    assert.ok((await horizontal(body)).x >= column.width - 1, "The page must sit beside the sidebar, not under it");
+    assert.equal(await toggle.getAttribute("aria-expanded"), "true");
+    await shot("1-wide-open", { fullPage: true });
+
+    // Closing it gives the page the whole width.
+    await toggle.click();
+    await drawer.waitFor({ state: "hidden" });
+    assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+    assert.ok((await horizontal(body)).width >= 1400, "A closed drawer must free its column");
+    await shot("2-wide-collapsed", { fullPage: true });
+    await toggle.click();
+    await drawer.waitFor({ state: "visible" });
+    assert.equal(await toggle.getAttribute("aria-expanded"), "true");
+
+    // Narrow: hidden, then an overlay with a backdrop; Escape and the backdrop close it.
+    await page.setViewportSize({ width: 600, height: 800 });
+    // Crossing the breakpoint slides the open drawer away, so visibility changes after the transition.
+    await page.waitForFunction(() => getComputedStyle(document.getElementById("shell-nav")).visibility === "hidden");
+    assert.ok((await horizontal(body)).width >= 560, "On a narrow screen the page takes the whole width, with no sidebar column");
+    await toggle.click();
+    await page.waitForFunction(() => document.getElementById("shell-nav").hasAttribute("data-overlay-open"));
+    // The overlay slides in; measure it once its transitions have finished, not after a fixed time.
+    await drawer.evaluate(element => Promise.all(element.getAnimations().map(animation => animation.finished.catch(() => undefined))));
+    const overlay = await horizontal(drawer);
+    assert.ok(overlay.x >= -1 && overlay.x < 5, `The overlay must sit at the edge, at ${overlay.x}`);
+    assert.equal(await page.locator(".quasar-drawer-scrim").isVisible(), true);
+    assert.equal(await page.locator(".quasar-shell-body").evaluate(element => element.inert === true), true,
+        "The page behind the overlay must be inert");
+    await shot("3-narrow-open");
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => !document.getElementById("shell-nav").hasAttribute("data-overlay-open"));
+    assert.equal(await toggle.evaluate(element => element === document.activeElement), true,
+        "Focus must return to the drawer button");
+    assert.equal(await page.locator(".quasar-shell-body").evaluate(element => element.inert === true), false,
+        "Closing the overlay must release the page");
+
+    // Following a link closes it.
+    await toggle.click();
+    await page.waitForFunction(() => document.getElementById("shell-nav").hasAttribute("data-overlay-open"));
+    // The test host would route a hash link away from this page, so keep the default from running.
+    await page.getByRole("link", { name: "Players" }).evaluate(link => link.addEventListener("click", event => event.preventDefault()));
+    await page.getByRole("link", { name: "Players" }).click();
+    await page.waitForFunction(() => !document.getElementById("shell-nav").hasAttribute("data-overlay-open"));
+
+    await page.setViewportSize(viewport);
+    console.log("UI shell checks passed at " + prefix);
+}
+
 async function check(browser, prefix) {
     const context = await browser.newContext();
     try {
@@ -238,7 +549,8 @@ async function check(browser, prefix) {
             if (message.type() === "error") errors.push(message.text());
         });
         let pluginRequests = 0;
-        await page.route("**/*", async route => {
+        // On the context, so a second page opened by a check (one without the kit script) is served the same way.
+        await context.route("**/*", async route => {
             const url = new URL(route.request().url());
             if (url.origin !== "https://panel.invalid" || !url.pathname.startsWith(prefix)) {
                 return route.abort();
@@ -476,6 +788,10 @@ async function check(browser, prefix) {
             "top toast host must not extend below the viewport");
 
         await checkUiKit(page, prefix);
+        await checkUiControls(page, prefix);
+        await checkUiExtras(page, prefix);
+        await checkUiExtrasDeep(page, prefix);
+        await checkUiShell(page, prefix);
 
         assert.deepEqual(errors, []);
         console.log(browser.browserType().name() + ": independent Razor plugin and Display settings passed at " + prefix);
@@ -501,6 +817,15 @@ try {
         } finally {
             await browser.close();
         }
+    }
+
+    // With QUASAR_SHOTS and QUASAR_BASELINE set, the screenshots of this run are compared with the recorded
+    // ones and a changed picture fails the run. QUASAR_UPDATE_BASELINE=1 accepts the new pictures instead.
+    if (process.env.QUASAR_SHOTS && process.env.QUASAR_BASELINE) {
+        const args = [path.join(fixture, "pngdiff.mjs"), process.env.QUASAR_SHOTS, process.env.QUASAR_BASELINE];
+        if (process.env.QUASAR_UPDATE_BASELINE)
+            args.push("--update");
+        execFileSync("node", args, { stdio: "inherit" });
     }
 } finally {
     await rm(output, { recursive: true, force: true });

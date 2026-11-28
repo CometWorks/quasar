@@ -115,7 +115,7 @@ public sealed class QuasarChoiceTests
         {
             enumerations++;
             for (var index = 0; index < 50; index++)
-                yield return new QuasarOption<int>(index, "Option " + index);
+                yield return new QuasarOption<int>(index, "Option " + index.ToString(System.Globalization.CultureInfo.InvariantCulture));
         }
 
         using var context = new BunitContext();
@@ -188,9 +188,9 @@ public sealed class QuasarChoiceTests
     }
 
     [Fact]
-    public void RadioGroupIsALabelledRadiogroupThatCarriesTheInvalidState()
+    public async Task RadioGroupIsALabelledRadiogroupThatCarriesTheInvalidState()
     {
-        using var context = new BunitContext();
+        await using var context = new BunitContext();
         using var cut = context.Render<QuasarRadioGroup<string>>(parameters => parameters
             .Add(p => p.Label, "Profile")
             .Add(p => p.Required, true)
@@ -199,6 +199,15 @@ public sealed class QuasarChoiceTests
         var group = cut.Find("fieldset");
         Assert.Equal("radiogroup", group.GetAttribute("role"));
         Assert.Contains("Profile", cut.Find("legend").TextContent, StringComparison.Ordinal);
+
+        // Untouched and empty it is not marked yet; once checked, the group carries the invalid state and points at its message.
+        Assert.Null(group.GetAttribute("aria-invalid"));
+        await cut.InvokeAsync(() => cut.Instance.ValidateAsync());
+
+        group = cut.Find("fieldset");
+        Assert.Equal("true", group.GetAttribute("aria-invalid"));
+        var messagesId = cut.Find(".quasar-input-error").Id;
+        Assert.Contains(messagesId!, group.GetAttribute("aria-describedby")!.Split(' '));
     }
 
     [Fact]

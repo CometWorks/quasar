@@ -6,7 +6,7 @@ package from Quasar. It starts from `main` at `601777cc` (25 November 2026).
 That commit includes the native dialog and toast host
 ([#450](https://github.com/CometWorks/quasar/pull/450)). Open PR
 [#454](https://github.com/CometWorks/quasar/pull/454) adds the native message box
-and `QuasarNotice`.
+and the native notice, now `QuasarInlineNotice`.
 
 ## Where things stand
 
@@ -28,9 +28,9 @@ Native pieces already available:
 | Dialog host, `IQuasarDialogService`, `IQuasarDialogInstance` | `Quasar.Client/Ui/Dialogs`, `Quasar.Ui.Abstractions/Dialogs` | `MudDialogProvider`, `IDialogService`, `MudDialog` |
 | Toast host, `IQuasarToastService`, `QuasarSeverity` | `Quasar.Client/Ui/Toasts`, `Quasar.Ui.Abstractions/Toasts` | `MudSnackbarProvider`, `ISnackbar` |
 | Message box (#454) | `QuasarMessageBoxDialog` | `IDialogService.ShowMessageBoxAsync` |
-| `QuasarNotice` (#454) | `Quasar.Client/UiPlugins` | `MudAlert` |
-| `QuasarIcon`, `QuasarIconButton`, `QuasarIcons` | `Quasar.Client/UiPlugins` | `MudIcon`, `MudIconButton`, `Icons.Material.*` (partial) |
-| `QuasarProgress`, `QuasarOperationLoader` | `Quasar.Client/UiPlugins` | `MudProgressLinear`, `MudProgressCircular` |
+| `QuasarInlineNotice` (#454) | `Quasar.Ui.Abstractions/Components/Feedback` | `MudAlert` |
+| `QuasarIcon`, `QuasarIconButton`, `QuasarIcons` | `Quasar.Ui.Abstractions/Components/Icons` | `MudIcon`, `MudIconButton`, `Icons.Material.*` (partial) |
+| `QuasarProgress`, `QuasarOperationLoader` | `Quasar.Ui.Abstractions/Components/Feedback` | `MudProgressLinear`, `MudProgressCircular` |
 | `QuasarColorField` | `Quasar.Client/Administration` | `MudColorPicker` (still parses with `MudColor`) |
 | CSS: `.quasar-button*`, `.quasar-field*`, `.quasar-fieldset`, `.quasar-form-*`, `.quasar-table-*`, `.quasar-tone-*`, `.quasar-details` | `Quasar/wwwroot/quasar-ui.css` | Styling only. No Razor components wrap these classes yet. |
 | Native menus (popover API), `<details>` disclosures | 3 and 12 files respectively | Ad-hoc. Not yet extracted as shared components. |
@@ -45,7 +45,7 @@ Counts are opening tags in production code (`Quasar.Tests` and `tests/` excluded
 | --- | ---: | --- | --- |
 | `MudButton` | 260 | `QuasarButton` | **New**, CSS exists |
 | `MudIconButton` | 47 | `QuasarIconButton` | Exists |
-| `MudAlert` | 158 | `QuasarNotice` | #454 |
+| `MudAlert` | 158 | `QuasarInlineNotice` | #454 |
 | `MudTable`, `MudTh`, `MudTd`, `MudTableSortLabel`, `MudTablePager` | 29, 150, 150, 37, 5 | `QuasarTable<T>` | **New**, largest control |
 | `MudGrid`, `MudItem` | 36, 141 | CSS grid utilities (`.quasar-grid`, responsive span classes) | **New**, CSS only |
 | `MudTextField` | 106 | `QuasarTextField` | **New** |
@@ -213,7 +213,7 @@ sites is being edited anyway.
 | Player actions | `FleetLiveDetails` has a native player action popover with confirmations and a permission recheck. `PlayersView` repeats the same actions in a `MudMenu`. | `PlayerActionsMenu` |
 | Destructive confirmation | `ClusterRemoveDialog` and the forget path ask the user to type the ID. `ServerDeleteDialog`, `RemoveHostEnrollment` and 29 message boxes confirm deletions with differing wording and button tones. | Message box (#454) plus `QuasarConfirmDialog` with a `RequireText` option |
 | Copy to clipboard | `CopyablePath` exists, but 7 files call `quasarConfigs.copyText` directly, each with its own toast text. | `QuasarCopyButton`, `CopyablePath` |
-| Busy and error handling | 8 private `RunAsync`/`RunBusyAsync` variants and 29 hand-written `try`/`finally` busy toggles that show a toast on failure. 133 `Disabled="@_busy"` bindings. | `QuasarButton Busy`, `ActionRunner` |
+| Busy and error handling | 8 private `RunAsync`/`RunBusyAsync` variants and 29 hand-written `try`/`finally` busy toggles that show a toast on failure. 133 `Disabled="@_busy"` bindings. | `QuasarButton Loading`, `ActionRunner` |
 | Polling | 30 files run their own `PeriodicTimer` refresh loop with cancellation and `InvokeAsync`. | `PollingRefresh` helper |
 | Layout CSS | `.quasar-layout` and `.quasar-stack` are identical. `.quasar-layout-row` and `.quasar-row` overlap. `.quasar-type-body1` and `body2` render the same. Mud utility classes and inline styles fill the gaps. | One set of layout primitives |
 
@@ -387,7 +387,7 @@ phase 2.
    under the existing Apache license notice.
 5. Switch `Quasar.Ui.Abstractions` to the Razor SDK and move the existing
    generic controls into it: icons, icon button, progress, operation loader,
-   `CopyablePath`, `StableRows` and `QuasarNotice` from #454. Move the dialog and
+   `CopyablePath`, `StableRows` and `QuasarInlineNotice` from #454. Move the dialog and
    toast hosts into `Quasar.Client/Ui`. Apart from the new namespace and public
    visibility, these are moves only.
 6. Deduplicate the layout CSS. Make `.quasar-stack` the canonical class and keep
@@ -415,7 +415,7 @@ popup control rendered **inside a native modal dialog**.
 
 | PR | Controls | Notes |
 | --- | --- | --- |
-| 1a | `QuasarTone`, `StatusTones`, `QuasarButton`, `QuasarChip`, `QuasarStatusBadge`, `QuasarTooltip`, grid CSS | `QuasarTone` and an `Appearance` parameter (Filled/Outlined/Text) replace Mud's `Color` × `Variant` matrix. Include a mapping table in the PR so call sites convert mechanically. `QuasarButton` has a `Busy` parameter that disables the button and shows a spinner. The tooltip uses `aria-describedby` and also appears on keyboard focus. |
+| 1a | `QuasarTone`, `StatusTones`, `QuasarButton`, `QuasarChip`, `QuasarStatusBadge`, `QuasarTooltip`, grid CSS | `QuasarTone` and a `Variant` parameter (`QuasarVariant`: Outlined/Text/Filled) replace Mud's `Color` × `Variant` matrix. Include a mapping table in the PR so call sites convert mechanically. `QuasarButton` has a `Loading` parameter that disables the button and shows a spinner. The tooltip uses `aria-describedby` and also appears on keyboard focus. |
 | 1b | `QuasarTextField`, `QuasarNumberField<T>`, `QuasarSelect<T>`, `QuasarCheckbox`, `QuasarSwitch`, `QuasarRadioGroup` | One shared field wrapper handles label, helper text, error, `aria-invalid` and `aria-describedby`, and integrates with `EditContext`/`FieldIdentifier`. `Immediate` binds on input, otherwise on change. The number field parses with the invariant culture, clamps to `Min`/`Max`, and supports nullable types. |
 | 1c | `QuasarMenu`, `QuasarTabs`, `QuasarDisclosure`, `QuasarListbox` | Extract these from the existing native menu and `<details>` implementations. Tabs need arrow-key navigation and a two-way bound active index. |
 | 1d | `QuasarTable<T>` | Sort labels, pager, hover and dense modes, row click and expansion, empty and loading states, and optional server data. Two narrow-screen layouts sit behind a `NarrowLayout` parameter (`Stack` or `Scroll`) with a `Breakpoint`. `Stack` turns rows into label/value cards using each column's data label, replacing Mud's `Breakpoint` for its 13 current tables. `Scroll` keeps the table and scrolls it sideways inside `.quasar-table-scroll`, as the fleet table does. Both layouts share the same column definitions, sorting and row actions. |

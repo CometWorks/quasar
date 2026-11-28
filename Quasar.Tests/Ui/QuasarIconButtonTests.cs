@@ -20,9 +20,28 @@ public sealed class QuasarIconButtonTests
             .Add(p => p.Icon, QuasarIcons.OpenInNew)
             .Add(p => p.Href, href));
 
-        Assert.DoesNotContain("<a", cut.Markup, StringComparison.Ordinal);
+        // As QuasarButton: a link that cannot be followed, with no address and no handler.
+        var link = cut.Find("a");
+        Assert.Equal("true", link.GetAttribute("aria-disabled"));
+        Assert.Equal("Open", link.GetAttribute("aria-label"));
         Assert.DoesNotContain("<button", cut.Markup, StringComparison.Ordinal);
         Assert.DoesNotContain("href", cut.Markup, StringComparison.Ordinal);
+        Assert.DoesNotContain("blazor:onclick", cut.Markup, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ADisabledLinkCannotBeFollowed()
+    {
+        using var context = new QuasarBunitContext();
+        using var cut = context.Render<QuasarIconButton>(parameters => parameters
+            .Add(p => p.Label, "Open")
+            .Add(p => p.Icon, QuasarIcons.OpenInNew)
+            .Add(p => p.Href, "/servers")
+            .Add(p => p.Disabled, true));
+
+        var link = cut.Find("a");
+        Assert.Equal("true", link.GetAttribute("aria-disabled"));
+        Assert.False(link.HasAttribute("href"));
     }
 
     [Theory]

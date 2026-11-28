@@ -306,7 +306,7 @@ Step 5 runs before the oxygen check, so the profile's **Enable Oxygen** decides 
 - **"Workshop API key needed"**: add a Steam Web API key in the Mods tab. Dependency checks, search and **Auto Sort Dependencies** need it.
 - **A ban or admin added in-game is gone after restart**: Quasar replaces these lists from the profile on every start. Add the SteamID64 to the profile's Access lists.
 - **Players cannot join, profile is Offline**: Offline restricts the server to connections from the same machine. Use Public, Friends or Private.
-- **"Selected world save is missing Sandbox.sbc."**: the folder is not a valid save. Create a save from a template or copy a complete save folder.
+- **"Selected save is missing Sandbox.sbc."** (saving the server) or **"World save '<path>' is missing Sandbox.sbc."** (starting it): the folder is not a valid save. Create a save from a template or copy a complete save folder.
 
 ## Sources
 - `Quasar.Client/Components/FleetPreparation.razor`
@@ -352,3 +352,4 @@ Step 5 runs before the oxygen check, so the profile's **Enable Oxygen** decides 
 - `Quasar/Services/ServerWorldImportService.cs`
 - `Quasar/Services/ServerWorldImportApi.cs`
 - `Quasar/Services/Backup/ServerRestoreCoordinator.cs`
+- `Quasar/Services/Plugins/QuasarServerOperations.cs`

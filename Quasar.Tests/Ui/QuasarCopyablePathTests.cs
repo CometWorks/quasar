@@ -34,7 +34,7 @@ public sealed class QuasarCopyablePathTests
         Assert.Contains("extra", root.ClassList, StringComparer.Ordinal);
         Assert.Equal(@"C:\Servers\One", cut.Find(".quasar-copyable-path-text").TextContent);
         Assert.Equal("Copy path", cut.Find("button").GetAttribute("aria-label"));
-        Assert.DoesNotContain("copyable-path-text", cut.Markup.Replace("quasar-copyable-path-text", string.Empty), StringComparison.Ordinal);
+        Assert.DoesNotContain("copyable-path-text", cut.Markup.Replace("quasar-copyable-path-text", string.Empty, StringComparison.Ordinal), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -57,7 +57,8 @@ public sealed class QuasarCopyablePathTests
     public void ClickCopiesAndRaisesAToast(bool copied, QuasarSeverity severity, string message)
     {
         using var context = new QuasarBunitContext();
-        context.JSInterop.Setup<bool>("quasarUi.copyText", "/srv/one").SetResult(copied);
+        using var copy = context.JSInterop.Setup<bool>("quasarUi.copyText", "/srv/one");
+        copy.SetResult(copied);
         var toasts = context.Services.GetRequiredService<IQuasarToastService>();
 
         using var cut = context.Render<QuasarCopyablePath>(parameters => parameters

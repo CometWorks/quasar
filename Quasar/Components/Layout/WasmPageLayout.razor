@@ -7,23 +7,27 @@
 <div id="quasar-wasm-shell" class="quasar-shell" data-theme="dark" data-enhance-nav="false"
      style="@DarkPalette" data-dark-palette="@DarkPalette" data-light-palette="@LightPalette">
     <a class="quasar-skip-link" href="#quasar-main">Skip to content</a>
-    <aside class="quasar-sidebar" id="quasar-navigation" aria-label="Main navigation">
-        <a class="quasar-brand" href="./">
-            <img class="quasar-brand-mark" alt="" src="@DarkLogo" data-dark-logo="@DarkLogo" data-light-logo="@LightLogo" />
-            <div><strong>@Branding.Settings.AppName</strong><span>@Branding.Settings.AppSubtitle</span></div>
-        </a>
-        <NavMenu />
-        <div class="quasar-sidebar-footer">
-            <strong>@Branding.Settings.AppName <span class="mono">@WorkerVersion</span></strong>
-            <span>Space Engineers control plane</span>
-            <a href="https://github.com/CometWorks/quasar" target="_blank" rel="noopener noreferrer">Source (AGPL-3.0)</a>
-        </div>
-    </aside>
+    <QuasarDrawer Id="quasar-navigation" Label="Main navigation" Class="quasar-sidebar">
+        <HeaderContent>
+            <a class="quasar-brand" href="./">
+                <img class="quasar-brand-mark" alt="" src="@DarkLogo" data-dark-logo="@DarkLogo" data-light-logo="@LightLogo" />
+                <div><strong>@Branding.Settings.AppName</strong><span>@Branding.Settings.AppSubtitle</span></div>
+            </a>
+        </HeaderContent>
+        <ChildContent>
+            <NavMenu />
+        </ChildContent>
+        <FooterContent>
+            <div class="quasar-sidebar-footer">
+                <strong>@Branding.Settings.AppName <span class="mono">@WorkerVersion</span></strong>
+                <span>Space Engineers control plane</span>
+                <a href="https://github.com/CometWorks/quasar" target="_blank" rel="noopener noreferrer">Source (AGPL-3.0)</a>
+            </div>
+        </FooterContent>
+    </QuasarDrawer>
     <div class="quasar-shell-body">
         <header class="quasar-topbar">
-            <button id="quasar-wasm-menu" type="button" class="quasar-icon-button" aria-controls="quasar-navigation" aria-label="Toggle navigation">
-                <QuasarIcon Icon="@QuasarIcons.Menu" />
-            </button>
+            <QuasarDrawerToggle id="quasar-wasm-menu" For="quasar-navigation" />
             <div class="quasar-topbar-actions">
                 <span id="quasar-sdk-route" role="status"></span>
                 <Quasar.Client.Administration.DashboardNotificationBell @rendermode="@(new InteractiveWebAssemblyRenderMode(prerender: false))" />
@@ -69,7 +73,7 @@
     private bool HasDrawer => Plugins.Extensions.Any(extension => extension.TargetKey.Equals(QuasarExtensionTargets.LayoutDrawer, StringComparison.OrdinalIgnoreCase));
     private string DarkPalette => QuasarTheme.BuildCss(Branding.Settings.DarkPalette, true);
     private string LightPalette => QuasarTheme.BuildCss(Branding.Settings.LightPalette, false);
-    private string DarkLogo => Navigation.PanelUrl(Branding.Settings.LogoDarkPath ?? "Quasar.png");
-    private string LightLogo => Navigation.PanelUrl(Branding.Settings.LogoLightPath ?? "Quasar-inverted-transparent.png");
+    private string DarkLogo => Navigation.PanelUrl(Branding.Settings.LogoDarkPath ?? "Quasar.png") ?? string.Empty;
+    private string LightLogo => Navigation.PanelUrl(Branding.Settings.LogoLightPath ?? "Quasar-inverted-transparent.png") ?? string.Empty;
     private static string? WorkerVersion => typeof(WasmPageLayout).Assembly.GetName().Version?.ToString(3);
 }

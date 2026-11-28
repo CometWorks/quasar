@@ -1,11 +1,14 @@
 @namespace Quasar.Ui.Components
+@using Microsoft.JSInterop
 @inherits QuasarFieldBase<bool>
+@inject IJSRuntime Js
 
 <div class="@FieldClass" aria-busy="@(IsValidating ? "true" : null)">
-    <label class="quasar-choice quasar-checkbox">
+    <label class="@_choiceClass">
         <input type="checkbox"
                id="@FieldId"
                checked="@CurrentValue"
+               aria-checked="@(_indeterminate ? "mixed" : null)"
                disabled="@(Disabled || ReadOnly)"
                aria-invalid="@(Errors.Count > 0 ? "true" : null)"
                aria-describedby="@DescribedBy"
@@ -18,13 +21,89 @@
         }
     </label>
 
-    <QuasarFieldMessages Hint="@Hint" HintId="@HintId" MessagesId="@MessagesId" Errors="@Errors" />
+    <QuasarFieldMessages Hint="@Hint" HintId="@HintId" MessagesId="@MessagesId" Errors="@Errors" Messages="@Messages" ShowMessages="@ShowMessages" Reserve="@ReserveMessages" />
 </div>
 
 @code {
+    private bool _indeterminate;
+    private bool _lastIndeterminate;
+    private bool _shown;
+    private string _choiceClass = "quasar-choice quasar-checkbox";
+
+    /// <summary>
+    /// The colour of the checked box, from the palette. It sets only this control's own token,
+    /// <c language="css">--quasar-checkbox-color</c>, so nothing else on the page changes. Leave it unset to follow the
+    /// section's tone (<c language="css">--quasar-accent</c>) or the primary colour.
+    /// </summary>
+    [Parameter] public QuasarTone? Tone { get; set; }
+
+    /// <summary>
+    /// Where the label sits: after the box (the default), before it, above it or below it. The values are logical, so
+    /// <see cref="QuasarLabelPlacement.Start"/> flips in a right-to-left language. The markup order does not change, only the
+    /// look, so the reading and tab order stay the same.
+    /// </summary>
+    [Parameter] public QuasarLabelPlacement LabelPlacement { get; set; }
+
+    /// <summary>
+    /// Makes the control fill its row. With <see cref="QuasarLabelPlacement.Start"/> the label sits at the start and the
+    /// box at the far end, the usual layout of a settings row.
+    /// </summary>
+    [Parameter] public bool FullWidth { get; set; }
+
+    /// <summary>
+    /// Shows the mixed state, for a select-all box over a partly selected list. It is a display
+    /// state: the first change by the user clears it and raises <see cref="IndeterminateChanged"/>.
+    /// </summary>
+    [Parameter] public bool Indeterminate { get; set; }
+
+    /// <summary>Raised with false when the user's change clears the mixed state.</summary>
+    [Parameter] public EventCallback<bool> IndeterminateChanged { get; set; }
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        base.OnParametersSet();
+        _choiceClass = QuasarChoiceClasses.Build("checkbox", LabelPlacement, FullWidth, ToneClass("checkbox", Tone));
+        if (Indeterminate != _lastIndeterminate)
+        {
+            _lastIndeterminate = Indeterminate;
+            _indeterminate = Indeterminate;
+        }
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_indeterminate == _shown)
+            return;
+
+        _shown = _indeterminate;
+        try
+        {
+            await Js.InvokeVoidAsync("quasarUi.setIndeterminate", FieldId, _indeterminate);
+        }
+        catch (Exception ex) when (ex is JSException or InvalidOperationException or JSDisconnectedException or OperationCanceledException)
+        {
+            // The mixed look is a courtesy; aria-checked still reports it.
+        }
+    }
+
     /// <summary>A required checkbox must be checked.</summary>
     protected override bool IsEmpty(bool value) => !value;
 
-    private Task OnChangeAsync(ChangeEventArgs args) =>
-        SetValueAsync(args.Value is bool value && value);
+    private async Task OnChangeAsync(ChangeEventArgs args)
+    {
+        // A locked checkbox changes nothing, not even its mixed state: on Blazor Server a forged event can still arrive.
+        if (Disabled || ReadOnly)
+            return;
+
+        if (_indeterminate)
+        {
+            _indeterminate = false;
+            _lastIndeterminate = false;
+            await IndeterminateChanged.InvokeAsync(false);
+        }
+
+        await SetValueAsync(args.Value is bool value && value);
+    }
 }

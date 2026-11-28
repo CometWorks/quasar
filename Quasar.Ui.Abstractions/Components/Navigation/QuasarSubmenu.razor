@@ -1,0 +1,71 @@
+@namespace Quasar.Ui.Components
+
+<button type="button"
+        class="quasar-menu-item quasar-submenu-trigger @Class"
+        role="menuitem"
+        tabindex="-1"
+        popovertarget="@PopoverId"
+        aria-haspopup="menu"
+        aria-expanded="false"
+        aria-controls="@PopoverId"
+        disabled="@IsDisabled"
+        data-quasar-submenu
+        style="anchor-name:@AnchorName">
+    @if (!string.IsNullOrWhiteSpace(Icon))
+    {
+        <QuasarIcon Icon="@Icon" />
+    }
+    <span class="quasar-submenu-label">@Label</span>
+    <QuasarIcon Icon="@QuasarIcons.ChevronRight" Class="quasar-submenu-chevron" />
+</button>
+
+<div id="@PopoverId"
+     popover
+     class="quasar-menu quasar-submenu @MenuClass"
+     role="menu"
+     aria-label="@Label"
+     data-quasar-menu
+     style="position-anchor:@AnchorName;--quasar-pos-area:inline-end span-block-end">
+    <CascadingValue Name="@QuasarMenuItem.PopoverCascadeName" Value="PopoverId" IsFixed="true">
+        <CascadingValue Name="@DisabledCascadeName" Value="IsDisabled">
+            @ChildContent
+        </CascadingValue>
+    </CascadingValue>
+</div>
+
+@code {
+    private readonly string _id = Guid.NewGuid().ToString("n");
+
+    // The name under which the submenu tells its items that it is disabled, so their own click check refuses too.
+    internal const string DisabledCascadeName = "QuasarSubmenuDisabled";
+
+    /// <summary>Text of the item that opens the submenu. It is also the accessible name of the submenu.</summary>
+    [Parameter, EditorRequired] public string Label { get; set; } = string.Empty;
+
+    /// <summary>Optional leading icon.</summary>
+    [Parameter] public string? Icon { get; set; }
+
+    /// <summary>Disables the item that opens the submenu, and every item in the submenu: their clicks are refused.</summary>
+    [Parameter] public bool Disabled { get; set; }
+
+    /// <summary>
+    /// The submenu items. Place a submenu among the items of a <see cref="QuasarMenu"/>. The right
+    /// arrow key, a click, or hovering with a mouse opens it; the left arrow key and Escape close it.
+    /// </summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>Additional class applied to the item.</summary>
+    [Parameter] public string? Class { get; set; }
+
+    /// <summary>Additional class applied to the submenu surface.</summary>
+    [Parameter] public string? MenuClass { get; set; }
+
+    // A submenu inside a disabled submenu is disabled too, and passes that on, so items at any depth refuse their clicks.
+    [CascadingParameter(Name = DisabledCascadeName)] internal bool InDisabledSubmenu { get; set; }
+
+    private bool IsDisabled => Disabled || InDisabledSubmenu;
+
+    private string PopoverId => $"quasar-submenu-{_id}";
+
+    private string AnchorName => $"--quasar-submenu-{_id}";
+}

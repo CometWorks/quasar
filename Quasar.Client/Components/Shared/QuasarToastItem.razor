@@ -16,7 +16,7 @@
       - The close button has an explicit label rather than an icon-only name.
 
     Timing:
-      - pointerenter/focusin pause the dismiss timer; pointerleave/focusout
+      - mouseenter/focusin pause the dismiss timer; mouseleave/focusout
         resume it with the remaining time. This lets a user read a long message
         or reach the action button without racing the timer.
 
@@ -126,32 +126,33 @@
     private void Dismiss() => Toasts.Remove(Toast.Id);
 
     /// <summary>
-    /// Runs the optional action, then removes the toast. A failing action is
-    /// logged and does not leave the toast stuck on screen.
+    /// Removes the toast, then runs the optional action. A toast that is already gone (dismissed, expired, or actioned
+    /// once) runs nothing: a click that reaches an old handler after the toast left runs no action. A failing action is
+    /// logged.
     /// </summary>
     private async Task RunActionAsync()
     {
         if (_actionRunning)
             return;
 
+        // Claiming the toast first makes the action run at most once, and never for a toast the user no longer sees.
+        if (!Toasts.Remove(Toast.Id))
+            return;
+
         _actionRunning = true;
-        try
+        if (Toast.Options.OnAction is { } action)
         {
-            if (Toast.Options.OnAction is { } action)
+            try
             {
-                try
-                {
-                    await action();
-                }
-                catch (Exception error)
-                {
-                    Logger.LogWarning(error, "A toast action failed.");
-                }
+                await action();
             }
-        }
-        finally
-        {
-            Toasts.Remove(Toast.Id);
+            catch (Exception error)
+            {
+                // The kit's logging rule: the warning names only the failure's type; its message and stack can hold what a
+                // user typed, so they go to debug level only.
+                Logger.LogWarning("A toast action failed ({ErrorType}).", error.GetType().Name);
+                Logger.LogDebug(error, "A toast action failed.");
+            }
         }
     }
 }

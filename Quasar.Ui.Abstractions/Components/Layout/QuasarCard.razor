@@ -1,0 +1,80 @@
+@namespace Quasar.Ui.Components
+
+<section class="quasar-card @(Elevated ? "is-elevated" : null) @(Padded ? null : "is-flush") @QuasarToneClasses.Section(Tone) @Class"
+         aria-labelledby="@(HasTitle ? _titleId : null)"
+         @attributes="AdditionalAttributes">
+    @if (HasTitle || HeaderContent is not null)
+    {
+        <header class="quasar-card-header">
+            @if (HasTitle)
+            {
+                <div class="quasar-card-titles">
+                    <div id="@_titleId" role="heading" aria-level="@HeadingLevel" class="quasar-card-title">@Title</div>
+                    @if (!string.IsNullOrWhiteSpace(Subtitle))
+                    {
+                        <div class="quasar-card-subtitle">@Subtitle</div>
+                    }
+                </div>
+            }
+
+            @if (HeaderContent is not null)
+            {
+                <div class="quasar-card-header-actions">@HeaderContent</div>
+            }
+        </header>
+    }
+
+    <div class="quasar-card-body">@ChildContent</div>
+
+    @if (FooterContent is not null)
+    {
+        <footer class="quasar-card-footer">@FooterContent</footer>
+    }
+</section>
+
+@code {
+    private readonly string _titleId = $"quasar-card-{Guid.NewGuid():n}";
+
+    /// <summary>Heading text. It names the card for assistive technology.</summary>
+    [Parameter] public string? Title { get; set; }
+
+    /// <summary>Second line under the title.</summary>
+    [Parameter] public string? Subtitle { get; set; }
+
+    /// <summary>The heading level of the title, from 1 to 6.</summary>
+    [Parameter] public int HeadingLevel { get; set; } = 3;
+
+    /// <summary>Content shown at the end of the header, usually buttons.</summary>
+    [Parameter] public RenderFragment? HeaderContent { get; set; }
+
+    /// <summary>Card content.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>Content shown below the body, usually actions.</summary>
+    [Parameter] public RenderFragment? FooterContent { get; set; }
+
+    /// <summary>Raises the card with a shadow instead of only a border.</summary>
+    [Parameter] public bool Elevated { get; set; }
+
+    /// <summary>Pads the body. Turn it off for a table or an image that fills the card.</summary>
+    [Parameter] public bool Padded { get; set; } = true;
+
+    /// <summary>
+    /// Tones every control inside the card that has no colour of its own: checkboxes, switches, radio buttons and progress
+    /// bars take this tone instead of the primary colour. It sets only <c language="css">--quasar-accent</c>, never a text
+    /// colour. A control's own <c>Tone</c> still wins.
+    /// </summary>
+    [Parameter] public QuasarTone? Tone { get; set; }
+
+    /// <summary>Additional class applied to the card.</summary>
+    [Parameter] public string? Class { get; set; }
+
+    /// <summary>Additional attributes forwarded to the card.</summary>
+    [Parameter(CaptureUnmatchedValues = true)]
+    public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+
+    private bool HasTitle => !string.IsNullOrWhiteSpace(Title);
+
+    /// <inheritdoc />
+    protected override void OnParametersSet() => HeadingLevel = Math.Clamp(HeadingLevel, 1, 6);
+}

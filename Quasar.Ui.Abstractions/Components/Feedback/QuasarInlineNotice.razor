@@ -2,8 +2,33 @@
 @using Quasar.Ui
 
 <div @attributes="MergedAttributes"
-     class="quasar-notice @VariantClass @SeverityClass @(Dense ? "quasar-notice-dense" : null) @Class"
-     style="@Style" role="@AriaRole" aria-atomic="true">@(_contentReady ? ChildContent : null)</div>
+     class="quasar-notice @VariantClass @SeverityClass @(Dense ? "quasar-notice-dense" : null) @(IsRich ? "quasar-notice-rich" : null) @Class"
+     style="@Style" role="@(IsRich ? "group" : AriaRole)" aria-atomic="@(IsRich ? null : "true")">
+    @if (IsRich)
+    {
+        @* Only the message is the live region: a change announces the text, not the names of the buttons beside it. The
+           notice around it is a group, so a name given through AdditionalAttributes (aria-label) stays valid. *@
+        @if (!string.IsNullOrWhiteSpace(Icon))
+        {
+            <QuasarIcon Icon="@Icon" Class="quasar-notice-icon" />
+        }
+        <div class="quasar-notice-content" role="@AriaRole" aria-atomic="true">@(_contentReady ? ChildContent : null)</div>
+        @if (ActionContent is not null)
+        {
+            <div class="quasar-notice-actions">@ActionContent</div>
+        }
+        @if (OnClose.HasDelegate)
+        {
+            <button type="button" class="quasar-icon-button quasar-notice-close" aria-label="@CloseLabel" @onclick="GuardedClose">
+                <QuasarIcon Icon="@QuasarIcons.Close" />
+            </button>
+        }
+    }
+    else
+    {
+        @(_contentReady ? ChildContent : null)
+    }
+</div>
 
 @code {
     /// <summary>
@@ -18,7 +43,10 @@
     /// <c language="html">status</c> for a polite, non-urgent warning or
     /// <c language="html">alert</c> for an immediate one. When null,
     /// Warning/Error use <c language="html">alert</c> and all other severities
-    /// use <c language="html">status</c>.
+    /// use <c language="html">status</c>. When the notice has an <see cref="Icon"/>,
+    /// <see cref="ActionContent"/> or a close button, the role is on the message
+    /// alone and the notice around it is a <c language="html">group</c>, so the
+    /// buttons are not read out with every change of the message.
     /// </summary>
     [Parameter] public string? Role { get; set; }
 
@@ -27,6 +55,32 @@
 
     /// <summary>Uses tighter padding and spacing.</summary>
     [Parameter] public bool Dense { get; set; }
+
+    /// <summary>
+    /// Icon drawn before the content, for example one of <see cref="QuasarIcons"/>. It is decoration;
+    /// the severity and the text carry the meaning.
+    /// </summary>
+    [Parameter] public string? Icon { get; set; }
+
+    /// <summary>Buttons or links shown after the content.</summary>
+    [Parameter] public RenderFragment? ActionContent { get; set; }
+
+    /// <summary>
+    /// Raised when the close button is pressed. The close button is shown only when a handler is
+    /// supplied; the caller removes the notice.
+    /// </summary>
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private EventCallback? _guardedClose;
+
+    // The close button can be clicked through a handler drawn earlier, after the page removed OnClose to make the notice
+    // permanent; the current OnClose is asked when the click arrives, so a removed one is not run.
+    private EventCallback GuardedClose => _guardedClose ??= EventCallback.Factory.Create(this, CloseWhenAllowedAsync);
+
+    internal Task CloseWhenAllowedAsync() => OnClose.HasDelegate ? OnClose.InvokeAsync() : Task.CompletedTask;
+
+    /// <summary>Accessible name of the close button.</summary>
+    [Parameter] public string CloseLabel { get; set; } = "Dismiss";
 
     /// <summary>The notice body. Razor content is encoded as usual.</summary>
     /// <remarks>
@@ -74,6 +128,8 @@
 
     private bool _contentReady;
 
+    private bool IsRich => !string.IsNullOrWhiteSpace(Icon) || ActionContent is not null || OnClose.HasDelegate;
+
     /// <summary>
     /// Static rendering has no second render. In an interactive renderer the
     /// live region is rendered empty first and the content is added on the next
@@ -82,6 +138,11 @@
     protected override void OnInitialized() =>
         _contentReady = !RendererInfo.IsInteractive;
 
+    /// <summary>
+    /// After the first interactive render, which drew the live region empty, adds the content and renders again so
+    /// assistive technology announces it.
+    /// </summary>
+    /// <param name="firstRender"><see langword="true"/> on the component's first render.</param>
     protected override void OnAfterRender(bool firstRender)
     {
         if (firstRender && !_contentReady)

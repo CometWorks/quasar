@@ -21,18 +21,46 @@
             aria-describedby="@DescribedBy"
             @onchange="OnChangeAsync"
             @attributes="AdditionalAttributes">
-        @for (var index = 0; index < _options.Count; index++)
+        @if (Clearable)
         {
-            var option = _options[index];
-            <option value="@index" disabled="@option.Disabled">@option.Text</option>
+            <option value="">@(EmptyText ?? Placeholder ?? "None")</option>
+        }
+        @foreach (var group in _groups)
+        {
+            @if (group.Label is null)
+            {
+                @foreach (var index in group.Indexes)
+                {
+                    <option value="@index" disabled="@_options[index].Disabled">@_options[index].Text</option>
+                }
+            }
+            else
+            {
+                <optgroup label="@group.Label">
+                    @foreach (var index in group.Indexes)
+                    {
+                        <option value="@index" disabled="@_options[index].Disabled">@_options[index].Text</option>
+                    }
+                </optgroup>
+            }
         }
     </select>
 
-    <QuasarFieldMessages Hint="@Hint" HintId="@HintId" MessagesId="@MessagesId" Errors="@Errors" />
+    <QuasarFieldMessages Hint="@Hint" HintId="@HintId" MessagesId="@MessagesId" Errors="@Errors" Messages="@Messages" ShowMessages="@ShowMessages" Reserve="@ReserveMessages" />
 </div>
 
 @code {
     private IReadOnlyList<QuasarOption<T>> _options = [];
+    private List<(string? Label, List<int> Indexes)> _groups = [];
+
+    /// <summary>
+    /// Adds an empty choice at the top, so the value can be cleared. Picking it commits the default
+    /// value of the type, so use it with a nullable type.
+    /// </summary>
+    [Parameter] public bool Clearable { get; set; }
+
+    /// <summary>Text of the empty choice. Defaults to the placeholder, then to "None".</summary>
+    [Parameter] public string? EmptyText { get; set; }
 
     /// <summary>Options rendered as native option elements.</summary>
     [Parameter] public IEnumerable<QuasarOption<T>>? Items { get; set; }
@@ -58,16 +86,33 @@
     {
         base.OnParametersSet();
         _options = Items as IReadOnlyList<QuasarOption<T>> ?? Items?.ToList() ?? [];
+        _groups = [];
+        for (var index = 0; index < _options.Count; index++)
+        {
+            var label = string.IsNullOrWhiteSpace(_options[index].Group) ? null : _options[index].Group;
+            var group = _groups.FindIndex(g => string.Equals(g.Label, label, StringComparison.Ordinal));
+            if (group < 0)
+            {
+                _groups.Add((label, []));
+                group = _groups.Count - 1;
+            }
+
+            _groups[group].Indexes.Add(index);
+        }
     }
 
     private Task OnChangeAsync(ChangeEventArgs args)
     {
+        if (Clearable && string.IsNullOrEmpty(args.Value?.ToString()))
+            return SetValueAsync(default!);
+
         if (!int.TryParse(
                 args.Value?.ToString(),
                 System.Globalization.NumberStyles.None,
                 System.Globalization.CultureInfo.InvariantCulture,
                 out var index)
-            || index >= _options.Count)
+            || index >= _options.Count
+            || _options[index].Disabled)
         {
             return Task.CompletedTask;
         }

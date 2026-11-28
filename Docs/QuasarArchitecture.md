@@ -420,10 +420,18 @@ hosts without that dependency. See the [migration record](Design/QuasarUiRewrite
 for the workflow inventory and verification limits.
 
 Branding remains in `branding.json`, with separate light and dark palettes,
-all 29 color fields, app identity, logos, and favicon. The Quasar default
+all 30 color fields, app identity, logos, and favicon. The Quasar default
 uses the approved charcoal/cyan style; CometWorks remains an alias. Only the
 exact old Quasar light/dark palette pair upgrades on normalization. Custom
 palettes and identity/assets survive, as do Midnight, Slate, and High Contrast.
+
+`TextMuted` colours the `quasar-muted` class and is emitted as
+`--quasar-palette-text-muted`, separate from `TextSecondary`
+(`--quasar-palette-text-secondary`, the `quasar-text-secondary` class). Every
+preset sets it to its own secondary text colour. A palette saved before the
+field existed has no `textMuted`; normalization fills it from that palette's
+`TextSecondary`, so the page looks the same until an admin changes it. MudBlazor
+has no muted slot, so the Mud theme does not carry it.
 
 `QuasarTheme.BuildCss` supplies normalized `--quasar-palette-*` tokens to the
 native shell before WebAssembly starts and to the draft Appearance preview. The

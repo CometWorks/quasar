@@ -1,0 +1,187 @@
+@page "/fixture/ui-controls"
+@using System.Threading
+@using Microsoft.AspNetCore.Authorization
+@using Quasar.Ui
+@using Quasar.Ui.Components
+@attribute [Authorize(Policy = "CanView")]
+@inject IQuasarDialogService Dialogs
+
+<section class="quasar-panel">
+    <header class="quasar-panel-heading">
+        <div>
+            <h1>Native UI controls (test plugin)</h1>
+            <p class="quasar-page-description">The extra native controls, used from a plugin that references only <code>Quasar.Ui.Abstractions</code>.</p>
+        </div>
+    </header>
+
+    <div class="quasar-layout quasar-gap-4">
+        <QuasarAppBar Title="Fixture app bar" Dense="true">
+            <StartContent><QuasarDrawerToggle For="fixture-drawer" id="fixture-drawer-toggle" /></StartContent>
+            <ActionsContent>
+                <QuasarBadge Count="@_unread" Label="@($"{_unread} unread")">
+                    <QuasarIconButton Label="Alerts" Icon="@QuasarIcons.Info" />
+                </QuasarBadge>
+            </ActionsContent>
+        </QuasarAppBar>
+
+        <div class="quasar-row">
+            <QuasarBreadcrumbs Trail="_trail" />
+            <QuasarAvatar Name="Ada Lovelace" Tone="QuasarTone.Primary" />
+            <QuasarSpinner Label="Working" />
+            <QuasarSpinner Label="Upload" Value="60" />
+            <QuasarSkeleton Shape="QuasarSkeletonShape.Text" Lines="2" Width="12rem" />
+        </div>
+
+        <QuasarCard Title="Fields" Subtitle="Adornments, clear, date and time, masks, codes">
+            <div class="quasar-fields">
+                <QuasarTextField @bind-Value="_search" Label="Search" StartIcon="@QuasarIcons.Search" Clearable="true" Immediate="true" />
+                <QuasarTextField @bind-Value="_secret" Label="Secret" InputType="QuasarTextInputType.Password"
+                                 EndIcon="@QuasarIcons.Visibility" EndIconLabel="Show secret" OnEndIconClick='() => _status = "Show secret pressed."' />
+                <QuasarDateField @bind-Value="_date" Label="Start date" Clearable="true" />
+                <QuasarTimeField @bind-Value="_time" Label="Start time" />
+                <QuasarDateField @bind-Value="_notBefore" Label="Not before" Min="new DateOnly(2026, 1, 1)" />
+                <QuasarMaskedField @bind-Value="_phone" Label="Phone" Mask="(000) 000-0000" />
+                <QuasarOtpField @bind-Value="_code" Label="Code" Length="4" />
+                <QuasarSlider @bind-Value="_volume" Label="Volume" Unit="%" />
+                <QuasarRating @bind-Value="_rating" Label="Quality" AllowClear="true" />
+                <QuasarToggleGroup T="string" @bind-Value="_view" Label="View" Items="_views" />
+                <QuasarMultiSelect T="string" @bind-Value="_servers" Label="Servers" Items="_serverOptions" />
+                <QuasarAutocomplete @bind-Value="_command" Label="Command" SearchAsync="SearchCommandsAsync" />
+                <QuasarFileUpload Label="Upload" Multiple="true" OnFilesSelected="OnFiles" />
+            </div>
+        </QuasarCard>
+
+        <QuasarCard Title="Navigation" Padded="true">
+            <div class="quasar-layout quasar-gap-3">
+                <QuasarStepper Items="_steps" ActiveIndex="_step" OnStepClick="i => _step = i" />
+                <div class="quasar-row">
+                    <QuasarButton OnClick="() => _step = Math.Max(0, _step - 1)">Back</QuasarButton>
+                    <QuasarButton Tone="QuasarTone.Primary" OnClick="() => _step = Math.Min(_steps.Count - 1, _step + 1)">Next step</QuasarButton>
+                </div>
+                <QuasarPagination @bind-Page="_page" PageCount="9" />
+                <QuasarCarousel T="string" Label="Gallery" Items="_slides" @bind-ActiveIndex="_slide">
+                    <ItemTemplate Context="slide"><p>@slide</p></ItemTemplate>
+                </QuasarCarousel>
+                <QuasarTreeView T="TreeNode" Label="Hosts" Items="_tree" Key="n => n.Id" Children="n => n.Children"
+                                Text="n => n.Name" @bind-SelectedKey="_selectedNode" />
+                <QuasarReorderList T="string" Label="Order" Items="_order" ItemName="s => s" OnReorder="OnReorder">
+                    <ItemTemplate Context="item">@item</ItemTemplate>
+                </QuasarReorderList>
+                <QuasarTimeline Label="History">
+                    <QuasarTimelineItem Title="Started" Time="10:00" Tone="QuasarTone.Success">Booted cleanly.</QuasarTimelineItem>
+                    <QuasarTimelineItem Title="Warned" Time="10:05" Tone="QuasarTone.Warning" />
+                </QuasarTimeline>
+            </div>
+        </QuasarCard>
+
+        <QuasarCard Title="Data grid" Padded="false">
+            <QuasarTable T="GridRow"
+                         Items="_rows"
+                         RowKey="r => r.Id.ToString()"
+                         SelectionMode="QuasarTableSelectionMode.Multiple"
+                         @bind-SelectedItems="_selectedRows"
+                         ShowFilters="true"
+                         ColumnChooser="true">
+                <HeaderContent>
+                    <QuasarTableColumn T="GridRow" Title="Name" SortBy="r => r.Name" FilterBy="r => r.Name" />
+                    <QuasarTableColumn T="GridRow" Title="Region" FilterBy="r => r.Region" />
+                    <QuasarTableColumn T="GridRow" Title="Players" SortBy="r => r.Players" Align="QuasarAlign.End" />
+                </HeaderContent>
+                <RowTemplate Context="row">
+                    <QuasarTableCell Label="Name">@row.Name</QuasarTableCell>
+                    <QuasarTableCell Label="Region">@row.Region</QuasarTableCell>
+                    <QuasarTableCell Label="Players" Class="quasar-table-align-end">@row.Players</QuasarTableCell>
+                </RowTemplate>
+            </QuasarTable>
+        </QuasarCard>
+
+        <div class="quasar-row">
+            <QuasarButton OnClick="OpenDialogAsync">Open controls dialog</QuasarButton>
+            <QuasarPopover Label="Quick settings" TriggerClass="quasar-button">
+                <TriggerContent>Quick settings</TriggerContent>
+                <ChildContent><QuasarSwitch @bind-Value="_quick" Label="Quick switch" /></ChildContent>
+            </QuasarPopover>
+        </div>
+
+        <p class="quasar-text" role="status" data-testid="controls-state">
+            search=@_search; date=@(_date?.ToString("yyyy-MM-dd")); time=@(_time?.ToString("HH:mm")); notBefore=@(_notBefore?.ToString("yyyy-MM-dd")); phone=@_phone; code=@_code;
+            volume=@_volume; rating=@_rating; view=@_view; servers=@string.Join("+", _servers ?? []); command=@_command;
+            step=@_step; page=@_page; slide=@_slide; node=@_selectedNode; order=@string.Join("", _order);
+            selected=@(_selectedRows?.Count ?? 0); quick=@_quick; @_status
+        </p>
+    </div>
+</section>
+
+<QuasarDrawer Id="fixture-drawer" Label="Fixture drawer" DefaultOpen="false" Class="quasar-fixture-drawer">
+    <HeaderContent><strong class="quasar-p-3">Drawer header</strong></HeaderContent>
+    <ChildContent><a class="quasar-nav-link" href="/fixture/ui-controls">Drawer link</a></ChildContent>
+    <FooterContent><span class="quasar-p-3">Drawer footer</span></FooterContent>
+</QuasarDrawer>
+
+@code {
+    private sealed record TreeNode(string Id, string Name, IReadOnlyList<TreeNode> Children);
+
+    private sealed record GridRow(int Id, string Name, string Region, int Players);
+
+    private string _search = string.Empty;
+    private string _secret = "sample";
+    private DateOnly? _date;
+    private TimeOnly? _time;
+    private DateOnly? _notBefore;
+    private string _phone = string.Empty;
+    private string _code = string.Empty;
+    private double _volume = 30;
+    private int _rating;
+    private string _view = "list";
+    private IReadOnlyList<string> _servers = [];
+    private string _command = string.Empty;
+    private string _status = string.Empty;
+    private int _step = 1;
+    private int _page = 1;
+    private int _slide;
+    private readonly int _unread = 3;
+    private bool _quick;
+    private string? _selectedNode;
+    private readonly List<string> _order = ["A", "B", "C"];
+    private IReadOnlyCollection<GridRow>? _selectedRows;
+
+    private readonly IReadOnlyList<QuasarBreadcrumbItem> _trail =
+        [new("Home", "/"), new("Servers", "/fixture/ui-kit"), new("Alpha")];
+
+    private readonly IReadOnlyList<QuasarOption<string>> _views =
+        [new("list", "List"), new("grid", "Grid"), new("map", "Map")];
+
+    private readonly IReadOnlyList<QuasarOption<string>> _serverOptions =
+        [new("a", "Alpha"), new("b", "Bravo"), new("c", "Charlie"), new("d", "Delta"), new("e", "Echo")];
+
+    private readonly IReadOnlyList<QuasarStepItem> _steps =
+        [new("Choose"), new("Configure", "Pick options"), new("Review"), new("Done")];
+
+    private readonly IReadOnlyList<string> _slides = ["First slide", "Second slide", "Third slide"];
+
+    private readonly IReadOnlyList<TreeNode> _tree =
+    [
+        new("fleet", "Fleet", [new("alpha", "Alpha", []), new("bravo", "Bravo", [])]),
+        new("lonely", "Lonely host", []),
+    ];
+
+    private readonly IReadOnlyList<GridRow> _rows =
+    [
+        new(1, "Alpha", "eu", 12),
+        new(2, "Bravo", "us", 4),
+        new(3, "Charlie", "eu", 30),
+    ];
+
+    private static readonly string[] Commands = ["/save", "/say hello", "/stop", "/status"];
+
+    private static Task<IEnumerable<string>> SearchCommandsAsync(string text, CancellationToken token) =>
+        Task.FromResult(Commands.Where(command => command.StartsWith(text, StringComparison.Ordinal)));
+
+    private void OnFiles(IReadOnlyList<Microsoft.AspNetCore.Components.Forms.IBrowserFile> files) =>
+        _status = $"{files.Count} file(s) chosen.";
+
+    private void OnReorder(QuasarReorderEventArgs args) => args.Apply(_order);
+
+    private async Task OpenDialogAsync() =>
+        await Dialogs.ShowAsync<UiControlsFixtureDialog>("Controls dialog");
+}

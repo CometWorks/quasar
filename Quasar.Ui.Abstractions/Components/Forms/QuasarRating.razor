@@ -1,0 +1,87 @@
+@namespace Quasar.Ui.Components
+@inherits QuasarFieldBase<int>
+
+<div class="@FieldClass quasar-rating-field" aria-busy="@(IsValidating ? "true" : null)">
+    @if (!string.IsNullOrWhiteSpace(Label))
+    {
+        <span class="quasar-input-label" id="@LabelId">
+            @Label
+            @if (Required)
+            {
+                <span class="quasar-input-required" aria-hidden="true">*</span>
+            }
+        </span>
+    }
+
+    @if (Disabled || ReadOnly)
+    {
+        <div class="quasar-rating" role="img" aria-label="@ReadOnlyText" aria-describedby="@DescribedBy">
+            @for (var star = 1; star <= EffectiveMax; star++)
+            {
+                <span class="quasar-rating-star @(star <= CurrentValue ? "is-filled" : null)">
+                    <QuasarIcon Icon="@(star <= CurrentValue ? QuasarIcons.Star : QuasarIcons.StarBorder)" />
+                </span>
+            }
+        </div>
+    }
+    else
+    {
+        <div id="@FieldId"
+             class="quasar-rating"
+             role="radiogroup"
+             aria-labelledby="@(string.IsNullOrWhiteSpace(Label) ? null : LabelId)"
+             aria-label="@(string.IsNullOrWhiteSpace(Label) ? "Rating" : null)"
+             aria-invalid="@(Errors.Count > 0 ? "true" : null)"
+             aria-describedby="@DescribedBy">
+            @for (var star = 1; star <= EffectiveMax; star++)
+            {
+                var value = star;
+                <label class="quasar-rating-star @(value <= CurrentValue ? "is-filled" : null)">
+                    <input type="radio"
+                           class="quasar-sr-only"
+                           name="@_group"
+                           checked="@(value == CurrentValue)"
+                           @onchange="() => PickAsync(value)" />
+                    <QuasarIcon Icon="@(value <= CurrentValue ? QuasarIcons.Star : QuasarIcons.StarBorder)" />
+                    <span class="quasar-sr-only">@value of @EffectiveMax</span>
+                </label>
+            }
+
+            @if (AllowClear && CurrentValue > 0)
+            {
+                <button type="button" class="quasar-rating-clear" @onclick="() => PickAsync(0)">@ClearLabel</button>
+            }
+        </div>
+    }
+
+    <QuasarFieldMessages Hint="@Hint" HintId="@HintId" MessagesId="@MessagesId" Errors="@Errors" Messages="@Messages" ShowMessages="@ShowMessages" Reserve="@ReserveMessages" />
+</div>
+
+@code {
+    private readonly string _group = $"quasar-rating-{Guid.NewGuid():n}";
+
+    /// <summary>The number of stars.</summary>
+    [Parameter] public int Max { get; set; } = 5;
+
+    /// <summary>Shows a button that sets the rating back to 0.</summary>
+    [Parameter] public bool AllowClear { get; set; }
+
+    /// <summary>Text of the clear button.</summary>
+    [Parameter] public string ClearLabel { get; set; } = "Clear rating";
+
+    private string LabelId => $"{FieldId}-label";
+
+    private string ReadOnlyText => string.IsNullOrWhiteSpace(Label)
+        ? $"{CurrentValue} of {EffectiveMax}"
+        : $"{Label}: {CurrentValue} of {EffectiveMax}";
+
+    private int EffectiveMax => Math.Clamp(Max, 1, 20);
+
+    // A star or the clear button drawn for an earlier render can still be clicked after Max shrank or AllowClear turned
+    // off, so the value is checked against what the rating allows now.
+    internal Task PickAsync(int value) =>
+        value < 0 || value > EffectiveMax || (value == 0 && !AllowClear) ? Task.CompletedTask : SetValueAsync(value);
+
+    /// <summary>A required rating must be at least one star.</summary>
+    protected override bool IsEmpty(int value) => value <= 0;
+}

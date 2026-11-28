@@ -1,0 +1,18 @@
+@namespace Quasar.Ui.Components
+
+<ol class="quasar-timeline @Class" aria-label="@Label" @attributes="AdditionalAttributes">@ChildContent</ol>
+
+@code {
+    /// <summary>The events, as <see cref="QuasarTimelineItem"/> elements in order.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>Accessible name of the list.</summary>
+    [Parameter] public string? Label { get; set; }
+
+    /// <summary>Additional class applied to the list.</summary>
+    [Parameter] public string? Class { get; set; }
+
+    /// <summary>Additional attributes forwarded to the list.</summary>
+    [Parameter(CaptureUnmatchedValues = true)]
+    public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+}

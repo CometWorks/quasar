@@ -1,0 +1,43 @@
+@page "/fixture/ui-shell"
+@using Microsoft.AspNetCore.Authorization
+@using Quasar.Ui
+@using Quasar.Ui.Components
+@attribute [Authorize(Policy = "CanView")]
+
+@* The application shell's structure, built on the public drawer: a sidebar column,
+   a top bar with the drawer button, and the main area. It checks the shell's CSS
+   against the drawer on a wide and a narrow screen. *@
+<div class="quasar-shell" id="fixture-shell" data-theme="dark">
+    <QuasarDrawer Id="shell-nav" Label="Main navigation" Class="quasar-sidebar">
+        <HeaderContent>
+            <a class="quasar-brand" href="#content">
+                <div><strong>Shell fixture</strong><span>Control plane</span></div>
+            </a>
+        </HeaderContent>
+        <ChildContent>
+            <nav class="quasar-nav" aria-label="Sections">
+                <div class="quasar-nav-label">Control plane</div>
+                <div class="quasar-nav-group">
+                    <a class="quasar-nav-link" href="#content">Dashboard</a>
+                    <a class="quasar-nav-link" href="#content">Players</a>
+                    <a class="quasar-nav-link" href="#content">Settings</a>
+                </div>
+            </nav>
+        </ChildContent>
+        <FooterContent>
+            <div class="quasar-sidebar-footer">
+                <strong>Shell fixture</strong>
+                <span>Space Engineers control plane</span>
+            </div>
+        </FooterContent>
+    </QuasarDrawer>
+    <div class="quasar-shell-body">
+        <header class="quasar-topbar">
+            <QuasarDrawerToggle id="shell-toggle" For="shell-nav" />
+        </header>
+        <main id="content" class="quasar-main" tabindex="-1">
+            <h1>Shell fixture page</h1>
+            <p>Main content beside the drawer.</p>
+        </main>
+    </div>
+</div>

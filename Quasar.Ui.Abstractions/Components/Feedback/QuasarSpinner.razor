@@ -1,0 +1,55 @@
+@namespace Quasar.Ui.Components
+@using Quasar.Ui
+
+<span class="@CssClass"
+      role="progressbar"
+      aria-label="@Label"
+      aria-valuemin="0"
+      aria-valuemax="100"
+      aria-valuenow="@(Known is { } value ? Math.Round(Math.Clamp(value, 0, 100)).ToString(System.Globalization.CultureInfo.InvariantCulture) : null)">
+    <svg viewBox="0 0 24 24" focusable="false" aria-hidden="true">
+        <circle class="quasar-spinner-track" cx="12" cy="12" r="10" fill="none" />
+        <circle class="quasar-spinner-arc" cx="12" cy="12" r="10" fill="none"
+                stroke-dasharray="@Circumference"
+                stroke-dashoffset="@Offset" />
+    </svg>
+</span>
+
+@code {
+    private const string Circumference = "62.83";
+
+    /// <summary>Accessible name of the spinner.</summary>
+    [Parameter, EditorRequired] public string Label { get; set; } = string.Empty;
+
+    /// <summary>Progress from 0 to 100. Leave it unset to spin with no known progress; a value that is not a number counts as unset.</summary>
+    [Parameter] public double? Value { get; set; }
+
+    /// <summary>Control size.</summary>
+    [Parameter] public QuasarSize Size { get; set; }
+
+    /// <summary>Semantic colour role.</summary>
+    [Parameter] public QuasarTone Tone { get; set; }
+
+    /// <summary>Additional class applied to the spinner.</summary>
+    [Parameter] public string? Class { get; set; }
+
+    // A value that is not a number (NaN or an infinity) is no known progress: the spinner spins, and no NaN reaches the page.
+    private double? Known => Value is { } value && double.IsFinite(value) ? value : null;
+
+    private string Offset => Known is { } value
+        ? (62.83 * (1 - Math.Clamp(value, 0, 100) / 100)).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)
+        : "47.12";
+
+    private string CssClass
+    {
+        get
+        {
+            var classes = Known is null ? "quasar-spinner is-indeterminate" : "quasar-spinner";
+            if (QuasarClasses.Tone(Tone) is { } tone)
+                classes += " " + tone;
+            if (QuasarClasses.Size(Size) is { } size)
+                classes += " " + size;
+            return string.IsNullOrWhiteSpace(Class) ? classes : classes + " " + Class;
+        }
+    }
+}

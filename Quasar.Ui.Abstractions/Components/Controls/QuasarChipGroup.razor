@@ -1,0 +1,122 @@
+@namespace Quasar.Ui.Components
+@typeparam T
+@inherits QuasarFieldBase<IReadOnlyList<T>>
+
+<div class="@FieldClass quasar-chip-group" aria-busy="@(IsValidating ? "true" : null)">
+    @if (!string.IsNullOrWhiteSpace(Label))
+    {
+        <span id="@LabelId" class="quasar-input-label">
+            @Label
+            @if (Required)
+            {
+                <span class="quasar-input-required" aria-hidden="true">*</span>
+            }
+        </span>
+    }
+
+    <div id="@FieldId"
+         class="quasar-chip-group-items"
+         role="group"
+         aria-labelledby="@(string.IsNullOrWhiteSpace(Label) ? null : LabelId)"
+         aria-describedby="@DescribedBy"
+         aria-invalid="@(Errors.Count > 0 ? "true" : null)">
+        @foreach (var option in _options)
+        {
+            var item = option;
+            <QuasarChip Selected="IsSelected(item.Value)"
+                        Disabled="@(item.Disabled || Disabled || ReadOnly)"
+                        Tone="Tone"
+                        OnClick="() => ToggleAsync(item.Value)">@item.Text</QuasarChip>
+        }
+    </div>
+
+    <QuasarFieldMessages Hint="@Hint" HintId="@HintId" MessagesId="@MessagesId" Errors="@Errors" Messages="@Messages" ShowMessages="@ShowMessages" Reserve="@ReserveMessages" />
+</div>
+
+@code {
+    private IReadOnlyList<QuasarOption<T>> _options = [];
+
+    /// <summary>The chips. Each one is a button that is pressed or not.</summary>
+    [Parameter] public IEnumerable<QuasarOption<T>>? Items { get; set; }
+
+    /// <summary>
+    /// Lets several chips be selected. By default choosing a chip selects only that one, and choosing
+    /// it again clears the selection.
+    /// </summary>
+    [Parameter] public bool Multiple { get; set; }
+
+    /// <summary>Colour of the chips.</summary>
+    [Parameter] public QuasarTone Tone { get; set; }
+
+    private string LabelId => FieldId + "-label";
+
+    /// <inheritdoc />
+    protected override bool ValuesEqual(IReadOnlyList<T> left, IReadOnlyList<T> right) =>
+        (left ?? []).SequenceEqual(right ?? []);
+
+    /// <summary>A required group needs at least one chip selected.</summary>
+    protected override bool IsEmpty(IReadOnlyList<T> value) => value is null || value.Count == 0;
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        base.OnParametersSet();
+        _options = Items as IReadOnlyList<QuasarOption<T>> ?? Items?.ToList() ?? [];
+    }
+
+    private HashSet<T>? _selectedSet;
+    private IReadOnlyList<T>? _selectedSource;
+    private int _selectedSnapshotCount;
+
+    // One set per list the field holds, built when the list changes.
+    private bool IsSelected(T value)
+    {
+        if (CurrentValue is not { Count: > 0 } selected)
+            return false;
+
+        // A list that the caller changes in place keeps its identity but not its length.
+        if (!ReferenceEquals(selected, _selectedSource) || selected.Count != _selectedSnapshotCount)
+        {
+            _selectedSource = selected;
+            _selectedSnapshotCount = selected.Count;
+            _selectedSet = [.. selected];
+        }
+
+        return _selectedSet!.Contains(value);
+    }
+
+    // The new list keeps option order, whatever order the chips are pressed in.
+    private Task ToggleAsync(T changed)
+    {
+        // The chip is checked against the current options: a missing or disabled option is refused, since on Blazor Server a
+        // forged event can reach the handler of a chip drawn as disabled.
+        var found = false;
+        foreach (var option in _options)
+        {
+            if (!EqualityComparer<T>.Default.Equals(option.Value, changed))
+                continue;
+
+            if (option.Disabled)
+                return Task.CompletedTask;
+
+            found = true;
+            break;
+        }
+
+        if (!found)
+            return Task.CompletedTask;
+
+        var was = IsSelected(changed);
+        var keep = Multiple
+            ? _options.Where(option => EqualityComparer<T>.Default.Equals(option.Value, changed) ? !was : IsSelected(option.Value))
+            : _options.Where(option => !was && EqualityComparer<T>.Default.Equals(option.Value, changed));
+
+        var next = keep.Select(option => option.Value).ToList();
+        if (Multiple && CurrentValue is { Count: > 0 } current)
+        {
+            next.AddRange(current.Where(value => !_options.Any(option => EqualityComparer<T>.Default.Equals(option.Value, value))));
+        }
+
+        return SetValueAsync(next);
+    }
+}

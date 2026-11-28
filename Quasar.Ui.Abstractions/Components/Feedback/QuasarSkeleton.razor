@@ -1,0 +1,66 @@
+@namespace Quasar.Ui.Components
+@inject IServiceProvider QuasarServices
+
+@if (Shape == QuasarSkeletonShape.Text && LineCount > 1)
+{
+    <span class="quasar-skeleton-lines @Class" style="@InlineStyle" aria-hidden="true">
+        @for (var line = 0; line < LineCount; line++)
+        {
+            <span class="quasar-skeleton is-text @(line == LineCount - 1 ? "is-last" : null)"></span>
+        }
+    </span>
+}
+else
+{
+    <span class="quasar-skeleton @ShapeClass @Class" style="@InlineStyle" aria-hidden="true"></span>
+}
+
+@code {
+    private QuasarWarnings? _warnings;
+
+    // Reports mistakes in the page's parameters or data to the host's log, once per mistake; created on the first one.
+    private QuasarWarnings Warnings => _warnings ??= new QuasarWarnings(QuasarServices, GetType());
+    /// <summary>The outline of the placeholder.</summary>
+    [Parameter] public QuasarSkeletonShape Shape { get; set; }
+
+    /// <summary>A plain CSS length such as <c language="text">12rem</c> or <c language="text">60%</c>. Other values are ignored and written to the host's log as a warning.</summary>
+    [Parameter] public string? Width { get; set; }
+
+    /// <summary>A plain CSS length such as <c language="text">3rem</c>. Other values are ignored and written to the host's log as a warning.</summary>
+    [Parameter] public string? Height { get; set; }
+
+    /// <summary>The number of lines for a text placeholder. The last line is shorter.</summary>
+    [Parameter] public int Lines { get; set; } = 1;
+
+    /// <summary>Additional class applied to the placeholder.</summary>
+    [Parameter] public string? Class { get; set; }
+
+    private int LineCount => Math.Clamp(Lines, 1, 50);
+
+    private string ShapeClass => Shape switch
+    {
+        QuasarSkeletonShape.Rectangle => "is-rect",
+        QuasarSkeletonShape.Circle => "is-circle",
+        _ => "is-text",
+    };
+
+    // The last refused values, so a bad size is logged once when it arrives, not on every render.
+    private string? _refusedWidth;
+    private string? _refusedHeight;
+
+    private string? InlineStyle
+    {
+        get
+        {
+            var width = QuasarCssLength.SanitizeOrLog(Width, Warnings, nameof(Width), ref _refusedWidth);
+            var height = QuasarCssLength.SanitizeOrLog(Height, Warnings, nameof(Height), ref _refusedHeight);
+            return (width, height) switch
+            {
+                (null, null) => null,
+                (not null, null) => $"width:{width}",
+                (null, not null) => $"height:{height}",
+                _ => $"width:{width};height:{height}",
+            };
+        }
+    }
+}

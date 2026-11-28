@@ -1,0 +1,649 @@
+@namespace Quasar.Ui.Components
+@using System.Globalization
+@inherits QuasarFieldBase<string>
+@inject IJSRuntime Js
+
+<div class="@FieldClass quasar-autocomplete" aria-busy="@(IsValidating ? "true" : null)">
+    @if (!string.IsNullOrWhiteSpace(Label))
+    {
+        <label class="quasar-input-label" for="@FieldId">
+            @Label
+            @if (Required)
+            {
+                <span class="quasar-input-required" aria-hidden="true">*</span>
+            }
+        </label>
+    }
+
+    @if (Multiline)
+    {
+        <textarea id="@FieldId"
+                  rows="@Lines"
+                  aria-autocomplete="list"
+                  aria-controls="@ListId"
+                  data-quasar-combobox
+                  data-quasar-expanded="@(HasOpenOptions ? "true" : "false")"
+                  data-quasar-open="@(_open ? "true" : "false")"
+                  data-quasar-active="@ActiveDescendant"
+                  aria-activedescendant="@ActiveDescendant"
+                  placeholder="@Placeholder"
+                  disabled="@Disabled"
+                  readonly="@ReadOnly"
+                  aria-invalid="@(Errors.Count > 0 ? "true" : null)"
+                  aria-describedby="@DescribedBy"
+                  style="@AnchorStyle"
+                  value="@CurrentValue"
+                  @oninput="OnInputAsync"
+                  @onkeydown="OnKeyDownAsync"
+                  @onfocus="OnFocusAsync"
+                  @onblur="OnFocusLostAsync"
+                  @attributes="AttributesWithoutStyle"></textarea>
+    }
+    else
+    {
+        <input id="@FieldId"
+               type="text"
+               role="combobox"
+               autocomplete="off"
+               aria-autocomplete="list"
+               aria-expanded="@(_open ? "true" : "false")"
+               aria-controls="@ListId"
+               aria-activedescendant="@ActiveDescendant"
+               data-quasar-combobox
+               data-quasar-expanded="@(HasOpenOptions ? "true" : "false")"
+               data-quasar-open="@(_open ? "true" : "false")"
+               data-quasar-active="@ActiveDescendant"
+               placeholder="@Placeholder"
+               disabled="@Disabled"
+               readonly="@ReadOnly"
+               aria-invalid="@(Errors.Count > 0 ? "true" : null)"
+               aria-describedby="@DescribedBy"
+               style="@AnchorStyle"
+               value="@CurrentValue"
+               @oninput="OnInputAsync"
+               @onkeydown="OnKeyDownAsync"
+               @onfocus="OnFocusAsync"
+               @onblur="OnFocusLostAsync"
+               @attributes="AttributesWithoutStyle" />
+    }
+
+    <ul id="@ListId"
+        popover="manual"
+        class="quasar-popover quasar-autocomplete-list is-anchor-width"
+        role="listbox"
+        aria-label="@(string.IsNullOrWhiteSpace(Label) ? (SuggestionsLabel ?? "Suggestions") : Label)"
+        aria-busy="@(_phase == Phase.Searching ? "true" : null)"
+        style="position-anchor:@AnchorName">
+        @if (_open && HeaderContent is not null)
+        {
+            <li role="presentation" class="quasar-autocomplete-header" @onmousedown:preventDefault="true">@HeaderContent</li>
+        }
+
+        @for (var index = 0; index < _items.Count; index++)
+        {
+            var item = _items[index];
+            var disabled = IsItemDisabled(index);
+            <li id="@OptionId(index)"
+                role="option"
+                class="@(index == _active ? OptionActiveClass : OptionClass)"
+                aria-selected="@(index == _active ? "true" : "false")"
+                aria-disabled="@(disabled ? "true" : null)"
+                @onmousedown:preventDefault="true"
+                @onclick="_clicks[index]">@if (ItemTemplate is null) { @item } else { @ItemTemplate(item) }</li>
+        }
+
+        @* Status rows are not options: the live region below says the same thing to assistive technology. *@
+        @if (_open && _phase == Phase.Searching && HasSearchingRow)
+        {
+            <li role="presentation" aria-hidden="true" class="quasar-autocomplete-status is-searching">@if (SearchingContent is not null) { @SearchingContent } else { @SearchingText }</li>
+        }
+
+        @if (_open && _phase == Phase.Empty && HasEmptyRow)
+        {
+            <li role="presentation" aria-hidden="true" class="quasar-autocomplete-status is-empty">@if (EmptyContent is not null) { @EmptyContent } else { @EmptyText }</li>
+        }
+
+        @if (_open && _phase == Phase.Failed && HasFailedRow)
+        {
+            <li role="presentation" aria-hidden="true" class="quasar-autocomplete-status is-failed">@FailedText</li>
+        }
+
+        @if (_open && _more && HasMoreRow)
+        {
+            <li role="presentation" aria-hidden="true" class="quasar-autocomplete-status is-more">@if (MoreContent is not null) { @MoreContent } else { @MoreText }</li>
+        }
+
+        @if (_open && FooterContent is not null)
+        {
+            <li role="presentation" class="quasar-autocomplete-footer" @onmousedown:preventDefault="true">@FooterContent</li>
+        }
+    </ul>
+
+    <div class="quasar-sr-only" role="status" aria-live="polite">@_announcement</div>
+
+    <QuasarFieldMessages Hint="@Hint" HintId="@HintId" MessagesId="@MessagesId" Errors="@Errors" Messages="@Messages" ShowMessages="@ShowMessages" Reserve="@ReserveMessages" />
+</div>
+
+@code {
+    private enum Phase
+    {
+        Idle,
+        Searching,
+        Results,
+        Empty,
+        Failed,
+    }
+
+    // The results are kept in one list that is cleared and refilled for each search, not replaced.
+    private readonly List<string> _items = [];
+    private readonly List<EventCallback<MouseEventArgs>> _clicks = [];
+    private const string OptionClass = "quasar-autocomplete-option";
+    private const string OptionActiveClass = "quasar-autocomplete-option is-active";
+    private bool[] _disabled = [];
+    private CancellationTokenSource? _search;
+    private Phase _phase;
+    private int _searchVersion;
+    private bool _searchDone;
+    private bool _more;
+    private int _active = -1;
+    private bool _open;
+    private bool _syncedOpen;
+    private int _syncedActive = -1;
+    private bool _isDisposed;
+    private string _announcement = string.Empty;
+    private readonly string _anchorName = $"--quasar-autocomplete-{Guid.NewGuid():n}";
+    private string? _idsOf;
+    private string _listId = string.Empty;
+    private string[] _optionIds = [];
+
+    /// <summary>
+    /// Returns suggestions for the text typed so far. It receives a token that is
+    /// cancelled when the user types again, so a slow search never overwrites a
+    /// newer one. The text is what the user typed: treat it as untrusted input and never build
+    /// commands, paths or queries from it by concatenation. A search starts once the user has paused
+    /// for <see cref="DebounceMilliseconds"/> and <see cref="MinCharacters"/> is reached.
+    /// </summary>
+    [Parameter] public Func<string, CancellationToken, Task<IEnumerable<string>>>? SearchAsync { get; set; }
+
+    /// <summary>The number of characters typed before suggestions are requested.</summary>
+    [Parameter] public int MinCharacters { get; set; } = 1;
+
+    /// <summary>
+    /// The largest number of suggestions shown, at least 1 (a smaller value counts as 1). When the search has more, the extra results are dropped and
+    /// <see cref="MoreText"/> (or <see cref="MoreContent"/>) tells the user there are more.
+    /// </summary>
+    [Parameter] public int MaxItems { get; set; } = 10;
+
+    /// <summary>
+    /// Marks a suggestion as shown but not selectable. Disabled rows are skipped by the arrow keys. It is
+    /// asked once for each suggestion when a result set arrives, not on every render, so it should depend only
+    /// on the suggestion text.
+    /// </summary>
+    [Parameter] public Func<string, bool>? ItemDisabled { get; set; }
+
+    /// <summary>
+    /// How one suggestion looks, for example with an icon or a second line. It receives the suggestion text,
+    /// which is still what gets inserted when the user picks it. Keep it to plain display content: it sits
+    /// inside the option, so buttons and links in it cannot be used.
+    /// </summary>
+    [Parameter] public RenderFragment<string>? ItemTemplate { get; set; }
+
+    /// <summary>Renders a textarea instead of a single-line input.</summary>
+    [Parameter] public bool Multiline { get; set; }
+
+    /// <summary>Visible rows when <see cref="Multiline"/> is set.</summary>
+    [Parameter] public int Lines { get; set; } = 2;
+
+    /// <summary>
+    /// How long to wait after the last keystroke before searching, in milliseconds (0 to 5,000). 0 searches at
+    /// every keystroke. The search that is already running is cancelled either way.
+    /// </summary>
+    [Parameter] public int DebounceMilliseconds { get; set; } = 150;
+
+    /// <summary>
+    /// Starts a search when the field gets focus, so the list opens without typing. With the default
+    /// <see cref="MinCharacters"/> of 1 an empty field has nothing to search for; set it to 0 to list suggestions
+    /// for an empty field.
+    /// </summary>
+    [Parameter] public bool OpenOnFocus { get; set; }
+
+    /// <summary>
+    /// How long a search runs before the searching row appears, in milliseconds. A fast search never flashes it.
+    /// 0 shows it at once and -1 never shows it.
+    /// </summary>
+    [Parameter] public int SearchingDelay { get; set; } = 200;
+
+    /// <summary>Shown when a finished search found nothing. Empty text hides the row when there is no <see cref="EmptyContent"/>.</summary>
+    [Parameter] public string EmptyText { get; set; } = "No results";
+
+    /// <summary>Shown while a slow search runs. Empty text hides the row when there is no <see cref="SearchingContent"/>.</summary>
+    [Parameter] public string SearchingText { get; set; } = "Searching...";
+
+    /// <summary>Shown when the search found more than <see cref="MaxItems"/>. Empty text hides the row when there is no <see cref="MoreContent"/>.</summary>
+    [Parameter] public string MoreText { get; set; } = "More results, keep typing";
+
+    /// <summary>Shown when the search threw an error. Empty text hides the row.</summary>
+    [Parameter] public string FailedText { get; set; } = "The search failed";
+
+    /// <summary>
+    /// What a screen reader hears when suggestions arrive, where <c language="text">{0}</c> is the number of suggestions.
+    /// </summary>
+    [Parameter] public string ResultsText { get; set; } = "Suggestions: {0}";
+
+    /// <summary>
+    /// The accessible name of the suggestion list when the field has no label. The default is English: set it for
+    /// other languages.
+    /// </summary>
+    [Parameter] public string? SuggestionsLabel { get; set; }
+
+    /// <summary>Replaces <see cref="EmptyText"/> with your own content.</summary>
+    [Parameter] public RenderFragment? EmptyContent { get; set; }
+
+    /// <summary>Replaces <see cref="MoreText"/> with your own content.</summary>
+    [Parameter] public RenderFragment? MoreContent { get; set; }
+
+    /// <summary>Replaces <see cref="SearchingText"/> with your own content, for example a spinner.</summary>
+    [Parameter] public RenderFragment? SearchingContent { get; set; }
+
+    /// <summary>Content shown above the suggestions while the list is open. It is not selectable.</summary>
+    [Parameter] public RenderFragment? HeaderContent { get; set; }
+
+    /// <summary>Content shown below the suggestions while the list is open. It is not selectable.</summary>
+    [Parameter] public RenderFragment? FooterContent { get; set; }
+
+    // The ids depend only on the field id, so they are built when it changes and not on every render.
+    private string ListId
+    {
+        get
+        {
+            var id = FieldId;
+            if (!string.Equals(id, _idsOf, StringComparison.Ordinal))
+            {
+                _idsOf = id;
+                _listId = id + "-list";
+                _optionIds = [];
+            }
+
+            return _listId;
+        }
+    }
+
+    private string AnchorName => _anchorName;
+
+    // The list is placed by this anchor, so a style the page passes joins it and never replaces it.
+    private string? AnchorStyle => JoinStyle(_anchorStyle ??= "anchor-name:" + _anchorName);
+
+    private string? _anchorStyle;
+
+    // The script that keeps the arrow keys and Escape for the list reads this, so it is true only while there are options to
+    // move through. A status row alone ("No results", "The search failed") is not a list to navigate: the caret must still move.
+    private bool HasOpenOptions => _open && _items.Count > 0;
+
+    private string? ActiveDescendant => _open && _active >= 0 && _active < _items.Count ? OptionId(_active) : null;
+
+    private string OptionId(int index)
+    {
+        _ = ListId;
+        if ((uint)index >= (uint)_optionIds.Length)
+            Array.Resize(ref _optionIds, Math.Max(index + 1, Math.Max(16, _optionIds.Length * 2)));
+
+        return _optionIds[index] ??= $"{_idsOf}-option-{index}";
+    }
+
+    private bool HasSearchingRow => SearchingContent is not null || !string.IsNullOrEmpty(SearchingText);
+
+    private bool HasEmptyRow => EmptyContent is not null || !string.IsNullOrEmpty(EmptyText);
+
+    private bool HasFailedRow => !string.IsNullOrEmpty(FailedText);
+
+    private bool HasMoreRow => MoreContent is not null || !string.IsNullOrEmpty(MoreText);
+
+    private bool IsItemDisabled(int index) => (uint)index < (uint)_disabled.Length && _disabled[index];
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        base.OnParametersSet();
+
+        // A field that becomes disabled or read-only takes no choice, so its list closes and a search still running is
+        // ended: its result cannot open the list again.
+        if ((Disabled || ReadOnly) && (_open || _search is not null))
+            Dismiss();
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_open == _syncedOpen && _active == _syncedActive)
+            return;
+
+        _syncedOpen = _open;
+        _syncedActive = _active;
+        try
+        {
+            await Js.InvokeVoidAsync("quasarUi.syncListbox", ListId, _open);
+        }
+        catch (Exception ex) when (ex is JSException or InvalidOperationException or JSDisconnectedException or OperationCanceledException)
+        {
+            // The list is only a refinement; typing still works without it.
+        }
+    }
+
+    private async Task OnInputAsync(ChangeEventArgs args)
+    {
+        var text = args.Value?.ToString() ?? string.Empty;
+        EditValue(text);
+        await RunSearchAsync(text, immediate: false);
+    }
+
+    private async Task OnFocusAsync()
+    {
+        if (!OpenOnFocus || Disabled || ReadOnly || SearchAsync is null)
+            return;
+
+        await RunSearchAsync(CurrentValue ?? string.Empty, immediate: true);
+    }
+
+    private async Task RunSearchAsync(string text, bool immediate)
+    {
+        CancelSearch();
+
+        // The live region only speaks when its text changes, so the last message is cleared and the next search speaks
+        // again even when it gives the same text.
+        _announcement = string.Empty;
+        if (SearchAsync is null || text.Length < MinCharacters || Disabled || ReadOnly)
+        {
+            // Suggestions for text that is gone must not come back with the arrow keys.
+            ClearResults();
+            return;
+        }
+
+        var source = new CancellationTokenSource();
+        var token = source.Token;
+        _search = source;
+        var version = ++_searchVersion;
+        _searchDone = false;
+
+        var debounce = Math.Clamp(DebounceMilliseconds, 0, 5000);
+        if (!immediate && debounce > 0)
+        {
+            try
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(debounce), Clock, token);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+        }
+
+        if (SearchingDelay >= 0)
+            _ = ShowSearchingAfterDelayAsync(version, token);
+
+        try
+        {
+            var result = await SearchAsync(text, token);
+            if (token.IsCancellationRequested)
+                return;
+
+            CollectResults(result);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (Exception ex)
+        {
+            // A failing search must not take the page down, as a failing validator does not. A cancellation that did
+            // not come from this component's token, such as a timeout inside the search, is a failed search too.
+            Warnings.Error("search", $"Quasar {Warnings.Category} '{QuasarWarnings.Clean(FieldId)}': its search threw.", ex);
+            if (!token.IsCancellationRequested)
+            {
+                _searchDone = true;
+                ClearItems();
+                _phase = Phase.Failed;
+                _open = HasFailedRow;
+                Announce(FailedText);
+            }
+
+            return;
+        }
+
+        _searchDone = true;
+        _active = -1;
+        if (_items.Count > 0)
+        {
+            _phase = Phase.Results;
+            _open = true;
+            Announce(QuasarText.Format(ResultsText, "Suggestions: {0}", _items.Count));
+        }
+        else
+        {
+            _phase = Phase.Empty;
+            _open = HasEmptyRow;
+            Announce(string.IsNullOrEmpty(EmptyText) ? QuasarText.Format(ResultsText, "Suggestions: {0}", 0) : EmptyText);
+        }
+    }
+
+    // Shows the searching row when the search is still running after SearchingDelay.
+    private async Task ShowSearchingAfterDelayAsync(int version, CancellationToken token)
+    {
+        try
+        {
+            if (SearchingDelay > 0)
+                await Task.Delay(TimeSpan.FromMilliseconds(SearchingDelay), Clock, token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        if (!HasSearchingRow)
+            return;
+
+        try
+        {
+            await InvokeAsync(() =>
+            {
+                if (_isDisposed || version != _searchVersion || _searchDone || token.IsCancellationRequested)
+                    return;
+
+                _phase = Phase.Searching;
+                _open = true;
+                Announce(SearchingText);
+                StateHasChanged();
+            });
+        }
+        catch (Exception ex) when (!_isDisposed && ex is not OperationCanceledException)
+        {
+            // The timer runs on its own, so a failure here has no caller to reach: report it to the renderer.
+            await DispatchExceptionAsync(ex);
+        }
+    }
+
+    // Takes at most MaxItems results and notes whether there were more, without reading the rest of a long sequence.
+    private void CollectResults(IEnumerable<string>? result)
+    {
+        ClearItems();
+        var max = Math.Max(1, MaxItems);
+        if (result is not null)
+        {
+            foreach (var item in result)
+            {
+                if (_items.Count == max)
+                {
+                    _more = true;
+                    break;
+                }
+
+                _items.Add(item);
+            }
+        }
+
+        // The click handlers are made once for each result set, not on every render.
+        foreach (var suggestion in _items)
+        {
+            var picked = suggestion;
+            _clicks.Add(EventCallback.Factory.Create<MouseEventArgs>(this, () => OnOptionClickAsync(picked)));
+        }
+
+        // The disabled state is asked once for each suggestion when the results arrive, not on every render.
+        // ClearItems has already emptied the array, so a new one is made for each result set.
+        var count = _items.Count;
+        if (ItemDisabled is null || count == 0)
+            return;
+
+        var disabled = new bool[count];
+        for (var index = 0; index < count; index++)
+            disabled[index] = ItemDisabled(_items[index]);
+
+        _disabled = disabled;
+    }
+
+    // Nothing is shown after this, so no row can be active: the active index would point past the end of the list.
+    private void ClearItems()
+    {
+        _items.Clear();
+        _clicks.Clear();
+        _disabled = [];
+        _more = false;
+        _active = -1;
+    }
+
+    private void ClearResults()
+    {
+        ClearItems();
+        _phase = Phase.Idle;
+        _searchDone = true;
+        Close();
+    }
+
+    private void Announce(string text)
+    {
+        if (!string.Equals(_announcement, text, StringComparison.Ordinal))
+            _announcement = text;
+    }
+
+
+    private async Task OnKeyDownAsync(KeyboardEventArgs args)
+    {
+        if (Disabled || ReadOnly)
+            return;
+
+        switch (args.Key)
+        {
+            case "ArrowDown":
+                if (_items.Count > 0)
+                {
+                    _open = true;
+                    _active = Step(+1);
+                }
+
+                break;
+            case "ArrowUp":
+                if (_items.Count > 0)
+                {
+                    _open = true;
+                    _active = Step(-1);
+                }
+
+                break;
+            case "Enter" when _open && _active >= 0:
+                await SelectAsync(_active);
+                break;
+            case "Escape":
+            case "Tab":
+                // A search that is still running must not open the list again after the user has dismissed it.
+                Dismiss();
+                break;
+        }
+    }
+
+    // Moves to the next enabled row, wrapping at either end. -1 means no row.
+    private int Step(int direction)
+    {
+        var count = _items.Count;
+        var index = _active;
+        for (var attempt = 0; attempt < count; attempt++)
+        {
+            index = index < 0
+                ? (direction > 0 ? 0 : count - 1)
+                : (index + direction + count) % count;
+            if (!IsItemDisabled(index))
+                return index;
+        }
+
+        return -1;
+    }
+
+    // The list can be replaced between the click and this call, so the click is matched by text.
+    private Task OnOptionClickAsync(string item)
+    {
+        for (var index = 0; index < _items.Count; index++)
+        {
+            if (string.Equals(_items[index], item, StringComparison.Ordinal))
+                return SelectAsync(index);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private async Task SelectAsync(int index)
+    {
+        if (Disabled || ReadOnly || index < 0 || index >= _items.Count || IsItemDisabled(index))
+            return;
+
+        var text = _items[index];
+        Dismiss();
+        await SetValueAsync(text);
+    }
+
+    private async Task OnFocusLostAsync()
+    {
+        // A search that finishes after focus left must not reopen the list.
+        Dismiss();
+        await OnBlurAsync();
+    }
+
+    // Ends the search that is running and closes the list. The searching phase ends with the search, so the searching row
+    // cannot come back with the arrow keys when the suggestions that are still held are shown again.
+    private void Dismiss()
+    {
+        CancelSearch();
+        _announcement = string.Empty;
+        _searchDone = true;
+        if (_phase == Phase.Searching)
+            _phase = _items.Count > 0 ? Phase.Results : Phase.Idle;
+
+        Close();
+    }
+
+    private void Close()
+    {
+        _open = false;
+        _active = -1;
+    }
+
+    private void CancelSearch()
+    {
+        var source = _search;
+        if (source is null)
+            return;
+
+        _search = null;
+        source.Cancel();
+        source.Dispose();
+    }
+
+    /// <inheritdoc />
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _isDisposed = true;
+            CancelSearch();
+        }
+
+        base.Dispose(disposing);
+    }
+}
