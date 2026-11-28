@@ -184,6 +184,10 @@ internal sealed class DeploymentSnapshots(string stateDirectory, string hostId, 
             var pinned = PinnedConfigFiles(bundle.Manifest);
             bool Skip(string relative) => request.Online && LeftOutOnline(relative) || LeftOut(relative, rebuilt)
                 || LeftOut(relative, reseeded) || pinned.Contains(relative) || Regenerated(relative);
+            // SE-2035: refuse before the archive is written, not after tens of GB on every retry of the capture
+            int counted = sources.Count(source => !Skip(Path.GetRelativePath(runtime, source).Replace('\\', '/')));
+            if (counted > MaxManifestFiles)
+                throw new InvalidDataException($"The runtime has too many files for one snapshot ({counted} files, at most {MaxManifestFiles}).");
             var files = new Dictionary<string, string>(StringComparer.Ordinal);
             var modes = new Dictionary<string, int>(StringComparer.Ordinal);
             var directoryModes = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -221,9 +225,13 @@ internal sealed class DeploymentSnapshots(string stateDirectory, string hostId, 
                         request.ExpectedBundleManifestSha256, files, Credentials(bundle.Manifest, attachment.TokenEnvironmentVariable), bundle.Manifest.StorageFormats, request.CaptureFence, modes, directoryModes,
                         rebuilt.Length == 0 ? null : rebuilt, reseeded.Length == 0 ? null : reseeded,
                         configs.Length == 0 ? null : configs, RegeneratedRules);
-                    using var metadata = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(manifest, Json));
+                    // SE-2035: the manifest goes through a file, not a byte array and a copy of it (180 MB each at 500,000 files)
+                    using var metadata = new FileStream(temporary + ".manifest", FileMode.Create, FileAccess.ReadWrite, FileShare.None,
+                        1 << 16, FileOptions.DeleteOnClose);
+                    JsonSerializer.Serialize(metadata, manifest, Json);
                     if (files.Count > MaxManifestFiles || metadata.Length > MaxManifestBytes)
                         throw new InvalidDataException($"The runtime has too many files for one snapshot ({files.Count} files, a {metadata.Length} byte manifest).");
+                    metadata.Position = 0;
                     writer.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, "snapshot.json") { DataStream = metadata });
                 }
                 output.Flush(true);
@@ -591,9 +599,11 @@ internal sealed class DeploymentSnapshots(string stateDirectory, string hostId, 
     private const string ProvenanceMismatch = "Snapshot provenance mismatch.";
 
     // QSR-26: the manifest holds a path, hash and mode per file, about 250 bytes each; a 273,000 file runtime
-    // outgrew the earlier 64 MiB cap. This one leaves room for the file cap even with long paths.
-    internal const int MaxManifestFiles = 500_000;
-    internal const long MaxManifestBytes = 512L * 1024 * 1024;
+    // outgrew the earlier 64 MiB cap. SE-2035: Octahedron's live runtime passed 500,000 files (187,000 of them the
+    // World Authority's voxel journal), and its update stopped the cluster and then refused every backup. Reading a
+    // manifest holds its path and hash tables, about 1 KB per file; 2,000,000 files stay within about 2 GB.
+    internal static int MaxManifestFiles = 2_000_000;
+    internal const long MaxManifestBytes = 1024L * 1024 * 1024;
 
     // Schema 2 archives start with the manifest. Schema 3 archives are written in one pass and end with it.
     // Schema 4 is schema 3 with content left out that a restore or a start writes again (SE-1348); a Host
@@ -619,7 +629,7 @@ internal sealed class DeploymentSnapshots(string stateDirectory, string hostId, 
             }
         archive.Position = 0;
         if (manifest is null || !(manifest.SchemaVersion == 2 && first || manifest.SchemaVersion is 3 or 4 && last)
-            || manifest.Files.Count is < 1 or > MaxManifestFiles
+            || manifest.Files.Count < 1 || manifest.Files.Count > MaxManifestFiles
             || manifest.Directories is null || manifest.Modes is null || manifest.Directories.Count > MaxManifestFiles
             || manifest.Modes.Count != manifest.Files.Count || manifest.Modes.Values.Concat(manifest.Directories.Values).Any(m => m < 0 || m > 511))
             throw new InvalidDataException("Unsupported snapshot schema or file count.");

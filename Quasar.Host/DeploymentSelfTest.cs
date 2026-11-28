@@ -427,6 +427,22 @@ internal static class DeploymentSelfTest
             }
             Assert(snapshots.Describe(large, "cluster", saved.SnapshotId).SnapshotId == saved.SnapshotId, "a manifest over 64 MiB is unreadable");
 
+            // SE-2035: a runtime over the file cap is refused before any archive is written.
+            int cap = DeploymentSnapshots.MaxManifestFiles;
+            DeploymentSnapshots.MaxManifestFiles = 3;
+            try
+            {
+                var over = request with { SnapshotId = Guid.NewGuid() };
+                string refused = "";
+                try { snapshots.Capture(over); }
+                catch (InvalidDataException error) { refused = error.Message; }
+                Assert(refused.Contains("too many files") && refused.Contains("at most 3"), "an over-cap runtime was not refused up front: " + refused);
+                string overPath = snapshots.ArchivePath("cluster", over.SnapshotId);
+                Assert(!File.Exists(overPath) && !File.Exists(overPath + ".tmp") && !File.Exists(overPath + ".tmp.manifest"),
+                    "an over-cap capture left an archive behind");
+            }
+            finally { DeploymentSnapshots.MaxManifestFiles = cap; }
+
             // An archive this Host cannot read is taken again, not refused on every retry of its capture.
             var broken = request with { SnapshotId = Guid.NewGuid() };
             File.WriteAllText(snapshots.ArchivePath("cluster", broken.SnapshotId), "not a tar");
