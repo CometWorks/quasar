@@ -31,7 +31,8 @@ public sealed class MetricsStoreService : IHostedService, IDisposable
     private readonly ConcurrentDictionary<string, ServerMetricsStore> _stores = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, PersistProgress> _persistProgress = new(StringComparer.OrdinalIgnoreCase);
     private readonly Channel<(string uniqueName, MetricSample sample)> _channel = Channel.CreateBounded<(string uniqueName, MetricSample sample)>(
-        new BoundedChannelOptions(512)
+        // Room for the backlogs of a fleet reconnecting at once after a Quasar restart (900 samples per agent).
+        new BoundedChannelOptions(64 * 1024)
         {
             FullMode = BoundedChannelFullMode.DropOldest,
             SingleReader = true,

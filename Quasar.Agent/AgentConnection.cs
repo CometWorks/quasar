@@ -344,13 +344,18 @@ namespace Quasar.Agent
 
         private async Task SnapshotLoopAsync(ClientWebSocket socket, CancellationToken cancellationToken)
         {
+            // SE-2038: the first snapshot brings what the game thread recorded while there was no connection.
+            var first = true;
             while (socket.State == WebSocketState.Open && !cancellationToken.IsCancellationRequested)
             {
+                var snapshot = _bridge.GetSnapshot();
                 await SendAsync(socket, new AgentWireMessage
                 {
                     Kind = WireMessageKind.Snapshot,
-                    Snapshot = _bridge.GetSnapshot(),
+                    Snapshot = snapshot,
+                    MetricsBacklog = first ? _bridge.GetMetricsBacklog(snapshot) : null,
                 }, cancellationToken).ConfigureAwait(false);
+                first = false;
 
                 await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken).ConfigureAwait(false);
             }

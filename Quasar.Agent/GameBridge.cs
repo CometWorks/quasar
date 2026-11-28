@@ -83,6 +83,7 @@ namespace Quasar.Agent
         private readonly string _clusterProcessIdentity = Guid.NewGuid().ToString("N");
         private AgentHello _latestHello;
         private AgentSnapshot _latestSnapshot;
+        private readonly MetricsBacklog _metricsBacklog = new MetricsBacklog();
         private volatile bool _quasarRequestedStop;
         private readonly ClusterChatRelay _clusterChat = new ClusterChatRelay();
         private readonly PlayerAccessEnforcement _playerAccess;
@@ -169,6 +170,9 @@ namespace Quasar.Agent
                 return _latestSnapshot ?? BuildSnapshot();
             }
         }
+
+        /// <summary>The chart metrics recorded before <paramref name="current"/>, for the first snapshot of a connection.</summary>
+        public List<MetricsBacklogEntry> GetMetricsBacklog(AgentSnapshot current) => _metricsBacklog.Before(current);
 
         public Task<ServerCommandResult> ExecuteCommandAsync(ServerCommandEnvelope command, CancellationToken cancellationToken)
         {
@@ -262,6 +266,7 @@ namespace Quasar.Agent
             {
                 _latestHello = BuildHello();
                 _latestSnapshot = BuildSnapshot(_latestHello);
+                _metricsBacklog.Record(_latestSnapshot);
             }
         }
 

@@ -52,7 +52,7 @@ Above the cards, a banner shows the first server that needs attention: a **Crash
 ### Other panels
 
 - **Managed Runtime** shows SteamCMD, Dedicated Server and Magnetar download progress until all are ready. See [Updates](Updates.md#managed-runtime-warmup).
-- **Simulation speed** charts the last 30 minutes for standalone servers and cluster node slots (1.00x is real time) and links to Analytics. Each cluster line is labeled with the cluster name and slot. Node replacements and restarts share the same slot history; missing samples stay missing.
+- **Simulation speed** charts the last 30 minutes for standalone servers and cluster node slots (1.00x is real time) and links to Analytics. Each cluster line is labeled with the cluster name and slot. Node replacements and restarts share the same slot history; missing samples stay missing. A Quasar restart or update leaves no hole: each server keeps the chart metrics of its last 30 minutes and sends them when it reconnects. Profiler and plugin statistics of that time are not sent again. A hole means the server's simulation did not run, the node was a hot spare, or Quasar was away for more than 30 minutes.
 - **Recent activity** lists the last 5 events: server starts and stops, restarts with their reason, and agent command results. A server that crashed, faulted or failed to start shows its error message in red instead of "Server stopped". Cluster actions come from the saved operation log, with in-progress, completed or failed status, so they remain visible without connected agents and after a page refresh or Quasar restart. A completed start request means the desired state was saved, not that all cluster processes are ready. The chart and cluster activity respect cluster access restrictions. Plugins and their AI agents read the same events with the `activity.recent` operation, optionally for one server or cluster.
   Select a cluster activity row to see its operation type, ID, start time, last update time, and error code when available.
 - **Data Handling Consent** appears until a decision is stored. See [Diagnostics](Diagnostics.md#consent-choices).
@@ -525,6 +525,7 @@ collisions, limits and the required Magnetar version.
 - `Quasar/Services/Discord/DiscordAnalyticsExportService.cs`
 - `Quasar/Services/QuasarLoggingConfigurator.cs`
 - `Quasar.Agent/GameBridge.cs`
+- `Quasar.Agent/MetricsBacklog.cs`
 - `Quasar.Agent/ConsoleCommandRunner.cs`
 - `Quasar.Agent/StopCommand.cs`
 - `Magnetar.Protocol/Runtime/MagnetarPaths.cs`

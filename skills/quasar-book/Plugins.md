@@ -236,7 +236,7 @@ The agent also takes over the stops and restarts that other plugins request thro
 
 ### When Quasar is unreachable
 
-The agent keeps the server running and retries the connection. If it had connected at least once and Quasar stays unreachable for the offline window, the agent saves the world and stops the server. Cluster nodes never stop on their own.
+The agent keeps the server running and retries the connection. It keeps the chart metrics of the last 30 minutes (one sample every 2 seconds) and sends them with its first snapshot after it reconnects, so the charts have no hole for the time Quasar was restarting or updating. If it had connected at least once and Quasar stays unreachable for the offline window, the agent saves the world and stops the server. Cluster nodes never stop on their own.
 
 | Setting (`Quasar` section of appsettings.json) | Environment variable | Default |
 | --- | --- | --- |
@@ -325,6 +325,7 @@ collisions, limits and the required Magnetar version.
 - `Quasar.Agent/AgentConnection.cs`
 - `Quasar.Agent/AgentOptions.cs`
 - `Quasar.Agent/GameBridge.cs`
+- `Quasar.Agent/MetricsBacklog.cs`
 - `Quasar.Agent/GameThreadCommandQueue.cs`
 - `Quasar.Agent/PluginLogOutbox.cs`
 - `Quasar.Agent/StopCommand.cs`
