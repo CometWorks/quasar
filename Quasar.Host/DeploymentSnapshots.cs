@@ -187,7 +187,7 @@ internal sealed class DeploymentSnapshots(string stateDirectory, string hostId, 
             // SE-2035: refuse before the archive is written, not after tens of GB on every retry of the capture
             int counted = sources.Count(source => !Skip(Path.GetRelativePath(runtime, source).Replace('\\', '/')));
             if (counted > MaxManifestFiles)
-                throw new InvalidDataException($"The runtime has too many files for one snapshot ({counted} files, at most {MaxManifestFiles}).");
+                throw new InvalidDataException(TooManyFiles(counted));
             var files = new Dictionary<string, string>(StringComparer.Ordinal);
             var modes = new Dictionary<string, int>(StringComparer.Ordinal);
             var directoryModes = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -230,7 +230,7 @@ internal sealed class DeploymentSnapshots(string stateDirectory, string hostId, 
                         1 << 16, FileOptions.DeleteOnClose);
                     JsonSerializer.Serialize(metadata, manifest, Json);
                     if (files.Count > MaxManifestFiles || metadata.Length > MaxManifestBytes)
-                        throw new InvalidDataException($"The runtime has too many files for one snapshot ({files.Count} files, a {metadata.Length} byte manifest).");
+                        throw new InvalidDataException(TooManyFiles(files.Count) + $" The manifest is {metadata.Length} bytes.");
                     metadata.Position = 0;
                     writer.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, "snapshot.json") { DataStream = metadata });
                 }
@@ -598,11 +598,16 @@ internal sealed class DeploymentSnapshots(string stateDirectory, string hostId, 
     private const string ManifestEntry = "snapshot.json";
     private const string ProvenanceMismatch = "Snapshot provenance mismatch.";
 
+    private static string TooManyFiles(int count) =>
+        $"The runtime has too many files for one snapshot: {count}, at most {MaxManifestFiles}. Something in it is producing too many files; "
+        + "find and remove them. maxSnapshotFiles in host.json raises the cap.";
+
     // QSR-26: the manifest holds a path, hash and mode per file, about 250 bytes each; a 273,000 file runtime
-    // outgrew the earlier 64 MiB cap. SE-2035: Octahedron's live runtime passed 500,000 files (187,000 of them the
-    // World Authority's voxel journal), and its update stopped the cluster and then refused every backup. Reading a
-    // manifest holds its path and hash tables, about 1 KB per file; 2,000,000 files stay within about 2 GB.
-    internal static int MaxManifestFiles = 2_000_000;
+    // outgrew the earlier 64 MiB cap. SE-2035: a runtime past the file cap means something writes too many files,
+    // which has to be fixed there, so the default stays 500,000. maxSnapshotFiles in host.json raises it up to
+    // MaxManifestFilesLimit: reading a manifest holds its path and hash tables, about 1 KB per file.
+    internal static int MaxManifestFiles = 500_000;
+    internal const int MaxManifestFilesLimit = 2_000_000;
     internal const long MaxManifestBytes = 1024L * 1024 * 1024;
 
     // Schema 2 archives start with the manifest. Schema 3 archives are written in one pass and end with it.

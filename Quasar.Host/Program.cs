@@ -122,6 +122,8 @@ internal static class Program
             gateways = new GatewaySpecStore(config.StateDirectory);
             var deployments = new DeploymentActivation(config.StateDirectory, config.HostId,
                 attachments, gateways, actualizer, gatewayActualizer);
+            if (config.MaxSnapshotFiles is int maxSnapshotFiles)
+                DeploymentSnapshots.MaxManifestFiles = maxSnapshotFiles;
             var snapshots = new DeploymentSnapshots(config.StateDirectory, config.HostId, attachments,
                 actualizer, gatewayActualizer);
             snapshots.Recover();
@@ -337,6 +339,8 @@ internal static class Program
             throw new ArgumentException("ExecutorId and HostId are required");
         if (config.PollIntervalSeconds is < 1 or > 15)
             throw new ArgumentException("PollIntervalSeconds must be between 1 and 15 (executor leases last 60 seconds)");
+        if (config.MaxSnapshotFiles is < 1 or > DeploymentSnapshots.MaxManifestFilesLimit)
+            throw new ArgumentException($"MaxSnapshotFiles must be between 1 and {DeploymentSnapshots.MaxManifestFilesLimit}");
         HostContract.HostAttachmentSpec[] attachments = config.Attachments ?? [];
         if (attachments.Length == 0 && config.Command is null)
             throw new ArgumentException("At least one cluster attachment is required");
@@ -435,6 +439,13 @@ internal static class Program
         if (relocated.DiagnosticsDirectory != Path.GetFullPath(Path.Combine(Path.GetTempPath(), "large disk/logs"))
             || relocated.StateDirectory != config.StateDirectory)
             throw new InvalidOperationException("diagnostic storage configuration self-test failed");
+
+        // SE-2035: the snapshot file cap is a setting within 1..2,000,000; unset keeps the 500,000 default.
+        if (DeploymentSnapshots.MaxManifestFiles != 500_000
+            || Normalize(config with { MaxSnapshotFiles = 2_000_000 }, Path.GetTempPath()).MaxSnapshotFiles != 2_000_000
+            || !Throws(() => Normalize(config with { MaxSnapshotFiles = 0 }, Path.GetTempPath()))
+            || !Throws(() => Normalize(config with { MaxSnapshotFiles = 2_000_001 }, Path.GetTempPath())))
+            throw new InvalidOperationException("snapshot file cap configuration self-test failed");
 
         string root = Path.Combine(Path.GetTempPath(), "quasar-host-selftest-" + Guid.NewGuid().ToString("N"));
         const string commandTokenVariable = "QUASAR_HOST_SELF_TEST_TOKEN";
@@ -872,6 +883,12 @@ internal static class Program
         return 0;
     }
 
+    private static bool Throws(Action action)
+    {
+        try { action(); return false; }
+        catch (ArgumentException) { return true; }
+    }
+
     private static string ComputeSha256(string path)
     {
         using FileStream file = File.OpenRead(path);
@@ -887,7 +904,8 @@ internal sealed record HostExecutorConfig(
     string StateDirectory = "",
     HostCommandConfig? Command = null,
     HostConnectionConfig? Connection = null,
-    string DiagnosticsDirectory = "");
+    string DiagnosticsDirectory = "",
+    int? MaxSnapshotFiles = null);
 
 internal sealed record HostCommandConfig(string Url, string TokenEnvironmentVariable,
     string[]? AllowedSources = null, string[]? AllowedHosts = null);
