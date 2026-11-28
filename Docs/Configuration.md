@@ -1416,12 +1416,14 @@ No heartbeat or node actualization occurs, including for attachments without bun
 configuration.
 
 A snapshot (an update, offline or online backup) of a runtime with more than
-500,000 files is refused before its archive is written. That many files means
+1,000,000 files is refused before its archive is written. That many files means
 something in the runtime is writing too many of them; find and fix that first.
-`"maxSnapshotFiles"` in `host.json` raises the cap, up to 2,000,000; the manifest
-size limit grows with it from 512 MiB, about 1 KB per file. A Host that restores
+The default is 1,000,000 only until SE-2054 is fixed; it goes back to 500,000 then.
+`"maxSnapshotFiles"` in `host.json` sets the cap, up to 2,000,000; the manifest
+size limit is about 1 KB per file, at least 512 MiB. A Host that restores
 such a snapshot needs the same setting, and reading its manifest takes about 1 KB
-of memory per file.
+of memory per file. Quasar rewrites its local Host's `host.json` whenever it
+prepares that Host, so a value set there by hand does not last.
 
 Each state directory supports one running executor. If its lock is held, both
 `run` and `run --once` print the conflict and exit with code 5. For the local Host,

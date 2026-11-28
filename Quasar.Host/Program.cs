@@ -692,9 +692,10 @@ internal static class Program
                 "diagnostic storage configuration self-test failed"
             );
 
-        // SE-2035: the snapshot file cap is a setting within 1..2,000,000; unset keeps the 500,000 default.
+        // SE-2035: the snapshot file cap is a setting within 1..2,000,000; unset keeps the default
+        // (1,000,000 until SE-2054 is fixed).
         if (
-            DeploymentSnapshots.MaxManifestFiles != 500_000
+            DeploymentSnapshots.MaxManifestFiles != 1_000_000
             || Normalize(
                 config with
                 {
