@@ -1036,9 +1036,9 @@ internal static class DeploymentSelfTest
                 DeploymentSnapshots.MaxManifestFiles = cap;
             }
             Assert(
-                DeploymentSnapshots.MaxManifestFiles == 500_000
-                    && DeploymentSnapshots.MaxManifestBytes == 512L * 1024 * 1024,
-                "the default snapshot caps are not 500,000 files and 512 MiB"
+                DeploymentSnapshots.MaxManifestFiles == 1_000_000
+                    && DeploymentSnapshots.MaxManifestBytes == 1_000_000 * 1024L,
+                "the default snapshot caps are not 1,000,000 files and 1,024,000,000 bytes"
             );
 
             // An archive this Host cannot read is taken again, not refused on every retry of its capture.
