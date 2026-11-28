@@ -276,7 +276,10 @@ body { font-family: "DM Sans", system-ui, sans-serif; }
 @media (max-width: 900px) { .quasar-mobile-nav-toggle { display: inline-flex; } .quasar-desktop-nav-toggle { display: none; } }
 
 /* Native setup, fleet details and account settings. */
-.quasar-stack { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+/* Layout primitives: .quasar-stack (column) and .quasar-row (wrapping row) are canonical.
+   .quasar-layout and its .quasar-layout-row modifier are legacy aliases kept until MudBlazor is gone;
+   use .quasar-stack and .quasar-row in new markup. */
+.quasar-stack, .quasar-layout { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .quasar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
 .quasar-between { justify-content: space-between; }
 .quasar-tooltip { display: contents; }
@@ -392,7 +395,6 @@ body { font-family: "DM Sans", system-ui, sans-serif; }
 .quasar-breadcrumb a:hover { opacity: 1; }
 .quasar-breadcrumb [aria-current] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .quasar-user-name { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
-.quasar-layout { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .quasar-layout-row { flex-direction: row; }
 .quasar-wrap-wrap { flex-wrap: wrap; }
 .quasar-wrap-nowrap { flex-wrap: nowrap; }
@@ -413,6 +415,7 @@ body { font-family: "DM Sans", system-ui, sans-serif; }
 .quasar-stacked-timestamp { display: inline-block; white-space: pre; }
 .quasar-type-caption { font-size: 11px; }
 .quasar-type-overline { font-size: 10px; letter-spacing: 1px; text-transform: uppercase; }
+/* body1 and body2 are one style at the shell's 13px base size. */
 .quasar-type-body1, .quasar-type-body2 { font-size: 13px; }
 .quasar-gutter { margin-bottom: 8px; }
 .quasar-text[class*="quasar-tone-"] { color: var(--quasar-control-color, inherit); }

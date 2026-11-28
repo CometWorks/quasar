@@ -1,0 +1,479 @@
+{
+  "Quasar.Client/Administration/AppearancePage.razor": {
+    "api": 6,
+    "inlineStyles": 1,
+    "tags": 6
+  },
+  "Quasar.Client/Administration/AuditLogPage.razor": {
+    "api": 5,
+    "tags": 8,
+    "utilityClasses": 4
+  },
+  "Quasar.Client/Administration/BackupFolderPicker.razor": {
+    "api": 3,
+    "inlineStyles": 1,
+    "tags": 9
+  },
+  "Quasar.Client/Administration/Backups.razor": {
+    "api": 43,
+    "inlineStyles": 2,
+    "tags": 117,
+    "utilityClasses": 8
+  },
+  "Quasar.Client/Administration/BrandingSettings.cs": {
+    "api": 2
+  },
+  "Quasar.Client/Administration/DashboardNotificationBell.razor": {
+    "api": 2,
+    "tags": 1
+  },
+  "Quasar.Client/Administration/DashboardNotificationCard.razor": {
+    "api": 1,
+    "inlineStyles": 1,
+    "tags": 1,
+    "utilityClasses": 1
+  },
+  "Quasar.Client/Administration/DashboardSetupDialog.razor": {
+    "api": 8,
+    "inlineStyles": 2,
+    "tags": 36
+  },
+  "Quasar.Client/Administration/DashboardSetupDialog.razor.css": {
+    "styleRules": 2
+  },
+  "Quasar.Client/Administration/DashboardSetupPrompt.razor": {
+    "api": 2
+  },
+  "Quasar.Client/Administration/DiscordLinkButton.razor": {
+    "api": 6,
+    "tags": 1
+  },
+  "Quasar.Client/Administration/DiscordLinkDialog.razor": {
+    "api": 3,
+    "tags": 7,
+    "utilityClasses": 1
+  },
+  "Quasar.Client/Administration/ListingPage.razor": {
+    "api": 5,
+    "tags": 1
+  },
+  "Quasar.Client/Administration/NotificationPage.razor": {
+    "api": 3,
+    "tags": 3,
+    "utilityClasses": 2
+  },
+  "Quasar.Client/Administration/QuasarColorField.razor": {
+    "api": 9,
+    "usings": 1
+  },
+  "Quasar.Client/Administration/QuasarTheme.cs": {
+    "api": 6,
+    "usings": 2
+  },
+  "Quasar.Client/Administration/RoleMappingAccounts.razor": {
+    "tags": 2
+  },
+  "Quasar.Client/Administration/SecurityPage.razor": {
+    "api": 22,
+    "tags": 56,
+    "utilityClasses": 8
+  },
+  "Quasar.Client/Administration/SetupPage.razor": {
+    "api": 3,
+    "tags": 4,
+    "utilityClasses": 1
+  },
+  "Quasar.Client/Administration/UpdatesPage.razor": {
+    "api": 42,
+    "inlineStyles": 1,
+    "tags": 72,
+    "utilityClasses": 10
+  },
+  "Quasar.Client/Administration/_Imports.razor": {
+    "usings": 1
+  },
+  "Quasar.Client/Clusters/ClusterAdminPanel.razor": {
+    "api": 1,
+    "inlineStyles": 1,
+    "utilityClasses": 4
+  },
+  "Quasar.Client/Clusters/ClusterConsoleButton.razor": {
+    "api": 3
+  },
+  "Quasar.Client/Clusters/ClusterConsoleDialog.razor": {
+    "api": 4,
+    "tags": 7,
+    "utilityClasses": 1
+  },
+  "Quasar.Client/Clusters/ClusterContentPanel.razor": {
+    "api": 2,
+    "tags": 19,
+    "utilityClasses": 1
+  },
+  "Quasar.Client/Clusters/ClusterDeleteButton.razor": {
+    "api": 6
+  },
+  "Quasar.Client/Clusters/ClusterDeploymentPanel.razor": {
+    "api": 4,
+    "inlineStyles": 1,
+    "tags": 41,
+    "usings": 1,
+    "utilityClasses": 5
+  },
+  "Quasar.Client/Clusters/ClusterDetailPanel.razor": {
+    "tags": 3,
+    "utilityClasses": 2
+  },
+  "Quasar.Client/Clusters/ClusterFleetPanel.razor": {
+    "api": 1,
+    "inlineStyles": 1,
+    "tags": 29,
+    "utilityClasses": 1
+  },
+  "Quasar.Client/Clusters/ClusterHealthOverview.razor": {
+    "inlineStyles": 2
+  },
+  "Quasar.Client/Clusters/ClusterRemoveDialog.razor": {
+    "api": 2,
+    "tags": 6
+  },
+  "Quasar.Client/Clusters/ClusterResourceUsage.razor": {
+    "inlineStyles": 1
+  },
+  "Quasar.Client/Clusters/_Imports.razor": {
+    "usings": 1
+  },
+  "Quasar.Client/Components/AccessView.razor": {
+    "tags": 4,
+    "usings": 1,
+    "utilityClasses": 1
+  },
+  "Quasar.Client/Components/AnalyticsPanelDialog.razor": {
+    "api": 5,
+    "tags": 7,
+    "usings": 1
+  },
+  "Quasar.Client/Components/AnalyticsView.razor": {
+    "api": 41,
+    "inlineStyles": 6,
+    "tags": 64,
+    "usings": 1,
+    "utilityClasses": 12
+  },
+  "Quasar.Client/Components/BrowserClusterNotice.razor": {
+    "api": 1,
+    "tags": 2,
+    "usings": 1,
+    "utilityClasses": 2
+  },
+  "Quasar.Client/Components/ChatView.razor": {
+    "api": 9,
+    "inlineStyles": 1,
+    "tags": 15,
+    "usings": 1,
+    "utilityClasses": 4
+  },
+  "Quasar.Client/Components/ConvertCluster.razor": {
+    "tags": 19,
+    "usings": 1,
+    "utilityClasses": 5
+  },
+  "Quasar.Client/Components/DiscordConsoleDialog.razor": {
+    "api": 6,
+    "tags": 9,
+    "usings": 1,
+    "utilityClasses": 1
+  },
+  "Quasar.Client/Components/DiscordReadOnly.razor": {
+    "utilityClasses": 3
+  },
+  "Quasar.Client/Components/DiscordView.razor": {
+    "api": 10,
+    "tags": 94,
+    "usings": 1,
+    "utilityClasses": 10
+  },
+  "Quasar.Client/Components/EntitiesView.razor": {
+    "api": 25,
+    "inlineStyles": 3,
+    "tags": 60,
+    "usings": 1,
+    "utilityClasses": 2
+  },
+  "Quasar.Client/Components/FleetChooseTemplate.razor": {
+    "api": 2,
+    "tags": 9,
+    "usings": 1
+  },
+  "Quasar.Client/Components/FleetLiveDetails.razor": {
+    "api": 3,
+    "usings": 1
+  },
+  "Quasar.Client/Components/FleetQuickProfile.razor": {
+    "api": 8,
+    "tags": 6,
+    "usings": 1
+  },
+  "Quasar.Client/Components/FleetServerEditor.razor": {
+    "api": 18,
+    "inlineStyles": 1,
+    "tags": 113,
+    "usings": 1,
+    "utilityClasses": 10
+  },
+  "Quasar.Client/Components/FleetServerEditor.razor.css": {
+    "styleRules": 7
+  },
+  "Quasar.Client/Components/FleetWorkspace.razor": {
+    "api": 15,
+    "inlineStyles": 2,
+    "usings": 1
+  },
+  "Quasar.Client/Components/HostEnrollmentForm.razor": {
+    "tags": 23,
+    "usings": 1
+  },
+  "Quasar.Client/Components/HostMachines.razor": {
+    "tags": 43,
+    "usings": 1,
+    "utilityClasses": 9
+  },
+  "Quasar.Client/Components/ImportExistingServerDialog.razor": {
+    "api": 21,
+    "inlineStyles": 6,
+    "tags": 64,
+    "usings": 1,
+    "utilityClasses": 3
+  },
+  "Quasar.Client/Components/LivePluginEditor.razor": {
+    "tags": 2,
+    "usings": 1
+  },
+  "Quasar.Client/Components/LivePluginLogs.razor": {
+    "api": 1,
+    "inlineStyles": 2,
+    "tags": 40,
+    "usings": 1,
+    "utilityClasses": 8
+  },
+  "Quasar.Client/Components/PlayerAccessView.razor": {
+    "api": 1,
+    "tags": 39,
+    "usings": 1,
+    "utilityClasses": 4
+  },
+  "Quasar.Client/Components/PlayerLinksView.razor": {
+    "api": 5,
+    "tags": 13,
+    "usings": 1,
+    "utilityClasses": 2
+  },
+  "Quasar.Client/Components/PlayersView.razor": {
+    "api": 19,
+    "inlineStyles": 4,
+    "tags": 62,
+    "usings": 1,
+    "utilityClasses": 8
+  },
+  "Quasar.Client/Components/PluginStatsHistoryView.razor": {
+    "api": 2,
+    "inlineStyles": 6,
+    "tags": 11,
+    "usings": 1,
+    "utilityClasses": 2
+  },
+  "Quasar.Client/Components/QuasarThemeProvider.razor": {
+    "api": 1,
+    "tags": 4,
+    "usings": 1
+  },
+  "Quasar.Client/Components/RemoveHostEnrollment.razor": {
+    "api": 1,
+    "tags": 2,
+    "usings": 1
+  },
+  "Quasar.Client/Components/SchemaConfigEditor.razor": {
+    "api": 28,
+    "inlineStyles": 1,
+    "tags": 52,
+    "usings": 2,
+    "utilityClasses": 21
+  },
+  "Quasar.Client/Components/SchemaConfigEditor.razor.css": {
+    "styleRules": 2
+  },
+  "Quasar.Client/Components/ServerPluginSettings.razor": {
+    "inlineStyles": 1,
+    "tags": 9,
+    "usings": 1,
+    "utilityClasses": 10
+  },
+  "Quasar.Client/Components/SetupCluster.razor": {
+    "api": 1,
+    "inlineStyles": 1,
+    "tags": 42,
+    "usings": 1,
+    "utilityClasses": 3
+  },
+  "Quasar.Client/Components/Shared/QuasarDialogInstanceHost.razor": {
+    "inlineStyles": 1
+  },
+  "Quasar.Client/Components/Shared/QuasarToastItem.razor": {
+    "inlineStyles": 1
+  },
+  "Quasar.Client/Components/WorldImportForm.razor": {
+    "tags": 35,
+    "usings": 1
+  },
+  "Quasar.Client/Components/WorldLibrary.razor": {
+    "api": 9,
+    "tags": 38,
+    "usings": 1,
+    "utilityClasses": 5
+  },
+  "Quasar.Client/Configs/CommandAliasesEditor.razor": {
+    "utilityClasses": 2
+  },
+  "Quasar.Client/Configs/ConfigEditor.razor": {
+    "api": 106,
+    "inlineStyles": 7,
+    "tags": 207,
+    "utilityClasses": 57
+  },
+  "Quasar.Client/Configs/ConfigEditor.razor.css": {
+    "styleRules": 8
+  },
+  "Quasar.Client/Configs/ConfigProfilePendingChangesDialog.razor": {
+    "api": 8,
+    "tags": 5
+  },
+  "Quasar.Client/Configs/ConfigProfileReadOnly.razor": {
+    "utilityClasses": 1
+  },
+  "Quasar.Client/Configs/FolderPickerDialog.razor": {
+    "api": 11,
+    "inlineStyles": 2,
+    "tags": 16,
+    "utilityClasses": 1
+  },
+  "Quasar.Client/Configs/MergeWorldTemplateModsDialog.razor": {
+    "api": 5,
+    "tags": 12
+  },
+  "Quasar.Client/Configs/PluginManifestPickerDialog.razor": {
+    "api": 10,
+    "inlineStyles": 2,
+    "tags": 16,
+    "utilityClasses": 2
+  },
+  "Quasar.Client/Configs/SteamWorkshopAccountDialog.razor": {
+    "api": 7,
+    "tags": 6,
+    "usings": 1
+  },
+  "Quasar.Client/Configs/SteamWorkshopApiKeyDialog.razor": {
+    "api": 6,
+    "inlineStyles": 1,
+    "tags": 6,
+    "usings": 1
+  },
+  "Quasar.Client/Configs/_Imports.razor": {
+    "usings": 1
+  },
+  "Quasar.Client/Layout/DashboardPower.razor": {
+    "api": 7,
+    "tags": 1,
+    "usings": 1,
+    "utilityClasses": 1
+  },
+  "Quasar.Client/Layout/QuasarControlDialog.razor": {
+    "api": 11,
+    "tags": 8,
+    "usings": 1
+  },
+  "Quasar.Client/Pages/ClusterDetail.razor": {
+    "api": 1,
+    "tags": 7,
+    "utilityClasses": 1
+  },
+  "Quasar.Client/Pages/Home.razor": {
+    "api": 12,
+    "tags": 2,
+    "utilityClasses": 7
+  },
+  "Quasar.Client/Pages/HostEnroll.razor": {
+    "tags": 1,
+    "utilityClasses": 1
+  },
+  "Quasar.Client/Pages/NewServerDialog.razor": {
+    "api": 7,
+    "inlineStyles": 2,
+    "tags": 7,
+    "utilityClasses": 2
+  },
+  "Quasar.Client/Pages/ServerConsoleDialog.razor": {
+    "api": 12,
+    "tags": 10
+  },
+  "Quasar.Client/Pages/ServerDeleteDialog.razor": {
+    "api": 5,
+    "tags": 6
+  },
+  "Quasar.Client/Pages/WorldTemplateFromServerDialog.razor": {
+    "api": 5,
+    "tags": 5
+  },
+  "Quasar.Client/Pages/_Imports.razor": {
+    "usings": 1
+  },
+  "Quasar.Client/UiPlugins/BrowserSdkAuthorization.razor": {
+    "tags": 18
+  },
+  "Quasar.Client/UiPlugins/CopyablePath.razor": {
+    "api": 2
+  },
+  "Quasar.Client/UiPlugins/PluginCatalogDescriptionDialog.razor": {
+    "api": 3,
+    "inlineStyles": 1,
+    "tags": 2
+  },
+  "Quasar.Client/UiPlugins/UiPluginsView.razor": {
+    "api": 43,
+    "inlineStyles": 5,
+    "tags": 96,
+    "utilityClasses": 12
+  },
+  "Quasar.Client/UiPlugins/_Imports.razor": {
+    "usings": 1
+  },
+  "Quasar.Ui.Abstractions/Components/Controls/QuasarTooltip.razor": {
+    "inlineStyles": 2
+  },
+  "Quasar.Ui.Abstractions/Components/Feedback/QuasarInlineNotice.razor": {
+    "inlineStyles": 1
+  },
+  "Quasar.Ui.Abstractions/Components/Navigation/QuasarMenu.razor": {
+    "inlineStyles": 2
+  },
+  "Quasar.Ui.Abstractions/Components/Tables/QuasarTable.razor": {
+    "inlineStyles": 1
+  },
+  "Quasar.WebAssembly/Program.cs": {
+    "usings": 1
+  },
+  "Quasar/Components/Layout/WasmPageLayout.razor": {
+    "inlineStyles": 1
+  },
+  "Quasar/Components/_Imports.razor": {
+    "usings": 1
+  },
+  "Quasar/wwwroot/app.css": {
+    "styleRules": 299
+  },
+  "Quasar/wwwroot/quasar-ui.css": {
+    "styleRules": 65
+  },
+  "Quasar/wwwroot/ui-plugins.css": {
+    "styleRules": 1
+  }
+}

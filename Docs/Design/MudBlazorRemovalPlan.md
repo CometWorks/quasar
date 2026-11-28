@@ -376,23 +376,50 @@ phase 2.
 
 ### Phase 0: groundwork (1–2 days)
 
-1. Merge #454.
-2. Add a **Mud usage ratchet test**. It compares a checked-in baseline of
+1. **Done.** Merge #454.
+2. **Done.** Add a **Mud usage ratchet test**. It compares a checked-in baseline of
    per-file counts against the source: Mud tags, `using MudBlazor`, Mud utility
    classes and inline `style` attributes. It fails when any file's count
    increases or a new file starts using Mud. Each migration PR lowers the
    baseline, so new code cannot reintroduce Mud during the migration.
-3. Delete the unused `BrandingService.BuildMudTheme()`.
-4. Add the 48 missing icon paths to `QuasarIcons`, copied from MudBlazor 9.4.0
+3. **Done.** Delete the unused `BrandingService.BuildMudTheme()`.
+4. **Done in #457.** Add the 48 missing icon paths to `QuasarIcons`, copied from MudBlazor 9.4.0
    under the existing Apache license notice.
-5. Switch `Quasar.Ui.Abstractions` to the Razor SDK and move the existing
+5. **Partly done in #457.** Switch `Quasar.Ui.Abstractions` to the Razor SDK and move the existing
    generic controls into it: icons, icon button, progress, operation loader,
    `CopyablePath`, `StableRows` and `QuasarNotice` from #454. Move the dialog and
    toast hosts into `Quasar.Client/Ui`. Apart from the new namespace and public
    visibility, these are moves only.
-6. Deduplicate the layout CSS. Make `.quasar-stack` the canonical class and keep
+6. **Done.** Deduplicate the layout CSS. Make `.quasar-stack` the canonical class and keep
    `.quasar-layout` as an alias, settle on `.quasar-row`, and merge the identical
    type classes. Aliases stay until phase 6 so no page changes appearance.
+
+Phase 0 status:
+
+- **Ratchet.** The ratchet is `Quasar.Tests/Ui/MudUsageRatchetTests.cs`, and its
+  baseline is `Quasar.Tests/Ui/MudUsageBaseline.json`. Besides the four counts
+  above, it also counts Mud API references (`Mud*` types, `ISnackbar`,
+  `IDialogService`, `IMudDialogInstance`, `Dialog*` types, `Snackbar.Add`,
+  `Icons.Material.*`) and `.mud-*`/`--mud-*` rules in stylesheets and scripts.
+  Comments are not counted. A count below the baseline also fails, so every
+  migration PR has to commit the lower numbers. To regenerate the baseline, run
+  `QUASAR_UPDATE_MUD_BASELINE=1 dotnet test Quasar.Tests --filter MudUsageRatchetTests`.
+  A second test keeps `Quasar.Ui.Abstractions` free of Mud. At the start, the
+  baseline covers 104 files: 1,741 tags, 687 API references, 261 utility
+  classes, 77 inline styles, 46 usings and 384 stylesheet rules.
+- **Moves (item 5).** #457 moved the icons, the icon button and the inline
+  notice, and the dialog and toast hosts are already in `Quasar.Client/Ui`.
+  `QuasarProgress` and `QuasarOperationLoader` contain no Mud, but `Quasar.dll`
+  forwards them as `Quasar.Components.Shared` types for UI plugins, and
+  `QuasarOperationLoader` depends on the client's `NumberText`. Moving them is
+  therefore an API change, so it happens with their first migration slice.
+  `CopyablePath` is replaced by `QuasarCopyablePath` (1f), and `StableRows` still
+  uses Mud.
+- **CSS (item 6).** `.quasar-stack` and `.quasar-layout` now share one rule.
+  The rules that target only `.quasar-layout` (heading margins and page-heading
+  placement) stay as they are, so no page changes appearance.
+  `.quasar-layout-row` is not an alias of `.quasar-row`, because it doesn't wrap
+  or center and uses a 12 px gap. New markup uses `.quasar-row`.
 
 ### Phase 1: controls and patterns (11–16 days)
 
