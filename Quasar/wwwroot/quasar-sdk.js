@@ -40,6 +40,24 @@
         }
     }
 
+    // A call that fails while Quasar itself is down (update cutover, restart, relay outage) shows the
+    // reconnect popup and reloads once Quasar is healthy, instead of surfacing a transport error.
+    // Nothing is replayed: the caller simply never sees the failure because the page reloads.
+    async function quasarUnreachable() {
+        try {
+            return !(await fetch(new URL("api/health", document.baseURI),
+                { cache: "no-store", redirect: "error", signal: AbortSignal.timeout(5000) })).ok;
+        } catch { return true; }
+    }
+    async function guarded(work) {
+        try { return await work(); }
+        catch (error) {
+            if (error?.name !== "AbortError" && await quasarUnreachable() && window.quasarConfigs?.awaitQuasarReconnect?.())
+                return new Promise(() => {});
+            throw error;
+        }
+    }
+
     let themeListener, currentBranding;
     const updateTheme = branding => themeListener?.invokeMethodAsync("ApplyTheme",
         document.querySelector("#quasar-wasm-shell").dataset.theme === "dark", branding);
@@ -64,22 +82,22 @@
         },
         dashboardReady() { window.dispatchEvent(new Event("quasar-wasm-ready")); },
         darkMode() { return document.querySelector(".quasar-shell")?.dataset.theme !== "light"; },
-        async request(...args) { return (await client()).request(...args); },
-        async readText(plugin, operation, payload) {
+        request: (...args) => guarded(async () => (await client()).request(...args)),
+        readText: (plugin, operation, payload) => guarded(async () => {
             const handle = await (await client()).openRead(plugin, operation, payload);
             try { return await new Response(handle.body).text(); }
             finally { await handle.dispose(); }
-        },
-        async readJson(plugin, operation, payload) {
+        }),
+        readJson: (plugin, operation, payload) => guarded(async () => {
             const handle = await (await client()).openRead(plugin, operation, payload);
             try { return await new Response(handle.body).json(); }
             finally { await handle.dispose(); }
-        },
-        async uploadJson(plugin, operation, payload, document) {
+        }),
+        uploadJson: (plugin, operation, payload, document) => guarded(async () => {
             const handle = await (await client()).openWrite(plugin, operation, payload);
             try { return await handle.write(new Blob([document], { type: "application/json" })); }
             finally { await handle.dispose(); }
-        },
+        }),
         applyBranding(branding) {
             const shell = document.querySelector("#quasar-wasm-shell");
             if (!shell) return;
@@ -100,19 +118,21 @@
             currentBranding = branding.settings;
             return updateTheme(currentBranding);
         },
-        async uploadText(plugin, operation, text) {
+        uploadText: (plugin, operation, text) => guarded(async () => {
             const handle = await (await client()).openWrite(plugin, operation);
             try { return await handle.write(new Blob([text], { type: "application/json" })); }
             finally { await handle.dispose(); }
-        },
+        }),
         async uploadFile(plugin, operation, input, name, size, payload = {}) {
             const file = input.files[0];
             if (!file || file.name !== name || file.size !== size)
                 throw new Error("The selected file changed. Select it again.");
-            const handle = await (await client()).openWrite(plugin, operation, payload);
-            try { return await handle.write(file); }
-            finally { await handle.dispose(); }
+            return guarded(async () => {
+                const handle = await (await client()).openWrite(plugin, operation, payload);
+                try { return await handle.write(file); }
+                finally { await handle.dispose(); }
+            });
         },
-        async download(...args) { return (await client()).download(...args); },
+        download: (...args) => guarded(async () => (await client()).download(...args)),
     });
 })();

@@ -107,7 +107,7 @@ export function createClient({ baseUrl }) {
             // A changed sign-in or antiforgery cookie needs fresh tokens for the next call.
             if ([400, 401, 403].includes(response.status)) state.tokens = null;
             const error = await response.json().catch(() => ({}));
-            throw new QuasarSdkError(response.status, error.detail || error.title || "Quasar SDK request failed.");
+            throw new QuasarSdkError(response.status, error.detail || error.title || `Quasar SDK request failed (HTTP ${response.status}).`);
         }
         return response;
     }
@@ -116,9 +116,20 @@ export function createClient({ baseUrl }) {
         if (state.tokens && state.tokens.expires > Date.now()) return { ...state.tokens.value, cached: true };
         // Coalesce initial cookie setup so simultaneous views cannot reserve under different bindings.
         const pending = state.session ||= (async () => {
-            const result = await (await checked(await fetch(new URL("session", root), {
-                credentials: "same-origin", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(30000),
-            }))).json();
+            // Session setup runs no feature work, so a gateway or network blip (hosted relay, restart) retries briefly.
+            let response;
+            for (let attempt = 0; ; attempt++) {
+                try {
+                    response = await fetch(new URL("session", root), {
+                        credentials: "same-origin", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(30000),
+                    });
+                    if (![502, 503, 504].includes(response.status) || attempt >= 2) break;
+                } catch (error) {
+                    if (error?.name !== "TypeError" || attempt >= 2) throw error;
+                }
+                await new Promise(resolve => setTimeout(resolve, 500 * 3 ** attempt));
+            }
+            const result = await (await checked(response)).json();
             if (result.version !== 1 || !result.headerName || !result.requestToken)
                 throw new QuasarSdkError(426, "Incompatible Quasar SDK session.");
             state.tokens = { value: result, expires: Date.now() + 60000 };

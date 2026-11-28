@@ -271,6 +271,12 @@ window.quasarConfigs = window.quasarConfigs || {
             progress.value = 0;
             progress.setAttribute("aria-label", "Restart steps completed");
 
+            const spinner = document.createElement("div");
+            spinner.className = "quasar-restart-feedback-spinner";
+            spinner.setAttribute("aria-hidden", "true");
+            spinner.appendChild(document.createElement("div"));
+            spinner.appendChild(document.createElement("div"));
+
             const content = document.createElement("div");
             content.className = "quasar-restart-feedback-content";
 
@@ -291,6 +297,7 @@ window.quasarConfigs = window.quasarConfigs || {
             content.appendChild(status);
             content.appendChild(progress);
             content.appendChild(stepList);
+            panel.appendChild(spinner);
             panel.appendChild(content);
             root.appendChild(panel);
             (document.getElementById("quasar-wasm-shell") || document.body).appendChild(root);
@@ -419,6 +426,27 @@ window.quasarConfigs = window.quasarConfigs || {
             startedAt,
             resumeSessionId: saved.sessionId || read("resumeSessionId", "ResumeSessionId", ""),
             observedUnhealthy: !!(saved.observedUnhealthy ?? read("observedUnhealthy", "ObservedUnhealthy", false))
+        });
+        return true;
+    },
+    // Quasar stopped answering (update cutover, restart or relay outage). Show the reconnect popup and
+    // reload the current page once Quasar is healthy again. An active restart/update popup keeps its own wording.
+    awaitQuasarReconnect() {
+        if (window.quasarRestartReloadSession) {
+            return true;
+        }
+
+        window.quasarConfigs.reloadWhenHealthy(window.location.href, {
+            showFeedback: true,
+            initialDelayMs: 1000,
+            maxWaitMs: 600000,
+            title: "Quasar connection interrupted",
+            message: "Quasar is restarting, updating or unreachable. Controls are paused and this page reloads automatically when Quasar is back.",
+            initialStatus: "Lost contact with Quasar.",
+            pollingMessage: "Waiting for Quasar to answer its health check.",
+            successMessage: "Quasar is back. Reloading page.",
+            timeoutMessage: "Quasar is still unavailable. Reloading page now.",
+            steps: ["Connection lost", "Quasar stopped", "Wait for Quasar", "Reload page"]
         });
         return true;
     },

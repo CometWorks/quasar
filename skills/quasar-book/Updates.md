@@ -70,6 +70,8 @@ The UI and the server supervisor run in one application process. An update repla
 5. The updater stops the main service (`Restarting`), keeps a complete copy of the current application and settings, replaces the application files, writes the merged settings, starts the service, and waits up to 60 seconds for the new process to report the requested version and the service's PID on a token-protected loopback endpoint.
 6. On success the operation becomes `Healthy`. On failure, or if the updater itself was interrupted, it restores the previous application and settings, starts it again and marks the operation `Failed`.
 
+When Updates sees the `Restarting` stage it opens an **Updating Quasar to <version>** popup with a spinner and the steps "Update requested", "Stop current Quasar", "Start new release" and "Reload page". The popup waits for Quasar to stop and come back, then reloads Updates, which shows `Healthy` or the `Failed` reason. The popup waits up to 10 minutes before it reloads anyway. Errors such as "Quasar SDK request failed" no longer appear while Quasar is down. They only meant that Quasar was briefly offline during the cutover.
+
 The updater never replaces its own files or the installation metadata (`service-installation.json`). Upgrade the updater by running the installer from a newer complete package with both services stopped.
 
 Quasar records its version with all four parts, for example `1.5.0.0`. The sidebar shows `1.5.0`, while Updates, the command line, packages and health checks keep the full version.
@@ -228,6 +230,17 @@ Under **Notification preferences**, **Quasar and cluster updates** is on by defa
 During a planned restart the progress panel stays in the current dashboard theme
 while the browser checks health and worker version. Once the replacement is
 ready, the browser reloads the dashboard.
+
+If any dashboard page loses contact with Quasar, for example during an automatic
+update, a restart started elsewhere or a hosted-panel relay outage, it opens a
+**Quasar connection interrupted** popup instead of showing request errors. The
+page's controls stay paused and it reloads once Quasar answers `/api/health`
+again. It waits up to 10 minutes before it reloads anyway. Nothing is sent again
+when the page reloads, so check the result of any change you made just before the
+outage. Errors from a running Quasar, such as missing permissions, still appear
+as usual. The SDK also retries a session setup up to three times after a brief
+gateway or network error. A lasting gateway error names its HTTP status, for
+example "Quasar SDK request failed (HTTP 502)."
 See [dashboard startup and transport](Troubleshooting.md#dashboard-startup-and-transport)
 if the runtime fails to load.
 
@@ -391,6 +404,10 @@ Don't delete `operation.json`, `application-maintenance` or `Updates/LauncherTra
 - `Quasar.Tests/AutomaticUpdateTests.cs`
 - `Quasar.Tests/BootstrapUpdateTests.cs`
 - `Quasar.Tests/ReliableUpdateTests.cs`
+- `Quasar.Client/Administration/UpdatesPage.razor`
+- `Quasar/wwwroot/quasar-sdk.js`
+- `Quasar/wwwroot/quasar-configs.js`
+- `Quasar/wwwroot/_quasar/sdk/v1/client.js`
 - `Tests/Updates/systemd.py`
 - `Tests/Updates/windows-services.ps1`
 - `Quasar/Services/WebServiceOptions.cs`
