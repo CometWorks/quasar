@@ -1,5 +1,5 @@
 @inject DashboardSdk Sdk
-@inject ISnackbar Snackbar
+@inject IQuasarToastService Toasts
 @inject ViewerTimeZone ViewerTime
 
 <PageTitle>Audit log</PageTitle>
@@ -200,7 +200,7 @@
             _retentionDays = page.RetentionDays;
             _entries = page.Entries;
         }
-        catch (JSException error) { Snackbar.Add(error.Message, Severity.Error); }
+        catch (JSException error) { Toasts.Add(error.Message, QuasarSeverity.Error); }
         finally { _busy = false; }
     }
 
@@ -218,12 +218,12 @@
             var outcome = await Sdk.RequestAsync<AuditOutcome>("audit.undo", new AuditUndo(entry.Id, force));
             _conflict = outcome.Status == "Conflict" ? new(entry.Id, outcome.Detail ?? "") : null;
             if (outcome.Status == "Done")
-                Snackbar.Add("The change was undone.", Severity.Success);
+                Toasts.Add("The change was undone.", QuasarSeverity.Success);
             else if (outcome.Status == "Refused")
-                Snackbar.Add(outcome.Detail ?? "Undo was refused.", Severity.Error);
+                Toasts.Add(outcome.Detail ?? "Undo was refused.", QuasarSeverity.Error);
             await LoadAsync();
         }
-        catch (JSException error) { Snackbar.Add(error.Message, Severity.Error); }
+        catch (JSException error) { Toasts.Add(error.Message, QuasarSeverity.Error); }
         finally { _busy = false; }
     }
 

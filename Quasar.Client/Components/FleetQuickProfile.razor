@@ -43,7 +43,7 @@
     private IMudDialogInstance MudDialog { get; set; } = default!;
 
     [Inject]
-    private ISnackbar Snackbar { get; set; } = default!;
+    private IQuasarToastService Toasts { get; set; } = default!;
 
     private MudForm? _form;
     private bool _formIsValid;
@@ -70,7 +70,7 @@
         }
         catch (Exception exception)
         {
-            Snackbar.Add(exception.Message, Severity.Error);
+            Toasts.Add(exception.Message, QuasarSeverity.Error);
         }
         finally
         {

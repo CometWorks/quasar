@@ -5,8 +5,8 @@
 @inject DashboardSdk Sdk
 @inject IJSRuntime JS
 @inject ViewerTimeZone ViewerTime
-@inject ISnackbar Snackbar
-@inject IDialogService DialogService
+@inject IQuasarToastService Toasts
+@inject IQuasarDialogService DialogService
 @implements IDisposable
 
 @if (_error is not null) { <MudAlert Severity="Severity.Error">@_error</MudAlert> }
@@ -398,11 +398,11 @@
                     var message = removed > 0
                         ? $"Known player auto-clear set to {_savedRetentionDays} days. Removed {removed} expired players."
                         : $"Known player auto-clear set to {_savedRetentionDays} days.";
-                    Snackbar.Add(message, Severity.Success);
+                    Toasts.Add(message, QuasarSeverity.Success);
                 }
                 catch (Exception exception)
                 {
-                    Snackbar.Add($"Failed to save known player cleanup setting: {exception.Message}", Severity.Error);
+                    Toasts.Add($"Failed to save known player cleanup setting: {exception.Message}", QuasarSeverity.Error);
                 }
             }
 
@@ -427,11 +427,11 @@
                     if (_table?.CanControl != true) return;
                     var removed = await Sdk.RequestAsync<int>("players.history.clean", new { Key = uniqueName });
                     await RefreshAsync();
-                    Snackbar.Add($"Removed {removed} known players for {serverName}.", Severity.Success);
+                    Toasts.Add($"Removed {removed} known players for {serverName}.", QuasarSeverity.Success);
                 }
                 catch (Exception exception)
                 {
-                    Snackbar.Add($"Failed to clean known players: {exception.Message}", Severity.Error);
+                    Toasts.Add($"Failed to clean known players: {exception.Message}", QuasarSeverity.Error);
                 }
             }
 
@@ -451,11 +451,11 @@
                     if (_table?.CanControl != true) return;
                     var removed = await Sdk.RequestAsync<int>("players.history.clean", new { });
                     await RefreshAsync();
-                    Snackbar.Add($"Removed {removed} known players.", Severity.Success);
+                    Toasts.Add($"Removed {removed} known players.", QuasarSeverity.Success);
                 }
                 catch (Exception exception)
                 {
-                    Snackbar.Add($"Failed to clean known players: {exception.Message}", Severity.Error);
+                    Toasts.Add($"Failed to clean known players: {exception.Message}", QuasarSeverity.Error);
                 }
             }
 
@@ -479,10 +479,10 @@
                 {
                     var result = await Sdk.RequestAsync<PlayerMutationResult>("cluster.players.moderate", new {
                         view.Record.UniqueName, view.Record.SteamId, Action = action, Level = level, Revision = view.PromotionRevision });
-                    Snackbar.Add(result.Message, result.Failed ? Severity.Error : Severity.Info);
+                    Toasts.Add(result.Message, result.Failed ? QuasarSeverity.Error : QuasarSeverity.Info);
                     await RefreshAsync();
                 }
-                catch (Exception error) { Snackbar.Add(error.Message, Severity.Error); }
+                catch (Exception error) { Toasts.Add(error.Message, QuasarSeverity.Error); }
             }
 
             private async Task SendPlayerCommandAsync(KnownPlayerView view, PlayerCommand commandType, string text = "")
@@ -491,7 +491,7 @@
                 if (view.Record.IsCluster) return;
                 if (!view.ConnectionAvailable)
                 {
-                    Snackbar.Add($"Server '{view.Record.UniqueName}' is not connected.", Severity.Error);
+                    Toasts.Add($"Server '{view.Record.UniqueName}' is not connected.", QuasarSeverity.Error);
                     return;
                 }
 
@@ -519,12 +519,12 @@
                         level = text,
                     });
 
-                    Snackbar.Add(result.Message, Severity.Success);
+                    Toasts.Add(result.Message, QuasarSeverity.Success);
                     await RefreshAsync();
                 }
                 catch (Exception exception)
                 {
-                    Snackbar.Add(exception.Message, Severity.Error);
+                    Toasts.Add(exception.Message, QuasarSeverity.Error);
                 }
             }
 

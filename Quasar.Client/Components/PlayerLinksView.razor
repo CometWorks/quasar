@@ -3,7 +3,7 @@
 @using Quasar.Services.Players
 @using Quasar.Services
 @implements IDisposable
-@inject ISnackbar Snackbar
+@inject IQuasarToastService Toasts
 @inject DashboardSdk Sdk
 @inject ViewerTimeZone ViewerTime
 @if (_links.Length > 0)
@@ -67,7 +67,7 @@ else
             _canControl = await Sdk.AllowedAsync("CanControlServers", _stop.Token);
             _links = await Sdk.RequestAsync<LinkedPlayer[]>("access.links", token: _stop.Token);
         }
-        catch (JSException ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        catch (JSException ex) { Toasts.Add(ex.Message, QuasarSeverity.Error); }
     }
 
     private async Task RemoveAsync(LinkedPlayer link)
@@ -76,9 +76,9 @@ else
         {
             await Sdk.RequestAsync<bool>("access.links.remove", new { link.SteamId }, _stop.Token);
             await RefreshAsync();
-            Snackbar.Add("Removed the Discord link.", Severity.Success);
+            Toasts.Add("Removed the Discord link.", QuasarSeverity.Success);
         }
-        catch (JSException ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        catch (JSException ex) { Toasts.Add(ex.Message, QuasarSeverity.Error); }
     }
     public void Dispose() { _stop.Cancel(); _stop.Dispose(); }
 }

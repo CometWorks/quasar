@@ -13,7 +13,7 @@
 @inject ViewerTimeZone ViewerTime
 @inject NavigationManager Navigation
 @inject IDialogService DialogService
-@inject ISnackbar Snackbar
+@inject IQuasarToastService Toasts
 <PageTitle>Fleet overview</PageTitle>
 @if (_error is not null) { <MudAlert Severity="Severity.Error">@_error <button class="quasar-button" @onclick="Refresh">Retry</button></MudAlert> }
 @if (_data is null && _error is null) { <MudProgressLinear Indeterminate="true" aria-label="Loading fleet" /> }
@@ -936,7 +936,7 @@
     private async Task Run(string operation,object input)
     {
         try { await Sdk.RequestAsync<JsonElement>(operation,input); await Refresh(); }
-        catch (Exception e) { Snackbar.Add(e.Message,Severity.Error); }
+        catch (Exception e) { Toasts.Add(e.Message,QuasarSeverity.Error); }
     }
     private Task StartAsync(string id) => Run("servers.start",new {uniqueName=id});
     private Task ClearErrorStatusAsync(string id) => Run("fleet.clear",new {uniqueName=id});
@@ -951,7 +951,7 @@
     private async Task OpenWorld(bool profile)
     {
         try { _worlds=await Sdk.RequestAsync<WorldInventory>("worlds.inventory"); _profileForm=profile; _worldForm=true; }
-        catch(Exception e) { Snackbar.Add(e.Message,Severity.Error); }
+        catch(Exception e) { Toasts.Add(e.Message,QuasarSeverity.Error); }
     }
     private void CloseWorld() => _worldForm=false;
     private async Task WorldSavedAsync(WorldSaved result)
@@ -983,7 +983,7 @@
             {
                 if(outcome.StartClusterSetup) { await SetFirstSetupFlowAsync(FirstSetupFlow.Cluster); Navigation.NavigateTo("clusters/new");return; }
                 if(outcome.StartNewSetup) { _setupStepOverride=null;await SetFirstSetupFlowAsync(FirstSetupFlow.SingleMagnetar);StateHasChanged();return; }
-                if(outcome.ImportedServerName is {} name) Snackbar.Add($"Imported server '{name}'. Review it before starting.",Severity.Success);
+                if(outcome.ImportedServerName is {} name) Toasts.Add($"Imported server '{name}'. Review it before starting.",QuasarSeverity.Success);
             }
             await HideSetupWizard(); await Refresh(); StateHasChanged();
         }

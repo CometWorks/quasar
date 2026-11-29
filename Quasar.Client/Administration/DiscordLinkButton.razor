@@ -1,5 +1,5 @@
 @inject IDialogService Dialogs
-@inject ISnackbar Snackbar
+@inject IQuasarToastService Toasts
 
 <MudButton Color="Color.Primary" Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Link"
            OnClick="LinkAsync">Link Discord account</MudButton>
@@ -15,7 +15,7 @@
             new DialogOptions { FullWidth = true, MaxWidth = MaxWidth.Small });
         if (await dialog.Result is { Canceled: false })
         {
-            Snackbar.Add("Discord account linked.", Severity.Success);
+            Toasts.Add("Discord account linked.", QuasarSeverity.Success);
             await OnLinked.InvokeAsync();
         }
     }

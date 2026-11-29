@@ -1,8 +1,8 @@
 @using Quasar.Components.Shared
 @implements IDisposable
 @inject DashboardSdk Sdk
-@inject ISnackbar Snackbar
-@inject IDialogService DialogService
+@inject IQuasarToastService Toasts
+@inject IQuasarDialogService DialogService
 @inject IJSRuntime JS
 @inject ViewerTimeZone ViewerTime
 
@@ -516,7 +516,7 @@
     {
         _clusterBusy = true;
         try { await Sdk.RequestAsync<bool>("updates.clusters.check"); await RefreshAsync(); }
-        catch (JSException error) { Snackbar.Add(error.Message, Severity.Error); }
+        catch (JSException error) { Toasts.Add(error.Message, QuasarSeverity.Error); }
         finally { _clusterBusy = false; }
     }
     private IReadOnlyList<ManagedRuntimeComponentSnapshot> ManagedRuntimeRows => _runtimeSnapshot.Components
@@ -541,16 +541,16 @@
             await RefreshAsync();
             if (_snapshot.AppSettingsConflict)
             {
-                Snackbar.Add("appsettings.json needs manual conflict resolution before activation.", Severity.Warning);
+                Toasts.Add("appsettings.json needs manual conflict resolution before activation.", QuasarSeverity.Warning);
             }
             else
             {
-                Snackbar.Add("Quasar UI update staged.", Severity.Success);
+                Toasts.Add("Quasar UI update staged.", QuasarSeverity.Success);
             }
         }
         catch (Exception exception)
         {
-            Snackbar.Add($"Failed staging update: {exception.Message}", Severity.Error);
+            Toasts.Add($"Failed staging update: {exception.Message}", QuasarSeverity.Error);
         }
         finally
         {
@@ -582,9 +582,9 @@
             await Sdk.RequestAsync<bool>("updates.install", new { version = resolvedVersion, retry = retry && !changed });
             _selectedWebVersion = resolvedVersion;
             await RefreshAsync();
-            Snackbar.Add("Update queued. Progress and any recovery instructions will appear here.", Severity.Info);
+            Toasts.Add("Update queued. Progress and any recovery instructions will appear here.", QuasarSeverity.Info);
         }
-        catch (Exception exception) { Snackbar.Add(exception.Message, Severity.Error); }
+        catch (Exception exception) { Toasts.Add(exception.Message, QuasarSeverity.Error); }
         finally { _busy = false; }
     }
 
@@ -593,7 +593,7 @@
         if (!CanActivateWebUpdate)
         {
             if (!IsUnderBootstrap)
-                Snackbar.Add("Quasar is not running under Bootstrap, so this update cannot be activated from the UI.", Severity.Warning);
+                Toasts.Add("Quasar is not running under Bootstrap, so this update cannot be activated from the UI.", QuasarSeverity.Warning);
 
             return;
         }
@@ -619,13 +619,13 @@
             });
             await Sdk.RequestAsync<bool>("updates.activate");
             await RefreshAsync();
-            Snackbar.Add(rollback ? "Quasar UI and Bootstrap rollback requested. The page will reconnect shortly."
-                : "Quasar UI update activation requested. The page will reconnect shortly.", Severity.Success);
+            Toasts.Add(rollback ? "Quasar UI and Bootstrap rollback requested. The page will reconnect shortly."
+                : "Quasar UI update activation requested. The page will reconnect shortly.", QuasarSeverity.Success);
         }
         catch (Exception exception)
         {
             await TryClearRestartFeedbackAsync();
-            Snackbar.Add($"Failed activating update: {exception.Message}", Severity.Error);
+            Toasts.Add($"Failed activating update: {exception.Message}", QuasarSeverity.Error);
         }
         finally
         {
@@ -666,13 +666,13 @@
             });
             await Sdk.RequestAsync<bool>("updates.bootstrap.activate");
             await RefreshAsync();
-            Snackbar.Add("Bootstrap update activation requested. Quasar will restart shortly.", Severity.Success);
+            Toasts.Add("Bootstrap update activation requested. Quasar will restart shortly.", QuasarSeverity.Success);
         }
         catch (Exception exception)
         {
             await TryClearRestartFeedbackAsync();
             _bootstrapActivationRequested = false;
-            Snackbar.Add($"Failed requesting Bootstrap update: {exception.Message}", Severity.Error);
+            Toasts.Add($"Failed requesting Bootstrap update: {exception.Message}", QuasarSeverity.Error);
         }
         finally
         {
@@ -707,12 +707,12 @@
         try
         {
             await Sdk.RequestAsync<bool>("updates.runtime.mode", new { mode });
-            Snackbar.Add($"Dedicated Server launch update mode set to {mode}.", Severity.Success);
+            Toasts.Add($"Dedicated Server launch update mode set to {mode}.", QuasarSeverity.Success);
         }
         catch (Exception exception)
         {
             _launchUpdateMode = previous;
-            Snackbar.Add($"Failed updating launch update mode: {exception.Message}", Severity.Error);
+            Toasts.Add($"Failed updating launch update mode: {exception.Message}", QuasarSeverity.Error);
         }
         finally
         {
@@ -735,7 +735,7 @@
         }
         catch (Exception exception)
         {
-            Snackbar.Add($"Failed selecting version: {exception.Message}", Severity.Error);
+            Toasts.Add($"Failed selecting version: {exception.Message}", QuasarSeverity.Error);
         }
         finally
         {
@@ -770,12 +770,12 @@
         {
             await Sdk.RequestAsync<bool>("updates.prerelease", new { enabled = value });
             await RefreshAsync();
-            Snackbar.Add(value ? "Prerelease updates enabled." : "Prerelease updates disabled.", value ? Severity.Warning : Severity.Success);
+            Toasts.Add(value ? "Prerelease updates enabled." : "Prerelease updates disabled.", value ? QuasarSeverity.Warning : QuasarSeverity.Success);
         }
         catch (Exception exception)
         {
             _includePrerelease = previous;
-            Snackbar.Add($"Failed updating release stream: {exception.Message}", Severity.Error);
+            Toasts.Add($"Failed updating release stream: {exception.Message}", QuasarSeverity.Error);
         }
         finally
         {
@@ -801,12 +801,12 @@
         {
             await Sdk.RequestAsync<bool>("updates.auto.stage", new { enabled = value });
             await RefreshAsync();
-            Snackbar.Add(value ? "Automatic UI staging enabled." : "Manual UI staging enabled.", Severity.Success);
+            Toasts.Add(value ? "Automatic UI staging enabled." : "Manual UI staging enabled.", QuasarSeverity.Success);
         }
         catch (Exception exception)
         {
             _autoStageWebUpdates = previous;
-            Snackbar.Add($"Failed updating staging mode: {exception.Message}", Severity.Error);
+            Toasts.Add($"Failed updating staging mode: {exception.Message}", QuasarSeverity.Error);
         }
         finally
         {
@@ -831,7 +831,7 @@
         }
         catch (Exception exception)
         {
-            Snackbar.Add($"Failed loading appsettings.json conflict: {exception.Message}", Severity.Error);
+            Toasts.Add($"Failed loading appsettings.json conflict: {exception.Message}", QuasarSeverity.Error);
         }
     }
 
@@ -860,11 +860,11 @@
 
             _githubToken = string.Empty;
             await RefreshAsync();
-            Snackbar.Add("GitHub update token saved.", Severity.Success);
+            Toasts.Add("GitHub update token saved.", QuasarSeverity.Success);
         }
         catch (Exception exception)
         {
-            Snackbar.Add($"Failed saving GitHub token: {exception.Message}", Severity.Error);
+            Toasts.Add($"Failed saving GitHub token: {exception.Message}", QuasarSeverity.Error);
         }
         finally
         {
@@ -889,11 +889,11 @@
             await Sdk.RequestAsync<bool>("updates.token.clear");
             _githubToken = string.Empty;
             await RefreshAsync();
-            Snackbar.Add("GitHub update token cleared.", Severity.Success);
+            Toasts.Add("GitHub update token cleared.", QuasarSeverity.Success);
         }
         catch (Exception exception)
         {
-            Snackbar.Add($"Failed clearing GitHub token: {exception.Message}", Severity.Error);
+            Toasts.Add($"Failed clearing GitHub token: {exception.Message}", QuasarSeverity.Error);
         }
         finally
         {
@@ -908,11 +908,11 @@
         {
             await action();
             await RefreshAsync();
-            Snackbar.Add(successMessage, Severity.Success);
+            Toasts.Add(successMessage, QuasarSeverity.Success);
         }
         catch (Exception exception)
         {
-            Snackbar.Add($"{failurePrefix}: {exception.Message}", Severity.Error);
+            Toasts.Add($"{failurePrefix}: {exception.Message}", QuasarSeverity.Error);
         }
         finally
         {
@@ -927,11 +927,11 @@
         {
             await action();
             await RefreshAsync();
-            Snackbar.Add(successMessage, Severity.Success);
+            Toasts.Add(successMessage, QuasarSeverity.Success);
         }
         catch (Exception exception)
         {
-            Snackbar.Add($"{failurePrefix}: {exception.Message}", Severity.Error);
+            Toasts.Add($"{failurePrefix}: {exception.Message}", QuasarSeverity.Error);
         }
         finally
         {

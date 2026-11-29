@@ -1,3 +1,4 @@
+using Quasar.Ui;
 using System.Reflection;
 using System.Security.Claims;
 using System.Net;
@@ -197,7 +198,7 @@ public sealed class AccessSetupDialogTests : IDisposable
         {
             Assert.Empty(mappings);
             Assert.Equal("https://steamcommunity.com/id/rex00991/", input.GetAttribute("value"));
-            Assert.Contains(context.Services.GetRequiredService<ISnackbar>().ShownSnackbars,
+            Assert.Contains(context.Services.GetRequiredService<IQuasarToastService>().Snapshot,
                 snackbar => snackbar.Message.Contains(lookupFails ? "Could not resolve the Steam profile" : "Access denied"));
         }
         else

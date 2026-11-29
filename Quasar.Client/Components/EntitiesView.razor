@@ -8,8 +8,8 @@
 @inject DashboardSdk Sdk
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
-@inject IDialogService DialogService
-@inject ISnackbar Snackbar
+@inject IQuasarDialogService DialogService
+@inject IQuasarToastService Toasts
 @inject ViewerTimeZone ViewerTime
 
 <CascadingValue TValue="IReadOnlyList<LoadedExtension>" Value="_extensions">
@@ -444,7 +444,7 @@ else
         var target = GetSelectedTarget();
         if (target is null)
         {
-            Snackbar.Add("The selected server is not connected.", Severity.Error);
+            Toasts.Add("The selected server is not connected.", QuasarSeverity.Error);
             return;
         }
 
@@ -507,14 +507,14 @@ else
 
         if (deletedCount > 0)
         {
-            Snackbar.Add($"Deleted {deletedCount} selected entities.", Severity.Success);
+            Toasts.Add($"Deleted {deletedCount} selected entities.", QuasarSeverity.Success);
             ClearSelection();
             await LoadAsync();
         }
 
         if (failedMessages.Count > 0)
         {
-            Snackbar.Add($"Failed to delete {failedMessages.Count} selected entities. First error: {failedMessages[0]}", Severity.Error);
+            Toasts.Add($"Failed to delete {failedMessages.Count} selected entities. First error: {failedMessages[0]}", QuasarSeverity.Error);
         }
 
         StateHasChanged();
@@ -526,7 +526,7 @@ else
         var target = GetSelectedTarget();
         if (target is null)
         {
-            Snackbar.Add("The selected server is not connected.", Severity.Error);
+            Toasts.Add("The selected server is not connected.", QuasarSeverity.Error);
             return;
         }
         var row = GetEntityRow(entity);
@@ -548,7 +548,7 @@ else
             var result = await ChangeAsync(row, null);
             if (result.Success)
             {
-                Snackbar.Add(string.IsNullOrWhiteSpace(result.Message) ? "Entity deleted." : result.Message, Severity.Success);
+                Toasts.Add(string.IsNullOrWhiteSpace(result.Message) ? "Entity deleted." : result.Message, QuasarSeverity.Success);
                 _selectedEntityIds.Remove(entity.EntityId);
                 if (_selectionAnchorEntityId == entity.EntityId)
                     _selectionAnchorEntityId = null;
@@ -556,12 +556,12 @@ else
             }
             else
             {
-                Snackbar.Add(string.IsNullOrWhiteSpace(result.Message) ? "Delete failed." : result.Message, Severity.Error);
+                Toasts.Add(string.IsNullOrWhiteSpace(result.Message) ? "Delete failed." : result.Message, QuasarSeverity.Error);
             }
         }
         catch (Exception exception)
         {
-            Snackbar.Add(exception.Message, Severity.Error);
+            Toasts.Add(exception.Message, QuasarSeverity.Error);
         }
     }
 
@@ -650,9 +650,9 @@ else
         }
 
         if (done > 0)
-            Snackbar.Add(rows.Count == 1 && !string.IsNullOrWhiteSpace(lastMessage) ? lastMessage : $"{choice.Label}: done for {done} of {rows.Count} entities.", Severity.Success);
+            Toasts.Add(rows.Count == 1 && !string.IsNullOrWhiteSpace(lastMessage) ? lastMessage : $"{choice.Label}: done for {done} of {rows.Count} entities.", QuasarSeverity.Success);
         if (failedMessages.Count > 0)
-            Snackbar.Add(rows.Count == 1 ? failedMessages[0] : $"{choice.Label} failed for {failedMessages.Count} entities. First error: {failedMessages[0]}", Severity.Error);
+            Toasts.Add(rows.Count == 1 ? failedMessages[0] : $"{choice.Label} failed for {failedMessages.Count} entities. First error: {failedMessages[0]}", QuasarSeverity.Error);
         if (action == EntityAction.RemoveOwner && done > 0)
             await LoadAsync();
         StateHasChanged();

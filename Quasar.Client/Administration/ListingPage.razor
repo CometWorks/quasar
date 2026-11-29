@@ -1,6 +1,6 @@
 @implements IDisposable
 @inject DashboardSdk Sdk
-@inject ISnackbar Snackbar
+@inject IQuasarToastService Toasts
 
 <PageTitle>Server listing</PageTitle>
 <DashboardPageHeading Section="Settings">
@@ -100,7 +100,7 @@
             merged.AddRange(fresh.Values);
             _entries = merged.ToArray();
         }
-        catch (JSException error) { Snackbar.Add(error.Message, Severity.Error); }
+        catch (JSException error) { Toasts.Add(error.Message, QuasarSeverity.Error); }
     }
 
     private static (string, string) Key(ListingDraft entry) => (entry.Kind, entry.UniqueName.ToLowerInvariant());
@@ -113,9 +113,9 @@
         {
             await Sdk.RequestAsync<bool>("listings.save", new ListingSave(_revision, _entries));
             await ReloadAsync(discard: true);
-            Snackbar.Add("Server listings saved. Publication will update automatically.", Severity.Success);
+            Toasts.Add("Server listings saved. Publication will update automatically.", QuasarSeverity.Success);
         }
-        catch (JSException error) { Snackbar.Add($"Could not save listings: {error.Message}", Severity.Error); await ReloadAsync(); }
+        catch (JSException error) { Toasts.Add($"Could not save listings: {error.Message}", QuasarSeverity.Error); await ReloadAsync(); }
         finally { _saving = false; }
     }
 

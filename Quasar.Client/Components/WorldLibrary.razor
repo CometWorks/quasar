@@ -4,8 +4,8 @@
 @using Quasar.Services
 @inject DashboardSdk Sdk
 @inject ViewerTimeZone ViewerTime
-@inject IDialogService Dialogs
-@inject ISnackbar Snackbar
+@inject IQuasarDialogService Dialogs
+@inject IQuasarToastService Toasts
 @inject NavigationManager Navigation
 
 <DashboardPageHeading Section="Configuration">
@@ -145,7 +145,7 @@
     private async Task OnSavedAsync(WorldSaved saved)
     {
         Close();
-        foreach (var message in saved.Messages) Snackbar.Add(message, Severity.Info);
+        foreach (var message in saved.Messages) Toasts.Add(message, QuasarSeverity.Info);
         if (saved.Profile is not null && saved.Server is null)
             Navigation.NavigateTo("configs?profileId=" + Uri.EscapeDataString(saved.Profile));
         else await RefreshAsync();

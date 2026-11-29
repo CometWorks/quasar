@@ -11,7 +11,8 @@
 @inject DashboardSdk Sdk
 @inject NavigationManager Navigation
 @inject IDialogService Dialogs
-@inject ISnackbar Snackbar
+@inject IQuasarDialogService QuasarDialogs
+@inject IQuasarToastService Toasts
 @inject IJSRuntime JS
 
 @if (!IsList)
@@ -201,7 +202,7 @@ else
     private async Task Copy(FleetRow r)
     {
         bool ok=await JS.InvokeAsync<bool>("quasarConfigs.copyText",Address(r));
-        Snackbar.Add(ok?"Copied "+Address(r):"Copy failed. Select the address manually.",ok?Severity.Info:Severity.Warning);
+        Toasts.Add(ok?"Copied "+Address(r):"Copy failed. Select the address manually.",ok?QuasarSeverity.Info:QuasarSeverity.Warning);
     }
     private RenderFragment Identity(FleetRow r)=>@<text>@if(r.IsCluster){ <a class="quasar-server-identity quasar-table-link" href="@ClusterHref(r)">@r.DisplayName</a> }else{ <strong class="quasar-server-identity">@r.DisplayName</strong> }</text>;
     private static string StateLabel(FleetRow r) =>
@@ -273,15 +274,15 @@ else
         {
             if(operation is "servers.stop" or "fleet.kill" or "cluster.stop"){
                 bool force=operation=="fleet.kill";
-                if(await Dialogs.ShowMessageBoxAsync(force?"Kill server?":"Gracefully stop?",force?$"Forcefully terminate {r.DisplayName}? Changes since its last save are lost.":$"Save and stop {r.DisplayName}?",yesText:force?"Kill process":"Stop",cancelText:"Cancel")!=true)return;
+                if(await QuasarDialogs.ShowMessageBoxAsync(force?"Kill server?":"Gracefully stop?",force?$"Forcefully terminate {r.DisplayName}? Changes since its last save are lost.":$"Save and stop {r.DisplayName}?",yesText:force?"Kill process":"Stop",cancelText:"Cancel")!=true)return;
             }
             var target=new {r.UniqueName};
             if(operation=="cluster.start" && !await Sdk.RequestAsync<bool>("cluster.start.available",target)) throw new InvalidOperationException("Wait for a stable stopped Gateway before starting.");
             await Sdk.RequestAsync<JsonElement>(operation,target);
-            Snackbar.Add("Request accepted.",Severity.Success);
+            Toasts.Add("Request accepted.",QuasarSeverity.Success);
             await Changed.InvokeAsync();
         }
-        catch(Exception e){Snackbar.Add(e.Message,Severity.Error);}
+        catch(Exception e){Toasts.Add(e.Message,QuasarSeverity.Error);}
         finally{_busy=false;}
     }
     private async Task ExistingAction(FleetRow r,bool delete)
@@ -310,10 +311,10 @@ else
                 var confirm=await Dialogs.ShowAsync<WorldTemplateFromServerDialog>("Create World Template",p,options);
                 if(await confirm.Result is not {Canceled:false,Data:WorldTemplateFromServerDialog.TemplateRequest request})return;
                 var name=await JS.InvokeAsync<string>("quasarSdk.uploadJson","quasar.core","fleet.template.create",target,JsonSerializer.Serialize(request, JsonSerializerOptions.Web));
-                Snackbar.Add($"World template '{name}' created.",Severity.Success); await Changed.InvokeAsync();
+                Toasts.Add($"World template '{name}' created.",QuasarSeverity.Success); await Changed.InvokeAsync();
             }
         }
-        catch(Exception e){Snackbar.Add(e.Message,Severity.Error);}
+        catch(Exception e){Toasts.Add(e.Message,QuasarSeverity.Error);}
         finally{_busy=false;}
     }
 }

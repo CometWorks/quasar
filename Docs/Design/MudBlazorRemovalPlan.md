@@ -472,6 +472,14 @@ parallel with it.
 2. `ShowMessageBoxAsync` → native message box (29 calls). This needs #454.
 3. Update test assertions for toasts and confirmations.
 
+Phase 2 status: **done.** Every `ISnackbar` injection is now `IQuasarToastService Toasts`,
+and every message box goes through `IQuasarDialogService`. A file that still opens Mud
+dialogs with `ShowAsync` (phase 3) injects the native service as `QuasarDialogs` next to its
+Mud `IDialogService`. bUnit tests render `QuasarDialogHost` instead of `MudDialogProvider`
+for message boxes and read toasts from `IQuasarToastService.Snapshot`.
+`OperationsBrowserContext` keeps the native dialog close emulation from
+`QuasarBunitContext`.
+
 ### Phase 3: dialogs (3–5 days)
 
 Each dialog moves together with its callers: `ShowAsync<T>`,

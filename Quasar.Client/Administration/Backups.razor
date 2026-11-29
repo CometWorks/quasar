@@ -1,7 +1,8 @@
 @implements IDisposable
 @inject DashboardSdk Sdk
-@inject ISnackbar Snackbar
+@inject IQuasarToastService Toasts
 @inject IDialogService DialogService
+@inject IQuasarDialogService QuasarDialogs
 @inject IJSRuntime JS
 @inject ViewerTimeZone ViewerTime
 
@@ -436,7 +437,7 @@ else
     private async Task DownloadBackupAsync(string? name = null)
     {
         try { await Sdk.DownloadAsync("backup.read", new { name }); }
-        catch (JSException) { Snackbar.Add("The backup download could not complete. Reconnect and try again.", Severity.Error); }
+        catch (JSException) { Toasts.Add("The backup download could not complete. Reconnect and try again.", QuasarSeverity.Error); }
     }
 
     private InputFile? _uploadInput;
@@ -499,7 +500,7 @@ else
                 _worldTimeOfDay = _settings.World.TimeOfDay.ToTimeSpan();
             }
             else foreach (var job in next.Jobs.Where(job => !_recentJobs.Contains(job.Id)))
-                Snackbar.Add(job.Message, job.Success ? Severity.Success : Severity.Error);
+                Toasts.Add(job.Message, job.Success ? QuasarSeverity.Success : QuasarSeverity.Error);
             _recentJobs = next.Jobs.Select(job => job.Id).ToHashSet();
             if (resetDirectory || _snapshot is null || _backupDirectoryDraft == _snapshot.Directory.ConfiguredDirectory)
                 _backupDirectoryDraft = next.Directory.ConfiguredDirectory;
@@ -518,7 +519,7 @@ else
     private async Task CopyAsync(string path)
     {
         var ok = await JS.InvokeAsync<bool>("quasarConfigs.copyText", path);
-        Snackbar.Add(ok ? "Path copied to clipboard." : "Copy failed. Select and copy the path manually.", ok ? Severity.Info : Severity.Warning);
+        Toasts.Add(ok ? "Path copied to clipboard." : "Copy failed. Select and copy the path manually.", ok ? QuasarSeverity.Info : QuasarSeverity.Warning);
     }
 
     private bool IsServerRunning(string? uniqueName) =>
@@ -546,11 +547,11 @@ else
         try
         {
             await Sdk.RequestAsync<bool>("backup.schedule.save", _settings);
-            Snackbar.Add("Backup rules saved.", Severity.Success);
+            Toasts.Add("Backup rules saved.", QuasarSeverity.Success);
         }
         catch (Exception exception)
         {
-            Snackbar.Add($"Failed to save schedule: {exception.Message}", Severity.Error);
+            Toasts.Add($"Failed to save schedule: {exception.Message}", QuasarSeverity.Error);
         }
         finally
         {
@@ -563,11 +564,11 @@ else
         try
         {
             await Sdk.RequestAsync<Guid>("backup.schedule.run");
-            Snackbar.Add("Enabled backup rules queued.", Severity.Info);
+            Toasts.Add("Enabled backup rules queued.", QuasarSeverity.Info);
         }
         catch (Exception exception)
         {
-            Snackbar.Add($"Failed to queue automatic backup: {exception.Message}", Severity.Error);
+            Toasts.Add($"Failed to queue automatic backup: {exception.Message}", QuasarSeverity.Error);
         }
     }
 
@@ -595,11 +596,11 @@ else
         {
             await Sdk.RequestAsync<bool>("backup.directory.save", new { path = _backupDirectoryDraft });
             await ReloadAsync(resetDirectory: true);
-            Snackbar.Add("Backup folder saved.", Severity.Success);
+            Toasts.Add("Backup folder saved.", QuasarSeverity.Success);
         }
         catch (Exception exception)
         {
-            Snackbar.Add($"Failed to save backup folder: {exception.Message}", Severity.Error);
+            Toasts.Add($"Failed to save backup folder: {exception.Message}", QuasarSeverity.Error);
         }
         finally
         {
@@ -615,11 +616,11 @@ else
         try
         {
             await Sdk.RequestAsync<object>("backups.server.create", new { uniqueName });
-            Snackbar.Add("Server backup queued.", Severity.Info);
+            Toasts.Add("Server backup queued.", QuasarSeverity.Info);
         }
         catch (Exception exception)
         {
-            Snackbar.Add($"Failed to queue server backup: {exception.Message}", Severity.Error);
+            Toasts.Add($"Failed to queue server backup: {exception.Message}", QuasarSeverity.Error);
         }
     }
 
@@ -636,7 +637,7 @@ else
             {
                 if (!_servers.Any(server => server.Running && string.Equals(server.UniqueName, uniqueName, StringComparison.OrdinalIgnoreCase)))
                     throw new InvalidOperationException("Wait for the server to finish starting, stopping, or restarting before backing up its world.");
-                var choice = await DialogService.ShowMessageBoxAsync(
+                var choice = await QuasarDialogs.ShowMessageBoxAsync(
                     "Back up world now?",
                     "Save and back up waits for a fresh world save and keeps the server running. " +
                     "Stop and back up saves the world, stops the server, and then backs it up. The server stays stopped.",
@@ -655,11 +656,11 @@ else
                     uniqueName,
                     action = action == WorldBackupAction.SaveAndBackUp ? "save" : "latest",
                 });
-            Snackbar.Add("World backup queued.", Severity.Info);
+            Toasts.Add("World backup queued.", QuasarSeverity.Info);
         }
         catch (Exception exception)
         {
-            Snackbar.Add($"Failed to queue world backup: {exception.Message}", Severity.Error);
+            Toasts.Add($"Failed to queue world backup: {exception.Message}", QuasarSeverity.Error);
         }
         finally
         {
@@ -678,7 +679,7 @@ else
         var backup = FindLatestBackup(uniqueName, kind);
         if (backup is null)
         {
-            Snackbar.Add($"No {FormatBackupKind(kind).ToLowerInvariant()} backup exists for that server.", Severity.Info);
+            Toasts.Add($"No {FormatBackupKind(kind).ToLowerInvariant()} backup exists for that server.", QuasarSeverity.Info);
             return;
         }
 
@@ -694,7 +695,7 @@ else
         {
             if (file.Size > MaxUploadBytes)
             {
-                Snackbar.Add("The backup exceeds the 10 GiB upload limit.", Severity.Error);
+                Toasts.Add("The backup exceeds the 10 GiB upload limit.", QuasarSeverity.Error);
                 return;
             }
             if (!await ConfirmRestoreAsync()) return;
@@ -704,7 +705,7 @@ else
         }
         catch (Exception exception)
         {
-            Snackbar.Add($"The restore outcome could not be confirmed. Check the server state before trying again. {exception.Message}", Severity.Error);
+            Toasts.Add($"The restore outcome could not be confirmed. Check the server state before trying again. {exception.Message}", QuasarSeverity.Error);
         }
         finally
         {
@@ -717,9 +718,9 @@ else
     {
         if (IsBackupRestoreBlocked(backup))
         {
-            Snackbar.Add(
+            Toasts.Add(
                 $"'{backup.ServerDisplayName ?? backup.ServerUniqueName}' is running. Stop it before restoring.",
-                Severity.Warning);
+                QuasarSeverity.Warning);
             return;
         }
 
@@ -734,7 +735,7 @@ else
         }
         catch (Exception exception)
         {
-            Snackbar.Add($"Restore failed: {exception.Message}", Severity.Error);
+            Toasts.Add($"Restore failed: {exception.Message}", QuasarSeverity.Error);
         }
         finally
         {
@@ -744,7 +745,7 @@ else
 
     private async Task DeleteAsync(string name)
     {
-        var confirmed = await DialogService.ShowMessageBoxAsync(
+        var confirmed = await QuasarDialogs.ShowMessageBoxAsync(
             "Delete backup?",
             $"Permanently delete '{name}'?",
             yesText: "Delete",
@@ -756,17 +757,17 @@ else
         {
             if (!await Sdk.RequestAsync<bool>("backup.stored.delete", new { name })) throw new InvalidOperationException("The backup no longer exists.");
             await ReloadAsync();
-            Snackbar.Add("Backup deleted.", Severity.Success);
+            Toasts.Add("Backup deleted.", QuasarSeverity.Success);
         }
         catch (Exception exception)
         {
-            Snackbar.Add($"Failed to delete backup: {exception.Message}", Severity.Error);
+            Toasts.Add($"Failed to delete backup: {exception.Message}", QuasarSeverity.Error);
         }
     }
 
     private async Task<bool> ConfirmRestoreAsync()
     {
-        var confirmed = await DialogService.ShowMessageBoxAsync(
+        var confirmed = await QuasarDialogs.ShowMessageBoxAsync(
             "Restore backup?",
             "This restores the selected ZIP according to its backup type. Configuration backups merge by ID; server backups restore server definition plus non-cache app data; world backups restore save files. Restored server definitions come back stopped. Continue?",
             yesText: "Restore",
@@ -786,7 +787,7 @@ else
                 "This overwrites Quasar settings that share an ID with the backup. Items with different IDs are kept (merge). Restored server definitions come back stopped. Continue?",
         };
 
-        var confirmed = await DialogService.ShowMessageBoxAsync(
+        var confirmed = await QuasarDialogs.ShowMessageBoxAsync(
             "Restore backup?",
             message,
             yesText: "Restore",
@@ -800,7 +801,7 @@ else
         if (_lastReport is null)
             return;
 
-        Snackbar.Add(_lastReport.Message, _lastReport.Success ? Severity.Success : Severity.Error);
+        Toasts.Add(_lastReport.Message, _lastReport.Success ? QuasarSeverity.Success : QuasarSeverity.Error);
     }
 
     private static string FormatSize(long bytes)

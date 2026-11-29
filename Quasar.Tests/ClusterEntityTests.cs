@@ -1,3 +1,5 @@
+using Quasar.Ui;
+using Quasar.Components.Shared;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
@@ -199,7 +201,7 @@ public sealed class ClusterEntityTests
         auth.SetAuthorized("editor");
         auth.SetPolicies(QuasarPolicyNames.CanView, QuasarPolicyNames.ClusterQuery, QuasarPolicyNames.CanControlServers, QuasarPolicyNames.ClusterManage);
         var popovers = context.Render<MudPopoverProvider>();
-        var dialogs = context.Render<MudDialogProvider>();
+        var dialogs = context.Render<QuasarDialogHost>();
         var page = context.Render<Quasar.Client.Components.EntitiesView>();
         await page.WaitForAssertionAsync(() => Assert.Equal(2, page.FindAll("tbody tr").Count));
         IReadOnlyList<ServerCommandEnvelope> Actions() => fixture.Commands.Where(command => command.CommandType == ServerCommandType.EntityAction).ToArray();

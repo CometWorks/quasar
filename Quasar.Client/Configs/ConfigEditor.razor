@@ -2,9 +2,10 @@
 @using System.Text.Json
 @using System.Text.RegularExpressions
 @implements IDisposable
-@inject ISnackbar Snackbar
+@inject IQuasarToastService Toasts
 @inject IJSRuntime JS
 @inject IDialogService DialogService
+@inject IQuasarDialogService QuasarDialogs
 @inject ViewerTimeZone ViewerTime
 
 @if (_loadError is not null)
@@ -1333,7 +1334,7 @@ else
             await RefreshAsync();
             return true;
         }
-        catch (JSException error) { Snackbar.Add(error.Message, Severity.Error); return false; }
+        catch (JSException error) { Toasts.Add(error.Message, QuasarSeverity.Error); return false; }
     }
 
     private async Task<bool> ChangeAsync(string operation, object input)
@@ -1344,7 +1345,7 @@ else
             await RefreshAsync();
             return true;
         }
-        catch (JSException error) { Snackbar.Add(error.Message, Severity.Error); return false; }
+        catch (JSException error) { Toasts.Add(error.Message, QuasarSeverity.Error); return false; }
     }
 
     private async Task CreateProfileAsync()
@@ -1353,7 +1354,7 @@ else
         var name = _newProfileName.Trim();
         if (string.IsNullOrWhiteSpace(name))
         {
-            Snackbar.Add("Profile name required.", Severity.Warning);
+            Toasts.Add("Profile name required.", QuasarSeverity.Warning);
             return;
         }
 
@@ -1366,7 +1367,7 @@ else
         if (!await CreateStoredProfileAsync(template)) return;
         _newProfileName = string.Empty;
         SelectProfile(template.ConfigProfileId);
-        Snackbar.Add("Config profile created.", Severity.Success);
+        Toasts.Add("Config profile created.", QuasarSeverity.Success);
     }
 
     private async Task SaveTemplateAsync()
@@ -1382,13 +1383,13 @@ else
 
         if (string.IsNullOrWhiteSpace(_editor.Name))
         {
-            Snackbar.Add("Profile name required.", Severity.Warning);
+            Toasts.Add("Profile name required.", QuasarSeverity.Warning);
             return false;
         }
 
         if (HasInvalidSteamIdDrafts)
         {
-            Snackbar.Add("Fix the SteamID64 values in Access before saving this profile.", Severity.Warning);
+            Toasts.Add("Fix the SteamID64 values in Access before saving this profile.", QuasarSeverity.Warning);
             return false;
         }
 
@@ -1407,7 +1408,7 @@ else
         }
         catch (JSException error)
         {
-            Snackbar.Add(error.Message, Severity.Error);
+            Toasts.Add(error.Message, QuasarSeverity.Error);
             return false;
         }
         if (reselectAfterSave)
@@ -1420,7 +1421,7 @@ else
         _modDependencyTreeRows = dependencyTreeRows;
 
         StateHasChanged();
-        Snackbar.Add("Config profile saved.", Severity.Success);
+        Toasts.Add("Config profile saved.", QuasarSeverity.Success);
         return true;
     }
 
@@ -1437,7 +1438,7 @@ else
         if (!_snapshot.CanEdit) return;
         if (!await CreateStoredProfileAsync(template)) return;
         SelectProfile(template.ConfigProfileId);
-        Snackbar.Add("Config profile cloned.", Severity.Success);
+        Toasts.Add("Config profile cloned.", QuasarSeverity.Success);
     }
 
     private async Task ClearCurrentProfileModsAsync()
@@ -1447,11 +1448,11 @@ else
 
         if (_editor.Mods.Count == 0)
         {
-            Snackbar.Add("No mods selected.", Severity.Info);
+            Toasts.Add("No mods selected.", QuasarSeverity.Info);
             return;
         }
 
-        var confirmed = await DialogService.ShowMessageBoxAsync(
+        var confirmed = await QuasarDialogs.ShowMessageBoxAsync(
             "Clear all mods?",
             $"{_editor.Mods.Count} mod(s) will be removed from the pending config profile changes. Save the profile to persist this change.",
             yesText: "Clear Mods",
@@ -1464,7 +1465,7 @@ else
         _deadModCleanupSummary = string.Empty;
         _deadModCleanupRemoved = [];
         RefreshModList();
-        Snackbar.Add("All mods cleared. Save profile to persist.", Severity.Success);
+        Toasts.Add("All mods cleared. Save profile to persist.", QuasarSeverity.Success);
     }
 
     private void QueueSelectedProfileDependencyCheck()
@@ -1499,11 +1500,11 @@ else
 
             ShowModDependencyResult(result);
             if (result.AddedDependencyCount > 0)
-                Snackbar.Add($"Found {result.AddedDependencyCount} missing dependency mod(s). Save or auto-sort the profile to add them.", Severity.Info);
+                Toasts.Add($"Found {result.AddedDependencyCount} missing dependency mod(s). Save or auto-sort the profile to add them.", QuasarSeverity.Info);
         }
         catch (Exception exception)
         {
-            Snackbar.Add($"Mod dependency check failed: {exception.Message}", Severity.Warning);
+            Toasts.Add($"Mod dependency check failed: {exception.Message}", QuasarSeverity.Warning);
         }
         finally
         {
@@ -1520,7 +1521,7 @@ else
 
         if (!_snapshot.HasWebApiKey)
         {
-            Snackbar.Add("Steam Workshop Web API key required for dependency sorting.", Severity.Warning);
+            Toasts.Add("Steam Workshop Web API key required for dependency sorting.", QuasarSeverity.Warning);
             return;
         }
 
@@ -1533,7 +1534,7 @@ else
         catch (Exception exception)
         {
             EnableServerDependencyAutodetectFallback(_editor);
-            Snackbar.Add($"Could not sort and save mod dependencies: {exception.Message}", Severity.Error);
+            Toasts.Add($"Could not sort and save mod dependencies: {exception.Message}", QuasarSeverity.Error);
         }
         finally
         {
@@ -1561,7 +1562,7 @@ else
         ShowModDependencyResult(result);
 
         if (result.AddedDependencyCount > 0)
-            Snackbar.Add($"Added {result.AddedDependencyCount} dependency mod(s).", Severity.Success);
+            Toasts.Add($"Added {result.AddedDependencyCount} dependency mod(s).", QuasarSeverity.Success);
     }
 
     private void ShowModDependencyResult(QuasarModDependencyResolutionResult result)
@@ -1570,7 +1571,7 @@ else
         RefreshModList(clearDependencyTree: false);
 
         if (result.Warnings.Count > 0)
-            Snackbar.Add($"Mod dependency check: {SummarizeWarnings(result.Warnings)}", Severity.Warning);
+            Toasts.Add($"Mod dependency check: {SummarizeWarnings(result.Warnings)}", QuasarSeverity.Warning);
     }
 
     private static void ApplyServerDependencyAutodetectPolicy(
@@ -1607,7 +1608,7 @@ else
         }
         catch (ArgumentException error)
         {
-            Snackbar.Add(error.Message, Severity.Warning);
+            Toasts.Add(error.Message, QuasarSeverity.Warning);
             return false;
         }
     }
@@ -1620,7 +1621,7 @@ else
 
         if (HasInvalidSteamIdDrafts)
         {
-            Snackbar.Add("Fix the SteamID64 values in Access before cloning this profile.", Severity.Warning);
+            Toasts.Add("Fix the SteamID64 values in Access before cloning this profile.", QuasarSeverity.Warning);
             return;
         }
 
@@ -1629,7 +1630,7 @@ else
         var sourceName = string.IsNullOrWhiteSpace(_editor.Name)
             ? "current profile"
             : _editor.Name.Trim();
-        var confirmed = await DialogService.ShowMessageBoxAsync(
+        var confirmed = await QuasarDialogs.ShowMessageBoxAsync(
             "Clone profile for crossplay?",
             $"A new profile will be created from '{sourceName}' with EOS networking, Cross Platform enabled, Experimental Mode disabled, and all mods removed. The current profile will not be changed.",
             yesText: "Clone",
@@ -1642,7 +1643,7 @@ else
         if (!_snapshot.CanEdit) return;
         if (!await CreateStoredProfileAsync(clone)) return;
         SelectProfile(clone.ConfigProfileId);
-        Snackbar.Add("Crossplay config profile cloned.", Severity.Success);
+        Toasts.Add("Crossplay config profile cloned.", QuasarSeverity.Success);
     }
 
     private async Task DeleteProfileAsync(string configProfileId)
@@ -1651,13 +1652,13 @@ else
         var assignedServers = GetAssignedServers(configProfileId);
         if (assignedServers.Count > 0)
         {
-            Snackbar.Add("Profile still assigned to servers. Reassign or clear them first.", Severity.Warning);
+            Toasts.Add("Profile still assigned to servers. Reassign or clear them first.", QuasarSeverity.Warning);
             return;
         }
 
         var profile = GetProfile(configProfileId);
         var profileName = profile?.Name ?? configProfileId;
-        var confirmed = await DialogService.ShowMessageBoxAsync(
+        var confirmed = await QuasarDialogs.ShowMessageBoxAsync(
             "Delete config profile?",
             $"'{profileName}' will be permanently removed. This cannot be undone.",
             yesText: "Delete",
@@ -1671,12 +1672,12 @@ else
         if (string.Equals(_selectedProfileId, configProfileId, StringComparison.OrdinalIgnoreCase))
             SelectProfile(Templates.FirstOrDefault(template => !string.Equals(template.ConfigProfileId, configProfileId, StringComparison.OrdinalIgnoreCase))?.ConfigProfileId ?? string.Empty);
 
-        Snackbar.Add("Config profile deleted.", Severity.Info);
+        Toasts.Add("Config profile deleted.", QuasarSeverity.Info);
     }
 
     private async Task ResetEditorAsync()
     {
-        var confirmed = await DialogService.ShowMessageBoxAsync(
+        var confirmed = await QuasarDialogs.ShowMessageBoxAsync(
             "Reset config profile?",
             "Pending editor changes will be discarded and the profile will be reloaded from disk.",
             yesText: "Reset",
@@ -1750,7 +1751,7 @@ else
             }
             catch (Exception error)
             {
-                Snackbar.Add($"Could not save config profile: {error.Message}", Severity.Error);
+                Toasts.Add($"Could not save config profile: {error.Message}", QuasarSeverity.Error);
                 return false;
             }
         }
@@ -1831,13 +1832,13 @@ else
         {
             if (!await ChangeAsync("catalog.refresh", new {})) return;
             if (!string.IsNullOrEmpty(_snapshot.LastError))
-                Snackbar.Add("Some plugin hubs could not be read, their cached plugins are shown: " + _snapshot.LastError, Severity.Warning);
+                Toasts.Add("Some plugin hubs could not be read, their cached plugins are shown: " + _snapshot.LastError, QuasarSeverity.Warning);
             else if (showSuccessMessage)
-                Snackbar.Add("Plugin catalog refreshed.", Severity.Success);
+                Toasts.Add("Plugin catalog refreshed.", QuasarSeverity.Success);
         }
         catch (Exception exception)
         {
-            Snackbar.Add(exception.Message, Severity.Error);
+            Toasts.Add(exception.Message, QuasarSeverity.Error);
         }
         finally
         {
@@ -1862,7 +1863,7 @@ else
         if (!await ChangeAsync("workshop.key", new { webApiKey })) return;
 
         _workshopSearchError = null;
-        Snackbar.Add("Steam Workshop API key saved.", Severity.Success);
+        Toasts.Add("Steam Workshop API key saved.", QuasarSeverity.Success);
         await LoadPopularWorkshopModsAsync();
     }
 
@@ -1874,7 +1875,7 @@ else
         var result = await dialog.Result;
         if (result is null || result.Canceled || result.Data is not SteamWorkshopAccountDialog.SteamAccountUpdate update) return;
         if (!await ChangeAsync("workshop.account", update)) return;
-        Snackbar.Add(update.Clear ? "SteamCMD account removed." : "SteamCMD account saved.", Severity.Success);
+        Toasts.Add(update.Clear ? "SteamCMD account removed." : "SteamCMD account saved.", QuasarSeverity.Success);
     }
 
     private List<QuasarConfigOptionDefinition> GetCategoryOptions(string categoryKey)
@@ -1986,11 +1987,11 @@ else
                     : row)
                 .ToList();
             RefreshModList(clearDependencyTree: false, enableDependencyFallback: false);
-            Snackbar.Add($"Refreshed {updatedCount} mod name(s). Save profile to persist.", Severity.Success);
+            Toasts.Add($"Refreshed {updatedCount} mod name(s). Save profile to persist.", QuasarSeverity.Success);
         }
         catch (Exception exception)
         {
-            Snackbar.Add($"Mod name refresh failed: {exception.Message}", Severity.Warning);
+            Toasts.Add($"Mod name refresh failed: {exception.Message}", QuasarSeverity.Warning);
         }
         finally
         {
@@ -2175,7 +2176,7 @@ else
         if (invalidLines.Count > 0)
         {
             var preview = string.Join(", ", invalidLines.Take(3));
-            Snackbar.Add($"Ignored invalid block limit line(s): {preview}", Severity.Warning);
+            Toasts.Add($"Ignored invalid block limit line(s): {preview}", QuasarSeverity.Warning);
         }
 
         SetPropertyValue(option, limits);
@@ -2414,13 +2415,13 @@ else
 
         if (selected && !ConfigCatalogRules.IsManualSelectionAllowed(entry.PluginId))
         {
-            Snackbar.Add("This plugin is managed automatically by Magnetar and cannot be selected manually.", Severity.Info);
+            Toasts.Add("This plugin is managed automatically by Magnetar and cannot be selected manually.", QuasarSeverity.Info);
             return;
         }
 
         if (selected && entry.ConflictingHubs.Count > 1)
         {
-            Snackbar.Add($"More than one plugin hub lists this plugin ({string.Join(", ", entry.ConflictingHubs)}). Remove it from all but one hub first.", Severity.Warning);
+            Toasts.Add($"More than one plugin hub lists this plugin ({string.Join(", ", entry.ConflictingHubs)}). Remove it from all but one hub first.", QuasarSeverity.Warning);
             return;
         }
 
@@ -2429,7 +2430,7 @@ else
             var message = entry.IsLocalDevFolder
                 ? "Enable the dev folder source before selecting it in a config profile."
                 : $"This plugin is hidden in {entry.HubName} and cannot be selected manually.";
-            Snackbar.Add(message, Severity.Info);
+            Toasts.Add(message, QuasarSeverity.Info);
             return;
         }
 
@@ -2487,20 +2488,20 @@ else
 
         if (!ConfigCatalogRules.IsManualSelectionAllowed(pluginId))
         {
-            Snackbar.Add("This plugin is managed automatically by Magnetar and cannot be added manually.", Severity.Warning);
+            Toasts.Add("This plugin is managed automatically by Magnetar and cannot be added manually.", QuasarSeverity.Warning);
             return;
         }
 
         if (_editor.Plugins.Any(plugin => string.Equals(plugin.PluginId, pluginId, StringComparison.OrdinalIgnoreCase)))
         {
-            Snackbar.Add("Plugin already selected.", Severity.Info);
+            Toasts.Add("Plugin already selected.", QuasarSeverity.Info);
             return;
         }
 
         var entry = GetCatalogEntry(pluginId);
         if (entry?.ConflictingHubs.Count > 1)
         {
-            Snackbar.Add($"More than one plugin hub lists this plugin ({string.Join(", ", entry.ConflictingHubs)}). Remove it from all but one hub first.", Severity.Warning);
+            Toasts.Add($"More than one plugin hub lists this plugin ({string.Join(", ", entry.ConflictingHubs)}). Remove it from all but one hub first.", QuasarSeverity.Warning);
             return;
         }
 
@@ -2514,7 +2515,7 @@ else
             .ToList();
         _customPluginId = string.Empty;
         if (entry is null)
-            Snackbar.Add("No plugin hub or dev folder lists this plugin yet. Magnetar won't load it, and cluster setup refuses it, until one does.", Severity.Warning);
+            Toasts.Add("No plugin hub or dev folder lists this plugin yet. Magnetar won't load it, and cluster setup refuses it, until one does.", QuasarSeverity.Warning);
     }
 
     private void AddMod()
@@ -2524,13 +2525,13 @@ else
 
         if (_newModWorkshopId <= 0 || string.IsNullOrWhiteSpace(_newModName))
         {
-            Snackbar.Add("Mod name and workshop ID required.", Severity.Warning);
+            Toasts.Add("Mod name and workshop ID required.", QuasarSeverity.Warning);
             return;
         }
 
         if (_editor.Mods.Any(mod => mod.WorkshopId == _newModWorkshopId))
         {
-            Snackbar.Add("Mod already selected.", Severity.Info);
+            Toasts.Add("Mod already selected.", QuasarSeverity.Info);
             return;
         }
 
@@ -2551,7 +2552,7 @@ else
 
         if (_editor.Mods.Count == 0)
         {
-            Snackbar.Add("No selected mods to check.", Severity.Info);
+            Toasts.Add("No selected mods to check.", QuasarSeverity.Info);
             return;
         }
 
@@ -2567,7 +2568,7 @@ else
             if (_deadModCleanupRemoved.Count == 0)
             {
                 _deadModCleanupSummary = $"Checked {result.CheckedCount} selected mod(s). No dead mods found.";
-                Snackbar.Add("No dead mods found.", Severity.Info);
+                Toasts.Add("No dead mods found.", QuasarSeverity.Info);
                 return;
             }
 
@@ -2582,12 +2583,12 @@ else
 
             _deadModCleanupSummary =
                 $"Removed {_deadModCleanupRemoved.Count} dead mod(s) from {result.CheckedCount} checked. Save the profile to persist the change.";
-            Snackbar.Add($"Removed {_deadModCleanupRemoved.Count} dead mod(s). Save profile to persist.", Severity.Success);
+            Toasts.Add($"Removed {_deadModCleanupRemoved.Count} dead mod(s). Save profile to persist.", QuasarSeverity.Success);
         }
         catch (Exception exception)
         {
             _deadModCleanupSummary = $"Dead mod check failed: {exception.Message}";
-            Snackbar.Add(_deadModCleanupSummary, Severity.Error);
+            Toasts.Add(_deadModCleanupSummary, QuasarSeverity.Error);
         }
         finally
         {
@@ -2660,7 +2661,7 @@ else
         if (IsModSelected(result.WorkshopId))
         {
             if (showSnackbar)
-                Snackbar.Add("Mod already selected.", Severity.Info);
+                Toasts.Add("Mod already selected.", QuasarSeverity.Info);
             return;
         }
 
@@ -2674,7 +2675,7 @@ else
         RefreshModList();
 
         if (showSnackbar)
-            Snackbar.Add("Workshop mod added.", Severity.Success);
+            Toasts.Add("Workshop mod added.", QuasarSeverity.Success);
     }
 
     private async Task ResolveWorkshopModsAsync()
@@ -2685,7 +2686,7 @@ else
         var input = _workshopInput.Trim();
         if (string.IsNullOrWhiteSpace(input))
         {
-            Snackbar.Add("Workshop input required.", Severity.Warning);
+            Toasts.Add("Workshop input required.", QuasarSeverity.Warning);
             return;
         }
 
@@ -2717,19 +2718,19 @@ else
                 var detail = duplicates > 0
                     ? $"Added {added} workshop mod(s). {duplicates} already selected."
                     : $"Added {added} workshop mod(s).";
-                Snackbar.Add(detail, Severity.Success);
+                Toasts.Add(detail, QuasarSeverity.Success);
             }
             else if (duplicates > 0)
             {
-                Snackbar.Add("All resolved workshop mods already selected.", Severity.Info);
+                Toasts.Add("All resolved workshop mods already selected.", QuasarSeverity.Info);
             }
 
             if (result.Warnings.Count > 0)
-                Snackbar.Add(SummarizeWarnings(result.Warnings), Severity.Warning);
+                Toasts.Add(SummarizeWarnings(result.Warnings), QuasarSeverity.Warning);
         }
         catch (Exception exception)
         {
-            Snackbar.Add(exception.Message, Severity.Error);
+            Toasts.Add(exception.Message, QuasarSeverity.Error);
         }
         finally
         {
@@ -2890,9 +2891,9 @@ else
         {
             _lastDevFolderPath = await Api.WriteAsync<string>("configs.dev.add", new { value = xmlPath });
             await RefreshAsync();
-            Snackbar.Add("Dev folder added.", Severity.Success);
+            Toasts.Add("Dev folder added.", QuasarSeverity.Success);
         }
-        catch (JSException error) { Snackbar.Add(error.Message, Severity.Error); }
+        catch (JSException error) { Toasts.Add(error.Message, QuasarSeverity.Error); }
     }
 
     // A dev folder with the id of a hub plugin replaces it wherever that id loads; a core plugin
@@ -2973,19 +2974,19 @@ else
             if (!await ChangeAsync("catalog.refresh", new {})) return true;
             var status = _snapshot.HubStatuses.FirstOrDefault(item => string.Equals(item.Hub.Key, added.Key, StringComparison.OrdinalIgnoreCase));
             if (status is { Error.Length: > 0 })
-                Snackbar.Add($"Hub added, but it could not be read: {status.Error}", Severity.Warning);
+                Toasts.Add($"Hub added, but it could not be read: {status.Error}", QuasarSeverity.Warning);
             else
-                Snackbar.Add($"Hub added with {status?.PluginCount ?? 0} plugins.", Severity.Success);
+                Toasts.Add($"Hub added with {status?.PluginCount ?? 0} plugins.", QuasarSeverity.Success);
 
             var conflicts = _snapshot.HubEntries.Where(entry => entry.ConflictingHubs.Contains(added.Name, StringComparer.OrdinalIgnoreCase)).ToList();
             if (conflicts.Count != 0)
-                Snackbar.Add("Other hubs also list " + string.Join(", ", conflicts.Select(entry => entry.PluginId))
-                    + ". Servers selecting these plugins won't start until only one hub lists each.", Severity.Warning);
+                Toasts.Add("Other hubs also list " + string.Join(", ", conflicts.Select(entry => entry.PluginId))
+                    + ". Servers selecting these plugins won't start until only one hub lists each.", QuasarSeverity.Warning);
             return true;
         }
         catch (Exception exception)
         {
-            Snackbar.Add(exception.Message, Severity.Error);
+            Toasts.Add(exception.Message, QuasarSeverity.Error);
             return false;
         }
         finally
@@ -3020,7 +3021,7 @@ else
 
     private async Task<bool> ConfirmDestructiveActionAsync(string title, string message, string yesText)
     {
-        var confirmed = await DialogService.ShowMessageBoxAsync(
+        var confirmed = await QuasarDialogs.ShowMessageBoxAsync(
             title,
             message,
             yesText: yesText,
@@ -3076,11 +3077,11 @@ else
         if (added > 0)
         {
             RefreshModList();
-            Snackbar.Add($"Merged {added} mod(s) from world template.", Severity.Success);
+            Toasts.Add($"Merged {added} mod(s) from world template.", QuasarSeverity.Success);
         }
         else
         {
-            Snackbar.Add("All template mods were already in this profile.", Severity.Info);
+            Toasts.Add("All template mods were already in this profile.", QuasarSeverity.Info);
         }
     }
 

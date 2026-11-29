@@ -1,3 +1,5 @@
+using Quasar.Ui;
+using Quasar.Components.Shared;
 using System.Net;
 using System.Net.Http.Json;
 using System.Reflection;
@@ -249,7 +251,7 @@ public sealed class ClusterPlayerTests : IDisposable
         using var handler = new Gateway();
         await using var context = await PlayerContextAsync(handler);
         var popovers = context.Render<MudPopoverProvider>();
-        var dialogs = context.Render<MudDialogProvider>();
+        var dialogs = context.Render<QuasarDialogHost>();
         var page = context.Render<Quasar.Client.Components.PlayersView>();
         page.Find("tbody .mud-menu button").Click();
         popovers.FindAll(".mud-menu-item").Single(item => item.TextContent.Trim().Equals(action, StringComparison.OrdinalIgnoreCase)).Click();
@@ -276,7 +278,7 @@ public sealed class ClusterPlayerTests : IDisposable
         using var handler = new Gateway { Moderation = new([new(7, level == "None" ? Admin.PlayerPromotionLevel.Admin : Admin.PlayerPromotionLevel.None)], []) };
         await using var context = await PlayerContextAsync(handler);
         var popovers = context.Render<MudPopoverProvider>();
-        var dialogs = context.Render<MudDialogProvider>();
+        var dialogs = context.Render<QuasarDialogHost>();
         var page = context.Render<Quasar.Client.Components.PlayersView>();
         page.Find("tbody .mud-menu button").Click();
         popovers.FindAll(".mud-menu-item").Single(item => item.TextContent.Trim() == level).Click();
@@ -340,7 +342,7 @@ public sealed class ClusterPlayerTests : IDisposable
         using var handler = new Gateway();
         await using var context = await PlayerContextAsync(handler);
         var popovers = context.Render<MudPopoverProvider>();
-        var dialogs = context.Render<MudDialogProvider>();
+        var dialogs = context.Render<QuasarDialogHost>();
         var page = context.Render<Quasar.Client.Components.PlayersView>();
         page.Find("tbody .mud-menu button").Click();
         var choosing = popovers.FindAll(".mud-menu-item").Single(item => item.TextContent.Trim() == "Admin").ClickAsync();
@@ -404,13 +406,13 @@ public sealed class ClusterPlayerTests : IDisposable
             Moderation = new([], [new(7, DateTimeOffset.UtcNow.AddMinutes(4))]) };
         await using var context = await PlayerContextAsync(handler);
         var popovers = context.Render<MudPopoverProvider>();
-        var dialogs = context.Render<MudDialogProvider>();
+        var dialogs = context.Render<QuasarDialogHost>();
         var page = context.Render<Quasar.Client.Components.PlayersView>();
         page.Find("tbody .mud-menu button").Click();
         popovers.FindAll(".mud-menu-item").Single(item => item.TextContent.Trim() == label).Click();
         if (label == "Admin") dialogs.FindAll("button").Single(button => button.TextContent.Trim() == "Set role to Admin").Click();
-        page.WaitForAssertion(() => Assert.Contains(context.Services.GetRequiredService<ISnackbar>().ShownSnackbars,
-            snackbar => snackbar.Message == "Gateway refused moderation." && snackbar.Severity == Severity.Error));
+        page.WaitForAssertion(() => Assert.Contains(context.Services.GetRequiredService<IQuasarToastService>().Snapshot,
+            snackbar => snackbar.Message == "Gateway refused moderation." && snackbar.Severity == QuasarSeverity.Error));
     }
 
     [Theory]
@@ -423,7 +425,7 @@ public sealed class ClusterPlayerTests : IDisposable
         using var handler = new Gateway();
         await using var context = await PlayerContextAsync(handler);
         var popovers = context.Render<MudPopoverProvider>();
-        var dialogs = context.Render<MudDialogProvider>();
+        var dialogs = context.Render<QuasarDialogHost>();
         var page = context.Render<Quasar.Client.Components.PlayersView>();
         page.Find("tbody .mud-menu button").Click();
         popovers.FindAll(".mud-menu-item").Single(item => item.TextContent.Trim() == "Kick").Click();
@@ -437,7 +439,7 @@ public sealed class ClusterPlayerTests : IDisposable
             context.Services.GetRequiredService<ClusterCatalog>().GetCluster("test")!, default);
         dialogs.FindAll("button").Single(button => button.TextContent.Trim() == "Kick").Click();
         if (change is "capability" or "presence")
-            page.WaitForAssertion(() => Assert.Contains(context.Services.GetRequiredService<ISnackbar>().ShownSnackbars,
+            page.WaitForAssertion(() => Assert.Contains(context.Services.GetRequiredService<IQuasarToastService>().Snapshot,
                 snackbar => snackbar.Message.Contains(change == "capability" ? "management scope" : "no longer connected")));
         Assert.Empty(handler.Mutations);
     }
@@ -448,13 +450,13 @@ public sealed class ClusterPlayerTests : IDisposable
         using var handler = new Gateway { MutationFails = true };
         await using var context = await PlayerContextAsync(handler);
         var popovers = context.Render<MudPopoverProvider>();
-        var dialogs = context.Render<MudDialogProvider>();
+        var dialogs = context.Render<QuasarDialogHost>();
         var page = context.Render<Quasar.Client.Components.PlayersView>();
         page.Find("tbody .mud-menu button").Click();
         popovers.FindAll(".mud-menu-item").Single(item => item.TextContent.Trim() == "Kick").Click();
         dialogs.FindAll("button").Single(button => button.TextContent.Trim() == "Kick").Click();
-        page.WaitForAssertion(() => Assert.Contains(context.Services.GetRequiredService<ISnackbar>().ShownSnackbars,
-            snackbar => snackbar.Message == "Gateway refused moderation." && snackbar.Severity == Severity.Error));
+        page.WaitForAssertion(() => Assert.Contains(context.Services.GetRequiredService<IQuasarToastService>().Snapshot,
+            snackbar => snackbar.Message == "Gateway refused moderation." && snackbar.Severity == QuasarSeverity.Error));
     }
 
     [Theory]
@@ -478,7 +480,7 @@ public sealed class ClusterPlayerTests : IDisposable
         if (label == "Unban") _known.ApplyCommandOutcome(new() { UniqueName = "test", SteamId = 7,
             CommandType = ServerCommandType.BanPlayer }, new() { Success = true });
         var popovers = context.Render<MudPopoverProvider>();
-        var dialogs = context.Render<MudDialogProvider>();
+        var dialogs = context.Render<QuasarDialogHost>();
         var page = context.Render<Quasar.Client.Components.PlayersView>();
         long steamId = type == ServerCommandType.ClearKickCooldown ? 8 : 7;
         var row = page.FindAll("tbody tr").Single(row => row.TextContent.Contains(steamId == 8 ? "Kicked solo" : "Online solo"));
@@ -494,8 +496,8 @@ public sealed class ClusterPlayerTests : IDisposable
         Assert.Equal(steamId, command.SteamId);
         Assert.Equal(type, command.CommandType);
         Assert.Equal(type == ServerCommandType.SetPlayerPromoteLevel ? label : "", command.Text);
-        page.WaitForAssertion(() => Assert.Contains(context.Services.GetRequiredService<ISnackbar>().ShownSnackbars,
-            snackbar => snackbar.Message == "Agent applied action." && snackbar.Severity == Severity.Success));
+        page.WaitForAssertion(() => Assert.Contains(context.Services.GetRequiredService<IQuasarToastService>().Snapshot,
+            snackbar => snackbar.Message == "Agent applied action." && snackbar.Severity == QuasarSeverity.Success));
         Assert.Empty(handler.Mutations);
     }
 
@@ -533,8 +535,8 @@ public sealed class ClusterPlayerTests : IDisposable
         var page = context.Render<Quasar.Client.Components.PlayersView>();
         page.FindAll("tbody tr").Single(row => row.TextContent.Contains("Online solo")).QuerySelector(".mud-menu button")!.Click();
         popovers.FindAll(".mud-menu-item").Single(item => item.TextContent.Trim() == "Admin").Click();
-        page.WaitForAssertion(() => Assert.Contains(context.Services.GetRequiredService<ISnackbar>().ShownSnackbars,
-            snackbar => snackbar.Message == "Session not ready." && snackbar.Severity == Severity.Error));
+        page.WaitForAssertion(() => Assert.Contains(context.Services.GetRequiredService<IQuasarToastService>().Snapshot,
+            snackbar => snackbar.Message == "Session not ready." && snackbar.Severity == QuasarSeverity.Error));
     }
 
     [Fact]
@@ -545,13 +547,13 @@ public sealed class ClusterPlayerTests : IDisposable
         var registry = context.Services.GetRequiredService<AgentRegistry>();
         var commands = ConnectStandalone(registry);
         var popovers = context.Render<MudPopoverProvider>();
-        var dialogs = context.Render<MudDialogProvider>();
+        var dialogs = context.Render<QuasarDialogHost>();
         var page = context.Render<Quasar.Client.Components.PlayersView>();
         page.FindAll("tbody tr").Single(row => row.TextContent.Contains("Online solo")).QuerySelector(".mud-menu button")!.Click();
         popovers.FindAll(".mud-menu-item").Single(item => item.TextContent.Trim() == "Kick").Click();
         await page.InvokeAsync(() => registry.MarkDisconnected("solo-connection"));
         dialogs.FindAll("button").Single(button => button.TextContent.Trim() == "Kick").Click();
-        page.WaitForAssertion(() => Assert.Contains(context.Services.GetRequiredService<ISnackbar>().ShownSnackbars,
+        page.WaitForAssertion(() => Assert.Contains(context.Services.GetRequiredService<IQuasarToastService>().Snapshot,
             snackbar => snackbar.Message.Contains("not connected")));
         Assert.Empty(commands);
         Assert.Empty(handler.Mutations);

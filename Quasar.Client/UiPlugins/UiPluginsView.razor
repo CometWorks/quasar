@@ -4,8 +4,9 @@
 @using Quasar.Client.Components
 @inject NavigationManager Navigation
 @inject DashboardSdk Sdk
-@inject ISnackbar Snackbar
+@inject IQuasarToastService Toasts
 @inject IDialogService DialogService
+@inject IQuasarDialogService QuasarDialogs
 @inject IJSRuntime JS
 @inject ViewerTimeZone ViewerTime
 @inject Quasar.Client.Administration.DashboardPushState Notifications
@@ -593,7 +594,7 @@ else
     {
         await ReloadAsync();
         try { _extensions = await BrowserExtensions.LoadAsync(Sdk, Navigation, ["quasar.page.plugins"], _lifetime.Token); }
-        catch (Exception error) when (!_lifetime.IsCancellationRequested) { Snackbar.Add(error.Message, Severity.Error); }
+        catch (Exception error) when (!_lifetime.IsCancellationRequested) { Toasts.Add(error.Message, QuasarSeverity.Error); }
         if (State?.LastInstall is { Result: null } active)
         {
             try { await WaitForInstallAsync(active); await ReloadAsync(); }
@@ -613,7 +614,7 @@ else
                 Notifications.RefreshNotices();
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
-        catch (JSException error) { Snackbar.Add(error.Message, Severity.Error); }
+        catch (JSException error) { Toasts.Add(error.Message, QuasarSeverity.Error); }
     }
 
     private async Task<QuasarDotNetSdkInstallResult> WaitForInstallAsync(UiPluginInstallJob job)
@@ -640,7 +641,7 @@ else
             _dotNetSdkStatus = State.Sdk;
             _error = null;
         }
-        catch (JSException error) { _error = error.Message; Snackbar.Add(error.Message, Severity.Error); }
+        catch (JSException error) { _error = error.Message; Toasts.Add(error.Message, QuasarSeverity.Error); }
     }
     private async Task ChangeAsync(string operation, object? input = null)
     {
@@ -652,7 +653,7 @@ else
     {
         _savingUpdatePolicy = true;
         try { await ChangeAsync("automatic-updates", new { enabled = args.Value is true }); }
-        catch (Exception error) { Snackbar.Add($"Could not save automatic updates: {error.Message}", Severity.Error); }
+        catch (Exception error) { Toasts.Add($"Could not save automatic updates: {error.Message}", QuasarSeverity.Error); }
         finally { _savingUpdatePolicy = false; }
     }
 
@@ -711,15 +712,15 @@ else
     private Task ClearSafeModeMarker() => SetMarkerAsync(false);
     private async Task SetMarkerAsync(bool enabled)
     {
-        try { await ChangeAsync("safe-mode", new { enabled }); Snackbar.Add("Safe boot marker updated. Restart Quasar to apply it.", Severity.Info); }
-        catch (JSException error) { Snackbar.Add(error.Message, Severity.Error); }
+        try { await ChangeAsync("safe-mode", new { enabled }); Toasts.Add("Safe boot marker updated. Restart Quasar to apply it.", QuasarSeverity.Info); }
+        catch (JSException error) { Toasts.Add(error.Message, QuasarSeverity.Error); }
     }
 
     private async Task RestartQuasarAsync()
     {
         if (!IsRestartAvailable)
         {
-            Snackbar.Add(State.RestartReason, Severity.Warning);
+            Toasts.Add(State.RestartReason, QuasarSeverity.Warning);
             return;
         }
         if (!CanRestart) return;
@@ -727,7 +728,7 @@ else
         var pendingUpdate = State.UpdateId;
         if (pendingUpdate is not null)
         {
-            var confirmed = await DialogService.ShowMessageBoxAsync("Update and restart Quasar?",
+            var confirmed = await QuasarDialogs.ShowMessageBoxAsync("Update and restart Quasar?",
                 $"Quasar {State.UpdateVersion} will also be installed during this restart. Running game servers continue to run.",
                 yesText: "Update and Restart Quasar", cancelText: "Cancel");
             if (confirmed != true) return;
@@ -750,7 +751,7 @@ else
                 successMessage = "Quasar is healthy. Reloading UI Plugins.",
                 timeoutMessage = "Still waiting for Quasar. Reloading UI Plugins now.",
             });
-            Snackbar.Add("Restarting Quasar. The page will reconnect when it is back.", Severity.Info);
+            Toasts.Add("Restarting Quasar. The page will reconnect when it is back.", QuasarSeverity.Info);
             await Sdk.RequestAsync<bool>("ui-plugins.restart", new { updateId = pendingUpdate });
         }
         catch (Exception exception)
@@ -758,7 +759,7 @@ else
             _restartRequested = false;
             try { await JS.InvokeVoidAsync("quasarConfigs.clearRestartFeedback"); }
             catch (JSException) { }
-            Snackbar.Add($"Failed restarting Quasar: {exception.Message}", Severity.Error);
+            Toasts.Add($"Failed restarting Quasar: {exception.Message}", QuasarSeverity.Error);
         }
     }
 
@@ -771,11 +772,11 @@ else
         try
         {
             await ChangeAsync("refresh");
-            Snackbar.Add("QuasarHub catalog refreshed.", Severity.Success);
+            Toasts.Add("QuasarHub catalog refreshed.", QuasarSeverity.Success);
         }
         catch (Exception exception)
         {
-            Snackbar.Add(exception.Message, Severity.Error);
+            Toasts.Add(exception.Message, QuasarSeverity.Error);
         }
         finally
         {
@@ -798,12 +799,12 @@ else
             var job = await Sdk.RequestAsync<UiPluginInstallJob>("ui-plugins.install", new { id = entry.CatalogId, entry.Commit });
             var result = await WaitForInstallAsync(job);
             await ReloadAsync();
-            if (!result.Succeeded) { Snackbar.Add(result.Message, Severity.Error); return; }
-            Snackbar.Add($"{GetHubDisplayName(entry)} installed. Restart Quasar to load it.", Severity.Success);
+            if (!result.Succeeded) { Toasts.Add(result.Message, QuasarSeverity.Error); return; }
+            Toasts.Add($"{GetHubDisplayName(entry)} installed. Restart Quasar to load it.", QuasarSeverity.Success);
         }
         catch (Exception exception)
         {
-            Snackbar.Add(exception.Message, Severity.Error);
+            Toasts.Add(exception.Message, QuasarSeverity.Error);
         }
         finally
         {
@@ -821,11 +822,11 @@ else
         var availability = State.Availability;
         if (!availability.CanInstall)
         {
-            Snackbar.Add(availability.Message, Severity.Warning);
+            Toasts.Add(availability.Message, QuasarSeverity.Warning);
             return false;
         }
 
-        var choice = await DialogService.ShowMessageBoxAsync(
+        var choice = await QuasarDialogs.ShowMessageBoxAsync(
             ".NET SDK required",
             $"This UI plugin must be compiled with .NET {_dotNetSdkStatus.RequiredMajorVersion}. " +
             $"Quasar can download verified SDK {_dotNetSdkStatus.PinnedManagedSdkVersion} into {availability.InstallDirectory} without changing system packages or PATH. " +
@@ -836,7 +837,7 @@ else
         if (choice != true)
         {
             if (choice == false)
-                Snackbar.Add(GetManualSdkInstallMessage(), Severity.Info);
+                Toasts.Add(GetManualSdkInstallMessage(), QuasarSeverity.Info);
             return false;
         }
 
@@ -848,7 +849,7 @@ else
             var result = await WaitForInstallAsync(job);
             _lastDotNetSdkInstallResult = result;
             await ReloadAsync();
-            Snackbar.Add(result.Message, result.Succeeded ? Severity.Success : Severity.Error);
+            Toasts.Add(result.Message, result.Succeeded ? QuasarSeverity.Success : QuasarSeverity.Error);
             return result.Succeeded;
         }
         catch (Exception exception)
@@ -857,7 +858,7 @@ else
                 Succeeded: false,
                 exception.Message,
                 string.Empty);
-            Snackbar.Add(exception.Message, Severity.Error);
+            Toasts.Add(exception.Message, QuasarSeverity.Error);
             return false;
         }
         finally
@@ -872,7 +873,7 @@ else
         if (HubOperationInProgress)
             return;
 
-        var confirmed = await DialogService.ShowMessageBoxAsync(
+        var confirmed = await QuasarDialogs.ShowMessageBoxAsync(
             "Remove UI plugin?",
             $"Remove {GetHubDisplayName(entry)} from the local Quasar UI plugin directory? " +
             $"Restart Quasar to unload active assemblies.{(entry.ImplicitLoading ? " It will stay removed until manually installed." : string.Empty)}",
@@ -885,11 +886,11 @@ else
         try
         {
             await ChangeAsync("remove", new { id = entry.CatalogId, entry.Commit });
-            Snackbar.Add($"{GetHubDisplayName(entry)} removed. Restart Quasar to unload it.", Severity.Info);
+            Toasts.Add($"{GetHubDisplayName(entry)} removed. Restart Quasar to unload it.", QuasarSeverity.Info);
         }
         catch (Exception exception)
         {
-            Snackbar.Add(exception.Message, Severity.Error);
+            Toasts.Add(exception.Message, QuasarSeverity.Error);
         }
         finally
         {
@@ -908,13 +909,13 @@ else
         try
         {
             await ChangeAsync("enable", new { id = installState.RuntimePluginId, enabled });
-            Snackbar.Add(
+            Toasts.Add(
                 $"{GetHubDisplayName(entry)} {(enabled ? "enabled" : "disabled")}. Restart Quasar to apply it.",
-                enabled ? Severity.Success : Severity.Warning);
+                enabled ? QuasarSeverity.Success : QuasarSeverity.Warning);
         }
         catch (Exception exception)
         {
-            Snackbar.Add(exception.Message, Severity.Error);
+            Toasts.Add(exception.Message, QuasarSeverity.Error);
         }
         finally
         {
@@ -928,13 +929,13 @@ else
         try
         {
             await ChangeAsync("enable", new { plugin.Id, enabled });
-            Snackbar.Add(
+            Toasts.Add(
                 $"{plugin.DisplayName} {(enabled ? "enabled" : "disabled")}. Restart Quasar to apply it.",
-                enabled ? Severity.Success : Severity.Warning);
+                enabled ? QuasarSeverity.Success : QuasarSeverity.Warning);
         }
         catch (Exception exception)
         {
-            Snackbar.Add(exception.Message, Severity.Error);
+            Toasts.Add(exception.Message, QuasarSeverity.Error);
         }
     }
 
@@ -1129,7 +1130,7 @@ else
     private async Task RefreshDotNetSdkStatus()
     {
         _dotNetSdkStatus = await Sdk.RequestAsync<QuasarDotNetSdkStatus>("ui-plugins.sdk.check");
-        Snackbar.Add(_dotNetSdkStatus.Message, CanBuildUiPlugins ? Severity.Success : Severity.Warning);
+        Toasts.Add(_dotNetSdkStatus.Message, CanBuildUiPlugins ? QuasarSeverity.Success : QuasarSeverity.Warning);
     }
 
     private string GetManualSdkInstallMessage() => State.Windows

@@ -7,7 +7,7 @@
 @inject IJSRuntime JS
 @inject DashboardSdk Sdk
 @inject IDialogService DialogService
-@inject ISnackbar Snackbar
+@inject IQuasarToastService Toasts
 
 <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-justify-spacebetween quasar-gap-2 mb-2">
     <div>
@@ -563,11 +563,11 @@ else if (_loaded)
             SyncServerOptions();
             await Sdk.RequestAsync<bool>("discord.settings.save", new DiscordSettingsSave(JsonSerializer.Serialize(_options), _newToken, _clearToken));
             await ReloadAsync(true);
-            Snackbar.Add(successMessage, Severity.Success);
+            Toasts.Add(successMessage, QuasarSeverity.Success);
         }
         catch (Exception exception)
         {
-            Snackbar.Add(exception.Message, Severity.Error);
+            Toasts.Add(exception.Message, QuasarSeverity.Error);
         }
     }
 
@@ -577,11 +577,11 @@ else if (_loaded)
         try
         {
             _deathMessageConfig = await Sdk.RequestAsync<DeathMessagesConfig>("discord.templates.reset");
-            Snackbar.Add("Death message templates reset.", Severity.Success);
+            Toasts.Add("Death message templates reset.", QuasarSeverity.Success);
         }
         catch (Exception exception)
         {
-            Snackbar.Add(exception.Message, Severity.Error);
+            Toasts.Add(exception.Message, QuasarSeverity.Error);
         }
     }
 
@@ -591,11 +591,11 @@ else if (_loaded)
         try
         {
             await Sdk.RequestAsync<bool>("discord.templates.save", _deathMessageConfig);
-            Snackbar.Add("Death message templates saved.", Severity.Success);
+            Toasts.Add("Death message templates saved.", QuasarSeverity.Success);
         }
         catch (Exception exception)
         {
-            Snackbar.Add(exception.Message, Severity.Error);
+            Toasts.Add(exception.Message, QuasarSeverity.Error);
         }
     }
 

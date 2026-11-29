@@ -6,7 +6,7 @@
 @implements IDisposable
 @inject IJSRuntime JS
 @inject DashboardSdk Sdk
-@inject ISnackbar Snackbar
+@inject IQuasarToastService Toasts
 @inject ViewerTimeZone ViewerTime
 
 <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-justify-spacebetween quasar-gap-2 mb-2">
@@ -286,11 +286,11 @@
         try
         {
             await Sdk.RequestAsync<System.Text.Json.JsonElement>(operation, new { UniqueName = _selectedUniqueName, Text = text }, _lifetime.Token);
-            Snackbar.Add(notification, Severity.Info);
+            Toasts.Add(notification, QuasarSeverity.Info);
             await LoadAsync();
             return true;
         }
-        catch (JSException ex) { Snackbar.Add(ex.Message, Severity.Error); return false; }
+        catch (JSException ex) { Toasts.Add(ex.Message, QuasarSeverity.Error); return false; }
     }
 
     private static string NormalizeCommandQuery(string? value)

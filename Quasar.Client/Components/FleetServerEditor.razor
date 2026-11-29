@@ -512,9 +512,10 @@
 
     [Inject]
     private IDialogService DialogService { get; set; } = default!;
+    [Inject] private IQuasarDialogService QuasarDialogs { get; set; } = default!;
 
     [Inject]
-    private ISnackbar Snackbar { get; set; } = default!;
+    private IQuasarToastService Toasts { get; set; } = default!;
 
     private MudForm? _form;
     private bool _formIsValid;
@@ -773,7 +774,7 @@
         _disableImplicitMagnetarModLoadDialogOpen = true;
         try
         {
-            var confirmed = await DialogService.ShowMessageBoxAsync(
+            var confirmed = await QuasarDialogs.ShowMessageBoxAsync(
                 "Disable implicit Magnetar mod load",
                 DisableImplicitMagnetarModLoadWarning,
                 yesText: "Disable",
@@ -804,7 +805,7 @@
             string? replacement = null;
             if (_isClone)
             {
-                var choice = await DialogService.ShowMessageBoxAsync("Clone world state?",
+                var choice = await QuasarDialogs.ShowMessageBoxAsync("Clone world state?",
                     _setup.Active ? "Copy from the source server’s latest Space Engineers Backup snapshot, or keep the selected target save?" :
                         "Copy the stopped source server’s world, or keep the selected target save?", yesText:"Copy World",noText:"Keep Save",cancelText:"Cancel");
                 if (choice is null) return;
@@ -812,7 +813,7 @@
                 if (copy && _paths?.Available.Any(s => s.Valid && s.Name == _editor.WorldSaveName) == true)
                 {
                     replacement = _paths.Selected;
-                    if (await DialogService.ShowMessageBoxAsync("Replace existing clone world?", $"Replace the world save at {replacement} with the source world?",
+                    if (await QuasarDialogs.ShowMessageBoxAsync("Replace existing clone world?", $"Replace the world save at {replacement} with the source world?",
                         yesText:"Replace World",cancelText:"Cancel") != true) return;
                 }
             }
@@ -822,7 +823,7 @@
             var commit = new ServerEditorCommit(Selection,_setup.Revision,_editor,copy,replacement);
             string result = await JS.InvokeAsync<string>("quasarSdk.uploadJson","quasar.core",
                 _isEditing && UniqueName == _editor.UniqueName ? "fleet.editor.update" : "fleet.editor.save", new { },JsonSerializer.Serialize(commit));
-            Snackbar.Add(result,Severity.Success);
+            Toasts.Add(result,QuasarSeverity.Success);
             MudDialog.Close(DialogResult.Ok(true));
         }
         catch (JSException e) { _error = e.Message; }
@@ -854,7 +855,7 @@
             if (!string.IsNullOrEmpty(selected.Profile)) _editor.ConfigProfileId = selected.Profile;
             _setup = await LoadOptionsAsync();
             await RefreshPathsAsync();
-            Snackbar.Add($"World save '{_editor.WorldSaveName}' created.",Severity.Success);
+            Toasts.Add($"World save '{_editor.WorldSaveName}' created.",QuasarSeverity.Success);
         }
         catch (JSException e) { _error = e.Message; }
         finally { _creatingWorldSave = false; }
@@ -943,7 +944,7 @@
         try
         {
             string result = await Sdk.RequestAsync<string>("fleet.editor.profile.merge",ServerPathInput.From(_editor));
-            Snackbar.Add(result,Severity.Success);
+            Toasts.Add(result,QuasarSeverity.Success);
             await RefreshPathsAsync();
         }
         catch (JSException e) { _error = e.Message; }

@@ -4,7 +4,7 @@
 @using Quasar.Components.Layout
 @inject DashboardSdk Sdk
 @inject IDialogService Dialogs
-@inject ISnackbar Snackbar
+@inject IQuasarToastService Toasts
 @inject IJSRuntime JS
 @implements IDisposable
 
@@ -66,7 +66,7 @@
             }
         }
         catch (Exception) when (token.IsCancellationRequested) { }
-        catch (Exception error) { _message = null; Snackbar.Add(error.Message, Severity.Error); }
+        catch (Exception error) { _message = null; Toasts.Add(error.Message, QuasarSeverity.Error); }
         finally { _busy = false; }
     }
 
@@ -83,7 +83,7 @@
             job = state.Stop;
         }
         _message = null;
-        Snackbar.Add(job.Message, job.Failed ? Severity.Error : Severity.Success);
+        Toasts.Add(job.Message, job.Failed ? QuasarSeverity.Error : QuasarSeverity.Success);
     }
 
     private void Dismiss() => _message = null;

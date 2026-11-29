@@ -7,7 +7,7 @@
 @using System.Text.Json
 @implements IDisposable
 @inject DashboardSdk Sdk
-@inject ISnackbar Snackbar
+@inject IQuasarToastService Toasts
 @inject IDialogService DialogService
 @inject IJSRuntime JS
 @inject ViewerTimeZone ViewerTime
@@ -517,11 +517,11 @@ else
         try
         {
             await Sdk.RequestAsync<bool>("analytics.persist");
-            Snackbar.Add("Analytics persisted to disk.", Severity.Success);
+            Toasts.Add("Analytics persisted to disk.", QuasarSeverity.Success);
         }
         catch (Exception exception)
         {
-            Snackbar.Add(exception.Message, Severity.Error);
+            Toasts.Add(exception.Message, QuasarSeverity.Error);
         }
     }
 
@@ -586,7 +586,7 @@ else
     {
         if (_state?.CanControl != true)
         {
-            Snackbar.Add("Access denied: your current role cannot change profiler mode.", Severity.Error);
+            Toasts.Add("Access denied: your current role cannot change profiler mode.", QuasarSeverity.Error);
             return;
         }
 
@@ -604,17 +604,17 @@ else
             applied = result.Applied;
             var label = GetProfilerModeLabel(mode);
             if (persisted && applied)
-                Snackbar.Add($"Profiler mode saved for future starts and applied to the running agent now: {label}.", Severity.Success);
+                Toasts.Add($"Profiler mode saved for future starts and applied to the running agent now: {label}.", QuasarSeverity.Success);
             else if (persisted)
-                Snackbar.Add($"Profiler mode saved for future starts: {label}. It will apply when the server starts or reconnects.", Severity.Success);
+                Toasts.Add($"Profiler mode saved for future starts: {label}. It will apply when the server starts or reconnects.", QuasarSeverity.Success);
             else if (applied)
-                Snackbar.Add($"Profiler mode applied to the running agent now: {label}. No server config was updated.", Severity.Success);
+                Toasts.Add($"Profiler mode applied to the running agent now: {label}. No server config was updated.", QuasarSeverity.Success);
             else
-                Snackbar.Add("No configured server or connected agent matched that profiler target.", Severity.Warning);
+                Toasts.Add("No configured server or connected agent matched that profiler target.", QuasarSeverity.Warning);
         }
         catch (Exception exception)
         {
-            Snackbar.Add(exception.Message, Severity.Error);
+            Toasts.Add(exception.Message, QuasarSeverity.Error);
         }
         finally
         {
@@ -810,7 +810,7 @@ else
         {
             var result = await JS.InvokeAsync<ChartSyncResult>("quasarCharts.sync", request);
             if (result is { Ok: false })
-                Snackbar.Add($"Failed to load analytics data (status {result.Status}).", Severity.Warning);
+                Toasts.Add($"Failed to load analytics data (status {result.Status}).", QuasarSeverity.Warning);
         }
         catch (InvalidOperationException)
         {

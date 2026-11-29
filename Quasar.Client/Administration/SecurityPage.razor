@@ -1,8 +1,9 @@
 @using Quasar.Services.Auth
 @implements IDisposable
 @inject DashboardSdk Sdk
-@inject ISnackbar Snackbar
+@inject IQuasarToastService Toasts
 @inject IDialogService DialogService
+@inject IQuasarDialogService QuasarDialogs
 @inject IJSRuntime JS
 
 <PageTitle>Security</PageTitle>
@@ -326,7 +327,7 @@ else
     private async Task CopyAsync(string path)
     {
         var copied = await JS.InvokeAsync<bool>("quasarConfigs.copyText", path);
-        Snackbar.Add(copied ? "Path copied to clipboard." : "Select and copy the path manually.", copied ? Severity.Info : Severity.Warning);
+        Toasts.Add(copied ? "Path copied to clipboard." : "Select and copy the path manually.", copied ? QuasarSeverity.Info : QuasarSeverity.Warning);
     }
 
     private async Task SaveTrustedNetworkSettingsAsync()
@@ -336,11 +337,11 @@ else
         {
             await Sdk.RequestAsync<bool>("security.network.save", new { network = _trustedNetworkSettings, proxies = _trustedProxiesText });
             await LoadAsync(resetNetwork: true);
-            Snackbar.Add("Security settings saved.", Severity.Success);
+            Toasts.Add("Security settings saved.", QuasarSeverity.Success);
         }
         catch (Exception exception)
         {
-            Snackbar.Add($"Failed saving security settings: {exception.Message}", Severity.Error);
+            Toasts.Add($"Failed saving security settings: {exception.Message}", QuasarSeverity.Error);
         }
         finally
         {
@@ -354,9 +355,9 @@ else
         {
             await Sdk.RequestAsync<bool>("security.diagnostics.save", new { diagnostics, dumps });
             await RefreshAsync();
-            Snackbar.Add("Diagnostic consent saved.", Severity.Success);
+            Toasts.Add("Diagnostic consent saved.", QuasarSeverity.Success);
         }
-        catch (Exception exception) { Snackbar.Add($"Failed saving diagnostic consent: {exception.Message}", Severity.Error); }
+        catch (Exception exception) { Toasts.Add($"Failed saving diagnostic consent: {exception.Message}", QuasarSeverity.Error); }
     }
 
     private async Task SaveDataHandlingConsentAsync(bool consentGranted)
@@ -366,11 +367,11 @@ else
         {
             await Sdk.RequestAsync<bool>("security.consent.save", new { consent = consentGranted });
             await RefreshAsync();
-            Snackbar.Add(consentGranted ? "Data handling consent saved: YES." : "Data handling consent saved: NO.", Severity.Success);
+            Toasts.Add(consentGranted ? "Data handling consent saved: YES." : "Data handling consent saved: NO.", QuasarSeverity.Success);
         }
         catch (Exception exception)
         {
-            Snackbar.Add($"Failed saving data handling consent: {exception.Message}", Severity.Error);
+            Toasts.Add($"Failed saving data handling consent: {exception.Message}", QuasarSeverity.Error);
         }
     }
 
@@ -382,15 +383,15 @@ else
         {
             await Sdk.RequestAsync<bool>("security.mapping.add", new { provider = _newProvider, subject = _newSubject.Trim(), role = _newRole });
             _newSubject = ""; _newRole = "viewer"; await RefreshAsync();
-            Snackbar.Add("Added RBAC mapping.", Severity.Success);
+            Toasts.Add("Added RBAC mapping.", QuasarSeverity.Success);
         }
-        catch (JSException error) { Snackbar.Add(error.Message, Severity.Error); }
+        catch (JSException error) { Toasts.Add(error.Message, QuasarSeverity.Error); }
         finally { _addingMapping = false; }
     }
 
     private async Task RemoveMappingAsync(RoleMapping mapping)
     {
-        var confirmed = await DialogService.ShowMessageBoxAsync(
+        var confirmed = await QuasarDialogs.ShowMessageBoxAsync(
             "Remove RBAC mapping?",
             $"Mapping for '{mapping.Subject}' will be removed. The subject loses any roles granted by it.",
             yesText: "Remove",
@@ -403,8 +404,8 @@ else
         {
             await Sdk.RequestAsync<bool>("security.mapping.remove", new { mapping.Provider, mapping.Subject });
             await RefreshAsync();
-            Snackbar.Add("Removed RBAC mapping.", Severity.Success);
+            Toasts.Add("Removed RBAC mapping.", QuasarSeverity.Success);
         }
-        catch (JSException error) { Snackbar.Add(error.Message, Severity.Error); }
+        catch (JSException error) { Toasts.Add(error.Message, QuasarSeverity.Error); }
     }
 }
