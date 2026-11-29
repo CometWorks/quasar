@@ -70,8 +70,9 @@ else
     protected override void OnParametersSet()
     {
         base.OnParametersSet();
-        if (Href is not null && !QuasarUrlSafety.IsSafeHref(Href))
-            Warnings.Once("href", "Quasar QuasarIconButton: Href is not an address the kit follows (use a relative path, or an http, https, mailto or tel address), so it is drawn as a link that cannot be followed.");
+        // Written once for each instance that is given a refused address, not once for the control type.
+        QuasarUrlSafety.WarnWhileRefused(Href is not null && !QuasarUrlSafety.IsSafeHref(Href), Warnings,
+            "Quasar QuasarIconButton: Href is not an address the kit follows (use a relative path, or an http, https, mailto or tel address), so it is drawn as a link that cannot be followed.", ref _reportedHref);
         if (string.IsNullOrWhiteSpace(Label))
             Warnings.Once("label", "Quasar QuasarIconButton: Label is empty, so the button has no accessible name. Give every icon button a Label.");
     }
@@ -88,6 +89,7 @@ else
 
     // The button draws a handler of its own that checks Disabled when it runs: Blazor keeps an earlier handler id working
     // until the browser confirms the new render, so leaving the handler out of a disabled button's markup alone is not enough.
+    private bool _reportedHref;
     private EventCallback? _guardedClick;
 
     // Made on first use, not in OnInitialized, so a subclass that overrides OnInitialized without calling base still

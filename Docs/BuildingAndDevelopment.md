@@ -595,11 +595,12 @@ prefix. With the variable unset, the fixture exercises the HTTPS fallback.
 
 MudTable keys each row by its item. A table fed fresh copies on every render
 recreates every row and its tooltip and menu popovers, and Firefox froze under
-that churn (QSR-16). Feed tables stable instances: `QuasarStableRows<T>` for catalog
+that churn (QSR-16). Feed tables stable instances: `StableRows<T>` (the `Quasar.Client` pages) or
+`QuasarStableRows<T>` (plugins, in `Quasar.Ui.Abstractions`) for catalog
 copies that rarely change, or key-based equality on a page's own row type when
 rows change on most updates, like the Players page's `KnownPlayerView`.
 
-Run `dotnet test Quasar.Tests/Quasar.Tests.csproj --filter 'FullyQualifiedName~QuasarStableRowsTests|FullyQualifiedName~WorldTemplateRowsSurviveRerenders|FullyQualifiedName~LiveUpdatesKeepPlayerRowsAndTheirPopovers'`
+Run `dotnet test Quasar.Tests/Quasar.Tests.csproj --filter 'FullyQualifiedName~StableRowsTests|FullyQualifiedName~WorldTemplateRowsSurviveRerenders|FullyQualifiedName~LiveUpdatesKeepPlayerRowsAndTheirPopovers'`
 to check that unchanged rows keep their components across re-renders and live
 updates.
 

@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -26,13 +27,36 @@ namespace Quasar.Ui.Components;
 public sealed class QuasarStableRows<T>
     where T : class
 {
+    // A buffer that grew past this many bytes for one very large row is let go after the comparison instead of being kept.
+    private const int MaxKeptBufferBytes = 1 << 20;
+
+    // Fields count too: a row type that keeps its data in public fields still has that data compared.
+    private static readonly JsonSerializerOptions Options = new()
+    {
+        IncludeFields = true,
+
+        // NaN and the infinities are written as text, so a row with an unknown ratio is still compared, not always taken as changed.
+        NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals,
+    };
+
     private readonly Func<T, string> _key;
     private Dictionary<string, T> _rows = new(StringComparer.Ordinal);
 
-    // The objects the last call was given and what it returned, so the same snapshot given again (a page calls Reuse from a
-    // property that is read many times per render) is answered by comparing references, not by writing every row as JSON twice.
+    // The dictionary the next call fills; the two trade places so a refresh builds no new one.
+    private Dictionary<string, T> _spare = new(StringComparer.Ordinal);
+
+    // The objects the last call was given and the list it returned, so the same snapshot given again (a page calls Reuse from a
+    // property that is read many times per render) is answered by comparing references, and returns the same list as before.
     private T[] _lastFresh = [];
-    private T[] _lastResult = [];
+    private IReadOnlyList<T> _lastResult = [];
+
+    // Where rows that are not a list are read once, and the two rows being compared are written. All are kept between calls, so a
+    // steady stream of refreshes allocates nothing for them.
+    private readonly List<T> _input = [];
+    private ArrayBufferWriter<byte>? _previousBytes;
+    private ArrayBufferWriter<byte>? _freshBytes;
+    private Utf8JsonWriter? _previousWriter;
+    private Utf8JsonWriter? _freshWriter;
 
     /// <summary>Creates the cache.</summary>
     /// <param name="key">Gives the id of a row: the same text for the same row on every rebuild.</param>
@@ -44,34 +68,63 @@ public sealed class QuasarStableRows<T>
 
     /// <summary>Returns <paramref name="items"/> with unchanged rows replaced by their previous instances.</summary>
     /// <param name="items">The freshly built rows.</param>
-    public List<T> Reuse(IEnumerable<T> items)
+    /// <returns>The rows. The list is the cache's own, so do not change it (copy it first with
+    /// <c language="text">ToList()</c>): the same snapshot given again returns the same list.</returns>
+    public IReadOnlyList<T> Reuse(IEnumerable<T> items)
     {
         ArgumentNullException.ThrowIfNull(items);
-        var given = items as IReadOnlyList<T> ?? [.. items];
-        if (SameObjectsAsLastCall(given))
-            return [.. _lastResult];
+        if (items is IReadOnlyList<T> list)
+            return ReuseList(list);
 
-        var next = new Dictionary<string, T>(StringComparer.Ordinal);
-        var result = new List<T>();
-        foreach (var fresh in given)
+        // Anything else can be read only once, so it is read into a buffer the cache keeps, and the buffer is emptied again so
+        // it holds no rows between calls.
+        _input.Clear();
+        try
         {
+            _input.AddRange(items);
+            return ReuseList(_input);
+        }
+        finally
+        {
+            _input.Clear();
+        }
+    }
+
+    private IReadOnlyList<T> ReuseList(IReadOnlyList<T> given)
+    {
+        if (SameObjectsAsLastCall(given))
+            return _lastResult;
+
+        var next = _spare;
+        next.Clear();
+        var result = new List<T>(given.Count);
+        for (var index = 0; index < given.Count; index++)
+        {
+            var fresh = given[index];
             var id = _key(fresh);
             if (id is null)
-                throw new ArgumentException($"The key function returned null for row {result.Count}; every row needs a text id.", nameof(items));
+                throw new ArgumentException($"The key function returned null for row {result.Count}; every row needs a text id.", "items");
 
             var item = fresh;
             // Compares the previous instance as it is now, so an instance edited in place is replaced.
             // A duplicate id keeps its fresh instance, so one object never shows up as two rows.
             if (!next.ContainsKey(id) && _rows.TryGetValue(id, out var previous) && !ReferenceEquals(previous, fresh)
-                && QuasarStableRowsComparison.SameContent(previous, fresh))
+                && SameContent(previous, fresh))
                 item = previous;
             next.TryAdd(id, item);
             result.Add(item);
         }
 
-        _rows = next;
-        _lastFresh = [.. given];
-        _lastResult = [.. result];
+        // The old rows are let go, so the cache does not keep rows that are no longer shown alive.
+        (_rows, _spare) = (next, _rows);
+        _spare.Clear();
+
+        if (_lastFresh.Length != given.Count)
+            _lastFresh = new T[given.Count];
+        for (var index = 0; index < _lastFresh.Length; index++)
+            _lastFresh[index] = given[index];
+
+        _lastResult = result;
         return result;
     }
 
@@ -88,34 +141,47 @@ public sealed class QuasarStableRows<T>
 
         return true;
     }
-}
 
-// The comparison of QuasarStableRows, outside the generic type so its options are made once and not once per row type.
-internal static class QuasarStableRowsComparison
-{
-    // Fields count too: a row type that keeps its data in public fields still has that data compared.
-    private static readonly JsonSerializerOptions Options = new()
-    {
-        IncludeFields = true,
-
-        // NaN and the infinities are written as text, so a row with an unknown ratio is still compared, not always taken as changed.
-        NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals,
-    };
-
-    // Written for the runtime type, so a member only a derived type has is compared as well.
-    internal static bool SameContent(object previous, object fresh)
+    // Written for the runtime type, so a member only a derived type has is compared as well. Both rows are written as UTF-8 into
+    // buffers the cache keeps, and the bytes are compared, so no text is made for either row.
+    private bool SameContent(T previous, T fresh)
     {
         var type = previous.GetType();
         if (type != fresh.GetType())
             return false;
 
+        _previousBytes ??= new ArrayBufferWriter<byte>();
+        _freshBytes ??= new ArrayBufferWriter<byte>();
+        _previousBytes.ResetWrittenCount();
+        _freshBytes.ResetWrittenCount();
         try
         {
-            return JsonSerializer.Serialize(previous, type, Options) == JsonSerializer.Serialize(fresh, type, Options);
+            if (_previousWriter is null)
+                _previousWriter = new Utf8JsonWriter(_previousBytes);
+            else
+                _previousWriter.Reset(_previousBytes);
+
+            if (_freshWriter is null)
+                _freshWriter = new Utf8JsonWriter(_freshBytes);
+            else
+                _freshWriter.Reset(_freshBytes);
+
+            JsonSerializer.Serialize(_previousWriter, previous, type, Options);
+            JsonSerializer.Serialize(_freshWriter, fresh, type, Options);
+            return _previousBytes.WrittenSpan.SequenceEqual(_freshBytes.WrittenSpan);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             return false;
+        }
+        finally
+        {
+            if (_previousBytes.Capacity > MaxKeptBufferBytes || _freshBytes.Capacity > MaxKeptBufferBytes)
+            {
+                _previousWriter?.Dispose();
+                _freshWriter?.Dispose();
+                (_previousBytes, _freshBytes, _previousWriter, _freshWriter) = (null, null, null, null);
+            }
         }
     }
 }

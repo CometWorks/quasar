@@ -85,17 +85,20 @@ public abstract class QuasarInputFieldBase<T> : QuasarFieldBase<T>
         if (!UsesControl)
             return input;
 
-        return builder =>
+        // Built once for each input fragment: the delegate reads the field's current state when it is drawn, so the same one serves
+        // every render while the field keeps passing the same input.
+        if (_adorned is not null && ReferenceEquals(_adornedInput, input))
+            return _adorned;
+
+        _adornedInput = input;
+        return _adorned = builder =>
         {
             var hasStart = !string.IsNullOrEmpty(StartIcon);
             var hasEnd = !string.IsNullOrEmpty(EndIcon) || Clearable;
 
             builder.OpenElement(0, "div");
-            builder.AddAttribute(1, "class",
-                "quasar-input-control"
-                + (hasStart ? " has-start" : string.Empty)
-                + (hasEnd ? " has-end" : string.Empty)
-                + (ShowClear && !string.IsNullOrEmpty(EndIcon) ? " has-end-pair" : string.Empty));
+            var showClear = ShowClear;
+            builder.AddAttribute(1, "class", ControlClasses[(hasStart ? 1 : 0) | (hasEnd ? 2 : 0) | (showClear && !string.IsNullOrEmpty(EndIcon) ? 4 : 0)]);
 
             if (hasStart)
             {
@@ -108,15 +111,15 @@ public abstract class QuasarInputFieldBase<T> : QuasarFieldBase<T>
 
             builder.AddContent(6, input);
 
-            if (ShowClear)
+            if (showClear)
             {
                 builder.OpenElement(7, "button");
                 builder.AddAttribute(8, "type", "button");
                 builder.AddAttribute(9, "class", "quasar-input-action is-clear");
                 builder.AddAttribute(10, "aria-label", ClearLabel);
                 builder.AddAttribute(11, "title", ClearLabel);
-                builder.AddAttribute(12, "onclick",
-                    EventCallback.Factory.Create(this, OnClearClickedAsync));
+                _clearClick ??= EventCallback.Factory.Create(this, OnClearClickedAsync);
+                builder.AddAttribute(12, "onclick", _clearClick.Value);
                 AddIcon(builder, 32, QuasarIcons.Close);
                 builder.CloseElement();
             }
@@ -154,6 +157,17 @@ public abstract class QuasarInputFieldBase<T> : QuasarFieldBase<T>
             builder.CloseElement();
         };
     }
+
+    private RenderFragment? _adorned;
+    private RenderFragment? _adornedInput;
+    private EventCallback? _clearClick;
+
+    // The class of the wrapper for each mix of start icon (1), end part (2) and end pair (4), written out once.
+    private static readonly string[] ControlClasses = Enumerable.Range(0, 8).Select(static bits =>
+        "quasar-input-control"
+        + ((bits & 1) != 0 ? " has-start" : string.Empty)
+        + ((bits & 2) != 0 ? " has-end" : string.Empty)
+        + ((bits & 4) != 0 ? " has-end-pair" : string.Empty)).ToArray();
 
     private static void AddIcon(RenderTreeBuilder builder, int sequence, string icon)
     {

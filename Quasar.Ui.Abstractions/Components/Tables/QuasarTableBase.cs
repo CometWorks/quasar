@@ -918,7 +918,7 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
     //
     // The markup reads the dictionary straight away, row by row, and the renderer copies each entry into its own
     // frames, so one scratch dictionary serves every row instead of a new one for each row on each render.
-    internal IReadOnlyDictionary<string, object>? RowAttributesFor(T item)
+    internal IReadOnlyDictionary<string, object>? RowAttributesFor(T item, object? key = null)
     {
         var attributes = RowAttributes?.Invoke(item);
         attributes = attributes is not null && attributes.Count > 0 ? DropRefusedAttributes(attributes, ref _keptRowAttributes, "RowAttributes", "RowClass") : null;
@@ -934,7 +934,7 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
                 combined[name] = value;
         }
 
-        combined[RowClickEventName] = RowClickHandler(item);
+        combined[RowClickEventName] = RowClickHandler(item, key);
 
         // The row's own handler ends the event there, so a table drawn inside a cell of this row does not also raise
         // this row's OnRowClick. This is the attribute that @onclick:stopPropagation writes for a click.
@@ -1249,6 +1249,8 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
     /// <inheritdoc />
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        ForgetUnusedRowHandlers();
+
         if (_columnsChanged)
         {
             // The columns take their parameters after the table has drawn, so totals and differences worked out in that draw
@@ -1636,10 +1638,80 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
 
     // The row listens for the quasarrowclick event that quasar-ui.js raises for a click that did not start in an
     // interactive element of the row, not for the raw click.
-    internal EventCallback<EventArgs> RowClickHandler(T item) =>
-        OnRowClick.HasDelegate
-            ? EventCallback.Factory.Create<EventArgs>(this, () => ClickRowAsync(item))
-            : default;
+    internal EventCallback<EventArgs> RowClickHandler(T item) => RowClickHandler(item, null);
+
+    // A row with a usable key (the text KeyOf gave) keeps one handler for as long as it is drawn, and the handler finds the row by
+    // its key when the click comes, so a table of many rows builds no handler per row on each render. A row without a usable key
+    // (no RowKey, or a key that is missing or given twice) gets a handler that holds the row itself.
+    internal EventCallback<EventArgs> RowClickHandler(T item, object? key)
+    {
+        if (!OnRowClick.HasDelegate)
+            return default;
+
+        if (key is string text)
+        {
+            var handlers = HandlersFor(text);
+            return handlers.Click ??= EventCallback.Factory.Create<EventArgs>(this, () => ClickRowByKeyAsync(text));
+        }
+
+        return EventCallback.Factory.Create<EventArgs>(this, () => ClickRowAsync(item));
+    }
+
+    // The handlers of the rows drawn by the last render, by row key. A pass is one drawn set of rows (BeginRowKeys starts it); a row
+    // not drawn in the latest pass loses its handlers once the render is done.
+    internal sealed class RowHandlers
+    {
+        internal int Pass;
+        internal EventCallback<EventArgs>? Click;
+        internal EventCallback<DragEventArgs>? DragStart;
+        internal EventCallback<DragEventArgs>? Drop;
+    }
+
+    private readonly Dictionary<string, RowHandlers> _rowHandlers = new(StringComparer.Ordinal);
+    private readonly List<string> _unusedHandlerKeys = [];
+    private int _drawPass;
+
+    internal RowHandlers HandlersFor(string key)
+    {
+        if (!_rowHandlers.TryGetValue(key, out var handlers))
+            _rowHandlers[key] = handlers = new RowHandlers();
+
+        handlers.Pass = _drawPass;
+        return handlers;
+    }
+
+    private void ForgetUnusedRowHandlers()
+    {
+        if (_rowHandlers.Count == 0)
+            return;
+
+        _unusedHandlerKeys.Clear();
+        foreach (var (key, handlers) in _rowHandlers)
+        {
+            if (handlers.Pass != _drawPass)
+                _unusedHandlerKeys.Add(key);
+        }
+
+        foreach (var key in _unusedHandlerKeys)
+            _rowHandlers.Remove(key);
+    }
+
+    // The row with this key, as the table shows it now; a key that is gone is refused.
+    private Task ClickRowByKeyAsync(string key) =>
+        TryCurrentRow(key, out var current) ? OnRowClick.InvokeAsync(current) : Task.CompletedTask;
+
+    // The place of the row with this key among the rows the table holds now.
+    internal bool TryCurrentIndex(string key, out int index)
+    {
+        for (index = 0; index < _items.Count; index++)
+        {
+            if (Equals(SelectionKeyOf(_items[index]), key))
+                return true;
+        }
+
+        index = -1;
+        return false;
+    }
 
     // The row the table shows now is passed on. Without RowKey a row rebuilt as a new object cannot be found again, so the
     // captured row is used; with RowKey a row whose key is gone is refused.
@@ -1655,19 +1727,21 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
     // Using the row object itself would throw when two rows compare equal.
     // Blazor throws while drawing when two siblings have the same key, so a key given twice in one drawn set (or not given)
     // is replaced by the row's position for that render. BeginRowKeys starts each drawn set.
-    internal object KeyOf(T item, int index)
+    // Without RowKey a row has no key at all: Blazor then matches rows by position, which is what the position as a key did, and
+    // the position is not boxed for every row on every render.
+    internal object? KeyOf(T item, int index)
     {
         if (RowKey is null)
-            return index;
+            return null;
 
         return KeyFor(item is null ? null : RowKey(item), index);
     }
 
     // The same, for a key the caller already asked RowKey for, so a table that draws a row's key in several places asks once.
-    internal object KeyFor(string? key, int index)
+    internal object? KeyFor(string? key, int index)
     {
         if (RowKey is null)
-            return index;
+            return null;
 
         if (key is not null && _drawnKeys.Add(key))
             return key;
@@ -1685,7 +1759,11 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
     private readonly HashSet<object> _drawnKeys = [];
 
     // Starts a set of rows drawn side by side, whose keys must differ.
-    internal void BeginRowKeys() => _drawnKeys.Clear();
+    internal void BeginRowKeys()
+    {
+        _drawnKeys.Clear();
+        _drawPass++;
+    }
 
     // Anything worked out from the rows (the totals, the differences) is forgotten when the rows are taken again.
     internal virtual void OnDataApplied()
@@ -1716,6 +1794,15 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
     // rule read from every row, and the page. A later render of the page that changes none of them keeps the result.
     private T[] _localRows = [];
     private object?[] _localValues = [];
+
+    // The place in the rows of every row the pass kept, in the order it shows them, so a render of equal values in new objects
+    // can put the new objects in the same order without sorting again.
+    private int[] _localOrder = [];
+
+    // Lists the check on every render of the page fills and empties again, so it allocates none.
+    private readonly List<LocalRule> _ruleScratch = [];
+    private readonly List<object?> _signatureScratch = [];
+    private object?[] _readScratch = [];
     private List<object?> _localSignature = [];
     private int _localPage;
     private int _localPageSize;
@@ -1726,12 +1813,20 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
     private List<LocalRule> LocalRules(List<object?> signature)
     {
         var rules = new List<LocalRule>();
+        FillLocalRules(rules, signature);
+        return rules;
+    }
+
+    // The same, into lists the caller gives, so the check that runs on every render of the page allocates none: the filter and the
+    // group are handed on as the delegates they already are (a Func returning string is a Func returning object), and the sort is a
+    // method, not a local function that would capture the lists.
+    private void FillLocalRules(List<LocalRule> rules, List<object?> signature)
+    {
         foreach (var (key, needle) in _filters)
         {
-            var column = _columns.Find(candidate => string.Equals(candidate.Key, key, StringComparison.Ordinal));
-            if (column?.FilterBy is { } filterBy)
+            if (FindColumn(key)?.FilterBy is { } filterBy)
             {
-                rules.Add(new LocalRule(item => filterBy(item), needle, null));
+                rules.Add(new LocalRule(filterBy, needle, null));
                 signature.Add("filter");
                 signature.Add(key);
                 signature.Add(needle);
@@ -1740,27 +1835,39 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
 
         if (Rich?.GroupBy is { } groupBy)
         {
-            rules.Add(new LocalRule(item => groupBy(item), null, QuasarTableParts.GroupOrder));
+            rules.Add(new LocalRule(groupBy, null, QuasarTableParts.GroupOrder));
             signature.Add("group");
         }
 
-        void AddSort(string? key, bool descending)
-        {
-            if (key is null || !_sorters.TryGetValue(key, out var registration) || registration.Selector is not { } selector)
-                return;
+        AddSortRule(rules, signature, _sortKey, _descending);
+        foreach (var (key, descending) in _thenBy)
+            AddSortRule(rules, signature, key, descending);
+    }
 
-            rules.Add(new LocalRule(selector, null, descending ? QuasarNullsLastComparer.Descending : QuasarNullsLastComparer.Ascending));
-            signature.Add("sort");
-            signature.Add(key);
-            signature.Add(descending);
+    private QuasarTableColumnInfo<T>? FindColumn(string key)
+    {
+        foreach (var column in _columns)
+        {
+            if (string.Equals(column.Key, key, StringComparison.Ordinal))
+                return column;
         }
 
-        AddSort(_sortKey, _descending);
-        foreach (var (key, descending) in _thenBy)
-            AddSort(key, descending);
-
-        return rules;
+        return null;
     }
+
+    private void AddSortRule(List<LocalRule> rules, List<object?> signature, string? key, bool descending)
+    {
+        if (key is null || !_sorters.TryGetValue(key, out var registration) || registration.Selector is not { } selector)
+            return;
+
+        rules.Add(new LocalRule(selector, null, descending ? QuasarNullsLastComparer.Descending : QuasarNullsLastComparer.Ascending));
+        signature.Add("sort");
+        signature.Add(key);
+        signature.Add(descending ? BoxedTrue : BoxedFalse);
+    }
+
+    private static readonly object BoxedTrue = true;
+    private static readonly object BoxedFalse = false;
 
     // Reads the value of every rule for one row, and says whether the row passes the filters. A row that fails a filter is
     // read no further, as before.
@@ -1812,6 +1919,7 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
             shown = rows;
             _localRows = [];
             _localValues = [];
+            _localOrder = [];
         }
         else
         {
@@ -1835,6 +1943,7 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
             shown = list;
             _localRows = [.. rows];
             _localValues = values;
+            _localOrder = [.. kept];
         }
 
         _localSignature = signature;
@@ -1846,9 +1955,11 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
         _localVirtualized = Virtualized;
     }
 
-    // True when the rows (the same objects, or equal values for a struct row), the rules, every value the rules read and the
-    // page are what the last pass used, so its result still holds. A row changed in place reads a new value and fails the
-    // check. A pass without rules only pages the list, which costs less than this check, so it is never skipped.
+    // True when the number of rows, the rules, every value the rules read from each row and the page are what the last pass used,
+    // so its result still holds. What the pass decides (which rows are shown and in what order) depends on those values and nothing
+    // else, so rows that are new objects with the same values do not need the pass again: they are put in the order it found. A row
+    // changed in place reads a new value and fails the check. A pass without rules only pages the list, which costs less than this
+    // check, so it is never skipped.
     private bool LocalPassStillHolds(IReadOnlyList<T> rows)
     {
         if (_localRows.Length == 0 || rows.Count != _localRows.Length
@@ -1857,21 +1968,26 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
             return false;
         }
 
-        var signature = new List<object?>();
-        var rules = LocalRules(signature);
-        if (rules.Count == 0 || !signature.SequenceEqual(_localSignature))
+        _ruleScratch.Clear();
+        _signatureScratch.Clear();
+        FillLocalRules(_ruleScratch, _signatureScratch);
+        var rules = _ruleScratch;
+        if (rules.Count == 0 || !SameSignature(_signatureScratch, _localSignature))
             return false;
 
         var width = rules.Count;
-        var read = new object?[width];
+        if (_readScratch.Length < width)
+            _readScratch = new object?[width];
+
+        var read = _readScratch.AsSpan(0, width);
+        var newObjects = false;
         for (var row = 0; row < rows.Count; row++)
         {
             var item = rows[row];
             var same = typeof(T).IsValueType
                 ? EqualityComparer<T>.Default.Equals(item, _localRows[row])
                 : ReferenceEquals(item, _localRows[row]);
-            if (!same)
-                return false;
+            newObjects |= !same;
 
             ReadRow(item, rules, read);
             for (var index = 0; index < width; index++)
@@ -1881,7 +1997,42 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
             }
         }
 
+        // The scratch values hold the rows' values until the next check; they are let go so the table does not keep rows alive.
+        read.Clear();
+        if (newObjects)
+            ShowNewObjectsInTheSameOrder(rows);
+
         return true;
+    }
+
+    private static bool SameSignature(List<object?> now, List<object?> before)
+    {
+        if (now.Count != before.Count)
+            return false;
+
+        for (var index = 0; index < now.Count; index++)
+        {
+            if (!Equals(now[index], before[index]))
+                return false;
+        }
+
+        return true;
+    }
+
+    // The same rows, in the same order and on the same page, as new objects: the page is built again from them.
+    private void ShowNewObjectsInTheSameOrder(IReadOnlyList<T> rows)
+    {
+        for (var row = 0; row < rows.Count; row++)
+            _localRows[row] = rows[row];
+
+        var total = _localOrder.Length;
+        var start = Virtualized ? 0 : (_page - 1) * EffectivePageSize;
+        var end = Virtualized ? total : Math.Min(total, start + EffectivePageSize);
+        var page = new List<T>(Math.Max(0, end - start));
+        for (var position = start; position < end; position++)
+            page.Add(rows[_localOrder[position]]);
+
+        _items = page;
     }
 
     // The filters as they are now, resolved to the columns once, so a pass over thousands of rows does not search the columns for each row.

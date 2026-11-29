@@ -307,7 +307,7 @@ For layout, `QuasarGrid` holds `QuasarGridItem` blocks on a 12-column grid (`Xs`
 A UI plugin built against Quasar v1.7.1.25 or an earlier release must be recompiled by its author before it works with this release if it uses either of these, otherwise the page or control that uses them fails to load:
 
 - a field `Validation` rule: `QuasarValidator<T>` now returns `ValueTask<QuasarValidationResult>` instead of `Task<QuasarValidationResult>`;
-- `QuasarProgress`, `QuasarOperationLoader` or `StableRows<T>`: they moved from `Quasar.Components.Shared` to `Quasar.Ui.Components` (in `Quasar.Ui.Abstractions.dll`), and `StableRows<T>` was also renamed `QuasarStableRows<T>`. The old names are gone. In a plugin, change `@using Quasar.Components.Shared` to `@using Quasar.Ui.Components` and `new StableRows<Row>(...)` to `new QuasarStableRows<Row>(...)`.
+- `QuasarProgress` or `QuasarOperationLoader`: they moved from `Quasar.Components.Shared` to `Quasar.Ui.Components` (in `Quasar.Ui.Abstractions.dll`). The old names are gone. In a plugin, change `@using Quasar.Components.Shared` to `@using Quasar.Ui.Components`.
 
 The changes a plugin author makes are in the "UI migration and MudBlazor compatibility" section of `Docs/QuasarPluginSystem.md`.
 

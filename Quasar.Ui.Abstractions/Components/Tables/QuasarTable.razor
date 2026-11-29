@@ -104,15 +104,16 @@
                                 @if (grid.TryWindowItem(rowIndex, out var windowItem))
                                 {
                                     var windowSelected = IsSelected(windowItem);
-                                    <tr @key="KeyOf(windowItem, rowIndex)"
+                                    var windowKey = KeyOf(windowItem, rowIndex);
+                                    <tr @key="windowKey"
                                         data-quasar-win-index="@rowIndex"
                                         aria-rowindex="@(rowIndex + 1 + HeaderRowCount)"
                                         class="@RowClassFor(windowItem, windowSelected, false)"
                                         data-quasar-row-click="@RowClickMarker"
                                         data-quasar-editing="@EditingMarker(windowItem)"
                                         @onkeydown="EditKey(windowItem)"
-                                        @attributes="RowAttributesFor(windowItem)">
-                                        @RowCells(windowItem, windowSelected, -1)
+                                        @attributes="RowAttributesFor(windowItem, windowKey)">
+                                        @RowCells(windowItem, windowSelected, -1, windowKey)
                                     </tr>
                                 }
                                 else
@@ -161,14 +162,14 @@
                                     data-quasar-reorder-item="@(Rich is { RowReorderShown: true } ? string.Empty : null)"
                                     @onkeydown="EditKey(item)"
                                     @ondragover:preventDefault="@(Rich is { CanMoveRows: true })"
-                                    @ondrop="RowDrop(index)"
-                                    @attributes="RowAttributesFor(item)">
-                                    @RowCells(item, selected, index)
+                                    @ondrop="RowDrop(index, key)"
+                                    @attributes="RowAttributesFor(item, key)">
+                                    @RowCells(item, selected, index, key)
                                 </tr>
 
                                 @if (expanded && DetailTemplate is { } detail)
                                 {
-                                    <tr @key="(key, DetailKey)" class="quasar-table-detail">
+                                    <tr @key="(key ?? index, DetailKey)" class="quasar-table-detail">
                                         <td colspan="@ColumnSpan">@detail(item)</td>
                                     </tr>
                                 }
@@ -254,7 +255,7 @@
 
 @code {
     // The cells of one row. The row element itself sits in the loops above, so its key is matched among its siblings.
-    private RenderFragment RowCells(T item, bool selected, int index) => @<text>
+    private RenderFragment RowCells(T item, bool selected, int index, object? key) => @<text>
         @if (SelectionMode != QuasarTableSelectionMode.None)
         {
             <td class="quasar-table-select">
@@ -274,7 +275,7 @@
             <td class="quasar-table-handle">
                 <span class="quasar-table-grip" draggable="@(grid.CanMoveRows ? "true" : "false")" aria-hidden="true"
                       title="@(grid.CanMoveRows ? RowMoveHint : grid.RowReorderBlockedLabel)"
-                      @ondragstart="grid.RowDragStartHandler(index, item)" @ondragend="grid.RowDragEndHandler"><QuasarIcon Icon="@QuasarIcons.DragIndicator" /></span>
+                      @ondragstart="grid.RowDragStartHandler(index, item, key)" @ondragend="grid.RowDragEndHandler"><QuasarIcon Icon="@QuasarIcons.DragIndicator" /></span>
                 <button type="button" id="@grid.RowButtonId(position, "up")" class="quasar-icon-button quasar-table-move"
                         title="@(grid.CanMoveRows ? grid.MoveUpText(name) : grid.RowReorderBlockedLabel)"
                         aria-label="@grid.MoveUpText(name)"
@@ -342,7 +343,7 @@
         _ => "quasar-table-groupheading",
     };
 
-    private EventCallback<DragEventArgs> RowDrop(int index) => Rich is { } grid ? grid.RowDropHandler(index) : default;
+    private EventCallback<DragEventArgs> RowDrop(int index, object? key) => Rich is { } grid ? grid.RowDropHandler(index, key) : default;
 
     // The cells of one row for columns that own their cells. They are plain elements, because the table draws them itself.
     private RenderFragment OwnedCells(T item) => @<text>

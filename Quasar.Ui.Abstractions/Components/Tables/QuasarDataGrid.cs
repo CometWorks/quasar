@@ -341,6 +341,7 @@ public class QuasarDataGrid<T> : QuasarTable<T>
     // so a value that keeps changing keeps flashing: the same class would not restart the animation.
     private const int FlashMilliseconds = 1500;
     private readonly Dictionary<(string Row, string Column), (long Started, bool Odd)> _flash = [];
+    private readonly List<(string Row, string Column)> _expiredFlashes = [];
 
     // The clock comes from the app's services (tests register a fake one), as for the other timed parts of the kit.
     private TimeProvider? _time;
@@ -397,9 +398,18 @@ public class QuasarDataGrid<T> : QuasarTable<T>
         if (!HighlightChanges)
             return;
 
-        (_previousText, _nextText) = (_nextText, new Dictionary<(string Row, string Column), string?>());
+        // The two dictionaries trade places, and the one that is now to be filled is emptied, so a render allocates none.
+        (_previousText, _nextText) = (_nextText, _previousText);
+        _nextText.Clear();
 
-        foreach (var expired in _flash.Where(entry => FlashOver(entry.Value.Started)).Select(entry => entry.Key).ToList())
+        _expiredFlashes.Clear();
+        foreach (var (key, flash) in _flash)
+        {
+            if (FlashOver(flash.Started))
+                _expiredFlashes.Add(key);
+        }
+
+        foreach (var expired in _expiredFlashes)
             _flash.Remove(expired);
     }
 
@@ -843,21 +853,65 @@ public class QuasarDataGrid<T> : QuasarTable<T>
 
     internal string RowButtonId(int position, string direction) => $"{_rowReorderId}-{direction}-{position.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
 
-    internal EventCallback<DragEventArgs> RowDragStartHandler(int index, T item) => CanMoveRows
-        ? EventCallback.Factory.Create<DragEventArgs>(this, () =>
+    // A row with a usable key (the text KeyOf gave) keeps one start and one drop handler while it is drawn, and they find the row by
+    // its key when the event comes. A row without one (no RowKey, or a key that is missing or given twice) gets handlers that hold
+    // its place. The end of a drag does not depend on the row, so one handler serves every row.
+    internal EventCallback<DragEventArgs> RowDragStartHandler(int index, T item, object? key = null)
+    {
+        if (!CanMoveRows)
+            return default;
+
+        if (key is string text)
+        {
+            var handlers = HandlersFor(text);
+            return handlers.DragStart ??= EventCallback.Factory.Create<DragEventArgs>(this, () => BeginRowDrag(text));
+        }
+
+        return EventCallback.Factory.Create<DragEventArgs>(this, () =>
         {
             _dragRow = RowPosition(index);
             _dragItem = item;
-        })
-        : default;
+        });
+    }
+
+    private void BeginRowDrag(string key)
+    {
+        if (!TryCurrentIndex(key, out var local))
+            return;
+
+        _dragRow = RowPosition(local);
+        _dragItem = _items[local];
+    }
+
+    private EventCallback<DragEventArgs>? _dragEndHandler;
 
     internal EventCallback<DragEventArgs> RowDragEndHandler => CanMoveRows
-        ? EventCallback.Factory.Create<DragEventArgs>(this, EndDrag)
+        ? _dragEndHandler ??= EventCallback.Factory.Create<DragEventArgs>(this, EndDrag)
         : default;
 
-    internal EventCallback<DragEventArgs> RowDropHandler(int index) => CanMoveRows
-        ? EventCallback.Factory.Create<DragEventArgs>(this, () => DropRowAsync(RowPosition(index)))
-        : default;
+    internal EventCallback<DragEventArgs> RowDropHandler(int index, object? key = null)
+    {
+        if (!CanMoveRows)
+            return default;
+
+        if (key is string text)
+        {
+            var handlers = HandlersFor(text);
+            return handlers.Drop ??= EventCallback.Factory.Create<DragEventArgs>(this, () => DropRowByKeyAsync(text));
+        }
+
+        return EventCallback.Factory.Create<DragEventArgs>(this, () => DropRowAsync(RowPosition(index)));
+    }
+
+    // A row that is gone by the time of the drop ends the drag and moves nothing.
+    private Task DropRowByKeyAsync(string key)
+    {
+        if (TryCurrentIndex(key, out var local))
+            return DropRowAsync(RowPosition(local));
+
+        EndDrag();
+        return Task.CompletedTask;
+    }
 
     internal async Task DropRowAsync(int target)
     {

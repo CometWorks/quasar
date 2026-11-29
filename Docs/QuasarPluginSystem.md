@@ -1048,21 +1048,13 @@ Changes that need a plugin to be recompiled:
   `async Task<QuasarValidationResult>` becomes
   `async ValueTask<QuasarValidationResult>`. A plain `string` result still
   counts as an error.
-- `QuasarProgress`, `QuasarOperationLoader` and `StableRows<T>` moved from the
-  namespace `Quasar.Components.Shared` (in `Quasar.Client`) to
-  `Quasar.Ui.Components` (in `Quasar.Ui.Abstractions`), and `StableRows<T>` was
-  renamed `QuasarStableRows<T>` to carry the `Quasar` prefix like every other
-  type in the kit. Quasar no longer forwards the old names, so a plugin built
-  against v1.7.1.25 or an earlier release that uses any of them fails to load
-  that type until it is recompiled. Change `@using Quasar.Components.Shared`
+- `QuasarProgress` and `QuasarOperationLoader` moved from the namespace
+  `Quasar.Components.Shared` (in `Quasar.Client`) to `Quasar.Ui.Components` (in
+  `Quasar.Ui.Abstractions`). Quasar no longer forwards the old names, so a plugin
+  built against v1.7.1.25 or an earlier release that uses either of them fails to
+  load that type until it is recompiled. Change `@using Quasar.Components.Shared`
   (or the full name `Quasar.Components.Shared.QuasarProgress`) to
-  `@using Quasar.Ui.Components`, change `StableRows<Row>` to
-  `QuasarStableRows<Row>` (for example
-  `new StableRows<Row>(row => row.Id)` becomes
-  `new QuasarStableRows<Row>(row => row.Id)`), and recompile.
-  `QuasarStableRows<T>.Reuse` now returns `List<T>` instead of
-  `IReadOnlyList<T>`; code that keeps the result as an `IReadOnlyList<T>`
-  compiles unchanged.
+  `@using Quasar.Ui.Components`, and recompile.
 
 ### Native dialogs and toasts
 
@@ -1157,6 +1149,14 @@ example for each control.
   `QuasarCopyablePath`, `QuasarIcon`, `QuasarIconButton`, and `QuasarIcons`.
   `QuasarCopyablePath` shows a path with a copy button and reports the result
   through `IQuasarToastService`.
+- `QuasarStableRows<T>` (in `Quasar.Ui.Components`) keeps row objects the same
+  instances across rebuilds while their content is unchanged. Use it for a list
+  that keys each row by its object (`@key="item"`) and is rebuilt from fresh copies on
+  each update, so the rows and their popovers are not recreated. `new
+  QuasarStableRows<Row>(row => row.Id)` takes the row's id, and `Reuse(rows)` returns
+  a read-only list that belongs to the helper: do not change it (`ToList()` makes a copy), and
+  the same snapshot given again returns the same list. The kit's tables key rows by
+  `RowKey` or position, so they do not need it.
 - More form controls: `QuasarMultiSelect<T>` (a checkbox list in a popover),
   `QuasarDateField` and `QuasarTimeField` (`DateOnly?` and `TimeOnly?`, with
   `Min`, `Max` and, for time, `StepSeconds`; a typed date or time outside `Min` or

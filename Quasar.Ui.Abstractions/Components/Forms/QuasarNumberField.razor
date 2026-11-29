@@ -102,7 +102,10 @@
 
     private string? DisplayText => _editText ?? ToText(CurrentValue);
 
-    private RenderFragment NumberInput =>
+    private RenderFragment? _numberInput;
+
+    // Built once: the template reads the field's current state each time it is drawn, so one delegate serves every render.
+    private RenderFragment NumberInput => _numberInput ??=
         @<input @key="_resetKey"
                 @attributes="AdditionalAttributes"
                 id="@FieldId"

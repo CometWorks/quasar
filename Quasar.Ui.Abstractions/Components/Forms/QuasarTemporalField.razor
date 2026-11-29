@@ -98,7 +98,10 @@
         base.OnInitialized();
     }
 
-    private RenderFragment TemporalInput =>
+    private RenderFragment? _temporalInput;
+
+    // Built once: the template reads the field's current state each time it is drawn, so one delegate serves every render.
+    private RenderFragment TemporalInput => _temporalInput ??=
         @<input @key="_resetKey"
                 @attributes="AdditionalAttributes"
                 id="@FieldId"

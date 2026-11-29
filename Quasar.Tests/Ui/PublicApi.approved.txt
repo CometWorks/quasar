@@ -1029,7 +1029,7 @@ class Quasar.Ui.Components.QuasarSpinner : Quasar.Ui.Components.QuasarStyledComp
   new()
   protected override System.Void OnParametersSet()
 sealed class Quasar.Ui.Components.QuasarStableRows`1<T> where T : class
-  System.Collections.Generic.List<T> Reuse(System.Collections.Generic.IEnumerable<T> items)
+  System.Collections.Generic.IReadOnlyList<T> Reuse(System.Collections.Generic.IEnumerable<T> items)
   new(System.Func<T, System.String> key)
 sealed class Quasar.Ui.Components.QuasarStepItem : System.IEquatable<Quasar.Ui.Components.QuasarStepItem>
   Microsoft.AspNetCore.Components.RenderFragment Content { get; init; }

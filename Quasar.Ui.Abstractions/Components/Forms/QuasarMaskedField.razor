@@ -33,7 +33,10 @@
     /// <summary>A required field must fill every slot of the mask.</summary>
     protected override bool IsEmpty(string value) => !QuasarMask.IsComplete(Mask, value);
 
-    private RenderFragment MaskedInput =>
+    private RenderFragment? _maskedInput;
+
+    // Built once: the template reads the field's current state each time it is drawn, so one delegate serves every render.
+    private RenderFragment MaskedInput => _maskedInput ??=
         @<input @key="_resetKey"
                 @attributes="AdditionalAttributes"
                 id="@FieldId"

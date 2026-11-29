@@ -146,13 +146,13 @@
     // position). RowKey is asked once for each record in a render, not once for every field of every record.
     private string?[] _recordRawKeys = [];
 
-    private object[] _recordKeys = [];
+    private object?[] _recordKeys = [];
 
     private void ReadRecordKeys()
     {
         var count = Math.Max(0, LastRecord - FirstRecord + 1);
         _recordRawKeys = new string?[count];
-        _recordKeys = new object[count];
+        _recordKeys = new object?[count];
         BeginRowKeys();
         for (var offset = 0; offset < count; offset++)
         {
@@ -223,7 +223,7 @@
                     var title = RecordTitle(item);
                     <th @key="_recordKeys[index - FirstRecord]" data-quasar-win-index="@(Windowed ? index : null)" aria-colindex="@(Windowed ? index + 2 : null)" scope="col" class="@(IsSelected(item) ? "is-selected" : null)"
                         data-quasar-reorder-item="@(RowReorderShown ? string.Empty : null)"
-                        @ondragover:preventDefault="@CanMoveRows" @ondrop="RowDropHandler(index)">
+                        @ondragover:preventDefault="@CanMoveRows" @ondrop="RowDropHandler(index, _recordKeys[index - FirstRecord])">
                         @if (SelectionMode != QuasarTableSelectionMode.None)
                         {
                             <input type="@(SelectionMode == QuasarTableSelectionMode.Single ? "radio" : "checkbox")"
@@ -237,7 +237,7 @@
                         {
                             <span class="quasar-table-grip" draggable="@(CanMoveRows ? "true" : "false")" aria-hidden="true"
                                   title="@(CanMoveRows ? RowMoveHint : RowReorderBlockedLabel)"
-                                  @ondragstart="RowDragStartHandler(index, item)" @ondragend="RowDragEndHandler"><QuasarIcon Icon="@QuasarIcons.DragIndicator" /></span>
+                                  @ondragstart="RowDragStartHandler(index, item, _recordKeys[index - FirstRecord])" @ondragend="RowDragEndHandler"><QuasarIcon Icon="@QuasarIcons.DragIndicator" /></span>
                             <button type="button" id="@RowButtonId(position, "up")" class="quasar-icon-button quasar-table-move"
                                     title="@(CanMoveRows ? MoveUpText(title) : RowReorderBlockedLabel)"
                                     aria-label="@MoveUpText(title)"

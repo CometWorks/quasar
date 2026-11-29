@@ -113,6 +113,8 @@ else
 
     private string? LinkRel => QuasarAttributes.LinkRel(LinkTarget, QuasarAttributes.Text(AdditionalAttributes, "rel"));
 
+    private bool _reportedHref;
+
     private QuasarWarnings? _warnings;
 
     // Reports mistakes in the page's parameters to the host's log, once per mistake; created on the first one.
@@ -121,8 +123,9 @@ else
     /// <inheritdoc />
     protected override void OnParametersSet()
     {
-        if (Href is not null && !QuasarUrlSafety.IsSafeHref(Href))
-            Warnings.Once("href", "Quasar QuasarButton: Href is not an address the kit follows (use a relative path, or an http, https, mailto or tel address), so it is drawn as a link that cannot be followed.");
+        // Written once for each instance that is given a refused address, not once for the control type.
+        QuasarUrlSafety.WarnWhileRefused(Href is not null && !QuasarUrlSafety.IsSafeHref(Href), Warnings,
+            "Quasar QuasarButton: Href is not an address the kit follows (use a relative path, or an http, https, mailto or tel address), so it is drawn as a link that cannot be followed.", ref _reportedHref);
     }
 
     private bool IsNavigable => !Disabled && !Loading && QuasarUrlSafety.IsSafeHref(Href);

@@ -145,6 +145,25 @@ public sealed class QuasarS1FixLeftTests
     }
 
     [Fact]
+    public void EachInstanceWithARefusedAddressWritesItsOwnWarningOnce()
+    {
+        var (context, log) = Logged();
+        using var _ = context;
+
+        var first = context.Render<QuasarButton>(p => p.Add(x => x.Href, "javascript:one"));
+        context.Render<QuasarButton>(p => p.Add(x => x.Href, "javascript:one"));
+        first.Render(p => p.Add(x => x.Href, "javascript:one").Add(x => x.Disabled, true));
+        context.Render<QuasarListItem>(p => p.Add(x => x.Href, "javascript:one"));
+        context.Render<QuasarListItem>(p => p.Add(x => x.Href, "javascript:one"));
+        context.Render<QuasarAvatar>(p => p.Add(x => x.Name, "Ann").Add(x => x.ImageUrl, "javascript:one"));
+        context.Render<QuasarAvatar>(p => p.Add(x => x.Name, "Bob").Add(x => x.ImageUrl, "javascript:one"));
+
+        Assert.Equal(2, log.Entries.Count(line => line.Category == "QuasarButton" && line.Message.Contains("Href is not an address", StringComparison.Ordinal)));
+        Assert.Equal(2, log.Entries.Count(line => line.Category == "QuasarListItem" && line.Message.Contains("Href is not an address", StringComparison.Ordinal)));
+        Assert.Equal(2, log.Entries.Count(line => line.Category == "QuasarAvatar" && line.Message.Contains("ImageUrl is not an address", StringComparison.Ordinal)));
+    }
+
+    [Fact]
     public void AnIconButtonAListItemABreadcrumbTrailAndAnAvatarWriteAWarningForARefusedAddress()
     {
         var (context, log) = Logged();

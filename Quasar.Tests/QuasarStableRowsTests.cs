@@ -60,4 +60,36 @@ public sealed class QuasarStableRowsTests
 
         Assert.NotSame(result[0], result[1]);
     }
+    [Fact]
+    public void TheSameSnapshotGivenAgainReturnsTheSameList()
+    {
+        var rows = new QuasarStableRows<Row>(row => row.Id);
+        var snapshot = new List<Row> { new() { Id = "a", Name = "A" }, new() { Id = "b", Name = "B" } };
+        var first = rows.Reuse(snapshot);
+
+        var again = rows.Reuse(snapshot);
+        var copy = rows.Reuse(new List<Row>(snapshot));
+
+        Assert.Same(first, again);
+        Assert.Same(first, copy);
+    }
+
+    [Fact]
+    public void RowsThatAreNotAListAreReadOnceAndReused()
+    {
+        var rows = new QuasarStableRows<Row>(row => row.Id);
+        var first = rows.Reuse([new() { Id = "a", Name = "A" }]);
+        var reads = 0;
+
+        IEnumerable<Row> Fresh()
+        {
+            reads++;
+            yield return new Row { Id = "a", Name = "A" };
+        }
+
+        var second = rows.Reuse(Fresh());
+
+        Assert.Equal(1, reads);
+        Assert.Same(first[0], second[0]);
+    }
 }

@@ -43,6 +43,7 @@ else
     private string _cssClass = "quasar-avatar";
     private (QuasarTone, QuasarSize, string?) _cssClassFor;
     private bool _cssClassBuilt;
+    private bool _reportedImage;
 
     /// <inheritdoc />
     protected override void OnParametersSet()
@@ -53,8 +54,10 @@ else
         if (string.IsNullOrWhiteSpace(Name))
             Warnings.Once("name", "Quasar QuasarAvatar: Name is empty, so the avatar has no accessible name and shows \"?\". Give every avatar a Name.");
 
-        if (!string.IsNullOrWhiteSpace(ImageUrl) && !QuasarUrlSafety.IsSafeImageSource(ImageUrl))
-            Warnings.Once("image", "Quasar QuasarAvatar: ImageUrl is not an address the kit draws (use a relative path, or an http or https address), so the initials are shown.");
+        // Written once for each avatar that is given a refused address, not once for the control type.
+        QuasarUrlSafety.WarnWhileRefused(!string.IsNullOrWhiteSpace(ImageUrl) && !QuasarUrlSafety.IsSafeImageSource(ImageUrl), Warnings,
+            "Quasar QuasarAvatar: ImageUrl is not an address the kit draws (use a relative path, or an http or https address), so the initials are shown.",
+            ref _reportedImage);
 
         // The initials and the class are built again only when their inputs change, not on every render.
         if (!_initialsBuilt || !string.Equals(Name, _initialsFor, StringComparison.Ordinal))

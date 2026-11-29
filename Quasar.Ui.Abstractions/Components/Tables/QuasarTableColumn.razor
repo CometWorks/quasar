@@ -325,7 +325,19 @@
 
     // A column in a group with no property of its own is keyed by the group's title and its own, so "CPU › Max" and "RAM › Max" do not
     // share a key and sort and filter together.
-    private string Key => SortKey ?? (_member is not null ? _member.Name : Group is { Title.Length: > 0 } group ? group.Title + " › " + EffectiveTitle : EffectiveTitle);
+    private string Key
+    {
+        get
+        {
+            if (SortKey is not null)
+                return SortKey;
+
+            if (_member is not null)
+                return _member.Name;
+
+            return Group is { Title.Length: > 0 } group ? group.Title + " › " + EffectiveTitle : EffectiveTitle;
+        }
+    }
 
     // Sortable false wins over a SortBy and a SortKey: the page said the column does not sort.
     private Func<T, object?>? EffectiveSortBy => Sortable ? SortBy ?? _member?.Get : null;

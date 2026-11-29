@@ -1138,9 +1138,9 @@ else
     public string? RequestedProfileId { get; set; }
 
     private IReadOnlyList<QuasarConfigProfile> Templates => _snapshot.Profiles;
-    private readonly QuasarStableRows<QuasarDevFolderSelection> _devFolderRows = new(folder => folder.FolderPath);
-    private readonly QuasarStableRows<QuasarPluginCatalogEntry> _catalogRows = new(entry => entry.PluginId);
-    private readonly QuasarStableRows<QuasarPluginHubStatus> _hubStatusRows = new(status => status.Hub.Key);
+    private readonly Quasar.Components.Shared.StableRows<QuasarDevFolderSelection> _devFolderRows = new(folder => folder.FolderPath);
+    private readonly Quasar.Components.Shared.StableRows<QuasarPluginCatalogEntry> _catalogRows = new(entry => entry.PluginId);
+    private readonly Quasar.Components.Shared.StableRows<QuasarPluginHubStatus> _hubStatusRows = new(status => status.Hub.Key);
     private IReadOnlyList<QuasarDevFolderSelection> GlobalDevFolders => _devFolderRows.Reuse(_snapshot.DevFolders);
     private IReadOnlyList<QuasarPluginCatalogEntry> CatalogEntries => _catalogRows.Reuse(_snapshot.Entries);
     private IReadOnlyList<QuasarPluginHubStatus> HubStatuses => _hubStatusRows.Reuse(_snapshot.HubStatuses);

@@ -67,6 +67,7 @@
     // drawing, so the component adds no lifecycle overrides to its public surface.
     private int _trailVersion;
     private QuasarBreadcrumbItem[] _seenTrail = [];
+    private bool _reportedHref;
 
     private QuasarWarnings? _warnings;
 
@@ -83,14 +84,14 @@
         _trailVersion++;
 
         // Counted with the trail, so it is written when the trail changes, not on every draw.
-        for (var index = 0; index < items.Count - 1; index++)
-        {
-            if (!string.IsNullOrWhiteSpace(items[index].Href) && !QuasarUrlSafety.IsSafeHref(items[index].Href))
-            {
-                Warnings.Once("href", "Quasar QuasarBreadcrumbs: an item's Href is not an address the kit follows (use a relative path, or an http, https, mailto or tel address), so that item is drawn as plain text.");
-                break;
-            }
-        }
+        var refused = false;
+        for (var index = 0; index < items.Count - 1 && !refused; index++)
+            refused = !string.IsNullOrWhiteSpace(items[index].Href) && !QuasarUrlSafety.IsSafeHref(items[index].Href);
+
+        // Written once for each trail that holds a refused address, not once for the control type.
+        QuasarUrlSafety.WarnWhileRefused(refused, Warnings,
+            "Quasar QuasarBreadcrumbs: an item's Href is not an address the kit follows (use a relative path, or an http, https, mailto or tel address), so that item is drawn as plain text.",
+            ref _reportedHref);
     }
 
     // The most items shown: 0 for all, otherwise at least the first item and the current page.

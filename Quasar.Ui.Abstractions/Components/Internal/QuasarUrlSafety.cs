@@ -5,6 +5,26 @@ namespace Quasar.Ui.Components;
 /// </summary>
 internal static class QuasarUrlSafety
 {
+    /// <summary>
+    /// Writes <paramref name="message"/> as a warning once for the component instance that calls it: when its address is
+    /// refused, and again only after the address was accepted in between. <paramref name="reported"/> is the instance's own flag, so
+    /// two instances each write one line. The message never holds the address, which can carry a secret.
+    /// </summary>
+    internal static void WarnWhileRefused(bool refused, QuasarWarnings warnings, string message, ref bool reported)
+    {
+        if (!refused)
+        {
+            reported = false;
+            return;
+        }
+
+        if (reported)
+            return;
+
+        reported = true;
+        warnings.Warning(message);
+    }
+
     public static bool IsSafeHref(string? href)
     {
         if (string.IsNullOrWhiteSpace(href))

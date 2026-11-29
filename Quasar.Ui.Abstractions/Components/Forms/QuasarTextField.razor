@@ -101,7 +101,10 @@
         return SetValueAsync(string.Empty);
     }
 
-    private RenderFragment SingleLineInput =>
+    private RenderFragment? _singleLineInput;
+
+    // Built once: the template reads the field's current state each time it is drawn, so one delegate serves every render.
+    private RenderFragment SingleLineInput => _singleLineInput ??=
         @<input
                 @attributes="AdditionalAttributes"
                 id="@FieldId"

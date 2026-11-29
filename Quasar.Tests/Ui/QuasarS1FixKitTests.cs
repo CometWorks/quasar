@@ -593,7 +593,7 @@ public sealed class QuasarS1FixKitTests
         Assert.Equal(reads, CountedRow.Reads);
         Assert.Same(first[0], third[0]);
         Assert.Same(first[1], third[1]);
-        Assert.NotSame(second, third);
+        Assert.Same(second, third);
     }
 
     [Fact]
