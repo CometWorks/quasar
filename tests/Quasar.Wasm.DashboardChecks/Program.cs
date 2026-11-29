@@ -155,6 +155,8 @@ static async Task<int> RunFixtureAsync()
     catalog.UsePluginStaticAssets(app);
     catalog.ConfigurePluginEndpoints(app);
     app.MapQuasarSdk().MapDashboardAccess();
+    // quasar-sdk.js asks /api/health before it treats a failed call as an outage (#472); the fixture is always up.
+    app.MapGet("/api/health", () => Results.Json(new { status = "ok" }));
     if (!string.IsNullOrEmpty(peer)) app.MapQuasarRtc();
     else app.MapPost("/_quasar/sdk/v1/rtc/attempts", () => Results.Problem(statusCode: 503, detail: "The fixture has no direct peer.")).RequireAuthorization();
     app.MapGet("/fixture/login", async (HttpContext c) =>
