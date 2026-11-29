@@ -3,11 +3,11 @@
 
 <div class="quasar-tabs @Class" @attributes="AdditionalAttributes">
     <div class="quasar-tablist" role="tablist" aria-orientation="horizontal" @onkeydown="OnKeyDownAsync">
-        @for (var index = 0; index < Items.Count; index++)
+        @for (var index = 0; index < _items.Count; index++)
         {
             var position = index;
-            var item = Items[position];
-            var selected = IsActive(item);
+            var item = _items[position];
+            var selected = position == ActivePosition;
             <button type="button"
                     role="tab"
                     id="@TabId(position)"
@@ -15,38 +15,71 @@
                     aria-selected="@(selected ? "true" : "false")"
                     aria-controls="@(selected ? PanelId(position) : null)"
                     tabindex="@(selected ? "0" : "-1")"
+                    disabled="@item.Disabled"
+                    title="@item.Tooltip"
                     @ref="_buttons[position]"
-                    @onclick="() => SelectAsync(item, false)">@item.Title</button>
+                    @onclick="() => SelectAsync(position, false)">
+                @if (!string.IsNullOrWhiteSpace(item.Icon))
+                {
+                    <QuasarIcon Icon="@item.Icon" />
+                }
+                @item.Title
+            </button>
         }
     </div>
 
-    @if (ActiveItem is { } active)
+    @if (ActivePosition is var active && active >= 0 && _items[active].Listed is { } listed)
     {
-        var activeIndex = ActiveIndex;
         <div class="quasar-tabpanel"
              role="tabpanel"
-             id="@PanelId(activeIndex)"
-             aria-labelledby="@TabId(activeIndex)"
+             id="@PanelId(active)"
+             aria-labelledby="@TabId(active)"
              tabindex="0">
-            @active.Content
+            @listed.Content
         </div>
     }
+
+    <CascadingValue Value="this" IsFixed="true">@ChildContent</CascadingValue>
 </div>
 
 @code {
     private readonly string _baseId = $"quasar-tabs-{Guid.NewGuid():n}";
+    private readonly List<QuasarTabPanel> _panels = [];
+    private List<Entry> _items = [];
     private ElementReference[] _buttons = [];
     private string? _activeId;
     private string? _lastActiveParameter;
+    private int? _lastActiveIndexParameter;
+    private int? _pendingIndex;
+    private int _nextPanelId;
+
+    // A tab from Tabs (Listed) or from a QuasarTabPanel child (Panel).
+    private sealed record Entry(string Id, string Title, string? Icon, bool Disabled, string? Tooltip,
+        QuasarTabItem? Listed, QuasarTabPanel? Panel);
 
     /// <summary>Tabs rendered in order. Only the active tab's content is rendered.</summary>
     [Parameter] public IReadOnlyList<QuasarTabItem>? Tabs { get; set; }
+
+    /// <summary>
+    /// <see cref="QuasarTabPanel"/> tabs declared in markup. They follow <see cref="Tabs"/>,
+    /// in markup order.
+    /// </summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
 
     /// <summary>Controlled active tab id. The first tab is used when omitted.</summary>
     [Parameter] public string? ActiveTab { get; set; }
 
     /// <summary>Raised when the user selects a tab.</summary>
     [Parameter] public EventCallback<string?> ActiveTabChanged { get; set; }
+
+    /// <summary>
+    /// Controlled active tab position, counting <see cref="Tabs"/> first and then the
+    /// declared panels. Use either this or <see cref="ActiveTab"/>.
+    /// </summary>
+    [Parameter] public int? ActiveIndex { get; set; }
+
+    /// <summary>Raised with the new position when the user selects a tab.</summary>
+    [Parameter] public EventCallback<int> ActiveIndexChanged { get; set; }
 
     /// <summary>Additional class applied to the tab container.</summary>
     [Parameter] public string? Class { get; set; }
@@ -55,58 +88,118 @@
     [Parameter(CaptureUnmatchedValues = true)]
     public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
 
-    private IReadOnlyList<QuasarTabItem> Items => Tabs ?? [];
-
-    private int ActiveIndex
+    private int ActivePosition
     {
         get
         {
             var found = IndexOfId(_activeId);
-            return found >= 0 ? found : Items.Count == 0 ? -1 : 0;
+            return found >= 0 ? found : _items.Count == 0 ? -1 : 0;
         }
     }
 
-    private QuasarTabItem? ActiveItem
+    internal void RegisterPanel(QuasarTabPanel panel)
     {
-        get
+        panel.GeneratedId = $"panel-{_nextPanelId++}";
+        _panels.Add(panel);
+        Rebuild();
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    internal void UnregisterPanel(QuasarTabPanel panel)
+    {
+        if (_panels.Remove(panel))
         {
-            var index = ActiveIndex;
-            return index < 0 ? null : Items[index];
+            Rebuild();
+            _ = InvokeAsync(StateHasChanged);
         }
     }
 
-    private bool IsActive(QuasarTabItem item) =>
-        string.Equals(item.Id, ActiveItem?.Id, StringComparison.Ordinal);
+    // A panel's title or state changed: the tab list renders again.
+    internal void PanelChanged()
+    {
+        Rebuild();
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    internal bool IsActive(QuasarTabPanel panel)
+    {
+        var active = ActivePosition;
+        return active >= 0 && ReferenceEquals(_items[active].Panel, panel);
+    }
+
+    internal string PanelElementId(QuasarTabPanel panel) => PanelId(PositionOf(panel));
+
+    internal string TabElementId(QuasarTabPanel panel) => TabId(PositionOf(panel));
 
     /// <inheritdoc />
     protected override void OnParametersSet()
     {
+        Rebuild();
+
         if (ActiveTab is not null && !string.Equals(ActiveTab, _lastActiveParameter, StringComparison.Ordinal))
             _activeId = ActiveTab;
-
         _lastActiveParameter = ActiveTab;
 
-        if (_buttons.Length != Items.Count)
-            _buttons = new ElementReference[Items.Count];
-
-        if (IndexOfId(_activeId) < 0)
-            _activeId = Items.Count == 0 ? null : Items[0].Id;
+        if (ActiveIndex is { } index && index != _lastActiveIndexParameter)
+            _pendingIndex = index;
+        _lastActiveIndexParameter = ActiveIndex;
+        ApplyPendingIndex();
     }
 
-    private async Task SelectAsync(QuasarTabItem item, bool moveFocus)
+    private void Rebuild()
     {
+        var items = new List<Entry>((Tabs?.Count ?? 0) + _panels.Count);
+        foreach (var tab in Tabs ?? [])
+            items.Add(new Entry(tab.Id, tab.Title, null, false, null, tab, null));
+        foreach (var panel in _panels)
+            items.Add(new Entry(panel.EffectiveId, panel.Title, panel.Icon, panel.Disabled, panel.Tooltip, null, panel));
+
+        _items = items;
+        if (_buttons.Length != _items.Count)
+            _buttons = new ElementReference[_items.Count];
+
+        ApplyPendingIndex();
+
+        if (IndexOfId(_activeId) < 0)
+            _activeId = _items.Count == 0 ? null : _items[0].Id;
+    }
+
+    // An index can name a panel that has not registered yet; it applies once it has.
+    private void ApplyPendingIndex()
+    {
+        if (_pendingIndex is { } index && index >= 0 && index < _items.Count)
+        {
+            _activeId = _items[index].Id;
+            _pendingIndex = null;
+        }
+    }
+
+    private int PositionOf(QuasarTabPanel panel)
+    {
+        for (var index = 0; index < _items.Count; index++)
+        {
+            if (ReferenceEquals(_items[index].Panel, panel))
+                return index;
+        }
+
+        return -1;
+    }
+
+    private async Task SelectAsync(int position, bool moveFocus)
+    {
+        if (position < 0 || position >= _items.Count || _items[position].Disabled)
+            return;
+
+        var item = _items[position];
         if (!string.Equals(_activeId, item.Id, StringComparison.Ordinal))
         {
             _activeId = item.Id;
             await ActiveTabChanged.InvokeAsync(item.Id);
+            await ActiveIndexChanged.InvokeAsync(position);
         }
 
-        if (moveFocus)
-        {
-            var index = IndexOfId(item.Id);
-            if (index >= 0 && index < _buttons.Length)
-                await _buttons[index].FocusAsync();
-        }
+        if (moveFocus && position < _buttons.Length)
+            await _buttons[position].FocusAsync();
     }
 
     private int IndexOfId(string? id)
@@ -114,10 +207,9 @@
         if (id is null)
             return -1;
 
-        var items = Items;
-        for (var index = 0; index < items.Count; index++)
+        for (var index = 0; index < _items.Count; index++)
         {
-            if (string.Equals(items[index].Id, id, StringComparison.Ordinal))
+            if (string.Equals(_items[index].Id, id, StringComparison.Ordinal))
                 return index;
         }
 
@@ -125,25 +217,34 @@
     }
 
     // The dashboard script stops the browser from also scrolling the page for
-    // these keys. Without it the tabs still work.
+    // these keys. Without it the tabs still work. Disabled tabs are skipped.
     private async Task OnKeyDownAsync(KeyboardEventArgs args)
     {
-        var items = Items;
-        if (items.Count == 0)
+        var count = _items.Count;
+        if (count == 0)
             return;
 
-        var current = ActiveIndex;
-        var target = args.Key switch
+        var current = ActivePosition;
+        var (start, step) = args.Key switch
         {
-            "ArrowRight" => (current + 1) % items.Count,
-            "ArrowLeft" => (current - 1 + items.Count) % items.Count,
-            "Home" => 0,
-            "End" => items.Count - 1,
-            _ => -1,
+            "ArrowRight" => (current + 1, 1),
+            "ArrowLeft" => (current - 1, -1),
+            "Home" => (0, 1),
+            "End" => (count - 1, -1),
+            _ => (-1, 0),
         };
+        if (step == 0)
+            return;
 
-        if (target >= 0)
-            await SelectAsync(items[target], true);
+        for (var tries = 0; tries < count; tries++)
+        {
+            var target = ((start + step * tries) % count + count) % count;
+            if (!_items[target].Disabled)
+            {
+                await SelectAsync(target, true);
+                return;
+            }
+        }
     }
 
     private string TabId(int index) => $"{_baseId}-tab-{index}";

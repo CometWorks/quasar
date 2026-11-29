@@ -27,6 +27,7 @@
                   @oninput="InputHandler"
                   @onchange="OnChangeAsync"
                   @onblur="OnBlurAsync"
+                  @onkeydown="KeyDownHandler"
                   @attributes="AdditionalAttributes"></textarea>
     }
     else
@@ -70,6 +71,25 @@
     /// </summary>
     [Parameter] public bool Immediate { get; set; }
 
+    /// <summary>
+    /// Raised on key down. An <c>Immediate</c> field commits what was typed before Enter is
+    /// reported, so the handler sees the current value.
+    /// </summary>
+    [Parameter] public EventCallback<KeyboardEventArgs> OnKeyDown { get; set; }
+
+    // No handler, no event: a field without OnKeyDown sends nothing per key press.
+    private EventCallback<KeyboardEventArgs> KeyDownHandler => OnKeyDown.HasDelegate
+        ? EventCallback.Factory.Create<KeyboardEventArgs>(this, OnKeyDownAsync)
+        : default;
+
+    private async Task OnKeyDownAsync(KeyboardEventArgs args)
+    {
+        if (args.Key is "Enter" or "NumpadEnter")
+            await FlushPendingAsync();
+
+        await OnKeyDown.InvokeAsync(args);
+    }
+
     /// <summary>A decorative icon shown inside the start of a single-line field, such as a search glyph.</summary>
     [Parameter] public string? StartIcon { get; set; }
 
@@ -93,6 +113,7 @@
                @oninput="InputHandler"
                @onchange="OnChangeAsync"
                @onblur="OnBlurAsync"
+                  @onkeydown="KeyDownHandler"
                @attributes="AdditionalAttributes" />
     </text>;
 

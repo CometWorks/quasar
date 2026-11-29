@@ -83,7 +83,7 @@ public sealed class QuasarKitMigrationTests
         using var cut = context.Render<QuasarTable<Row>>(parameters => parameters
             .Add(p => p.Items, rows)
             .Add(p => p.ShowPager, false)
-            .Add(p => p.RowTemplate, row => builder => builder.AddContent(0, row.Name)));
+            .Add(p => p.RowTemplate, row => builder => Cell(builder, row.Name)));
 
         Assert.Equal(25, cut.FindAll("tbody tr").Count);
         Assert.Empty(cut.FindAll("button[aria-label='Next page']"));
@@ -104,12 +104,162 @@ public sealed class QuasarKitMigrationTests
                     (RenderFragment)(inner => inner.AddMarkupContent(0, "<input type=\"checkbox\" aria-label=\"Select all\" />")));
                 builder.CloseComponent();
             }))
-            .Add(p => p.RowTemplate, row => builder => builder.AddContent(0, row.Name)));
+            .Add(p => p.RowTemplate, row => builder => Cell(builder, row.Name)));
 
         var heading = cut.Find("th");
         Assert.Contains("narrow", heading.ClassList);
         Assert.NotNull(heading.QuerySelector("input[aria-label='Select all']"));
         Assert.DoesNotContain("Select<", heading.InnerHtml, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TabsListDeclaredPanelsAndHonourAnInitialIndexForALaterPanel()
+    {
+        using var context = new BunitContext();
+        using var cut = context.Render<QuasarTabs>(parameters => parameters
+            .Add(p => p.ActiveIndex, 1)
+            .Add(p => p.ChildContent, (RenderFragment)(builder =>
+            {
+                Panel(builder, 0, "First", "first body", disabled: false);
+                Panel(builder, 10, "Second", "second body", disabled: false);
+                Panel(builder, 20, "Third", "third body", disabled: true);
+            })));
+
+        var tabs = cut.FindAll("[role=tab]");
+        Assert.Equal(["First", "Second", "Third"], tabs.Select(tab => tab.TextContent.Trim()));
+        Assert.Equal("true", tabs[1].GetAttribute("aria-selected"));
+        Assert.True(tabs[2].HasAttribute("disabled"));
+        Assert.Contains("second body", cut.Markup, StringComparison.Ordinal);
+        Assert.DoesNotContain("first body", cut.Markup, StringComparison.Ordinal);
+
+        cut.FindAll("[role=tab]")[0].Click();
+        Assert.Contains("first body", cut.Markup, StringComparison.Ordinal);
+        Assert.DoesNotContain("second body", cut.Markup, StringComparison.Ordinal);
+
+        // Arrow keys skip the disabled tab and wrap around.
+        cut.Find("[role=tablist]").KeyDown(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "ArrowLeft" });
+        Assert.Equal("true", cut.FindAll("[role=tab]")[1].GetAttribute("aria-selected"));
+    }
+
+    [Fact]
+    public void TableSortsByItsInitialSortKeyOnceTheColumnRegisters()
+    {
+        using var context = new BunitContext();
+        using var cut = context.Render<QuasarTable<Row>>(parameters => parameters
+            .Add(p => p.Items, [new Row("Alpha"), new Row("Charlie"), new Row("Bravo")])
+            .Add(p => p.ShowPager, false)
+            .Add(p => p.InitialSortKey, "Name")
+            .Add(p => p.InitialSortDescending, true)
+            .Add(p => p.RowClass, (row, index) => index == 0 ? "first" : null)
+            .Add(p => p.HeaderContent, (RenderFragment)(builder =>
+            {
+                builder.OpenComponent<QuasarTableColumn<Row>>(0);
+                builder.AddAttribute(1, nameof(QuasarTableColumn<Row>.Title), "Name");
+                builder.AddAttribute(2, nameof(QuasarTableColumn<Row>.SortBy), (Func<Row, object?>)(row => row.Name));
+                builder.CloseComponent();
+            }))
+            .Add(p => p.RowTemplate, row => builder => Cell(builder, row.Name)));
+
+        cut.WaitForAssertion(() =>
+            Assert.Equal(["Charlie", "Bravo", "Alpha"], cut.FindAll("tbody tr").Select(row => row.TextContent)));
+        Assert.Equal(["Charlie", "Bravo", "Alpha"], cut.Instance.SortedItems.Select(row => row.Name));
+        Assert.Contains("first", cut.FindAll("tbody tr")[0].ClassList);
+        Assert.Equal("descending", cut.Find("th").GetAttribute("aria-sort"));
+    }
+
+    [Fact]
+    public async Task RowMouseClickReportsModifierKeys()
+    {
+        QuasarTableRowClickEventArgs<Row>? clicked = null;
+        using var context = new BunitContext();
+        using var cut = context.Render<QuasarTable<Row>>(parameters => parameters
+            .Add(p => p.Items, [new Row("Alpha"), new Row("Bravo")])
+            .Add(p => p.OnRowMouseClick, args => clicked = args)
+            .Add(p => p.RowTemplate, row => builder => Cell(builder, row.Name)));
+
+        await cut.FindAll("tbody tr")[1].ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs { CtrlKey = true });
+
+        Assert.NotNull(clicked);
+        Assert.Equal("Bravo", clicked.Item.Name);
+        Assert.Equal(1, clicked.Index);
+        Assert.True(clicked.Mouse.CtrlKey);
+        Assert.Contains("quasar-table-row-clickable", cut.FindAll("tbody tr")[0].ClassList);
+    }
+
+    [Theory]
+    [InlineData("13:45", 13, 45)]
+    [InlineData("", null, null)]
+    public void TimeFieldParsesTheNativeValue(string text, int? hours, int? minutes)
+    {
+        TimeSpan? value = TimeSpan.FromHours(1);
+        using var context = new BunitContext();
+        using var cut = context.Render<QuasarTimeField>(parameters => parameters
+            .Add(p => p.Label, "Time of day")
+            .Add(p => p.Value, value)
+            .Add(p => p.ValueChanged, next => value = next));
+
+        Assert.Equal("01:00", cut.Find("input[type=time]").GetAttribute("value"));
+        cut.Find("input").Change(text);
+        Assert.Equal(hours is null ? null : new TimeSpan(hours.Value, minutes!.Value, 0), value);
+    }
+
+    [Fact]
+    public void DateFieldParsesTheNativeValue()
+    {
+        DateTime? value = new DateTime(2026, 1, 2);
+        using var context = new BunitContext();
+        using var cut = context.Render<QuasarDateField>(parameters => parameters
+            .Add(p => p.Label, "From date")
+            .Add(p => p.Value, value)
+            .Add(p => p.ValueChanged, next => value = next));
+
+        Assert.Equal("2026-01-02", cut.Find("input[type=date]").GetAttribute("value"));
+        cut.Find("input").Change("2026-11-29");
+        Assert.Equal(new DateTime(2026, 11, 29), value);
+    }
+
+    [Fact]
+    public async Task ImmediateTextFieldCommitsTypedTextBeforeReportingEnter()
+    {
+        var value = "";
+        string? seenOnEnter = null;
+        using var context = new BunitContext();
+        IRenderedComponent<QuasarTextField>? cut = null;
+        cut = context.Render<QuasarTextField>(parameters => parameters
+            .Add(p => p.Label, "Message")
+            .Add(p => p.Value, value)
+            .Add(p => p.Immediate, true)
+            .Add(p => p.ValueChanged, next => value = next)
+            .Add(p => p.OnKeyDown, args => { if (args.Key == "Enter") seenOnEnter = value; }));
+
+        cut.Find("input").Input("hello");
+        await cut.Find("input").KeyDownAsync(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "Enter" });
+
+        Assert.Equal("hello", seenOnEnter);
+    }
+
+    [Fact]
+    public async Task ValidatorFromWrapsASynchronousCheck()
+    {
+        var validator = QuasarValidators.From<string>(text => text.Length < 3 ? "Too short." : null);
+        Assert.Equal(["Too short."], (await validator("ab", default)).Errors);
+        Assert.True((await validator("abc", default)).IsValid);
+    }
+
+    private static void Cell(RenderTreeBuilder builder, string text)
+    {
+        builder.OpenElement(0, "td");
+        builder.AddContent(1, text);
+        builder.CloseElement();
+    }
+
+    private static void Panel(RenderTreeBuilder builder, int sequence, string title, string body, bool disabled)
+    {
+        builder.OpenComponent<QuasarTabPanel>(sequence);
+        builder.AddAttribute(sequence + 1, nameof(QuasarTabPanel.Title), title);
+        builder.AddAttribute(sequence + 2, nameof(QuasarTabPanel.Disabled), disabled);
+        builder.AddAttribute(sequence + 3, nameof(QuasarTabPanel.ChildContent), (RenderFragment)(inner => inner.AddContent(0, body)));
+        builder.CloseComponent();
     }
 
     private static void Item(RenderTreeBuilder builder, int sequence, string value, string? text, bool disabled)

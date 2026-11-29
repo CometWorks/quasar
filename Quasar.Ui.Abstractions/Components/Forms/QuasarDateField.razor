@@ -1,0 +1,38 @@
+@namespace Quasar.Ui.Components
+@using System.Globalization
+@inherits QuasarFieldBase<DateTime?>
+
+@* A calendar date on a native <c>input type="date"</c>. The time part of the value is ignored. *@
+<div class="@FieldClass" aria-busy="@(IsValidating ? "true" : null)">
+    @if (!string.IsNullOrWhiteSpace(Label))
+    {
+        <label class="quasar-input-label" for="@FieldId">
+            @Label
+            @if (Required)
+            {
+                <span class="quasar-input-required" aria-hidden="true">*</span>
+            }
+        </label>
+    }
+
+    <input id="@FieldId"
+           type="date"
+           disabled="@Disabled"
+           readonly="@ReadOnly"
+           aria-invalid="@(Errors.Count > 0 ? "true" : null)"
+           aria-describedby="@DescribedBy"
+           value="@Format(CurrentValue)"
+           @onchange="OnChangeAsync"
+           @onblur="OnBlurAsync"
+           @attributes="AdditionalAttributes" />
+
+    <QuasarFieldMessages Hint="@Hint" HintId="@HintId" MessagesId="@MessagesId" Errors="@Errors" />
+</div>
+
+@code {
+    private static string Format(DateTime? value) => value?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? string.Empty;
+
+    private static DateTime? Parse(string? text) => string.IsNullOrWhiteSpace(text) ? null : DateTime.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) ? date : null;
+
+    private Task OnChangeAsync(ChangeEventArgs args) => SetValueAsync(Parse(args.Value?.ToString()));
+}

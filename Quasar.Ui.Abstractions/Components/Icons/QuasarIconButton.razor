@@ -1,7 +1,7 @@
 @namespace Quasar.Ui.Components
 @if (Href is not null && QuasarUrlSafety.IsSafeHref(Href))
 {
-    <a class="quasar-icon-button @Class" href="@Href" title="@Label" aria-label="@Label"><QuasarIcon Icon="@Icon" TrustedMarkup="@TrustedMarkup" />@if (ShowLabel) { <span>@(Text ?? Label)</span> }</a>
+    <a class="quasar-icon-button @Class" href="@Href" target="@Target" rel="@(Target == "_blank" ? "noopener noreferrer" : null)" title="@Label" aria-label="@Label"><QuasarIcon Icon="@Icon" TrustedMarkup="@TrustedMarkup" />@if (ShowLabel) { <span>@(Text ?? Label)</span> }</a>
 }
 else if (Href is null)
 {
@@ -17,6 +17,9 @@ else if (Href is null)
     /// are rendered; other schemes are ignored.
     /// </summary>
     [Parameter] public string? Href { get; set; }
+
+    /// <summary>Link target for <see cref="Href"/>, for example <c>_blank</c> to open a new tab.</summary>
+    [Parameter] public string? Target { get; set; }
     [Parameter] public string? Class { get; set; }
     [Parameter] public bool Disabled { get; set; }
     [Parameter] public string? Text { get; set; }

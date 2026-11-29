@@ -31,8 +31,8 @@
                             var item = _items[index];
                             var key = KeyOf(item, index);
                             <tr @key="key"
-                                class="@(OnRowClick.HasDelegate ? "quasar-table-row quasar-table-row-clickable" : "quasar-table-row")"
-                                @onclick="RowClickHandler(item)">@RowTemplate(item)</tr>
+                                class="@RowCss(item, index)"
+                                @onclick="RowClickHandler(item, index)">@RowTemplate(item)</tr>
 
                             @if (DetailTemplate is not null && IsExpanded?.Invoke(item) == true)
                             {
@@ -78,6 +78,7 @@
     private readonly Dictionary<string, SortRegistration> _sorters = new(StringComparer.Ordinal);
     private readonly HashSet<object> _columns = new(ReferenceEqualityComparer.Instance);
     private IReadOnlyList<T> _items = [];
+    private IReadOnlyList<T> _sortedAll = [];
     private CancellationTokenSource? _load;
     private int _generation;
     private int _page = 1;
@@ -128,6 +129,30 @@
     /// Controls inside the row should stop click propagation.
     /// </summary>
     [Parameter] public EventCallback<T> OnRowClick { get; set; }
+
+    /// <summary>
+    /// Raised with the row, its index on the page and the mouse details, for example to
+    /// extend a selection with Ctrl or Shift. Raised after <see cref="OnRowClick"/>.
+    /// </summary>
+    [Parameter] public EventCallback<QuasarTableRowClickEventArgs<T>> OnRowMouseClick { get; set; }
+
+    /// <summary>
+    /// The sort key, a column's <c>SortKey</c> or <c>Title</c>, that orders the rows when the
+    /// table first renders.
+    /// </summary>
+    [Parameter] public string? InitialSortKey { get; set; }
+
+    /// <summary>Sorts by <see cref="InitialSortKey"/> in descending order.</summary>
+    [Parameter] public bool InitialSortDescending { get; set; }
+
+    /// <summary>Extra CSS classes for a row, given the row and its index on the page.</summary>
+    [Parameter] public Func<T, int, string?>? RowClass { get; set; }
+
+    /// <summary>
+    /// Every row in display order, across all pages, after sorting. With
+    /// <see cref="LoadData"/> it holds only the loaded page.
+    /// </summary>
+    public IReadOnlyList<T> SortedItems => _sortedAll;
 
     /// <summary>Content shown when there are no rows.</summary>
     [Parameter] public RenderFragment? EmptyContent { get; set; }
@@ -204,6 +229,12 @@
     /// <inheritdoc />
     protected override async Task OnInitializedAsync()
     {
+        if (!string.IsNullOrWhiteSpace(InitialSortKey))
+        {
+            _sortKey = InitialSortKey;
+            _descending = InitialSortDescending;
+        }
+
         if (LoadData is not null)
             await LoadAsync();
 
@@ -253,8 +284,26 @@
     /// Records that <paramref name="owner"/> can sort by <paramref name="key"/>. The
     /// selector sorts in-memory rows; it is null when <see cref="LoadData"/> sorts.
     /// </summary>
-    internal void RegisterSort(object owner, string key, Func<T, object?>? selector) =>
+    internal void RegisterSort(object owner, string key, Func<T, object?>? selector)
+    {
+        var registered = _sorters.TryGetValue(key, out var previous) && previous.Selector is not null;
         _sorters[key] = new SortRegistration(owner, selector);
+
+        // The initial sort is set before the columns exist. Once its column provides a
+        // selector, sort the in-memory rows by it.
+        if (!registered && selector is not null && LoadData is null
+            && string.Equals(_sortKey, key, StringComparison.Ordinal))
+        {
+            _ = InvokeAsync(() =>
+            {
+                if (_disposed)
+                    return;
+                ApplyLocal();
+                SortChanged?.Invoke();
+                StateHasChanged();
+            });
+        }
+    }
 
     /// <summary>
     /// Withdraws <paramref name="owner"/>'s registration of <paramref name="key"/>. When
@@ -330,10 +379,23 @@
         await LoadAsync();
     }
 
-    private EventCallback<MouseEventArgs> RowClickHandler(T item) =>
-        OnRowClick.HasDelegate
-            ? EventCallback.Factory.Create<MouseEventArgs>(this, () => OnRowClick.InvokeAsync(item))
+    private EventCallback<MouseEventArgs> RowClickHandler(T item, int index) =>
+        OnRowClick.HasDelegate || OnRowMouseClick.HasDelegate
+            ? EventCallback.Factory.Create<MouseEventArgs>(this, async mouse =>
+            {
+                await OnRowClick.InvokeAsync(item);
+                await OnRowMouseClick.InvokeAsync(new QuasarTableRowClickEventArgs<T>(item, index, mouse));
+            })
             : default;
+
+    private string RowCss(T item, int index)
+    {
+        var classes = OnRowClick.HasDelegate || OnRowMouseClick.HasDelegate
+            ? "quasar-table-row quasar-table-row-clickable"
+            : "quasar-table-row";
+        var extra = RowClass?.Invoke(item, index);
+        return string.IsNullOrWhiteSpace(extra) ? classes : classes + " " + extra;
+    }
 
     // Rows are matched by position unless the caller supplies a stable key.
     // Using the row object itself would throw when two rows compare equal.
@@ -356,11 +418,13 @@
             // Unsorted rows are paged in place, without copying the whole list.
             _totalItems = list.Count;
             _page = ClampPage(_page);
+            _sortedAll = list;
             _items = ShowPager ? Slice(list) : list;
             return;
         }
 
         var all = source.ToList();
+        _sortedAll = all;
         _totalItems = all.Count;
         _page = ClampPage(_page);
         _items = ShowPager ? Slice(all) : all;
@@ -417,6 +481,7 @@
                 return;
 
             _items = data.Items;
+            _sortedAll = data.Items;
             _totalItems = data.TotalItems;
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested)

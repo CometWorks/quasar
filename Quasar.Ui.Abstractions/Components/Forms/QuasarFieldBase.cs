@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
 
 namespace Quasar.Ui.Components;
 
@@ -87,6 +88,9 @@ public abstract class QuasarFieldBase<T> : ComponentBase, IQuasarField, IDisposa
     /// field is not valid.
     /// </summary>
     [Parameter] public string? ErrorText { get; set; }
+
+    /// <summary>Raised when the field loses focus, after any pending value is committed.</summary>
+    [Parameter] public EventCallback<FocusEventArgs> OnBlur { get; set; }
 
     /// <summary>Placeholder text for the native input.</summary>
     [Parameter] public string? Placeholder { get; set; }
@@ -289,6 +293,18 @@ public abstract class QuasarFieldBase<T> : ComponentBase, IQuasarField, IDisposa
         {
             StateHasChanged();
         }
+
+        await OnBlur.InvokeAsync(new FocusEventArgs { Type = "blur" });
+    }
+
+    /// <summary>Commits a value typed into an <c>Immediate</c> field before its pause has elapsed.</summary>
+    protected async Task FlushPendingAsync()
+    {
+        if (!_pending)
+            return;
+
+        CancelCommitTimer();
+        await CommitAsync();
     }
 
     /// <inheritdoc />
