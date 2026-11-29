@@ -8,46 +8,46 @@
 
 <PageTitle>Updates</PageTitle>
 
-@if (_loadError is not null) { <MudAlert Severity="Severity.Error">@_loadError</MudAlert> }
-@if (_snapshot is null) { <MudProgressCircular Indeterminate="true" /> } else {
+@if (_loadError is not null) { <QuasarInlineNotice Severity="QuasarSeverity.Error" Variant="QuasarInlineNoticeVariant.Text">@_loadError</QuasarInlineNotice> }
+@if (_snapshot is null) { <QuasarProgress Label="Loading" Indeterminate="true" /> } else {
 <div class="quasar-layout quasar-gap-3">
     <div class="quasar-layout quasar-layout-row quasar-align-center quasar-gap-2">
         <DashboardPageHeading Section="Tools & settings">
             <Title>Updates</Title>
             <Description>Manage Quasar, cluster packages, and dedicated server runtimes.</Description>
         </DashboardPageHeading>
-        <MudSpacer />
-        <MudButton Variant="Variant.Outlined"
-                   Color="Color.Primary"
-                   StartIcon="@Icons.Material.Filled.Upgrade"
+        <span class="quasar-spacer" aria-hidden="true"></span>
+        <QuasarButton
+                   StartIcon="@QuasarIcons.Upgrade"
+                   Tone="QuasarTone.Primary"
                    Disabled="_busy"
                    OnClick="CheckNowAsync">
             Check Quasar
-        </MudButton>
+        </QuasarButton>
     </div>
 
-    <MudAlert Severity="@GetStatusSeverity()" Variant="Variant.Outlined">
+    <QuasarInlineNotice Severity="@GetStatusSeverity()">
         @_snapshot.Message
-    </MudAlert>
+    </QuasarInlineNotice>
 
-    <MudAlert Severity="@(_snapshot.RestartCapability.CanRestart ? Severity.Success : Severity.Info)" Variant="Variant.Outlined">
+    <QuasarInlineNotice Severity="@(_snapshot.RestartCapability.CanRestart ? QuasarSeverity.Success : QuasarSeverity.Info)">
         <strong>@_snapshot.RestartCapability.Supervisor</strong>: @_snapshot.RestartCapability.Detail
         @if (!_snapshot.RestartCapability.CanRestart)
         {
             <p>@_snapshot.RestartCapability.Repair See advanced recovery for status and migration instructions.</p>
         }
-    </MudAlert>
+    </QuasarInlineNotice>
     @if (_snapshot.Operation is { } operation)
     {
-        <MudAlert Severity="@(operation.Stage == "Failed" ? Severity.Error : Severity.Info)" Variant="Variant.Outlined">
+        <QuasarInlineNotice Severity="@(operation.Stage == "Failed" ? QuasarSeverity.Error : QuasarSeverity.Info)">
             <strong>Quasar @operation.Version · @operation.Stage</strong>: @operation.Message
             <p class="quasar-type-caption">Operation @operation.Id · @FormatTimestamp(operation.UpdatedAtUtc)</p>
-        </MudAlert>
+        </QuasarInlineNotice>
     }
 
     @if (!string.IsNullOrWhiteSpace(_snapshot.Options.BootstrapVersion))
     {
-        <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined">
+        <QuasarInlineNotice Severity="QuasarSeverity.Warning">
             This legacy worker needs the complete Quasar package to install native Quasar and updater services. Install the current release directly; no intermediate release is required.
             <p><a href="https://github.com/CometWorks/quasar/blob/main/Docs/QuasarUpdates.md#migrating-existing-installations" target="_blank" rel="noopener noreferrer">Read the migration instructions</a>. Save worlds and stop the old installation before running the new installer.</p>
             @if (_snapshot.Operation is { PackageDirectory.Length: > 0 } migration)
@@ -55,16 +55,16 @@
                 <p>Prepared package:</p>
                 <CopyablePath Value="@migration.PackageDirectory" />
             }
-        </MudAlert>
+        </QuasarInlineNotice>
     }
 
     @if (_snapshot.AppSettingsConflict)
     {
-        <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined">
+        <QuasarInlineNotice Severity="QuasarSeverity.Warning">
             appsettings.json could not be merged automatically. Compare the current and incoming files, choose a starting point, edit the final file if needed, then save it.
-        </MudAlert>
+        </QuasarInlineNotice>
 
-        <section class="quasar-panel pa-4">
+        <section class="quasar-panel quasar-pa-4">
             <div class="quasar-layout quasar-gap-2">
                 <h2 class="quasar-text quasar-type-h6">appsettings.json conflict</h2>
                 @if (!string.IsNullOrWhiteSpace(_snapshot.AppSettingsConflictPath))
@@ -72,69 +72,60 @@
                     <CopyablePath Value="@_snapshot.AppSettingsConflictPath" />
                 }
 
-                <MudGrid Spacing="2">
-                    <MudItem xs="12" md="6">
+                <div class="quasar-grid quasar-gap-2">
+                    <div class="quasar-col-12 quasar-col-md-6">
                         <div class="quasar-layout quasar-gap-1">
-                            <MudTextField T="string"
-                                          Value="_currentAppSettingsText"
-                                          Label="Current appsettings.json"
-                                          Variant="Variant.Outlined"
+                            <QuasarTextField Multiline
                                           Lines="14"
-                                          Sizing="InputSizing.Auto"
-                                          MaxLines="10000"
-                                          FullWidth="true"
-                                          ReadOnly="true" />
-                            <MudButton Variant="Variant.Outlined"
-                                       Color="Color.Primary"
-                                       StartIcon="@Icons.Material.Filled.ArrowDownward"
+                                          Value="@(_currentAppSettingsText)"
+                                          Label="Current appsettings.json"
+                                          ReadOnly="true"
+ />
+                            <QuasarButton
+                                       StartIcon="@QuasarIcons.ArrowDownward"
+                                       Tone="QuasarTone.Primary"
                                        Disabled="_busy || string.IsNullOrWhiteSpace(_currentAppSettingsText)"
                                        OnClick="TakeCurrentAppSettings">
                                 Take current
-                            </MudButton>
+                            </QuasarButton>
                         </div>
-                    </MudItem>
-                    <MudItem xs="12" md="6">
+                    </div>
+                    <div class="quasar-col-12 quasar-col-md-6">
                         <div class="quasar-layout quasar-gap-1">
-                            <MudTextField T="string"
-                                          Value="_incomingAppSettingsText"
-                                          Label="Incoming appsettings.json"
-                                          Variant="Variant.Outlined"
+                            <QuasarTextField Multiline
                                           Lines="14"
-                                          Sizing="InputSizing.Auto"
-                                          MaxLines="10000"
-                                          FullWidth="true"
-                                          ReadOnly="true" />
-                            <MudButton Variant="Variant.Outlined"
-                                       Color="Color.Primary"
-                                       StartIcon="@Icons.Material.Filled.ArrowDownward"
+                                          Value="@(_incomingAppSettingsText)"
+                                          Label="Incoming appsettings.json"
+                                          ReadOnly="true"
+ />
+                            <QuasarButton
+                                       StartIcon="@QuasarIcons.ArrowDownward"
+                                       Tone="QuasarTone.Primary"
                                        Disabled="_busy || string.IsNullOrWhiteSpace(_incomingAppSettingsText)"
                                        OnClick="TakeIncomingAppSettings">
                                 Take incoming
-                            </MudButton>
+                            </QuasarButton>
                         </div>
-                    </MudItem>
-                    <MudItem xs="12">
-                        <MudTextField T="string"
+                    </div>
+                    <div class="quasar-col-12">
+                        <QuasarTextField Multiline
+                                      Lines="18"
                                       @bind-Value="_resolvedAppSettingsText"
                                       Label="Final appsettings.json"
-                                      Variant="Variant.Outlined"
-                                      Lines="18"
-                                      Sizing="InputSizing.Auto"
-                                      MaxLines="10000"
-                                      FullWidth="true"
                                       Disabled="_busy"
-                                      Immediate="true" />
-                    </MudItem>
-                </MudGrid>
+                                      Immediate="true"
+ />
+                    </div>
+                </div>
 
                 <div class="quasar-layout quasar-layout-row quasar-gap-2">
-                    <MudButton Variant="Variant.Filled"
-                               Color="Color.Primary"
-                               StartIcon="@Icons.Material.Filled.Save"
+                    <QuasarButton Variant="QuasarVariant.Filled"
+                               Tone="QuasarTone.Primary"
+                               StartIcon="@QuasarIcons.Save"
                                Disabled="_busy || string.IsNullOrWhiteSpace(_resolvedAppSettingsText)"
                                OnClick="SaveAppSettingsResolutionAsync">
                         Save resolution
-                    </MudButton>
+                    </QuasarButton>
                 </div>
             </div>
         </section>
@@ -142,88 +133,87 @@
 
     @if (_includePrerelease)
     {
-        <MudAlert Severity="Severity.Error" Variant="Variant.Filled">
+        <QuasarInlineNotice Severity="QuasarSeverity.Error" Variant="QuasarInlineNoticeVariant.Filled">
             Prerelease updates are enabled. This should not be used by regular users. Builds from this stream may be unstable, may require manual recovery, and replace the complete Quasar application.
-        </MudAlert>
+        </QuasarInlineNotice>
     }
 
-    <MudGrid>
-        <MudItem xs="12">
-            <section class="quasar-panel pa-4">
+    <div class="quasar-grid">
+        <div class="quasar-col-12">
+            <section class="quasar-panel quasar-pa-4">
                 <div class="quasar-layout quasar-gap-3">
                     <h2 class="quasar-text quasar-type-h6">Update Quasar</h2>
                     <p>Running Quasar @_snapshot.CurrentVersion. The complete application package is verified before the updater stops and replaces Quasar. Running game servers stay alive.</p>
-                        <MudSelect T="string"
+                        <QuasarSelect T="string"
                                    Value="_selectedWebVersion"
                                    ValueChanged="HandleSelectedWebVersionChanged"
                                    Label="Version to install"
-                                   Variant="Variant.Outlined"
                                    Disabled="_busy">
                             @foreach (var release in _snapshot.WebReleases)
                             {
-                                <MudSelectItem T="string" Value="@release.Version">@FormatWebReleaseOption(release)</MudSelectItem>
+                                <QuasarSelectItem T="string" Value="@release.Version">@FormatWebReleaseOption(release)</QuasarSelectItem>
                             }
-                        </MudSelect>
+                        </QuasarSelect>
 
 
                     <div class="quasar-layout quasar-layout-row quasar-gap-2">
-                        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(!CanUpdateQuasar)" OnClick="UpdateQuasarAsync">Update Quasar</MudButton>
+                        <QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary" Disabled="@(!CanUpdateQuasar)" OnClick="UpdateQuasarAsync">Update Quasar</QuasarButton>
                         @if (_snapshot.Operation?.Stage is "Failed" or "Ready")
                         {
-                            <MudButton Variant="Variant.Outlined" Disabled="_busy" OnClick="RetryQuasarAsync">Retry update</MudButton>
+                            <QuasarButton Disabled="_busy" OnClick="RetryQuasarAsync">Retry update</QuasarButton>
                         }
                     </div>
                     <p class="quasar-type-caption">Progress and failures survive reconnects and restarts. Without verified native main and updater services, updates are staged for manual restart.</p>
                 </div>
             </section>
-        </MudItem>
-        <MudItem xs="12">
-            <details class="quasar-panel pa-4">
+        </div>
+        <div class="quasar-col-12">
+            <details class="quasar-panel quasar-pa-4">
                 <summary>Advanced recovery</summary>
                 <p>Use <code>Quasar update --status</code> to inspect the durable operation and <code>Quasar update --retry</code> after correcting a failure. The updater retains the complete previous application until the requested release passes health checks. Application data and running game servers are preserved.</p>
                 <p>Older Bootstrap installations must migrate using the complete platform package and its installer. A running application never rewrites its updater service.</p>
                 @if (!string.IsNullOrWhiteSpace(_snapshot.Options.BootstrapVersion) && _snapshot.Web?.AssetName == _snapshot.Options.WebAssetName)
                 {
                     <p>Legacy worker-only recovery keeps the existing Bootstrap and supervision. It does not migrate the installation to the unified application.</p>
-                    <MudButton Variant="Variant.Outlined" Disabled="_busy" OnClick="StageAsync">Stage legacy worker recovery</MudButton>
-                    <MudButton Variant="Variant.Outlined" Disabled="@(!CanActivateWebUpdate)" OnClick="ActivateAsync">Activate legacy worker recovery</MudButton>
+                    <QuasarButton Disabled="_busy" OnClick="StageAsync">Stage legacy worker recovery</QuasarButton>
+                    <QuasarButton Disabled="@(!CanActivateWebUpdate)" OnClick="ActivateAsync">Activate legacy worker recovery</QuasarButton>
                 }
             </details>
-        </MudItem>
+        </div>
 
         @if (_snapshot.Clusters.Rows.Length > 0)
         {
-        <MudItem xs="12">
-            <section class="quasar-panel pa-4">
+        <div class="quasar-col-12">
+            <section class="quasar-panel quasar-pa-4">
                 <div class="quasar-layout quasar-gap-2">
                     <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-justify-spacebetween quasar-gap-3">
                         <div>
                             <h2 class="quasar-text quasar-type-h6">Cluster packages</h2>
                             <p class="quasar-text quasar-type-body2">Latest release: @(_snapshot.Clusters.Version ?? "Unknown") · Last check: @FormatTimestamp(_snapshot.Clusters.LastCheckedUtc)</p>
                         </div>
-                        <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Refresh" Disabled="_clusterBusy" OnClick="CheckClusterNowAsync">Check cluster release</MudButton>
+                        <QuasarButton StartIcon="@QuasarIcons.Refresh" Tone="QuasarTone.Primary" Disabled="_clusterBusy" OnClick="CheckClusterNowAsync">Check cluster release</QuasarButton>
                     </div>
                     @if (_snapshot.Clusters.Error is { } error)
                     {
-                        <MudAlert Severity="Severity.Warning">@error</MudAlert>
+                        <QuasarInlineNotice Severity="QuasarSeverity.Warning" Variant="QuasarInlineNoticeVariant.Text">@error</QuasarInlineNotice>
                     }
-                    <MudTable Items="@_snapshot.Clusters.Rows" Dense="true" Hover="true">
-                        <HeaderContent><MudTh>Cluster</MudTh><MudTh>Selected package</MudTh><MudTh>Status</MudTh><MudTh>Action</MudTh></HeaderContent>
+                    <QuasarTable Items="@_snapshot.Clusters.Rows" Dense="true" Hover="true" ShowPager="false">
+                        <HeaderContent><QuasarTableColumn Title="Cluster" /><QuasarTableColumn Title="Selected package" /><QuasarTableColumn Title="Status" /><QuasarTableColumn Title="Action" /></HeaderContent>
                         <RowTemplate>
-                            <MudTd DataLabel="Cluster">@context.DisplayName</MudTd>
-                            <MudTd DataLabel="Selected package">@context.Version</MudTd>
-                            <MudTd DataLabel="Status">@(_snapshot.Clusters.Version is null ? "Release check pending or unavailable" : context.UpdateAvailable ? "Latest release differs" : "Latest release selected")</MudTd>
-                            <MudTd><MudButton Href="@($"clusters/{Uri.EscapeDataString(context.UniqueName)}")" Variant="Variant.Text">Open cluster</MudButton></MudTd>
+                            <QuasarTableCell Label="Cluster">@context.DisplayName</QuasarTableCell>
+                            <QuasarTableCell Label="Selected package">@context.Version</QuasarTableCell>
+                            <QuasarTableCell Label="Status">@(_snapshot.Clusters.Version is null ? "Release check pending or unavailable" : context.UpdateAvailable ? "Latest release differs" : "Latest release selected")</QuasarTableCell>
+                            <QuasarTableCell><QuasarButton Variant="QuasarVariant.Text" Href="@($"clusters/{Uri.EscapeDataString(context.UniqueName)}")">Open cluster</QuasarButton></QuasarTableCell>
                         </RowTemplate>
-                    </MudTable>
+                    </QuasarTable>
                     <span class="quasar-text quasar-type-caption">Release checks only notify. Open a cluster to stage and select the release, prepare it on the Hosts, and start its update.</span>
                 </div>
             </section>
-        </MudItem>
+        </div>
         }
 
-        <MudItem xs="12">
-            <section class="quasar-panel pa-4">
+        <div class="quasar-col-12">
+            <section class="quasar-panel quasar-pa-4">
                 <div class="quasar-layout quasar-gap-3">
                     <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-justify-spacebetween quasar-gap-2">
                         <div>
@@ -233,20 +223,20 @@
                             </p>
                         </div>
                         <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-gap-1">
-                            <MudButton Variant="Variant.Outlined"
-                                       Color="Color.Primary"
-                                       StartIcon="@Icons.Material.Filled.Refresh"
+                            <QuasarButton
+                                       StartIcon="@QuasarIcons.Refresh"
+                                       Tone="QuasarTone.Primary"
                                        Disabled="_runtimeBusy"
                                        OnClick="CheckMagnetarNowAsync">
                                 Check Magnetar
-                            </MudButton>
-                            <MudButton Variant="Variant.Outlined"
-                                       Color="Color.Primary"
-                                       StartIcon="@Icons.Material.Filled.Refresh"
+                            </QuasarButton>
+                            <QuasarButton
+                                       StartIcon="@QuasarIcons.Refresh"
+                                       Tone="QuasarTone.Primary"
                                        Disabled="_runtimeBusy"
                                        OnClick="CheckDedicatedServerNowAsync">
                                 Check Dedicated Server
-                            </MudButton>
+                            </QuasarButton>
                         </div>
                     </div>
 
@@ -254,19 +244,19 @@
                     {
                         <QuasarOperationLoader @key="component.Component" Title="@component.DisplayName" Message="@component.Message" Percent="@((double?)component.Percent)" />
                     }
-                    <MudTable Items="@ManagedRuntimeRows" Dense="true" Hover="true">
+                    <QuasarTable Items="@ManagedRuntimeRows" Dense="true" Hover="true" ShowPager="false">
                         <HeaderContent>
-                            <MudTh>Component</MudTh>
-                            <MudTh>Installed version</MudTh>
-                            <MudTh>Status</MudTh>
-                            <MudTh>Path</MudTh>
-                            <MudTh>Last check</MudTh>
+                            <QuasarTableColumn Title="Component" />
+                            <QuasarTableColumn Title="Installed version" />
+                            <QuasarTableColumn Title="Status" />
+                            <QuasarTableColumn Title="Path" />
+                            <QuasarTableColumn Title="Last check" />
                         </HeaderContent>
                         <RowTemplate>
-                            <MudTd DataLabel="Component">@context.DisplayName</MudTd>
-                            <MudTd DataLabel="Installed version">@FormatRuntimeVersion(context)</MudTd>
-                            <MudTd DataLabel="Status">@context.Message</MudTd>
-                            <MudTd DataLabel="Path">
+                            <QuasarTableCell Label="Component">@context.DisplayName</QuasarTableCell>
+                            <QuasarTableCell Label="Installed version">@FormatRuntimeVersion(context)</QuasarTableCell>
+                            <QuasarTableCell Label="Status">@context.Message</QuasarTableCell>
+                            <QuasarTableCell Label="Path">
                                 @if (!string.IsNullOrWhiteSpace(context.Path))
                                 {
                                     <CopyablePath Value="@context.Path" Inline="true" TextClass="" />
@@ -275,32 +265,31 @@
                                 {
                                     <p class="quasar-text quasar-type-body2">-</p>
                                 }
-                            </MudTd>
-                            <MudTd DataLabel="Last check">@if (context.LastCheckedUtc is { } time) { <time class="quasar-stacked-timestamp" datetime="@time.ToString("O")">@ViewerTime.FormatStacked(time)</time> } else { <text>never</text> }</MudTd>
+                            </QuasarTableCell>
+                            <QuasarTableCell Label="Last check">@if (context.LastCheckedUtc is { } time) { <time class="quasar-stacked-timestamp" datetime="@time.ToString("O")">@ViewerTime.FormatStacked(time)</time> } else { <text>never</text> }</QuasarTableCell>
                         </RowTemplate>
-                    </MudTable>
+                    </QuasarTable>
 
                     <hr class="quasar-divider" />
-                    <MudSelect T="DedicatedServerLaunchUpdateMode"
+                    <QuasarSelect T="DedicatedServerLaunchUpdateMode"
                                Value="_launchUpdateMode"
                                ValueChanged="HandleLaunchUpdateModeChanged"
                                Disabled="_runtimeBusy"
                                Label="Dedicated Server update on launch"
-                               Dense="true"
-                               Style="max-width: 420px;">
-                        <MudSelectItem T="DedicatedServerLaunchUpdateMode" Value="DedicatedServerLaunchUpdateMode.Skip">Skip - use installed as-is (fastest)</MudSelectItem>
-                        <MudSelectItem T="DedicatedServerLaunchUpdateMode" Value="DedicatedServerLaunchUpdateMode.Update">Update - check for a newer build (default)</MudSelectItem>
-                        <MudSelectItem T="DedicatedServerLaunchUpdateMode" Value="DedicatedServerLaunchUpdateMode.Validate">Validate - full re-check of every file (slowest)</MudSelectItem>
-                    </MudSelect>
+                               style="max-width: 420px;">
+                        <QuasarSelectItem T="DedicatedServerLaunchUpdateMode" Value="DedicatedServerLaunchUpdateMode.Skip">Skip - use installed as-is (fastest)</QuasarSelectItem>
+                        <QuasarSelectItem T="DedicatedServerLaunchUpdateMode" Value="DedicatedServerLaunchUpdateMode.Update">Update - check for a newer build (default)</QuasarSelectItem>
+                        <QuasarSelectItem T="DedicatedServerLaunchUpdateMode" Value="DedicatedServerLaunchUpdateMode.Validate">Validate - full re-check of every file (slowest)</QuasarSelectItem>
+                    </QuasarSelect>
                     <p class="quasar-text quasar-type-body2">
                         Controls what happens to an already-installed Dedicated Server when a server starts. Validate re-hashes the whole multi-GB install and adds minutes to every launch; Update only downloads when Steam reports a newer build.
                     </p>
                 </div>
             </section>
-        </MudItem>
+        </div>
 
-        <MudItem xs="12">
-            <section class="quasar-panel pa-4">
+        <div class="quasar-col-12">
+            <section class="quasar-panel quasar-pa-4">
                 <div class="quasar-layout quasar-gap-2">
                     <h2 class="quasar-text quasar-type-h6">Source</h2>
                     <p class="quasar-text quasar-type-body2">
@@ -316,92 +305,84 @@
                     <div class="quasar-layout quasar-gap-2">
                         <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-gap-1">
                             <h3 class="quasar-text quasar-type-subtitle1">GitHub token</h3>
-                            <MudChip T="string"
-                                     Size="Size.Small"
-                                     Variant="Variant.Outlined"
-                                     Color="@GetGitHubTokenChipColor()"
+                            <QuasarChip
+                                     Tone="@GetGitHubTokenChipColor()"
+                                     Size="QuasarSize.Small"
                                      Icon="@GetGitHubTokenChipIcon()">
                                 @FormatGitHubTokenStatus()
-                            </MudChip>
+                            </QuasarChip>
                         </div>
                         @if (!string.IsNullOrWhiteSpace(_snapshot.GitHubTokenWarning))
                         {
-                            <MudAlert Severity="@(_snapshot.GitHubTokenExpired ? Severity.Error : Severity.Warning)" Variant="Variant.Outlined" Dense="true">
+                            <QuasarInlineNotice Severity="@(_snapshot.GitHubTokenExpired ? QuasarSeverity.Error : QuasarSeverity.Warning)" Dense="true">
                                 @_snapshot.GitHubTokenWarning
-                            </MudAlert>
+                            </QuasarInlineNotice>
                         }
                         @if (!string.IsNullOrWhiteSpace(_snapshot.GitHubTokenVariableName))
                         {
-                            <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
+                            <QuasarInlineNotice Severity="QuasarSeverity.Info" Dense="true">
                                 @FormatGitHubTokenVariableNotice()
-                            </MudAlert>
+                            </QuasarInlineNotice>
                         }
                         <p class="quasar-text quasar-type-body2">
                             Add a GitHub personal access token so Quasar update checks use your account rate limit instead of the shared public IP limit.
                         </p>
-                        <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
+                        <QuasarInlineNotice Severity="QuasarSeverity.Info" Dense="true">
                             <div class="quasar-layout quasar-gap-1">
                                 <p class="quasar-text quasar-type-body2">
                                     Create a classic personal access token without any permissions:
                                 </p>
-                                <ol class="mud-typography mud-typography-body2 ma-0 pl-4">
+                                <ol class="quasar-type-body2 quasar-ma-0 quasar-pl-4">
                                     <li>Open GitHub's classic token creation page.</li>
                                     <li>Set Note to Quasar update checks and set an expiration you can renew before it ends.</li>
                                     <li>Do not select any scopes or permissions. Public release checks only need authentication for rate limiting.</li>
                                     <li>Generate the token, copy it once, paste it here, save it, then press Check Quasar.</li>
                                 </ol>
-                                <MudLink Href="https://github.com/settings/tokens/new"
-                                         Target="_blank"
-                                         Underline="Underline.Always"
-                                         Color="Color.Primary"
-                                         Typo="Typo.subtitle2">
+                                <a href="https://github.com/settings/tokens/new"
+                                         target="_blank">
                                     Open GitHub classic token page
-                                </MudLink>
+                                </a>
                             </div>
-                        </MudAlert>
+                        </QuasarInlineNotice>
                         <span class="quasar-text quasar-type-caption">
                             Stored encrypted in @_snapshot.Options.CredentialsFile with the same local Data Protection keyring used for the Steam Workshop API key.
                         </span>
                         <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-gap-2">
-                            <MudTextField
+                            <QuasarTextField
+                                StartIcon="@QuasarIcons.Key"
+                                InputType="QuasarTextInputType.Password"
                                 @bind-Value="_githubToken"
                                 Label="GitHub token"
-                                Variant="Variant.Outlined"
-                                InputType="InputType.Password"
                                 Immediate="true"
-                                Adornment="Adornment.Start"
-                                AdornmentIcon="@Icons.Material.Filled.Key"
                                 Disabled="_busy"
                                 Class="configs-search-field" />
-                            <MudButton Variant="Variant.Filled"
-                                       Color="Color.Primary"
-                                       StartIcon="@Icons.Material.Filled.Save"
+                            <QuasarButton Variant="QuasarVariant.Filled"
+                                       Tone="QuasarTone.Primary"
+                                       StartIcon="@QuasarIcons.Save"
                                        Disabled="_busy || string.IsNullOrWhiteSpace(_githubToken)"
                                        OnClick="SaveGitHubTokenAsync">
                                 Save token
-                            </MudButton>
-                            <MudButton Variant="Variant.Outlined"
-                                       Color="Color.Default"
-                                       StartIcon="@Icons.Material.Filled.DeleteOutline"
+                            </QuasarButton>
+                            <QuasarButton
+                                       StartIcon="@QuasarIcons.DeleteOutline"
                                        Disabled="_busy || !_snapshot.GitHubTokenSaved"
                                        OnClick="ClearGitHubTokenAsync">
                                 Clear
-                            </MudButton>
+                            </QuasarButton>
                         </div>
                     </div>
                     <hr class="quasar-divider" />
-                    <MudSwitch T="bool"
+                    <QuasarSwitch
                                Value="_includePrerelease"
                                ValueChanged="HandleIncludePrereleaseChanged"
                                Disabled="_busy"
-                               Color="Color.Error"
                                Label="Include prerelease versions" />
-                    <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true">
+                    <QuasarInlineNotice Severity="QuasarSeverity.Warning" Dense="true">
                         Prerelease versions are for testing only and should not be used by regular users.
-                    </MudAlert>
+                    </QuasarInlineNotice>
                     <label class="quasar-check"><input type="checkbox" checked="@_snapshot.Options.AutoApplyUpdates" disabled="@_busy" @onchange="HandleAutoApplyUpdatesChanged" />Automatically update Quasar</label>
                     <p class="quasar-muted quasar-caption">Applies matching releases after checks and restarts Quasar while keeping game servers online. Appsettings conflicts require manual resolution.</p>
-                    <MudCheckBox T="bool"
+                    <QuasarCheckbox
                                  Value="_autoStageWebUpdates"
                                  ValueChanged="HandleAutoStageWebUpdatesChanged"
                                  Disabled="_busy"
@@ -417,8 +398,8 @@
                     </p>
                 </div>
             </section>
-        </MudItem>
-    </MudGrid>
+        </div>
+    </div>
 </div>
 
 }
@@ -950,13 +931,13 @@
         }
     }
 
-    private Severity GetStatusSeverity() => _snapshot.Status switch
+    private QuasarSeverity GetStatusSeverity() => _snapshot.Status switch
     {
-        _ when _snapshot.AppSettingsConflict => Severity.Warning,
-        "Failed" => Severity.Error,
-        "Staged" => Severity.Success,
-        "UpdateQueued" or "Staging" or "Activating" => Severity.Info,
-        _ => _snapshot.Enabled ? Severity.Normal : Severity.Warning,
+        _ when _snapshot.AppSettingsConflict => QuasarSeverity.Warning,
+        "Failed" => QuasarSeverity.Error,
+        "Staged" => QuasarSeverity.Success,
+        "UpdateQueued" or "Staging" or "Activating" => QuasarSeverity.Info,
+        _ => _snapshot.Enabled ? QuasarSeverity.Normal : QuasarSeverity.Warning,
     };
 
     private string FormatTimestamp(DateTimeOffset? timestamp) => ViewerTime.Format(timestamp, "never");
@@ -1001,25 +982,25 @@
             : $"Quasar uses the GitHub token from the {_snapshot.GitHubTokenVariableName} environment variable " +
               "until a token is saved here.";
 
-    private Color GetGitHubTokenChipColor()
+    private QuasarTone GetGitHubTokenChipColor()
     {
         if (!_snapshot.GitHubTokenConfigured)
-            return Color.Warning;
+            return QuasarTone.Warning;
 
         if (_snapshot.GitHubTokenExpired)
-            return Color.Error;
+            return QuasarTone.Error;
 
-        return _snapshot.GitHubTokenExpiringSoon ? Color.Warning : Color.Success;
+        return _snapshot.GitHubTokenExpiringSoon ? QuasarTone.Warning : QuasarTone.Success;
     }
 
     private string GetGitHubTokenChipIcon()
     {
         if (!_snapshot.GitHubTokenConfigured)
-            return Icons.Material.Filled.KeyOff;
+            return QuasarIcons.KeyOff;
 
         return _snapshot.GitHubTokenExpired || _snapshot.GitHubTokenExpiringSoon
-            ? Icons.Material.Filled.Warning
-            : Icons.Material.Filled.Key;
+            ? QuasarIcons.Warning
+            : QuasarIcons.Key;
     }
 
     private bool IsUnderBootstrap => _snapshot.Options.IsUnderBootstrap;

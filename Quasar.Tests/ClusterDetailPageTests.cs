@@ -1,9 +1,9 @@
+using Quasar.Client.Ui;
 using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using MudBlazor.Services;
 using Quasar.Host.Contract.V1;
 using Quasar.Models;
 using Quasar.Client.Clusters;
@@ -71,7 +71,7 @@ public sealed class ClusterDetailPageTests
         try
         {
             await using var context = new OperationsBrowserContext();
-            context.Services.AddMudServices();
+            context.Services.AddQuasarUi();
             context.JSInterop.Mode = JSRuntimeMode.Loose;
             var auth = context.AddAuthorization();
             auth.SetAuthorized("operator");

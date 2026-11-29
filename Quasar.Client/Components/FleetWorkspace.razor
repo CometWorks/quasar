@@ -5,13 +5,11 @@
 @using Quasar.Components.Shared
 @using Quasar.Services
 @using Microsoft.JSInterop
-@using MudBlazor
 @using System.Text.Json
 @using Microsoft.AspNetCore.Components.Web
 @inject DashboardSdk Sdk
 @inject NavigationManager Navigation
-@inject IDialogService Dialogs
-@inject IQuasarDialogService QuasarDialogs
+@inject IQuasarDialogService Dialogs
 @inject IQuasarToastService Toasts
 @inject IJSRuntime JS
 
@@ -243,7 +241,7 @@ else
     </div>;
     private RenderFragment MoreActions(FleetRow r) => @<text>
             @if(Dashboard.EditServers||Dashboard.EditConfigs||Dashboard.ClusterManage){
-            <button class="quasar-icon-button" aria-label="@("More actions for "+r.DisplayName)" title="More server actions" popovertarget="@Menu(r)" style="anchor-name:@("--"+Menu(r))"><QuasarIcon Icon="@Icons.Material.Filled.MoreVert" TrustedMarkup="true" /></button>
+            <button class="quasar-icon-button" aria-label="@("More actions for "+r.DisplayName)" title="More server actions" popovertarget="@Menu(r)" style="anchor-name:@("--"+Menu(r))"><QuasarIcon Icon="@QuasarIcons.MoreVert" TrustedMarkup="true" /></button>
             <div id="@Menu(r)" popover="auto" class="quasar-server-menu" style="position-anchor:@("--"+Menu(r))"><strong>@r.DisplayName</strong>
                 @if(Dashboard.ClusterManage){<QuasarIconButton Label="Convert to cluster" ShowLabel="true" Icon="@QuasarIcons.AccountTree" Href="@("servers/"+Uri.EscapeDataString(r.UniqueName)+"/convert-to-cluster")" />}
                 @if(Dashboard.EditServers){
@@ -258,12 +256,12 @@ else
     private readonly string _id=Guid.NewGuid().ToString("N");
     private string Menu(FleetRow r)=>"fleet-"+_id+"-"+Convert.ToHexString(System.Text.Encoding.UTF8.GetBytes(r.UniqueName));
     private Task ConsoleAsync(FleetRow r,bool errors=false)=>Dialogs.ShowAsync<ServerConsoleDialog>($"Console — {r.DisplayName}",
-        new DialogParameters<ServerConsoleDialog>{{d=>d.UniqueName,r.UniqueName},{d=>d.InitialLogKind,errors ? r.ErrorLogKind ?? "server" : ""},{d=>d.InitialMode,errors ? "errors" : ""}},
-        new DialogOptions{FullWidth=true,MaxWidth=MaxWidth.ExtraLarge,CloseOnEscapeKey=true});
+        new QuasarDialogParameters<ServerConsoleDialog>{{d=>d.UniqueName,r.UniqueName},{d=>d.InitialLogKind,errors ? r.ErrorLogKind ?? "server" : ""},{d=>d.InitialMode,errors ? "errors" : ""}},
+        new QuasarDialogOptions{FullWidth=true,MaxWidth=QuasarDialogWidth.ExtraLarge,CloseOnEscapeKey=true});
     private async Task Editor(FleetRow r,bool clone)
     {
-        var d=await Dialogs.ShowAsync<FleetServerEditor>(clone?"Clone Server":"Edit Server",new DialogParameters<FleetServerEditor>{{p=>p.UniqueName,r.UniqueName},{p=>p.Clone,clone}},
-            new DialogOptions{FullWidth=true,MaxWidth=MaxWidth.Large,CloseOnEscapeKey=true});
+        var d=await Dialogs.ShowAsync<FleetServerEditor>(clone?"Clone Server":"Edit Server",new QuasarDialogParameters<FleetServerEditor>{{p=>p.UniqueName,r.UniqueName},{p=>p.Clone,clone}},
+            new QuasarDialogOptions{FullWidth=true,MaxWidth=QuasarDialogWidth.Large,CloseOnEscapeKey=true});
         if(await d.Result is {Canceled:false}) await Changed.InvokeAsync();
     }
     private async Task Lifecycle(FleetRow r,string operation)
@@ -274,7 +272,7 @@ else
         {
             if(operation is "servers.stop" or "fleet.kill" or "cluster.stop"){
                 bool force=operation=="fleet.kill";
-                if(await QuasarDialogs.ShowMessageBoxAsync(force?"Kill server?":"Gracefully stop?",force?$"Forcefully terminate {r.DisplayName}? Changes since its last save are lost.":$"Save and stop {r.DisplayName}?",yesText:force?"Kill process":"Stop",cancelText:"Cancel")!=true)return;
+                if(await Dialogs.ShowMessageBoxAsync(force?"Kill server?":"Gracefully stop?",force?$"Forcefully terminate {r.DisplayName}? Changes since its last save are lost.":$"Save and stop {r.DisplayName}?",yesText:force?"Kill process":"Stop",cancelText:"Cancel")!=true)return;
             }
             var target=new {r.UniqueName};
             if(operation=="cluster.start" && !await Sdk.RequestAsync<bool>("cluster.start.available",target)) throw new InvalidOperationException("Wait for a stable stopped Gateway before starting.");
@@ -293,10 +291,10 @@ else
         {
             var target=new FleetTarget(r.UniqueName,r.Revision);
             var paths=await Sdk.RequestAsync<FleetPaths>(delete?"fleet.delete.review":"fleet.template.review",target);
-            var options=new DialogOptions{FullWidth=true,MaxWidth=MaxWidth.Small,CloseOnEscapeKey=true};
+            var options=new QuasarDialogOptions{FullWidth=true,MaxWidth=QuasarDialogWidth.Small,CloseOnEscapeKey=true};
             if(delete)
             {
-                var p=new DialogParameters<ServerDeleteDialog>{{d=>d.Slug,r.UniqueName},{d=>d.FolderPath,paths.Directory},{d=>d.Confirm,true}};
+                var p=new QuasarDialogParameters<ServerDeleteDialog>{{d=>d.Slug,r.UniqueName},{d=>d.FolderPath,paths.Directory},{d=>d.Confirm,true}};
                 var confirm=await Dialogs.ShowAsync<ServerDeleteDialog>("Delete server?",p,options);
                 if(await confirm.Result is not {Canceled:false})return;
                 await Sdk.RequestAsync<bool>("fleet.delete",target);
@@ -306,7 +304,7 @@ else
             }
             else
             {
-                var p=new DialogParameters<WorldTemplateFromServerDialog>{{d=>d.DefaultName,$"{r.DisplayName} Snapshot {DateTime.Now:yyyy-MM-dd HHmm}"},
+                var p=new QuasarDialogParameters<WorldTemplateFromServerDialog>{{d=>d.DefaultName,$"{r.DisplayName} Snapshot {DateTime.Now:yyyy-MM-dd HHmm}"},
                     {d=>d.DefaultDescription,$"Created from stopped server '{r.UniqueName}'."},{d=>d.WorldPath,paths.World}};
                 var confirm=await Dialogs.ShowAsync<WorldTemplateFromServerDialog>("Create World Template",p,options);
                 if(await confirm.Result is not {Canceled:false,Data:WorldTemplateFromServerDialog.TemplateRequest request})return;

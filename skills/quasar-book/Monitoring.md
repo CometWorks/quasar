@@ -207,8 +207,8 @@ Quasar stores the list in `<data dir>/known-players.json` and the auto-clear set
 
 - Pick the server in **Server**. Only servers with a connected agent show chat. The page shows the agent's last 100 chat messages; Quasar does not store chat history. Multi-line messages, such as the reply of `!ess playerlist`, keep their line breaks here. Player names and the Discord relay still get a single line.
 - **Refresh** asks the agent for a new snapshot. **Save** and **Restart** act on the server (need `CanControlServers`). Cluster saves and restarts are done from the cluster details page.
-- The input box (needs `CanControlServers`) broadcasts to global chat. Messages appear from **Server**. Press Enter to send.
-- Text that starts with `!` switches the box to **Command text** and suggests matching chat commands registered on that server (Quasar.Agent and Magnetar plugin commands), up to 30 at a time.
+- The single-line input box (needs `CanControlServers`) broadcasts to global chat. Messages appear from **Server**. Press Enter to send.
+- Text that starts with `!` switches the box to **Command text** and suggests matching chat commands registered on that server (Quasar.Agent and Magnetar plugin commands), up to 30 at a time, in the browser's suggestion list under the box.
 - **Run** (or Enter) runs the command on the server as its console, with Owner rights. The players don't see the line. It and the command's replies show only in Quasar, as **Console** rows, and are not relayed to Discord. Announcements the command makes, like a restart countdown, still reach the players. Running commands needs a Magnetar release newer than 2.4.3.4; older ones answer "This Magnetar version can't run commands from Quasar. Update Magnetar."
 
 Quasar.Agent registers `!stop`, `!restart [seconds]` and `!quit` on standalone servers, and `!authorize` and the UI plugins' player commands (such as `!ask`) for every player on standalone servers and cluster nodes. They are described in [Servers](Servers.md#in-game-commands-from-quasaragent). Cluster nodes do not get the first three.
@@ -343,7 +343,7 @@ The status chip shows the bot state: Disabled, NotConfigured ("Bot token and gui
 
 ### Bot presence
 
-Under **Bot presence**: **Include all servers** or a selection (new servers are not added to a selection automatically; each cluster counts as one server), **Status indicator** (Automatic, Online, Idle, Do not disturb, Invisible), **Show activity text**, **Activity type** (Watching, Playing, Listening to, Competing in), and what the activity text includes: **Online server count**, **Player count**, **Issues and warnings**, **Server names**, **Server names and states**. A preview shows the result. Discord limits activity text to 128 characters. Quasar updates presence at most every 5 seconds.
+Under **Bot presence**: **Include all servers** or a selection, one checkbox per server under **Servers shown in presence** (new servers are not added to a selection automatically; each cluster counts as one server), **Status indicator** (Automatic, Online, Idle, Do not disturb, Invisible), **Show activity text**, **Activity type** (Watching, Playing, Listening to, Competing in), and what the activity text includes: **Online server count**, **Player count**, **Issues and warnings**, **Server names**, **Server names and states**. A preview shows the result. Discord limits activity text to 128 characters. Quasar updates presence at most every 5 seconds.
 
 ### Per-server bindings
 

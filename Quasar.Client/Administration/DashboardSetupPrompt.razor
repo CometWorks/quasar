@@ -1,5 +1,5 @@
 @inject DashboardSdk Sdk
-@inject IDialogService DialogService
+@inject IQuasarDialogService DialogService
 
 @code {
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -8,8 +8,8 @@
         try
         {
             if (await Sdk.RequestAsync<bool>("setup.prompt"))
-                await DialogService.ShowAsync<DashboardSetupDialog>("Set up administrator access", new DialogOptions
-                    { CloseOnEscapeKey = false, BackdropClick = false, FullWidth = true, MaxWidth = MaxWidth.Large });
+                await DialogService.ShowAsync<DashboardSetupDialog>("Set up administrator access", options: new QuasarDialogOptions
+                    { CloseOnEscapeKey = false, BackdropClick = false, FullWidth = true, MaxWidth = QuasarDialogWidth.Large });
         }
         catch (JSException) { /* The authorized /setup page also exposes the wizard. */ }
     }

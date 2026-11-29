@@ -1,5 +1,5 @@
 @using Quasar.Services.Discord
-<section class="quasar-panel pa-4">
+<section class="quasar-panel quasar-pa-4">
     <h2>Bot status: @Status</h2>
     <p class="quasar-muted">Read-only Discord integration. Bot credentials and console logs require editor access.</p>
     <dl>
@@ -11,7 +11,7 @@
 </section>
 @foreach (var server in Options.Servers)
 {
-    <section class="quasar-panel pa-4 mt-4">
+    <section class="quasar-panel quasar-pa-4 quasar-mt-4">
         <h2>@server.UniqueName @(server.IsCluster ? "(cluster)" : "")</h2>
         <dl>
             <dt>Command channel / prefix</dt><dd>@Channel(server.CommandChannelId) · @server.CommandPrefix</dd>

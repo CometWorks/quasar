@@ -2,6 +2,12 @@
 
 This assessment describes the 1.3.0 UI. In 1.7.0 the dashboard moved to Blazor WebAssembly in all hosting modes.
 
+**Status:** MudBlazor has been removed. Every page, dialog and toast uses the native
+control library in `Quasar.Ui.Abstractions` and the native dialog and toast hosts.
+The package, providers, CSS and JavaScript are gone. See the
+[MudBlazor removal plan](MudBlazorRemovalPlan.md) for what was done and what was
+deferred. The rest of this document is kept as the historical assessment.
+
 Removing MudBlazor is feasible without replacing Blazor Server or the supervisor
 backend. Budget approximately **30–45 engineering days** for one developer to
 migrate the core UI, preserve behavior, and complete regression checks. This is a
@@ -214,16 +220,14 @@ need an explicitly requested smoketest.
 The component-level inventory and phased removal plan are in
 [MudBlazor removal plan](MudBlazorRemovalPlan.md).
 
+MudBlazor is removed; the plan's status sections list what was deferred. What
+remains before release:
+
 | Area | Work remaining |
 | --- | --- |
-| Shared infrastructure | Native dialog and toast hosts, `Quasar.Ui.Abstractions`, and plugin build wiring are delivered; migrate the remaining `IDialogService`/`ISnackbar` consumers and installed plugins. |
-| Server management | Replace remaining behavioral Mud controls and dialog host in creation/edit/clone/deletion/import, world/template/profile dialogs, filesystem picker, and the native console. |
-| Configuration | Profiles, world templates, Workshop credentials, pending changes, PluginSdk schema editor, and plugin logs. |
-| Clusters and hosts | Guided setup/conversion/enrollment, cluster route/console/remove dialogs, deployment/content/fleet panels, and recovery workflows. |
-| Operational pages | Replace remaining behavioral controls/services in players, chat, entities, analytics, Discord, security, backup, plugin catalogs, updates, and route fallbacks; shared visual layout is migrated. |
-| Dependency removal | Remove Mud providers, services, packages, imports, CSS/JS, palette adapters, helper enums, parser, and legacy test selectors when their final consumers migrate. |
-| Release integration | Native viewer pin is merged in QuasarHub; update installed viewer packages through the catalog and coordinate other external plugins. |
-| Acceptance | Keyboard/focus/contrast and responsive checks across remaining workflows, then an explicitly requested real Quasar/server/Agent/plugin smoketest. |
+| External plugins | Recheck every QuasarHub catalog entry at its pinned commit for MudBlazor references and the old `Quasar.Components.Shared` icon names, and bump any pin that needs it, before releasing. |
+| Consolidation | The page skeleton (`QuasarPage`, `QuasarSection`), shared feature components and feature-folder moves from the plan are not done. Pages keep their existing markup on the native controls. |
+| Acceptance | Keyboard, focus, contrast and responsive checks across all workflows, screenshots at 390, 1440 and 1920 px in both modes, then an explicitly requested real Quasar, server, Agent and plugin smoketest. |
 
 The viewer and template changes have separate pull requests:
 [viewer #2](https://github.com/CometWorks/viewer/pull/2) and

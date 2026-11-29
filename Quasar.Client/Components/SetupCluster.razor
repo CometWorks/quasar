@@ -1,4 +1,3 @@
-@using MudBlazor
 @using Microsoft.JSInterop
 @using Quasar.Client.Fleet
 @using Quasar.Services
@@ -14,126 +13,138 @@
     <Title>Set up cluster</Title>
     <Description>Configure hosts, worlds, and capacity for a new cluster.</Description>
 </DashboardPageHeading>
-    <MudTabs KeepPanelsAlive="true" ActivePanelIndex="@(Register ? 1 : 0)">
-        <MudTabPanel Text="Create and deploy">
-            <MudStepper @bind-ActiveIndex="_setupStep" NonLinear="true" Vertical="true">
-                <ChildContent>
-                    <MudStep Title="Host enrollment" Disabled="_busy" Completed="HasConnectedHosts">
+    <QuasarTabs ActiveIndex="@(Register ? 1 : 0)">
+        <QuasarTabPanel Title="Create and deploy" KeepAlive>
+            <ol class="quasar-stepper">
+                <li class="quasar-step @(_setupStep == 0 ? "quasar-step-active" : null) @(HasConnectedHosts ? "quasar-step-complete" : null)">
+                    <button type="button" class="quasar-step-header" aria-current="@(_setupStep == 0 ? "step" : null)"
+                            disabled="@_busy" @onclick="@(() => _setupStep = 0)">
+                        <span class="quasar-step-marker" aria-hidden="true">@(HasConnectedHosts ? "✓" : "1")</span>Host enrollment
+                    </button>
+                    @* Every step stays rendered, so the enrollment form and entered settings survive moving between steps. *@
+                    <div class="quasar-step-content" hidden="@(_setupStep != 0)">
                         <div class="quasar-layout quasar-gap-3">
                             <p class="quasar-text quasar-type-body1">Use an available host machine, or add one for your cluster.</p>
-                            @if (_state?.HostError is not null) { <MudAlert Severity="Severity.Warning">@_state?.HostError</MudAlert> }
+                            @if (_state?.HostError is not null) { <QuasarInlineNotice Severity="QuasarSeverity.Warning" Variant="QuasarInlineNoticeVariant.Text">@_state?.HostError</QuasarInlineNotice> }
                             @foreach (var machine in _machines)
                             {
                                 <div class="quasar-layout quasar-layout-row quasar-align-center quasar-gap-2">
                                     <p class="quasar-text quasar-type-body1">@machine.Host.Name (@machine.Host.Address)</p>
-                                    <MudChip T="string" Size="Size.Small" Color="@(machine.Connected ? Color.Success : Color.Warning)">@(machine.Connected ? "Connected" : "Offline")</MudChip>
+                                    <QuasarChip Variant="QuasarVariant.Filled" Tone="@(machine.Connected ? QuasarTone.Success : QuasarTone.Warning)" Size="QuasarSize.Small">@(machine.Connected ? "Connected" : "Offline")</QuasarChip>
                                 </div>
                             }
                             @if (_state?.Enroll == true)
                             {
-                                    <MudExpansionPanels>
-                                        <MudExpansionPanel Text="Add host machine" @bind-Expanded="_showEnrollment">
+                                    <div class="quasar-disclosures">
+                                        <QuasarDisclosure Summary="Add host machine" @bind-Open="_showEnrollment">
                                             <HostEnrollmentForm />
-                                        </MudExpansionPanel>
-                                    </MudExpansionPanels>
+                                        </QuasarDisclosure>
+                                    </div>
                                 }
                             else
                             {
-                                    <MudAlert Severity="Severity.Info">A security administrator must enroll host machines. You can continue with an existing connected host machine.</MudAlert>
+                                    <QuasarInlineNotice Severity="QuasarSeverity.Info" Variant="QuasarInlineNoticeVariant.Text">A security administrator must enroll host machines. You can continue with an existing connected host machine.</QuasarInlineNotice>
                                 }
-                            @if (!HasConnectedHosts) { <MudAlert Severity="Severity.Info">Waiting for a host machine to connect. You can continue when a machine shows Connected.</MudAlert> }
+                            @if (!HasConnectedHosts) { <QuasarInlineNotice Severity="QuasarSeverity.Info" Variant="QuasarInlineNoticeVariant.Text">Waiting for a host machine to connect. You can continue when a machine shows Connected.</QuasarInlineNotice> }
                         </div>
-                    </MudStep>
-                    <MudStep Title="Configure and deploy" Disabled="@(_busy || !HasConnectedHosts && _request is null)">
-                        <div class="quasar-layout quasar-gap-3 pt-4">
+                    </div>
+                </li>
+                <li class="quasar-step @(_setupStep == 1 ? "quasar-step-active" : null)">
+                    <button type="button" class="quasar-step-header" aria-current="@(_setupStep == 1 ? "step" : null)"
+                            disabled="@(_busy || !HasConnectedHosts && _request is null)" @onclick="@(() => _setupStep = 1)">
+                        <span class="quasar-step-marker" aria-hidden="true">2</span>Configure and deploy
+                    </button>
+                    @* Every step stays rendered, so the enrollment form and entered settings survive moving between steps. *@
+                    <div class="quasar-step-content" hidden="@(_setupStep != 1)">
+                        <div class="quasar-layout quasar-gap-3 quasar-pt-4">
                             <p class="quasar-text quasar-type-body1">Quasar downloads the verified cluster release, prepares identical plugins and configuration, copies your world, and deploys it to the selected host machines. The finished cluster remains stopped until you choose Start.</p>
-                            <MudTextField T="string" Label="Cluster ID" @bind-Value="_id" Disabled="Locked" HelperText="A permanent ID for stored data, using letters, numbers, hyphens or underscores. Removed IDs cannot be reused." />
-                            <MudTextField T="string" Label="Server name" @bind-Value="_name" OnBlur="@(_ => EnsureNames())" Disabled="Locked" HelperText="The name shown to players and in Quasar. A blank name receives an editable generated suggestion." />
-                            <MudSelect T="string" Label="World template" @bind-Value="_world" Disabled="Locked" HelperText="Quasar converts a copy. The original template is preserved.">
-                                @foreach (var world in _state?.Worlds ?? []) { <MudSelectItem Value="world.Id">@world.Name</MudSelectItem> }
-                            </MudSelect>
-                            <MudSelect T="string" Label="Configuration profile" @bind-Value="_profile" Disabled="Locked" HelperText="Game settings, mods and plugin selection. New clusters start with the selected plugins' SDK defaults, shared across every node.">
-                                @foreach (var profile in _state?.Profiles ?? []) { <MudSelectItem Value="profile.Id">@profile.Name</MudSelectItem> }
-                            </MudSelect>
-                            <MudCheckBox T="bool" @bind-Value:get="_defaultPlugins" @bind-Value:set="SetDefaultPluginsAsync" Disabled="@(Locked || _confirmingDefaultPlugins)" Label="Enable the Bugfixes and Performance server plugins (recommended)" />
-                            <MudAlert Severity="@(_defaultPlugins ? Severity.Info : Severity.Warning)" Variant="Variant.Outlined" Dense="true">@DefaultPluginsRisk</MudAlert>
+                            <QuasarTextField Label="Cluster ID" @bind-Value="_id" Disabled="Locked" Hint="A permanent ID for stored data, using letters, numbers, hyphens or underscores. Removed IDs cannot be reused." />
+                            <QuasarTextField Label="Server name" @bind-Value="_name" Disabled="Locked" Hint="The name shown to players and in Quasar. A blank name receives an editable generated suggestion." OnBlur="@(_ => EnsureNames())" />
+                            <QuasarSelect T="string" Label="World template" @bind-Value="_world" Disabled="Locked" Hint="Quasar converts a copy. The original template is preserved.">
+                                @foreach (var world in _state?.Worlds ?? []) { <QuasarSelectItem Value="world.Id">@world.Name</QuasarSelectItem> }
+                            </QuasarSelect>
+                            <QuasarSelect T="string" Label="Configuration profile" @bind-Value="_profile" Disabled="Locked" Hint="Game settings, mods and plugin selection. New clusters start with the selected plugins' SDK defaults, shared across every node.">
+                                @foreach (var profile in _state?.Profiles ?? []) { <QuasarSelectItem Value="profile.Id">@profile.Name</QuasarSelectItem> }
+                            </QuasarSelect>
+                            <QuasarCheckbox @bind-Value:get="_defaultPlugins" @bind-Value:set="SetDefaultPluginsAsync" Disabled="@(Locked || _confirmingDefaultPlugins)" Label="Enable the Bugfixes and Performance server plugins (recommended)" />
+                            <QuasarInlineNotice Severity="@(_defaultPlugins ? QuasarSeverity.Info : QuasarSeverity.Warning)" Dense="true">@DefaultPluginsRisk</QuasarInlineNotice>
                             <p class="quasar-text quasar-type-caption">@DefaultPluginsHelp</p>
                             <h2 class="quasar-text quasar-type-h6">Host machines</h2>
                             <p class="quasar-text quasar-type-body2">Choose 1–32 regular nodes per selected host machine, with at least two in total. The Cluster Gateway host machine also runs the Cluster Registry and World Authority. Clusters on multiple host machines need mutually reachable LAN/VPN addresses; Quasar also needs to reach the Cluster Registry admin port.</p>
                             @foreach (var machine in _machines)
                             {
                                 <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-gap-3">
-                                    <MudCheckBox T="bool" @bind-Value="machine.Selected" Disabled="Locked" Label="@($"{machine.Host.Name} ({machine.Host.Address})")" />
-                                    <MudChip T="string" Size="Size.Small" Color="@(machine.Connected ? Color.Success : Color.Warning)">@(machine.Connected ? "Connected" : "Offline")</MudChip>
-                                    <MudNumericField T="int" Label="Regular nodes" @bind-Value="machine.Nodes" Min="1" Max="32" Disabled="@(!machine.Selected || Locked)" />
+                                    <QuasarCheckbox @bind-Value="machine.Selected" Disabled="Locked" Label="@($"{machine.Host.Name} ({machine.Host.Address})")" />
+                                    <QuasarChip Variant="QuasarVariant.Filled" Tone="@(machine.Connected ? QuasarTone.Success : QuasarTone.Warning)" Size="QuasarSize.Small">@(machine.Connected ? "Connected" : "Offline")</QuasarChip>
+                                    <QuasarNumberField T="int" Min="1" Max="32" Label="Regular nodes" @bind-Value="machine.Nodes" Disabled="@(!machine.Selected || Locked)" />
                                 </div>
                             }
-                            <MudNumericField T="int" Label="Hot spares" @bind-Value="_spares" Min="0" Max="32" Disabled="Locked" HelperText="Warm nodes that hold nothing. When a node crashes, a hot spare takes over its partitions at once and the crashed node restarts as the new spare. The cluster does this by itself; Quasar only sets how many there are." />
+                            <QuasarNumberField T="int" Min="0" Max="32" Label="Hot spares" @bind-Value="_spares" Disabled="Locked" Hint="Warm nodes that hold nothing. When a node crashes, a hot spare takes over its partitions at once and the crashed node restarts as the new spare. The cluster does this by itself; Quasar only sets how many there are." />
                             @if (_spares == 0)
                             {
-                                <MudAlert Severity="Severity.Warning">Without a hot spare, the partitions of a crashed node reload on the remaining nodes, which then carry its load until it restarts.</MudAlert>
+                                <QuasarInlineNotice Severity="QuasarSeverity.Warning" Variant="QuasarInlineNoticeVariant.Text">Without a hot spare, the partitions of a crashed node reload on the remaining nodes, which then carry its load until it restarts.</QuasarInlineNotice>
                             }
-                            <MudSelect T="string" Label="Cluster Gateway and World Authority host machine" @bind-Value="_gateway" Disabled="Locked" HelperText="Players connect to this host machine. Quasar generates and installs the Cluster Registry credentials automatically.">
-                                @foreach (var machine in _machines.Where(m => m.Selected)) { <MudSelectItem Value="machine.Host.Id">@machine.Host.Name</MudSelectItem> }
-                            </MudSelect>
-                            <MudNumericField T="int" Label="Public server port" @bind-Value="_port" Min="1024" Max="64000" Disabled="Locked" HelperText="UDP port players use, usually 28000. Setup also reserves this port through port +16 and ports +1100 to +1264 for Cluster Registry administration and node communication; keep those ports free on these host machines. Port +100 stays free for optional player connections." />
+                            <QuasarSelect T="string" Label="Cluster Gateway and World Authority host machine" @bind-Value="_gateway" Disabled="Locked" Hint="Players connect to this host machine. Quasar generates and installs the Cluster Registry credentials automatically.">
+                                @foreach (var machine in _machines.Where(m => m.Selected)) { <QuasarSelectItem Value="machine.Host.Id">@machine.Host.Name</QuasarSelectItem> }
+                            </QuasarSelect>
+                            <QuasarNumberField T="int" Min="1024" Max="64000" Label="Public server port" @bind-Value="_port" Disabled="Locked" Hint="UDP port players use, usually 28000. Setup also reserves this port through port +16 and ports +1100 to +1264 for Cluster Registry administration and node communication; keep those ports free on these host machines. Port +100 stays free for optional player connections." />
                             <p class="quasar-text quasar-type-body2">Allow the player UDP port through your firewall. Keep internal cluster traffic on your LAN/VPN. The Host executor command listener stays on loopback and connects back to Quasar over HTTPS.</p>
                             @if (HasOfflineHosts)
                             {
-                                <MudAlert Severity="Severity.Warning">Every selected host machine must be connected before you can deploy. Start or reconnect the offline host machines. To change host machines after an interrupted attempt, choose Start a new setup.</MudAlert>
+                                <QuasarInlineNotice Severity="QuasarSeverity.Warning" Variant="QuasarInlineNoticeVariant.Text">Every selected host machine must be connected before you can deploy. Start or reconnect the offline host machines. To change host machines after an interrupted attempt, choose Start a new setup.</QuasarInlineNotice>
                             }
-                            <MudButton OnClick="DeployAsync" Disabled="@(!CanDeploy)" Variant="Variant.Filled" Color="Color.Primary">@(_request is null ? "Create and deploy cluster" : "Resume setup")</MudButton>
+                            <QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary" OnClick="DeployAsync" Disabled="@(!CanDeploy)">@(_request is null ? "Create and deploy cluster" : "Resume setup")</QuasarButton>
                             @if (_busy)
                             {
                                 <p role="status">@(_state?.ProgressMessage ?? _status?.Phase ?? "Checking cluster hosts and setup settings.")</p>
-                                <MudProgressLinear Indeterminate="@(_state?.Percent is null)" Value="@(_state?.Percent ?? 0)" aria-label="Creating and deploying cluster" />
+                                <QuasarProgress Label="Creating and deploying cluster" Indeterminate="@(_state?.Percent is null)" Value="@(_state?.Percent ?? 0)" />
                             }
                             @if (_status is not null)
                             {
-                                <MudAlert Severity="@(_status.Error is null ? Severity.Info : Severity.Warning)">
+                                <QuasarInlineNotice Severity="@(_status.Error is null ? QuasarSeverity.Info : QuasarSeverity.Warning)" Variant="QuasarInlineNoticeVariant.Text">
                                     <div>@_status.Phase@(_status.FailedPhase is { } phase ? " during: " + phase : "")</div>
                                     @if (_status.Error is { } error)
                                     {
                                         <div style="white-space: pre-wrap; overflow-wrap: anywhere;">@error</div>
                                         <p>Keep this cluster and fix the reported cause, then choose Resume setup. Completed preparation is verified and reused. Start a new setup only to change the original settings.</p>
                                     }
-                                </MudAlert>
+                                </QuasarInlineNotice>
                                 @if (_request is not null && _status.Error is not null)
                                 {
-                                    <MudButton OnClick="StartNewSetup" Disabled="_busy">Start a new setup</MudButton>
+                                    <QuasarButton Variant="QuasarVariant.Text" OnClick="StartNewSetup" Disabled="_busy">Start a new setup</QuasarButton>
                                 }
                                 @if (_state?.Registered == true)
                                 {
-                                    <MudButton Href="@($"clusters/{Uri.EscapeDataString(_status.Request.UniqueName)}")">Open cluster controls</MudButton>
+                                    <QuasarButton Variant="QuasarVariant.Text" Href="@($"clusters/{Uri.EscapeDataString(_status.Request.UniqueName)}")">Open cluster controls</QuasarButton>
                                 }
                             }
                         </div>
-                    </MudStep>
-                </ChildContent>
-                <ActionContent>
+                    </div>
+                </li>
+            </ol>
+            <div class="quasar-row quasar-step-actions">
                     @if (_setupStep == 0)
                     {
-                        <MudButton OnClick="@(() => _setupStep = 1)" Disabled="@(_busy || !HasConnectedHosts)" Variant="Variant.Filled" Color="Color.Primary">Continue to cluster configuration</MudButton>
+                        <QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary" OnClick="@(() => _setupStep = 1)" Disabled="@(_busy || !HasConnectedHosts)">Continue to cluster configuration</QuasarButton>
                     }
                     else
                     {
-                        <MudButton OnClick="@(() => _setupStep = 0)" Disabled="_busy">Back to host enrollment</MudButton>
+                        <QuasarButton Variant="QuasarVariant.Text" OnClick="@(() => _setupStep = 0)" Disabled="_busy">Back to host enrollment</QuasarButton>
                     }
-                </ActionContent>
-            </MudStepper>
-        </MudTabPanel>
-        <MudTabPanel Text="Register existing cluster (advanced)">
-            <div class="quasar-layout quasar-gap-3 pt-4">
+                </div>
+        </QuasarTabPanel>
+        <QuasarTabPanel Title="Register existing cluster (advanced)" KeepAlive>
+            <div class="quasar-layout quasar-gap-3 quasar-pt-4">
                 <p class="quasar-text quasar-type-body1">Use this for a cluster already installed and running. Registration connects its Cluster Registry for monitoring and administration; it does not provision host machines or deploy a new cluster.</p>
-                <MudTextField T="string" Label="Cluster ID" @bind-Value="_importId" HelperText="A unique Quasar registration name, using letters, numbers, hyphens or underscores." />
-                <MudTextField T="string" Label="Server name" @bind-Value="_importName" OnBlur="@(_ => EnsureNames())" HelperText="A blank name receives an editable generated suggestion." />
-                <MudTextField T="string" Label="Cluster Registry admin URL" @bind-Value="_url" Placeholder="http://10.0.0.10:28016" HelperText="The Cluster Registry HTTP administration endpoint, reachable from the Quasar host machine. This is separate from the player UDP port and the Quasar website address." />
-                <MudTextField T="string" Label="Admin token environment variable name" @bind-Value="_credential" Placeholder="MY_CLUSTER_ADMIN_TOKEN" HelperText="Enter the variable name, not the token itself. Set that variable on the Quasar service to the same admin token configured on this Cluster Registry, then restart Quasar. Guided creation manages credentials automatically." />
-                <MudButton OnClick="ImportAsync" Disabled="_busy" Variant="Variant.Filled" Color="Color.Primary">Register existing cluster</MudButton>
+                <QuasarTextField Label="Cluster ID" @bind-Value="_importId" Hint="A unique Quasar registration name, using letters, numbers, hyphens or underscores." />
+                <QuasarTextField Label="Server name" @bind-Value="_importName" Hint="A blank name receives an editable generated suggestion." OnBlur="@(_ => EnsureNames())" />
+                <QuasarTextField Label="Cluster Registry admin URL" @bind-Value="_url" Placeholder="http://10.0.0.10:28016" Hint="The Cluster Registry HTTP administration endpoint, reachable from the Quasar host machine. This is separate from the player UDP port and the Quasar website address." />
+                <QuasarTextField Label="Admin token environment variable name" @bind-Value="_credential" Placeholder="MY_CLUSTER_ADMIN_TOKEN" Hint="Enter the variable name, not the token itself. Set that variable on the Quasar service to the same admin token configured on this Cluster Registry, then restart Quasar. Guided creation manages credentials automatically." />
+                <QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary" OnClick="ImportAsync" Disabled="_busy">Register existing cluster</QuasarButton>
             </div>
-        </MudTabPanel>
-    </MudTabs>
-    @if (_error is not null && !(_status?.Error is { } shown && _error.Contains(shown, StringComparison.Ordinal))) { <MudAlert Severity="Severity.Warning" Class="mt-3">@_error</MudAlert> }
+        </QuasarTabPanel>
+    </QuasarTabs>
+    @if (_error is not null && !(_status?.Error is { } shown && _error.Contains(shown, StringComparison.Ordinal))) { <QuasarInlineNotice Severity="QuasarSeverity.Warning" Variant="QuasarInlineNoticeVariant.Text" Class="quasar-mt-3">@_error</QuasarInlineNotice> }
 </div></section>
 
 @code {

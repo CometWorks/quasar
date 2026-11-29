@@ -1,3 +1,5 @@
+using Quasar.Components.Shared;
+using Quasar.Client.Ui;
 using System.Reflection;
 using System.Security.Claims;
 using System.Text.Json;
@@ -12,9 +14,6 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting.Internal;
 using Microsoft.Extensions.Logging.Abstractions;
-using MudBlazor;
-using MudBlazor.Extensions;
-using MudBlazor.Services;
 using Quasar.Components;
 using Quasar.Components.Layout;
 using Quasar.Components.Pages;
@@ -45,7 +44,7 @@ public sealed class ControlPlaneViewerTests : IDisposable
     private BunitContext Context(bool editor = false, bool browser = false)
     {
         QuasarBunitContext context = browser ? new OperationsBrowserContext() : new QuasarBunitContext();
-        context.Services.AddMudServices();
+        context.Services.AddQuasarUi();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         var auth = context.AddAuthorization();
         auth.SetAuthorized(editor ? "editor" : "viewer");
@@ -99,7 +98,6 @@ public sealed class ControlPlaneViewerTests : IDisposable
         await profiles.UpsertAsync(profile);
         var credentials = ConfigureConfigServices(context, profiles);
         await credentials.SaveAsync(new() { WebApiKey = "secret-workshop-key", SteamPassword = "secret-steam-password" });
-        context.Render<MudPopoverProvider>();
         var page = context.Render<Quasar.Client.Configs.ConfigEditor>(p => p.Add(x => x.InitialProfileId, profile.ConfigProfileId));
         var wire = await context.Services.GetRequiredService<Microsoft.JSInterop.IJSRuntime>().InvokeAsync<JsonElement>(
             "quasarSdk.readJson", new object?[] { "quasar.core", "configs.snapshot", new {} });
@@ -152,8 +150,7 @@ public sealed class ControlPlaneViewerTests : IDisposable
         if (hasKey) await credentials.SaveAsync(new() { WebApiKey = "test-key" });
         var navigation = context.Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>();
         navigation.NavigateTo("/configs");
-        context.Render<MudPopoverProvider>();
-        var dialogs = context.Render<MudDialogProvider>();
+        var dialogs = context.Render<QuasarDialogHost>();
         var page = context.Render<Quasar.Client.Configs.ConfigEditor>();
 
         Assert.False(page.FindComponent<Microsoft.AspNetCore.Components.Routing.NavigationLock>().Instance.ConfirmExternalNavigation);
@@ -183,9 +180,8 @@ public sealed class ControlPlaneViewerTests : IDisposable
         using var http = new DependencyWorkshopHttp();
         var credentials = ConfigureConfigServices(context, profiles, http);
         await credentials.SaveAsync(new() { WebApiKey = "test-key" });
-        context.Render<MudPopoverProvider>();
         var page = context.Render<Quasar.Client.Configs.ConfigEditor>();
-        var field = page.FindComponents<MudTextField<string>>().Single(c => c.Instance.Label == (invalid ? "Profile name" : "Description"));
+        var field = page.FindComponents<QuasarTextField>().Single(c => c.Instance.Label == (invalid ? "Profile name" : "Description"));
         await page.InvokeAsync(() => field.Instance.ValueChanged.InvokeAsync(invalid ? "" : "Edited"));
         await page.InvokeAsync(() => (Task)typeof(Quasar.Client.Configs.ConfigEditor).GetMethod("AutoSortModDependenciesAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
             .Invoke(page.Instance, null)!);
@@ -232,10 +228,9 @@ public sealed class ControlPlaneViewerTests : IDisposable
         ConfigureConfigServices(context, profiles);
         var navigation = context.Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>();
         navigation.NavigateTo("/configs");
-        context.Render<MudPopoverProvider>();
-        var dialogs = context.Render<MudDialogProvider>();
+        var dialogs = context.Render<QuasarDialogHost>();
         var page = context.Render<Quasar.Client.Configs.ConfigEditor>();
-        var description = page.FindComponents<MudTextField<string>>().Single(c => c.Instance.Label == "Description");
+        var description = page.FindComponents<QuasarTextField>().Single(c => c.Instance.Label == "Description");
         await page.InvokeAsync(() => description.Instance.ValueChanged.InvokeAsync("Edited"));
         Assert.True(page.FindComponent<Microsoft.AspNetCore.Components.Routing.NavigationLock>().Instance.ConfirmExternalNavigation);
 
@@ -249,7 +244,7 @@ public sealed class ControlPlaneViewerTests : IDisposable
         Assert.Equal(leaves, allowed);
         Assert.Equal(saves ? "Edited" : "Original", profiles.GetProfile(profile.ConfigProfileId)!.Description);
         if (!leaves)
-            Assert.Equal("Edited", description.Instance.GetState(c => c.Value));
+            Assert.Equal("Edited", description.Instance.Value);
         if (saves)
             Assert.False(page.FindComponent<Microsoft.AspNetCore.Components.Routing.NavigationLock>().Instance.ConfirmExternalNavigation);
     }
@@ -264,10 +259,9 @@ public sealed class ControlPlaneViewerTests : IDisposable
         ConfigureConfigServices(context, profiles);
         var navigation = context.Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>();
         navigation.NavigateTo("/configs");
-        context.Render<MudPopoverProvider>();
-        var dialogs = context.Render<MudDialogProvider>();
+        var dialogs = context.Render<QuasarDialogHost>();
         var page = context.Render<Quasar.Client.Configs.ConfigEditor>();
-        var name = page.FindComponents<MudTextField<string>>().Single(c => c.Instance.Label == "Profile name");
+        var name = page.FindComponents<QuasarTextField>().Single(c => c.Instance.Label == "Profile name");
         await page.InvokeAsync(() => name.Instance.ValueChanged.InvokeAsync(""));
         await page.InvokeAsync(() => navigation.NavigateTo("/servers"));
         await dialogs.WaitForAssertionAsync(() => Assert.Single(dialogs.FindComponents<ConfigProfilePendingChangesDialog>()));
@@ -276,7 +270,7 @@ public sealed class ControlPlaneViewerTests : IDisposable
         await dialogs.FindAll("button").Single(b => b.TextContent.Trim() == "Save").ClickAsync();
         await dialogs.WaitForAssertionAsync(() => Assert.Empty(dialogs.FindComponents<ConfigProfilePendingChangesDialog>()));
         Assert.EndsWith("/configs", navigation.Uri);
-        Assert.Equal("", name.Instance.GetState(c => c.Value));
+        Assert.Equal("", name.Instance.Value);
         Assert.Equal("Survival", profiles.GetProfile(profile.ConfigProfileId)!.Name);
 
         // A canceled navigation must not retain the completed confirmation task.
@@ -295,8 +289,7 @@ public sealed class ControlPlaneViewerTests : IDisposable
         ConfigureConfigServices(context, profiles);
         var navigation = context.Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>();
         navigation.NavigateTo("/configs");
-        context.Render<MudPopoverProvider>();
-        var dialogs = context.Render<MudDialogProvider>();
+        var dialogs = context.Render<QuasarDialogHost>();
         var page = context.Render<Quasar.Client.Configs.ConfigEditor>();
         Assert.False(page.FindComponent<Microsoft.AspNetCore.Components.Routing.NavigationLock>().Instance.ConfirmExternalNavigation);
         await page.InvokeAsync(() => navigation.NavigateTo("/servers"));
@@ -326,7 +319,6 @@ public sealed class ControlPlaneViewerTests : IDisposable
         context.Services.AddSingleton(supervisor);
         var bridge = new DiscordClusterBridge(Registered<ClusterCatalog>(context), null!, null!, registry, null!, null!, NullLogger<DiscordClusterBridge>.Instance);
         context.Services.AddSingleton(new DiscordBotService(options, registry, supervisor, null!, null!, null!, null!, null!, null!, null!, NullLogger<DiscordBotService>.Instance, bridge));
-        context.Render<MudPopoverProvider>();
         var page = context.Render<Quasar.Client.Components.DiscordView>();
         Assert.Contains("12345", page.Markup);
         Assert.Equal(editor, page.FindAll("button").Any(b => b.TextContent.Trim() == "Save Bot Settings"));
@@ -343,7 +335,6 @@ public sealed class ControlPlaneViewerTests : IDisposable
         registry.UpsertHello(new() { AgentId = "agent", UniqueName = "server" }, "connection", (message, _) =>
         { sent.Add(message.Command!); return Task.CompletedTask; });
         context.Services.AddSingleton(new DedicatedServerSupervisor(Registered<DedicatedServerCatalog>(context), registry, null!, null!, null!, new(), null!, NullLogger<DedicatedServerSupervisor>.Instance));
-        context.Render<MudPopoverProvider>();
         var page = context.Render<Quasar.Client.Components.ChatView>();
         Assert.Contains(page.FindAll("button"), b => b.TextContent.Trim() == "Send");
         var auth = context.Services.GetRequiredService<BunitAuthorizationContext>();
@@ -394,11 +385,8 @@ public sealed class ControlPlaneViewerTests : IDisposable
         context.ComponentFactories.AddStub<Quasar.Client.Components.LivePluginLogs>();
         context.ComponentFactories.AddStub<Quasar.Client.Components.LivePluginEditor>();
         context.ComponentFactories.AddStub<Quasar.Client.Clusters.ClusterPluginEditor>();
-        context.Render<MudPopoverProvider>();
         var page = context.Render<Quasar.Client.Components.ServerPluginSettings>();
-        await page.InvokeAsync(() => cluster
-            ? page.FindComponent<Quasar.Ui.Components.QuasarDisclosure>().Instance.OpenChanged.InvokeAsync(true)
-            : page.FindComponent<MudExpansionPanel>().Instance.ExpandedChanged.InvokeAsync(true));
+        await page.InvokeAsync(() => page.FindComponent<Quasar.Ui.Components.QuasarDisclosure>().Instance.OpenChanged.InvokeAsync(true));
         var inventory = await context.Services.GetRequiredService<Quasar.Client.DashboardSdk>()
             .RequestAsync<Quasar.Client.Fleet.LivePlugins>("liveplugins.list");
         if (cluster)
@@ -442,10 +430,9 @@ public sealed class ControlPlaneViewerTests : IDisposable
         context.Services.AddSingleton(maintenance);
         context.Services.AddSingleton(new WebServiceOptions());
         context.Services.AddSingleton<ServerWorldImportService>();
-        context.Render<MudPopoverProvider>();
         var page = context.Render<WorldTemplates>();
         Assert.DoesNotContain("Import World to Server...", page.Markup);
-        await page.InvokeAsync(() => page.FindComponent<MudTabs>().Instance.ActivatePanelAsync(1));
+        await page.FindAll("[role=tab]")[1].ClickAsync();
         Assert.DoesNotContain("Custom import", page.Markup);
         Assert.DoesNotContain("Delete template", page.Markup);
         Assert.DoesNotContain("Clone template", page.Markup);
@@ -473,15 +460,16 @@ public sealed class ControlPlaneViewerTests : IDisposable
         context.Services.AddSingleton(maintenance);
         context.Services.AddSingleton(new WebServiceOptions());
         context.Services.AddSingleton<ServerWorldImportService>();
-        context.Render<MudPopoverProvider>();
         var page = context.Render<WorldTemplates>();
-        await page.InvokeAsync(() => page.FindComponent<MudTabs>().Instance.ActivatePanelAsync(1));
-        var rows = page.FindComponents<MudTr>().Select(row => row.Instance).ToArray();
-        Assert.Equal(2, rows.Length);
+        await page.FindAll("[role=tab]")[1].ClickAsync();
+        Assert.Equal(2, page.FindAll("tbody tr.quasar-table-row").Count);
+        // Rows that kept their components were not recreated.
+        var cells = page.FindComponents<QuasarTableCell>().Select(cell => cell.Instance).ToArray();
+        Assert.NotEmpty(cells);
 
         page.Render();
 
-        Assert.Equal(rows, page.FindComponents<MudTr>().Select(row => row.Instance));
+        Assert.Equal(cells, page.FindComponents<QuasarTableCell>().Select(cell => cell.Instance));
     }
 
     [Fact]
@@ -496,7 +484,6 @@ public sealed class ControlPlaneViewerTests : IDisposable
         context.Services.AddSingleton(new ClusterCatalog(NullLogger<ClusterCatalog>.Instance, new ConfigurationBuilder().Build()));
         context.Services.AddSingleton(new ClusterPlayerService(null!, null!, players, NullLogger<ClusterPlayerService>.Instance));
         context.Services.AddSingleton(new ClusterCommandService(null!, null!, null!, null!));
-        context.Render<MudPopoverProvider>();
         var page = context.Render<Quasar.Client.Components.PlayersView>();
         Assert.DoesNotContain("Player actions", page.Markup);
         Assert.DoesNotContain(page.FindAll("button"), b => b.TextContent.Trim() is "Clean Server" or "Clean All" or "Save");
@@ -524,7 +511,6 @@ public sealed class ControlPlaneViewerTests : IDisposable
         context.Services.AddSingleton(new EntityService(registry));
         context.Services.AddSingleton(QuasarUiPluginCatalog.Create(new ConfigurationBuilder().Build(),
             new HostingEnvironment { ContentRootPath = _root }, loadPluginAssemblies: false));
-        context.Render<MudPopoverProvider>();
         var page = context.Render<Quasar.Client.Components.EntitiesView>();
         await page.WaitForAssertionAsync(() => Assert.Contains("Test grid", page.Markup));
         Assert.Equal(ServerCommandType.ListEntities, Assert.Single(commands).CommandType);

@@ -1,7 +1,8 @@
+using Quasar.Ui;
+using Quasar.Components.Shared;
+using Quasar.Client.Ui;
 using Bunit;
 using Microsoft.Extensions.DependencyInjection;
-using MudBlazor;
-using MudBlazor.Services;
 using Quasar.Components.Layout;
 using Xunit;
 
@@ -13,11 +14,11 @@ public sealed class QuasarControlDialogTests
     public async Task UnavailableRestartIsDisabledAndExplainsRepair()
     {
         await using var context = new QuasarBunitContext();
-        context.Services.AddMudServices();
+        context.Services.AddQuasarUi();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
-        var provider = context.Render<MudDialogProvider>();
-        await provider.InvokeAsync(() => context.Services.GetRequiredService<IDialogService>()
-            .ShowAsync<QuasarControlDialog>("Quasar power", new DialogParameters
+        var provider = context.Render<QuasarDialogHost>();
+        await provider.InvokeAsync(() => context.Services.GetRequiredService<IQuasarDialogService>()
+            .ShowAsync<QuasarControlDialog>("Quasar power", new QuasarDialogParameters
             {
                 [nameof(QuasarControlDialog.IsRestartAvailable)] = false,
                 [nameof(QuasarControlDialog.RestartUnavailableReason)] = "Repair the native updater service.",
@@ -31,13 +32,13 @@ public sealed class QuasarControlDialogTests
     public async Task ConfirmReturnsSelectedAction(string buttonText, QuasarControlAction action)
     {
         await using var context = new QuasarBunitContext();
-        context.Services.AddMudServices();
+        context.Services.AddQuasarUi();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
-        var provider = context.Render<MudDialogProvider>();
-        IDialogReference dialog = null!;
+        var provider = context.Render<QuasarDialogHost>();
+        IQuasarDialogReference dialog = null!;
         await provider.InvokeAsync(async () => dialog = await context.Services
-            .GetRequiredService<IDialogService>().ShowAsync<QuasarControlDialog>("Quasar power",
-                new DialogParameters { [nameof(QuasarControlDialog.IsRestartAvailable)] = true }));
+            .GetRequiredService<IQuasarDialogService>().ShowAsync<QuasarControlDialog>("Quasar power",
+                new QuasarDialogParameters { [nameof(QuasarControlDialog.IsRestartAvailable)] = true }));
 
         provider.FindAll("button").Single(button => button.TextContent.Contains(buttonText)).Click();
         provider.FindAll("button").Single(button => button.TextContent.Contains(buttonText)).Click();
@@ -52,12 +53,12 @@ public sealed class QuasarControlDialogTests
     public async Task RestartConfirmationWarnsBeforeApplyingThePendingUpdate()
     {
         await using var context = new QuasarBunitContext();
-        context.Services.AddMudServices();
+        context.Services.AddQuasarUi();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
-        var provider = context.Render<MudDialogProvider>();
-        IDialogReference dialog = null!;
-        await provider.InvokeAsync(async () => dialog = await context.Services.GetRequiredService<IDialogService>()
-            .ShowAsync<QuasarControlDialog>("Quasar power", new DialogParameters
+        var provider = context.Render<QuasarDialogHost>();
+        IQuasarDialogReference dialog = null!;
+        await provider.InvokeAsync(async () => dialog = await context.Services.GetRequiredService<IQuasarDialogService>()
+            .ShowAsync<QuasarControlDialog>("Quasar power", new QuasarDialogParameters
             {
                 [nameof(QuasarControlDialog.IsRestartAvailable)] = true,
                 [nameof(QuasarControlDialog.PendingUpdateVersion)] = "1.6.0.99",

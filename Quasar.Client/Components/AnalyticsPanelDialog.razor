@@ -1,26 +1,25 @@
-@using MudBlazor
 @using Quasar.Services.Analytics
 
-<MudDialog>
-    <DialogContent>
+<QuasarDialogFrame ShowClose="true">
+    <ChildContent>
         <div class="quasar-layout quasar-gap-2">
             <p class="quasar-text quasar-type-body2">@Subtitle</p>
-            <MudCheckBox T="bool" @bind-Value="_model.Visible" Label="Show panel" />
-            <MudNumericField T="int" @bind-Value="_model.Order" Label="Order" Variant="Variant.Outlined" Min="0" Max="99" />
-            <MudNumericField T="int" @bind-Value="_model.ColumnSpan" Label="Column span" Variant="Variant.Outlined" Min="1" Max="@Math.Max(1, GridColumns)" />
-            <MudNumericField T="int" @bind-Value="_model.RowSpan" Label="Row span" Variant="Variant.Outlined" Min="1" Max="@Math.Max(1, GridRows)" />
+            <QuasarCheckbox @bind-Value="_model.Visible" Label="Show panel" />
+            <QuasarNumberField T="int" Min="0" Max="99" @bind-Value="_model.Order" Label="Order" />
+            <QuasarNumberField T="int" Min="1" Max="@(System.FormattableString.Invariant($"{Math.Max(1, GridColumns)}"))" @bind-Value="_model.ColumnSpan" Label="Column span" />
+            <QuasarNumberField T="int" Min="1" Max="@(System.FormattableString.Invariant($"{Math.Max(1, GridRows)}"))" @bind-Value="_model.RowSpan" Label="Row span" />
         </div>
-    </DialogContent>
-    <DialogActions>
-        <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="Cancel">Cancel</MudButton>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Save">Save</MudButton>
-    </DialogActions>
-</MudDialog>
+    </ChildContent>
+    <Actions>
+        <QuasarButton Variant="QuasarVariant.Text" OnClick="Cancel">Cancel</QuasarButton>
+        <QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary" OnClick="Save">Save</QuasarButton>
+    </Actions>
+</QuasarDialogFrame>
 
 @code
 {
     [CascadingParameter]
-    private IMudDialogInstance MudDialog { get; set; } = default!;
+    private IQuasarDialogInstance Dialog { get; set; } = default!;
 
     [Parameter]
     public string Title { get; set; } = string.Empty;
@@ -58,13 +57,13 @@
 
     private void Cancel()
     {
-        MudDialog.Cancel();
+        Dialog.Cancel();
     }
 
     private void Save()
     {
         _model.ColumnSpan = Math.Clamp(_model.ColumnSpan, 1, Math.Max(1, GridColumns));
         _model.RowSpan = Math.Clamp(_model.RowSpan, 1, Math.Max(1, GridRows));
-        MudDialog.Close(DialogResult.Ok(_model));
+        Dialog.Close(QuasarDialogResult.Ok(_model));
     }
 }

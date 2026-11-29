@@ -2,8 +2,7 @@
 @implements IDisposable
 @inject DashboardSdk Sdk
 @inject IQuasarToastService Toasts
-@inject IDialogService DialogService
-@inject IQuasarDialogService QuasarDialogs
+@inject IQuasarDialogService DialogService
 @inject IJSRuntime JS
 
 <PageTitle>Security</PageTitle>
@@ -12,20 +11,20 @@
     <Title>Security</Title>
     <Description>Manage trusted-network access, reverse proxy settings, and SteamID-based RBAC mappings.</Description>
 </DashboardPageHeading>
-@if (_error is not null) { <MudAlert Severity="Severity.Error">@_error</MudAlert> }
-@if (_snapshot is null) { <MudProgressCircular Indeterminate="true" /> }
+@if (_error is not null) { <QuasarInlineNotice Severity="QuasarSeverity.Error" Variant="QuasarInlineNoticeVariant.Text">@_error</QuasarInlineNotice> }
+@if (_snapshot is null) { <QuasarProgress Label="Loading" Indeterminate="true" /> }
 else
 {
 
-<section class="quasar-panel pa-4 mb-4">
+<section class="quasar-panel quasar-pa-4 quasar-mb-4">
     <div class="quasar-stack">
         <h2 class="quasar-text quasar-type-h6">Public panel access</h2>
         <p>Use your own reverse proxy, or enroll with Nebula for a public dashboard address.</p>
         <div class="quasar-row">
-            <MudButton OnClick="ManageAccessAsync" Variant="Variant.Outlined">Manage access setup</MudButton>
+            <QuasarButton OnClick="ManageAccessAsync">Manage access setup</QuasarButton>
             @if (_snapshot.Enrolled)
             {
-                <MudButton Href="https://dash.se-servers.net/account" Target="_blank" rel="noopener noreferrer" Variant="Variant.Outlined">Manage Nebula hosting and billing</MudButton>
+                <QuasarButton Href="https://dash.se-servers.net/account" target="_blank" rel="noopener noreferrer">Manage Nebula hosting and billing</QuasarButton>
             }
         </div>
         @if (_snapshot.Enrolled)
@@ -35,9 +34,9 @@ else
     </div>
 </section>
 
-<MudGrid>
-    <MudItem xs="12" lg="4">
-        <section class="quasar-panel pa-4 summary-card">
+<div class="quasar-grid">
+    <div class="quasar-col-12 quasar-col-lg-4">
+        <section class="quasar-panel quasar-pa-4 summary-card">
             <div class="quasar-layout quasar-gap-2">
                 <h2 class="quasar-text quasar-type-h6">Auth Provider</h2>
                 <p class="quasar-text quasar-type-body2">Default provider: <strong>@_snapshot.DefaultProvider</strong></p>
@@ -46,60 +45,59 @@ else
                 <p class="quasar-text quasar-type-body2">Private LAN sign-in bypass: <strong>@(_trustedNetworkSettings.BypassSignInForPrivateLan ? "Enabled" : "Disabled")</strong></p>
                 <p class="quasar-text quasar-type-body2">Trusted proxies: <strong>@TrustedProxySummary</strong></p>
                 <span class="quasar-text quasar-type-caption">
-                    Settings are saved to <code>@_snapshot.AuthPath</code> <MudIconButton title="Copy path" Size="Size.Small" Icon="@Icons.Material.Filled.ContentCopy" OnClick="@(() => CopyAsync(_snapshot.AuthPath))" />
+                    Settings are saved to <code>@_snapshot.AuthPath</code> <QuasarIconButton Label="Copy path" Icon="@QuasarIcons.ContentCopy" OnClick="@(() => CopyAsync(_snapshot.AuthPath))" />
                 </span>
             </div>
         </section>
-    </MudItem>
+    </div>
 
-    <MudItem xs="12" lg="8">
-        <section class="quasar-panel pa-4">
+    <div class="quasar-col-12 quasar-col-lg-8">
+        <section class="quasar-panel quasar-pa-4">
             <div class="quasar-layout quasar-gap-3">
                 <h2 class="quasar-text quasar-type-h6">Private LAN and Reverse Proxy</h2>
                 <p>Public connections require HTTPS. Loopback and private LAN clients can also use HTTP.</p>
 
-                <MudGrid>
-                    <MudItem xs="12" md="6">
-                        <MudCheckBox T="bool"
+                <div class="quasar-grid">
+                    <div class="quasar-col-12 quasar-col-md-6">
+                        <QuasarCheckbox
                                      @bind-Value="_trustedNetworkSettings.AllowLoopback"
                                      Label="Trust loopback access" />
-                        <span class="quasar-text quasar-type-caption quasar-tone-@((Color.Secondary).ToString().ToLowerInvariant())">
+                        <span class="quasar-text quasar-type-caption quasar-tone-@((QuasarTone.Secondary).ToString().ToLowerInvariant())">
                             Allows local tools and same-host reverse proxies to use trusted-network auth.
                         </span>
-                    </MudItem>
-                    <MudItem xs="12" md="6">
-                        <MudCheckBox T="bool"
+                    </div>
+                    <div class="quasar-col-12 quasar-col-md-6">
+                        <QuasarCheckbox
                                      @bind-Value="_trustedNetworkSettings.BypassSignInForPrivateLan"
                                      Label="Skip Steam sign-in for private LAN clients" />
-                        <span class="quasar-text quasar-type-caption quasar-tone-@((Color.Secondary).ToString().ToLowerInvariant())">
+                        <span class="quasar-text quasar-type-caption quasar-tone-@((QuasarTone.Secondary).ToString().ToLowerInvariant())">
                             Allows clients on private IPv4 ranges, IPv6 unique-local addresses, and directly attached IPv4 subnets to use the configured trusted roles without signing in.
                         </span>
-                    </MudItem>
-                    <MudItem xs="12">
-                        <MudTextField @bind-Value="_trustedProxiesText"
+                    </div>
+                    <div class="quasar-col-12">
+                        <QuasarTextField Multiline
+                                      Lines="4" @bind-Value="_trustedProxiesText"
                                       Label="Trusted reverse proxies"
-                                      Variant="Variant.Outlined"
-                                      Lines="4"
-                                      HelperText="One IP or CIDR per line, comma, or space. Example: 172.18.0.0/16 or 192.168.1.10." />
-                    </MudItem>
-                </MudGrid>
+                                      Hint="One IP or CIDR per line, comma, or space. Example: 172.18.0.0/16 or 192.168.1.10." />
+                    </div>
+                </div>
 
-                <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
+                <QuasarInlineNotice Severity="QuasarSeverity.Info" Dense="true">
                     Restart Quasar after changing trusted proxies. Loopback and private LAN toggles apply immediately.
-                </MudAlert>
+                </QuasarInlineNotice>
 
                 <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-gap-2">
-                    <MudButton StartIcon="@Icons.Material.Filled.Save"
-                               Variant="Variant.Filled"
-                               Color="Color.Primary"
+                    <QuasarButton
+                               Variant="QuasarVariant.Filled"
+                               Tone="QuasarTone.Primary" StartIcon="@QuasarIcons.Save"
                                Disabled="@_savingAuthSettings"
                                OnClick="SaveTrustedNetworkSettingsAsync">
                         Save Security Settings
-                    </MudButton>
+                    </QuasarButton>
                 </div>
 
-                <MudExpansionPanels MultiExpansion="false" Elevation="0" Outlined="true" Dense="true">
-                    <MudExpansionPanel Text="Safely expose Quasar to the internet">
+                <div class="quasar-disclosures">
+                    <QuasarDisclosure Summary="Safely expose Quasar to the internet">
                         <ol>
                             <li>Put Quasar behind a reverse proxy with HTTPS enabled, such as NGINX Proxy Manager.</li>
                             <li>Keep the Quasar port private. Do not forward the Quasar port directly from the router.</li>
@@ -107,47 +105,45 @@ else
                             <li>Make sure the proxy sends <code>X-Forwarded-For</code>, <code>X-Forwarded-Proto</code>, and <code>X-Forwarded-Host</code>.</li>
                             <li>Restart Quasar after changing trusted proxies, then test from a phone or other external network. You should see the Steam sign-in flow.</li>
                         </ol>
-                    </MudExpansionPanel>
-                </MudExpansionPanels>
+                    </QuasarDisclosure>
+                </div>
             </div>
         </section>
-    </MudItem>
+    </div>
 
-    <MudItem xs="12">
-        <section class="quasar-panel pa-4">
+    <div class="quasar-col-12">
+        <section class="quasar-panel quasar-pa-4">
             <div class="quasar-layout quasar-gap-3">
                 <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-justify-spacebetween quasar-gap-3">
                     <h2 class="quasar-text quasar-type-h6">Data Handling Consent</h2>
-                    <MudChip T="string" Color="Color.Default" Variant="Variant.Outlined">
+                    <QuasarChip>
                         @DataHandlingConsentStatusText
-                    </MudChip>
+                    </QuasarChip>
                 </div>
 
                 <Quasar.Client.Components.DataHandlingConsentSummary />
                 <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-gap-2">
-                    <MudButton StartIcon="@Icons.Material.Filled.Check"
-                               Variant="@(DataHandlingConsentChoice == true ? Variant.Filled : Variant.Outlined)"
-                               Color="Color.Primary"
+                    <QuasarButton
+                               Variant="@(DataHandlingConsentChoice == true ? QuasarVariant.Filled : QuasarVariant.Outlined)"
+                               Tone="QuasarTone.Primary" StartIcon="@QuasarIcons.Check"
                                OnClick="@(() => SaveDataHandlingConsentAsync(true))">
                         YES
-                    </MudButton>
-                    <MudButton StartIcon="@Icons.Material.Filled.Close"
-                               Variant="@(DataHandlingConsentChoice == false ? Variant.Filled : Variant.Outlined)"
-                               Color="@(DataHandlingConsentChoice == false ? Color.Warning : Color.Default)"
+                    </QuasarButton>
+                    <QuasarButton
+                               Variant="@(DataHandlingConsentChoice == false ? QuasarVariant.Filled : QuasarVariant.Outlined)"
+                               Tone="@(DataHandlingConsentChoice == false ? QuasarTone.Warning : QuasarTone.Default)" StartIcon="@QuasarIcons.Close"
                                OnClick="@(() => SaveDataHandlingConsentAsync(false))">
                         NO
-                    </MudButton>
+                    </QuasarButton>
                 </div>
 
                 <small class="quasar-muted">Game servers apply the statistics setting on their next start.</small>
                 <hr class="quasar-divider" />
-                <MudSwitch T="bool" Value="@_snapshot!.Consent.DiagnosticsGranted"
-                           ValueChanged="@(value => SaveDiagnosticsConsentAsync(value, _snapshot!.Consent.DumpsGranted))"
-                           Color="Color.Primary" Label="Send diagnostic reports" />
-                <MudSwitch T="bool" Value="@_snapshot!.Consent.DumpsGranted"
+                <QuasarSwitch Value="@_snapshot!.Consent.DiagnosticsGranted"
+                           ValueChanged="@(value => SaveDiagnosticsConsentAsync(value, _snapshot!.Consent.DumpsGranted))" Label="Send diagnostic reports" />
+                <QuasarSwitch Value="@_snapshot!.Consent.DumpsGranted"
                            ValueChanged="@(value => SaveDiagnosticsConsentAsync(_snapshot!.Consent.DiagnosticsGranted, value))"
-                           Disabled="@(!_snapshot!.Consent.DiagnosticsGranted)"
-                           Color="Color.Warning" Label="Include crash dumps" />
+                           Disabled="@(!_snapshot!.Consent.DiagnosticsGranted)" Label="Include crash dumps" />
                 <small class="quasar-muted">Crash dumps can contain credentials, player data and world content from process memory.</small>
                 <details>
                     <summary>What gets sent and stored</summary>
@@ -156,101 +152,92 @@ else
                         Sharing statistics and reports also enables CometWorks announcements.</p>
                     <p>Only reports captured after consent are eligible. Turning reports or dumps off cancels active transfers and discards queued reports. Previously delivered reports cannot be recalled. Offline hosts stop collecting for upload when their two-minute consent lease expires.</p>
                     <span class="quasar-muted">Consent file <code>@_snapshot.ConsentPath</code>
-                        <MudIconButton title="Copy consent file path" Size="Size.Small" Icon="@Icons.Material.Filled.ContentCopy" OnClick="@(() => CopyAsync(_snapshot.ConsentPath))" /></span>
+                        <QuasarIconButton Label="Copy consent file path" Icon="@QuasarIcons.ContentCopy" OnClick="@(() => CopyAsync(_snapshot.ConsentPath))" /></span>
                 </details>
             </div>
         </section>
-    </MudItem>
+    </div>
 
-    <MudItem xs="12">
-        <section class="quasar-panel pa-4">
+    <div class="quasar-col-12">
+        <section class="quasar-panel quasar-pa-4">
             <div class="quasar-layout quasar-gap-3">
                 <div class="quasar-layout quasar-layout-row quasar-align-center quasar-justify-spacebetween quasar-gap-3">
                     <h2 class="quasar-text quasar-type-h6">Runtime Subject Role Mappings</h2>
-                    <MudChip T="string" Variant="Variant.Outlined">@_snapshot.SubjectRoleMappings.Length mapping(s)</MudChip>
+                    <QuasarChip>@_snapshot.SubjectRoleMappings.Length mapping(s)</QuasarChip>
                 </div>
 
-                <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+                <QuasarInlineNotice Severity="QuasarSeverity.Info">
                     Quasar applies saved role changes to subsequent dashboard requests.
-                </MudAlert>
+                </QuasarInlineNotice>
 
-                <MudGrid>
-                    <MudItem xs="12" md="3">
-                        <MudSelect T="string" @bind-Value="_newProvider" Label="Provider" Variant="Variant.Outlined" Disabled="@_addingMapping">
-                            <MudSelectItem T="string" Value="@SteamProvider">Steam</MudSelectItem>
-                            <MudSelectItem T="string" Value="@OidcProviderName">Oidc</MudSelectItem>
-                        </MudSelect>
-                    </MudItem>
-                    <MudItem xs="12" md="5">
-                        <MudTextField @bind-Value="_newSubject"
+                <div class="quasar-grid">
+                    <div class="quasar-col-12 quasar-col-md-3">
+                        <QuasarSelect T="string" @bind-Value="_newProvider" Label="Provider" Disabled="@_addingMapping">
+                            <QuasarSelectItem T="string" Value="@SteamProvider">Steam</QuasarSelectItem>
+                            <QuasarSelectItem T="string" Value="@OidcProviderName">Oidc</QuasarSelectItem>
+                        </QuasarSelect>
+                    </div>
+                    <div class="quasar-col-12 quasar-col-md-5">
+                        <QuasarTextField @bind-Value="_newSubject"
                                       Label="@(_newProvider == SteamProvider ? "SteamID64 or profile URL" : "Subject")"
-                                      HelperText="@(_newProvider == SteamProvider ? "Enter a 17-digit SteamID64 or Steam Community profile URL. URLs resolve automatically when added." : null)"
-                                      Immediate="true" Disabled="@_addingMapping"
-                                      Error="@HasInvalidSteamSubject" ErrorText="Enter a 17-digit SteamID64 or a Steam Community profile URL."
-                                      Variant="Variant.Outlined" />
-                    </MudItem>
-                    <MudItem xs="12" md="3">
-                        <MudSelect T="string" @bind-Value="_newRole" Label="Role" Variant="Variant.Outlined" Disabled="@_addingMapping">
+                                      Hint="@(_newProvider == SteamProvider ? "Enter a 17-digit SteamID64 or Steam Community profile URL. URLs resolve automatically when added." : null)"
+                                      Immediate="true" Disabled="@_addingMapping" ErrorText="@((HasInvalidSteamSubject) ? "Enter a 17-digit SteamID64 or a Steam Community profile URL." : null)" />
+                    </div>
+                    <div class="quasar-col-12 quasar-col-md-3">
+                        <QuasarSelect T="string" @bind-Value="_newRole" Label="Role" Disabled="@_addingMapping">
                             @foreach (var role in _snapshot.Roles)
                             {
-                                <MudSelectItem T="string" Value="@role">@role</MudSelectItem>
+                                <QuasarSelectItem T="string" Value="@role">@role</QuasarSelectItem>
                             }
-                        </MudSelect>
-                    </MudItem>
-                    <MudItem xs="12" md="1" Class="d-flex align-center">
-                        <MudIconButton Icon="@Icons.Material.Filled.Add"
-                                       Color="Color.Primary"
-                                       aria-label="Add role mapping"
+                        </QuasarSelect>
+                    </div>
+                    <div class="quasar-col-12 quasar-col-md-1 quasar-d-flex quasar-align-center">
+                        <QuasarIconButton
+                                       Label="Add role mapping" Icon="@QuasarIcons.Add" Class="quasar-tone-primary"
                                        Disabled="@(!CanAddMapping)"
                                        OnClick="AddMappingAsync" />
-                    </MudItem>
-                </MudGrid>
+                    </div>
+                </div>
 
                 @if (_snapshot.SubjectRoleMappings.Length == 0)
                 {
-                    <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+                    <QuasarInlineNotice Severity="QuasarSeverity.Info">
                         Runtime RBAC has no subject mappings yet.
-                    </MudAlert>
+                    </QuasarInlineNotice>
                 }
                 else
                 {
-                    <MudTable T="RoleMapping" Items="_snapshot.SubjectRoleMappings" Dense="true" Hover="true">
+                    <QuasarTable T="RoleMapping" Items="_snapshot.SubjectRoleMappings" Dense="true" Hover="true">
                         <HeaderContent>
-                            <MudTh>Provider</MudTh>
-                            <MudTh>Roles</MudTh>
-                            <MudTh>Subject</MudTh>
-                            <MudTh>Steam name</MudTh>
-                            <MudTh>Discord account</MudTh>
-                            <MudTh Class="quasar-actions-column"><span class="quasar-visually-hidden">Actions</span></MudTh>
+                            <QuasarTableColumn Title="Provider" />
+                            <QuasarTableColumn Title="Roles" />
+                            <QuasarTableColumn Title="Subject" />
+                            <QuasarTableColumn Title="Steam name" />
+                            <QuasarTableColumn Title="Discord account" />
+                            <QuasarTableColumn Title="Actions" Class="quasar-actions-column"><span class="quasar-visually-hidden">Actions</span></QuasarTableColumn>
                         </HeaderContent>
                         <RowTemplate>
-                            <MudTd DataLabel="Provider">@context.Provider</MudTd>
-                            <MudTd DataLabel="Roles">@string.Join(", ", context.Roles)</MudTd>
-                            <MudTd DataLabel="Subject" Class="mono">@context.Subject</MudTd>
+                            <QuasarTableCell Label="Provider">@context.Provider</QuasarTableCell>
+                            <QuasarTableCell Label="Roles">@string.Join(", ", context.Roles)</QuasarTableCell>
+                            <QuasarTableCell Label="Subject" Class="mono">@context.Subject</QuasarTableCell>
                             <RoleMappingAccounts @key="(context.Provider, context.Subject, context.DiscordUserId)" Mapping="context" CanLink="@(_snapshot.SignedInSteamId is null || _snapshot.SignedInSteamId == context.Subject)" OnLinked="RefreshAsync" />
-                            <MudTd DataLabel="" Class="quasar-actions-column">
-                                <MudTooltip Text="Remove role mapping">
-                                    <MudIconButton Icon="@Icons.Material.Filled.Delete"
-                                                   Color="Color.Error"
+                            <QuasarTableCell Label="" Class="quasar-actions-column">
+                                <QuasarIconButton Label="Remove role mapping" Icon="@QuasarIcons.Delete" Class="quasar-tone-error"
                                                    OnClick="@(() => RemoveMappingAsync(context))" />
-                                </MudTooltip>
-                            </MudTd>
+                            </QuasarTableCell>
                         </RowTemplate>
-                        <PagerContent>
-                            @if (_snapshot.SubjectRoleMappings.Length > 10) { <MudTablePager /> }
-                        </PagerContent>
-                    </MudTable>
+                    </QuasarTable>
                 }
             </div>
         </section>
-    </MudItem>
-</MudGrid>
+    </div>
+</div>
 }
 
 @code
 {
-    private Task<IDialogReference> ManageAccessAsync() => DialogService.ShowAsync<DashboardSetupDialog>("Set up administrator access",
-        new DialogOptions { CloseOnEscapeKey = false, BackdropClick = false, FullWidth = true, MaxWidth = MaxWidth.Large });
+    private Task<IQuasarDialogReference> ManageAccessAsync() => DialogService.ShowAsync<DashboardSetupDialog>("Set up administrator access",
+        options: new QuasarDialogOptions { CloseOnEscapeKey = false, BackdropClick = false, FullWidth = true, MaxWidth = QuasarDialogWidth.Large });
 
     private const string SteamProvider = "Steam";
     private SecurityDashboard? _snapshot;
@@ -391,7 +378,7 @@ else
 
     private async Task RemoveMappingAsync(RoleMapping mapping)
     {
-        var confirmed = await QuasarDialogs.ShowMessageBoxAsync(
+        var confirmed = await DialogService.ShowMessageBoxAsync(
             "Remove RBAC mapping?",
             $"Mapping for '{mapping.Subject}' will be removed. The subject loses any roles granted by it.",
             yesText: "Remove",

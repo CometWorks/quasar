@@ -2,7 +2,6 @@
 @using Microsoft.AspNetCore.Components.Forms
 @using Microsoft.AspNetCore.Components.Web
 @using Microsoft.JSInterop
-@using MudBlazor
 @using Quasar.Components.Shared
 @using Quasar.Client.Configs
 @using Quasar.Client.Fleet
@@ -10,27 +9,28 @@
 @using Quasar.Services.Auth
 @inject DashboardSdk Sdk
 @inject NavigationManager Navigation
-@inject IDialogService DialogService
+@inject IQuasarDialogService DialogService
 @inject IJSRuntime JS
 
-<MudDialog>
+@* Setup flows close only through their own buttons, as the caller turns off Escape and backdrop dismissal. *@
+<QuasarDialogFrame>
     <TitleContent>
         <div class="quasar-layout quasar-layout-row quasar-align-center quasar-gap-1">
-            <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default" Disabled="@_busy" OnClick="Cancel" title="Close setup" />
+            <QuasarIconButton Label="Close setup" Icon="@QuasarIcons.Close" Disabled="@_busy" OnClick="Cancel" />
             <h2 class="quasar-text quasar-type-h6">@DialogHeading</h2>
         </div>
     </TitleContent>
-    <DialogContent>
+    <ChildContent>
         <div class="quasar-layout quasar-gap-3" style="min-width: min(760px, 80vw);">
             @if (_step >= 0)
             {
-                <MudProgressLinear Value="@Progress" Color="Color.Primary" />
+                <QuasarProgress Label="Loading" Value="@Progress" />
                 <span class="quasar-text quasar-type-caption">Step @Math.Min(_step + 1, 4) of 4 · @StepTitle</span>
             }
 
             @if (!string.IsNullOrWhiteSpace(_error))
             {
-                <MudAlert Severity="Severity.Error" Variant="Variant.Outlined">@_error</MudAlert>
+                <QuasarInlineNotice Severity="QuasarSeverity.Error">@_error</QuasarInlineNotice>
             }
             @if (_busy)
             {
@@ -41,68 +41,68 @@
             @if (_busy && _step == 1 && _zipMode)
             {
                 <p role="status" aria-live="polite">@(_progress?.Phase ?? "Reading ZIP") · @((_progress?.Bytes ?? 0) / 1048576) MiB</p>
-                <MudButton OnClick="CancelTransfer">Cancel upload</MudButton>
+                <QuasarButton Variant="QuasarVariant.Text" OnClick="CancelTransfer">Cancel upload</QuasarButton>
             }
 
             @if (_step == -1)
             {
                 <h3 class="quasar-text quasar-type-subtitle1">How should Quasar set up its first server?</h3>
                 <p class="quasar-text quasar-type-body2">Choose a new server, or import an existing vanilla Dedicated Server or Torch instance.</p>
-                <MudGrid>
-                    <MudItem xs="12" md="@(OfferCluster ? 4 : 6)">
-                        <MudButton Variant="Variant.Filled"
-                                   Color="Color.Primary"
-                                   StartIcon="@Icons.Material.Filled.AddCircle"
-                                   Style="width: 100%; min-height: 88px;"
-                                   OnClick="ChooseCreateNew">
+                <div class="quasar-grid">
+                    <div class="quasar-col-12 quasar-col-md-@(OfferCluster ? 4 : 6)">
+                        <QuasarButton Variant="QuasarVariant.Filled"
+                                   Tone="QuasarTone.Primary"
+                                   StartIcon="@QuasarIcons.AddCircle"
+                                   OnClick="ChooseCreateNew"
+                                   style="width: 100%; min-height: 88px;">
                             Single Magnetar
-                        </MudButton>
-                        <p class="quasar-text quasar-type-body2 mt-2">One dedicated server. Continue through world, profile and server setup.</p>
-                    </MudItem>
+                        </QuasarButton>
+                        <p class="quasar-text quasar-type-body2 quasar-mt-2">One dedicated server. Continue through world, profile and server setup.</p>
+                    </div>
                     @if (OfferCluster)
                     {
-                        <MudItem xs="12" md="4">
-                            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.AccountTree"
-                                       Style="width: 100%; min-height: 88px;" OnClick="ChooseCluster">Cluster</MudButton>
-                            <p class="quasar-text quasar-type-body2 mt-2">One shared world across multiple nodes. Continue to guided cluster setup.</p>
-                        </MudItem>
+                        <div class="quasar-col-12 quasar-col-md-4">
+                            <QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary" StartIcon="@QuasarIcons.AccountTree" OnClick="ChooseCluster"
+                                       style="width: 100%; min-height: 88px;">Cluster</QuasarButton>
+                            <p class="quasar-text quasar-type-body2 quasar-mt-2">One shared world across multiple nodes. Continue to guided cluster setup.</p>
+                        </div>
                     }
-                    <MudItem xs="12" md="@(OfferCluster ? 4 : 6)">
-                        <MudButton Variant="Variant.Filled"
-                                   Color="Color.Secondary"
-                                   StartIcon="@Icons.Material.Filled.MoveToInbox"
-                                   Style="width: 100%; min-height: 88px;"
-                                   OnClick="ChooseImport">
+                    <div class="quasar-col-12 quasar-col-md-@(OfferCluster ? 4 : 6)">
+                        <QuasarButton Variant="QuasarVariant.Filled"
+                                   Tone="QuasarTone.Secondary"
+                                   StartIcon="@QuasarIcons.MoveToInbox"
+                                   OnClick="ChooseImport"
+                                   style="width: 100%; min-height: 88px;">
                             Import Existing Server
-                        </MudButton>
-                    </MudItem>
-                </MudGrid>
+                        </QuasarButton>
+                    </div>
+                </div>
                 <span class="quasar-text quasar-type-caption">Setup stays available until you explicitly finish or skip it.</span>
             }
             else if (_step == 0)
             {
                 <h3 class="quasar-text quasar-type-subtitle1">What currently runs this server?</h3>
                 <p class="quasar-text quasar-type-body2">Choose source format before Quasar reads any files.</p>
-                <MudGrid>
-                    <MudItem xs="12" md="6">
-                        <MudButton Variant="@KindVariant(ExistingServerKind.Vanilla)"
-                                   Color="Color.Primary"
-                                   StartIcon="@Icons.Material.Filled.Storage"
-                                   Style="width: 100%; min-height: 72px;"
-                                   OnClick="@(() => SetKind(ExistingServerKind.Vanilla))">
+                <div class="quasar-grid">
+                    <div class="quasar-col-12 quasar-col-md-6">
+                        <QuasarButton Variant="@KindVariant(ExistingServerKind.Vanilla)"
+                                   Tone="QuasarTone.Primary"
+                                   StartIcon="@QuasarIcons.Storage"
+                                   OnClick="@(() => SetKind(ExistingServerKind.Vanilla))"
+                                   style="width: 100%; min-height: 72px;">
                             Vanilla Dedicated Server
-                        </MudButton>
-                    </MudItem>
-                    <MudItem xs="12" md="6">
-                        <MudButton Variant="@KindVariant(ExistingServerKind.Torch)"
-                                   Color="Color.Primary"
-                                   StartIcon="@Icons.Material.Filled.Build"
-                                   Style="width: 100%; min-height: 72px;"
-                                   OnClick="@(() => SetKind(ExistingServerKind.Torch))">
+                        </QuasarButton>
+                    </div>
+                    <div class="quasar-col-12 quasar-col-md-6">
+                        <QuasarButton Variant="@KindVariant(ExistingServerKind.Torch)"
+                                   Tone="QuasarTone.Primary"
+                                   StartIcon="@QuasarIcons.Build"
+                                   OnClick="@(() => SetKind(ExistingServerKind.Torch))"
+                                   style="width: 100%; min-height: 72px;">
                             Torch
-                        </MudButton>
-                    </MudItem>
-                </MudGrid>
+                        </QuasarButton>
+                    </div>
+                </div>
             }
             else if (_step == 1)
             {
@@ -122,7 +122,7 @@
                     {
                         <span role="status">@_zipName was read. Required files are ready to analyze again.</span>
                     }
-                    <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">Quasar reads the ZIP index first. Unneeded binaries, plugins, logs, caches and world backups stay on your PC. Required files are copied; your ZIP stays unchanged.</MudAlert>
+                    <QuasarInlineNotice Severity="QuasarSeverity.Info">Quasar reads the ZIP index first. Unneeded binaries, plugins, logs, caches and world backups stay on your PC. Required files are copied; your ZIP stays unchanged.</QuasarInlineNotice>
                 }
                 else
                 {
@@ -130,25 +130,18 @@
                         <label class="quasar-field" for="@_pathId">Source server folder</label>
                         <div class="world-path-controls">
                             <input id="@_pathId" class="world-text-input mono" @bind="_sourcePath" @bind:event="oninput" disabled="@_busy" aria-describedby="@(_pathId + "-help")" />
-                            <button type="button" class="quasar-button" disabled="@_busy" @onclick="BrowseAsync"><QuasarIcon Icon="@Icons.Material.Filled.FolderOpen" TrustedMarkup="true" />Browse</button>
+                            <button type="button" class="quasar-button" disabled="@_busy" @onclick="BrowseAsync"><QuasarIcon Icon="@QuasarIcons.FolderOpen" TrustedMarkup="true" />Browse</button>
                         </div>
                         <small id="@(_pathId + "-help")">@(IsTorch ? "Folder on the Quasar machine containing Torch.cfg." : "DS app-data folder on the Quasar machine containing SpaceEngineers-Dedicated.cfg, or its parent.")</small>
                     </div>
 
-                    <h3 class="quasar-text quasar-type-subtitle2">Transfer mode</h3>
-                    <MudRadioGroup T="ExistingServerTransferMode" @bind-Value="_transferMode">
-                        <MudRadio T="ExistingServerTransferMode" Value="ExistingServerTransferMode.Copy" Color="Color.Primary" Disabled="@_busy">
-                            Copy — keep source world folders unchanged
-                        </MudRadio>
-                        <MudRadio T="ExistingServerTransferMode" Value="ExistingServerTransferMode.Move" Color="Color.Warning" Disabled="@_busy">
-                            Move — remove selected source world folders after successful import
-                        </MudRadio>
-                    </MudRadioGroup>
+                    <QuasarRadioGroup T="ExistingServerTransferMode" @bind-Value="_transferMode" Label="Transfer mode" Disabled="@_busy"
+                                      Items="TransferModes" />
                     @if (_transferMode == ExistingServerTransferMode.Move)
                     {
-                        <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined">
+                        <QuasarInlineNotice Severity="QuasarSeverity.Warning">
                             Move keeps source install, config, plugins, and logs for recovery. Only selected world folders are removed, and only after Quasar commits managed copies.
-                        </MudAlert>
+                        </QuasarInlineNotice>
                     }
                 }
             }
@@ -159,17 +152,17 @@
 
                 @foreach (var warning in _analysis.Warnings)
                 {
-                    <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true">@warning</MudAlert>
+                    <QuasarInlineNotice Severity="QuasarSeverity.Warning" Dense="true">@warning</QuasarInlineNotice>
                 }
 
-                <MudGrid>
-                    <MudItem xs="12" md="6">
-                        <MudTextField @bind-Value="_displayName" Label="Quasar display name" Variant="Variant.Outlined" Immediate="true" Required="true" />
-                    </MudItem>
-                    <MudItem xs="12" md="6">
-                        <MudTextField @bind-Value="_uniqueName" Label="Quasar identifier" Variant="Variant.Outlined" Immediate="true" Required="true" Class="mono" HelperText="Quasar sanitizes this to a unique server folder name." />
-                    </MudItem>
-                </MudGrid>
+                <div class="quasar-grid">
+                    <div class="quasar-col-12 quasar-col-md-6">
+                        <QuasarTextField @bind-Value="_displayName" Label="Quasar display name" Immediate="true" Required="true" />
+                    </div>
+                    <div class="quasar-col-12 quasar-col-md-6">
+                        <QuasarTextField @bind-Value="_uniqueName" Label="Quasar identifier" Immediate="true" Required="true" Class="mono" Hint="Quasar sanitizes this to a unique server folder name." />
+                    </div>
+                </div>
 
                 <hr class="quasar-divider" />
                 <h3 class="quasar-text quasar-type-subtitle2">Worlds</h3>
@@ -177,130 +170,129 @@
                 <div class="quasar-layout quasar-gap-1">
                     @foreach (var world in _analysis.Worlds)
                     {
-                        <section class="quasar-panel pa-2">
+                        <section class="quasar-panel quasar-pa-2">
                             <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-justify-spacebetween quasar-gap-1">
-                                <MudCheckBox T="bool"
+                                <QuasarCheckbox
                                              Value="@IsWorldSelected(world.Path)"
                                              ValueChanged="@(value => SetWorldSelected(world.Path, value))"
-                                             Label="@world.Name"
-                                             Color="Color.Primary" />
+                                             Label="@world.Name" />
                                 <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-gap-1">
                                     @if (world.IsConfiguredWorld)
                                     {
-                                        <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Outlined">active</MudChip>
+                                        <QuasarChip Tone="QuasarTone.Success" Size="QuasarSize.Small">active</QuasarChip>
                                     }
-                                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@world.SessionSettingCount settings</MudChip>
-                                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@world.ModCount mods</MudChip>
+                                    <QuasarChip Size="QuasarSize.Small">@world.SessionSettingCount settings</QuasarChip>
+                                    <QuasarChip Size="QuasarSize.Small">@world.ModCount mods</QuasarChip>
                                 </div>
                             </div>
                             <span class="quasar-text quasar-type-caption mono">@world.Path</span>
                         </section>
                     }
                 </div>
-                <MudSelect T="string" @bind-Value="_primaryWorldPath" Label="Primary managed world" Variant="Variant.Outlined" Required="true">
+                <QuasarSelect T="string" @bind-Value="_primaryWorldPath" Label="Primary managed world" Required="true">
                     @foreach (var world in SelectedWorlds)
                     {
-                        <MudSelectItem T="string" Value="@world.Path">@world.Name</MudSelectItem>
+                        <QuasarSelectItem T="string" Value="@world.Path">@world.Name</QuasarSelectItem>
                     }
-                </MudSelect>
+                </QuasarSelect>
 
                 <hr class="quasar-divider" />
                 <h3 class="quasar-text quasar-type-subtitle2">Settings to transfer</h3>
                 <p class="quasar-text quasar-type-body2">Clear any category Quasar should replace with managed defaults.</p>
-                <MudGrid>
-                    <MudItem xs="12" md="6">
-                        <MudCheckBox T="bool" Value="@HasSection(ExistingServerImportSections.Identity)" ValueChanged="@(value => SetSection(ExistingServerImportSections.Identity, value))" Label="Server and world names" />
-                    </MudItem>
-                    <MudItem xs="12" md="6">
-                        <MudCheckBox T="bool" Value="@HasSection(ExistingServerImportSections.Network)" ValueChanged="@(value => SetSection(ExistingServerImportSections.Network, value))" Label="Network, online mode, IP and port" />
-                    </MudItem>
-                    <MudItem xs="12" md="6">
-                        <MudCheckBox T="bool" Value="@HasSection(ExistingServerImportSections.ServerSettings)" ValueChanged="@(value => SetSection(ExistingServerImportSections.ServerSettings, value))" Label="@($"Server options and MOTD ({_analysis.RootSettingCount})")" />
-                    </MudItem>
-                    <MudItem xs="12" md="6">
-                        <MudCheckBox T="bool" Value="@HasSection(ExistingServerImportSections.AccessLists)" ValueChanged="@(value => SetSection(ExistingServerImportSections.AccessLists, value))" Label="@($"Admins, reserved, bans and GroupID whitelist ({_analysis.AccessEntryCount})")" />
-                    </MudItem>
-                    <MudItem xs="12" md="6">
-                        <MudCheckBox T="bool" Value="@HasSection(ExistingServerImportSections.SessionSettings)" ValueChanged="@(value => SetSection(ExistingServerImportSections.SessionSettings, value))" Label="@($"Gameplay and world settings ({PrimaryWorld?.SessionSettingCount ?? _analysis.SessionSettingCount})")" />
-                    </MudItem>
-                    <MudItem xs="12" md="6">
-                        <MudCheckBox T="bool" Value="@HasSection(ExistingServerImportSections.Mods)" ValueChanged="@(value => SetSection(ExistingServerImportSections.Mods, value))" Label="@($"World Workshop mods ({PrimaryWorld?.ModCount ?? 0})")" />
-                    </MudItem>
+                <div class="quasar-grid">
+                    <div class="quasar-col-12 quasar-col-md-6">
+                        <QuasarCheckbox Value="@HasSection(ExistingServerImportSections.Identity)" ValueChanged="@(value => SetSection(ExistingServerImportSections.Identity, value))" Label="Server and world names" />
+                    </div>
+                    <div class="quasar-col-12 quasar-col-md-6">
+                        <QuasarCheckbox Value="@HasSection(ExistingServerImportSections.Network)" ValueChanged="@(value => SetSection(ExistingServerImportSections.Network, value))" Label="Network, online mode, IP and port" />
+                    </div>
+                    <div class="quasar-col-12 quasar-col-md-6">
+                        <QuasarCheckbox Value="@HasSection(ExistingServerImportSections.ServerSettings)" ValueChanged="@(value => SetSection(ExistingServerImportSections.ServerSettings, value))" Label="@($"Server options and MOTD ({_analysis.RootSettingCount})")" />
+                    </div>
+                    <div class="quasar-col-12 quasar-col-md-6">
+                        <QuasarCheckbox Value="@HasSection(ExistingServerImportSections.AccessLists)" ValueChanged="@(value => SetSection(ExistingServerImportSections.AccessLists, value))" Label="@($"Admins, reserved, bans and GroupID whitelist ({_analysis.AccessEntryCount})")" />
+                    </div>
+                    <div class="quasar-col-12 quasar-col-md-6">
+                        <QuasarCheckbox Value="@HasSection(ExistingServerImportSections.SessionSettings)" ValueChanged="@(value => SetSection(ExistingServerImportSections.SessionSettings, value))" Label="@($"Gameplay and world settings ({PrimaryWorld?.SessionSettingCount ?? _analysis.SessionSettingCount})")" />
+                    </div>
+                    <div class="quasar-col-12 quasar-col-md-6">
+                        <QuasarCheckbox Value="@HasSection(ExistingServerImportSections.Mods)" ValueChanged="@(value => SetSection(ExistingServerImportSections.Mods, value))" Label="@($"World Workshop mods ({PrimaryWorld?.ModCount ?? 0})")" />
+                    </div>
                     @if (IsTorch)
                     {
-                        <MudItem xs="12" md="6">
-                            <MudCheckBox T="bool" Value="@HasSection(ExistingServerImportSections.TorchLifecycle)" ValueChanged="@(value => SetSection(ExistingServerImportSections.TorchLifecycle, value))" Label="Torch crash-restart policy" />
-                        </MudItem>
+                        <div class="quasar-col-12 quasar-col-md-6">
+                            <QuasarCheckbox Value="@HasSection(ExistingServerImportSections.TorchLifecycle)" ValueChanged="@(value => SetSection(ExistingServerImportSections.TorchLifecycle, value))" Label="Torch crash-restart policy" />
+                        </div>
                     }
-                </MudGrid>
+                </div>
 
                 @if (_analysis.HasPasswordHash)
                 {
-                    <span class="quasar-text quasar-type-caption quasar-tone-@((Color.Warning).ToString().ToLowerInvariant())">Server password is not selected because DS hash cannot be reversed. Set new password after import.</span>
+                    <span class="quasar-text quasar-type-caption quasar-tone-@((QuasarTone.Warning).ToString().ToLowerInvariant())">Server password is not selected because DS hash cannot be reversed. Set new password after import.</span>
                 }
             }
             else if (_step == 3 && _analysis is not null)
             {
                 <h3 class="quasar-text quasar-type-subtitle1">Ready to import</h3>
-                <MudList T="string" Dense="true">
-                    <MudListItem T="string">Source: @KindLabel · @(_zipMode ? _zipName : _sourcePath)</MudListItem>
-                    <MudListItem T="string">Mode: @_transferMode</MudListItem>
-                    <MudListItem T="string">Managed server: @_displayName (@_uniqueName)</MudListItem>
-                    <MudListItem T="string">Primary world: @PrimaryWorld?.Name</MudListItem>
-                    <MudListItem T="string">Worlds selected: @SelectedWorlds.Count</MudListItem>
-                </MudList>
-                <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+                <QuasarList>
+                    <QuasarListItem>Source: @KindLabel · @(_zipMode ? _zipName : _sourcePath)</QuasarListItem>
+                    <QuasarListItem>Mode: @_transferMode</QuasarListItem>
+                    <QuasarListItem>Managed server: @_displayName (@_uniqueName)</QuasarListItem>
+                    <QuasarListItem>Primary world: @PrimaryWorld?.Name</QuasarListItem>
+                    <QuasarListItem>Worlds selected: @SelectedWorlds.Count</QuasarListItem>
+                </QuasarList>
+                <QuasarInlineNotice Severity="QuasarSeverity.Info">
                     Imported server stays stopped. Review profile and server settings, then start it from dashboard.
-                </MudAlert>
+                </QuasarInlineNotice>
                 @if (_transferMode == ExistingServerTransferMode.Move)
                 {
-                    <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined">
+                    <QuasarInlineNotice Severity="QuasarSeverity.Warning">
                         Successful import permanently removes @SelectedWorlds.Count selected source world folder(s). Source config and installation remain.
-                    </MudAlert>
+                    </QuasarInlineNotice>
                 }
                 @if (!_zipMode)
                 {
-                    <MudCheckBox T="bool" @bind-Value="_sourceStoppedConfirmed" Color="Color.Warning" Label="I confirm source server is stopped" />
+                    <QuasarCheckbox @bind-Value="_sourceStoppedConfirmed" Label="I confirm source server is stopped" />
                 }
             }
             else if (_step == 4 && _result is not null)
             {
-                <MudAlert Severity="Severity.Success" Variant="Variant.Outlined">
+                <QuasarInlineNotice Severity="QuasarSeverity.Success">
                     Imported '@_result.DisplayName' as Quasar server '@_result.UniqueName'.
-                </MudAlert>
+                </QuasarInlineNotice>
                 <p class="quasar-text quasar-type-body2">Created one config profile, @_result.TemplateCount world template(s), and managed primary world save.</p>
                 @foreach (var warning in _result.Warnings)
                 {
-                    <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true">@warning</MudAlert>
+                    <QuasarInlineNotice Severity="QuasarSeverity.Warning" Dense="true">@warning</QuasarInlineNotice>
                 }
             }
         </div>
-    </DialogContent>
-    <DialogActions>
+    </ChildContent>
+    <Actions>
         @if (_step == 4)
         {
-            <MudButton Variant="Variant.Filled" Color="Color.Success" OnClick="Close">Done</MudButton>
+            <QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Success" OnClick="Close">Done</QuasarButton>
         }
         else
         {
-            <MudButton Variant="Variant.Text" Color="Color.Default" Disabled="@_busy" OnClick="Cancel">@(_step == -1 ? "Skip setup" : "Cancel")</MudButton>
+            <QuasarButton Variant="QuasarVariant.Text" Disabled="@_busy" OnClick="Cancel">@(_step == -1 ? "Skip setup" : "Cancel")</QuasarButton>
             @if (_step > 0 || (_step == 0 && OfferCreateNew))
             {
-                <MudButton Variant="Variant.Outlined" Color="Color.Default" Disabled="@_busy" OnClick="Back">Back</MudButton>
+                <QuasarButton Disabled="@_busy" OnClick="Back">Back</QuasarButton>
             }
             @if (_step >= 0)
             {
-                <MudButton Variant="Variant.Filled"
-                           Color="@(_step == 3 ? Color.Success : Color.Primary)"
+                <QuasarButton Variant="QuasarVariant.Filled"
+                           Tone="@(_step == 3 ? QuasarTone.Success : QuasarTone.Primary)"
                            Disabled="@(_busy || !CanContinue)"
-                           StartIcon="@(_step == 3 ? Icons.Material.Filled.MoveToInbox : Icons.Material.Filled.ArrowForward)"
+                           StartIcon="@(_step == 3 ? QuasarIcons.MoveToInbox : QuasarIcons.ArrowForward)"
                            OnClick="NextAsync">
                     @(_busy ? "Working…" : _step == 3 ? "Import" : _step == 1 ? "Analyze" : "Next")
-                </MudButton>
+                </QuasarButton>
             }
         }
-    </DialogActions>
-</MudDialog>
+    </Actions>
+</QuasarDialogFrame>
 
 @code
 {
@@ -312,7 +304,7 @@
     [Parameter] public EventCallback<string> ImportCompleted { get; set; }
 
     [CascadingParameter]
-    private IMudDialogInstance MudDialog { get; set; } = default!;
+    private IQuasarDialogInstance Dialog { get; set; } = default!;
 
     private readonly string _pathId = "server-source-" + Guid.NewGuid().ToString("N");
     private bool _zipMode, _disposed;
@@ -383,8 +375,8 @@
             _step = -1;
     }
 
-    private Variant KindVariant(ExistingServerKind kind) =>
-        _kind == kind ? Variant.Filled : Variant.Outlined;
+    private QuasarVariant KindVariant(ExistingServerKind kind) =>
+        _kind == kind ? QuasarVariant.Filled : QuasarVariant.Outlined;
 
     private async Task NextAsync()
     {
@@ -424,10 +416,10 @@
     }
 
     private void ChooseCreateNew() =>
-        MudDialog.Close(DialogResult.Ok(new DialogOutcome(StartClusterSetup: false, StartNewSetup: true, ImportedServerName: null)));
+        Dialog.Close(QuasarDialogResult.Ok(new DialogOutcome(StartClusterSetup: false, StartNewSetup: true, ImportedServerName: null)));
 
     private void ChooseCluster() =>
-        MudDialog.Close(DialogResult.Ok(new DialogOutcome(StartClusterSetup: true, StartNewSetup: false, ImportedServerName: null)));
+        Dialog.Close(QuasarDialogResult.Ok(new DialogOutcome(StartClusterSetup: true, StartNewSetup: false, ImportedServerName: null)));
 
     private async Task ChooseImport()
     {
@@ -440,14 +432,14 @@
         if (_busy || !await Sdk.AllowedAsync(QuasarPolicyNames.CanEditServers)) return;
         var dialog = await DialogService.ShowAsync<FolderPickerDialog>(
             "Pick existing server folder",
-            new DialogParameters
+            new QuasarDialogParameters
             {
                 [nameof(FolderPickerDialog.InitialPath)] = string.IsNullOrWhiteSpace(_sourcePath) ? null : _sourcePath,
                 [nameof(FolderPickerDialog.DialogTitle)] = "Pick existing server folder",
                 [nameof(FolderPickerDialog.RequireWorldFolder)] = false,
                 [nameof(FolderPickerDialog.BrowseDirectory)] = (Func<string, bool, Task<ConfigDirectory>>)BrowseServerFoldersAsync,
             },
-            new DialogOptions { CloseOnEscapeKey = true, FullWidth = true, MaxWidth = MaxWidth.Large });
+            new QuasarDialogOptions { CloseOnEscapeKey = true, FullWidth = true, MaxWidth = QuasarDialogWidth.Large });
         var result = await dialog.Result;
         if (result is { Canceled: false, Data: string path })
             _sourcePath = path;
@@ -638,8 +630,14 @@
         if (_transfers is not null) await _transfers.DisposeAsync();
     }
 
-    private void Cancel() { if (!_busy) MudDialog.Cancel(); }
+    private void Cancel() { if (!_busy) Dialog.Cancel(); }
 
     private void Close() =>
-        MudDialog.Close(DialogResult.Ok(new DialogOutcome(StartClusterSetup: false, StartNewSetup: false, ImportedServerName: _result?.UniqueName)));
+        Dialog.Close(QuasarDialogResult.Ok(new DialogOutcome(StartClusterSetup: false, StartNewSetup: false, ImportedServerName: _result?.UniqueName)));
+
+    private static readonly QuasarOption<ExistingServerTransferMode>[] TransferModes =
+    [
+        new(ExistingServerTransferMode.Copy, "Copy — keep source world folders unchanged"),
+        new(ExistingServerTransferMode.Move, "Move — remove selected source world folders after successful import"),
+    ];
 }

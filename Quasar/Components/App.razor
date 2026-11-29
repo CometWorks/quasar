@@ -18,7 +18,6 @@
     <!-- Static favicon fallback for the pre-interactive render; the live favicon
          is rendered reactively by BrandingHeadContent via HeadOutlet. -->
     <link rel="icon" type="image/png" href="Quasar.png" />
-    <link rel="stylesheet" href="_content/MudBlazor/MudBlazor.min.css" />
     <link rel="stylesheet" href="@Assets["lib/uplot/uPlot.min.css"]" />
     <link rel="stylesheet" href="@Assets["app.css"]" />
     <link rel="stylesheet" href="@Assets["quasar-ui.css"]" />
@@ -44,7 +43,6 @@
     <script src="@Assets["_framework/blazor.web.js"]" autostart="false"></script>
     <script id="quasar-connection" type="application/json">@((MarkupString)System.Text.Json.JsonSerializer.Serialize(new { hosted = Hosted, release = ReleaseDigest, frameworkIntegrity = ReleaseDigest is not null ? Manifest.Hashes : null, workerId = ServiceOptions.WorkerId }))</script>
     <script type="module" src="@Assets["_quasar/sdk/v1/boot.js"]"></script>
-    <script src="_content/MudBlazor/MudBlazor.min.js"></script>
 </body>
 
 </html>

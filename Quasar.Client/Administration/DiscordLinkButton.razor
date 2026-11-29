@@ -1,8 +1,8 @@
-@inject IDialogService Dialogs
+@inject IQuasarDialogService Dialogs
 @inject IQuasarToastService Toasts
 
-<MudButton Color="Color.Primary" Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Link"
-           OnClick="LinkAsync">Link Discord account</MudButton>
+<QuasarButton StartIcon="@QuasarIcons.Link" Tone="QuasarTone.Primary"
+           OnClick="LinkAsync">Link Discord account</QuasarButton>
 
 @code {
     [Parameter] public string? SteamId { get; set; }
@@ -11,8 +11,8 @@
     private async Task LinkAsync()
     {
         var dialog = await Dialogs.ShowAsync<DiscordLinkDialog>("Link Discord account",
-            new DialogParameters<DiscordLinkDialog> { { d => d.SteamId, SteamId } },
-            new DialogOptions { FullWidth = true, MaxWidth = MaxWidth.Small });
+            new QuasarDialogParameters<DiscordLinkDialog> { { d => d.SteamId, SteamId } },
+            new QuasarDialogOptions { FullWidth = true, MaxWidth = QuasarDialogWidth.Small });
         if (await dialog.Result is { Canceled: false })
         {
             Toasts.Add("Discord account linked.", QuasarSeverity.Success);

@@ -1,6 +1,5 @@
 @implements IAsyncDisposable
 @using Microsoft.JSInterop
-@using MudBlazor
 @using Quasar.Services
 @using Quasar.Services.Analytics
 @inject DashboardSdk Sdk
@@ -12,53 +11,53 @@
     <Description>Stored plugin statistics of one row label, for example one player's Steam ID. A cluster has one history for all of its nodes.</Description>
 </DashboardPageHeading>
 
-<div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-gap-2 mb-4">
+<div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-gap-2 quasar-mb-4">
     <div style="flex: 1 1 200px; min-width: 200px;">
-        <MudSelect T="string" Label="Server or cluster" Value="_source" ValueChanged="SourceChanged" Variant="Variant.Outlined">
+        <QuasarSelect T="string" Label="Server or cluster" Value="_source" ValueChanged="SourceChanged">
             @foreach (var source in _sources)
             {
-                <MudSelectItem T="string" Value="@source.Key">@source.Value</MudSelectItem>
+                <QuasarSelectItem T="string" Value="@source.Key">@source.Value</QuasarSelectItem>
             }
-        </MudSelect>
+        </QuasarSelect>
     </div>
     <div style="flex: 2 1 280px; min-width: 240px;">
-        <MudSelect T="string" Label="Statistic" Value="_fieldKey" ValueChanged="FieldChanged" Variant="Variant.Outlined">
+        <QuasarSelect T="string" Label="Statistic" Value="_fieldKey" ValueChanged="FieldChanged">
             @foreach (var field in _fields)
             {
-                <MudSelectItem T="string" Value="@FieldKey(field)">@field.Provider: @field.Description (@field.Group)</MudSelectItem>
+                <QuasarSelectItem T="string" Value="@FieldKey(field)">@field.Provider: @field.Description (@field.Group)</QuasarSelectItem>
             }
-        </MudSelect>
+        </QuasarSelect>
     </div>
     <div style="flex: 1 1 240px; min-width: 200px;">
-        <MudSelect T="string" Label="@(SelectedField?.LabelDescription is { Length: > 0 } text ? text : "Label")" Value="_label" ValueChanged="LabelChanged" Variant="Variant.Outlined">
+        <QuasarSelect T="string" Label="@(SelectedField?.LabelDescription is { Length: > 0 } text ? text : "Label")" Value="_label" ValueChanged="LabelChanged">
             @foreach (var label in _labels)
             {
-                <MudSelectItem T="string" Value="@label.Label">@(label.Label.Length == 0 ? "(no label)" : label.Label) · last seen @ViewerTime.Format(DateTimeOffset.FromUnixTimeSeconds(label.LastSeenUnix))</MudSelectItem>
+                <QuasarSelectItem T="string" Value="@label.Label">@(label.Label.Length == 0 ? "(no label)" : label.Label) · last seen @ViewerTime.Format(DateTimeOffset.FromUnixTimeSeconds(label.LastSeenUnix))</QuasarSelectItem>
             }
-        </MudSelect>
+        </QuasarSelect>
     </div>
     <div style="flex: 0 1 140px; min-width: 120px;">
-        <MudSelect T="int" Label="Time range" Value="_rangeHours" ValueChanged="RangeChanged" Variant="Variant.Outlined">
+        <QuasarSelect T="int" Label="Time range" Value="_rangeHours" ValueChanged="RangeChanged">
             @foreach (var (hours, text) in RangeOptions)
             {
-                <MudSelectItem T="int" Value="@hours">@text</MudSelectItem>
+                <QuasarSelectItem T="int" Value="@hours">@text</QuasarSelectItem>
             }
-        </MudSelect>
+        </QuasarSelect>
     </div>
     <div style="flex: 0 1 140px; min-width: 120px;">
         @* Display only: values above it run off the top of the chart; the stored history is unchanged *@
-        <MudNumericField T="double?" Label="Y axis max" Placeholder="Auto" Value="_yMax" ValueChanged="YMaxChanged" Min="0" Variant="Variant.Outlined" Class="plugin-history-ymax" />
+        <QuasarNumberField T="double?" Min="0" Label="Y axis max" Placeholder="Auto" Value="_yMax" ValueChanged="YMaxChanged" Class="plugin-history-ymax" />
     </div>
-    <MudButton Variant="Variant.Outlined" Color="MudBlazor.Color.Default" StartIcon="@Icons.Material.Filled.Refresh" OnClick="RefreshAsync">Refresh</MudButton>
+    <QuasarButton StartIcon="@QuasarIcons.Refresh" Tone="QuasarTone.Default" OnClick="RefreshAsync">Refresh</QuasarButton>
 </div>
 
 @if (_sources.Count == 0)
 {
-    <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">@(_status ?? "No plugin has published statistics yet.")</MudAlert>
+    <QuasarInlineNotice Severity="QuasarSeverity.Info">@(_status ?? "No plugin has published statistics yet.")</QuasarInlineNotice>
 }
 else
 {
-    <section class="quasar-panel pa-4 analytics-chart-paper">
+    <section class="quasar-panel quasar-pa-4 analytics-chart-paper">
         <div class="analytics-uplot" id="@_containerId" style="height: 360px;"></div>
         @if (_status is not null)
         {

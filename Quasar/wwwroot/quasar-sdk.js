@@ -58,12 +58,7 @@
         }
     }
 
-    let themeListener, currentBranding;
-    const updateTheme = branding => themeListener?.invokeMethodAsync("ApplyTheme",
-        document.querySelector("#quasar-wasm-shell").dataset.theme === "dark", branding);
     window.quasarSdk = Object.freeze({
-        watchTheme(listener) { themeListener = listener; return updateTheme(currentBranding ?? null); },
-        themeModeChanged() { return updateTheme(null); },
         dashboardAccess,
         async allowed(policy) { return (await dashboardAccess()).policies.includes(policy); },
         getClient: client,
@@ -115,8 +110,6 @@
             if (footer?.firstChild?.nodeType === Node.TEXT_NODE) footer.firstChild.textContent = branding.appName + " ";
             const icon = document.querySelector("link[rel~='icon']");
             if (icon) icon.href = branding.favicon;
-            currentBranding = branding.settings;
-            return updateTheme(currentBranding);
         },
         uploadText: (plugin, operation, text) => guarded(async () => {
             const handle = await (await client()).openWrite(plugin, operation);

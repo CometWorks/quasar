@@ -1,18 +1,17 @@
-@using MudBlazor
 @using Microsoft.AspNetCore.Components.Web
 @using System.Globalization
 @using System.Text.Json
 @using System.Text.Json.Nodes
 
-@using MudBlazor.Utilities
+@using Quasar.Services
 @using Quasar.Client.Formatting
 @using Quasar.Services.PluginSdk
 
 @if (_envelope is null)
 {
-    <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined">
+    <QuasarInlineNotice Severity="QuasarSeverity.Warning">
         This plugin did not provide an editable configuration schema.
-    </MudAlert>
+    </QuasarInlineNotice>
 }
 else if (_tabs.Count == 0)
 {
@@ -27,35 +26,34 @@ else
         }
         else
         {
-            <MudTabs Elevation="0" Rounded="true" TabPanelsClass="pt-4">
+            <QuasarTabs>
                 @foreach (var tab in _tabs)
                 {
-                    <MudTabPanel Text="@tab.Caption">
+                    <QuasarTabPanel Title="@tab.Caption" Class="quasar-pt-4">
                         @RenderContainerBody(tab)
-                    </MudTabPanel>
+                    </QuasarTabPanel>
                 }
-            </MudTabs>
+            </QuasarTabs>
         }
 
-        <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-justify-flexend quasar-gap-3 mt-2">
+        <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-justify-flexend quasar-gap-3 quasar-mt-2">
             @if (_dirty)
             {
-                <span class="quasar-text quasar-type-caption quasar-tone-@((Color.Warning).ToString().ToLowerInvariant())">Unsaved changes</span>
+                <span class="quasar-text quasar-type-caption quasar-tone-@((QuasarTone.Warning).ToString().ToLowerInvariant())">Unsaved changes</span>
             }
-            <MudButton Variant="Variant.Outlined"
-                       Color="Color.Default"
-                       StartIcon="@Icons.Material.Filled.RestartAlt"
+            <QuasarButton
+                       StartIcon="@QuasarIcons.RestartAlt"
                        Disabled="@(_applying)"
                        OnClick="ResetToDefaults">
                 Reset defaults
-            </MudButton>
-            <MudButton Variant="Variant.Filled"
-                       Color="Color.Primary"
-                       StartIcon="@Icons.Material.Filled.Save"
+            </QuasarButton>
+            <QuasarButton Variant="QuasarVariant.Filled"
+                       Tone="QuasarTone.Primary"
+                       StartIcon="@QuasarIcons.Save"
                        Disabled="@(!_dirty || _applying)"
                        OnClick="ApplyAsync">
                 @(_applying ? "Applying..." : ApplyLabel)
-            </MudButton>
+            </QuasarButton>
         </div>
     </div>
 }
@@ -68,7 +66,7 @@ else
     [Parameter] public string ApplyLabel { get; set; } = "Apply changes";
     [Parameter] public string? SuccessMessage { get; set; }
 
-    [Inject] private ISnackbar Snackbar { get; set; } = default!;
+    [Inject] private IQuasarToastService Toasts { get; set; } = default!;
 
     [Inject] private IQuasarDialogService DialogService { get; set; } = default!;
 
@@ -175,14 +173,14 @@ else
     private RenderFragment RenderContainerBody(ContainerModel container) => @<div class="quasar-layout quasar-gap-4 plugin-config-container">
         @foreach (var group in container.Children.Where(child => string.Equals(child.Kind, "column", StringComparison.OrdinalIgnoreCase)).Chunk(3))
         {
-            <MudGrid Spacing="2">
+            <div class="quasar-grid quasar-gap-2">
                 @foreach (var column in group)
                 {
-                    <MudItem xs="12" md="@(12 / Math.Max(1, group.Length))">
+                    <div class="quasar-col-12 quasar-col-md-@(12 / Math.Max(1, group.Length))">
                         @RenderContainerContent(column, framed: false)
-                    </MudItem>
+                    </div>
                 }
-            </MudGrid>
+            </div>
         }
 
         @foreach (var child in container.Children.Where(child => !string.Equals(child.Kind, "column", StringComparison.OrdinalIgnoreCase)))
@@ -199,17 +197,17 @@ else
     private RenderFragment RenderContainerContent(ContainerModel container, bool framed) => @<div>
         @if (framed || string.Equals(container.Kind, "section", StringComparison.OrdinalIgnoreCase))
         {
-            <MudExpansionPanels MultiExpansion="true" Elevation="0" Outlined="true">
-                <MudExpansionPanel Text="@container.Caption" Expanded="true">
+            <div class="quasar-disclosures">
+                <QuasarDisclosure Summary="@container.Caption" Open="true">
                     @RenderContainerBody(container)
-                </MudExpansionPanel>
-            </MudExpansionPanels>
+                </QuasarDisclosure>
+            </div>
         }
         else
         {
             @if (!string.IsNullOrWhiteSpace(container.Caption))
             {
-                <h3 class="quasar-text quasar-type-subtitle2 mb-2">@container.Caption</h3>
+                <h3 class="quasar-text quasar-type-subtitle2 quasar-mb-2">@container.Caption</h3>
             }
             @RenderContainerBody(container)
         }
@@ -224,7 +222,7 @@ else
         @switch (field.Type)
         {
             case "bool":
-                <MudCheckBox T="bool"
+                <QuasarCheckbox
                              Label="@field.Name"
                              Value="@GetBool(get())"
                              ValueChanged="@((bool value) => { set(JsonValue.Create(value)); MarkDirty(); })" />
@@ -241,25 +239,23 @@ else
                 }
                 else
                 {
-                    <MudNumericField T="double?" Label="@field.Name"
+                    <QuasarNumberField T="double?"
+                                     Min="@(System.FormattableString.Invariant($"{field.Min}"))" Max="@(System.FormattableString.Invariant($"{field.Max}"))" Label="@field.Name"
                                      Value="@GetNumber(get())"
                                      ValueChanged="@((double? value) => { set(CreateNumberValue(field.Type, value)); MarkDirty(); })"
-                                     Min="@field.Min" Max="@field.Max"
-                                     HelperText="@field.Description" Immediate="true"
+                                     Hint="@field.Description" Immediate="true"
                                      Class="plugin-config-number-field" />
                 }
                 break;
 
             case "string":
-                <MudTextField T="string" Label="@field.Name"
+                <QuasarTextField Multiline="@field.Multiline"
+                              Lines="3" Label="@field.Name"
                               Value="@GetString(get())"
                               ValueChanged="@((string value) => { set(JsonValue.Create(value ?? string.Empty)); MarkDirty(); })"
                               MaxLength="@(field.MaxLength ?? 524288)"
-                              Lines="@(field.Multiline ? 3 : 1)"
-                              Sizing="@(field.Multiline ? InputSizing.Auto : InputSizing.Fixed)"
-                              MaxLines="@(field.Multiline ? 10000 : 1)"
                               Immediate="true"
-                              HelperText="@field.Description" />
+                              Hint="@field.Description" />
                 break;
 
             case "enum":
@@ -312,28 +308,29 @@ else
     private RenderFragment RenderDescription(FieldModel field) => @<text>
         @if (!string.IsNullOrWhiteSpace(field.Description))
         {
-            <span class="quasar-text quasar-type-caption quasar-text-secondary d-block">@field.Description</span>
+            <span class="quasar-text quasar-type-caption quasar-text-secondary quasar-d-block">@field.Description</span>
         }
     </text>;
 
-    private RenderFragment RenderEnumField(FieldModel field, Func<JsonNode?> get, Action<JsonNode?> set) => @<MudSelect T="string"
+    private RenderFragment RenderEnumField(FieldModel field, Func<JsonNode?> get, Action<JsonNode?> set) => @<QuasarSelect T="string"
         Label="@field.Name"
         Value="@GetString(get())"
         ValueChanged="@((string value) => { set(JsonValue.Create(value ?? string.Empty)); MarkDirty(); })"
-        HelperText="@field.Description">
+        Hint="@field.Description">
         @foreach (var enumValue in EnumValues(field))
         {
-            <MudSelectItem T="string" Value="@enumValue.Name">@enumValue.Caption</MudSelectItem>
+            <QuasarSelectItem T="string" Value="@enumValue.Name">@enumValue.Caption</QuasarSelectItem>
         }
-    </MudSelect>;
+    </QuasarSelect>;
 
     private RenderFragment RenderColorField(FieldModel field, Func<JsonNode?> get, Action<JsonNode?> set) => @<div class="quasar-layout quasar-gap-1">
-        <MudColorPicker Label="@field.Name"
-                        Value="@GetMudColor(get())"
-                        ValueChanged="@((MudColor color) => { set(JsonValue.Create(FormatColor(color, field.HasAlpha))); MarkDirty(); })"
-                        ShowAlpha="@field.HasAlpha"
-                        ColorPickerView="ColorPickerView.Spectrum"
-                        HelperText="@field.Description" />
+        <QuasarColorField Label="@field.Name"
+                          Value="@GetColorText(get())"
+                          ValueChanged="@((string text) => { set(JsonValue.Create(FormatColor(text, field.HasAlpha))); MarkDirty(); })" />
+        @if (!string.IsNullOrWhiteSpace(field.Description))
+        {
+            <span class="quasar-input-hint">@field.Description</span>
+        }
         <span class="quasar-text quasar-type-caption quasar-text-secondary">@GetString(get())</span>
     </div>;
 
@@ -343,53 +340,53 @@ else
         Action<JsonNode?> set,
         string path,
         bool integer,
-        int dimensions) => @<section class="quasar-panel pa-3 quasar-panel-inset">
+        int dimensions) => @<section class="quasar-panel quasar-pa-3 quasar-panel-inset">
         <h3 class="quasar-text quasar-type-subtitle2">@field.Name</h3>
         @RenderDescription(field)
-        <MudGrid Spacing="2" Class="mt-1">
+        <div class="quasar-grid quasar-gap-2 quasar-mt-1">
             @foreach (var component in VectorComponents.Take(dimensions))
             {
-                <MudItem xs="12" sm="@(dimensions == 2 ? 6 : 4)">
-                    <MudNumericField T="double?" Label="@component.ToUpperInvariant()"
+                <div class="quasar-col-12 quasar-col-sm-@(dimensions == 2 ? 6 : 4)">
+                    <QuasarNumberField T="double?" Label="@component.ToUpperInvariant()"
                                      Value="@GetObjectNumber(get(), component)"
                                      ValueChanged="@((double? value) => { SetVectorComponent(get, set, component, value, integer); })"
                                      Immediate="true"
                                      Class="plugin-config-number-field" />
-                </MudItem>
+                </div>
             }
-        </MudGrid>
+        </div>
     </section>;
 
-    private RenderFragment RenderPoseField(FieldModel field, Func<JsonNode?> get, Action<JsonNode?> set, string path) => @<section class="quasar-panel pa-3 quasar-panel-inset">
+    private RenderFragment RenderPoseField(FieldModel field, Func<JsonNode?> get, Action<JsonNode?> set, string path) => @<section class="quasar-panel quasar-pa-3 quasar-panel-inset">
         <h3 class="quasar-text quasar-type-subtitle2">@field.Name</h3>
         @RenderDescription(field)
-        <MudGrid Spacing="2" Class="mt-1">
-            <MudItem xs="12" lg="4">
+        <div class="quasar-grid quasar-gap-2 quasar-mt-1">
+            <div class="quasar-col-12 quasar-col-lg-4">
                 @RenderNestedVector("Position", get, set, "position", integer: false)
-            </MudItem>
-            <MudItem xs="12" lg="4">
+            </div>
+            <div class="quasar-col-12 quasar-col-lg-4">
                 @RenderNestedVector("Forward", get, set, "forward", integer: false)
-            </MudItem>
-            <MudItem xs="12" lg="4">
+            </div>
+            <div class="quasar-col-12 quasar-col-lg-4">
                 @RenderNestedVector("Up", get, set, "up", integer: false)
-            </MudItem>
-        </MudGrid>
+            </div>
+        </div>
     </section>;
 
-    private RenderFragment RenderNestedVector(string label, Func<JsonNode?> get, Action<JsonNode?> set, string key, bool integer) => @<section class="quasar-panel pa-2 quasar-panel-inset">
+    private RenderFragment RenderNestedVector(string label, Func<JsonNode?> get, Action<JsonNode?> set, string key, bool integer) => @<section class="quasar-panel quasar-pa-2 quasar-panel-inset">
         <span class="quasar-text quasar-type-caption quasar-text-secondary">@label</span>
-        <MudGrid Spacing="1">
+        <div class="quasar-grid quasar-gap-1">
             @foreach (var component in VectorComponents)
             {
-                <MudItem xs="4">
-                    <MudNumericField T="double?" Label="@component.ToUpperInvariant()"
+                <div class="quasar-col-4">
+                    <QuasarNumberField T="double?" Label="@component.ToUpperInvariant()"
                                      Value="@GetObjectNumber(GetNestedObject(get, key), component)"
                                      ValueChanged="@((double? value) => { SetNestedVectorComponent(get, set, key, component, value, integer); })"
                                      Immediate="true"
                                      Class="plugin-config-number-field" />
-                </MudItem>
+                </div>
             }
-        </MudGrid>
+        </div>
     </section>;
 
     private RenderFragment RenderStructField(
@@ -397,7 +394,7 @@ else
         Func<JsonNode?> get,
         Action<JsonNode?> set,
         string path,
-        TreeContext? treeContext) => @<section class="quasar-panel pa-3 quasar-panel-inset">
+        TreeContext? treeContext) => @<section class="quasar-panel quasar-pa-3 quasar-panel-inset">
         <h3 class="quasar-text quasar-type-subtitle2">@field.Name</h3>
         @RenderDescription(field)
         @RenderStructMembers(field.StructName, get, set, path, treeContext)
@@ -408,7 +405,7 @@ else
         Func<JsonNode?> get,
         Action<JsonNode?> set,
         string path,
-        TreeContext? treeContext) => @<div class="quasar-layout quasar-gap-2 mt-2">
+        TreeContext? treeContext) => @<div class="quasar-layout quasar-gap-2 quasar-mt-2">
         @{
             var structInfo = GetStruct(structName);
             var obj = EnsureObject(get, set);
@@ -428,7 +425,7 @@ else
         }
     </div>;
 
-    private RenderFragment RenderListField(FieldModel field, Func<JsonNode?> get, Action<JsonNode?> set, string path) => @<section class="quasar-panel pa-3 quasar-panel-inset">
+    private RenderFragment RenderListField(FieldModel field, Func<JsonNode?> get, Action<JsonNode?> set, string path) => @<section class="quasar-panel quasar-pa-3 quasar-panel-inset">
         @{
             var array = EnsureArray(get, set);
             var maxReached = field.MaxCount is > 0 && array.Count >= field.MaxCount.Value;
@@ -443,14 +440,14 @@ else
                     <span class="quasar-text quasar-type-caption quasar-text-secondary">@field.Description</span>
                 }
             </div>
-            <MudButton Variant="Variant.Outlined"
-                       Color="Color.Primary"
-                       Size="Size.Small"
-                       StartIcon="@Icons.Material.Filled.Add"
+            <QuasarButton
+                       StartIcon="@QuasarIcons.Add"
+                       Tone="QuasarTone.Primary"
                        Disabled="@maxReached"
-                       OnClick="@(() => AddListItem(array, field))">
+                       OnClick="@(() => AddListItem(array, field))"
+                       Size="QuasarSize.Small">
                 Add
-            </MudButton>
+            </QuasarButton>
         </div>
         @if (field.MaxCount is > 0)
         {
@@ -458,68 +455,56 @@ else
         }
         @if (array.Count == 0)
         {
-            <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Class="mt-2">No items.</MudAlert>
+            <QuasarInlineNotice Severity="QuasarSeverity.Info" Class="quasar-mt-2">No items.</QuasarInlineNotice>
         }
         else if (string.Equals(listField.Type, "struct", StringComparison.OrdinalIgnoreCase))
         {
-            <MudExpansionPanels MultiExpansion="true" Elevation="0" Dense="true" Class="mt-2">
+            <div class="quasar-disclosures quasar-mt-2">
                 @foreach (var entry in GetListOrder(array, treeContext))
                 {
                     var index = entry.Index;
                     var itemPath = $"{path}[{index}]";
-                    <MudExpansionPanel Expanded="@(index == 0)">
-                        <TitleContent>
+                    <QuasarDisclosure Open="@(index == 0)">
+                        <SummaryContent>
                             <div class="quasar-layout quasar-layout-row quasar-align-center quasar-justify-spacebetween quasar-gap-3">
                                 <div class="quasar-layout quasar-layout-row quasar-align-center quasar-gap-1" style="@IndentStyle(entry.Depth)">
                                     @if (treeContext is not null)
                                     {
-                                        <MudIcon Icon="@Icons.Material.Filled.AccountTree" />
+                                        <QuasarIcon Icon="@QuasarIcons.AccountTree" />
                                     }
                                     <h3 class="quasar-text quasar-type-subtitle2">@GetListItemCaption(field, array[index], index)</h3>
                                 </div>
                                 <div class="quasar-layout quasar-layout-row quasar-gap-0">
-                                    <MudTooltip Text="Move item up">
-                                        <MudIconButton Icon="@Icons.Material.Filled.KeyboardArrowUp" Size="Size.Small" Disabled="@(index == 0)" OnClick="@(() => MoveListItem(array, index, -1))" />
-                                    </MudTooltip>
-                                    <MudTooltip Text="Move item down">
-                                        <MudIconButton Icon="@Icons.Material.Filled.KeyboardArrowDown" Size="Size.Small" Disabled="@(index >= array.Count - 1)" OnClick="@(() => MoveListItem(array, index, 1))" />
-                                    </MudTooltip>
-                                    <MudTooltip Text="Remove item">
-                                        <MudIconButton Icon="@Icons.Material.Filled.DeleteOutline" Size="Size.Small" Color="Color.Error" OnClick="@(() => RemoveListItemAsync(array, index))" />
-                                    </MudTooltip>
+                                    <QuasarIconButton Label="Move item up" Icon="@QuasarIcons.KeyboardArrowUp" Disabled="@(index == 0)" OnClick="@(() => MoveListItem(array, index, -1))" />
+                                    <QuasarIconButton Label="Move item down" Icon="@QuasarIcons.KeyboardArrowDown" Disabled="@(index >= array.Count - 1)" OnClick="@(() => MoveListItem(array, index, 1))" />
+                                    <QuasarIconButton Label="Remove item" Icon="@QuasarIcons.DeleteOutline" Class="quasar-tone-error" OnClick="@(() => RemoveListItemAsync(array, index))" />
                                 </div>
                             </div>
-                        </TitleContent>
+                        </SummaryContent>
                         <ChildContent>
                             @RenderStructMembers(field.ElementStruct, () => array[index], value => SetArrayValue(array, index, value), itemPath, treeContext?.ForIndex(index))
                         </ChildContent>
-                    </MudExpansionPanel>
+                    </QuasarDisclosure>
                 }
-            </MudExpansionPanels>
+            </div>
         }
         else
         {
-            <div class="quasar-layout quasar-gap-1 mt-2">
+            <div class="quasar-layout quasar-gap-1 quasar-mt-2">
                 @for (var i = 0; i < array.Count; i++)
                 {
                     var index = i;
                     var itemPath = $"{path}[{index}]";
-                    <section class="quasar-panel pa-2 quasar-panel-inset">
+                    <section class="quasar-panel quasar-pa-2 quasar-panel-inset">
                         <div class="quasar-layout quasar-layout-row quasar-align-center quasar-gap-2">
                             <span class="quasar-text quasar-type-caption quasar-text-secondary plugin-config-row-index">@(index + 1)</span>
                             <div class="plugin-config-row-editor">
                                 @RenderField(listField.WithName($"Item {index + 1}"), () => array[index], value => SetArrayValue(array, index, value), itemPath, null)
                             </div>
                             <div class="quasar-layout quasar-layout-row quasar-gap-0">
-                                <MudTooltip Text="Move item up">
-                                    <MudIconButton Icon="@Icons.Material.Filled.KeyboardArrowUp" Size="Size.Small" Disabled="@(index == 0)" OnClick="@(() => MoveListItem(array, index, -1))" />
-                                </MudTooltip>
-                                <MudTooltip Text="Move item down">
-                                    <MudIconButton Icon="@Icons.Material.Filled.KeyboardArrowDown" Size="Size.Small" Disabled="@(index >= array.Count - 1)" OnClick="@(() => MoveListItem(array, index, 1))" />
-                                </MudTooltip>
-                                <MudTooltip Text="Remove item">
-                                    <MudIconButton Icon="@Icons.Material.Filled.DeleteOutline" Size="Size.Small" Color="Color.Error" OnClick="@(() => RemoveListItemAsync(array, index))" />
-                                </MudTooltip>
+                                <QuasarIconButton Label="Move item up" Icon="@QuasarIcons.KeyboardArrowUp" Disabled="@(index == 0)" OnClick="@(() => MoveListItem(array, index, -1))" />
+                                <QuasarIconButton Label="Move item down" Icon="@QuasarIcons.KeyboardArrowDown" Disabled="@(index >= array.Count - 1)" OnClick="@(() => MoveListItem(array, index, 1))" />
+                                <QuasarIconButton Label="Remove item" Icon="@QuasarIcons.DeleteOutline" Class="quasar-tone-error" OnClick="@(() => RemoveListItemAsync(array, index))" />
                             </div>
                         </div>
                     </section>
@@ -528,7 +513,7 @@ else
         }
     </section>;
 
-    private RenderFragment RenderDictField(FieldModel field, Func<JsonNode?> get, Action<JsonNode?> set, string path) => @<section class="quasar-panel pa-3 quasar-panel-inset">
+    private RenderFragment RenderDictField(FieldModel field, Func<JsonNode?> get, Action<JsonNode?> set, string path) => @<section class="quasar-panel quasar-pa-3 quasar-panel-inset">
         @{
             var dict = EnsureObject(get, set);
             var entries = dict.ToList();
@@ -546,37 +531,37 @@ else
             </div>
             @if (field.MaxCount is > 0)
             {
-                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@entries.Count / @field.MaxCount</MudChip>
+                <QuasarChip Size="QuasarSize.Small">@entries.Count / @field.MaxCount</QuasarChip>
             }
         </div>
-        <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-end quasar-gap-1 mt-2">
-            <MudTextField T="string"
+        <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-end quasar-gap-1 quasar-mt-2">
+            <QuasarTextField
                           Label="@($"New {field.KeyType ?? "key"} key")"
                           Value="@keyValue"
                           ValueChanged="@((string value) => _newDictKeys[path] = value ?? string.Empty)"
                           Immediate="true" />
-            <MudButton Variant="Variant.Outlined"
-                       Color="Color.Primary"
-                       StartIcon="@Icons.Material.Filled.Add"
+            <QuasarButton
+                       StartIcon="@QuasarIcons.Add"
+                       Tone="QuasarTone.Primary"
                        Disabled="@maxReached"
                        OnClick="@(() => AddDictEntry(dict, field, path))">
                 Add entry
-            </MudButton>
+            </QuasarButton>
         </div>
         @if (entries.Count == 0)
         {
-            <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Class="mt-2">No entries.</MudAlert>
+            <QuasarInlineNotice Severity="QuasarSeverity.Info" Class="quasar-mt-2">No entries.</QuasarInlineNotice>
         }
         else
         {
-            <div class="quasar-layout quasar-gap-1 mt-2">
+            <div class="quasar-layout quasar-gap-1 quasar-mt-2">
                 @foreach (var entry in entries)
                 {
                     var key = entry.Key;
                     var itemPath = $"{path}.{key}";
-                    <section class="quasar-panel pa-2 quasar-panel-inset">
+                    <section class="quasar-panel quasar-pa-2 quasar-panel-inset">
                         <div class="quasar-layout quasar-layout-row quasar-align-center quasar-gap-2">
-                            <MudTextField T="string"
+                            <QuasarTextField
                                           Label="Key"
                                           Value="@key"
                                           ValueChanged="@((string value) => RenameDictKey(dict, field, key, value))"
@@ -585,9 +570,7 @@ else
                             <div class="plugin-config-row-editor">
                                 @RenderField(valueField.WithName(key), () => dict[key], value => SetObjectValue(dict, key, value), itemPath, null)
                             </div>
-                            <MudTooltip Text="Remove entry">
-                                <MudIconButton Icon="@Icons.Material.Filled.DeleteOutline" Color="Color.Error" OnClick="@(() => RemoveDictEntryAsync(dict, key))" />
-                            </MudTooltip>
+                            <QuasarIconButton Label="Remove entry" Icon="@QuasarIcons.DeleteOutline" Class="quasar-tone-error" OnClick="@(() => RemoveDictEntryAsync(dict, key))" />
                         </div>
                     </section>
                 }
@@ -595,28 +578,26 @@ else
         }
     </section>;
 
-    private RenderFragment RenderTreeParentSelector(FieldModel field, Func<JsonNode?> get, Action<JsonNode?> set, TreeContext treeContext) => @<MudSelect T="string"
+    private RenderFragment RenderTreeParentSelector(FieldModel field, Func<JsonNode?> get, Action<JsonNode?> set, TreeContext treeContext) => @<QuasarSelect T="string"
         Label="@field.Name"
         Value="@GetScalarKey(get())"
         ValueChanged="@((string value) => { set(ParseKeyValue(field.Type, value)); MarkDirty(); })"
-        HelperText="@field.Description">
+        Hint="@field.Description">
         @foreach (var option in treeContext.Options)
         {
-            <MudSelectItem T="string" Value="@option.Value" Disabled="@(option.Index == treeContext.CurrentIndex)">@option.Caption</MudSelectItem>
+            <QuasarSelectItem T="string" Value="@option.Value" Disabled="@(option.Index == treeContext.CurrentIndex)">@option.Caption</QuasarSelectItem>
         }
-    </MudSelect>;
+    </QuasarSelect>;
 
-    private RenderFragment RenderRawField(FieldModel field, Func<JsonNode?> get, Action<JsonNode?> set, string path) => @<MudTextField T="string"
+    private RenderFragment RenderRawField(FieldModel field, Func<JsonNode?> get, Action<JsonNode?> set, string path) => @<QuasarTextField Multiline
+        Lines="3"
         Label="@($"{field.Name} ({field.Type})")"
         Value="@GetRaw(get())"
         ValueChanged="@((string value) => OnRaw(path, value, set))"
-        Lines="3"
-        Sizing="InputSizing.Auto"
-        MaxLines="10000"
         Immediate="true"
-        Error="@(_rawErrors.TryGetValue(path, out var error) && error is not null)"
-        ErrorText="@(_rawErrors.TryGetValue(path, out var errorText) ? errorText : null)"
-        HelperText="@(field.Description ?? "Raw JSON value")" />;
+        Hint="@(field.Description ?? "Raw JSON value")"
+        ErrorText="@((_rawErrors.TryGetValue(path, out var error) && error is not null) ? _rawErrors.TryGetValue(path, out var errorText) ? errorText : null : null)"
+ />;
 
     private List<EnumValueDto> EnumValues(FieldModel field)
     {
@@ -789,25 +770,19 @@ else
         ["up"] = new JsonObject { ["x"] = 0d, ["y"] = 1d, ["z"] = 0d },
     };
 
-    private static MudColor GetMudColor(JsonNode? value)
+    private static string GetColorText(JsonNode? value)
     {
         var text = GetString(value);
-        return string.IsNullOrWhiteSpace(text) ? new MudColor("#FFFFFFFF") : new MudColor(text);
+        return string.IsNullOrWhiteSpace(text) ? "#FFFFFFFF" : text;
     }
 
-    private static string FormatColor(MudColor color, bool hasAlpha)
+    // Plugin settings store colors as upper-case #RRGGBBAA; an alpha-less field stays opaque.
+    private static string FormatColor(string text, bool hasAlpha)
     {
-        var hex = color.ToString(MudColorOutputFormats.HexA).Trim();
-        if (!hex.StartsWith("#", StringComparison.Ordinal))
-            hex = "#" + hex;
-
-        if (hex.Length == 7)
-            hex += "FF";
-
-        if (!hasAlpha && hex.Length >= 7)
-            hex = hex[..7] + "FF";
-
-        return hex.ToUpperInvariant();
+        var color = QuasarColor.ParseOr(text, new QuasarColor(255, 255, 255));
+        if (!hasAlpha)
+            color = color with { A = 255 };
+        return color.ToHexA().ToUpperInvariant();
     }
 
     private void SetObjectValue(JsonObject obj, string key, JsonNode? value)
@@ -903,13 +878,13 @@ else
         var rawKey = _newDictKeys.TryGetValue(path, out var pendingKey) ? pendingKey : string.Empty;
         if (!TryNormalizeDictKey(field.KeyType, rawKey, out var key, out var error))
         {
-            Snackbar.Add(error, Severity.Warning);
+            Toasts.Add(error, QuasarSeverity.Warning);
             return;
         }
 
         if (dict.ContainsKey(key))
         {
-            Snackbar.Add("An entry with that key already exists.", Severity.Warning);
+            Toasts.Add("An entry with that key already exists.", QuasarSeverity.Warning);
             return;
         }
 
@@ -945,13 +920,13 @@ else
 
         if (!TryNormalizeDictKey(field.KeyType, newKeyRaw ?? string.Empty, out var newKey, out var error))
         {
-            Snackbar.Add(error, Severity.Warning);
+            Toasts.Add(error, QuasarSeverity.Warning);
             return;
         }
 
         if (dict.ContainsKey(newKey))
         {
-            Snackbar.Add("An entry with that key already exists.", Severity.Warning);
+            Toasts.Add("An entry with that key already exists.", QuasarSeverity.Warning);
             return;
         }
 
@@ -1143,7 +1118,7 @@ else
 
         if (_rawErrors.Values.Any(error => error is not null))
         {
-            Snackbar.Add("Fix the invalid JSON values before applying.", Severity.Error);
+            Toasts.Add("Fix the invalid JSON values before applying.", QuasarSeverity.Error);
             return;
         }
 
@@ -1153,15 +1128,15 @@ else
             var json = _values.ToJsonString();
             await SaveValues(json);
             _dirty = false;
-            Snackbar.Add(SuccessMessage ?? $"Applied configuration to {DisplayName}.", Severity.Success);
+            Toasts.Add(SuccessMessage ?? $"Applied configuration to {DisplayName}.", QuasarSeverity.Success);
         }
         catch (InvalidOperationException exception)
         {
-            Snackbar.Add($"Could not reach the server: {exception.Message}", Severity.Error);
+            Toasts.Add($"Could not reach the server: {exception.Message}", QuasarSeverity.Error);
         }
         catch (Exception exception)
         {
-            Snackbar.Add($"Failed to apply configuration: {exception.Message}", Severity.Error);
+            Toasts.Add($"Failed to apply configuration: {exception.Message}", QuasarSeverity.Error);
         }
         finally
         {

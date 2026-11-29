@@ -1,11 +1,10 @@
-@using MudBlazor
 @using Microsoft.JSInterop
 @using Quasar.Client.Fleet
 @inject DashboardSdk Sdk
 @inject IQuasarDialogService Dialogs
 
-<MudButton Color="Color.Error" OnClick="RemoveAsync" Disabled="@(Disabled || _busy)">Remove enrollment</MudButton>
-@if (_error is not null) { <MudAlert Severity="Severity.Warning">@_error</MudAlert> }
+<QuasarButton Variant="QuasarVariant.Text" Tone="QuasarTone.Error" OnClick="RemoveAsync" Disabled="@(Disabled || _busy)">Remove enrollment</QuasarButton>
+@if (_error is not null) { <QuasarInlineNotice Severity="QuasarSeverity.Warning" Variant="QuasarInlineNoticeVariant.Text">@_error</QuasarInlineNotice> }
 
 @code {
     [Parameter, EditorRequired] public HostRegistration Host { get; set; } = null!;

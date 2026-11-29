@@ -697,3 +697,10 @@
         }
     };
 })();
+
+// Native drag and drop: Firefox only starts a drag when it carries data. Rows marked
+// with data-quasar-drag handle the drop in Blazor, so an empty payload is enough.
+document.addEventListener("dragstart", event => {
+    if (event.target instanceof Element && event.target.closest("[data-quasar-drag]"))
+        event.dataTransfer?.setData("text/plain", "");
+});

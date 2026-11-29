@@ -1,16 +1,15 @@
 @namespace Quasar.Components.Layout
-@using MudBlazor
-<MudDialog>
+<QuasarDialogFrame ShowClose="true">
     <TitleContent>
         <h2 class="quasar-text quasar-type-h6">Quasar power</h2>
     </TitleContent>
-    <DialogContent>
+    <ChildContent>
         @if (_pendingAction is null)
         {
             <div class="quasar-layout quasar-gap-2">
-                <MudButton Variant="Variant.Outlined"
-                           Color="Color.Warning"
-                           StartIcon="@Icons.Material.Filled.RestartAlt"
+                <QuasarButton
+                           StartIcon="@QuasarIcons.RestartAlt"
+                           Tone="QuasarTone.Warning"
                            Disabled="@(!IsRestartAvailable)"
                            OnClick="@(() => Select(QuasarControlAction.RestartQuasar))"
                            Class="quasar-control-action">
@@ -18,68 +17,68 @@
                         <span class="quasar-control-action-title">Restart Quasar</span>
                         <span class="quasar-control-action-body">Servers continue to run while the web UI restarts.</span>
                     </span>
-                </MudButton>
+                </QuasarButton>
                 @if (!IsRestartAvailable)
                 {
-                    <span class="quasar-text quasar-type-caption quasar-tone-@((Color.Secondary).ToString().ToLowerInvariant())">
+                    <span class="quasar-text quasar-type-caption quasar-tone-@((QuasarTone.Secondary).ToString().ToLowerInvariant())">
                         @RestartUnavailableReason
                     </span>
                 }
 
-                <MudButton Variant="Variant.Outlined"
-                           Color="Color.Error"
-                           StartIcon="@Icons.Material.Filled.PowerSettingsNew"
+                <QuasarButton
+                           StartIcon="@QuasarIcons.PowerSettingsNew"
+                           Tone="QuasarTone.Error"
                            OnClick="@(() => Select(QuasarControlAction.ShutdownQuasar))"
                            Class="quasar-control-action">
                     <span>
                         <span class="quasar-control-action-title">Shutdown Quasar</span>
                         <span class="quasar-control-action-body">Stop Quasar; servers continue without supervision.</span>
                     </span>
-                </MudButton>
+                </QuasarButton>
 
-                <MudButton Variant="Variant.Outlined"
-                           Color="Color.Error"
-                           StartIcon="@Icons.Material.Filled.StopCircle"
+                <QuasarButton
+                           StartIcon="@QuasarIcons.StopCircle"
+                           Tone="QuasarTone.Error"
                            OnClick="@(() => Select(QuasarControlAction.ShutdownAllServers))"
                            Class="quasar-control-action">
                     <span>
                         <span class="quasar-control-action-title">Save and stop all servers</span>
                         <span class="quasar-control-action-body">Save and stop standalone servers and managed clusters. Quasar stays online and shows progress.</span>
                     </span>
-                </MudButton>
+                </QuasarButton>
             </div>
         }
         else
         {
             <div class="quasar-layout quasar-gap-3">
-                <MudAlert Severity="@ConfirmationSeverity" Variant="Variant.Outlined">
+                <QuasarInlineNotice Severity="@ConfirmationSeverity">
                     @ConfirmationLead
-                </MudAlert>
+                </QuasarInlineNotice>
                 <p class="quasar-text quasar-type-body2">@ConfirmationBody</p>
             </div>
         }
-    </DialogContent>
-    <DialogActions>
+    </ChildContent>
+    <Actions>
         @if (_pendingAction is null)
         {
-            <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="Cancel">Close</MudButton>
+            <QuasarButton Variant="QuasarVariant.Text" OnClick="Cancel">Close</QuasarButton>
         }
         else
         {
-            <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="Back">Back</MudButton>
-            <MudButton Variant="Variant.Filled"
-                       Color="@ConfirmationButtonColor"
+            <QuasarButton Variant="QuasarVariant.Text" OnClick="Back">Back</QuasarButton>
+            <QuasarButton Variant="QuasarVariant.Filled"
+                       Tone="@ConfirmationButtonColor"
                        StartIcon="@ConfirmationIcon"
                        OnClick="Confirm">
                 @ConfirmationButtonText
-            </MudButton>
+            </QuasarButton>
         }
-    </DialogActions>
-</MudDialog>
+    </Actions>
+</QuasarDialogFrame>
 
 @code {
     [CascadingParameter]
-    private IMudDialogInstance MudDialog { get; set; } = default!;
+    private IQuasarDialogInstance Dialog { get; set; } = default!;
 
     [Parameter]
     public bool IsRestartAvailable { get; set; }
@@ -95,23 +94,23 @@
 
     private QuasarControlAction? _pendingAction;
 
-    private Severity ConfirmationSeverity => _pendingAction switch
+    private QuasarSeverity ConfirmationSeverity => _pendingAction switch
     {
-        QuasarControlAction.RestartQuasar when PendingUpdateVersion is null => Severity.Info,
-        _ => Severity.Warning,
+        QuasarControlAction.RestartQuasar when PendingUpdateVersion is null => QuasarSeverity.Info,
+        _ => QuasarSeverity.Warning,
     };
 
-    private Color ConfirmationButtonColor => _pendingAction switch
+    private QuasarTone ConfirmationButtonColor => _pendingAction switch
     {
-        QuasarControlAction.RestartQuasar => Color.Warning,
-        _ => Color.Error,
+        QuasarControlAction.RestartQuasar => QuasarTone.Warning,
+        _ => QuasarTone.Error,
     };
 
     private string ConfirmationIcon => _pendingAction switch
     {
-        QuasarControlAction.RestartQuasar => Icons.Material.Filled.RestartAlt,
-        QuasarControlAction.ShutdownAllServers => Icons.Material.Filled.StopCircle,
-        _ => Icons.Material.Filled.PowerSettingsNew,
+        QuasarControlAction.RestartQuasar => QuasarIcons.RestartAlt,
+        QuasarControlAction.ShutdownAllServers => QuasarIcons.StopCircle,
+        _ => QuasarIcons.PowerSettingsNew,
     };
 
     private string ConfirmationButtonText => _pendingAction switch
@@ -153,13 +152,13 @@
 
     private void Cancel()
     {
-        MudDialog.Cancel();
+        Dialog.Cancel();
     }
 
     private void Confirm()
     {
         if (_pendingAction is { } action)
-            MudDialog.Close(DialogResult.Ok(action));
+            Dialog.Close(QuasarDialogResult.Ok(action));
     }
 
     private string FormatOfflineGrace()

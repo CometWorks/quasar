@@ -1,4 +1,3 @@
-@using MudBlazor
 @using Microsoft.JSInterop
 @using Quasar.Client.Fleet
 @using Quasar.Client.Clusters
@@ -10,52 +9,50 @@
     <Description>Live configuration for plugins that expose a Quasar config provider. A cluster is configured once for all its nodes.</Description>
 </DashboardPageHeading>
 
-@if (_error is not null) { <MudAlert Severity="Severity.Error">@_error</MudAlert> }
+@if (_error is not null) { <QuasarInlineNotice Severity="QuasarSeverity.Error" Variant="QuasarInlineNoticeVariant.Text">@_error</QuasarInlineNotice> }
 @if (_state is null)
 {
-    @if (_error is null) { <MudProgressLinear Indeterminate="true" aria-label="Loading plugins" /> }
+    @if (_error is null) { <QuasarProgress Label="Loading plugins" Indeterminate="true" /> }
 }
 else if (_state.Agents.Length == 0 && _state.Clusters.Length == 0)
 {
-    <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+    <QuasarInlineNotice Severity="QuasarSeverity.Info">
         No connected server or deployed cluster is exposing editable plugin configuration.
-    </MudAlert>
+    </QuasarInlineNotice>
 }
 else
 {
     var selectedAgent = SelectedAgent;
     var selectedCluster = SelectedCluster;
 
-    <MudSelect T="string"
+    <QuasarSelect T="string"
                Label="Server"
                Value="@SelectedKey"
                ValueChanged="HandleConfigAgentChanged"
-               Variant="Variant.Outlined"
-               Dense="true"
-               Class="mb-4"
-               Style="max-width: 24rem;">
+               Class="quasar-mb-4"
+               style="max-width: 24rem;">
         @foreach (var agent in _state!.Agents)
         {
-            <MudSelectItem T="string" Value="@AgentKey(agent)">@agent.Name</MudSelectItem>
+            <QuasarSelectItem T="string" Value="@AgentKey(agent)">@agent.Name</QuasarSelectItem>
         }
         @foreach (var cluster in _state.Clusters)
         {
-            <MudSelectItem T="string" Value="@ClusterKey(cluster)">@cluster.Name (cluster)</MudSelectItem>
+            <QuasarSelectItem T="string" Value="@ClusterKey(cluster)">@cluster.Name (cluster)</QuasarSelectItem>
         }
-    </MudSelect>
+    </QuasarSelect>
 
     @if (selectedAgent is not null)
     {
-        <section class="quasar-panel server-card mb-4 pa-4">
+        <section class="quasar-panel server-card quasar-mb-4 quasar-pa-4">
             <h2 class="quasar-text quasar-type-h6">@selectedAgent.Name</h2>
-            <span class="quasar-text quasar-type-caption quasar-text-secondary d-block mb-3">@selectedAgent.HostName</span>
-            <MudExpansionPanels Class="mb-2" MultiExpansion="true">
+            <span class="quasar-text quasar-type-caption quasar-text-secondary quasar-d-block quasar-mb-3">@selectedAgent.HostName</span>
+            <div class="quasar-disclosures quasar-mb-2">
                 @foreach (var plugin in selectedAgent.Plugins)
                 {
                     var pluginId = plugin.Id;
-                    <MudExpansionPanel Text="@plugin.Name"
-                                       Expanded="@(_expandedConfigPluginId == pluginId)"
-                                       ExpandedChanged="expanded => HandleConfigPanelToggled(pluginId, expanded)">
+                    <QuasarDisclosure Summary="@plugin.Name"
+                                       Open="@(_expandedConfigPluginId == pluginId)"
+                                       OpenChanged="expanded => HandleConfigPanelToggled(pluginId, expanded)">
                         @if (_expandedConfigPluginId == pluginId)
                         {
                             // Construct the editor only while its panel is open. Keeping every
@@ -70,9 +67,9 @@ else
                                 <p class="quasar-muted">Configuration values require editor access because they may contain credentials.</p>
                             }
                         }
-                    </MudExpansionPanel>
+                    </QuasarDisclosure>
                 }
-            </MudExpansionPanels>
+            </div>
         </section>
     }
     else if (selectedCluster is not null)
@@ -115,8 +112,8 @@ else
     }
 }
 
-<h2 class="quasar-text quasar-type-h5 mt-8 mb-2">Plugin logs</h2>
-<p class="quasar-text quasar-type-body2 mb-4 quasar-text-secondary">
+<h2 class="quasar-text quasar-type-h5 quasar-mt-8 quasar-mb-2">Plugin logs</h2>
+<p class="quasar-text quasar-type-body2 quasar-mb-4 quasar-text-secondary">
     Structured logs emitted by plugins through the PluginSdk, captured from managed dedicated servers.
 </p>
 

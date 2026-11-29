@@ -2,39 +2,35 @@
 @using Quasar.Client.Configs
 @inject IJSRuntime JS
 
-<MudDialog>
+<QuasarDialogFrame ShowClose="true">
     <TitleContent>
         <div class="quasar-layout quasar-layout-row quasar-align-center quasar-gap-1">
-            <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default" OnClick="Cancel" title="Cancel" />
+            <QuasarIconButton Label="Cancel" Icon="@QuasarIcons.Close" OnClick="Cancel" />
             <h2 class="quasar-text quasar-type-h6">@DialogTitle</h2>
         </div>
     </TitleContent>
-    <DialogContent>
+    <ChildContent>
         <div class="quasar-layout quasar-gap-2" style="min-width: 480px;">
             <div class="quasar-layout quasar-layout-row quasar-align-center quasar-gap-1">
-                <MudTextField @bind-Value="_currentPath"
-                              Variant="Variant.Outlined"
+                <QuasarTextField @bind-Value="_currentPath"
                               Immediate="false"
                               Label="Path"
-                              Class="mono flex-grow-1"
-                              OnKeyDown="HandlePathKeyDownAsync"
-                              OnAdornmentClick="Navigate"
-                              Adornment="Adornment.End"
-                              AdornmentIcon="@Icons.Material.Filled.Refresh" />
-                <MudButton Variant="Variant.Outlined" OnClick="Navigate">Go</MudButton>
-                <MudIconButton Icon="@Icons.Material.Filled.ArrowUpward" title="Up" OnClick="GoUp" />
+                              Class="mono quasar-flex-grow-1"
+                              OnKeyDown="HandlePathKeyDownAsync" />
+                <QuasarButton OnClick="Navigate">Go</QuasarButton>
+                <QuasarIconButton Label="Up" Icon="@QuasarIcons.ArrowUpward" OnClick="GoUp" />
             </div>
 
-            <MudCheckBox T="bool" Value="_showHidden" ValueChanged="HandleShowHiddenChanged" Label="Show hidden entries" Dense="true" />
+            <QuasarCheckbox Value="_showHidden" ValueChanged="HandleShowHiddenChanged" Label="Show hidden entries" />
 
             @if (_shortcuts.Count > 0)
             {
                 <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-gap-1">
                     @foreach (var shortcut in _shortcuts)
                     {
-                        <MudChip T="string" Variant="Variant.Outlined" Size="Size.Small" OnClick="@(() => NavigateTo(shortcut.FullPath))">
+                        <QuasarChip Size="QuasarSize.Small" OnClick="@(() => NavigateTo(shortcut.FullPath))">
                             @shortcut.Label
-                        </MudChip>
+                        </QuasarChip>
                     }
                 </div>
             }
@@ -43,69 +39,69 @@
                 @foreach (var crumb in _breadcrumbs)
                 {
                     var isCurrent = string.Equals(crumb.FullPath, _currentPath, StringComparison.OrdinalIgnoreCase);
-                    <MudButton Variant="Variant.Text"
-                               Size="Size.Small"
+                    <QuasarButton Variant="QuasarVariant.Text"
                                Disabled="@isCurrent"
                                Class="folder-picker-breadcrumb"
-                               OnClick="@(() => NavigateTo(crumb.FullPath))">
+                               OnClick="@(() => NavigateTo(crumb.FullPath))"
+                               Size="QuasarSize.Small">
                         @crumb.Label
-                    </MudButton>
+                    </QuasarButton>
                 }
             </div>
 
             @if (!string.IsNullOrWhiteSpace(_error))
             {
-                <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true">@_error</MudAlert>
+                <QuasarInlineNotice Severity="QuasarSeverity.Warning" Dense="true">@_error</QuasarInlineNotice>
             }
             else if (_xmlFiles.Count == 0)
             {
-                <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
+                <QuasarInlineNotice Severity="QuasarSeverity.Info" Dense="true">
                     No XML manifests in this folder. Navigate into a folder that contains your plugin's manifest.
-                </MudAlert>
+                </QuasarInlineNotice>
             }
 
-            <MudList T="string" Dense="true" Style="max-height: 320px; overflow-y: auto;">
+            <QuasarList style="max-height: 320px; overflow-y: auto;">
                 @foreach (var entry in _entries)
                 {
-                    <MudListItem T="string" OnClick="@(() => NavigateTo(entry.FullPath))">
+                    <QuasarListItem OnClick="@(() => NavigateTo(entry.FullPath))">
                         <div class="quasar-layout quasar-layout-row quasar-align-center quasar-gap-1">
-                            <QuasarIcon Icon="@Icons.Material.Filled.Folder" TrustedMarkup="true" />
+                            <QuasarIcon Icon="@QuasarIcons.Folder" TrustedMarkup="true" />
                             <p class="quasar-text quasar-type-body2">@entry.Name</p>
                         </div>
-                    </MudListItem>
+                    </QuasarListItem>
                 }
                 @foreach (var xml in _xmlFiles)
                 {
                     var isSelected = string.Equals(xml.FullPath, _selectedXmlPath, StringComparison.OrdinalIgnoreCase);
-                    <MudListItem T="string" OnClick="@(() => SelectXml(xml.FullPath))" Class="@(isSelected ? "mud-selected-item" : string.Empty)">
+                    <QuasarListItem OnClick="@(() => SelectXml(xml.FullPath))" Selected="@isSelected">
                         <div class="quasar-layout quasar-layout-row quasar-align-center quasar-gap-1">
-                            <QuasarIcon Icon="@Icons.Material.Filled.Description" TrustedMarkup="true" Class="@("quasar-tone-" + (isSelected ? Color.Primary : Color.Default).ToString().ToLowerInvariant())" />
+                            <QuasarIcon Icon="@QuasarIcons.Description" TrustedMarkup="true" Class="@("quasar-tone-" + (isSelected ? QuasarTone.Primary : QuasarTone.Default).ToString().ToLowerInvariant())" />
                             <p class="quasar-text quasar-type-body2">@xml.Name</p>
                             @if (isSelected)
                             {
-                                <MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Outlined">selected</MudChip>
+                                <QuasarChip Tone="QuasarTone.Primary" Size="QuasarSize.Small">selected</QuasarChip>
                             }
                         </div>
-                    </MudListItem>
+                    </QuasarListItem>
                 }
-            </MudList>
+            </QuasarList>
         </div>
-    </DialogContent>
-    <DialogActions>
-        <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="Cancel">Cancel</MudButton>
-        <MudButton Variant="Variant.Filled"
-                   Color="Color.Primary"
+    </ChildContent>
+    <Actions>
+        <QuasarButton Variant="QuasarVariant.Text" OnClick="Cancel">Cancel</QuasarButton>
+        <QuasarButton Variant="QuasarVariant.Filled"
+                   Tone="QuasarTone.Primary"
                    Disabled="@(string.IsNullOrWhiteSpace(_selectedXmlPath))"
                    OnClick="UseSelected">
             Use this manifest
-        </MudButton>
-    </DialogActions>
-</MudDialog>
+        </QuasarButton>
+    </Actions>
+</QuasarDialogFrame>
 
 @code
 {
     [CascadingParameter]
-    private IMudDialogInstance MudDialog { get; set; } = default!;
+    private IQuasarDialogInstance Dialog { get; set; } = default!;
 
     [Parameter]
     public string? InitialPath { get; set; }
@@ -159,11 +155,11 @@
     private Task GoUp() => _breadcrumbs.Count > 1 ? NavigateTo(_breadcrumbs[^2].FullPath) : Task.CompletedTask;
 
     private void SelectXml(string path) => _selectedXmlPath = path;
-    private void Cancel() => MudDialog.Cancel();
+    private void Cancel() => Dialog.Cancel();
 
     private void UseSelected()
     {
         if (!string.IsNullOrWhiteSpace(_selectedXmlPath))
-            MudDialog.Close(DialogResult.Ok(_selectedXmlPath));
+            Dialog.Close(QuasarDialogResult.Ok(_selectedXmlPath));
     }
 }

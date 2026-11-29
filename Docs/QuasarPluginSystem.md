@@ -698,10 +698,10 @@ are allowed to extend or replace:
 ```razor
 <QuasarExtensionOutlet TargetKey="quasar.entities.toolbar-actions"
                        Parameters="@ToolbarParameters">
-    <MudButton StartIcon="@Icons.Material.Filled.Refresh"
-               OnClick="LoadAsync">
+    <QuasarButton StartIcon="@QuasarIcons.Refresh"
+                  OnClick="LoadAsync">
         Refresh
-    </MudButton>
+    </QuasarButton>
 </QuasarExtensionOutlet>
 ```
 
@@ -1001,31 +1001,45 @@ viewer-specific scene DTOs. GridBackups should not reference the Entity Viewer U
 assembly. If shared DTOs are useful, put them in a small contracts assembly that
 both can reference.
 
-## UI migration and MudBlazor compatibility
+## Native UI only: MudBlazor is gone
 
-Quasar is migrating its core shell and controls to native HTML/CSS. Existing UI
-plugins can continue using MudBlazor during this transition: its theme, dialog,
-popover, snackbar providers, CSS, and JavaScript remain loaded. Existing plugin
-navigation zones, policies, SVG/font icon handling, and public theme accessors
-are retained. Removal of the dependency requires coordinated plugin migration;
-existing installed binaries keep working during the transition.
+Quasar no longer ships MudBlazor. Its package, theme, dialog, popover and snackbar
+providers, CSS and JavaScript have been removed from the dashboard. A UI plugin that
+references MudBlazor, uses `<Mud*>` components, `ISnackbar` or `IDialogService`, or
+relies on `.mud-*` classes no longer loads or renders correctly. Plugins in the
+QuasarHub catalog were checked before the cutover. Plugins installed from outside the
+catalog must move to the native component library described below.
+
+| MudBlazor | Native replacement in `Quasar.Ui.Abstractions` |
+| --- | --- |
+| `ISnackbar.Add` | `IQuasarToastService.Add` with `QuasarSeverity` |
+| `IDialogService.ShowAsync<T>`, `ShowMessageBoxAsync` | `IQuasarDialogService.ShowAsync<T>`, `ShowMessageBoxAsync` |
+| `IMudDialogInstance`, `MudDialog` | `IQuasarDialogInstance` and the `QuasarDialogFrame` layout |
+| `DialogParameters`, `DialogOptions`, `DialogResult` | `QuasarDialogParameters<T>`, `QuasarDialogOptions`, `QuasarDialogResult` |
+| `MudButton`, `MudIconButton`, `MudChip`, `MudAlert` | `QuasarButton`, `QuasarIconButton`, `QuasarChip`, `QuasarInlineNotice` |
+| `MudTextField`, `MudNumericField`, `MudSelect`, `MudCheckBox`, `MudSwitch`, `MudRadioGroup` | `QuasarTextField`, `QuasarNumberField<T>`, `QuasarSelect<T>` with `QuasarSelectItem<T>`, `QuasarCheckbox`, `QuasarSwitch`, `QuasarRadioGroup<T>` |
+| `MudDatePicker`, `MudTimePicker` | `QuasarDateField`, `QuasarTimeField` |
+| `MudTable`, `MudTh`, `MudTd` | `QuasarTable<T>`, `QuasarTableColumn<T>`, `QuasarTableCell` |
+| `MudTabs`, `MudTabPanel` | `QuasarTabs` with `QuasarTabPanel` |
+| `MudExpansionPanel`, `MudMenu`, `MudList`, `MudTooltip` | `QuasarDisclosure`, `QuasarMenu`, `QuasarList`, `QuasarTooltip` |
+| `Color`, `Variant`, `Size`, `Severity` | `QuasarTone`, `QuasarVariant`, `QuasarSize`, `QuasarSeverity` |
+| `Icons.Material.Filled.X` | `QuasarIcons.X` (`Outlined` icons end in `Outlined`) |
 
 Native content inside the shell can use `--quasar-palette-*` CSS tokens, such as
 `--quasar-palette-primary`, `--quasar-palette-surface`, and
 `--quasar-palette-text-primary`. These follow the current stored light/dark
-branding palette. Existing Mud components receive the equivalent Mud theme.
-Tokens are scoped to the shell. Native browser dialogs inherit them through
-their DOM ancestry even when displayed in the top layer. Installed plugin asset
-URLs use `/_quasar/plugins/<id>/`, rather than preview-host `/_content/` URLs.
+branding palette. Tokens are scoped to the shell. Native browser dialogs inherit
+them through their DOM ancestry even when displayed in the top layer. Installed
+plugin asset URLs use `/_quasar/plugins/<id>/`, rather than preview-host
+`/_content/` URLs. The `ThemePalette.ToMudPaletteLight/Dark` accessors were
+removed with MudBlazor.
 
-The viewer and UI plugin template have migrated to native controls and preview
-hosts without MudBlazor dependencies. New plugins should follow the template's
+The viewer and UI plugin template use the native controls. New plugins should
+follow the template's
 [native UI guidance](https://github.com/CometWorks/quasar-plugin-template/blob/main/docs/NativeUi.md),
-inherit Quasar's current theme, and avoid competing CSS frameworks,
-hard-coded palettes, and standalone app shells. Keep existing Mud controls until
-their replacement preserves validation, permissions, focus, keyboard operation,
-and busy/error states. Domain-specific surfaces such as Three.js viewers remain
-appropriate uses of custom HTML/CSS.
+inherit Quasar's current theme, and avoid competing CSS frameworks, hard-coded
+palettes, and standalone app shells. Domain-specific surfaces such as Three.js
+viewers remain appropriate uses of custom HTML/CSS.
 
 ### Native dialogs and toasts
 
@@ -1104,10 +1118,12 @@ vocabulary (`QuasarTone`, `QuasarVariant`, `QuasarSize`) is in `Quasar.Ui`.
 can give its own controls the same tone, variant and size treatment.
 
 - Form controls: `QuasarForm`, `QuasarTextField`, `QuasarNumberField<T>`,
-  `QuasarSelect<T>`, `QuasarCheckbox`, `QuasarSwitch`, `QuasarRadioGroup<T>`,
-  `QuasarButton`.
+  `QuasarSelect<T>` with `QuasarSelectItem<T>`, `QuasarCheckbox`, `QuasarSwitch`,
+  `QuasarRadioGroup<T>`, `QuasarDateField`, `QuasarTimeField`, `QuasarButton`,
+  and `QuasarValidators.From`, which wraps a synchronous check that returns an
+  error message.
 - Display and navigation: `QuasarChip`, `QuasarTooltip`, `QuasarMenu` and
-  `QuasarMenuItem`, `QuasarTabs` and `QuasarTabItem`, `QuasarDisclosure`,
+  `QuasarMenuItem`, `QuasarTabs` with `QuasarTabItem` or `QuasarTabPanel`, `QuasarDisclosure`,
   `QuasarList` and `QuasarListItem`, `QuasarTable<T>`,
   `QuasarTableColumn<T>`, `QuasarTableCell`, `QuasarTablePager`,
   `QuasarCopyablePath`, `QuasarIcon`, `QuasarIconButton`, and `QuasarIcons`.
@@ -1140,6 +1156,25 @@ can give its own controls the same tone, variant and size treatment.
   keys `.`, `,`, `e`, `E` and `+` in it, and `-` when the type is unsigned or
   `Min` is zero or more, so a decimal cannot be typed. A pasted decimal is
   rejected and the last value is restored.
+- Every field takes `ErrorText`, an error the owner reports, such as a server
+  rejection. It shows at once and makes the field invalid. `OnBlur` runs after a
+  blur commits. `QuasarTextField` adds `OnKeyDown` (an `Immediate` field commits
+  what was typed before Enter is reported) and a decorative `StartIcon`.
+- `QuasarSelect<T>` takes options from `Items`, from `QuasarSelectItem<T>`
+  children declared in markup, or both; markup items follow `Items`.
+- `QuasarTabs` takes tabs from `Tabs`, from `QuasarTabPanel` children, or both.
+  A panel renders its own content when active, or always but hidden with
+  `KeepAlive`. Bind the active tab by id with `ActiveTab` or by position with
+  `ActiveIndex`. Panels take `Disabled`, `Icon` and `Tooltip`; arrow keys skip
+  disabled tabs.
+- `QuasarTable<T>` shows every row when `ShowPager` is false. `RowClass` adds
+  classes per row, `OnRowMouseClick` reports modifier keys for multi-selection,
+  `SortedItems` lists the rows in display order across pages, and
+  `InitialSortKey` with `InitialSortDescending` sorts the first render.
+  `QuasarTableColumn<T>` takes custom heading content and a `Class`, and infers
+  its row type from the table.
+- `QuasarIconButton` takes `Target` for links, adding `rel="noopener noreferrer"`
+  for `_blank`.
 - `QuasarForm` exposes `IsValid`, `IsValidating`, `IsDirty`,
   `ValidateAsync()`, `CaptureBaseline()`, and form-level `AddError`/`ClearErrors`.
   `CaptureBaseline()` also reports the form as clean through `IsDirtyChanged`;
@@ -1182,11 +1217,10 @@ can give its own controls the same tone, variant and size treatment.
   A browser without it opens the menu centred in the viewport.
 
 A native modal uses `showModal()`, which makes everything outside the dialog
-inert. MudBlazor selects, menus, autocomplete lists, tooltips, and date pickers
-render their popovers at shell level, so those popovers cannot appear above a
-native modal. Keep Mud popover controls out of native modal dialogs until the
-host provides a dialog-local popover provider; use a modeless dialog or a legacy
-Mud dialog for those controls.
+inert. The native controls render their popups inside their own subtree or the
+top layer (native `<select>`, the Popover API for menus, CSS tooltips), so they
+work inside native modal dialogs. A third-party control that renders its popup at
+shell level cannot appear above a native modal; use a modeless dialog for it.
 
 See the [Quasar plugin template](https://github.com/CometWorks/quasar-plugin-template)
 for a complete two-half plugin: a worker adapter, a browser Razor page, a

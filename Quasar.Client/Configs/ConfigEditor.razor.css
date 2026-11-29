@@ -108,7 +108,7 @@
     width: 80px;
     height: 80px;
     object-fit: cover;
-    border-radius: calc(var(--mud-default-borderradius) + 2px);
+    border-radius: calc(4px + 2px);
     border: 1px solid var(--quasar-palette-lines-default);
     background: var(--quasar-palette-background-gray);
 }
@@ -140,24 +140,12 @@
 .configs-expansion-panel {
     background: var(--quasar-palette-background);
     border: 1px solid var(--quasar-palette-lines-default);
-    border-radius: calc(var(--mud-default-borderradius) + 2px);
+    border-radius: calc(4px + 2px);
     box-shadow: none;
     overflow: hidden;
 }
 
 /* Dense panels remove the space below the final option and its help text. */
-::deep .configs-expansion-panel .mud-expand-panel-content.mud-expand-panel-dense {
-    padding-bottom: 1rem;
-}
-
-.configs-expansion-panel .mud-expand-panel-header {
-    transition: background-color 0.15s ease, box-shadow 0.15s ease;
-}
-
-.configs-expansion-panel .mud-expand-panel-header:hover {
-    background-color: var(--mud-palette-action-default-hover);
-    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15);
-}
 
 .config-option-card {
     height: 100%;
@@ -180,7 +168,7 @@
 
 .mod-load-order-table {
     border: 1px solid var(--quasar-palette-lines-default);
-    border-radius: calc(var(--mud-default-borderradius) + 2px);
+    border-radius: calc(4px + 2px);
     overflow: hidden;
     background: var(--quasar-palette-background);
 }
@@ -229,7 +217,7 @@
 }
 
 .mod-load-order-row:hover {
-    background: var(--mud-palette-action-default-hover);
+    background: color-mix(in srgb, var(--quasar-palette-text-primary) 6%, transparent);
 }
 
 .mod-load-order-row > div {

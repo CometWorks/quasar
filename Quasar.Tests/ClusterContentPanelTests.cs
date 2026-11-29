@@ -1,7 +1,6 @@
+using Quasar.Client.Ui;
 using Bunit;
 using Microsoft.Extensions.DependencyInjection;
-using MudBlazor;
-using MudBlazor.Services;
 using Quasar.Client.Clusters;
 using Quasar.Services;
 using Quasar.Services.Auth;
@@ -22,7 +21,7 @@ public sealed class ClusterContentPanelTests
         using var cluster = new BrowserClusterFixture(fixture.Cluster);
         await monitor.CheckCoreAsync(default);
         await using var context = new OperationsBrowserContext();
-        context.Services.AddMudServices();
+        context.Services.AddQuasarUi();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         var auth = context.AddAuthorization();
         auth.SetAuthorized("viewer");
@@ -30,26 +29,34 @@ public sealed class ClusterContentPanelTests
         context.Services.AddSingleton(monitor);
         context.Services.AddSingleton(cluster.Catalog);
         var panel = context.Render<ClusterContentPanel>(p => p.Add(c => c.UniqueName, fixture.Cluster.UniqueName).Add(c => c.CanManage, manage));
-        var expansion = panel.FindComponent<MudExpansionPanel>();
-        Assert.False(expansion.Instance.Expanded);
-        await panel.InvokeAsync(() => expansion.Instance.ExpandAsync());
-        Assert.True(expansion.Instance.Expanded);
+        Assert.False(IsOpen(panel));
+        await SetOpenAsync(panel, true);
+        Assert.True(IsOpen(panel));
         Assert.DoesNotContain("until cluster and Magnetar support", panel.Markup);
         Assert.Equal(manage, panel.FindAll("button").Any(b => b.TextContent.Contains("Check content updates")));
-        await panel.InvokeAsync(() => expansion.Instance.CollapseAsync());
+        await SetOpenAsync(panel, false);
         Assert.Equal(manage, panel.FindAll("button").Any(b => b.TextContent.Contains("Queue mod and plugin updates")));
         fixture.Timestamp++;
         await monitor.CheckCoreAsync(default);
         await panel.WaitForAssertionAsync(() => Assert.Contains("Changed since first check", panel.Markup), TimeSpan.FromSeconds(15));
-        Assert.True(expansion.Instance.Expanded);
-        await panel.InvokeAsync(() => expansion.Instance.CollapseAsync());
+        Assert.True(IsOpen(panel));
+        await SetOpenAsync(panel, false);
         await monitor.CheckCoreAsync(default);
-        await panel.InvokeAsync(() => Assert.False(expansion.Instance.Expanded));
+        await panel.InvokeAsync(() => Assert.False(IsOpen(panel)));
         Assert.Contains("https://steamcommunity.com/sharedfiles/filedetails/changelog/123456", panel.Markup);
         var reopened = context.Render<ClusterContentPanel>(p => p.Add(c => c.UniqueName, fixture.Cluster.UniqueName).Add(c => c.CanManage, manage));
-        Assert.True(reopened.FindComponent<MudExpansionPanel>().Instance.Expanded);
+        Assert.True(IsOpen(reopened));
         fixture.Timestamp--;
         await monitor.CheckCoreAsync(default);
-        await reopened.WaitForAssertionAsync(() => Assert.False(reopened.FindComponent<MudExpansionPanel>().Instance.Expanded), TimeSpan.FromSeconds(15));
+        await reopened.WaitForAssertionAsync(() => Assert.False(IsOpen(reopened)), TimeSpan.FromSeconds(15));
+    }
+
+    private static bool IsOpen(IRenderedComponent<ClusterContentPanel> panel) =>
+        panel.Find("details.quasar-disclosure").HasAttribute("open");
+
+    private static async Task SetOpenAsync(IRenderedComponent<ClusterContentPanel> panel, bool open)
+    {
+        if (IsOpen(panel) != open)
+            await panel.Find(".quasar-disclosure-summary").ClickAsync();
     }
 }

@@ -1,3 +1,4 @@
+using Quasar.Client.Ui;
 using Quasar.Ui;
 using Quasar.Components.Shared;
 using System.Net;
@@ -12,8 +13,6 @@ using Bunit.TestDoubles;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using MudBlazor;
-using MudBlazor.Services;
 using Quasar.Components.Pages;
 using Quasar.Models;
 using Quasar.Services;
@@ -101,7 +100,7 @@ public sealed class ClusterPlayerTests : IDisposable
         // QSR-16: every live update used to recreate each row with its tooltip and menu popovers,
         // and Firefox froze under the popover churn.
         await using var context = new OperationsBrowserContext();
-        context.Services.AddMudServices();
+        context.Services.AddQuasarUi();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         var auth = context.AddAuthorization();
         auth.SetAuthorized("admin");
@@ -119,20 +118,18 @@ public sealed class ClusterPlayerTests : IDisposable
         context.Services.AddSingleton(tracker);
         context.Services.AddSingleton(new ClusterCommandService(clusters, new ClusterOperationStore(Path.Combine(_root, "operations")), new(http), null!));
         await tracker.RefreshAsync(cluster, default);
-        var popovers = context.Render<MudPopoverProvider>();
         var page = context.Render<Quasar.Client.Components.PlayersView>();
-        // The first update adds MudTable's small-screen sort select once; count from there.
         await page.InvokeAsync(async () => { await tracker.RefreshAsync(cluster, default); await page.Instance.RefreshAsync(); });
-        var menu = page.FindComponent<MudMenu>().Instance;
-        var tooltip = page.FindComponent<MudTooltip>().Instance;
-        var popoverCount = popovers.FindAll(".mud-popover").Count;
+        var menu = page.FindComponent<QuasarMenu>().Instance;
+        var tooltip = page.FindComponent<QuasarTooltip>().Instance;
+        var popoverCount = page.FindAll("[popover]").Count;
 
         for (var i = 0; i < 3; i++)
             await page.InvokeAsync(async () => { await tracker.RefreshAsync(cluster, default); await page.Instance.RefreshAsync(); });
 
-        Assert.Same(menu, page.FindComponent<MudMenu>().Instance);
-        Assert.Same(tooltip, page.FindComponent<MudTooltip>().Instance);
-        Assert.Equal(popoverCount, popovers.FindAll(".mud-popover").Count);
+        Assert.Same(menu, page.FindComponent<QuasarMenu>().Instance);
+        Assert.Same(tooltip, page.FindComponent<QuasarTooltip>().Instance);
+        Assert.Equal(popoverCount, page.FindAll("[popover]").Count);
     }
 
     [Theory]
@@ -142,7 +139,7 @@ public sealed class ClusterPlayerTests : IDisposable
     public async Task MainPlayersPageShowsOneClusterAndRetainsHistoricalPlayers(bool manage, bool excluded)
     {
         await using var context = new OperationsBrowserContext();
-        context.Services.AddMudServices();
+        context.Services.AddQuasarUi();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         var auth = context.AddAuthorization();
         auth.SetAuthorized("viewer");
@@ -163,8 +160,8 @@ public sealed class ClusterPlayerTests : IDisposable
         context.Services.AddSingleton(tracker);
         context.Services.AddSingleton(new ClusterCommandService(clusters, new ClusterOperationStore(Path.Combine(_root, "operations")), new(http), null!));
         await tracker.RefreshAsync(cluster, default);
-        var popovers = context.Render<MudPopoverProvider>();
         var page = context.Render<Quasar.Client.Components.PlayersView>();
+        var popovers = page; // Menus render inline in the page.
         if (excluded)
         {
             Assert.DoesNotContain("Unified cluster", page.Markup);
@@ -175,11 +172,14 @@ public sealed class ClusterPlayerTests : IDisposable
         Assert.Contains("online", page.Find("tbody").TextContent);
         if (manage)
         {
-            page.Find("tbody .mud-menu button").Click();
-            popovers.WaitForAssertion(() => Assert.Contains("Kick", popovers.Find(".mud-popover-open").TextContent));
+            var trigger = page.Find("tbody .quasar-menu-trigger");
+            var menuId = trigger.GetAttribute("popovertarget");
+            _ = trigger.OpenMenu();
+            page.WaitForAssertion(() => Assert.Contains("Kick", page.Find($"[id='{menuId}']").TextContent));
             await page.InvokeAsync(async () => { await tracker.RefreshAsync(cluster, default); await page.Instance.RefreshAsync(); });
-            Assert.Contains("Kick", popovers.Find(".mud-popover-open").TextContent);
-            await page.FindComponent<MudMenu>().InvokeAsync(() => page.FindComponent<MudMenu>().Instance.CloseMenuAsync());
+            // A live update keeps the same menu, so an open native popover stays open.
+            Assert.Equal(menuId, page.Find("tbody .quasar-menu-trigger").GetAttribute("popovertarget"));
+            Assert.Contains("Kick", page.Find($"[id='{menuId}']").TextContent);
         }
         Assert.DoesNotContain("Player actions", page.Markup);
         handler.Clients = [];
@@ -192,8 +192,8 @@ public sealed class ClusterPlayerTests : IDisposable
             var views = (System.Collections.IEnumerable)typeof(Quasar.Client.Components.PlayersView).GetProperty("KnownPlayerViews", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(page.Instance)!;
             var view = views.Cast<object>().Single();
             var send = typeof(Quasar.Client.Components.PlayersView).GetMethod("SendClusterPlayerCommandAsync", BindingFlags.NonPublic | BindingFlags.Instance)!;
-            page.Find("tbody .mud-menu button").Click();
-            popovers.FindAll(".mud-menu-item").Single(item => item.TextContent.Trim() == "Unban").Click();
+            var openMenu = page.Find("tbody .quasar-menu-trigger").OpenMenu();
+            openMenu.QuerySelectorAll(".quasar-menu-item").Single(item => item.TextContent.Trim() == "Unban").Click();
             page.WaitForAssertion(() => Assert.Single(handler.Mutations));
             Assert.Equal("DELETE /admin/v1/admission/bans/7", Assert.Single(handler.Mutations));
             auth.SetPolicies(QuasarPolicyNames.CanView, QuasarPolicyNames.ClusterQuery);
@@ -229,15 +229,15 @@ public sealed class ClusterPlayerTests : IDisposable
             handler.Offline = true;
             await tracker.RefreshAsync(context.Services.GetRequiredService<ClusterCatalog>().GetCluster("test")!, default);
         }
-        var popovers = context.Render<MudPopoverProvider>();
         var page = context.Render<Quasar.Client.Components.PlayersView>();
-        var button = page.Find("tbody .mud-menu button");
+        var popovers = page; // Menus render inline in the page.
+        var button = page.Find("tbody .quasar-menu-trigger");
         Assert.False(button.HasAttribute("disabled"));
-        button.Click();
-        var menu = popovers.Find(".mud-popover-open");
+        _ = button.OpenMenu();
+        var menu = page.Find($"[id='{button.GetAttribute("popovertarget")}']");
         Assert.Contains(message, menu.TextContent);
         if (mode == "unsupported") Assert.Contains("does not advertise cluster role changes", menu.TextContent);
-        Assert.All(menu.QuerySelectorAll(".mud-menu-item"), item => Assert.Equal("true", item.GetAttribute("aria-disabled")));
+        Assert.All(menu.QuerySelectorAll(".quasar-menu-item"), item => Assert.True(item.HasAttribute("disabled")));
         Assert.Empty(handler.Mutations);
     }
 
@@ -250,11 +250,11 @@ public sealed class ClusterPlayerTests : IDisposable
     {
         using var handler = new Gateway();
         await using var context = await PlayerContextAsync(handler);
-        var popovers = context.Render<MudPopoverProvider>();
         var dialogs = context.Render<QuasarDialogHost>();
         var page = context.Render<Quasar.Client.Components.PlayersView>();
-        page.Find("tbody .mud-menu button").Click();
-        popovers.FindAll(".mud-menu-item").Single(item => item.TextContent.Trim().Equals(action, StringComparison.OrdinalIgnoreCase)).Click();
+        var popovers = page; // Menus render inline in the page.
+        var openMenu = page.Find("tbody .quasar-menu-trigger").OpenMenu();
+        openMenu.QuerySelectorAll(".quasar-menu-item").Single(item => item.TextContent.Trim().Equals(action, StringComparison.OrdinalIgnoreCase)).Click();
         dialogs.WaitForAssertion(() => Assert.Contains("Cluster player (7)", dialogs.Markup));
         dialogs.FindAll("button").Single(button => button.TextContent.Trim().Equals(confirm ? action : "Cancel", StringComparison.OrdinalIgnoreCase)).Click();
         if (confirm)
@@ -277,11 +277,11 @@ public sealed class ClusterPlayerTests : IDisposable
     {
         using var handler = new Gateway { Moderation = new([new(7, level == "None" ? Admin.PlayerPromotionLevel.Admin : Admin.PlayerPromotionLevel.None)], []) };
         await using var context = await PlayerContextAsync(handler);
-        var popovers = context.Render<MudPopoverProvider>();
         var dialogs = context.Render<QuasarDialogHost>();
         var page = context.Render<Quasar.Client.Components.PlayersView>();
-        page.Find("tbody .mud-menu button").Click();
-        popovers.FindAll(".mud-menu-item").Single(item => item.TextContent.Trim() == level).Click();
+        var popovers = page; // Menus render inline in the page.
+        var openMenu = page.Find("tbody .quasar-menu-trigger").OpenMenu();
+        openMenu.QuerySelectorAll(".quasar-menu-item").Single(item => item.TextContent.Trim() == level).Click();
         dialogs.WaitForAssertion(() => Assert.Contains("Cluster player (7)", dialogs.Markup));
         dialogs.FindAll("button").Single(button => button.TextContent.Trim() == "Set role to " + level).Click();
         page.WaitForAssertion(() => Assert.Single(handler.Mutations));
@@ -299,13 +299,13 @@ public sealed class ClusterPlayerTests : IDisposable
         handler.Moderation = new([new(7, Admin.PlayerPromotionLevel.Scripter)], [new(7, DateTimeOffset.UtcNow.AddMinutes(4))]);
         await context.Services.GetRequiredService<ClusterPlayerService>().RefreshAsync(
             context.Services.GetRequiredService<ClusterCatalog>().GetCluster("test")!, default);
-        var popovers = context.Render<MudPopoverProvider>();
         var page = context.Render<Quasar.Client.Components.PlayersView>();
+        var popovers = page; // Menus render inline in the page.
         Assert.Contains("kicked (", page.Markup);
         Assert.Contains("offline", page.Find("tbody").TextContent);
         Assert.Equal("Scripter", _known.GetPlayers().Single().PromoteLevel);
-        page.Find("tbody .mud-menu button").Click();
-        popovers.FindAll(".mud-menu-item").Single(item => item.TextContent.Trim() == "Clear kick cooldown").Click();
+        var openMenu = page.Find("tbody .quasar-menu-trigger").OpenMenu();
+        openMenu.QuerySelectorAll(".quasar-menu-item").Single(item => item.TextContent.Trim() == "Clear kick cooldown").Click();
         page.WaitForAssertion(() => Assert.Equal("DELETE /admin/v1/admission/kicks/7", Assert.Single(handler.Mutations)));
         Assert.Equal("gateway.test", handler.MutationHost);
     }
@@ -320,12 +320,12 @@ public sealed class ClusterPlayerTests : IDisposable
             .Where(operation => !operation.Contains("promotion") && !operation.Contains("moderation") && !operation.Contains("admission/kicks")).ToArray() };
         else handler.Moderation = new(null, [], "World Authority promotion state is unavailable.");
         await using var context = await PlayerContextAsync(handler);
-        var popovers = context.Render<MudPopoverProvider>();
         var page = context.Render<Quasar.Client.Components.PlayersView>();
-        page.Find("tbody .mud-menu button").Click();
-        var items = popovers.FindAll(".mud-menu-item");
-        Assert.Equal("true", items.Single(item => item.TextContent.Trim() == "Admin").GetAttribute("aria-disabled"));
-        Assert.NotEqual("true", items.Single(item => item.TextContent.Trim() == "Kick").GetAttribute("aria-disabled"));
+        var popovers = page; // Menus render inline in the page.
+        _ = page.Find("tbody .quasar-menu-trigger").OpenMenu();
+        var items = popovers.FindAll(".quasar-menu-item");
+        Assert.True(items.Single(item => item.TextContent.Trim() == "Admin").HasAttribute("disabled"));
+        Assert.False(items.Single(item => item.TextContent.Trim() == "Kick").HasAttribute("disabled"));
         Assert.NotEqual("true", items.Single(item => item.TextContent.Trim() == "Ban").GetAttribute("aria-disabled"));
         Assert.Contains(mode == "old-gateway" ? "does not advertise" : "promotion state is unavailable", popovers.Markup);
         Assert.Empty(handler.Mutations);
@@ -341,11 +341,11 @@ public sealed class ClusterPlayerTests : IDisposable
     {
         using var handler = new Gateway();
         await using var context = await PlayerContextAsync(handler);
-        var popovers = context.Render<MudPopoverProvider>();
         var dialogs = context.Render<QuasarDialogHost>();
         var page = context.Render<Quasar.Client.Components.PlayersView>();
-        page.Find("tbody .mud-menu button").Click();
-        var choosing = popovers.FindAll(".mud-menu-item").Single(item => item.TextContent.Trim() == "Admin").ClickAsync();
+        var popovers = page; // Menus render inline in the page.
+        _ = page.Find("tbody .quasar-menu-trigger").OpenMenu();
+        var choosing = popovers.FindAll(".quasar-menu-item").Single(item => item.TextContent.Trim() == "Admin").ClickAsync();
         string answer = change == "cancel" ? "Cancel" : "Set role to Admin";
         await dialogs.WaitForAssertionAsync(() => Assert.Single(dialogs.FindAll("button"), button => button.TextContent.Trim() == answer));
         var auth = context.Services.GetRequiredService<BunitAuthorizationContext>();
@@ -405,11 +405,11 @@ public sealed class ClusterPlayerTests : IDisposable
         using var handler = new Gateway { MutationFails = true,
             Moderation = new([], [new(7, DateTimeOffset.UtcNow.AddMinutes(4))]) };
         await using var context = await PlayerContextAsync(handler);
-        var popovers = context.Render<MudPopoverProvider>();
         var dialogs = context.Render<QuasarDialogHost>();
         var page = context.Render<Quasar.Client.Components.PlayersView>();
-        page.Find("tbody .mud-menu button").Click();
-        popovers.FindAll(".mud-menu-item").Single(item => item.TextContent.Trim() == label).Click();
+        var popovers = page; // Menus render inline in the page.
+        var openMenu = page.Find("tbody .quasar-menu-trigger").OpenMenu();
+        openMenu.QuerySelectorAll(".quasar-menu-item").Single(item => item.TextContent.Trim() == label).Click();
         if (label == "Admin") dialogs.FindAll("button").Single(button => button.TextContent.Trim() == "Set role to Admin").Click();
         page.WaitForAssertion(() => Assert.Contains(context.Services.GetRequiredService<IQuasarToastService>().Snapshot,
             snackbar => snackbar.Message == "Gateway refused moderation." && snackbar.Severity == QuasarSeverity.Error));
@@ -424,11 +424,11 @@ public sealed class ClusterPlayerTests : IDisposable
     {
         using var handler = new Gateway();
         await using var context = await PlayerContextAsync(handler);
-        var popovers = context.Render<MudPopoverProvider>();
         var dialogs = context.Render<QuasarDialogHost>();
         var page = context.Render<Quasar.Client.Components.PlayersView>();
-        page.Find("tbody .mud-menu button").Click();
-        popovers.FindAll(".mud-menu-item").Single(item => item.TextContent.Trim() == "Kick").Click();
+        var popovers = page; // Menus render inline in the page.
+        var openMenu = page.Find("tbody .quasar-menu-trigger").OpenMenu();
+        openMenu.QuerySelectorAll(".quasar-menu-item").Single(item => item.TextContent.Trim() == "Kick").Click();
         if (change == "capability") handler.CurrentCapabilities = Gateway.Capabilities with { Scope = Admin.AdminScope.Query };
         if (change == "presence") handler.Clients = [];
         var auth = context.Services.GetRequiredService<BunitAuthorizationContext>();
@@ -449,11 +449,11 @@ public sealed class ClusterPlayerTests : IDisposable
     {
         using var handler = new Gateway { MutationFails = true };
         await using var context = await PlayerContextAsync(handler);
-        var popovers = context.Render<MudPopoverProvider>();
         var dialogs = context.Render<QuasarDialogHost>();
         var page = context.Render<Quasar.Client.Components.PlayersView>();
-        page.Find("tbody .mud-menu button").Click();
-        popovers.FindAll(".mud-menu-item").Single(item => item.TextContent.Trim() == "Kick").Click();
+        var popovers = page; // Menus render inline in the page.
+        var openMenu = page.Find("tbody .quasar-menu-trigger").OpenMenu();
+        openMenu.QuerySelectorAll(".quasar-menu-item").Single(item => item.TextContent.Trim() == "Kick").Click();
         dialogs.FindAll("button").Single(button => button.TextContent.Trim() == "Kick").Click();
         page.WaitForAssertion(() => Assert.Contains(context.Services.GetRequiredService<IQuasarToastService>().Snapshot,
             snackbar => snackbar.Message == "Gateway refused moderation." && snackbar.Severity == QuasarSeverity.Error));
@@ -479,13 +479,13 @@ public sealed class ClusterPlayerTests : IDisposable
             CommandType = ServerCommandType.SetPlayerPromoteLevel, Text = "Admin" }, new() { Success = true });
         if (label == "Unban") _known.ApplyCommandOutcome(new() { UniqueName = "test", SteamId = 7,
             CommandType = ServerCommandType.BanPlayer }, new() { Success = true });
-        var popovers = context.Render<MudPopoverProvider>();
         var dialogs = context.Render<QuasarDialogHost>();
         var page = context.Render<Quasar.Client.Components.PlayersView>();
+        var popovers = page; // Menus render inline in the page.
         long steamId = type == ServerCommandType.ClearKickCooldown ? 8 : 7;
         var row = page.FindAll("tbody tr").Single(row => row.TextContent.Contains(steamId == 8 ? "Kicked solo" : "Online solo"));
-        row.QuerySelector(".mud-menu button")!.Click();
-        popovers.FindAll(".mud-menu-item").Single(item => item.TextContent.Trim() == label).Click();
+        var openMenu = row.QuerySelector(".quasar-menu-trigger")!.OpenMenu();
+        openMenu.QuerySelectorAll(".quasar-menu-item").Single(item => item.TextContent.Trim() == label).Click();
         if (type is ServerCommandType.KickPlayer or ServerCommandType.BanPlayer)
             dialogs.FindAll("button").Single(button => button.TextContent.Trim() == label).Click();
         page.WaitForAssertion(() => Assert.Single(commands));
@@ -508,9 +508,8 @@ public sealed class ClusterPlayerTests : IDisposable
         using var handler = new Gateway();
         handler.Clients = [Gateway.Player with { AdmissionState = "TicketPending" }, Gateway.Player with { ClientId = 9, PlayerName = "Admitted player" }];
         await using var context = await PlayerContextAsync(handler);
-        context.Render<MudPopoverProvider>();
         var page = context.Render<Quasar.Client.Components.PlayersView>();
-        string Detail(string player) => page.FindAll("tbody tr").Single(row => row.TextContent.Contains(player))
+        string Detail(string player) => page.FindAll("tbody tr").Single(row => row.QuerySelector("td[data-label=Player]")?.TextContent.Contains(player) == true)
             .QuerySelectorAll("td[data-label=Server] .quasar-type-caption").Single().TextContent;
 
         var pending = Detail("Cluster player");
@@ -531,10 +530,10 @@ public sealed class ClusterPlayerTests : IDisposable
         using var handler = new Gateway();
         await using var context = await PlayerContextAsync(handler);
         ConnectStandalone(context.Services.GetRequiredService<AgentRegistry>(), success: false);
-        var popovers = context.Render<MudPopoverProvider>();
         var page = context.Render<Quasar.Client.Components.PlayersView>();
-        page.FindAll("tbody tr").Single(row => row.TextContent.Contains("Online solo")).QuerySelector(".mud-menu button")!.Click();
-        popovers.FindAll(".mud-menu-item").Single(item => item.TextContent.Trim() == "Admin").Click();
+        var popovers = page; // Menus render inline in the page.
+        var openMenu = page.FindAll("tbody tr").Single(row => row.TextContent.Contains("Online solo")).QuerySelector(".quasar-menu-trigger")!.OpenMenu();
+        openMenu.QuerySelectorAll(".quasar-menu-item").Single(item => item.TextContent.Trim() == "Admin").Click();
         page.WaitForAssertion(() => Assert.Contains(context.Services.GetRequiredService<IQuasarToastService>().Snapshot,
             snackbar => snackbar.Message == "Session not ready." && snackbar.Severity == QuasarSeverity.Error));
     }
@@ -546,11 +545,11 @@ public sealed class ClusterPlayerTests : IDisposable
         await using var context = await PlayerContextAsync(handler);
         var registry = context.Services.GetRequiredService<AgentRegistry>();
         var commands = ConnectStandalone(registry);
-        var popovers = context.Render<MudPopoverProvider>();
         var dialogs = context.Render<QuasarDialogHost>();
         var page = context.Render<Quasar.Client.Components.PlayersView>();
-        page.FindAll("tbody tr").Single(row => row.TextContent.Contains("Online solo")).QuerySelector(".mud-menu button")!.Click();
-        popovers.FindAll(".mud-menu-item").Single(item => item.TextContent.Trim() == "Kick").Click();
+        var popovers = page; // Menus render inline in the page.
+        var openMenu = page.FindAll("tbody tr").Single(row => row.TextContent.Contains("Online solo")).QuerySelector(".quasar-menu-trigger")!.OpenMenu();
+        openMenu.QuerySelectorAll(".quasar-menu-item").Single(item => item.TextContent.Trim() == "Kick").Click();
         await page.InvokeAsync(() => registry.MarkDisconnected("solo-connection"));
         dialogs.FindAll("button").Single(button => button.TextContent.Trim() == "Kick").Click();
         page.WaitForAssertion(() => Assert.Contains(context.Services.GetRequiredService<IQuasarToastService>().Snapshot,
@@ -581,7 +580,7 @@ public sealed class ClusterPlayerTests : IDisposable
     private async Task<BunitContext> PlayerContextAsync(Gateway handler)
     {
         var context = new OperationsBrowserContext();
-        context.Services.AddMudServices();
+        context.Services.AddQuasarUi();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         var auth = context.AddAuthorization();
         auth.SetAuthorized("operator");

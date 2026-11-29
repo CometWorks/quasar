@@ -1,3 +1,4 @@
+using Quasar.Client.Ui;
 using System.Reflection;
 using System.Text.Json;
 using Bunit;
@@ -6,7 +7,6 @@ using Magnetar.Protocol.Runtime;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using MudBlazor.Services;
 using Quasar.Components.Pages;
 using Quasar.Models;
 using Quasar.Services;
@@ -36,7 +36,7 @@ public sealed class ServerListingPageTests : IDisposable
     private async Task<BunitContext> ContextAsync()
     {
         var context = new QuasarBunitContext();
-        context.Services.AddMudServices(); context.JSInterop.Mode = JSRuntimeMode.Loose;
+        context.Services.AddQuasarUi(); context.JSInterop.Mode = JSRuntimeMode.Loose;
         var auth = context.AddAuthorization(); auth.SetAuthorized("admin"); auth.SetPolicies(QuasarPolicyNames.CanManageSecurity);
         context.Services.AddSingleton(auth);
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>

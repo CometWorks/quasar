@@ -1,4 +1,3 @@
-@using MudBlazor
 @using Microsoft.JSInterop
 @using Quasar.Services.Players
 @using Quasar.Services
@@ -8,38 +7,38 @@
 @inject ViewerTimeZone ViewerTime
 @if (_links.Length > 0)
 {
-    <section class="quasar-panel pa-4 mt-4">
+    <section class="quasar-panel quasar-pa-4 quasar-mt-4">
         <div class="quasar-layout quasar-gap-3">
             <h2 class="quasar-text quasar-type-h6">Authenticated player accounts</h2>
             <p>Players authenticate Steam and Discord through the private link from <code>/authorize</code> in Discord. Old code-based links require browser authentication before they can identify a player or grant access.</p>
-            <MudTable T="LinkedPlayer" Items="_links" Dense="true" Hover="true">
+            <QuasarTable T="LinkedPlayer" Items="_links" Dense="true" Hover="true" ShowPager="false">
                 <HeaderContent>
-                    <MudTh>Player</MudTh>
-                    <MudTh>Steam ID</MudTh>
-                    <MudTh>Discord user ID</MudTh>
-                    <MudTh>Authentication</MudTh>
-                    <MudTh Class="quasar-actions-column"><span class="quasar-visually-hidden">Actions</span></MudTh>
+                    <QuasarTableColumn Title="Player" />
+                    <QuasarTableColumn Title="Steam ID" />
+                    <QuasarTableColumn Title="Discord user ID" />
+                    <QuasarTableColumn Title="Authentication" />
+                    <QuasarTableColumn Title="Actions" Class="quasar-actions-column"><span class="quasar-visually-hidden">Actions</span></QuasarTableColumn>
                 </HeaderContent>
                 <RowTemplate>
-                    <MudTd DataLabel="Player">@context.Name</MudTd>
-                    <MudTd DataLabel="Steam ID" Class="mono">@context.SteamId</MudTd>
-                    <MudTd DataLabel="Discord user ID" Class="mono">@context.DiscordUserId</MudTd>
-                    <MudTd DataLabel="Authentication">@(context.Authenticated ? ViewerTime.Format(context.LinkedAtUtc) : "Browser authentication required")</MudTd>
-                    <MudTd DataLabel="" Class="quasar-actions-column">
+                    <QuasarTableCell Label="Player">@context.Name</QuasarTableCell>
+                    <QuasarTableCell Label="Steam ID" Class="mono">@context.SteamId</QuasarTableCell>
+                    <QuasarTableCell Label="Discord user ID" Class="mono">@context.DiscordUserId</QuasarTableCell>
+                    <QuasarTableCell Label="Authentication">@(context.Authenticated ? ViewerTime.Format(context.LinkedAtUtc) : "Browser authentication required")</QuasarTableCell>
+                    <QuasarTableCell Label="" Class="quasar-actions-column">
                         @if (_canControl)
                         {
-                            <MudIconButton Icon="@Icons.Material.Filled.LinkOff" Color="Color.Error" aria-label="Remove Discord link"
+                            <QuasarIconButton Label="Remove Discord link" Icon="@QuasarIcons.LinkOff" Class="quasar-tone-error"
                                            OnClick="@(() => RemoveAsync(context))" />
                         }
-                    </MudTd>
+                    </QuasarTableCell>
                 </RowTemplate>
-            </MudTable>
+            </QuasarTable>
         </div>
     </section>
 }
 else
 {
-    <MudAlert Severity="Severity.Info">No player accounts are linked yet. Players link Steam and Discord by running <code>/authorize</code> in Discord.</MudAlert>
+    <QuasarInlineNotice Severity="QuasarSeverity.Info" Variant="QuasarInlineNoticeVariant.Text">No player accounts are linked yet. Players link Steam and Discord by running <code>/authorize</code> in Discord.</QuasarInlineNotice>
 }
 
 

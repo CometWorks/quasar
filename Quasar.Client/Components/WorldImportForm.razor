@@ -1,7 +1,6 @@
 @using Microsoft.AspNetCore.Components.Forms
 @using Microsoft.AspNetCore.Components.Web
 @using Microsoft.JSInterop
-@using MudBlazor
 @using Quasar.Client.Fleet
 @implements IAsyncDisposable
 @inject DashboardSdk Sdk
@@ -17,18 +16,18 @@
     @if (_world is null && Existing is null)
     {
         <div aria-label="World source" class="quasar-row">
-            @if (Server is null) { <MudButton OnClick='() => SetModeAsync("installed")' Disabled="_busy">Predefined worlds</MudButton> }
-            <MudButton OnClick='() => SetModeAsync("folder")' Disabled="_busy">Server folder</MudButton>
-            <MudButton OnClick='() => SetModeAsync("zip")' Disabled="_busy">Upload ZIP</MudButton>
+            @if (Server is null) { <QuasarButton Variant="QuasarVariant.Text" OnClick='() => SetModeAsync("installed")' Disabled="_busy">Predefined worlds</QuasarButton> }
+            <QuasarButton Variant="QuasarVariant.Text" OnClick='() => SetModeAsync("folder")' Disabled="_busy">Server folder</QuasarButton>
+            <QuasarButton Variant="QuasarVariant.Text" OnClick='() => SetModeAsync("zip")' Disabled="_busy">Upload ZIP</QuasarButton>
         </div>
         @if (_mode == "installed")
         {
-            <MudTextField @bind-Value="_search" Immediate="true" Label="Search installed worlds" />
-            <MudButton OnClick="DiscoverAsync" Disabled="_busy">Refresh</MudButton>
-            @if (_discovering) { <MudProgressLinear Indeterminate="true" aria-label="Finding installed worlds" /> }
+            <QuasarTextField @bind-Value="_search" Immediate="true" Label="Search installed worlds" />
+            <QuasarButton Variant="QuasarVariant.Text" OnClick="DiscoverAsync" Disabled="_busy">Refresh</QuasarButton>
+            @if (_discovering) { <QuasarProgress Label="Finding installed worlds" Indeterminate="true" /> }
             @if (_installed is { } installed)
             {
-                @foreach (var warning in installed.Warnings) { <MudAlert Severity="Severity.Warning">@warning</MudAlert> }
+                @foreach (var warning in installed.Warnings) { <QuasarInlineNotice Severity="QuasarSeverity.Warning" Variant="QuasarInlineNoticeVariant.Text">@warning</QuasarInlineNotice> }
                 @if (installed.Worlds.Length == 0)
                 {
                     <p>@(installed.RuntimeReady ? "No starting worlds found. Check Dedicated Server content in Updates, or import a completed save." : "Waiting for the Dedicated Server installation. Custom folders and ZIP files can be used now.")</p>
@@ -37,48 +36,48 @@
                 {
                     <div class="quasar-row quasar-between">
                         <span><strong>@item.Name</strong><br />@item.Category · @item.DisplayPath</span>
-                        <MudButton OnClick="@(() => ChooseInstalledAsync(item))" Disabled="_busy">Select world</MudButton>
+                        <QuasarButton Variant="QuasarVariant.Text" OnClick="@(() => ChooseInstalledAsync(item))" Disabled="_busy">Select world</QuasarButton>
                     </div>
                 }
             }
         }
         else if (_mode == "folder")
         {
-            <MudTextField Label="Source folder on Quasar" Value="@_path" ValueChanged="@( (string value) => { _path = value; _stopped = false; })" Disabled="_busy" />
-            <MudButton OnClick="@(() => BrowseAsync(_path))" Disabled="_busy">Browse folders</MudButton>
+            <QuasarTextField Label="Source folder on Quasar" Value="@_path" ValueChanged="@( (string value) => { _path = value; _stopped = false; })" Disabled="_busy" />
+            <QuasarButton Variant="QuasarVariant.Text" OnClick="@(() => BrowseAsync(_path))" Disabled="_busy">Browse folders</QuasarButton>
             @if (_folders is { } folders)
             {
                 <div class="quasar-stack">
                     <div>
-                        @foreach (var shortcut in folders.Shortcuts) { <MudButton OnClick="@(() => BrowseAsync(shortcut.Path))">@shortcut.Name</MudButton> }
+                        @foreach (var shortcut in folders.Shortcuts) { <QuasarButton Variant="QuasarVariant.Text" OnClick="@(() => BrowseAsync(shortcut.Path))">@shortcut.Name</QuasarButton> }
                     </div>
                     <div>
-                        @foreach (var crumb in folders.Breadcrumbs) { <MudButton OnClick="@(() => BrowseAsync(crumb.Path))">@crumb.Name</MudButton> }
+                        @foreach (var crumb in folders.Breadcrumbs) { <QuasarButton Variant="QuasarVariant.Text" OnClick="@(() => BrowseAsync(crumb.Path))">@crumb.Name</QuasarButton> }
                     </div>
-                    <MudCheckBox T="bool" Value="_hidden" ValueChanged="ToggleHiddenAsync" Label="Show hidden folders" />
-                    <MudTextField Label="Filter current folder" @bind-Value="_folderFilter" Immediate="true" />
+                    <QuasarCheckbox Value="_hidden" ValueChanged="ToggleHiddenAsync" Label="Show hidden folders" />
+                    <QuasarTextField Label="Filter current folder" @bind-Value="_folderFilter" Immediate="true" />
                     @foreach (var folder in folders.Entries.Where(f => f.Name.Contains(_folderFilter, StringComparison.OrdinalIgnoreCase)))
                     {
-                        <MudButton OnClick="@(() => BrowseAsync(folder.Path))">@folder.Name @(folder.World ? "(world)" : "")</MudButton>
+                        <QuasarButton Variant="QuasarVariant.Text" OnClick="@(() => BrowseAsync(folder.Path))">@folder.Name @(folder.World ? "(world)" : "")</QuasarButton>
                     }
-                    <MudButton OnClick="UseFolderAsync" Disabled="@(!folders.World)">Use this world folder</MudButton>
+                    <QuasarButton Variant="QuasarVariant.Text" OnClick="UseFolderAsync" Disabled="@(!folders.World)">Use this world folder</QuasarButton>
                 </div>
             }
-            <MudCheckBox T="bool" Label="The source world is stopped or is a completed save snapshot." @bind-Value="_stopped" Disabled="_busy" />
-            <MudButton OnClick="ReadFolderAsync" Disabled="@(_busy || !_stopped || string.IsNullOrWhiteSpace(_path))">Read World</MudButton>
+            <QuasarCheckbox Label="The source world is stopped or is a completed save snapshot." @bind-Value="_stopped" Disabled="_busy" />
+            <QuasarButton Variant="QuasarVariant.Text" OnClick="ReadFolderAsync" Disabled="@(_busy || !_stopped || string.IsNullOrWhiteSpace(_path))">Read World</QuasarButton>
         }
         else
         {
             <label>World ZIP (at most 10 GiB)<InputFile @ref="_input" OnChange="ChooseZip" accept=".zip,application/zip" disabled="@_busy" /></label>
-            <MudButton OnClick="ReadZipAsync" Disabled="@(_busy || _file is null)">Read World</MudButton>
+            <QuasarButton Variant="QuasarVariant.Text" OnClick="ReadZipAsync" Disabled="@(_busy || _file is null)">Read World</QuasarButton>
         }
     }
     @if (_world is { } world)
     {
         @if (!ProfileOnly)
         {
-            <MudTextField Label="@(Server is null ? "Template name" : "New save folder name")" @bind-Value="_name" Disabled="_busy" />
-            @if (Server is null) { <MudTextField Label="Template description" @bind-Value="_description" Disabled="_busy" /> }
+            <QuasarTextField Label="@(Server is null ? "Template name" : "New save folder name")" @bind-Value="_name" Disabled="_busy" />
+            @if (Server is null) { <QuasarTextField Label="Template description" @bind-Value="_description" Disabled="_busy" /> }
         }
         @if (world.ConfigError is null)
         {
@@ -88,49 +87,49 @@
                 <details><summary>World mods</summary><ul>@foreach (var mod in world.Mods) { <li>@mod.Name (@mod.Id)</li> }</ul></details>
             }
         }
-        else { <MudAlert Severity="Severity.Warning">World settings could not be read. @world.ConfigError</MudAlert> }
+        else { <QuasarInlineNotice Severity="QuasarSeverity.Warning" Variant="QuasarInlineNoticeVariant.Text">World settings could not be read. @world.ConfigError</QuasarInlineNotice> }
         @if (!TemplateOnly && !ProfileOnly)
         {
-            <MudSelect T="string" Label="Configuration" @bind-Value="_action" Disabled="_busy">
-                <MudSelectItem Value="@("keep")">@(Server is null ? "Create template only" : $"Keep current profile ({Server.Profile})")</MudSelectItem>
+            <QuasarSelect T="string" Label="Configuration" @bind-Value="_action" Disabled="_busy">
+                <QuasarSelectItem Value="@("keep")">@(Server is null ? "Create template only" : $"Keep current profile ({Server.Profile})")</QuasarSelectItem>
                 @if (Inventory.EditConfigs && world.ConfigError is null)
                 {
-                    <MudSelectItem Value="@("new")">Create a separate profile from world settings and mods</MudSelectItem>
+                    <QuasarSelectItem Value="@("new")">Create a separate profile from world settings and mods</QuasarSelectItem>
                     @if (Server is null && world.Mods.Length > 0 && Inventory.Profiles.Length > 0)
-                    { <MudSelectItem Value="@("existing")">Merge imported mods into an existing profile</MudSelectItem> }
+                    { <QuasarSelectItem Value="@("existing")">Merge imported mods into an existing profile</QuasarSelectItem> }
                 }
-            </MudSelect>
+            </QuasarSelect>
         }
         @if (_action == "keep" && Server is not null)
         { <p>The current profile's settings and mod list replace the imported world's settings and mods at startup.</p> }
         @if (_action == "new" && Server is null)
         {
-            <MudTextField Label="New profile name" @bind-Value="_profileName" Disabled="_busy" />
-            <MudTextField Label="Profile description" @bind-Value="_profileDescription" Disabled="_busy" />
+            <QuasarTextField Label="New profile name" @bind-Value="_profileName" Disabled="_busy" />
+            <QuasarTextField Label="Profile description" @bind-Value="_profileDescription" Disabled="_busy" />
         }
         @if (_action == "new" && Server is not null)
         { <p>The new profile preserves existing plugins, access settings and Online Mode. Other servers keep their current profile.</p> }
         @if (_action == "existing")
         {
-            <MudSelect T="string" Label="Configuration profile" @bind-Value="_profile" Disabled="_busy">
-                @foreach (var profile in Inventory.Profiles) { <MudSelectItem Value="@profile.Id">@profile.Name</MudSelectItem> }
-            </MudSelect>
+            <QuasarSelect T="string" Label="Configuration profile" @bind-Value="_profile" Disabled="_busy">
+                @foreach (var profile in Inventory.Profiles) { <QuasarSelectItem Value="@profile.Id">@profile.Name</QuasarSelectItem> }
+            </QuasarSelect>
         }
-        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@(!CanCommit)" OnClick="CommitAsync">
+        <QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary" Disabled="@(!CanCommit)" OnClick="CommitAsync">
             @(ProfileOnly ? "Create profile" : Server is null ? "Create world template" : "Import and select save")
-        </MudButton>
+        </QuasarButton>
     }
     @if (_busy)
     {
-        <MudProgressLinear Indeterminate="true" aria-label="@_phase" />
+        <QuasarProgress Label="@_phase" Indeterminate="true" />
         <p role="status">@(_progress?.Phase ?? _phase)
             @if (_progress?.Total > 0) { <span> · @_progress.Completed of @_progress.Total files</span> }
             @if (_progress?.Bytes > 0) { <span> · @(_progress.Bytes / 1048576) MiB</span> }
         </p>
-        <MudButton OnClick="CancelTransferAsync">Cancel transfer</MudButton>
+        <QuasarButton Variant="QuasarVariant.Text" OnClick="CancelTransferAsync">Cancel transfer</QuasarButton>
     }
-    @if (_error is not null) { <MudAlert Severity="Severity.Warning" role="alert">@_error</MudAlert> }
-    <MudButton OnClick="CloseAsync" Disabled="_busy">Close</MudButton>
+    @if (_error is not null) { <QuasarInlineNotice Severity="QuasarSeverity.Warning" Variant="QuasarInlineNoticeVariant.Text" Role="alert">@_error</QuasarInlineNotice> }
+    <QuasarButton Variant="QuasarVariant.Text" OnClick="CloseAsync" Disabled="_busy">Close</QuasarButton>
 </section>
 
 @code {

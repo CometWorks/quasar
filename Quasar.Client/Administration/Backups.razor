@@ -1,8 +1,7 @@
 @implements IDisposable
 @inject DashboardSdk Sdk
 @inject IQuasarToastService Toasts
-@inject IDialogService DialogService
-@inject IQuasarDialogService QuasarDialogs
+@inject IQuasarDialogService DialogService
 @inject IJSRuntime JS
 @inject ViewerTimeZone ViewerTime
 
@@ -12,14 +11,14 @@
     <Title>Backups</Title>
     <Description>Save and restore all of Quasar's configuration as a ZIP file stamped with the Quasar version (currently <strong>@_snapshot?.Version</strong>).</Description>
 </DashboardPageHeading>
-@if (_loadError is not null) { <MudAlert Severity="Severity.Error">@_loadError</MudAlert> }
-@if (_snapshot is null) { <MudProgressCircular Indeterminate="true" /> }
+@if (_loadError is not null) { <QuasarInlineNotice Severity="QuasarSeverity.Error" Variant="QuasarInlineNoticeVariant.Text">@_loadError</QuasarInlineNotice> }
+@if (_snapshot is null) { <QuasarProgress Label="Loading" Indeterminate="true" /> }
 else
 {
 
-<MudGrid>
-    <MudItem xs="12" md="6">
-        <section class="quasar-panel pa-4" style="height:100%">
+<div class="quasar-grid">
+    <div class="quasar-col-12 quasar-col-md-6">
+        <section class="quasar-panel quasar-pa-4" style="height:100%">
             <div class="quasar-layout quasar-gap-3">
                 <h2 class="quasar-text quasar-type-h6">Create &amp; restore</h2>
                 <p class="quasar-text quasar-type-body2">
@@ -29,12 +28,12 @@ else
                         non-cache Dedicated Server and Magnetar app data.</b>
                 </p>
 
-                <MudButton OnClick="@(() => DownloadBackupAsync())"
-                           Variant="Variant.Filled"
-                           Color="Color.Primary"
-                           StartIcon="@Icons.Material.Filled.Download">
+                <QuasarButton
+                           Variant="QuasarVariant.Filled"
+                           Tone="QuasarTone.Primary" OnClick="@(() => DownloadBackupAsync())"
+                           StartIcon="@QuasarIcons.Download">
                     Back up Quasar configuration to file
-                </MudButton>
+                </QuasarButton>
 
                 <hr class="quasar-divider" />
 
@@ -52,46 +51,46 @@ else
 
                 @if (_lastReport is not null)
                 {
-                    <MudAlert Severity="@(_lastReport.Success ? Severity.Success : Severity.Error)" Dense="true">
+                    <QuasarInlineNotice Severity="@(_lastReport.Success ? QuasarSeverity.Success : QuasarSeverity.Error)" Variant="QuasarInlineNoticeVariant.Text" Dense="true">
                         @_lastReport.Message
                         @if (_lastReport.Success && _lastReport.RestartRecommended)
                         {
                             <text> Restart Quasar to be sure every component reloads.</text>
                         }
-                    </MudAlert>
+                    </QuasarInlineNotice>
                 }
             </div>
         </section>
-    </MudItem>
+    </div>
 
-    <MudItem xs="12" md="6">
-        <section class="quasar-panel pa-4" style="height:100%">
+    <div class="quasar-col-12 quasar-col-md-6">
+        <section class="quasar-panel quasar-pa-4" style="height:100%">
             <div class="quasar-layout quasar-gap-2">
                 <h2 class="quasar-text quasar-type-h6">Version compatibility</h2>
                 <p class="quasar-text quasar-type-body2">
                     Backups follow semantic versioning:
                 </p>
-                <MudList T="string" Dense="true" Class="pl-2">
-                    <MudListItem T="string" Icon="@Icons.Material.Filled.CheckCircle" IconColor="Color.Success">
+                <QuasarList Class="quasar-pl-2">
+                    <QuasarListItem Icon="@QuasarIcons.CheckCircle">
                         Same major.minor version restores in full; patch versions are compatible both ways.
-                    </MudListItem>
-                    <MudListItem T="string" Icon="@Icons.Material.Filled.Block" IconColor="Color.Error">
+                    </QuasarListItem>
+                    <QuasarListItem Icon="@QuasarIcons.Block">
                         Restoring a backup from an older major.minor version is not supported.
-                    </MudListItem>
-                    <MudListItem T="string" Icon="@Icons.Material.Filled.Block" IconColor="Color.Error">
+                    </QuasarListItem>
+                    <QuasarListItem Icon="@QuasarIcons.Block">
                         Restoring a backup from a newer major.minor version is not supported (no downgrade).
-                    </MudListItem>
-                </MudList>
+                    </QuasarListItem>
+                </QuasarList>
                 <span class="quasar-text quasar-type-caption">
                     Note: data-protection keys are not included, so a restored Steam Workshop API key must be
                     re-entered when moving the backup to a different machine.
                 </span>
             </div>
         </section>
-    </MudItem>
+    </div>
 
-    <MudItem xs="12">
-        <section class="quasar-panel pa-4">
+    <div class="quasar-col-12">
+        <section class="quasar-panel quasar-pa-4">
             <div class="quasar-layout quasar-gap-3">
                 <h2 class="quasar-text quasar-type-h6">Server &amp; world backups</h2>
                 <p class="quasar-text quasar-type-body2">
@@ -103,15 +102,15 @@ else
 
                 @if (_servers.Count == 0)
                 {
-                    <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">No servers configured yet.</MudAlert>
+                    <QuasarInlineNotice Severity="QuasarSeverity.Info">No servers configured yet.</QuasarInlineNotice>
                 }
                 else
                 {
-                    <MudTable Items="_servers" Hover="true" Dense="true">
+                    <QuasarTable Items="_servers" Hover="true" Dense="true" ShowPager="false">
                         <HeaderContent>
-                            <MudTh><MudTableSortLabel SortBy="new Func<BackupServer, object>(x => x.UniqueName)">Unique name</MudTableSortLabel></MudTh>
-                            <MudTh><MudTableSortLabel SortBy="new Func<BackupServer, object>(x => x.DisplayName)">Server</MudTableSortLabel></MudTh>
-                            <MudTh Class="quasar-actions-column"><span class="quasar-visually-hidden">Actions</span></MudTh>
+                            <QuasarTableColumn Title="Unique name" SortBy="new Func<BackupServer, object>(x => x.UniqueName)" />
+                            <QuasarTableColumn Title="Server" SortBy="new Func<BackupServer, object>(x => x.DisplayName)" />
+                            <QuasarTableColumn Title="Actions" Class="quasar-actions-column"><span class="quasar-visually-hidden">Actions</span></QuasarTableColumn>
                         </HeaderContent>
                         <RowTemplate>
                             @{
@@ -120,42 +119,30 @@ else
                                 var serverRunning = IsServerRunning(context.UniqueName);
                                 var restoreBlockedReason = serverRunning ? "Stop the server before restoring." : null;
                             }
-                            <MudTd DataLabel="Unique name"><code>@context.UniqueName</code></MudTd>
-                            <MudTd DataLabel="Server">@context.DisplayName</MudTd>
-                            <MudTd DataLabel="" Class="quasar-actions-column">
+                            <QuasarTableCell Label="Unique name"><code>@context.UniqueName</code></QuasarTableCell>
+                            <QuasarTableCell Label="Server">@context.DisplayName</QuasarTableCell>
+                            <QuasarTableCell Label="" Class="quasar-actions-column">
                                 <div class="quasar-layout quasar-layout-row quasar-align-center quasar-gap-0">
-                                    <MudTooltip Text="Back up server">
-                                        <MudIconButton Icon="@Icons.Material.Filled.Inventory2"
-                                                       Color="Color.Primary"
-                                                       Size="Size.Small"
+                                    <QuasarIconButton Label="Back up server" Icon="@QuasarIcons.Inventory2" Class="quasar-tone-primary"
                                                        OnClick="@(() => MakeServerBackupNowAsync(context.UniqueName))"
                                                        Disabled="_busy" />
-                                    </MudTooltip>
-                                    <MudTooltip Text="@(serverRunning ? restoreBlockedReason : latestServerBackup is null ? "No server backup available." : "Restore latest server backup")">
-                                        <MudIconButton Icon="@Icons.Material.Filled.Restore"
-                                                       Color="Color.Primary"
-                                                       Size="Size.Small"
+                                    <QuasarTooltip Text="@(serverRunning ? restoreBlockedReason : latestServerBackup is null ? "No server backup available." : "Restore latest server backup")">
+                                        <QuasarIconButton Label="Restore latest server backup" Icon="@QuasarIcons.Restore" Class="quasar-tone-primary"
                                                        OnClick="@(() => RestoreLatestServerBackupAsync(context.UniqueName))"
                                                        Disabled="@(_busy || serverRunning || latestServerBackup is null)" />
-                                    </MudTooltip>
-                                    <MudTooltip Text="Back up world">
-                                        <MudIconButton aria-label="Back up world" Icon="@Icons.Material.Filled.Public"
-                                                       Color="Color.Secondary"
-                                                       Size="Size.Small"
+                                    </QuasarTooltip>
+                                    <QuasarIconButton Label="Back up world" Icon="@QuasarIcons.Public" Class="quasar-tone-secondary"
                                                        OnClick="@(() => MakeWorldBackupNowAsync(context.UniqueName))"
                                                        Disabled="_busy" />
-                                    </MudTooltip>
-                                    <MudTooltip Text="@(serverRunning ? restoreBlockedReason : latestWorldBackup is null ? "No world backup available." : "Restore latest world backup")">
-                                        <MudIconButton Icon="@Icons.Material.Filled.RestorePage"
-                                                       Color="Color.Secondary"
-                                                       Size="Size.Small"
+                                    <QuasarTooltip Text="@(serverRunning ? restoreBlockedReason : latestWorldBackup is null ? "No world backup available." : "Restore latest world backup")">
+                                        <QuasarIconButton Label="Restore latest world backup" Icon="@QuasarIcons.RestorePage" Class="quasar-tone-secondary"
                                                        OnClick="@(() => RestoreLatestWorldBackupAsync(context.UniqueName))"
                                                        Disabled="@(_busy || serverRunning || latestWorldBackup is null)" />
-                                    </MudTooltip>
+                                    </QuasarTooltip>
                                 </div>
-                            </MudTd>
+                            </QuasarTableCell>
                         </RowTemplate>
-                    </MudTable>
+                    </QuasarTable>
                 }
 
                 <hr class="quasar-divider" />
@@ -166,107 +153,97 @@ else
                     server and prune retained backups per server.
                 </p>
 
-                <MudExpansionPanels MultiExpansion="true">
-                    <MudExpansionPanel Text="Quasar config" Expanded="@_settings.Configuration.Enabled">
+                <div class="quasar-disclosures">
+                    <QuasarDisclosure Summary="Quasar config" Open="@_settings.Configuration.Enabled">
                         <div class="quasar-layout quasar-gap-3">
                             <p class="quasar-text quasar-type-body2">
                                 Backs up Quasar configuration only: server definitions, config profiles, world templates,
                                 Discord, branding, players, security/RBAC and other Quasar catalogs. It does not include
                                 Dedicated Server app data, Magnetar app data or world save files.
                             </p>
-                            <MudSwitch @bind-Value="_settings.Configuration.Enabled" Color="Color.Primary" Label="Enable Quasar config backups" />
-                            <MudGrid>
-                                <MudItem xs="12" sm="6" md="3">
-                                    <MudSelect T="BackupFrequency" @bind-Value="_settings.Configuration.Frequency" Label="Frequency"
-                                               Variant="Variant.Outlined" Disabled="!_settings.Configuration.Enabled">
-                                        <MudSelectItem T="BackupFrequency" Value="BackupFrequency.Hourly">Hourly</MudSelectItem>
-                                        <MudSelectItem T="BackupFrequency" Value="BackupFrequency.Daily">Daily</MudSelectItem>
-                                        <MudSelectItem T="BackupFrequency" Value="BackupFrequency.Weekly">Weekly</MudSelectItem>
-                                    </MudSelect>
-                                </MudItem>
+                            <QuasarSwitch @bind-Value="_settings.Configuration.Enabled" Label="Enable Quasar config backups" />
+                            <div class="quasar-grid">
+                                <div class="quasar-col-12 quasar-col-sm-6 quasar-col-md-3">
+                                    <QuasarSelect T="BackupFrequency" @bind-Value="_settings.Configuration.Frequency" Label="Frequency" Disabled="!_settings.Configuration.Enabled">
+                                        <QuasarSelectItem T="BackupFrequency" Value="BackupFrequency.Hourly">Hourly</QuasarSelectItem>
+                                        <QuasarSelectItem T="BackupFrequency" Value="BackupFrequency.Daily">Daily</QuasarSelectItem>
+                                        <QuasarSelectItem T="BackupFrequency" Value="BackupFrequency.Weekly">Weekly</QuasarSelectItem>
+                                    </QuasarSelect>
+                                </div>
                                 @if (_settings.Configuration.Frequency != BackupFrequency.Hourly)
                                 {
-                                    <MudItem xs="12" sm="6" md="3">
-                                        <MudTimePicker Label="Time of day" @bind-Time="_configurationTimeOfDay"
-                                                       Variant="Variant.Outlined" Disabled="!_settings.Configuration.Enabled" />
-                                    </MudItem>
+                                    <div class="quasar-col-12 quasar-col-sm-6 quasar-col-md-3">
+                                        <QuasarTimeField Label="Time of day" @bind-Value="_configurationTimeOfDay" Disabled="@(!_settings.Configuration.Enabled)" />
+                                    </div>
                                 }
                                 @if (_settings.Configuration.Frequency == BackupFrequency.Weekly)
                                 {
-                                    <MudItem xs="12" sm="6" md="3">
-                                        <MudSelect T="DayOfWeek" @bind-Value="_settings.Configuration.DayOfWeek" Label="Day of week"
-                                                   Variant="Variant.Outlined" Disabled="!_settings.Configuration.Enabled">
+                                    <div class="quasar-col-12 quasar-col-sm-6 quasar-col-md-3">
+                                        <QuasarSelect T="DayOfWeek" @bind-Value="_settings.Configuration.DayOfWeek" Label="Day of week" Disabled="!_settings.Configuration.Enabled">
                                             @foreach (var day in Enum.GetValues<DayOfWeek>())
                                             {
-                                                <MudSelectItem T="DayOfWeek" Value="day">@day</MudSelectItem>
+                                                <QuasarSelectItem T="DayOfWeek" Value="day">@day</QuasarSelectItem>
                                             }
-                                        </MudSelect>
-                                    </MudItem>
+                                        </QuasarSelect>
+                                    </div>
                                 }
-                                <MudItem xs="12" sm="6" md="3">
-                                    <MudNumericField T="int" @bind-Value="_settings.Configuration.RetentionCount" Label="Keep last N backups"
-                                                     Min="QuasarBackupSettings.MinRetentionCount"
-                                                     Max="QuasarBackupSettings.MaxRetentionCount"
-                                                     Variant="Variant.Outlined" Disabled="!_settings.Configuration.Enabled" />
-                                </MudItem>
-                            </MudGrid>
+                                <div class="quasar-col-12 quasar-col-sm-6 quasar-col-md-3">
+                                    <QuasarNumberField T="int"
+                                                     Min="@(System.FormattableString.Invariant($"{QuasarBackupSettings.MinRetentionCount}"))"
+                                                     Max="@(System.FormattableString.Invariant($"{QuasarBackupSettings.MaxRetentionCount}"))" @bind-Value="_settings.Configuration.RetentionCount" Label="Keep last N backups" Disabled="!_settings.Configuration.Enabled" />
+                                </div>
+                            </div>
                         </div>
-                    </MudExpansionPanel>
+                    </QuasarDisclosure>
 
-                    <MudExpansionPanel Text="Servers" Expanded="@_settings.Server.Enabled">
+                    <QuasarDisclosure Summary="Servers" Open="@_settings.Server.Enabled">
                         <div class="quasar-layout quasar-gap-3">
                             <p class="quasar-text quasar-type-body2">
                                 Backs up each server's Quasar server definition plus non-cache Dedicated Server and
                                 Magnetar app data. It does not include world save files; use world backups for saves.
                             </p>
-                            <MudSwitch @bind-Value="_settings.Server.Enabled" Color="Color.Primary" Label="Enable server backups" />
-                            <MudGrid>
-                                <MudItem xs="12" sm="6" md="3">
-                                    <MudSelect T="BackupFrequency" @bind-Value="_settings.Server.Frequency" Label="Frequency"
-                                               Variant="Variant.Outlined" Disabled="!_settings.Server.Enabled">
-                                        <MudSelectItem T="BackupFrequency" Value="BackupFrequency.Hourly">Hourly</MudSelectItem>
-                                        <MudSelectItem T="BackupFrequency" Value="BackupFrequency.Daily">Daily</MudSelectItem>
-                                        <MudSelectItem T="BackupFrequency" Value="BackupFrequency.Weekly">Weekly</MudSelectItem>
-                                    </MudSelect>
-                                </MudItem>
+                            <QuasarSwitch @bind-Value="_settings.Server.Enabled" Label="Enable server backups" />
+                            <div class="quasar-grid">
+                                <div class="quasar-col-12 quasar-col-sm-6 quasar-col-md-3">
+                                    <QuasarSelect T="BackupFrequency" @bind-Value="_settings.Server.Frequency" Label="Frequency" Disabled="!_settings.Server.Enabled">
+                                        <QuasarSelectItem T="BackupFrequency" Value="BackupFrequency.Hourly">Hourly</QuasarSelectItem>
+                                        <QuasarSelectItem T="BackupFrequency" Value="BackupFrequency.Daily">Daily</QuasarSelectItem>
+                                        <QuasarSelectItem T="BackupFrequency" Value="BackupFrequency.Weekly">Weekly</QuasarSelectItem>
+                                    </QuasarSelect>
+                                </div>
                                 @if (_settings.Server.Frequency != BackupFrequency.Hourly)
                                 {
-                                    <MudItem xs="12" sm="6" md="3">
-                                        <MudTimePicker Label="Time of day" @bind-Time="_serverTimeOfDay"
-                                                       Variant="Variant.Outlined" Disabled="!_settings.Server.Enabled" />
-                                    </MudItem>
+                                    <div class="quasar-col-12 quasar-col-sm-6 quasar-col-md-3">
+                                        <QuasarTimeField Label="Time of day" @bind-Value="_serverTimeOfDay" Disabled="@(!_settings.Server.Enabled)" />
+                                    </div>
                                 }
                                 @if (_settings.Server.Frequency == BackupFrequency.Weekly)
                                 {
-                                    <MudItem xs="12" sm="6" md="3">
-                                        <MudSelect T="DayOfWeek" @bind-Value="_settings.Server.DayOfWeek" Label="Day of week"
-                                                   Variant="Variant.Outlined" Disabled="!_settings.Server.Enabled">
+                                    <div class="quasar-col-12 quasar-col-sm-6 quasar-col-md-3">
+                                        <QuasarSelect T="DayOfWeek" @bind-Value="_settings.Server.DayOfWeek" Label="Day of week" Disabled="!_settings.Server.Enabled">
                                             @foreach (var day in Enum.GetValues<DayOfWeek>())
                                             {
-                                                <MudSelectItem T="DayOfWeek" Value="day">@day</MudSelectItem>
+                                                <QuasarSelectItem T="DayOfWeek" Value="day">@day</QuasarSelectItem>
                                             }
-                                        </MudSelect>
-                                    </MudItem>
+                                        </QuasarSelect>
+                                    </div>
                                 }
-                                <MudItem xs="12" sm="6" md="3">
-                                    <MudNumericField T="int" @bind-Value="_settings.Server.RetentionCount" Label="Keep last N per server"
-                                                     Min="QuasarBackupSettings.MinRetentionCount"
-                                                     Max="QuasarBackupSettings.MaxRetentionCount"
-                                                     Variant="Variant.Outlined" Disabled="!_settings.Server.Enabled" />
-                                </MudItem>
-                                <MudItem xs="12" sm="6" md="3">
-                                    <MudNumericField T="int" @bind-Value="_settings.OnlineClusterMiBPerSecond" Label="Running cluster copy rate (MiB/s)"
-                                                     Min="QuasarBackupSettings.MinOnlineClusterMiBPerSecond"
-                                                     Max="QuasarBackupSettings.MaxOnlineClusterMiBPerSecond"
-                                                     Variant="Variant.Outlined" Disabled="!_settings.Server.Enabled" />
-                                </MudItem>
-                                <MudItem xs="12" sm="6" md="3">
-                                    <MudNumericField T="int" @bind-Value="_settings.DeletedClusterRetentionDays" Label="Keep deleted clusters (days)"
-                                                     Min="QuasarBackupSettings.MinDeletedClusterRetentionDays"
-                                                     Max="QuasarBackupSettings.MaxDeletedClusterRetentionDays"
-                                                     Variant="Variant.Outlined" />
-                                </MudItem>
-                            </MudGrid>
+                                <div class="quasar-col-12 quasar-col-sm-6 quasar-col-md-3">
+                                    <QuasarNumberField T="int"
+                                                     Min="@(System.FormattableString.Invariant($"{QuasarBackupSettings.MinRetentionCount}"))"
+                                                     Max="@(System.FormattableString.Invariant($"{QuasarBackupSettings.MaxRetentionCount}"))" @bind-Value="_settings.Server.RetentionCount" Label="Keep last N per server" Disabled="!_settings.Server.Enabled" />
+                                </div>
+                                <div class="quasar-col-12 quasar-col-sm-6 quasar-col-md-3">
+                                    <QuasarNumberField T="int"
+                                                     Min="@(System.FormattableString.Invariant($"{QuasarBackupSettings.MinOnlineClusterMiBPerSecond}"))"
+                                                     Max="@(System.FormattableString.Invariant($"{QuasarBackupSettings.MaxOnlineClusterMiBPerSecond}"))" @bind-Value="_settings.OnlineClusterMiBPerSecond" Label="Running cluster copy rate (MiB/s)" Disabled="!_settings.Server.Enabled" />
+                                </div>
+                                <div class="quasar-col-12 quasar-col-sm-6 quasar-col-md-3">
+                                    <QuasarNumberField T="int"
+                                                     Min="@(System.FormattableString.Invariant($"{QuasarBackupSettings.MinDeletedClusterRetentionDays}"))"
+                                                     Max="@(System.FormattableString.Invariant($"{QuasarBackupSettings.MaxDeletedClusterRetentionDays}"))" @bind-Value="_settings.DeletedClusterRetentionDays" Label="Keep deleted clusters (days)" />
+                                </div>
+                            </div>
                             <p class="quasar-text quasar-type-caption">
                                 Managed clusters follow the same schedule. A stopped cluster gets a clean backup. A running one is
                                 copied without downtime, at most at the copy rate, and restores to the state of a crash at the
@@ -275,116 +252,111 @@ else
                                 manual backups included. 0 keeps them forever.
                             </p>
                         </div>
-                    </MudExpansionPanel>
+                    </QuasarDisclosure>
 
-                    <MudExpansionPanel Text="Worlds" Expanded="@_settings.World.Enabled">
+                    <QuasarDisclosure Summary="Worlds" Open="@_settings.World.Enabled">
                         <div class="quasar-layout quasar-gap-3">
                             <p class="quasar-text quasar-type-body2">
                                 Backs up each server's world save files only. When a Space Engineers <code>Backup</code>
                                 snapshot exists, Quasar uses the latest valid snapshot so running servers can be backed up
                                 without copying the live save folder.
                             </p>
-                            <MudSwitch @bind-Value="_settings.World.Enabled" Color="Color.Primary" Label="Enable world backups" />
-                            <MudGrid>
-                                <MudItem xs="12" sm="6" md="3">
-                                    <MudSelect T="BackupFrequency" @bind-Value="_settings.World.Frequency" Label="Frequency"
-                                               Variant="Variant.Outlined" Disabled="!_settings.World.Enabled">
-                                        <MudSelectItem T="BackupFrequency" Value="BackupFrequency.Hourly">Hourly</MudSelectItem>
-                                        <MudSelectItem T="BackupFrequency" Value="BackupFrequency.Daily">Daily</MudSelectItem>
-                                        <MudSelectItem T="BackupFrequency" Value="BackupFrequency.Weekly">Weekly</MudSelectItem>
-                                    </MudSelect>
-                                </MudItem>
+                            <QuasarSwitch @bind-Value="_settings.World.Enabled" Label="Enable world backups" />
+                            <div class="quasar-grid">
+                                <div class="quasar-col-12 quasar-col-sm-6 quasar-col-md-3">
+                                    <QuasarSelect T="BackupFrequency" @bind-Value="_settings.World.Frequency" Label="Frequency" Disabled="!_settings.World.Enabled">
+                                        <QuasarSelectItem T="BackupFrequency" Value="BackupFrequency.Hourly">Hourly</QuasarSelectItem>
+                                        <QuasarSelectItem T="BackupFrequency" Value="BackupFrequency.Daily">Daily</QuasarSelectItem>
+                                        <QuasarSelectItem T="BackupFrequency" Value="BackupFrequency.Weekly">Weekly</QuasarSelectItem>
+                                    </QuasarSelect>
+                                </div>
                                 @if (_settings.World.Frequency != BackupFrequency.Hourly)
                                 {
-                                    <MudItem xs="12" sm="6" md="3">
-                                        <MudTimePicker Label="Time of day" @bind-Time="_worldTimeOfDay"
-                                                       Variant="Variant.Outlined" Disabled="!_settings.World.Enabled" />
-                                    </MudItem>
+                                    <div class="quasar-col-12 quasar-col-sm-6 quasar-col-md-3">
+                                        <QuasarTimeField Label="Time of day" @bind-Value="_worldTimeOfDay" Disabled="@(!_settings.World.Enabled)" />
+                                    </div>
                                 }
                                 @if (_settings.World.Frequency == BackupFrequency.Weekly)
                                 {
-                                    <MudItem xs="12" sm="6" md="3">
-                                        <MudSelect T="DayOfWeek" @bind-Value="_settings.World.DayOfWeek" Label="Day of week"
-                                                   Variant="Variant.Outlined" Disabled="!_settings.World.Enabled">
+                                    <div class="quasar-col-12 quasar-col-sm-6 quasar-col-md-3">
+                                        <QuasarSelect T="DayOfWeek" @bind-Value="_settings.World.DayOfWeek" Label="Day of week" Disabled="!_settings.World.Enabled">
                                             @foreach (var day in Enum.GetValues<DayOfWeek>())
                                             {
-                                                <MudSelectItem T="DayOfWeek" Value="day">@day</MudSelectItem>
+                                                <QuasarSelectItem T="DayOfWeek" Value="day">@day</QuasarSelectItem>
                                             }
-                                        </MudSelect>
-                                    </MudItem>
+                                        </QuasarSelect>
+                                    </div>
                                 }
-                                <MudItem xs="12" sm="6" md="3">
-                                    <MudNumericField T="int" @bind-Value="_settings.World.RetentionCount" Label="Keep last N per server"
-                                                     Min="QuasarBackupSettings.MinRetentionCount"
-                                                     Max="QuasarBackupSettings.MaxRetentionCount"
-                                                     Variant="Variant.Outlined" Disabled="!_settings.World.Enabled" />
-                                </MudItem>
-                            </MudGrid>
+                                <div class="quasar-col-12 quasar-col-sm-6 quasar-col-md-3">
+                                    <QuasarNumberField T="int"
+                                                     Min="@(System.FormattableString.Invariant($"{QuasarBackupSettings.MinRetentionCount}"))"
+                                                     Max="@(System.FormattableString.Invariant($"{QuasarBackupSettings.MaxRetentionCount}"))" @bind-Value="_settings.World.RetentionCount" Label="Keep last N per server" Disabled="!_settings.World.Enabled" />
+                                </div>
+                            </div>
                         </div>
-                    </MudExpansionPanel>
-                </MudExpansionPanels>
+                    </QuasarDisclosure>
+                </div>
 
                 <div class="quasar-layout quasar-layout-row quasar-gap-2">
-                    <MudButton Variant="Variant.Filled" Color="Color.Primary"
-                               StartIcon="@Icons.Material.Filled.Save" OnClick="SaveSettingsAsync" Disabled="_busy">
+                    <QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary"
+                               StartIcon="@QuasarIcons.Save" OnClick="SaveSettingsAsync" Disabled="_busy">
                         Save rules
-                    </MudButton>
-                    <MudButton Variant="Variant.Outlined" Color="Color.Primary"
-                               StartIcon="@Icons.Material.Filled.BackupTable" OnClick="MakeBackupNowAsync" Disabled="_busy">
+                    </QuasarButton>
+                    <QuasarButton
+                               StartIcon="@QuasarIcons.BackupTable" Tone="QuasarTone.Primary" OnClick="MakeBackupNowAsync" Disabled="_busy">
                         Run enabled rules now
-                    </MudButton>
+                    </QuasarButton>
                 </div>
             </div>
         </section>
-    </MudItem>
+    </div>
 
-    <MudItem xs="12">
-        <section class="quasar-panel pa-4">
+    <div class="quasar-col-12">
+        <section class="quasar-panel quasar-pa-4">
             <div class="quasar-layout quasar-gap-2">
                 <h2 class="quasar-text quasar-type-h6">Stored backups</h2>
                 <p class="quasar-text quasar-type-body2">
-                    Folder: <code>@_snapshot.Directory.ResolvedDirectory</code> <MudIconButton Size="Size.Small" Icon="@Icons.Material.Filled.ContentCopy" title="Copy folder" OnClick="@(() => CopyAsync(_snapshot.Directory.ResolvedDirectory))" />
+                    Folder: <code>@_snapshot.Directory.ResolvedDirectory</code> <QuasarIconButton Label="Copy folder" Icon="@QuasarIcons.ContentCopy" OnClick="@(() => CopyAsync(_snapshot.Directory.ResolvedDirectory))" />
                 </p>
-                <MudGrid>
-                    <MudItem xs="12" md="7">
-                        <MudTextField @bind-Value="_backupDirectoryDraft"
+                <div class="quasar-grid">
+                    <div class="quasar-col-12 quasar-col-md-7">
+                        <QuasarTextField @bind-Value="_backupDirectoryDraft"
                                       Label="Backup folder"
-                                      Variant="Variant.Outlined"
                                       Disabled="@BackupDirectoryEditorDisabled"
-                                      HelperText="Leave empty for the default install-root Backups folder. Relative paths resolve under the Quasar install directory." />
-                    </MudItem>
-                    <MudItem xs="12" md="5" Class="d-flex align-center justify-end">
+                                      Hint="Leave empty for the default install-root Backups folder. Relative paths resolve under the Quasar install directory." />
+                    </div>
+                    <div class="quasar-col-12 quasar-col-md-5 quasar-d-flex quasar-align-center quasar-justify-end">
                         <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-justify-flexend quasar-gap-1">
-                            <MudButton Variant="Variant.Outlined"
-                                       StartIcon="@Icons.Material.Filled.FolderOpen"
+                            <QuasarButton
+                                       StartIcon="@QuasarIcons.FolderOpen"
                                        Disabled="@BackupDirectoryEditorDisabled"
                                        OnClick="BrowseBackupDirectoryAsync">
                                 Browse
-                            </MudButton>
-                            <MudButton Variant="Variant.Outlined"
-                                       StartIcon="@Icons.Material.Filled.RestartAlt"
+                            </QuasarButton>
+                            <QuasarButton
+                                       StartIcon="@QuasarIcons.RestartAlt"
                                        Disabled="@BackupDirectoryEditorDisabled"
                                        OnClick="UseDefaultBackupDirectoryAsync">
                                 Use default
-                            </MudButton>
-                            <MudButton Variant="Variant.Filled"
-                                       Color="Color.Primary"
-                                       StartIcon="@Icons.Material.Filled.Save"
+                            </QuasarButton>
+                            <QuasarButton Variant="QuasarVariant.Filled"
+                                       Tone="QuasarTone.Primary"
+                                       StartIcon="@QuasarIcons.Save"
                                        Disabled="@BackupDirectoryEditorDisabled"
                                        OnClick="SaveBackupDirectoryAsync">
                                 Save folder
-                            </MudButton>
+                            </QuasarButton>
                         </div>
-                    </MudItem>
-                </MudGrid>
+                    </div>
+                </div>
                 <span class="quasar-text quasar-type-caption">
-                    Setting stored in <code>@_backupDirectorySettingsPath</code> <MudIconButton Size="Size.Small" Icon="@Icons.Material.Filled.ContentCopy" title="Copy settings path" OnClick="@(() => CopyAsync(_backupDirectorySettingsPath))" />
+                    Setting stored in <code>@_backupDirectorySettingsPath</code> <QuasarIconButton Label="Copy settings path" Icon="@QuasarIcons.ContentCopy" OnClick="@(() => CopyAsync(_backupDirectorySettingsPath))" />
                 </span>
                 @if (_backupDirectoryEnvironmentOverride)
                 {
-                    <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
+                    <QuasarInlineNotice Severity="QuasarSeverity.Info" Dense="true">
                         QUASAR_BACKUP_DIR is set to <code>@_backupDirectoryEnvironmentValue</code>, so this page cannot override it. Remove the environment variable and restart Quasar to edit the folder here.
-                    </MudAlert>
+                    </QuasarInlineNotice>
                 }
                 @if (_backups.Count == 0)
                 {
@@ -392,45 +364,40 @@ else
                 }
                 else
                 {
-                    <MudTable Items="_backups" Hover="true" Dense="true">
+                    <QuasarTable Items="_backups" Hover="true" Dense="true" ShowPager="false" InitialSortKey="Created" InitialSortDescending>
                         <HeaderContent>
-                            <MudTh><MudTableSortLabel InitialDirection="SortDirection.Descending" SortBy="new Func<QuasarBackupFileInfo, object>(x => x.CreatedAtUtc)">Created</MudTableSortLabel></MudTh>
-                            <MudTh><MudTableSortLabel SortBy="new Func<QuasarBackupFileInfo, object>(x => FormatBackupType(x))">Type</MudTableSortLabel></MudTh>
-                            <MudTh><MudTableSortLabel SortBy="new Func<QuasarBackupFileInfo, object>(x => x.ServerDisplayName ?? x.ServerUniqueName ?? string.Empty)">Server</MudTableSortLabel></MudTh>
-                            <MudTh><MudTableSortLabel SortBy="new Func<QuasarBackupFileInfo, object>(x => x.SizeBytes)">Size</MudTableSortLabel></MudTh>
-                            <MudTh><MudTableSortLabel SortBy="new Func<QuasarBackupFileInfo, object>(x => x.Name)">Name</MudTableSortLabel></MudTh>
-                            <MudTh Class="quasar-actions-column"><span class="quasar-visually-hidden">Actions</span></MudTh>
+                            <QuasarTableColumn Title="Created" InitialDescending SortBy="new Func<QuasarBackupFileInfo, object>(x => x.CreatedAtUtc)" />
+                            <QuasarTableColumn Title="Type" SortBy="new Func<QuasarBackupFileInfo, object>(x => FormatBackupType(x))" />
+                            <QuasarTableColumn Title="Server" SortBy="new Func<QuasarBackupFileInfo, object>(x => x.ServerDisplayName ?? x.ServerUniqueName ?? string.Empty)" />
+                            <QuasarTableColumn Title="Size" SortBy="new Func<QuasarBackupFileInfo, object>(x => x.SizeBytes)" />
+                            <QuasarTableColumn Title="Name" SortBy="new Func<QuasarBackupFileInfo, object>(x => x.Name)" />
+                            <QuasarTableColumn Title="Actions" Class="quasar-actions-column"><span class="quasar-visually-hidden">Actions</span></QuasarTableColumn>
                         </HeaderContent>
                         <RowTemplate>
-                            <MudTd DataLabel="Created"><time class="quasar-stacked-timestamp" datetime="@context.CreatedAtUtc.ToString("O")">@ViewerTime.FormatStacked(context.CreatedAtUtc)</time></MudTd>
-                            <MudTd DataLabel="Type">@FormatBackupType(context)</MudTd>
-                            <MudTd DataLabel="Server">@(context.ServerDisplayName ?? context.ServerUniqueName ?? "-")</MudTd>
-                            <MudTd DataLabel="Size">@FormatSize(context.SizeBytes)</MudTd>
-                            <MudTd DataLabel="Name">@context.Name</MudTd>
-                            <MudTd DataLabel="" Class="quasar-actions-column">
-                                <MudTooltip Text="Download">
-                                    <MudIconButton Icon="@Icons.Material.Filled.Download"
-                                                   OnClick="@(() => DownloadBackupAsync(context.Name))"
-                                                   Size="Size.Small" />
-                                </MudTooltip>
-                                <MudTooltip Text="@(IsBackupRestoreBlocked(context) ? "Stop the server before restoring." : "Restore")">
-                                    <MudIconButton Icon="@Icons.Material.Filled.Restore"
+                            <QuasarTableCell Label="Created"><time class="quasar-stacked-timestamp" datetime="@context.CreatedAtUtc.ToString("O")">@ViewerTime.FormatStacked(context.CreatedAtUtc)</time></QuasarTableCell>
+                            <QuasarTableCell Label="Type">@FormatBackupType(context)</QuasarTableCell>
+                            <QuasarTableCell Label="Server">@(context.ServerDisplayName ?? context.ServerUniqueName ?? "-")</QuasarTableCell>
+                            <QuasarTableCell Label="Size">@FormatSize(context.SizeBytes)</QuasarTableCell>
+                            <QuasarTableCell Label="Name">@context.Name</QuasarTableCell>
+                            <QuasarTableCell Label="" Class="quasar-actions-column">
+                                <QuasarIconButton Label="Download backup" Icon="@QuasarIcons.Download"
+                                                   OnClick="@(() => DownloadBackupAsync(context.Name))" />
+                                <QuasarTooltip Text="@(IsBackupRestoreBlocked(context) ? "Stop the server before restoring." : "Restore")">
+                                    <QuasarIconButton Label="Restore backup" Icon="@QuasarIcons.Restore"
                                                    OnClick="@(() => RestoreFromStoredAsync(context))"
-                                                   Disabled="@(_busy || IsBackupRestoreBlocked(context))" Size="Size.Small" />
-                                </MudTooltip>
-                                <MudTooltip Text="Delete">
-                                    <MudIconButton Icon="@Icons.Material.Filled.Delete"
+                                                   Disabled="@(_busy || IsBackupRestoreBlocked(context))" />
+                                </QuasarTooltip>
+                                <QuasarIconButton Label="Delete backup" Icon="@QuasarIcons.Delete" Class="quasar-tone-error"
                                                    OnClick="@(() => DeleteAsync(context.Name))"
-                                                   Disabled="_busy" Size="Size.Small" Color="Color.Error" />
-                                </MudTooltip>
-                            </MudTd>
+                                                   Disabled="_busy" />
+                            </QuasarTableCell>
                         </RowTemplate>
-                    </MudTable>
+                    </QuasarTable>
                 }
             </div>
         </section>
-    </MudItem>
-</MudGrid>
+    </div>
+</div>
 }
 
 @code {
@@ -575,8 +542,8 @@ else
     private async Task BrowseBackupDirectoryAsync()
     {
         var dialog = await DialogService.ShowAsync<BackupFolderPicker>("Pick backup folder",
-            new DialogParameters { [nameof(BackupFolderPicker.InitialPath)] = _backupDirectoryDraft },
-            new DialogOptions { CloseOnEscapeKey = true, MaxWidth = MaxWidth.Medium, FullWidth = true });
+            new QuasarDialogParameters { [nameof(BackupFolderPicker.InitialPath)] = _backupDirectoryDraft },
+            new QuasarDialogOptions { CloseOnEscapeKey = true, MaxWidth = QuasarDialogWidth.Medium, FullWidth = true });
 
         var result = await dialog.Result;
         if (result is { Canceled: false, Data: string path })
@@ -637,7 +604,7 @@ else
             {
                 if (!_servers.Any(server => server.Running && string.Equals(server.UniqueName, uniqueName, StringComparison.OrdinalIgnoreCase)))
                     throw new InvalidOperationException("Wait for the server to finish starting, stopping, or restarting before backing up its world.");
-                var choice = await QuasarDialogs.ShowMessageBoxAsync(
+                var choice = await DialogService.ShowMessageBoxAsync(
                     "Back up world now?",
                     "Save and back up waits for a fresh world save and keeps the server running. " +
                     "Stop and back up saves the world, stops the server, and then backs it up. The server stays stopped.",
@@ -745,7 +712,7 @@ else
 
     private async Task DeleteAsync(string name)
     {
-        var confirmed = await QuasarDialogs.ShowMessageBoxAsync(
+        var confirmed = await DialogService.ShowMessageBoxAsync(
             "Delete backup?",
             $"Permanently delete '{name}'?",
             yesText: "Delete",
@@ -767,7 +734,7 @@ else
 
     private async Task<bool> ConfirmRestoreAsync()
     {
-        var confirmed = await QuasarDialogs.ShowMessageBoxAsync(
+        var confirmed = await DialogService.ShowMessageBoxAsync(
             "Restore backup?",
             "This restores the selected ZIP according to its backup type. Configuration backups merge by ID; server backups restore server definition plus non-cache app data; world backups restore save files. Restored server definitions come back stopped. Continue?",
             yesText: "Restore",
@@ -787,7 +754,7 @@ else
                 "This overwrites Quasar settings that share an ID with the backup. Items with different IDs are kept (merge). Restored server definitions come back stopped. Continue?",
         };
 
-        var confirmed = await QuasarDialogs.ShowMessageBoxAsync(
+        var confirmed = await DialogService.ShowMessageBoxAsync(
             "Restore backup?",
             message,
             yesText: "Restore",

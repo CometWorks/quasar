@@ -77,10 +77,6 @@
     min-width: 0;
 }
 
-.ui-plugin-loaded-table .mud-table-cell {
-    vertical-align: top;
-}
-
 .ui-plugin-truncate-line {
     display: block;
     max-width: 18rem;

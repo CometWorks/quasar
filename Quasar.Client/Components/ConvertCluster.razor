@@ -1,4 +1,3 @@
-@using MudBlazor
 @using Microsoft.JSInterop
 @using Quasar.Client.Fleet
 @implements IDisposable
@@ -7,67 +6,67 @@
 @inject IJSRuntime JS
 
 <BrowserClusterNotice />
-@if (!_ready && _error is null) { <MudProgressLinear Indeterminate="true" aria-label="Loading conversion" /> }
-<section class="quasar-panel pa-4">
+@if (!_ready && _error is null) { <QuasarProgress Label="Loading conversion" Indeterminate="true" /> }
+<section class="quasar-panel quasar-pa-4">
     <DashboardPageHeading Section="Infrastructure"><Title>@Title</Title></DashboardPageHeading>
-    <p class="quasar-text quasar-type-body1 my-2">Conversion creates a separate destination. The source and backup remain intact. The destination stays stopped until you review it and start it.</p>
+    <p class="quasar-text quasar-type-body1 quasar-my-2">Conversion creates a separate destination. The source and backup remain intact. The destination stays stopped until you review it and start it.</p>
     @if (ToCluster)
     {
         <p class="quasar-text quasar-type-body1">Choose a new cluster or an empty existing cluster, then convert. Quasar saves and stops the source, selects a host and free ports, prepares the release and plugins, generates credentials, and backs up and converts the world.</p>
-        <MudSelect T="string" Label="Destination cluster" @bind-Value="_targetCluster" Disabled="@Locked">
-            <MudSelectItem T="string" Value="@(string.Empty)">Create a new cluster</MudSelectItem>
+        <QuasarSelect T="string" Label="Destination cluster" @bind-Value="_targetCluster" Disabled="@Locked">
+            <QuasarSelectItem T="string" Value="@(string.Empty)">Create a new cluster</QuasarSelectItem>
             @foreach (var cluster in _availableClusters)
-            { <MudSelectItem Value="@cluster.Id">@cluster.Name (@cluster.Id)</MudSelectItem> }
-        </MudSelect>
+            { <QuasarSelectItem Value="@cluster.Id">@cluster.Name (@cluster.Id)</QuasarSelectItem> }
+        </QuasarSelect>
         <p class="quasar-text quasar-type-caption">Clusters with a deployment cannot be overwritten. The converted cluster has two regular nodes and one hot spare on one host. You can adjust capacity later.</p>
         @if (_warnings.Length > 0)
         {
-            @foreach (string warning in _warnings) { <MudAlert Severity="Severity.Warning">@warning</MudAlert> }
+            @foreach (string warning in _warnings) { <QuasarInlineNotice Severity="QuasarSeverity.Warning" Variant="QuasarInlineNoticeVariant.Text">@warning</QuasarInlineNotice> }
         }
     }
     else
     {
         <h2 class="quasar-text quasar-type-h6">1. Review the source cluster: @ClusterName</h2>
         <p class="quasar-text quasar-type-body1">Shut down the cluster cleanly first. Quasar verifies every Host executor has stopped its cluster processes, captures a native backup, and converts those copies. Shared filesystem access is not required.</p>
-        <MudButton Href="@("clusters/" + Uri.EscapeDataString(ClusterName ?? ""))">Open source cluster</MudButton>
-        <h2 class="quasar-text quasar-type-h6 mt-4">2. Configure the standalone destination</h2>
-        <MudTextField Label="Server ID" @bind-Value="_serverId" Disabled="@Locked" />
-        <MudTextField Label="Server name" @bind-Value="_displayName" OnBlur="@(_ => EnsureDestinationName())" Disabled="@Locked" HelperText="A blank name receives an editable generated suggestion." />
-        <MudNumericField T="int" Label="Public server port" @bind-Value="_serverPort" Min="1" Max="65535" Disabled="@Locked" />
-        <MudSelect T="string" Label="Base configuration profile for server settings and plugin selections" @bind-Value="_profileId" Disabled="@Locked">
-            @foreach (var profile in _profiles) { <MudSelectItem Value="@profile.Id">@profile.Name</MudSelectItem> }
-        </MudSelect>
+        <QuasarButton Variant="QuasarVariant.Text" Href="@("clusters/" + Uri.EscapeDataString(ClusterName ?? ""))">Open source cluster</QuasarButton>
+        <h2 class="quasar-text quasar-type-h6 quasar-mt-4">2. Configure the standalone destination</h2>
+        <QuasarTextField Label="Server ID" @bind-Value="_serverId" Disabled="@Locked" />
+        <QuasarTextField Label="Server name" @bind-Value="_displayName" Disabled="@Locked" Hint="A blank name receives an editable generated suggestion." OnBlur="@(_ => EnsureDestinationName())" />
+        <QuasarNumberField T="int" Min="1" Max="65535" Label="Public server port" @bind-Value="_serverPort" Disabled="@Locked" />
+        <QuasarSelect T="string" Label="Base configuration profile for server settings and plugin selections" @bind-Value="_profileId" Disabled="@Locked">
+            @foreach (var profile in _profiles) { <QuasarSelectItem Value="@profile.Id">@profile.Name</QuasarSelectItem> }
+        </QuasarSelect>
         <p class="quasar-text quasar-type-body1">Session settings and mods come from the converted world. Server settings and ordinary plugin selections are copied into a new profile. Cluster role and transport plugins are removed.</p>
-        <MudAlert Severity="Severity.Info">Cluster shared plugin records and per-node private files remain in the backup. Canonical plugin settings are exported beside the new server as cluster-plugin-configurations.json for review and reapplication; they are not automatically installed into arbitrary plugin-owned files. Review configuration before starting the new server.</MudAlert>
+        <QuasarInlineNotice Severity="QuasarSeverity.Info" Variant="QuasarInlineNoticeVariant.Text">Cluster shared plugin records and per-node private files remain in the backup. Canonical plugin settings are exported beside the new server as cluster-plugin-configurations.json for review and reapplication; they are not automatically installed into arbitrary plugin-owned files. Review configuration before starting the new server.</QuasarInlineNotice>
     }
     @if (!ToCluster)
     {
-        <MudCheckBox T="bool" @bind-Value="_confirmed" Disabled="@Locked" Label="I reviewed the source, destination, frozen plugin versions and plugin settings." />
+        <QuasarCheckbox @bind-Value="_confirmed" Disabled="@Locked" Label="I reviewed the source, destination, frozen plugin versions and plugin settings." />
     }
     @if (_busy)
     {
         <section aria-label="Backing up and converting" aria-busy="true">
             <strong>Backing up and converting</strong>
             <p role="status" aria-live="polite">@(_status?.Phase ?? "Validating the source and destination before backup.")</p>
-            <MudProgressLinear Indeterminate="true" />
+            <QuasarProgress Label="Loading" Indeterminate="true" />
         </section>
     }
     else if (_ready && !IsComplete)
     {
-        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="RunAsync" Disabled="@((!ToCluster && !_confirmed) || (ToCluster && _warnings.Length > 0))">@(_id is null ? (ToCluster ? "Convert to cluster" : "Back up and convert") : "Resume conversion")</MudButton>
+        <QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary" OnClick="RunAsync" Disabled="@((!ToCluster && !_confirmed) || (ToCluster && _warnings.Length > 0))">@(_id is null ? (ToCluster ? "Convert to cluster" : "Back up and convert") : "Resume conversion")</QuasarButton>
     }
     @if (_error is not null)
     {
-        <MudAlert Severity="Severity.Warning" Class="mt-3" role="alert">@_error</MudAlert>
+        <QuasarInlineNotice Severity="QuasarSeverity.Warning" Variant="QuasarInlineNoticeVariant.Text" Class="quasar-mt-3" Role="alert">@_error</QuasarInlineNotice>
     }
     @if (_id is not null && !_busy)
-    { <MudButton OnClick="NewConversion">Edit as a new conversion</MudButton> }
+    { <QuasarButton Variant="QuasarVariant.Text" OnClick="NewConversion">Edit as a new conversion</QuasarButton> }
     @if (_status is not null)
     {
-        <p class="quasar-text quasar-type-body1 mt-3">@_status.Phase</p>
+        <p class="quasar-text quasar-type-body1 quasar-mt-3">@_status.Phase</p>
         <span class="quasar-text quasar-type-caption">Conversion ID: @_id</span>
-        @if (_status.Error is not null) { <MudAlert Severity="Severity.Warning">@_status.Error</MudAlert> }
-        @if (_status.Destination is not null) { <MudButton Href="@(_status.Destination?.TrimStart('/') is { Length: > 0 } destination ? destination : "./")">Review destination</MudButton> }
+        @if (_status.Error is not null) { <QuasarInlineNotice Severity="QuasarSeverity.Warning" Variant="QuasarInlineNoticeVariant.Text">@_status.Error</QuasarInlineNotice> }
+        @if (_status.Destination is not null) { <QuasarButton Variant="QuasarVariant.Text" Href="@(_status.Destination?.TrimStart('/') is { Length: > 0 } destination ? destination : "./")">Review destination</QuasarButton> }
     }
 </section>
 

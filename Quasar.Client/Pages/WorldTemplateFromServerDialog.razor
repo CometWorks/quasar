@@ -1,37 +1,33 @@
 @using Quasar.Components.Shared
-<MudDialog>
+<QuasarDialogFrame ShowClose="true">
     <TitleContent>
         <h2 class="quasar-text quasar-type-h6">Create World Template</h2>
     </TitleContent>
-    <DialogContent>
+    <ChildContent>
         <div class="quasar-layout quasar-gap-2">
-            <MudTextField @bind-Value="_name"
+            <QuasarTextField @bind-Value="_name"
                           Label="Template name"
-                          Variant="Variant.Outlined"
-                          Required="true"
-                          RequiredError="Template name required." />
-            <MudTextField @bind-Value="_description"
+                          Required="true" />
+            <QuasarTextField Multiline
+                          Lines="3" @bind-Value="_description"
                           Label="Description"
-                          Variant="Variant.Outlined"
-                          Lines="3"
-                          Sizing="InputSizing.Auto"
-                          MaxLines="10000" />
+ />
             <div>
                 <span class="quasar-text quasar-type-caption">Source world path</span>
                 <CopyablePath Value="@WorldPath" TextClass="" />
             </div>
         </div>
-    </DialogContent>
-    <DialogActions>
-        <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="Cancel">Cancel</MudButton>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(!CanCreate)" OnClick="Create">Create</MudButton>
-    </DialogActions>
-</MudDialog>
+    </ChildContent>
+    <Actions>
+        <QuasarButton Variant="QuasarVariant.Text" OnClick="Cancel">Cancel</QuasarButton>
+        <QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary" Disabled="@(!CanCreate)" OnClick="Create">Create</QuasarButton>
+    </Actions>
+</QuasarDialogFrame>
 
 @code
 {
     [CascadingParameter]
-    private IMudDialogInstance MudDialog { get; set; } = default!;
+    private IQuasarDialogInstance Dialog { get; set; } = default!;
 
     [Parameter]
     public string DefaultName { get; set; } = string.Empty;
@@ -55,13 +51,13 @@
         _description = DefaultDescription;
     }
 
-    private void Cancel() => MudDialog.Cancel();
+    private void Cancel() => Dialog.Cancel();
 
     private void Create()
     {
         if (string.IsNullOrWhiteSpace(_name))
             return;
 
-        MudDialog.Close(DialogResult.Ok(new TemplateRequest(_name.Trim(), _description.Trim())));
+        Dialog.Close(QuasarDialogResult.Ok(new TemplateRequest(_name.Trim(), _description.Trim())));
     }
 }

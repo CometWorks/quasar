@@ -1,3 +1,4 @@
+using Quasar.Client.Ui;
 using System.Net;
 using System.Net.Http.Json;
 using System.Reflection;
@@ -14,9 +15,6 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using MudBlazor;
-using MudBlazor.Extensions;
-using MudBlazor.Services;
 using Quasar.Components.Shared;
 using Quasar.Plugin.Abstractions.Operations;
 using Quasar.Services.Auth;
@@ -302,7 +300,7 @@ public sealed partial class QuasarSdkTests : IDisposable
         await using var app = await StartAsync();
         await using var scope = app.Services.CreateAsyncScope();
         await using var view = new OperationsBrowserContext();
-        view.Services.AddMudServices();
+        view.Services.AddQuasarUi();
         view.JSInterop.Mode = JSRuntimeMode.Loose;
         var authentication = new CurrentAuthentication { User = User(QuasarRoles.Admin) };
         view.Services.AddSingleton<AuthenticationStateProvider>(authentication);
@@ -310,11 +308,11 @@ public sealed partial class QuasarSdkTests : IDisposable
         view.Services.AddSingleton(_rbac);
         view.Services.AddSingleton(scope.ServiceProvider.GetRequiredService<IAuthorizationService>());
         var page = view.Render<Quasar.Client.UiPlugins.BrowserSdkAuthorization>();
-        var panel = page.FindComponent<MudExpansionPanel>();
-        Assert.Equal("Plugin endpoint authorization", panel.Instance.Text);
-        Assert.False(panel.Instance.GetState(component => component.Expanded));
-        await page.Find(".mud-expand-panel-header").ClickAsync(new());
-        Assert.True(panel.Instance.GetState(component => component.Expanded));
+        var panel = page.FindComponent<QuasarDisclosure>();
+        Assert.Equal("Plugin endpoint authorization", panel.Instance.Summary);
+        Assert.False(page.Find("details.quasar-disclosure").HasAttribute("open"));
+        await page.Find(".quasar-disclosure-summary").ClickAsync(new());
+        Assert.True(page.Find("details.quasar-disclosure").HasAttribute("open"));
         page.WaitForAssertion(() => Assert.True(page.FindAll("fieldset").Count >= 3));
         await page.InvokeAsync(() => page.FindAll("fieldset").Single(field => field.TextContent.Contains("restricted"))
             .QuerySelector("input[type=text]")!.Change(QuasarPolicyNames.CanView));

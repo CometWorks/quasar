@@ -1,7 +1,6 @@
 @implements IDisposable
 @using Microsoft.AspNetCore.Components.Web
 @using Microsoft.JSInterop
-@using MudBlazor
 @using Quasar.Client.Operations
 @using Quasar.Client.Plugins
 @using Quasar.Services
@@ -19,68 +18,61 @@
     <Description>Live world entities for a server or whole cluster. Query grids, characters, dropped items and terrain, then inspect them, or stop, depower, disown and delete them like in the Alt-F10 menu.</Description>
 </DashboardPageHeading>
 
-<div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-gap-2 mb-4">
-    <MudSelect T="string"
+<div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-gap-2 quasar-mb-4">
+    <QuasarSelect T="string"
                Label="Server / cluster"
                Value="_selectedTargetId"
                ValueChanged="OnServerChangedAsync"
-               Variant="Variant.Outlined"
-               Dense="true"
                Disabled="@(TargetOptions.Count == 0 || _deletingSelected)"
-               Style="min-width: 16rem;">
+               style="min-width: 16rem;">
         @foreach (var target in TargetOptions)
         {
-            <MudSelectItem T="string" Value="@target.Key">@target.DisplayName</MudSelectItem>
+            <QuasarSelectItem T="string" Value="@target.Key">@target.DisplayName</QuasarSelectItem>
         }
-    </MudSelect>
+    </QuasarSelect>
 
-    <MudSelect T="string"
+    <QuasarSelect T="string"
                Label="Type"
                Value="_typeFilter"
                ValueChanged="OnTypeChangedAsync"
-               Variant="Variant.Outlined"
-               Dense="true"
                Disabled="@_deletingSelected"
-               Style="min-width: 12rem;">
+               style="min-width: 12rem;">
         @foreach (var option in TypeOptions)
         {
-            <MudSelectItem T="string" Value="@option.Value">@option.Label</MudSelectItem>
+            <QuasarSelectItem T="string" Value="@option.Value">@option.Label</QuasarSelectItem>
         }
-    </MudSelect>
+    </QuasarSelect>
 
-    <MudTextField T="string"
-                  Value="_searchText"
+    <QuasarTextField
+                  StartIcon="@QuasarIcons.Search"
+                  Value="@(_searchText)"
                   ValueChanged="OnSearchChanged"
                   Label="Search name / id / owner"
-                  Variant="Variant.Outlined"
-                  Adornment="Adornment.Start"
-                  AdornmentIcon="@Icons.Material.Filled.Search"
-                  Clearable="true"
                   Immediate="true"
                   Disabled="@_deletingSelected"
-                  Style="min-width: 16rem;" />
+                  style="min-width: 16rem;" />
 
-    <MudButton Variant="Variant.Filled"
-               Color="Color.Primary"
-               StartIcon="@Icons.Material.Filled.Refresh"
+    <QuasarButton Variant="QuasarVariant.Filled"
+               Tone="QuasarTone.Primary"
+               StartIcon="@QuasarIcons.Refresh"
                OnClick="LoadAsync"
                Disabled="@(_loading || _deletingSelected || GetSelectedTarget() is null)">
         Refresh
-    </MudButton>
+    </QuasarButton>
 </div>
 
-<div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-gap-2 mb-4">
+<div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-gap-2 quasar-mb-4">
     @if (_lastResult is not null)
     {
-        <MudChip T="string" Variant="Variant.Outlined">Matching @_lastResult.TotalCount</MudChip>
-        <MudChip T="string" Variant="Variant.Outlined">Shown @FilteredEntities.Count</MudChip>
+        <QuasarChip>Matching @_lastResult.TotalCount</QuasarChip>
+        <QuasarChip>Shown @FilteredEntities.Count</QuasarChip>
         @if (_lastResult.TotalEntityCount is { } total)
         {
-            <MudChip T="string" Variant="Variant.Outlined">Live total @total</MudChip>
+            <QuasarChip>Live total @total</QuasarChip>
         }
         @if (IsClusterSelected)
         {
-            <MudChip T="string" Variant="Variant.Outlined">Nodes checked @_lastResult.QueriedNodes / @_lastResult.ExpectedNodes</MudChip>
+            <QuasarChip>Nodes checked @_lastResult.QueriedNodes / @_lastResult.ExpectedNodes</QuasarChip>
         }
     }
     @if (_lastUpdated is not null)
@@ -89,66 +81,60 @@
     }
     @if (_lastResult is not null)
     {
-        <MudChip T="string" Variant="Variant.Outlined" Color="@(_selectedEntityIds.Count > 0 ? Color.Primary : Color.Default)">
+        <QuasarChip Tone="@(_selectedEntityIds.Count > 0 ? QuasarTone.Primary : QuasarTone.Default)">
             Selected @_selectedEntityIds.Count
-        </MudChip>
-        <MudTooltip Text="Select all entities shown by the current filters">
-            <MudButton Variant="Variant.Outlined"
-                       Color="Color.Primary"
-                       StartIcon="@Icons.Material.Filled.SelectAll"
+        </QuasarChip>
+        <QuasarTooltip Text="Select all entities shown by the current filters">
+            <QuasarButton
+                       StartIcon="@QuasarIcons.SelectAll"
+                       Tone="QuasarTone.Primary"
                        OnClick="SelectFilteredEntities"
                        Disabled="@(_loading || _deletingSelected || FilteredEntities.Count == 0)">
                 Select shown
-            </MudButton>
-        </MudTooltip>
-        <MudButton Variant="Variant.Outlined"
-                   StartIcon="@Icons.Material.Filled.Clear"
+            </QuasarButton>
+        </QuasarTooltip>
+        <QuasarButton
+                   StartIcon="@QuasarIcons.Clear"
                    OnClick="ClearSelection"
                    Disabled="@(_loading || _deletingSelected || _selectedEntityIds.Count == 0)">
             Clear
-        </MudButton>
+        </QuasarButton>
         @if (_targets?.CanControl == true && (!IsClusterSelected || _targets.CanManageClusters))
         {
-        <MudTooltip Text="Select only entities with a verified owning node to delete.">
-        <MudButton Variant="Variant.Filled"
-                   Color="Color.Error"
-                   StartIcon="@Icons.Material.Filled.Delete"
+        <QuasarTooltip Text="Select only entities with a verified owning node to delete.">
+        <QuasarButton Variant="QuasarVariant.Filled"
+                   Tone="QuasarTone.Error"
+                   StartIcon="@QuasarIcons.Delete"
                    OnClick="DeleteSelectedEntitiesAsync"
                    Disabled="@(!CanDeleteSelected)">
             Delete selected
-        </MudButton>
-        </MudTooltip>
-        <MudMenu Label="Act on selected"
-                 StartIcon="@Icons.Material.Filled.PlaylistPlay"
-                 EndIcon="@Icons.Material.Filled.ArrowDropDown"
-                 Variant="Variant.Outlined"
-                 Color="Color.Primary"
-                 Dense="true"
-                 Disabled="@(_loading || _deletingSelected || _selectedEntityIds.Count == 0)">
+        </QuasarButton>
+        </QuasarTooltip>
+        <QuasarMenu Label="Act on selected" TriggerClass="quasar-button" disabled="@(_loading || _deletingSelected || _selectedEntityIds.Count == 0)"><TriggerContent><QuasarIcon Icon="@QuasarIcons.PlaylistPlay" />Act on selected</TriggerContent><ChildContent>
             @foreach (var choice in ActionChoices)
             {
-                <MudMenuItem Icon="@choice.Icon"
+                <QuasarMenuItem Icon="@choice.Icon"
                              Disabled="@(!CanActOnSelected(choice.Action))"
-                             OnClick="@(() => RunSelectedEntityActionAsync(choice.Action))">@choice.Label</MudMenuItem>
+                             OnClick="@(() => RunSelectedEntityActionAsync(choice.Action))">@choice.Label</QuasarMenuItem>
             }
-        </MudMenu>
+        </ChildContent></QuasarMenu>
         }
     }
 </div>
 @if (_loading)
 {
     <section role="status"><span>@_loadMessage</span><progress aria-label="Loading entities"></progress></section>
-    <MudButton Variant="Variant.Outlined" OnClick="CancelLoad">Cancel</MudButton>
+    <QuasarButton OnClick="CancelLoad">Cancel</QuasarButton>
 }
 @if (_lastResult is { Warnings.Count: > 0 })
 {
-    <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined">
+    <QuasarInlineNotice Severity="QuasarSeverity.Warning">
         <strong>Partial cluster view.</strong>
         @foreach (var warning in _lastResult.Warnings.Distinct())
         {
             <p>@warning</p>
         }
-    </MudAlert>
+    </QuasarInlineNotice>
 }
 @if (IsClusterSelected)
 {
@@ -157,82 +143,82 @@
 
 @if (_error is not null)
 {
-    <MudAlert Severity="Severity.Error" Variant="Variant.Outlined">@_error</MudAlert>
+    <QuasarInlineNotice Severity="QuasarSeverity.Error">@_error</QuasarInlineNotice>
 }
 else if (TargetOptions.Count == 0)
 {
-    <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+    <QuasarInlineNotice Severity="QuasarSeverity.Info">
         No connected servers. Entities can only be listed for a server with a live Quasar agent.
-    </MudAlert>
+    </QuasarInlineNotice>
 }
 else if (GetSelectedTarget() is null)
 {
-    <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined">
+    <QuasarInlineNotice Severity="QuasarSeverity.Warning">
         The selected server is no longer connected. Pick another server above.
-    </MudAlert>
+    </QuasarInlineNotice>
 }
 else if (_lastResult is null)
 {
-    <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+    <QuasarInlineNotice Severity="QuasarSeverity.Info">
         Select a server and press Refresh to load the live entity list.
-    </MudAlert>
+    </QuasarInlineNotice>
 }
 else if (FilteredEntities.Count == 0)
 {
-    <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+    <QuasarInlineNotice Severity="QuasarSeverity.Info">
         No entities match the current filter.
-    </MudAlert>
+    </QuasarInlineNotice>
 }
 else
 {
-    <MudTable T="EntitySummary"
+    <QuasarTable T="EntitySummary"
               @ref="_entityTable"
               Items="FilteredEntities"
               Dense="true"
               Hover="true"
-              Breakpoint="Breakpoint.Md"
+              NarrowLayout="QuasarTableNarrowLayout.Stack" Breakpoint="QuasarBreakpoint.Medium"
               FixedHeader="true"
               Height="60vh"
-              OnRowClick="HandleRowClick"
-              RowClassFunc="GetEntityRowClass">
+              OnRowMouseClick="HandleRowClick"
+              RowClass="GetEntityRowClass" RowsPerPage="25">
         <HeaderContent>
-            <MudTh><MudTableSortLabel SortBy="new Func<EntitySummary, object>(e => e.Name)">Name</MudTableSortLabel></MudTh>
-            <MudTh>Type</MudTh>
-            @if (IsClusterSelected) { <MudTh>Node(s)</MudTh> }
+            <QuasarTableColumn Title="Name" SortBy="new Func<EntitySummary, object>(e => e.Name)" />
+            <QuasarTableColumn Title="Type" />
+            @if (IsClusterSelected) { <QuasarTableColumn Title="Node(s)" /> }
             <BrowserExtensionOutlet TargetKey="quasar.entities.viewer-column-header" />
-            <MudTh>Details</MudTh>
-            <MudTh>Quantity</MudTh>
-            <MudTh><MudTableSortLabel SortBy="new Func<EntitySummary, object>(e => e.BlockCount ?? -1)">Blocks</MudTableSortLabel></MudTh>
-            <MudTh><MudTableSortLabel SortBy="new Func<EntitySummary, object>(e => e.Pcu ?? -1)">PCU</MudTableSortLabel></MudTh>
-            <MudTh><MudTableSortLabel SortBy="new Func<EntitySummary, object>(e => e.SizeMeters)">Size (m)</MudTableSortLabel></MudTh>
-            <MudTh>Owner</MudTh>
-            <MudTh>Position</MudTh>
-            <MudTh>Entity ID</MudTh>
-            <MudTh Class="quasar-actions-column"><span class="quasar-visually-hidden">Actions</span></MudTh>
+            <QuasarTableColumn Title="Details" />
+            <QuasarTableColumn Title="Quantity" />
+            <QuasarTableColumn Title="Blocks" SortBy="new Func<EntitySummary, object>(e => e.BlockCount ?? -1)" />
+            <QuasarTableColumn Title="PCU" SortBy="new Func<EntitySummary, object>(e => e.Pcu ?? -1)" />
+            <QuasarTableColumn Title="Size (m)" SortBy="new Func<EntitySummary, object>(e => e.SizeMeters)" />
+            <QuasarTableColumn Title="Owner" />
+            <QuasarTableColumn Title="Position" />
+            <QuasarTableColumn Title="Entity ID" />
+            <QuasarTableColumn Title="Actions" Class="quasar-actions-column"><span class="quasar-visually-hidden">Actions</span></QuasarTableColumn>
         </HeaderContent>
         <RowTemplate>
-            <MudTd DataLabel="Name">@context.Name</MudTd>
-            <MudTd DataLabel="Type">
-                <MudChip T="string" Size="Size.Small" Color="@GetTypeColor(context.TypeTag)" Variant="Variant.Outlined">@context.TypeLabel</MudChip>
-            </MudTd>
+            <QuasarTableCell Label="Name">@context.Name</QuasarTableCell>
+            <QuasarTableCell Label="Type">
+                <QuasarChip Tone="@GetTypeColor(context.TypeTag)" Size="QuasarSize.Small">@context.TypeLabel</QuasarChip>
+            </QuasarTableCell>
             @if (IsClusterSelected)
             {
-                <MudTd DataLabel="Node(s)">@GetEntityRow(context)?.NodeLabel</MudTd>
+                <QuasarTableCell Label="Node(s)">@GetEntityRow(context)?.NodeLabel</QuasarTableCell>
             }
             <BrowserExtensionOutlet
                 TargetKey="quasar.entities.viewer-column-cell"
                 Parameters="@CreateEntityExtensionParameters(context)" />
-            <MudTd DataLabel="Details">@context.Details</MudTd>
-            <MudTd DataLabel="Quantity">@(context.Quantity?.ToString("0.######") ?? "—")</MudTd>
-            <MudTd DataLabel="Blocks">@(context.BlockCount?.ToString() ?? "-")</MudTd>
-            <MudTd DataLabel="PCU">@(context.Pcu?.ToString() ?? "-")</MudTd>
-            <MudTd DataLabel="Size (m)">@context.SizeMeters.ToString("0")</MudTd>
-            <MudTd DataLabel="Owner">@FormatOwner(context)</MudTd>
-            <MudTd DataLabel="Position" Class="mono">@FormatPosition(context)</MudTd>
-            <MudTd DataLabel="Entity ID">
+            <QuasarTableCell Label="Details">@context.Details</QuasarTableCell>
+            <QuasarTableCell Label="Quantity">@(context.Quantity?.ToString("0.######") ?? "—")</QuasarTableCell>
+            <QuasarTableCell Label="Blocks">@(context.BlockCount?.ToString() ?? "-")</QuasarTableCell>
+            <QuasarTableCell Label="PCU">@(context.Pcu?.ToString() ?? "-")</QuasarTableCell>
+            <QuasarTableCell Label="Size (m)">@context.SizeMeters.ToString("0")</QuasarTableCell>
+            <QuasarTableCell Label="Owner">@FormatOwner(context)</QuasarTableCell>
+            <QuasarTableCell Label="Position" Class="mono">@FormatPosition(context)</QuasarTableCell>
+            <QuasarTableCell Label="Entity ID">
                 <p class="quasar-text quasar-type-body2 mono">@context.EntityId</p>
-            </MudTd>
-            <MudTd DataLabel="" Class="quasar-actions-column">
+            </QuasarTableCell>
+            <QuasarTableCell Label="" Class="quasar-actions-column">
                 <div class="quasar-layout quasar-layout-row quasar-align-center quasar-gap-1 plugin-actions" @onclick:stopPropagation="true">
                     <BrowserExtensionOutlet
                         TargetKey="quasar.component.entity-actions"
@@ -241,39 +227,28 @@ else
                         @if (_targets?.CanControl == true && (!IsClusterSelected || _targets.CanManageClusters))
         {
                         <span @onclick:stopPropagation="true">
-                            <MudTooltip Text="@(DeleteUnavailableReason(context) ?? "Delete entity")">
-                                <MudIconButton Icon="@Icons.Material.Filled.Delete"
-                                               Color="Color.Error"
-                                               Size="Size.Small"
+                            <QuasarTooltip Text="@(DeleteUnavailableReason(context) ?? "Delete entity")">
+                                <QuasarIconButton Label="Delete entity" Icon="@QuasarIcons.Delete" Class="quasar-tone-error"
                                                Disabled="@(_loading || _deletingSelected || DeleteUnavailableReason(context) is not null)"
                                                OnClick="@(() => DeleteEntityAsync(context))" />
-                            </MudTooltip>
-                            <MudMenu Dense="true"
-                                     Icon="@Icons.Material.Filled.MoreVert"
-                                     Size="Size.Small"
-                                     AriaLabel="Entity actions"
-                                     Disabled="@(_loading || _deletingSelected)"
-                                     AnchorOrigin="Origin.BottomRight"
-                                     TransformOrigin="Origin.TopRight">
+                            </QuasarTooltip>
+                            <QuasarMenu
+                                     Label="Entity actions" TriggerClass="quasar-icon-button" disabled="@(_loading || _deletingSelected)"><TriggerContent><QuasarIcon Icon="@QuasarIcons.MoreVert" /></TriggerContent><ChildContent>
                                 @foreach (var choice in ActionChoices)
                                 {
                                     var reason = ActionUnavailableReason(context, choice.Action);
-                                    <MudMenuItem Icon="@choice.Icon"
+                                    <QuasarMenuItem Icon="@choice.Icon"
                                                  Disabled="@(reason is not null)"
-                                                 title="@(reason ?? choice.Hint)"
-                                                 OnClick="@(() => RunEntityActionAsync(context, choice.Action))">@choice.Label</MudMenuItem>
+                                                 OnClick="@(() => RunEntityActionAsync(context, choice.Action))">@choice.Label</QuasarMenuItem>
                                 }
-                            </MudMenu>
+                            </ChildContent></QuasarMenu>
                         </span>
                         }
                     </BrowserExtensionOutlet>
                 </div>
-            </MudTd>
+            </QuasarTableCell>
         </RowTemplate>
-        <PagerContent>
-            <MudTablePager PageSizeOptions="new[] { 25, 50, 100, 250 }" />
-        </PagerContent>
-    </MudTable>
+    </QuasarTable>
 }
 </BrowserExtensionOutlet>
 </CascadingValue>
@@ -295,7 +270,7 @@ else
     private string _searchText = string.Empty;
     private IReadOnlyList<EntitySummary> _entities = Array.Empty<EntitySummary>();
     private readonly HashSet<long> _selectedEntityIds = new();
-    private MudTable<EntitySummary>? _entityTable;
+    private QuasarTable<EntitySummary>? _entityTable;
     private EntityQueryResult? _lastResult;
     private Dictionary<long, EntityQueryRow> _rowsById = [];
     private CancellationTokenSource? _loadCts;
@@ -570,13 +545,13 @@ else
     // The Alt-F10 Entity List row actions, with the in-game semantics.
     private static readonly ActionChoice[] ActionChoices =
     [
-        new(EntityAction.Stop, "Stop", Icons.Material.Filled.PanTool,
+        new(EntityAction.Stop, "Stop", QuasarIcons.PanTool,
             "Stops the entity and every grid physically connected to it."),
-        new(EntityAction.Depower, "Depower", Icons.Material.Filled.PowerOff,
+        new(EntityAction.Depower, "Depower", QuasarIcons.PowerOff,
             "Turns off the power producers of the grid and of every grid connected to it, docked ships included."),
-        new(EntityAction.PowerOn, "Power on", Icons.Material.Filled.Power,
+        new(EntityAction.PowerOn, "Power on", QuasarIcons.Power,
             "Turns the power producers of the grid and of every grid connected to it back on."),
-        new(EntityAction.RemoveOwner, "Remove owner", Icons.Material.Filled.PersonOff,
+        new(EntityAction.RemoveOwner, "Remove owner", QuasarIcons.PersonOff,
             "Gives every block of the grid and its subgrids to nobody. This cannot be undone."),
     ];
 
@@ -658,14 +633,14 @@ else
         StateHasChanged();
     }
 
-    private void HandleRowClick(TableRowClickEventArgs<EntitySummary> args)
+    private void HandleRowClick(QuasarTableRowClickEventArgs<EntitySummary> args)
     {
         var entity = args.Item;
         if (entity is null)
             return;
 
-        var additive = args.MouseEventArgs.CtrlKey || args.MouseEventArgs.MetaKey;
-        var range = args.MouseEventArgs.ShiftKey;
+        var additive = args.Mouse.CtrlKey || args.Mouse.MetaKey;
+        var range = args.Mouse.ShiftKey;
 
         if (range && _selectionAnchorEntityId is { } anchorId)
         {
@@ -727,7 +702,7 @@ else
 
     private List<EntitySummary> GetSelectionOrder()
     {
-        return (_entityTable?.FilteredItems ?? FilteredEntities).ToList();
+        return (_entityTable?.SortedItems ?? FilteredEntities).ToList();
     }
 
     private void ClearSelection()
@@ -745,7 +720,7 @@ else
             _selectionAnchorEntityId = null;
     }
 
-    private string GetEntityRowClass(EntitySummary entity, int rowNumber)
+    private string? GetEntityRowClass(EntitySummary entity, int rowNumber)
     {
         return _selectedEntityIds.Contains(entity.EntityId)
             ? "entity-row-selectable quasar-row-selected"
@@ -857,15 +832,15 @@ else
         return entity.Position;
     }
 
-    private static Color GetTypeColor(string typeTag)
+    private static QuasarTone GetTypeColor(string typeTag)
     {
         return typeTag switch
         {
-            "Grid" => Color.Primary,
-            "Character" => Color.Success,
-            "Float" => Color.Warning,
-            "Voxel" => Color.Info,
-            _ => Color.Default,
+            "Grid" => QuasarTone.Primary,
+            "Character" => QuasarTone.Success,
+            "Float" => QuasarTone.Warning,
+            "Voxel" => QuasarTone.Info,
+            _ => QuasarTone.Default,
         };
     }
 }

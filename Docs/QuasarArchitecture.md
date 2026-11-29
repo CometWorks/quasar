@@ -407,17 +407,13 @@ requirements.
 
 ## UI Theme
 
-The WebAssembly dashboard uses compact native HTML/CSS controls alongside
-MudBlazor components. The worker owns supervision and enforces permissions. Migrated surfaces include the shell/navigation, appearance editor,
-dashboard/setup/runtime preparation, server list/cards/details, cluster overview
-and administration, notifications, and server listing settings. Shared native page headings/panels/layout now cover operational routes,
-configuration editors, and dialogs. Native dialog and toast hosts are mounted in
-the themed shell and are available to core components and, through
-`Quasar.Ui.Abstractions`, to browser plugins. Remaining behavioral Mud controls
-and unmigrated dialog/snackbar call sites still require MudBlazor.
-The external viewer and UI plugin template have native controls and preview
-hosts without that dependency. See the [migration record](Design/QuasarUiRewrite.md)
-for the workflow inventory and verification limits.
+The WebAssembly dashboard is built from native HTML/CSS controls only; MudBlazor
+was removed. Pages, dialogs and toasts use the control library in
+`Quasar.Ui.Abstractions` (`Quasar.Ui.Components`) and the native dialog and toast
+hosts, which the themed shell mounts once. Browser plugins get the same library
+and hosts through `Quasar.Ui.Abstractions`. The worker owns supervision and
+enforces permissions. See the [migration record](Design/QuasarUiRewrite.md) and
+the [removal plan](Design/MudBlazorRemovalPlan.md) for what moved where.
 
 Branding remains in `branding.json`, with separate light and dark palettes,
 all 29 color fields, app identity, logos, and favicon. The Quasar default
@@ -426,16 +422,19 @@ exact old Quasar light/dark palette pair upgrades on normalization. Custom
 palettes and identity/assets survive, as do Midnight, Slate, and High Contrast.
 
 `QuasarTheme.BuildCss` supplies normalized `--quasar-palette-*` tokens to the
-native shell before WebAssembly starts and to the draft Appearance preview. The
-shell hosts one `QuasarThemeProvider` for its MudBlazor controls, dialogs,
-popovers, and plugin components. Both use the same branding and active mode.
-The existing public theme accessors remain available during migration.
+native shell before WebAssembly starts and to the draft Appearance preview.
+`QuasarColor` parses the stored colors (hex with 3, 4, 6 or 8 digits, `rgb()` and
+`rgba()`, alpha preserved). The shell's `QuasarThemeProvider` renders the dialog
+and toast hosts; `dashboard.js` applies the palette and light or dark mode to the
+shell.
 
 Use Quasar palette tokens for native markup and shared component styles in
 `Quasar/wwwroot/quasar-ui.css`. Reuse the shared panels, text and console
-styles where they fit. Keep component-specific layout and selectors for
-MudBlazor internals in scoped stylesheets. Native components retain the
-current Material SVG paths and mode-specific Quasar logos.
+styles where they fit, and keep component-specific layout in scoped
+stylesheets. `app.css` carries the base reset that MudBlazor's stylesheet used
+to supply, and `quasar-ui.css` the `quasar-`-prefixed spacing utilities on the
+same 4 px scale. Native components retain the current Material SVG paths and
+mode-specific Quasar logos.
 
 Light, dark, and system preference use the existing `quasar.theme.mode` browser
 storage key and service events (including analytics chart updates). The shell

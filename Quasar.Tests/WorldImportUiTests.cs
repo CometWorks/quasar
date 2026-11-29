@@ -1,11 +1,10 @@
+using Quasar.Client.Ui;
 using System.Reflection;
 using Bunit;
 using Bunit.TestDoubles;
 using Magnetar.Protocol.Runtime;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using MudBlazor;
-using MudBlazor.Services;
 using Quasar.Client;
 using Quasar.Client.Components;
 using Quasar.Client.Fleet;
@@ -30,7 +29,6 @@ public sealed class WorldImportUiTests : IDisposable
     {
         await using var context = await ContextAsync();
         var servers = context.Services.GetRequiredService<DedicatedServerCatalog>();
-        context.Render<MudPopoverProvider>();
         var inventory = await context.Services.GetRequiredService<DashboardSdk>().RequestAsync<WorldInventory>("worlds.inventory");
         var form = context.Render<WorldImportForm>(p => p.Add(c => c.Inventory, inventory).Add(c => c.Server, inventory.Servers.Single()));
         string source = Path.Combine(_root, "source"); Directory.CreateDirectory(source);
@@ -40,8 +38,8 @@ public sealed class WorldImportUiTests : IDisposable
         await form.FindAll("button").Single(button => button.TextContent.Trim() == "Read World").ClickAsync();
         var commit = () => form.FindAll("button").Single(button => button.TextContent.Trim() == "Import and select save");
         Assert.True(commit().HasAttribute("disabled"));
-        await form.FindComponent<MudTextField<string>>().InvokeAsync(() => form.FindComponent<MudTextField<string>>().Instance.ValueChanged.InvokeAsync("New"));
-        await form.InvokeAsync(() => form.FindComponent<MudSelect<string>>().Instance.ValueChanged.InvokeAsync("keep"));
+        await form.FindComponent<QuasarTextField>().InvokeAsync(() => form.FindComponent<QuasarTextField>().Instance.ValueChanged.InvokeAsync("New"));
+        await form.InvokeAsync(() => form.FindComponent<QuasarSelect<string>>().Instance.ValueChanged.InvokeAsync("keep"));
         await commit().ClickAsync();
         Assert.Equal("New", servers.GetServer("target")!.WorldSaveName);
         await form.WaitForAssertionAsync(() => Assert.Empty(Directory.GetDirectories(DedicatedServerPathResolver.Resolve(servers.GetServer("target")!).SavesPath, ".world-import-*")));
@@ -50,7 +48,7 @@ public sealed class WorldImportUiTests : IDisposable
     private async Task<BunitContext> ContextAsync()
     {
         var context = new OperationsBrowserContext();
-        context.Services.AddMudServices(); context.JSInterop.Mode = JSRuntimeMode.Loose;
+        context.Services.AddQuasarUi(); context.JSInterop.Mode = JSRuntimeMode.Loose;
         var auth = context.AddAuthorization(); auth.SetAuthorized("editor");
         auth.SetClaims(new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.NameIdentifier, "editor")); auth.SetPolicies(QuasarPolicyNames.CanView, QuasarPolicyNames.CanEditServers, QuasarPolicyNames.CanEditConfigs);
         context.Services.AddSingleton(new QuasarRoleMapper(new QuasarAuthOptions(), null!));
@@ -75,7 +73,6 @@ public sealed class WorldImportUiTests : IDisposable
     public async Task TemplateWizardRetainsStagedInputAcrossConfigurationStep()
     {
         await using var context = await ContextAsync();
-        context.Render<MudPopoverProvider>();
         var inventory = await context.Services.GetRequiredService<DashboardSdk>().RequestAsync<WorldInventory>("worlds.inventory");
         var form = context.Render<WorldImportForm>(p => p.Add(c => c.Inventory, inventory));
         await form.FindAll("button").Single(button => button.TextContent.Trim() == "Server folder").ClickAsync();
@@ -84,7 +81,7 @@ public sealed class WorldImportUiTests : IDisposable
         await form.Find("input[type=text]").ChangeAsync(new() { Value = source });
         await form.Find("input[type=checkbox]").ChangeAsync(new() { Value = true });
         await form.FindAll("button").Single(button => button.TextContent.Trim() == "Read World").ClickAsync();
-        await form.InvokeAsync(() => form.FindComponents<MudTextField<string>>().Single(f => f.Instance.Label == "Template name").Instance.ValueChanged.InvokeAsync("Reusable world"));
+        await form.InvokeAsync(() => form.FindComponents<QuasarTextField>().Single(f => f.Instance.Label == "Template name").Instance.ValueChanged.InvokeAsync("Reusable world"));
         Assert.Contains("Configuration", form.Markup);
         await form.FindAll("button").Single(button => button.TextContent.Trim() == "Create world template").ClickAsync();
         var templates = context.Services.GetRequiredService<QuasarWorldTemplateCatalog>();

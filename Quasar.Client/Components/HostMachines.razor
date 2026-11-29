@@ -1,96 +1,95 @@
-@using MudBlazor
 @using Quasar.Client.Fleet
 @using Microsoft.JSInterop
 @implements IDisposable
 @inject DashboardSdk Sdk
 
 @if (_snapshot?.CanManage == true) {
-    <MudButton Href="hosts/enroll" Variant="Variant.Filled" Color="Color.Primary" Class="mb-3">Add host machine</MudButton>
+    <QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary" Href="hosts/enroll" Class="quasar-mb-3">Add host machine</QuasarButton>
 }
 
 <DashboardPageHeading Section="Infrastructure">
     <Title>Host machines</Title>
     <Description>View machine connections and the clusters they run. Add a host machine to expand your cluster.</Description>
 </DashboardPageHeading>
-@if (_error is not null) { <MudAlert Severity="Severity.Warning">@_error</MudAlert> }
+@if (_error is not null) { <QuasarInlineNotice Severity="QuasarSeverity.Warning" Variant="QuasarInlineNoticeVariant.Text">@_error</QuasarInlineNotice> }
 @if (_snapshot is null)
 {
-    @if (_error is null) { <MudProgressLinear Indeterminate="true" aria-label="Loading host machines" /> }
+    @if (_error is null) { <QuasarProgress Label="Loading host machines" Indeterminate="true" /> }
 }
 else
 {
-@foreach (var warning in _snapshot.Warnings) { <MudAlert Severity="Severity.Warning" Class="mb-3">@warning</MudAlert> }
+@foreach (var warning in _snapshot.Warnings) { <QuasarInlineNotice Severity="QuasarSeverity.Warning" Variant="QuasarInlineNoticeVariant.Text" Class="quasar-mb-3">@warning</QuasarInlineNotice> }
 
-<section class="quasar-panel server-card mb-4">
-    <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-justify-spacebetween quasar-gap-2 pa-4 pb-2">
+<section class="quasar-panel server-card quasar-mb-4">
+    <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-justify-spacebetween quasar-gap-2 quasar-pa-4 quasar-pb-2">
         <div>
             <h2 class="quasar-text quasar-type-h6">Host machines</h2>
             <p class="quasar-text quasar-type-body2">Connection status and configured clusters across your host machines.</p>
         </div>
-        <MudChip T="string" Variant="Variant.Outlined">@($"{_snapshot.Executors.Length} executor(s)")</MudChip>
+        <QuasarChip>@($"{_snapshot.Executors.Length} executor(s)")</QuasarChip>
     </div>
-    <MudTable T="HostExecutor" Dense="true" Hover="true" Breakpoint="Breakpoint.Sm" Items="_snapshot.Executors">
+    <QuasarTable T="HostExecutor" Dense="true" Hover="true" NarrowLayout="QuasarTableNarrowLayout.Stack" Breakpoint="QuasarBreakpoint.Small" Items="_snapshot.Executors" ShowPager="false">
         <HeaderContent>
-            <MudTh><MudTableSortLabel SortBy="new Func<HostExecutor, object>(x => x.HostName)">Host machine</MudTableSortLabel></MudTh>
-            <MudTh><MudTableSortLabel SortBy="new Func<HostExecutor, object>(x => x.ExecutorId)">Host executor</MudTableSortLabel></MudTh>
-            <MudTh><MudTableSortLabel SortBy="new Func<HostExecutor, object>(x => x.Reachable)">Reachability</MudTableSortLabel></MudTh>
-            <MudTh><MudTableSortLabel SortBy="@(new Func<HostExecutor, object>(x => string.Join(", ", x.Clusters)))">Clusters</MudTableSortLabel></MudTh>
-            <MudTh><MudTableSortLabel SortBy="@(new Func<HostExecutor, object>(x => string.Join(", ", x.Gateways)))">Cluster services</MudTableSortLabel></MudTh>
-            <MudTh><MudTableSortLabel SortBy="new Func<HostExecutor, object>(x => x.Configured)">Configured clusters</MudTableSortLabel></MudTh>
-            @if (_snapshot?.CanManage == true) {<MudTh>Actions</MudTh>}
+            <QuasarTableColumn Title="Host machine" SortBy="new Func<HostExecutor, object>(x => x.HostName)" />
+            <QuasarTableColumn Title="Host executor" SortBy="new Func<HostExecutor, object>(x => x.ExecutorId)" />
+            <QuasarTableColumn Title="Reachability" SortBy="new Func<HostExecutor, object>(x => x.Reachable)" />
+            <QuasarTableColumn Title="Clusters" SortBy="@(new Func<HostExecutor, object>(x => string.Join(", ", x.Clusters)))" />
+            <QuasarTableColumn Title="Cluster services" SortBy="@(new Func<HostExecutor, object>(x => string.Join(", ", x.Gateways)))" />
+            <QuasarTableColumn Title="Configured clusters" SortBy="new Func<HostExecutor, object>(x => x.Configured)" />
+            @if (_snapshot?.CanManage == true) {<QuasarTableColumn Title="Actions" />}
         </HeaderContent>
         <RowTemplate>
-            <MudTd DataLabel="Host machine">@context.HostName</MudTd>
-            <MudTd DataLabel="Host executor" Class="mono">@context.ExecutorId</MudTd>
-            <MudTd DataLabel="Reachability">
-                <MudTooltip Text="@context.Error">
-                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined"
-                             Color="@(context.Reachable ? Color.Success : Color.Error)">
+            <QuasarTableCell Label="Host machine">@context.HostName</QuasarTableCell>
+            <QuasarTableCell Label="Host executor" Class="mono">@context.ExecutorId</QuasarTableCell>
+            <QuasarTableCell Label="Reachability">
+                <QuasarTooltip Text="@context.Error">
+                    <QuasarChip
+                             Tone="@(context.Reachable ? QuasarTone.Success : QuasarTone.Error)" Size="QuasarSize.Small">
                         @(context.Reachable ? "reachable" : "unreachable")
-                    </MudChip>
-                </MudTooltip>
-            </MudTd>
-            <MudTd DataLabel="Clusters">@string.Join(", ", context.Clusters)</MudTd>
-            <MudTd DataLabel="Cluster services">@(context.Gateways.Length == 0 ? "-" : string.Join(", ", context.Gateways))</MudTd>
-            <MudTd DataLabel="Configured clusters">@($"{context.Configured}/{context.Attachments}")</MudTd>
+                    </QuasarChip>
+                </QuasarTooltip>
+            </QuasarTableCell>
+            <QuasarTableCell Label="Clusters">@string.Join(", ", context.Clusters)</QuasarTableCell>
+            <QuasarTableCell Label="Cluster services">@(context.Gateways.Length == 0 ? "-" : string.Join(", ", context.Gateways))</QuasarTableCell>
+            <QuasarTableCell Label="Configured clusters">@($"{context.Configured}/{context.Attachments}")</QuasarTableCell>
             @if (_snapshot.CanManage) {
-                <MudTd DataLabel="Actions">
+                <QuasarTableCell Label="Actions">
                     @foreach (var host in context.Registrations)
                     {
                         <RemoveHostEnrollment @key="host.Id" Host="host" OnRemoved="RefreshAsync" />
                     }
-                </MudTd>
+                </QuasarTableCell>
             }
         </RowTemplate>
-        <NoRecordsContent>
-            <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Class="ma-4">
+        <EmptyContent>
+            <QuasarInlineNotice Severity="QuasarSeverity.Info" Class="quasar-ma-4">
                 No Host executor command endpoints are configured.
-            </MudAlert>
-        </NoRecordsContent>
-    </MudTable>
+            </QuasarInlineNotice>
+        </EmptyContent>
+    </QuasarTable>
 </section>
 
 <section class="quasar-panel server-card">
-    <h2 class="quasar-text quasar-type-h6 pa-4 pb-2">In-process agents</h2>
-    <MudTable T="InProcessHost" Dense="true" Hover="true" Breakpoint="Breakpoint.Sm" Items="_snapshot.Agents">
+    <h2 class="quasar-text quasar-type-h6 quasar-pa-4 quasar-pb-2">In-process agents</h2>
+    <QuasarTable T="InProcessHost" Dense="true" Hover="true" NarrowLayout="QuasarTableNarrowLayout.Stack" Breakpoint="QuasarBreakpoint.Small" Items="_snapshot.Agents" ShowPager="false">
         <HeaderContent>
-            <MudTh><MudTableSortLabel SortBy="new Func<InProcessHost, object>(x => x.HostName)">Host machine</MudTableSortLabel></MudTh>
-            <MudTh><MudTableSortLabel SortBy="new Func<InProcessHost, object>(x => x.ServerCount)">Servers</MudTableSortLabel></MudTh>
-            <MudTh><MudTableSortLabel SortBy="new Func<InProcessHost, object>(x => x.ConnectedAgents)">Connected agents</MudTableSortLabel></MudTh>
-            <MudTh><MudTableSortLabel SortBy="new Func<InProcessHost, object>(x => x.PlayersOnline)">Players</MudTableSortLabel></MudTh>
+            <QuasarTableColumn Title="Host machine" SortBy="new Func<InProcessHost, object>(x => x.HostName)" />
+            <QuasarTableColumn Title="Servers" SortBy="new Func<InProcessHost, object>(x => x.ServerCount)" />
+            <QuasarTableColumn Title="Connected agents" SortBy="new Func<InProcessHost, object>(x => x.ConnectedAgents)" />
+            <QuasarTableColumn Title="Players" SortBy="new Func<InProcessHost, object>(x => x.PlayersOnline)" />
         </HeaderContent>
         <RowTemplate>
-            <MudTd DataLabel="Host machine">@context.HostName</MudTd>
-            <MudTd DataLabel="Servers">@context.ServerCount</MudTd>
-            <MudTd DataLabel="Connected agents">@context.ConnectedAgents</MudTd>
-            <MudTd DataLabel="Players">@context.PlayersOnline</MudTd>
+            <QuasarTableCell Label="Host machine">@context.HostName</QuasarTableCell>
+            <QuasarTableCell Label="Servers">@context.ServerCount</QuasarTableCell>
+            <QuasarTableCell Label="Connected agents">@context.ConnectedAgents</QuasarTableCell>
+            <QuasarTableCell Label="Players">@context.PlayersOnline</QuasarTableCell>
         </RowTemplate>
-        <NoRecordsContent>
-            <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Class="ma-4">
+        <EmptyContent>
+            <QuasarInlineNotice Severity="QuasarSeverity.Info" Class="quasar-ma-4">
                 No host machine data yet.
-            </MudAlert>
-        </NoRecordsContent>
-    </MudTable>
+            </QuasarInlineNotice>
+        </EmptyContent>
+    </QuasarTable>
 </section>
 
 }

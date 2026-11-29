@@ -1,3 +1,4 @@
+using Quasar.Client.Ui;
 using Quasar.Ui;
 using Quasar.Components.Shared;
 using System.Collections;
@@ -11,8 +12,6 @@ using Magnetar.Protocol.Runtime;
 using Magnetar.Protocol.Transport;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using MudBlazor;
-using MudBlazor.Services;
 using Quasar.Components.Pages;
 using Quasar.Models;
 using Quasar.Services;
@@ -303,14 +302,13 @@ public sealed class WorldBackupTests : IDisposable
         await CreateWorld(running: state != DedicatedServerProcessState.Stopped);
         SetProcessState(state);
         await using var context = new QuasarBunitContext();
-        context.Services.AddMudServices();
+        context.Services.AddQuasarUi();
         context.AddAuthorization().SetAuthorized("admin");
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         context.Services.AddSingleton(servers).AddSingleton(supervisor).AddSingleton(queue)
             .AddSingleton(backups).AddSingleton(settings).AddSingleton(options).AddDirectCoreOperations();
         context.Services.AddSingleton(provider => new Quasar.Client.DashboardSdk(new DashboardTestTransport(provider)));
         var provider = context.Render<QuasarDialogHost>();
-        context.Render<MudPopoverProvider>();
         var page = context.Render<Quasar.Client.Administration.Backups>();
         var action = page.Find("button[aria-label='Back up world']").ClickAsync();
         if (state == DedicatedServerProcessState.Running)

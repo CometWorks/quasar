@@ -1,22 +1,22 @@
 @implements IDisposable
 @inject DashboardSdk Sdk
 
-<MudDialog>
-    <DialogContent>
+<QuasarDialogFrame ShowClose="true">
+    <ChildContent>
         @if (_error is not null)
         {
-            <MudAlert Severity="Severity.Error">@_error</MudAlert>
+            <QuasarInlineNotice Severity="QuasarSeverity.Error" Variant="QuasarInlineNoticeVariant.Text">@_error</QuasarInlineNotice>
         }
         else if (_choices is { Length: 0 })
         {
-            <p>There are no unlinked Steam accounts with a role mapping. Review the accounts in <MudLink Href="settings/security">Security</MudLink>.</p>
+            <p>There are no unlinked Steam accounts with a role mapping. Review the accounts in <a href="settings/security">Security</a>.</p>
         }
         else if (_choices is { Length: > 1 })
         {
             <p>Choose your Steam account to start verification.</p>
             @foreach (var id in _choices)
             {
-                <MudButton Variant="Variant.Outlined" OnClick="@(() => SelectAsync(id))">Steam @id</MudButton>
+                <QuasarButton OnClick="@(() => SelectAsync(id))">Steam @id</QuasarButton>
             }
         }
         else if (_request is null)
@@ -26,25 +26,25 @@
         else
         {
             <p>Sign in to Steam and Discord on auth.se-servers.net to link Discord to Steam account <strong>@_selected</strong>.</p>
-            <MudButton Href="@_request.Url" Target="_blank" rel="noopener noreferrer" EndIcon="@Icons.Material.Filled.OpenInNew"
-                       Color="Color.Primary" Variant="Variant.Filled">Verify with Steam and Discord</MudButton>
-            <p class="mt-3" role="status">Keep this panel open. It updates automatically after you sign in.</p>
+            <QuasarButton Variant="QuasarVariant.Filled"
+                       Tone="QuasarTone.Primary" Href="@_request.Url" EndIcon="@QuasarIcons.OpenInNew" target="_blank" rel="noopener noreferrer">Verify with Steam and Discord</QuasarButton>
+            <p class="quasar-mt-3" role="status">Keep this panel open. It updates automatically after you sign in.</p>
         }
-    </DialogContent>
-    <DialogActions>
-        <MudButton OnClick="Cancel">Close</MudButton>
+    </ChildContent>
+    <Actions>
+        <QuasarButton Variant="QuasarVariant.Text" OnClick="Cancel">Close</QuasarButton>
         @if (_error is not null)
         {
-            <MudButton Color="Color.Primary" OnClick="StartAsync">Try again</MudButton>
+            <QuasarButton Variant="QuasarVariant.Text" Tone="QuasarTone.Primary" OnClick="StartAsync">Try again</QuasarButton>
         }
-    </DialogActions>
-</MudDialog>
+    </Actions>
+</QuasarDialogFrame>
 
 @code {
     [Parameter] public string? SteamId { get; set; }
     private string? _selected;
     private string[]? _choices;
-    [CascadingParameter] private IMudDialogInstance Dialog { get; set; } = default!;
+    [CascadingParameter] private IQuasarDialogInstance Dialog { get; set; } = default!;
     private readonly CancellationTokenSource _stop = new();
     private DiscordLinkStart? _request;
     private string? _error;
@@ -91,7 +91,7 @@
             {
                 if (await Sdk.RequestAsync<bool>("security.mapping.link.finish", new { SteamId = _selected, request.FinishToken }, token))
                 {
-                    if (!token.IsCancellationRequested) Dialog.Close(DialogResult.Ok(true));
+                    if (!token.IsCancellationRequested) Dialog.Close(QuasarDialogResult.Ok(true));
                     return;
                 }
             }

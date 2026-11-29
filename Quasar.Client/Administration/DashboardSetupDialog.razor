@@ -3,18 +3,19 @@
 @inject IJSRuntime JS
 @implements IDisposable
 
-<MudDialog>
-    <DialogContent>
+@* Setup flows close only through their own buttons, as the caller turns off Escape and backdrop dismissal. *@
+<QuasarDialogFrame>
+    <ChildContent>
         @if (_state is null)
         {
-            @if (_error is not null) { <MudAlert Severity="Severity.Error">@_error</MudAlert> }
-            else { <MudProgressCircular Indeterminate="true" /> }
+            @if (_error is not null) { <QuasarInlineNotice Severity="QuasarSeverity.Error" Variant="QuasarInlineNoticeVariant.Text">@_error</QuasarInlineNotice> }
+            else { <QuasarProgress Label="Loading" Indeterminate="true" /> }
         }
         else
         {
         <div class="access-setup">
             <div class="access-setup-section">
-                <MudProgressLinear Value="@WizardProgress" Color="Color.Primary" aria-label="Setup steps" />
+                <QuasarProgress Label="Setup steps" Value="@WizardProgress" />
                 <span class="quasar-text quasar-type-caption">Step @CurrentStep of @TotalSteps · @StepTitle</span>
             </div>
             @if (NeedsAdministrator)
@@ -23,7 +24,7 @@
                     <h2>Set the first Quasar administrator</h2>
                     <p>Add your SteamID64 or Steam Community profile URL so you can sign in after enabling public access.</p>
                 </header>
-                <MudTextField T="string" @bind-Value="_adminSteamId" Label="Administrator SteamID64 or profile URL" HelperText="Your 17-digit Steam account ID or Steam Community profile URL. URLs resolve automatically when saved." Variant="Variant.Outlined" Immediate="true" Disabled="@_busy" Error="@(!string.IsNullOrWhiteSpace(_adminSteamId) && !SteamProfileInput.IsSupported(_adminSteamId))" ErrorText="Enter a 17-digit SteamID64 or a Steam Community profile URL." />
+                <QuasarTextField @bind-Value="_adminSteamId" Label="Administrator SteamID64 or profile URL" Hint="Your 17-digit Steam account ID or Steam Community profile URL. URLs resolve automatically when saved." Immediate="true" Disabled="@_busy" ErrorText="@((!string.IsNullOrWhiteSpace(_adminSteamId) && !SteamProfileInput.IsSupported(_adminSteamId)) ? "Enter a 17-digit SteamID64 or a Steam Community profile URL." : null)" />
                 <p class="access-setup-note">This grants administrator access to this Quasar installation; Nebula hosting entitlement is separate. Use an existing trusted-network administrator session for initial setup. Signing in with Steam alone does not claim an unconfigured panel.</p>
             }
             else if (ShowDirectStep)
@@ -33,7 +34,7 @@
                     <h2>Speed up your panel with a direct connection</h2>
                     <p>Your panel works through Nebula's secure tunnel. With one UDP port open on this machine, browsers connect straight to Quasar instead, which makes the dashboard and Entity Viewer much faster. Traffic stays encrypted and still requires Steam sign-in.</p>
                 </header>
-                <MudNumericField T="int" @bind-Value="_directPort" Label="Direct connection UDP port" HelperText="1024–65535. Pick a port your game servers don't use." Min="1024" Max="65535" Variant="Variant.Outlined" Immediate="true" Disabled="@_busy" />
+                <QuasarNumberField T="int" Min="1024" Max="65535" @bind-Value="_directPort" Label="Direct connection UDP port" Hint="1024–65535. Pick a port your game servers don't use." Immediate="true" Disabled="@_busy" />
                 <section class="access-setup-card" aria-label="Open the direct connection port">
                     <h3>Allow inbound UDP @_directPort</h3>
                     <ul>
@@ -52,19 +53,19 @@
                 {
                     @if (direct.Reachable)
                     {
-                        <MudAlert Severity="Severity.Success">UDP @direct.Port is reachable from the internet@(direct.Address is null ? "" : $" at {direct.Address}"). Browsers can now connect directly.</MudAlert>
+                        <QuasarInlineNotice Severity="QuasarSeverity.Success" Variant="QuasarInlineNoticeVariant.Text">UDP @direct.Port is reachable from the internet@(direct.Address is null ? "" : $" at {direct.Address}"). Browsers can now connect directly.</QuasarInlineNotice>
                     }
                     else if (direct.Error is { } problem)
                     {
-                        <MudAlert Severity="Severity.Warning">The port check could not finish: @problem Your panel keeps working through the tunnel.</MudAlert>
+                        <QuasarInlineNotice Severity="QuasarSeverity.Warning" Variant="QuasarInlineNoticeVariant.Text">The port check could not finish: @problem Your panel keeps working through the tunnel.</QuasarInlineNotice>
                     }
                     else if (direct.Address is { } privateAddress && !direct.AddressPublic)
                     {
-                        <MudAlert Severity="Severity.Info">Nebula sees this machine at a private address (@privateAddress), so the port cannot be checked from the internet. This happens when Quasar shares a network with Nebula's discovery service. Browsers on that network can still connect directly.</MudAlert>
+                        <QuasarInlineNotice Severity="QuasarSeverity.Info" Variant="QuasarInlineNoticeVariant.Text">Nebula sees this machine at a private address (@privateAddress), so the port cannot be checked from the internet. This happens when Quasar shares a network with Nebula's discovery service. Browsers on that network can still connect directly.</QuasarInlineNotice>
                     }
                     else
                     {
-                        <MudAlert Severity="Severity.Warning">Nebula could not reach @(direct.Address ?? "this machine") on UDP @direct.Port. Check the firewall and port forwarding above, then test again. Your panel keeps working through the tunnel in the meantime.</MudAlert>
+                        <QuasarInlineNotice Severity="QuasarSeverity.Warning" Variant="QuasarInlineNoticeVariant.Text">Nebula could not reach @(direct.Address ?? "this machine") on UDP @direct.Port. Check the firewall and port forwarding above, then test again. Your panel keeps working through the tunnel in the meantime.</QuasarInlineNotice>
                     }
                 }
             }
@@ -90,7 +91,7 @@
                     {
                         <section class="access-setup-section">
                             <p>Continue on Nebula to confirm this installation with Steam and activate hosting. This window updates automatically.</p>
-                            <div><MudButton Href="@browserUrl" Target="_blank" rel="noopener noreferrer" Variant="Variant.Filled" Color="Color.Primary" EndIcon="@Icons.Material.Filled.OpenInNew">Continue enrollment with Steam</MudButton></div>
+                            <div><QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary" Href="@browserUrl" EndIcon="@QuasarIcons.OpenInNew" target="_blank" rel="noopener noreferrer">Continue enrollment with Steam</QuasarButton></div>
                         </section>
                     }
                     <p class="access-setup-note">Keep Quasar Bootstrap running while the tunnel connects. Cancel stops hosted setup and its connection; it does not cancel an existing subscription.</p>
@@ -102,7 +103,7 @@
                     {
                         <section class="access-setup-section">
                             <p>Direct connections: @DirectSummary(direct)</p>
-                            <div><MudButton OnClick="OpenDirectStep" Variant="Variant.Outlined">Configure direct connection port</MudButton></div>
+                            <div><QuasarButton OnClick="OpenDirectStep">Configure direct connection port</QuasarButton></div>
                         </section>
                     }
                 }
@@ -114,7 +115,7 @@
                     <p>Get a public dashboard address without configuring router ports, DNS or certificates. Local access and your game servers keep working independently.</p>
                 </header>
                 <p class="access-setup-note">Moving or recovering an existing panel? Enter its current public name and confirm replacement on Nebula as its billing owner. Your subscription and remaining paid access stay with it; the old registration is removed automatically.</p>
-                <MudTextField T="string" @bind-Value="_panelId" Label="Public panel name" HelperText="3–63 lowercase letters and digits, separated by single dashes." Variant="Variant.Outlined" Immediate="true" />
+                <QuasarTextField @bind-Value="_panelId" Label="Public panel name" Hint="3–63 lowercase letters and digits, separated by single dashes." Immediate="true" />
                 <section class="access-setup-card" aria-label="Public dashboard address">
                     <h3>Your public dashboard</h3>
                     <p class="access-setup-address">https://dash.se-servers.net/@(_panelId)/</p>
@@ -127,7 +128,7 @@
                 </section>
                 @if (!_state.SteamEnabled)
                 {
-                    <MudAlert Severity="Severity.Warning">Enable Steam authentication in Quasar before enrolling a public panel.</MudAlert>
+                    <QuasarInlineNotice Severity="QuasarSeverity.Warning" Variant="QuasarInlineNoticeVariant.Text">Enable Steam authentication in Quasar before enrolling a public panel.</QuasarInlineNotice>
                 }
             }
             else
@@ -136,91 +137,91 @@
                     <h2>Choose how you reach Quasar</h2>
                     <p>Local access and your game servers keep working independently of public hosting.</p>
                 </header>
-                <MudGrid>
-                    <MudItem xs="12" md="6">
+                <div class="quasar-grid">
+                    <div class="quasar-col-12 quasar-col-md-6">
                         <div class="access-setup-section">
-                            <MudButton Variant="@ChoiceVariant("self")" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Dns"
-                                       Style="width: 100%; min-height: 72px;" aria-pressed="@Completed(_selectedChoice == "self")"
-                                       OnClick="@(() => _selectedChoice = "self")">Self-deploy</MudButton>
+                            <QuasarButton Variant="@ChoiceVariant("self")" Tone="QuasarTone.Primary" StartIcon="@QuasarIcons.Dns"
+                                       OnClick="@(() => _selectedChoice = "self")"
+                                       style="width: 100%; min-height: 72px;" aria-pressed="@Completed(_selectedChoice == "self")">Self-deploy</QuasarButton>
                             <p class="access-setup-note">Manage your own reverse proxy, domain and certificate using Quasar's security settings.</p>
                         </div>
-                    </MudItem>
-                    <MudItem xs="12" md="6">
+                    </div>
+                    <div class="quasar-col-12 quasar-col-md-6">
                         <div class="access-setup-section">
-                            <MudButton Variant="@ChoiceVariant("hosted")" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Cloud"
-                                       Style="width: 100%; min-height: 72px;" aria-pressed="@Completed(_selectedChoice == "hosted")"
-                                       OnClick="@(() => _selectedChoice = "hosted")">Use hosted panel</MudButton>
+                            <QuasarButton Variant="@ChoiceVariant("hosted")" Tone="QuasarTone.Primary" StartIcon="@QuasarIcons.Cloud"
+                                       OnClick="@(() => _selectedChoice = "hosted")"
+                                       style="width: 100%; min-height: 72px;" aria-pressed="@Completed(_selectedChoice == "hosted")">Use hosted panel</QuasarButton>
                             <p class="access-setup-note">Let Nebula connect your panel automatically and provide a public dashboard URL. Sign in using your existing Steam permissions.</p>
                         </div>
-                    </MudItem>
-                </MudGrid>
+                    </div>
+                </div>
             }
             @if (_error is not null)
             {
-                <MudAlert Severity="Severity.Error" role="alert">@_error</MudAlert>
+                <QuasarInlineNotice Severity="QuasarSeverity.Error" Variant="QuasarInlineNoticeVariant.Text" Role="alert">@_error</QuasarInlineNotice>
             }
         </div>
         }
-    </DialogContent>
-    <DialogActions>
-        @if (_state is null) { <MudButton OnClick="Close">Close</MudButton> } else {
+    </ChildContent>
+    <Actions>
+        @if (_state is null) { <QuasarButton Variant="QuasarVariant.Text" OnClick="Close">Close</QuasarButton> } else {
         <div class="access-setup-actions">
             @if (ShowDirectStep && !NeedsAdministrator)
             {
                 var direct = _state!.DirectPort!;
                 @if (direct.Pending)
                 {
-                    <MudButton OnClick="SkipDirectAsync" Disabled="@_busy">Skip for now</MudButton>
+                    <QuasarButton Variant="QuasarVariant.Text" OnClick="SkipDirectAsync" Disabled="@_busy">Skip for now</QuasarButton>
                 }
                 else
                 {
-                    <MudButton OnClick="LeaveDirectStep" Disabled="@_busy" StartIcon="@Icons.Material.Filled.ArrowBack">Back</MudButton>
+                    <QuasarButton Variant="QuasarVariant.Text" OnClick="LeaveDirectStep" Disabled="@_busy" StartIcon="@QuasarIcons.ArrowBack">Back</QuasarButton>
                 }
-                <MudButton OnClick="SaveDirectAsync" Disabled="@(_busy || !ValidDirectPort)" Variant="@(DirectVerified(direct) ? Variant.Outlined : Variant.Filled)" Color="Color.Primary">@(direct.Port == _directPort && !direct.Skipped ? "Test again" : "Save and test")</MudButton>
+                <QuasarButton Variant="@(DirectVerified(direct) ? QuasarVariant.Outlined : QuasarVariant.Filled)" Tone="QuasarTone.Primary" OnClick="SaveDirectAsync" Disabled="@(_busy || !ValidDirectPort)">@(direct.Port == _directPort && !direct.Skipped ? "Test again" : "Save and test")</QuasarButton>
                 @if (direct is { Port: not null, Skipped: false } && direct.Port == _directPort)
                 {
-                    <MudButton OnClick="LeaveDirectStep" Disabled="@_busy" Variant="@(DirectVerified(direct) ? Variant.Filled : Variant.Outlined)" Color="Color.Primary" EndIcon="@Icons.Material.Filled.ArrowForward">Continue</MudButton>
+                    <QuasarButton Variant="@(DirectVerified(direct) ? QuasarVariant.Filled : QuasarVariant.Outlined)" Tone="QuasarTone.Primary" OnClick="LeaveDirectStep" Disabled="@_busy" EndIcon="@QuasarIcons.ArrowForward">Continue</QuasarButton>
                 }
             }
             else if (_connecting && !NeedsAdministrator)
             {
                 @if (_state!.Ready)
                 {
-                    <MudButton Href="https://dash.se-servers.net/account" Target="_blank" rel="noopener noreferrer" Variant="Variant.Outlined">Manage Nebula hosting and billing</MudButton>
-                    <MudButton OnClick="Close" Disabled="@_busy">Done</MudButton>
-                    <MudButton Href="@_state.DashboardUrl" Variant="Variant.Filled" Color="Color.Primary">Open Quasar dashboard</MudButton>
+                    <QuasarButton Href="https://dash.se-servers.net/account" target="_blank" rel="noopener noreferrer">Manage Nebula hosting and billing</QuasarButton>
+                    <QuasarButton Variant="QuasarVariant.Text" OnClick="Close" Disabled="@_busy">Done</QuasarButton>
+                    <QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary" Href="@_state.DashboardUrl">Open Quasar dashboard</QuasarButton>
                 }
                 else
                 {
-                    <MudButton OnClick="CancelEnrollmentAsync" Disabled="@_canceling" Variant="Variant.Outlined">Cancel</MudButton>
+                    <QuasarButton OnClick="CancelEnrollmentAsync" Disabled="@_canceling">Cancel</QuasarButton>
                 }
             }
             else
             {
                 @if (NeedsAdministrator)
                 {
-                    <MudButton OnClick="SaveAdministratorAsync" Disabled="@(_busy || !SteamProfileInput.IsSupported(_adminSteamId))" Variant="Variant.Filled" Color="Color.Primary">Save administrator and continue</MudButton>
-                    <MudButton OnClick="DismissAsync" Disabled="@_busy">Cancel</MudButton>
+                    <QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary" OnClick="SaveAdministratorAsync" Disabled="@(_busy || !SteamProfileInput.IsSupported(_adminSteamId))">Save administrator and continue</QuasarButton>
+                    <QuasarButton Variant="QuasarVariant.Text" OnClick="DismissAsync" Disabled="@_busy">Cancel</QuasarButton>
                 }
                 else if (_hosted)
                 {
-                    <MudButton OnClick="Back" Disabled="@_busy" StartIcon="@Icons.Material.Filled.ArrowBack">Back</MudButton>
-                    <MudButton OnClick="DismissAsync" Disabled="@_busy">Cancel</MudButton>
-                    <MudButton OnClick="HostedAsync" Disabled="@(_busy || !_state.SteamEnabled || !IsPanelName(_panelId))" Variant="Variant.Filled" Color="Color.Primary">Start hosted enrollment</MudButton>
+                    <QuasarButton Variant="QuasarVariant.Text" OnClick="Back" Disabled="@_busy" StartIcon="@QuasarIcons.ArrowBack">Back</QuasarButton>
+                    <QuasarButton Variant="QuasarVariant.Text" OnClick="DismissAsync" Disabled="@_busy">Cancel</QuasarButton>
+                    <QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary" OnClick="HostedAsync" Disabled="@(_busy || !_state.SteamEnabled || !IsPanelName(_panelId))">Start hosted enrollment</QuasarButton>
                 }
                 else
                 {
-                    <MudButton OnClick="DismissAsync" Disabled="@_busy">Cancel</MudButton>
-                    <MudButton OnClick="ContinueChoiceAsync" Disabled="@(_busy || _selectedChoice is null)" Variant="Variant.Filled" Color="Color.Primary" EndIcon="@Icons.Material.Filled.ArrowForward">Next</MudButton>
+                    <QuasarButton Variant="QuasarVariant.Text" OnClick="DismissAsync" Disabled="@_busy">Cancel</QuasarButton>
+                    <QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary" OnClick="ContinueChoiceAsync" Disabled="@(_busy || _selectedChoice is null)" EndIcon="@QuasarIcons.ArrowForward">Next</QuasarButton>
                 }
             }
         </div>
         }
-    </DialogActions>
-</MudDialog>
+    </Actions>
+</QuasarDialogFrame>
 
 @code {
-    [CascadingParameter] private IMudDialogInstance Dialog { get; set; } = default!;
+    [CascadingParameter] private IQuasarDialogInstance Dialog { get; set; } = default!;
     private bool _hosted, _busy, _connecting, _starting, _canceling, _administratorStepIncluded, _directStep, _directDismissed;
     private int _directPort = 3479;
     private bool ShowDirectStep => _connecting && _state?.Ready == true && _state.DirectPort is not null && _directStep;
@@ -245,7 +246,7 @@
     private int TotalSteps => (_administratorStepIncluded ? 1 : 0) + (_selectedChoice == "self" ? 1 : 4);
     private double WizardProgress => 100d * CurrentStep / TotalSteps;
     private string StepTitle => NeedsAdministrator ? "Administrator" : ShowDirectStep ? "Direct connections" : _connecting ? "Connection" : _hosted ? "Hosted panel" : "Access method";
-    private Variant ChoiceVariant(string choice) => _selectedChoice == choice ? Variant.Filled : Variant.Outlined;
+    private QuasarVariant ChoiceVariant(string choice) => _selectedChoice == choice ? QuasarVariant.Filled : QuasarVariant.Outlined;
 
     private SetupStatus? _state;
 

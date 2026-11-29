@@ -1,6 +1,7 @@
 extern alias Bootstrap;
 extern alias Updater;
 
+using Quasar.Client.Ui;
 using Quasar.Ui;
 using Quasar.Components.Shared;
 using System.Formats.Tar;
@@ -19,8 +20,6 @@ using Microsoft.Extensions.Configuration;
 using Quasar.Services.Auth;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.DependencyInjection;
-using MudBlazor;
-using MudBlazor.Services;
 using Quasar.Services;
 using Quasar.Services.Updates;
 using Quasar.Updates;
@@ -185,7 +184,7 @@ public sealed class ReliableUpdateTests : IDisposable
             ResolvedSettings = "resolution-for-the-old-release" });
         var failed = QuasarUpdateJournal.Read();
         await using var context = new QuasarBunitContext();
-        context.Services.AddMudServices();
+        context.Services.AddQuasarUi();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         context.AddAuthorization().SetAuthorized("admin");
         context.Services.AddSingleton(updater).AddDirectCoreOperations();

@@ -4,17 +4,16 @@
 @implements IDisposable
 @inject IQuasarToastService Toasts
 @inject IJSRuntime JS
-@inject IDialogService DialogService
-@inject IQuasarDialogService QuasarDialogs
+@inject IQuasarDialogService DialogService
 @inject ViewerTimeZone ViewerTime
 
 @if (_loadError is not null)
 {
-    <MudAlert Severity="Severity.Error">@_loadError <MudButton OnClick="InitializeAsync">Retry</MudButton></MudAlert>
+    <QuasarInlineNotice Severity="QuasarSeverity.Error" Variant="QuasarInlineNoticeVariant.Text">@_loadError <QuasarButton Variant="QuasarVariant.Text" OnClick="InitializeAsync">Retry</QuasarButton></QuasarInlineNotice>
 }
 else if (!_loaded)
 {
-    <MudProgressLinear Indeterminate="true" aria-label="Loading configuration profiles" />
+    <QuasarProgress Label="Loading configuration profiles" Indeterminate="true" />
 }
 else
 {
@@ -34,7 +33,7 @@ else
         @if (_snapshot.CanEdit)
         {
         <form class="configs-create-form" @onsubmit="CreateProfileAsync" @onsubmit:preventDefault>
-            <MudTextField @bind-Value="_newProfileName" Label="New profile name" Variant="Variant.Outlined" Immediate="true" />
+            <QuasarTextField @bind-Value="_newProfileName" Label="New profile name" Immediate="true" />
             <button type="submit" class="quasar-button quasar-button-primary" disabled="@string.IsNullOrWhiteSpace(_newProfileName)">
                 Create profile
             </button>
@@ -75,357 +74,325 @@ else
     <div class="configs-main-column">
         @if (_editor is null)
         {
-            <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+            <QuasarInlineNotice Severity="QuasarSeverity.Info">
                 Select profile or create new one to start editing.
-            </MudAlert>
+            </QuasarInlineNotice>
         }
         else
         {
             @if (_snapshot.CanEdit)
             {
             <div class="quasar-layout quasar-gap-3">
-                <section class="quasar-panel server-card pa-4">
-                    <MudGrid>
-                        <MudItem xs="12" md="6">
-                            <MudTextField @bind-Value="_editor.Name" Label="Profile name" Variant="Variant.Outlined" Immediate="true" />
-                        </MudItem>
-                        <MudItem xs="12" md="6">
-                            <MudTextField @bind-Value="_editor.Description" Label="Description" Variant="Variant.Outlined" Immediate="true" />
-                        </MudItem>
-                    </MudGrid>
+                <section class="quasar-panel server-card quasar-pa-4">
+                    <div class="quasar-grid">
+                        <div class="quasar-col-12 quasar-col-md-6">
+                            <QuasarTextField @bind-Value="_editor.Name" Label="Profile name" Immediate="true" />
+                        </div>
+                        <div class="quasar-col-12 quasar-col-md-6">
+                            <QuasarTextField @bind-Value="_editor.Description" Label="Description" Immediate="true" />
+                        </div>
+                    </div>
 
-                    <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-gap-1 mt-3">
-                        <MudChip T="string" Variant="Variant.Outlined">Plugins @(_editor.Plugins.Count)</MudChip>
-                        <MudChip T="string" Variant="Variant.Outlined">Mods @(_editor.Mods.Count)</MudChip>
-                        <MudChip T="string" Variant="Variant.Outlined">Assigned Servers @GetAssignedServers(_editor.ConfigProfileId).Count</MudChip>
+                    <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-gap-1 quasar-mt-3">
+                        <QuasarChip>Plugins @(_editor.Plugins.Count)</QuasarChip>
+                        <QuasarChip>Mods @(_editor.Mods.Count)</QuasarChip>
+                        <QuasarChip>Assigned Servers @GetAssignedServers(_editor.ConfigProfileId).Count</QuasarChip>
                         @if (!string.IsNullOrWhiteSpace(_snapshot.LastError))
                         {
-                            <MudChip T="string" Variant="Variant.Outlined" Color="Color.Warning">Catalog stale</MudChip>
+                            <QuasarChip Tone="QuasarTone.Warning">Catalog stale</QuasarChip>
                         }
                     </div>
 
                     @if (GetAssignedServers(_editor.ConfigProfileId).Count > 0)
                     {
-                        <span class="quasar-text quasar-type-caption d-block mt-2 config-secondary">
+                        <span class="quasar-text quasar-type-caption quasar-d-block quasar-mt-2 config-secondary">
                             Applied to: @string.Join(", ", GetAssignedServers(_editor.ConfigProfileId).Select(server => server.UniqueName))
                         </span>
                     }
 
                     @if (_editor.SessionSettings.OnlineMode == 0)
                     {
-                        <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Class="mt-3">
+                        <QuasarInlineNotice Severity="QuasarSeverity.Warning" Class="quasar-mt-3">
                             World is set to Offline, everyone will be granted Admin permissions and players will not be able to join from outside localhost.
-                        </MudAlert>
+                        </QuasarInlineNotice>
                     }
 
                     @if (HasInvalidSteamIdDrafts)
                     {
-                        <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Class="mt-3">
+                        <QuasarInlineNotice Severity="QuasarSeverity.Error" Class="quasar-mt-3">
                             Fix the SteamID64 values in Access before saving this profile.
-                        </MudAlert>
+                        </QuasarInlineNotice>
                     }
 
-                    <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-gap-1 mt-4">
-                        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveTemplateAsync" Disabled="@HasInvalidSteamIdDrafts">Save Profile</MudButton>
-                        <MudButton Variant="Variant.Outlined" Color="Color.Warning" OnClick="ResetEditorAsync">Reset</MudButton>
-                        <MudButton
-                            Variant="Variant.Outlined"
-                            Color="Color.Warning"
-                            StartIcon="@Icons.Material.Filled.DeleteSweep"
+                    <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-gap-1 quasar-mt-4">
+                        <QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary" OnClick="SaveTemplateAsync" Disabled="@HasInvalidSteamIdDrafts">Save Profile</QuasarButton>
+                        <QuasarButton OnClick="ResetEditorAsync" Tone="QuasarTone.Warning">Reset</QuasarButton>
+                        <QuasarButton
+                            StartIcon="@QuasarIcons.DeleteSweep"
+                            Tone="QuasarTone.Warning"
                             OnClick="ClearCurrentProfileModsAsync"
                             Disabled="@(_editor.Mods.Count == 0)">
                             Clear Mods
-                        </MudButton>
-                        <MudButton
-                            Variant="Variant.Outlined"
-                            Color="Color.Secondary"
-                            StartIcon="@Icons.Material.Filled.ContentCopy"
+                        </QuasarButton>
+                        <QuasarButton
+                            StartIcon="@QuasarIcons.ContentCopy"
+                            Tone="QuasarTone.Secondary"
                             OnClick="CloneCurrentProfileForCrossplayAsync"
                             Disabled="@HasInvalidSteamIdDrafts">
                             Clone for Crossplay
-                        </MudButton>
+                        </QuasarButton>
                     </div>
                 </section>
 
-                <MudTabs Rounded="true"
-                         ApplyEffectsToContainer="true"
-                         KeepPanelsAlive="false"
-                         ActivePanelIndex="_activeConfigTabIndex"
-                         ActivePanelIndexChanged="HandleConfigTabChangedAsync">
-                    <MudTabPanel Text="World">
+                <QuasarTabs
+                         ActiveIndex="_activeConfigTabIndex"
+                         ActiveIndexChanged="HandleConfigTabChangedAsync">
+                    <QuasarTabPanel Title="World">
                         @if (IsConfigTabActive(WorldTabIndex))
                         {
-                        <section class="quasar-panel quasar-square server-card pa-4">
-                            <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-gap-2 mb-4">
-                            <MudTextField
+                        <section class="quasar-panel quasar-square server-card quasar-pa-4">
+                            <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-gap-2 quasar-mb-4">
+                            <QuasarTextField
+                                StartIcon="@QuasarIcons.Search"
                                 @bind-Value="_worldSearch"
                                 Label="Search world options"
-                                Variant="Variant.Outlined"
                                 Immediate="true"
-                                Adornment="Adornment.Start"
-                                AdornmentIcon="@Icons.Material.Filled.Search"
                                 Class="configs-search-field"/>
-                            <MudButton Variant="Variant.Outlined" Color="Color.Default" Disabled="@string.IsNullOrWhiteSpace(FirstMatchingOptionId)" OnClick="JumpToFirstOptionAsync">
+                            <QuasarButton Disabled="@string.IsNullOrWhiteSpace(FirstMatchingOptionId)" OnClick="JumpToFirstOptionAsync">
                                 Jump to First Match
-                            </MudButton>
-                            <MudChip T="string" Variant="Variant.Outlined">
+                            </QuasarButton>
+                            <QuasarChip>
                                 Matches @VisibleWorldMatchCount
-                            </MudChip>
+                            </QuasarChip>
                         </div>
 
                         @if (!HasVisibleWorldContent)
                         {
-                            <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+                            <QuasarInlineNotice Severity="QuasarSeverity.Info">
                                 No world options match current search.
-                            </MudAlert>
+                            </QuasarInlineNotice>
                         }
                         else
                         {
-                            <MudExpansionPanels MultiExpansion="false" Elevation="0" Outlined="true" Dense="true" Class="configs-expansion-panels">
+                            <div class="quasar-disclosures configs-expansion-panels">
                                 @if (TryGetVisibleCategory(ServerCategoryKey, out var serverCategory))
                                 {
                                     var serverOptions = GetCategoryOptions(serverCategory.Key);
-                                    <MudExpansionPanel Class="configs-expansion-panel" Expanded="@IsCategoryExpanded(serverCategory.Key)" ExpandedChanged="@(expanded => SetCategoryExpanded(serverCategory.Key, expanded))" KeepContentAlive="false" @key="serverCategory.Key">
-                                        <TitleContent>
+                                    <QuasarDisclosure Class="configs-expansion-panel" Open="@IsCategoryExpanded(serverCategory.Key)" OpenChanged="@(expanded => SetCategoryExpanded(serverCategory.Key, expanded))" @key="serverCategory.Key">
+                                        <SummaryContent>
                                             <div class="quasar-layout quasar-layout-row quasar-align-center quasar-justify-spacebetween quasar-gap-3 w-100">
                                                 <div class="quasar-layout quasar-gap-0">
                                                     <h3 class="quasar-text quasar-type-subtitle1">@serverCategory.Title</h3>
                                                     <span class="quasar-text quasar-type-caption config-secondary">@serverCategory.Description</span>
                                                 </div>
-                                                <MudChip T="string" Variant="Variant.Outlined" Size="Size.Small">@serverOptions.Count</MudChip>
+                                                <QuasarChip Size="QuasarSize.Small">@serverOptions.Count</QuasarChip>
                                             </div>
-                                        </TitleContent>
+                                        </SummaryContent>
                                         <ChildContent>
-                                            <div class="quasar-layout quasar-gap-2 mt-2">
+                                            <div class="quasar-layout quasar-gap-2 quasar-mt-2">
                                                 @foreach (var option in serverOptions)
                                                 {
                                                     var optionCardClass = GetOptionCssClass(option);
-                                                    <MudTooltip Placement="Placement.Top" Arrow="true" Delay="350" Inline="false">
-                                                        <TooltipContent>
-                                                            <div style="@ConfigOptionTooltipStyle">@GetOptionTooltipText(option)</div>
-                                                        </TooltipContent>
-                                                        <ChildContent>
+                                                    <QuasarTooltip Text="@(GetOptionTooltipText(option))">
                                                             <section class="quasar-panel quasar-panel-inset @optionCardClass" @key="option.PropertyName" id="@GetOptionAnchorId(option)" tabindex="-1">
                                                                 @switch (option.Kind)
                                                                 {
                                                                     case QuasarConfigOptionKind.Boolean:
-                                                                        <MudCheckBox T="bool" Value="GetBoolOption(option)" ValueChanged="@(value => SetBoolOption(option, value))" Label="@option.Label"/>
+                                                                        <QuasarCheckbox Value="GetBoolOption(option)" ValueChanged="@(value => SetBoolOption(option, value))" Label="@option.Label"/>
                                                                         break;
                                                                     case QuasarConfigOptionKind.Integer:
-                                                                        <MudNumericField T="int" Value="GetIntOption(option)" ValueChanged="@(value => SetIntOption(option, value))" Label="@option.Label" Variant="Variant.Outlined" Min="@ToIntOrDefault(option.Min, int.MinValue)" Max="@ToIntOrDefault(option.Max, int.MaxValue)" Step="@ToIntOrDefault(option.Step, 1)"/>
+                                                                        <QuasarNumberField T="int" Min="@(System.FormattableString.Invariant($"{ToIntOrDefault(option.Min, int.MinValue)}"))" Max="@(System.FormattableString.Invariant($"{ToIntOrDefault(option.Max, int.MaxValue)}"))" Step="@(System.FormattableString.Invariant($"{ToIntOrDefault(option.Step, 1)}"))" Value="GetIntOption(option)" ValueChanged="@(value => SetIntOption(option, value))" Label="@option.Label"/>
                                                                         break;
                                                                     case QuasarConfigOptionKind.Decimal:
-                                                                        <MudNumericField T="double" Value="GetDoubleOption(option)" ValueChanged="@(value => SetDoubleOption(option, value))" Label="@option.Label" Variant="Variant.Outlined" Min="@ToDoubleOrDefault(option.Min, double.MinValue)" Max="@ToDoubleOrDefault(option.Max, double.MaxValue)" Step="@ToDoubleOrDefault(option.Step, 1d)"/>
+                                                                        <QuasarNumberField T="double" Min="@(System.FormattableString.Invariant($"{ToDoubleOrDefault(option.Min, double.MinValue)}"))" Max="@(System.FormattableString.Invariant($"{ToDoubleOrDefault(option.Max, double.MaxValue)}"))" Step="@(System.FormattableString.Invariant($"{ToDoubleOrDefault(option.Step, 1d)}"))" Value="GetDoubleOption(option)" ValueChanged="@(value => SetDoubleOption(option, value))" Label="@option.Label"/>
                                                                         break;
                                                                     case QuasarConfigOptionKind.SelectInteger:
-                                                                        <MudSelect T="int" Value="GetIntOption(option)" ValueChanged="@(value => SetIntOption(option, value))" Label="@option.Label" Variant="Variant.Outlined">
+                                                                        <QuasarSelect T="int" Value="GetIntOption(option)" ValueChanged="@(value => SetIntOption(option, value))" Label="@option.Label">
                                                                             @foreach (var choice in option.SelectOptions)
                                                                             {
-                                                                                <MudSelectItem T="int" Value="@choice.Value">@choice.Label</MudSelectItem>
+                                                                                <QuasarSelectItem T="int" Value="@choice.Value">@choice.Label</QuasarSelectItem>
                                                                             }
-                                                                        </MudSelect>
+                                                                        </QuasarSelect>
                                                                         break;
                                                                     case QuasarConfigOptionKind.SelectText:
-                                                                        <MudSelect T="string" Value="GetStringOption(option)" ValueChanged="@(value => SetStringOption(option, value ?? string.Empty))" Label="@option.Label" Variant="Variant.Outlined">
+                                                                        <QuasarSelect T="string" Value="GetStringOption(option)" ValueChanged="@(value => SetStringOption(option, value ?? string.Empty))" Label="@option.Label">
                                                                             @foreach (var choice in option.SelectTextOptions)
                                                                             {
-                                                                                <MudSelectItem T="string" Value="@choice.Value">@choice.Label</MudSelectItem>
+                                                                                <QuasarSelectItem T="string" Value="@choice.Value">@choice.Label</QuasarSelectItem>
                                                                             }
-                                                                        </MudSelect>
+                                                                        </QuasarSelect>
                                                                         break;
                                                                     case QuasarConfigOptionKind.LongText:
-                                                                        <MudTextField T="string" Value="GetStringOption(option)" ValueChanged="@(value => SetStringOption(option, value ?? string.Empty))" Label="@option.Label" Variant="Variant.Outlined" Lines="3" Sizing="InputSizing.Auto" MaxLines="10000"/>
+                                                                        <QuasarTextField Multiline Lines="3" Value="@(GetStringOption(option))" ValueChanged="@(value => SetStringOption(option, value ?? string.Empty))" Label="@option.Label"/>
                                                                         break;
                                                                     case QuasarConfigOptionKind.Password:
-                                                                        <MudTextField T="string" Value="GetStringOption(option)" ValueChanged="@(value => SetStringOption(option, value ?? string.Empty))" Label="@option.Label" Variant="Variant.Outlined" InputType="InputType.Password"/>
+                                                                        <QuasarTextField InputType="QuasarTextInputType.Password" Value="@(GetStringOption(option))" ValueChanged="@(value => SetStringOption(option, value ?? string.Empty))" Label="@option.Label"/>
                                                                         break;
                                                                     case QuasarConfigOptionKind.KeyValueText:
-                                                                        <MudTextField T="string" Value="GetKeyValueTextOption(option)" ValueChanged="@(value => SetKeyValueTextOption(option, value ?? string.Empty))" Label="@option.Label" Variant="Variant.Outlined" Lines="8" Sizing="InputSizing.Auto" MaxLines="10000"/>
+                                                                        <QuasarTextField Multiline Lines="8" Value="@(GetKeyValueTextOption(option))" ValueChanged="@(value => SetKeyValueTextOption(option, value ?? string.Empty))" Label="@option.Label"/>
                                                                         break;
                                                                     default:
-                                                                        <MudTextField T="string" Value="GetStringOption(option)" ValueChanged="@(value => SetStringOption(option, value ?? string.Empty))" Label="@option.Label" Variant="Variant.Outlined"/>
+                                                                        <QuasarTextField Value="@(GetStringOption(option))" ValueChanged="@(value => SetStringOption(option, value ?? string.Empty))" Label="@option.Label"/>
                                                                         break;
                                                                 }
 
                                                                 @if (!string.IsNullOrWhiteSpace(option.HelperText))
                                                                 {
-                                                                    <span class="quasar-text quasar-type-caption d-block mt-2 config-secondary">@option.HelperText</span>
+                                                                    <span class="quasar-text quasar-type-caption quasar-d-block quasar-mt-2 config-secondary">@option.HelperText</span>
                                                                 }
                                                             </section>
-                                                        </ChildContent>
-                                                    </MudTooltip>
+                                                        
+                                                    </QuasarTooltip>
                                                 }
                                             </div>
                                         </ChildContent>
-                                    </MudExpansionPanel>
+                                    </QuasarDisclosure>
                                 }
 
                                 @if (IsAccessSectionVisible)
                                 {
-                                    <MudExpansionPanel Class="configs-expansion-panel" Expanded="@IsCategoryExpanded(AccessCategoryKey)" ExpandedChanged="@(expanded => SetCategoryExpanded(AccessCategoryKey, expanded))" KeepContentAlive="false" @key="AccessCategoryKey">
-                                        <TitleContent>
+                                    <QuasarDisclosure Class="configs-expansion-panel" Open="@IsCategoryExpanded(AccessCategoryKey)" OpenChanged="@(expanded => SetCategoryExpanded(AccessCategoryKey, expanded))" @key="AccessCategoryKey">
+                                        <SummaryContent>
                                             <div class="quasar-layout quasar-layout-row quasar-align-center quasar-justify-spacebetween quasar-gap-3 w-100">
                                                 <div class="quasar-layout quasar-gap-0">
                                                     <h3 class="quasar-text quasar-type-subtitle1">Access</h3>
                                                     <span class="quasar-text quasar-type-caption config-secondary">Group whitelist, reserved slots, admin IDs, and banned IDs.</span>
                                                 </div>
-                                                <MudChip T="string" Variant="Variant.Outlined" Size="Size.Small">@GetAccessEntryCount()</MudChip>
+                                                <QuasarChip Size="QuasarSize.Small">@GetAccessEntryCount()</QuasarChip>
                                             </div>
-                                        </TitleContent>
+                                        </SummaryContent>
                                         <ChildContent>
-                                            <div class="quasar-layout quasar-gap-2 mt-2">
-                                                <MudTooltip Placement="Placement.Top" Arrow="true" Delay="350" Inline="false">
-                                                    <TooltipContent>
-                                                        <div style="@ConfigOptionTooltipStyle">@GetAccessTooltipText("Limits joining to members of one Steam group. Use 0 to disable the group whitelist.")</div>
-                                                    </TooltipContent>
-                                                    <ChildContent>
-                                                        <MudNumericField T="ulong" Value="_editor.RootSettings.GroupId" ValueChanged="SetGroupId" Label="Whitelist Group ID" Variant="Variant.Outlined" Min="0" HelperText="Dedicated server supports one group ID here. Use 0 to disable." id="@AccessGroupIdAnchorId"/>
-                                                    </ChildContent>
-                                                </MudTooltip>
-                                                <MudTooltip Placement="Placement.Top" Arrow="true" Delay="350" Inline="false">
-                                                    <TooltipContent>
-                                                        <div style="@ConfigOptionTooltipStyle">@GetAccessTooltipText("Steam IDs that receive administrator rights on this server.")</div>
-                                                    </TooltipContent>
-                                                    <ChildContent>
-                                                        <MudTextField T="string" Value="_administratorText" ValueChanged="SetAdministratorText" Label="Admin User IDs" Variant="Variant.Outlined" Lines="4" Sizing="InputSizing.Auto" MaxLines="10000" Immediate="true" Error="@(GetSteamIdListError(_administratorText) is not null)" ErrorText="@GetSteamIdListError(_administratorText)" HelperText="Comma, space, or newline separated 17-digit SteamID64 values." id="@AccessAdministratorsAnchorId"/>
-                                                    </ChildContent>
-                                                </MudTooltip>
-                                                <MudTooltip Placement="Placement.Top" Arrow="true" Delay="350" Inline="false">
-                                                    <TooltipContent>
-                                                        <div style="@ConfigOptionTooltipStyle">@GetAccessTooltipText("Steam IDs allowed to use reserved player slots.")</div>
-                                                    </TooltipContent>
-                                                    <ChildContent>
-                                                        <MudTextField T="string" Value="_reservedText" ValueChanged="SetReservedText" Label="Reserved Slot User IDs" Variant="Variant.Outlined" Lines="4" Sizing="InputSizing.Auto" MaxLines="10000" Immediate="true" Error="@(GetSteamIdListError(_reservedText) is not null)" ErrorText="@GetSteamIdListError(_reservedText)" HelperText="Comma, space, or newline separated 17-digit SteamID64 values." id="@AccessReservedAnchorId"/>
-                                                    </ChildContent>
-                                                </MudTooltip>
-                                                <MudTooltip Placement="Placement.Top" Arrow="true" Delay="350" Inline="false">
-                                                    <TooltipContent>
-                                                        <div style="@ConfigOptionTooltipStyle">@GetAccessTooltipText("Steam IDs blocked from joining this server.")</div>
-                                                    </TooltipContent>
-                                                    <ChildContent>
-                                                        <MudTextField T="string" Value="_bannedText" ValueChanged="SetBannedText" Label="Banned / Blacklisted User IDs" Variant="Variant.Outlined" Lines="4" Sizing="InputSizing.Auto" MaxLines="10000" Immediate="true" Error="@(GetSteamIdListError(_bannedText) is not null)" ErrorText="@GetSteamIdListError(_bannedText)" HelperText="Comma, space, or newline separated 17-digit SteamID64 values." id="@AccessBannedAnchorId"/>
-                                                    </ChildContent>
-                                                </MudTooltip>
+                                            <div class="quasar-layout quasar-gap-2 quasar-mt-2">
+                                                <QuasarTooltip Text="@(GetAccessTooltipText("Limits joining to members of one Steam group. Use 0 to disable the group whitelist."))">
+                                                        <QuasarNumberField T="ulong" Min="0" Value="_editor.RootSettings.GroupId" ValueChanged="SetGroupId" Label="Whitelist Group ID" Hint="Dedicated server supports one group ID here. Use 0 to disable." Id="@AccessGroupIdAnchorId"/>
+                                                    
+                                                </QuasarTooltip>
+                                                <QuasarTooltip Text="@(GetAccessTooltipText("Steam IDs that receive administrator rights on this server."))">
+                                                        <QuasarTextField Multiline Lines="4" Value="@(_administratorText)" ValueChanged="SetAdministratorText" Label="Admin User IDs" Immediate="true" Hint="Comma, space, or newline separated 17-digit SteamID64 values." Id="@AccessAdministratorsAnchorId" ErrorText="@((GetSteamIdListError(_administratorText) is not null) ? GetSteamIdListError(_administratorText) : null)"/>
+                                                    
+                                                </QuasarTooltip>
+                                                <QuasarTooltip Text="@(GetAccessTooltipText("Steam IDs allowed to use reserved player slots."))">
+                                                        <QuasarTextField Multiline Lines="4" Value="@(_reservedText)" ValueChanged="SetReservedText" Label="Reserved Slot User IDs" Immediate="true" Hint="Comma, space, or newline separated 17-digit SteamID64 values." Id="@AccessReservedAnchorId" ErrorText="@((GetSteamIdListError(_reservedText) is not null) ? GetSteamIdListError(_reservedText) : null)"/>
+                                                    
+                                                </QuasarTooltip>
+                                                <QuasarTooltip Text="@(GetAccessTooltipText("Steam IDs blocked from joining this server."))">
+                                                        <QuasarTextField Multiline Lines="4" Value="@(_bannedText)" ValueChanged="SetBannedText" Label="Banned / Blacklisted User IDs" Immediate="true" Hint="Comma, space, or newline separated 17-digit SteamID64 values." Id="@AccessBannedAnchorId" ErrorText="@((GetSteamIdListError(_bannedText) is not null) ? GetSteamIdListError(_bannedText) : null)"/>
+                                                    
+                                                </QuasarTooltip>
                                             </div>
                                         </ChildContent>
-                                    </MudExpansionPanel>
+                                    </QuasarDisclosure>
                                 }
 
                                 @foreach (var category in RemainingVisibleCategories)
                                 {
                                     var categoryOptions = GetCategoryOptions(category.Key);
-                                    <MudExpansionPanel Class="configs-expansion-panel" Expanded="@IsCategoryExpanded(category.Key)" ExpandedChanged="@(expanded => SetCategoryExpanded(category.Key, expanded))" KeepContentAlive="false" @key="category.Key">
-                                        <TitleContent>
+                                    <QuasarDisclosure Class="configs-expansion-panel" Open="@IsCategoryExpanded(category.Key)" OpenChanged="@(expanded => SetCategoryExpanded(category.Key, expanded))" @key="category.Key">
+                                        <SummaryContent>
                                             <div class="quasar-layout quasar-layout-row quasar-align-center quasar-justify-spacebetween quasar-gap-3 w-100">
                                                 <div class="quasar-layout quasar-gap-0">
                                                     <h3 class="quasar-text quasar-type-subtitle1">@category.Title</h3>
                                                     <span class="quasar-text quasar-type-caption config-secondary">@category.Description</span>
                                                 </div>
-                                                <MudChip T="string" Variant="Variant.Outlined" Size="Size.Small">@categoryOptions.Count</MudChip>
+                                                <QuasarChip Size="QuasarSize.Small">@categoryOptions.Count</QuasarChip>
                                             </div>
-                                        </TitleContent>
+                                        </SummaryContent>
                                         <ChildContent>
-                                            <div class="quasar-layout quasar-gap-2 mt-2">
+                                            <div class="quasar-layout quasar-gap-2 quasar-mt-2">
                                                 @foreach (var option in categoryOptions)
                                                 {
                                                     var optionCardClass = GetOptionCssClass(option);
-                                                    <MudTooltip Placement="Placement.Top" Arrow="true" Delay="350" Inline="false">
-                                                        <TooltipContent>
-                                                            <div style="@ConfigOptionTooltipStyle">@GetOptionTooltipText(option)</div>
-                                                        </TooltipContent>
-                                                        <ChildContent>
+                                                    <QuasarTooltip Text="@(GetOptionTooltipText(option))">
                                                             <section class="quasar-panel quasar-panel-inset @optionCardClass" @key="option.PropertyName" id="@GetOptionAnchorId(option)" tabindex="-1">
                                                                 @switch (option.Kind)
                                                                 {
                                                                     case QuasarConfigOptionKind.Boolean:
-                                                                        <MudCheckBox T="bool" Value="GetBoolOption(option)" ValueChanged="@(value => SetBoolOption(option, value))" Label="@option.Label"/>
+                                                                        <QuasarCheckbox Value="GetBoolOption(option)" ValueChanged="@(value => SetBoolOption(option, value))" Label="@option.Label"/>
                                                                         break;
                                                                     case QuasarConfigOptionKind.Integer:
-                                                                        <MudNumericField T="int" Value="GetIntOption(option)" ValueChanged="@(value => SetIntOption(option, value))" Label="@option.Label" Variant="Variant.Outlined" Min="@ToIntOrDefault(option.Min, int.MinValue)" Max="@ToIntOrDefault(option.Max, int.MaxValue)" Step="@ToIntOrDefault(option.Step, 1)"/>
+                                                                        <QuasarNumberField T="int" Min="@(System.FormattableString.Invariant($"{ToIntOrDefault(option.Min, int.MinValue)}"))" Max="@(System.FormattableString.Invariant($"{ToIntOrDefault(option.Max, int.MaxValue)}"))" Step="@(System.FormattableString.Invariant($"{ToIntOrDefault(option.Step, 1)}"))" Value="GetIntOption(option)" ValueChanged="@(value => SetIntOption(option, value))" Label="@option.Label"/>
                                                                         break;
                                                                     case QuasarConfigOptionKind.Decimal:
-                                                                        <MudNumericField T="double" Value="GetDoubleOption(option)" ValueChanged="@(value => SetDoubleOption(option, value))" Label="@option.Label" Variant="Variant.Outlined" Min="@ToDoubleOrDefault(option.Min, double.MinValue)" Max="@ToDoubleOrDefault(option.Max, double.MaxValue)" Step="@ToDoubleOrDefault(option.Step, 1d)"/>
+                                                                        <QuasarNumberField T="double" Min="@(System.FormattableString.Invariant($"{ToDoubleOrDefault(option.Min, double.MinValue)}"))" Max="@(System.FormattableString.Invariant($"{ToDoubleOrDefault(option.Max, double.MaxValue)}"))" Step="@(System.FormattableString.Invariant($"{ToDoubleOrDefault(option.Step, 1d)}"))" Value="GetDoubleOption(option)" ValueChanged="@(value => SetDoubleOption(option, value))" Label="@option.Label"/>
                                                                         break;
                                                                     case QuasarConfigOptionKind.SelectInteger:
-                                                                        <MudSelect T="int" Value="GetIntOption(option)" ValueChanged="@(value => SetIntOption(option, value))" Label="@option.Label" Variant="Variant.Outlined">
+                                                                        <QuasarSelect T="int" Value="GetIntOption(option)" ValueChanged="@(value => SetIntOption(option, value))" Label="@option.Label">
                                                                             @foreach (var choice in option.SelectOptions)
                                                                             {
-                                                                                <MudSelectItem T="int" Value="@choice.Value">@choice.Label</MudSelectItem>
+                                                                                <QuasarSelectItem T="int" Value="@choice.Value">@choice.Label</QuasarSelectItem>
                                                                             }
-                                                                        </MudSelect>
+                                                                        </QuasarSelect>
                                                                         break;
                                                                     case QuasarConfigOptionKind.SelectText:
-                                                                        <MudSelect T="string" Value="GetStringOption(option)" ValueChanged="@(value => SetStringOption(option, value ?? string.Empty))" Label="@option.Label" Variant="Variant.Outlined">
+                                                                        <QuasarSelect T="string" Value="GetStringOption(option)" ValueChanged="@(value => SetStringOption(option, value ?? string.Empty))" Label="@option.Label">
                                                                             @foreach (var choice in option.SelectTextOptions)
                                                                             {
-                                                                                <MudSelectItem T="string" Value="@choice.Value">@choice.Label</MudSelectItem>
+                                                                                <QuasarSelectItem T="string" Value="@choice.Value">@choice.Label</QuasarSelectItem>
                                                                             }
-                                                                        </MudSelect>
+                                                                        </QuasarSelect>
                                                                         break;
                                                                     case QuasarConfigOptionKind.LongText:
-                                                                        <MudTextField T="string" Value="GetStringOption(option)" ValueChanged="@(value => SetStringOption(option, value ?? string.Empty))" Label="@option.Label" Variant="Variant.Outlined" Lines="3" Sizing="InputSizing.Auto" MaxLines="10000"/>
+                                                                        <QuasarTextField Multiline Lines="3" Value="@(GetStringOption(option))" ValueChanged="@(value => SetStringOption(option, value ?? string.Empty))" Label="@option.Label"/>
                                                                         break;
                                                                     case QuasarConfigOptionKind.KeyValueText:
-                                                                        <MudTextField T="string" Value="GetKeyValueTextOption(option)" ValueChanged="@(value => SetKeyValueTextOption(option, value ?? string.Empty))" Label="@option.Label" Variant="Variant.Outlined" Lines="8" Sizing="InputSizing.Auto" MaxLines="10000"/>
+                                                                        <QuasarTextField Multiline Lines="8" Value="@(GetKeyValueTextOption(option))" ValueChanged="@(value => SetKeyValueTextOption(option, value ?? string.Empty))" Label="@option.Label"/>
                                                                         break;
                                                                     default:
-                                                                        <MudTextField T="string" Value="GetStringOption(option)" ValueChanged="@(value => SetStringOption(option, value ?? string.Empty))" Label="@option.Label" Variant="Variant.Outlined"/>
+                                                                        <QuasarTextField Value="@(GetStringOption(option))" ValueChanged="@(value => SetStringOption(option, value ?? string.Empty))" Label="@option.Label"/>
                                                                         break;
                                                                 }
 
                                                                 @if (!string.IsNullOrWhiteSpace(option.HelperText))
                                                                 {
-                                                                    <span class="quasar-text quasar-type-caption d-block mt-2 config-secondary">@option.HelperText</span>
+                                                                    <span class="quasar-text quasar-type-caption quasar-d-block quasar-mt-2 config-secondary">@option.HelperText</span>
                                                                 }
                                                             </section>
-                                                        </ChildContent>
-                                                    </MudTooltip>
+                                                        
+                                                    </QuasarTooltip>
                                                 }
                                             </div>
                                         </ChildContent>
-                                    </MudExpansionPanel>
+                                    </QuasarDisclosure>
                                 }
-                            </MudExpansionPanels>
+                            </div>
                         }
                         </section>
                         }
-                    </MudTabPanel>
+                    </QuasarTabPanel>
 
-                    <MudTabPanel Text="Plugins">
+                    <QuasarTabPanel Title="Plugins">
                         @if (IsConfigTabActive(PluginsTabIndex))
                         {
-                        <section class="quasar-panel quasar-square server-card pa-4">
-                        <MudExpansionPanels MultiExpansion="false" Elevation="0" Outlined="true" Dense="true" Class="configs-expansion-panels mb-4">
-                            <MudExpansionPanel Class="configs-expansion-panel" Expanded="@IsPluginPanelExpanded(PluginListPanelKey)" ExpandedChanged="@(expanded => SetPluginPanelExpandedAsync(PluginListPanelKey, expanded))" KeepContentAlive="false">
-                                <TitleContent>
+                        <section class="quasar-panel quasar-square server-card quasar-pa-4">
+                        <div class="quasar-disclosures configs-expansion-panels quasar-mb-4">
+                            <QuasarDisclosure Class="configs-expansion-panel" Open="@IsPluginPanelExpanded(PluginListPanelKey)" OpenChanged="@(expanded => SetPluginPanelExpandedAsync(PluginListPanelKey, expanded))">
+                                <SummaryContent>
                                     <div class="quasar-layout quasar-layout-row quasar-align-center quasar-gap-1">
                                         <h3 class="quasar-text quasar-type-subtitle2">Plugins to load</h3>
-                                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@_editor.Plugins.Count</MudChip>
+                                        <QuasarChip Size="QuasarSize.Small">@_editor.Plugins.Count</QuasarChip>
                                     </div>
-                                </TitleContent>
+                                </SummaryContent>
                                 <ChildContent>
-                                    <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-gap-2 mb-3 mt-2">
-                                        <MudTextField
+                                    <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-gap-2 quasar-mb-3 quasar-mt-2">
+                                        <QuasarTextField
+                                            StartIcon="@QuasarIcons.Search"
                                             @bind-Value="_pluginSearch"
                                             Label="Filter selected plugins"
-                                            Variant="Variant.Outlined"
                                             Immediate="true"
-                                            Adornment="Adornment.Start"
-                                            AdornmentIcon="@Icons.Material.Filled.Search"
                                             Class="configs-search-field" />
                                     </div>
 
-                                    <MudTable T="QuasarPluginSelection" Dense="true" Hover="true" Breakpoint="Breakpoint.Sm" Items="FilteredPlugins">
+                                    <QuasarTable T="QuasarPluginSelection" Dense="true" Hover="true" NarrowLayout="QuasarTableNarrowLayout.Stack" Breakpoint="QuasarBreakpoint.Small" Items="FilteredPlugins" ShowPager="false">
                                         <HeaderContent>
-                                            <MudTh>Name</MudTh>
-                                            <MudTh>Debug build</MudTh>
-                                            <MudTh Class="quasar-actions-column"><span class="quasar-visually-hidden">Actions</span></MudTh>
+                                            <QuasarTableColumn Title="Name" />
+                                            <QuasarTableColumn Title="Debug build" />
+                                            <QuasarTableColumn Title="Actions" Class="quasar-actions-column"><span class="quasar-visually-hidden">Actions</span></QuasarTableColumn>
                                         </HeaderContent>
                                         <RowTemplate>
                                             @{
                                                 var devFolder = GetDevFolderForPlugin(context.PluginId);
                                             }
-                                            <MudTd DataLabel="Name">
+                                            <QuasarTableCell Label="Name">
                                                 <div class="quasar-layout quasar-gap-0">
                                                     <h3 class="quasar-text quasar-type-subtitle2">@context.DisplayName</h3>
                                                     <span class="quasar-text quasar-type-caption config-secondary mono">@context.PluginId</span>
@@ -446,95 +413,88 @@ else
                                                         }
                                                     }
                                                 </div>
-                                            </MudTd>
-                                            <MudTd DataLabel="Debug build">
+                                            </QuasarTableCell>
+                                            <QuasarTableCell Label="Debug build">
                                                 @if (devFolder is not null)
                                                 {
-                                                    <MudCheckBox T="bool"
+                                                    <QuasarCheckbox
                                                                  Value="@devFolder.DebugBuild"
                                                                  ValueChanged="@(value => SetDevFolderDebugAsync(devFolder, value))"
-                                                                 Color="Color.Primary"
                                                                  Label="Debug" />
                                                 }
-                                            </MudTd>
-                                            <MudTd DataLabel="" Class="quasar-actions-column">
+                                            </QuasarTableCell>
+                                            <QuasarTableCell Label="" Class="quasar-actions-column">
                                                 <div class="plugin-actions">
                                                     @if (!string.IsNullOrWhiteSpace(GetPluginSourceUrl(context)))
                                                     {
-                                                        <MudTooltip Text="Open GitHub repository">
-                                                            <MudIconButton Icon="@Icons.Material.Filled.OpenInNew" Color="Color.Default" Href="@GetPluginSourceUrl(context)" Target="_blank" Size="Size.Small" />
-                                                        </MudTooltip>
+                                                        <QuasarIconButton Label="Open GitHub repository" Icon="@QuasarIcons.OpenInNew" Href="@GetPluginSourceUrl(context)" Target="_blank" />
                                                     }
-                                                    <MudTooltip Text="Remove plugin">
-                                                        <MudIconButton Icon="@Icons.Material.Filled.DeleteOutline" Color="Color.Error" OnClick="@(() => RemovePluginAsync(context.PluginId))" Size="Size.Small" />
-                                                    </MudTooltip>
+                                                    <QuasarIconButton Label="Remove plugin" Icon="@QuasarIcons.DeleteOutline" Class="quasar-tone-error" OnClick="@(() => RemovePluginAsync(context.PluginId))" />
                                                 </div>
-                                            </MudTd>
+                                            </QuasarTableCell>
                                         </RowTemplate>
-                                        <NoRecordsContent>
-                                            <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Class="ma-4">
+                                        <EmptyContent>
+                                            <QuasarInlineNotice Severity="QuasarSeverity.Info" Class="quasar-ma-4">
                                                 @(_editor.Plugins.Count == 0 ? "No plugins selected." : "No plugins match current search.")
-                                            </MudAlert>
-                                        </NoRecordsContent>
-                                    </MudTable>
+                                            </QuasarInlineNotice>
+                                        </EmptyContent>
+                                    </QuasarTable>
                                 </ChildContent>
-                            </MudExpansionPanel>
+                            </QuasarDisclosure>
 
-                            <MudExpansionPanel Class="configs-expansion-panel" Expanded="@IsPluginPanelExpanded(PluginCatalogPanelKey)" ExpandedChanged="@(expanded => SetPluginPanelExpandedAsync(PluginCatalogPanelKey, expanded))" KeepContentAlive="false">
-                                <TitleContent>
+                            <QuasarDisclosure Class="configs-expansion-panel" Open="@IsPluginPanelExpanded(PluginCatalogPanelKey)" OpenChanged="@(expanded => SetPluginPanelExpandedAsync(PluginCatalogPanelKey, expanded))">
+                                <SummaryContent>
                                     <div class="quasar-layout quasar-layout-row quasar-align-center quasar-gap-1">
                                         <h3 class="quasar-text quasar-type-subtitle2">Plugin catalog</h3>
-                                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@FilteredCatalogEntries.Count</MudChip>
+                                        <QuasarChip Size="QuasarSize.Small">@FilteredCatalogEntries.Count</QuasarChip>
                                     </div>
-                                </TitleContent>
+                                </SummaryContent>
                                 <ChildContent>
-                                    <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-gap-2 mb-4 mt-2">
-                                        <MudTextField
+                                    <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-gap-2 quasar-mb-4 quasar-mt-2">
+                                        <QuasarTextField
+                                            StartIcon="@QuasarIcons.Search"
                                             @bind-Value="_pluginSearch"
                                             Label="Search plugin catalog"
-                                            Variant="Variant.Outlined"
                                             Immediate="true"
-                                            Adornment="Adornment.Start"
-                                            AdornmentIcon="@Icons.Material.Filled.Search"
                                             Class="configs-search-field configs-search-field-compact" />
                                         @if (GlobalDevFolders.Count > 0)
                                         {
-                                            <MudCheckBox T="bool" @bind-Value="_showDevFolderPlugins" Color="Color.Primary" Label="Show dev folders" />
+                                            <QuasarCheckbox @bind-Value="_showDevFolderPlugins" Label="Show dev folders" />
                                         }
-                                        <MudButton Variant="Variant.Outlined" Color="Color.Default" OnClick="@(() => RefreshPluginCatalogAsync())" Disabled="@_catalogRefreshing">
+                                        <QuasarButton OnClick="@(() => RefreshPluginCatalogAsync())" Disabled="@_catalogRefreshing">
                                             @(_catalogRefreshing ? "Refreshing..." : "Refresh Catalog")
-                                        </MudButton>
-                                        <MudChip T="string" Variant="Variant.Outlined">Selected @_editor.Plugins.Count</MudChip>
+                                        </QuasarButton>
+                                        <QuasarChip>Selected @_editor.Plugins.Count</QuasarChip>
                                     </div>
 
                                     @if (CatalogEntries.Count == 0)
                                     {
-                                        <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+                                        <QuasarInlineNotice Severity="QuasarSeverity.Info">
                                             Plugin catalog empty. Refresh to download the plugin hubs.
-                                        </MudAlert>
+                                        </QuasarInlineNotice>
                                     }
                                     else if (SelectableCatalogEntryCount == 0 && HasHiddenCatalogEntries)
                                     {
-                                        <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+                                        <QuasarInlineNotice Severity="QuasarSeverity.Info">
                                             The plugin hubs currently expose only hidden or automatic plugins. They are not selectable manually.
-                                        </MudAlert>
+                                        </QuasarInlineNotice>
                                     }
                                     else
                                     {
-                                        <MudTable T="QuasarPluginCatalogEntry" Dense="true" Hover="true" Breakpoint="Breakpoint.Md" Items="FilteredCatalogEntries">
+                                        <QuasarTable T="QuasarPluginCatalogEntry" Dense="true" Hover="true" NarrowLayout="QuasarTableNarrowLayout.Stack" Breakpoint="QuasarBreakpoint.Medium" Items="FilteredCatalogEntries" ShowPager="false">
                                             <HeaderContent>
-                                                <MudTh>Use</MudTh>
-                                                <MudTh>Author</MudTh>
-                                                <MudTh>Name</MudTh>
-                                                <MudTh>Description</MudTh>
-                                                <MudTh Class="quasar-actions-column"><span class="quasar-visually-hidden">Actions</span></MudTh>
+                                                <QuasarTableColumn Title="Use" />
+                                                <QuasarTableColumn Title="Author" />
+                                                <QuasarTableColumn Title="Name" />
+                                                <QuasarTableColumn Title="Description" />
+                                                <QuasarTableColumn Title="Actions" Class="quasar-actions-column"><span class="quasar-visually-hidden">Actions</span></QuasarTableColumn>
                                             </HeaderContent>
                                             <RowTemplate>
-                                                <MudTd DataLabel="Use">
-                                                    <MudCheckBox @key="context.PluginId" T="bool" Value="IsPluginSelected(context.PluginId)" ValueChanged="@(value => SetPluginSelection(context, value))" />
-                                                </MudTd>
-                                                <MudTd DataLabel="Author">@context.Author</MudTd>
-                                                <MudTd DataLabel="Name">
+                                                <QuasarTableCell Label="Use">
+                                                    <QuasarCheckbox @key="context.PluginId" Value="IsPluginSelected(context.PluginId)" ValueChanged="@(value => SetPluginSelection(context, value))" />
+                                                </QuasarTableCell>
+                                                <QuasarTableCell Label="Author">@context.Author</QuasarTableCell>
+                                                <QuasarTableCell Label="Name">
                                                     <div class="quasar-layout quasar-gap-0">
                                                         <h3 class="quasar-text quasar-type-subtitle2">@context.FriendlyName</h3>
                                                         <span class="quasar-text quasar-type-caption config-secondary mono">@context.PluginId</span>
@@ -551,114 +511,107 @@ else
                                                             @HubCaption(context)
                                                         }
                                                     </div>
-                                                </MudTd>
-                                                <MudTd DataLabel="Description">
+                                                </QuasarTableCell>
+                                                <QuasarTableCell Label="Description">
                                                     <p class="quasar-text quasar-type-body2 plugin-description-line">@GetPluginTooltipText(context)</p>
-                                                </MudTd>
-                                                <MudTd DataLabel="" Class="quasar-actions-column">
+                                                </QuasarTableCell>
+                                                <QuasarTableCell Label="" Class="quasar-actions-column">
                                                     <div class="plugin-actions">
                                                         @if (ShouldShowPluginDescriptionDialog(context))
                                                         {
-                                                            <MudTooltip Text="Show full description">
-                                                                <MudIconButton
-                                                                    Icon="@Icons.Material.Filled.MoreHoriz"
-                                                                    Color="Color.Default"
-                                                                    Size="Size.Small"
-                                                                    Class="plugin-description-more"
+                                                            <QuasarTooltip Text="Show full description">
+                                                                <QuasarIconButton Label="More horiz"
+                                                                    Icon="@QuasarIcons.MoreHoriz" Class="plugin-description-more"
                                                                     OnClick="@(() => ShowPluginDescriptionAsync(context))" />
-                                                            </MudTooltip>
+                                                            </QuasarTooltip>
                                                         }
                                                         @if (!string.IsNullOrWhiteSpace(GetPluginSourceUrl(context)))
                                                         {
-                                                            <MudTooltip Text="Open GitHub repository">
-                                                                <MudIconButton Icon="@Icons.Material.Filled.OpenInNew" Color="Color.Default" Href="@GetPluginSourceUrl(context)" Target="_blank" Size="Size.Small" />
-                                                            </MudTooltip>
+                                                            <QuasarIconButton Label="Open GitHub repository" Icon="@QuasarIcons.OpenInNew" Href="@GetPluginSourceUrl(context)" Target="_blank" />
                                                         }
                                                     </div>
-                                                </MudTd>
+                                                </QuasarTableCell>
                                             </RowTemplate>
-                                            <NoRecordsContent>
-                                                <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Class="ma-4">
+                                            <EmptyContent>
+                                                <QuasarInlineNotice Severity="QuasarSeverity.Info" Class="quasar-ma-4">
                                                     No plugin catalog entries match current search.
-                                                </MudAlert>
-                                            </NoRecordsContent>
-                                        </MudTable>
+                                                </QuasarInlineNotice>
+                                            </EmptyContent>
+                                        </QuasarTable>
                                     }
                                 </ChildContent>
-                            </MudExpansionPanel>
+                            </QuasarDisclosure>
 
-                            <MudExpansionPanel Class="configs-expansion-panel" Text="Advanced/manual plugin setup" Expanded="@IsPluginPanelExpanded(AdvancedPluginsPanelKey)" ExpandedChanged="@(expanded => SetPluginPanelExpandedAsync(AdvancedPluginsPanelKey, expanded))" KeepContentAlive="false">
+                            <QuasarDisclosure Class="configs-expansion-panel" Summary="Advanced/manual plugin setup" Open="@IsPluginPanelExpanded(AdvancedPluginsPanelKey)" OpenChanged="@(expanded => SetPluginPanelExpandedAsync(AdvancedPluginsPanelKey, expanded))">
                                 <ChildContent>
-                                    <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-end quasar-gap-1 mt-2">
-                                        <MudTextField @bind-Value="_customPluginId" Label="Add custom plugin ID" Variant="Variant.Outlined" Immediate="true" />
-                                        <MudButton Variant="Variant.Outlined" Color="Color.Default" OnClick="AddCustomPlugin" Disabled="@string.IsNullOrWhiteSpace(_customPluginId)">
+                                    <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-end quasar-gap-1 quasar-mt-2">
+                                        <QuasarTextField @bind-Value="_customPluginId" Label="Add custom plugin ID" Immediate="true" />
+                                        <QuasarButton OnClick="AddCustomPlugin" Disabled="@string.IsNullOrWhiteSpace(_customPluginId)">
                                             Add Custom
-                                        </MudButton>
+                                        </QuasarButton>
                                     </div>
                                 </ChildContent>
-                            </MudExpansionPanel>
-                        </MudExpansionPanels>
+                            </QuasarDisclosure>
+                        </div>
                         </section>
                         }
-                    </MudTabPanel>
+                    </QuasarTabPanel>
 
-                    <MudTabPanel Text="Mods" Disabled="@IsModsTabLocked" ToolTip="@ModsTabTooltip">
+                    <QuasarTabPanel Title="Mods" Disabled="@IsModsTabLocked" Tooltip="@ModsTabTooltip">
                         @if (IsConfigTabActive(ModsTabIndex))
                         {
-                        <section class="quasar-panel quasar-square server-card pa-4">
-                        <MudExpansionPanels MultiExpansion="false" Elevation="0" Outlined="true" Dense="true" Class="configs-expansion-panels mb-4">
-                            <MudExpansionPanel Class="configs-expansion-panel" Expanded="@IsModPanelExpanded(ModListPanelKey)" ExpandedChanged="@(expanded => SetModPanelExpanded(ModListPanelKey, expanded))" KeepContentAlive="false">
-                                <TitleContent>
+                        <section class="quasar-panel quasar-square server-card quasar-pa-4">
+                        <div class="quasar-disclosures configs-expansion-panels quasar-mb-4">
+                            <QuasarDisclosure Class="configs-expansion-panel" Open="@IsModPanelExpanded(ModListPanelKey)" OpenChanged="@(expanded => SetModPanelExpanded(ModListPanelKey, expanded))">
+                                <SummaryContent>
                                     <div class="quasar-layout quasar-layout-row quasar-align-center quasar-gap-1">
                                         <h3 class="quasar-text quasar-type-subtitle2">Mod list</h3>
-                                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@FilteredMods.Count</MudChip>
+                                        <QuasarChip Size="QuasarSize.Small">@FilteredMods.Count</QuasarChip>
                                     </div>
-                                </TitleContent>
+                                </SummaryContent>
                                 <ChildContent>
-                                <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-gap-2 mb-3 mt-2">
-                                    <MudTextField
+                                <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-gap-2 quasar-mb-3 quasar-mt-2">
+                                    <QuasarTextField
+                                        StartIcon="@QuasarIcons.Search"
                                         @bind-Value="_modSearch"
                                         Label="Filter selected mods"
-                                        Variant="Variant.Outlined"
                                         Immediate="true"
-                                        Adornment="Adornment.Start"
-                                        AdornmentIcon="@Icons.Material.Filled.Search"
                                         Class="configs-search-field" />
-                                    <MudChip T="string" Variant="Variant.Outlined">Selected mods @FilteredMods.Count</MudChip>
-                                    <MudButton Variant="Variant.Outlined"
-                                               Color="Color.Primary"
-                                               StartIcon="@Icons.Material.Filled.MergeType"
+                                    <QuasarChip>Selected mods @FilteredMods.Count</QuasarChip>
+                                    <QuasarButton
+                                               StartIcon="@QuasarIcons.MergeType"
+                                               Tone="QuasarTone.Primary"
                                                OnClick="MergeModsFromWorldTemplateAsync">
                                         Merge from World Template
-                                    </MudButton>
-                                    <MudButton Variant="Variant.Outlined"
-                                               Color="Color.Secondary"
-                                               StartIcon="@Icons.Material.Filled.Sort"
-                                               title="Sort dependencies and save all pending profile changes."
+                                    </QuasarButton>
+                                    <QuasarButton
+                                               StartIcon="@QuasarIcons.Sort"
+                                               Tone="QuasarTone.Secondary"
                                                OnClick="AutoSortModDependenciesAsync"
-                                               Disabled="@(_modDependencyCheckRunning || _editor?.Mods.Count == 0 || !_snapshot.HasWebApiKey)">
+                                               Disabled="@(_modDependencyCheckRunning || _editor?.Mods.Count == 0 || !_snapshot.HasWebApiKey)"
+                                               title="Sort dependencies and save all pending profile changes.">
                                         @(_modDependencyCheckRunning ? "Checking Dependencies..." : "Auto Sort Dependencies")
-                                    </MudButton>
-                                    <MudButton Variant="Variant.Outlined"
-                                               Color="Color.Warning"
-                                               StartIcon="@Icons.Material.Filled.DeleteSweep"
+                                    </QuasarButton>
+                                    <QuasarButton
+                                               StartIcon="@QuasarIcons.DeleteSweep"
+                                               Tone="QuasarTone.Warning"
                                                OnClick="RemoveDeadModsAsync"
                                                Disabled="@(_deadModCleanupRunning || _editor?.Mods.Count == 0)">
                                         @(_deadModCleanupRunning ? "Checking Mods..." : "Remove Dead Mods")
-                                    </MudButton>
+                                    </QuasarButton>
                                 </div>
 
                                 @if (_modDependencyTreeRows.Count > 0)
                                 {
-                                    <MudExpansionPanels MultiExpansion="false" Elevation="0" Outlined="true" Dense="true" Class="mod-dependency-outline-panels">
-                                        <MudExpansionPanel Class="configs-expansion-panel mod-dependency-outline-panel" KeepContentAlive="false">
-                                            <TitleContent>
+                                    <div class="quasar-disclosures mod-dependency-outline-panels">
+                                        <QuasarDisclosure Class="configs-expansion-panel mod-dependency-outline-panel">
+                                            <SummaryContent>
                                                 <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-gap-1">
-                                                    <QuasarIcon Icon="@Icons.Material.Filled.AccountTree" TrustedMarkup="true" />
+                                                    <QuasarIcon Icon="@QuasarIcons.AccountTree" TrustedMarkup="true" />
                                                     <h3 class="quasar-text quasar-type-subtitle2">Dependency outline</h3>
-                                                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@_modDependencyTreeRows.Count row(s)</MudChip>
+                                                    <QuasarChip Size="QuasarSize.Small">@_modDependencyTreeRows.Count row(s)</QuasarChip>
                                                 </div>
-                                            </TitleContent>
+                                            </SummaryContent>
                                             <ChildContent>
                                                 <div class="mod-dependency-tree" role="tree" aria-label="Workshop mod dependency tree">
                                                     @for (var rowIndex = 0; rowIndex < _modDependencyTreeRows.Count; rowIndex++)
@@ -679,26 +632,26 @@ else
                                                                     <h3 class="quasar-text quasar-type-subtitle2 mod-dependency-tree-name">@row.DisplayName</h3>
                                                                     @if (row.IsRoot)
                                                                     {
-                                                                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">Root</MudChip>
+                                                                        <QuasarChip Size="QuasarSize.Small">Root</QuasarChip>
                                                                     }
                                                                     @if (row.IsDependency)
                                                                     {
-                                                                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Info">Dependency</MudChip>
+                                                                        <QuasarChip Tone="QuasarTone.Info" Size="QuasarSize.Small">Dependency</QuasarChip>
                                                                     }
                                                                     @if (row.IsAlreadyListed && !row.IsCycle)
                                                                     {
-                                                                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Default">Already listed</MudChip>
+                                                                        <QuasarChip Size="QuasarSize.Small">Already listed</QuasarChip>
                                                                     }
                                                                     @if (row.IsCycle)
                                                                     {
-                                                                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Error">Cycle</MudChip>
+                                                                        <QuasarChip Tone="QuasarTone.Error" Size="QuasarSize.Small">Cycle</QuasarChip>
                                                                     }
                                                                 </div>
                                                                 <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-gap-1 mod-dependency-tree-meta">
                                                                     <span class="quasar-text quasar-type-caption mono">@row.WorkshopId</span>
                                                                     @if (row.IsCycle)
                                                                     {
-                                                                        <span class="quasar-text quasar-type-caption quasar-tone-@((Color.Error).ToString().ToLowerInvariant())">Cycles back to @row.CycleTargetId</span>
+                                                                        <span class="quasar-text quasar-type-caption quasar-tone-@((QuasarTone.Error).ToString().ToLowerInvariant())">Cycles back to @row.CycleTargetId</span>
                                                                     }
                                                                 </div>
                                                             </div>
@@ -706,30 +659,29 @@ else
                                                     }
                                                 </div>
                                             </ChildContent>
-                                        </MudExpansionPanel>
-                                    </MudExpansionPanels>
+                                        </QuasarDisclosure>
+                                    </div>
                                 }
 
                                 @if (!string.IsNullOrWhiteSpace(_deadModCleanupSummary))
                                 {
-                                    <MudAlert Severity="@(_deadModCleanupRemoved.Count > 0 ? Severity.Success : Severity.Info)"
-                                              Variant="Variant.Outlined"
-                                              Class="mb-3">
+                                    <QuasarInlineNotice Severity="@(_deadModCleanupRemoved.Count > 0 ? QuasarSeverity.Success : QuasarSeverity.Info)"
+                                              Class="quasar-mb-3">
                                         <p class="quasar-text quasar-type-body2">@_deadModCleanupSummary</p>
                                         @if (_deadModCleanupRemoved.Count > 0)
                                         {
-                                            <span class="quasar-text quasar-type-caption mt-1">
+                                            <span class="quasar-text quasar-type-caption quasar-mt-1">
                                                 Removed: @FormatModListSummary(_deadModCleanupRemoved)
                                             </span>
                                         }
-                                    </MudAlert>
+                                    </QuasarInlineNotice>
                                 }
 
                                 @if (FilteredMods.Count == 0)
                                 {
-                                    <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Class="ma-4">
+                                    <QuasarInlineNotice Severity="QuasarSeverity.Info" Class="quasar-ma-4">
                                         No mods match current search.
-                                    </MudAlert>
+                                    </QuasarInlineNotice>
                                 }
                                 else
                                 {
@@ -740,21 +692,20 @@ else
                                             <div role="columnheader">Workshop ID</div>
                                             <div role="columnheader" class="quasar-actions-column"><span class="quasar-visually-hidden">Actions</span></div>
                                         </div>
-                                        <MudDropContainer T="QuasarModSelection"
-                                                          Items="FilteredMods"
-                                                          ItemsSelector="@((mod, zone) => true)"
-                                                          ItemDropped="HandleModDropped"
-                                                          ItemDraggingClass="mod-load-order-row-dragging">
-                                            <ChildContent>
-                                                <MudDropZone T="QuasarModSelection"
-                                                             Identifier="@ModLoadOrderDropZone"
-                                                             AllowReorder="true"
-                                                             Class="mod-load-order-zone" />
-                                            </ChildContent>
-                                            <ItemRenderer>
-                                                <div class="mod-load-order-row" role="row" @key="context.WorkshopId">
+                                        <div class="mod-load-order-zone" role="rowgroup">
+                                            @{ var orderedMods = FilteredMods; }
+                                            @for (var index = 0; index < orderedMods.Count; index++)
+                                            {
+                                                var position = index;
+                                                var context = orderedMods[position];
+                                                <div class="mod-load-order-row @(_draggedModId == context.WorkshopId ? "mod-load-order-row-dragging" : null)" role="row" @key="context.WorkshopId"
+                                                     draggable="true" data-quasar-drag
+                                                     @ondragstart="@(() => _draggedModId = context.WorkshopId)"
+                                                     @ondragend="@(() => _draggedModId = null)"
+                                                     @ondragover:preventDefault
+                                                     @ondrop="@(() => DropModAt(position))">
                                                     <div class="mod-load-order-priority" role="cell">
-                                                        <QuasarIcon Icon="@Icons.Material.Filled.DragIndicator" TrustedMarkup="true" Class="mod-load-order-drag-icon" />
+                                                        <QuasarIcon Icon="@QuasarIcons.DragIndicator" TrustedMarkup="true" Class="mod-load-order-drag-icon" />
                                                         <span class="quasar-text quasar-type-caption">@GetModLoadOrderLabel(context.WorkshopId)</span>
                                                     </div>
                                                     <div role="cell">
@@ -762,108 +713,105 @@ else
                                                             <h3 class="quasar-text quasar-type-subtitle2">@context.DisplayName</h3>
                                                             @if (context.IsDependency)
                                                             {
-                                                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Info">Dependency</MudChip>
+                                                                <QuasarChip Tone="QuasarTone.Info" Size="QuasarSize.Small">Dependency</QuasarChip>
                                                             }
                                                         </div>
                                                     </div>
                                                     <div role="cell" class="mono">@context.WorkshopId</div>
                                                     <div role="cell" class="quasar-actions-column">
                                                         <div class="plugin-actions">
-                                                            <MudTooltip Text="Remove mod">
-                                                                <MudIconButton Icon="@Icons.Material.Filled.DeleteOutline"
-                                                                               Color="Color.Error"
-                                                                               Size="Size.Small"
+                                                            <QuasarIconButton Label="Move up" Icon="@QuasarIcons.KeyboardArrowUp" Disabled="@(position == 0)"
+                                                                               OnClick="@(() => MoveModToVisibleIndex(context.WorkshopId, position - 1))" />
+                                                            <QuasarIconButton Label="Move down" Icon="@QuasarIcons.KeyboardArrowDown" Disabled="@(position >= orderedMods.Count - 1)"
+                                                                               OnClick="@(() => MoveModToVisibleIndex(context.WorkshopId, position + 1))" />
+                                                            <QuasarIconButton Label="Remove mod" Icon="@QuasarIcons.DeleteOutline" Class="quasar-tone-error"
                                                                                OnClick="@(() => RemoveModAsync(context.WorkshopId))" />
-                                                            </MudTooltip>
                                                         </div>
                                                     </div>
                                                 </div>
-                                            </ItemRenderer>
-                                        </MudDropContainer>
+                                            }
+                                        </div>
                                     </div>
                                 }
                                 </ChildContent>
-                            </MudExpansionPanel>
+                            </QuasarDisclosure>
 
-                            <MudExpansionPanel Class="configs-expansion-panel" Expanded="@IsModPanelExpanded(WorkshopPanelKey)" ExpandedChanged="@(expanded => SetModPanelExpanded(WorkshopPanelKey, expanded))" KeepContentAlive="false">
-                                <TitleContent>
+                            <QuasarDisclosure Class="configs-expansion-panel" Open="@IsModPanelExpanded(WorkshopPanelKey)" OpenChanged="@(expanded => SetModPanelExpanded(WorkshopPanelKey, expanded))">
+                                <SummaryContent>
                                     <div class="quasar-layout quasar-layout-row quasar-align-center quasar-gap-1">
                                         <h3 class="quasar-text quasar-type-subtitle2">Steam Workshop</h3>
-                                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@_workshopResults.Count result(s)</MudChip>
+                                        <QuasarChip Size="QuasarSize.Small">@_workshopResults.Count result(s)</QuasarChip>
                                     </div>
-                                </TitleContent>
+                                </SummaryContent>
                                 <ChildContent>
-                                <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-gap-2 mb-4 mt-2">
-                                    <MudTextField
+                                <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-gap-2 quasar-mb-4 quasar-mt-2">
+                                    <QuasarTextField
+                                        StartIcon="@QuasarIcons.Search"
                                         @bind-Value="_workshopSearchText"
                                         Label="Search Steam Workshop mods"
-                                        Variant="Variant.Outlined"
                                         Immediate="true"
-                                        Adornment="Adornment.Start"
-                                        AdornmentIcon="@Icons.Material.Filled.Search"
-                                        OnKeyDown="HandleWorkshopSearchKeyDown"
-                                        Class="configs-search-field" />
-                                    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SearchWorkshopModsAsync" Disabled="@(!_snapshot.HasWebApiKey || _workshopSearchLoading)" StartIcon="@Icons.Material.Filled.Search">
+                                        Class="configs-search-field"
+                                        OnKeyDown="HandleWorkshopSearchKeyDown" />
+                                    <QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary" OnClick="SearchWorkshopModsAsync" Disabled="@(!_snapshot.HasWebApiKey || _workshopSearchLoading)" StartIcon="@QuasarIcons.Search">
                                         @(_workshopSearchLoading ? "Searching..." : "Search Workshop")
-                                    </MudButton>
-                                    <MudButton Variant="Variant.Outlined" Color="Color.Default" OnClick="LoadPopularWorkshopModsAsync" Disabled="@(!_snapshot.HasWebApiKey || _workshopSearchLoading)" StartIcon="@Icons.Material.Filled.Whatshot">
+                                    </QuasarButton>
+                                    <QuasarButton OnClick="LoadPopularWorkshopModsAsync" Disabled="@(!_snapshot.HasWebApiKey || _workshopSearchLoading)" StartIcon="@QuasarIcons.Whatshot">
                                         Popular Mods
-                                    </MudButton>
-                                    <MudChip T="string" Variant="Variant.Outlined" Color="@(_snapshot.HasWebApiKey ? Color.Success : Color.Warning)" Icon="@(_snapshot.HasWebApiKey ? Icons.Material.Filled.Key : Icons.Material.Filled.KeyOff)">
+                                    </QuasarButton>
+                                    <QuasarChip Tone="@(_snapshot.HasWebApiKey ? QuasarTone.Success : QuasarTone.Warning)" Icon="@(_snapshot.HasWebApiKey ? QuasarIcons.Key : QuasarIcons.KeyOff)">
                                         @(_snapshot.HasWebApiKey ? "Workshop API key set" : "Workshop API key needed")
-                                    </MudChip>
-                                    <MudButton Variant="Variant.Outlined" Color="Color.Default" OnClick="OpenWorkshopApiKeyDialogAsync" StartIcon="@Icons.Material.Filled.Key">
+                                    </QuasarChip>
+                                    <QuasarButton OnClick="OpenWorkshopApiKeyDialogAsync" StartIcon="@QuasarIcons.Key">
                                         @(_snapshot.HasWebApiKey ? "Update API Key" : "Add API Key")
-                                    </MudButton>
-                                    <MudButton Variant="Variant.Outlined" Color="Color.Default" OnClick="OpenSteamAccountDialogAsync" StartIcon="@Icons.Material.Filled.AccountCircle">
+                                    </QuasarButton>
+                                    <QuasarButton OnClick="OpenSteamAccountDialogAsync" StartIcon="@QuasarIcons.AccountCircle">
                                         @(string.IsNullOrWhiteSpace(_snapshot.SteamUsername) ? "Add SteamCMD account" : "Update SteamCMD account")
-                                    </MudButton>
+                                    </QuasarButton>
                                 </div>
 
                                 @if (!string.IsNullOrWhiteSpace(_workshopSearchError))
                                 {
-                                    <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Class="mb-4">
+                                    <QuasarInlineNotice Severity="QuasarSeverity.Warning" Class="quasar-mb-4">
                                         @_workshopSearchError
-                                    </MudAlert>
+                                    </QuasarInlineNotice>
                                 }
                                 else if (_workshopSearchLoading)
                                 {
-                                    <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="mb-4" />
+                                    <QuasarProgress Label="Loading" Indeterminate="true" />
                                 }
                                 else if (_workshopResultsLoaded && _workshopResults.Count == 0)
                                 {
-                                    <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Class="mb-4">
+                                    <QuasarInlineNotice Severity="QuasarSeverity.Info" Class="quasar-mb-4">
                                         No Steam Workshop mods found.
-                                    </MudAlert>
+                                    </QuasarInlineNotice>
                                 }
 
                                 @if (_workshopResults.Count > 0)
                                 {
-                                    <MudTable T="QuasarWorkshopSearchResult" Dense="true" Hover="true" Breakpoint="Breakpoint.Sm" Items="_workshopResults" Class="mb-4">
+                                    <QuasarTable T="QuasarWorkshopSearchResult" Dense="true" Hover="true" NarrowLayout="QuasarTableNarrowLayout.Stack" Breakpoint="QuasarBreakpoint.Small" Items="_workshopResults" Class="quasar-mb-4" ShowPager="false">
                                         <HeaderContent>
-                                            <MudTh>Use</MudTh>
-                                            <MudTh>Preview</MudTh>
-                                            <MudTh>Tags</MudTh>
-                                            <MudTh>Workshop mod</MudTh>
-                                            <MudTh Class="quasar-actions-column"><span class="quasar-visually-hidden">Actions</span></MudTh>
+                                            <QuasarTableColumn Title="Use" />
+                                            <QuasarTableColumn Title="Preview" />
+                                            <QuasarTableColumn Title="Tags" />
+                                            <QuasarTableColumn Title="Workshop mod" />
+                                            <QuasarTableColumn Title="Actions" Class="quasar-actions-column"><span class="quasar-visually-hidden">Actions</span></QuasarTableColumn>
                                         </HeaderContent>
                                         <RowTemplate>
-                                            <MudTd DataLabel="Use">
-                                                <MudCheckBox T="bool"
-                                                             Dense="true"
+                                            <QuasarTableCell Label="Use">
+                                                <QuasarCheckbox
                                                              Value="@IsModSelected(context.WorkshopId)"
                                                              ValueChanged="@(selected => SetWorkshopResultSelection(context, selected))" />
-                                            </MudTd>
-                                            <MudTd DataLabel="Preview">
+                                            </QuasarTableCell>
+                                            <QuasarTableCell Label="Preview">
                                                 @if (!string.IsNullOrWhiteSpace(context.PreviewUrl))
                                                 {
-                                                    <MudLink Href="@GetWorkshopUrl(context.WorkshopId)" Target="_blank" Underline="Underline.None">
+                                                    <a href="@GetWorkshopUrl(context.WorkshopId)" target="_blank">
                                                         <img src="@context.PreviewUrl" alt="@context.Title" loading="lazy" class="workshop-thumbnail" />
-                                                    </MudLink>
+                                                    </a>
                                                 }
-                                            </MudTd>
-                                            <MudTd DataLabel="Tags">@GetWorkshopTagText(context)</MudTd>
-                                            <MudTd DataLabel="Workshop mod">
+                                            </QuasarTableCell>
+                                            <QuasarTableCell Label="Tags">@GetWorkshopTagText(context)</QuasarTableCell>
+                                            <QuasarTableCell Label="Workshop mod">
                                                 <div class="quasar-layout quasar-gap-0">
                                                     <h3 class="quasar-text quasar-type-subtitle2">@context.Title</h3>
                                                     <span class="quasar-text quasar-type-caption mono">@context.WorkshopId</span>
@@ -872,143 +820,135 @@ else
                                                         <span class="quasar-text quasar-type-caption config-secondary">@context.Description</span>
                                                     }
                                                 </div>
-                                            </MudTd>
-                                            <MudTd DataLabel="" Class="quasar-actions-column">
-                                                <MudTooltip Text="Open Steam Workshop page">
-                                                    <MudIconButton Icon="@Icons.Material.Filled.OpenInNew" Color="Color.Default" Href="@GetWorkshopUrl(context.WorkshopId)" Target="_blank" />
-                                                </MudTooltip>
-                                            </MudTd>
+                                            </QuasarTableCell>
+                                            <QuasarTableCell Label="" Class="quasar-actions-column">
+                                                <QuasarIconButton Label="Open Steam Workshop page" Icon="@QuasarIcons.OpenInNew" Href="@GetWorkshopUrl(context.WorkshopId)" Target="_blank" />
+                                            </QuasarTableCell>
                                         </RowTemplate>
-                                    </MudTable>
+                                    </QuasarTable>
                                 }
                                 </ChildContent>
-                            </MudExpansionPanel>
+                            </QuasarDisclosure>
 
-                            <MudExpansionPanel Class="configs-expansion-panel" Text="Advanced/manual mod setup" Expanded="@IsModPanelExpanded(AdvancedModsPanelKey)" ExpandedChanged="@(expanded => SetModPanelExpanded(AdvancedModsPanelKey, expanded))" KeepContentAlive="false">
+                            <QuasarDisclosure Class="configs-expansion-panel" Summary="Advanced/manual mod setup" Open="@IsModPanelExpanded(AdvancedModsPanelKey)" OpenChanged="@(expanded => SetModPanelExpanded(AdvancedModsPanelKey, expanded))">
                                 <ChildContent>
-                                <MudGrid Class="mt-2">
-                                    <MudItem xs="12">
-                                        <MudTextField
-                                            T="string"
+                                <div class="quasar-grid quasar-mt-2">
+                                    <div class="quasar-col-12">
+                                        <QuasarTextField Multiline
+                                            Lines="4"
                                             @bind-Value="_workshopInput"
                                             Label="Workshop URLs, IDs, or collection"
-                                            Variant="Variant.Outlined"
-                                            Lines="4"
-                                            Sizing="InputSizing.Auto"
-                                            MaxLines="10000"
                                             Immediate="true"
-                                            HelperText="Paste single Steam Workshop URL, collection URL/ID, or bulk list of IDs. Collections expand into individual workshop items." />
-                                    </MudItem>
-                                    <MudItem xs="12">
-                                        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="ResolveWorkshopModsAsync" Disabled="@(_modResolving || string.IsNullOrWhiteSpace(_workshopInput))">
+                                            Hint="Paste single Steam Workshop URL, collection URL/ID, or bulk list of IDs. Collections expand into individual workshop items." />
+                                    </div>
+                                    <div class="quasar-col-12">
+                                        <QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary" OnClick="ResolveWorkshopModsAsync" Disabled="@(_modResolving || string.IsNullOrWhiteSpace(_workshopInput))">
                                             @(_modResolving ? "Resolving Workshop Items..." : "Resolve and Add Workshop Mods")
-                                        </MudButton>
-                                    </MudItem>
-                                    <MudItem xs="12" md="5">
-                                        <MudTextField @bind-Value="_newModName" Label="Mod name" Variant="Variant.Outlined" Immediate="true" />
-                                    </MudItem>
-                                    <MudItem xs="12" md="4">
-                                        <MudNumericField T="long" @bind-Value="_newModWorkshopId" Label="Workshop ID" Variant="Variant.Outlined" Min="1" />
-                                    </MudItem>
-                                    <MudItem xs="12" md="3">
-                                        <MudButton Variant="Variant.Outlined" Color="Color.Default" FullWidth="true" Class="configs-add-button" OnClick="AddMod" Disabled="@(_newModWorkshopId <= 0 || string.IsNullOrWhiteSpace(_newModName))">
+                                        </QuasarButton>
+                                    </div>
+                                    <div class="quasar-col-12 quasar-col-md-5">
+                                        <QuasarTextField @bind-Value="_newModName" Label="Mod name" Immediate="true" />
+                                    </div>
+                                    <div class="quasar-col-12 quasar-col-md-4">
+                                        <QuasarNumberField T="long" Min="1" @bind-Value="_newModWorkshopId" Label="Workshop ID" />
+                                    </div>
+                                    <div class="quasar-col-12 quasar-col-md-3">
+                                        <QuasarButton FullWidth="true" Class="configs-add-button" OnClick="AddMod" Disabled="@(_newModWorkshopId <= 0 || string.IsNullOrWhiteSpace(_newModName))">
                                             Add Mod
-                                        </MudButton>
-                                    </MudItem>
-                                </MudGrid>
+                                        </QuasarButton>
+                                    </div>
+                                </div>
                                 </ChildContent>
-                            </MudExpansionPanel>
-                        </MudExpansionPanels>
+                            </QuasarDisclosure>
+                        </div>
                         </section>
                         }
-                    </MudTabPanel>
-                    <MudTabPanel Text="Command aliases">
+                    </QuasarTabPanel>
+                    <QuasarTabPanel Title="Command aliases">
                         @if (IsConfigTabActive(CommandAliasesTabIndex))
                         {
                             <CommandAliasesEditor Profile="_editor" />
                         }
-                    </MudTabPanel>
-                </MudTabs>
+                    </QuasarTabPanel>
+                </QuasarTabs>
 
-                <MudExpansionPanels MultiExpansion="false" Elevation="0" Outlined="true" Dense="true" Class="configs-expansion-panels mt-4">
-                    <MudExpansionPanel Class="configs-expansion-panel" Text="Developer" Expanded="@_developerPanelExpanded" ExpandedChanged="SetDeveloperPanelExpanded" KeepContentAlive="false">
+                <div class="quasar-disclosures configs-expansion-panels quasar-mt-4">
+                    <QuasarDisclosure Class="configs-expansion-panel" Summary="Developer" Open="@_developerPanelExpanded" OpenChanged="SetDeveloperPanelExpanded">
                         <ChildContent>
-                        <p class="quasar-text quasar-type-body2 mb-3 mt-2">
+                        <p class="quasar-text quasar-type-body2 quasar-mb-3 quasar-mt-2">
                             Register local plugin source folders so they appear in the plugin catalog. Enable them per config profile before Magnetar loads them.
                         </p>
-                        <p class="quasar-text quasar-type-body2 mb-3">
+                        <p class="quasar-text quasar-type-body2 quasar-mb-3">
                             A cluster builds its dev folders once, at setup and whenever its profile is staged, and runs that build until the next staging.
                             The folder's git repository must have no uncommitted or untracked changes, and the cluster records its HEAD commit.
                             The manifest needs a <span class="mono">RepoId</span>. The cluster build is always a release build; the Debug build setting applies to regular servers.
                         </p>
-                        <p class="quasar-text quasar-type-body2 mb-3">
+                        <p class="quasar-text quasar-type-body2 quasar-mb-3">
                             A dev folder with the id of a hub plugin is a dev override: it replaces the hub build, for a core plugin such as
                             <span class="mono">linux-compat</span> on every server and cluster, and is marked as such below, in staging progress and in the cluster content panel.
                             Its native assets come from the manifest's asset paths. Remove the dev folder and stage again to return to the hub build.
                         </p>
 
-                        <MudTable T="QuasarDevFolderSelection" Dense="true" Hover="true" Breakpoint="Breakpoint.Sm" Items="GlobalDevFolders">
+                        <QuasarTable T="QuasarDevFolderSelection" Dense="true" Hover="true" NarrowLayout="QuasarTableNarrowLayout.Stack" Breakpoint="QuasarBreakpoint.Small" Items="GlobalDevFolders" ShowPager="false">
                             <HeaderContent>
-                                <MudTh>Manifest</MudTh>
-                                <MudTh>Name</MudTh>
-                                <MudTh>Folder</MudTh>
-                                <MudTh Class="quasar-actions-column"><span class="quasar-visually-hidden">Actions</span></MudTh>
+                                <QuasarTableColumn Title="Manifest" />
+                                <QuasarTableColumn Title="Name" />
+                                <QuasarTableColumn Title="Folder" />
+                                <QuasarTableColumn Title="Actions" Class="quasar-actions-column"><span class="quasar-visually-hidden">Actions</span></QuasarTableColumn>
                             </HeaderContent>
                             <RowTemplate>
-                                <MudTd DataLabel="Manifest" Class="mono">@context.DataFile</MudTd>
-                                <MudTd DataLabel="Name">
+                                <QuasarTableCell Label="Manifest" Class="mono">@context.DataFile</QuasarTableCell>
+                                <QuasarTableCell Label="Name">
                                     <div class="quasar-layout quasar-align-start quasar-gap-0">
                                         <h3 class="quasar-text quasar-type-subtitle2">@context.Name</h3>
                                         <span class="quasar-text quasar-type-caption config-secondary">@context.PluginId</span>
                                         @if (GetDevOverride(context) is { } devOverride)
                                         {
-                                            <MudTooltip Text="@devOverride">
-                                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Warning">Dev override</MudChip>
-                                            </MudTooltip>
+                                            <QuasarTooltip Text="@devOverride">
+                                                <QuasarChip Tone="QuasarTone.Warning" Size="QuasarSize.Small">Dev override</QuasarChip>
+                                            </QuasarTooltip>
                                         }
                                     </div>
-                                </MudTd>
-                                <MudTd DataLabel="Folder">
+                                </QuasarTableCell>
+                                <QuasarTableCell Label="Folder">
                                     <CopyablePath Value="@context.FolderPath" TextClass="" />
-                                </MudTd>
-                                <MudTd DataLabel="" Class="quasar-actions-column">
-                                    <MudTooltip Text="Remove dev folder">
-                                        <MudIconButton Icon="@Icons.Material.Filled.DeleteOutline" Color="Color.Error" OnClick="@(() => RemoveDevFolder(context))" />
-                                    </MudTooltip>
-                                </MudTd>
+                                </QuasarTableCell>
+                                <QuasarTableCell Label="" Class="quasar-actions-column">
+                                    <QuasarIconButton Label="Remove dev folder" Icon="@QuasarIcons.DeleteOutline" Class="quasar-tone-error" OnClick="@(() => RemoveDevFolder(context))" />
+                                </QuasarTableCell>
                             </RowTemplate>
-                            <NoRecordsContent>
-                                <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Class="ma-4">
+                            <EmptyContent>
+                                <QuasarInlineNotice Severity="QuasarSeverity.Info" Class="quasar-ma-4">
                                     No dev folders registered.
-                                </MudAlert>
-                            </NoRecordsContent>
-                        </MudTable>
+                                </QuasarInlineNotice>
+                            </EmptyContent>
+                        </QuasarTable>
 
-                        <div class="mt-3 mb-3">
-                            <MudButton Variant="Variant.Outlined" Color="Color.Default" Class="configs-add-button" StartIcon="@Icons.Material.Filled.Description" OnClick="AddDevFolderAsync">
+                        <div class="quasar-mt-3 quasar-mb-3">
+                            <QuasarButton Class="configs-add-button" StartIcon="@QuasarIcons.Description" OnClick="AddDevFolderAsync">
                                 Add dev folder...
-                            </MudButton>
+                            </QuasarButton>
                         </div>
 
-                        <h3 class="quasar-text quasar-type-subtitle2 mt-6 mb-2">Plugin hubs</h3>
-                        <p class="quasar-text quasar-type-body2 mb-3">
+                        <h3 class="quasar-text quasar-type-subtitle2 quasar-mt-6 quasar-mb-2">Plugin hubs</h3>
+                        <p class="quasar-text quasar-type-body2 quasar-mb-3">
                             MagnetarHub is always used. Register another hub, a GitHub repository and branch or a local folder of plugin manifests,
                             to select its plugins in config profiles, on regular servers and clusters alike. A private repository needs a GitHub token
                             with read access in Updates. Every plugin id must be listed by one hub only; Quasar won't start a server with a plugin
                             that two hubs list. A dev folder with the same id overrides the hub's plugin.
                         </p>
 
-                        <MudTable T="QuasarPluginHubStatus" Dense="true" Hover="true" Breakpoint="Breakpoint.Sm" Items="HubStatuses">
+                        <QuasarTable T="QuasarPluginHubStatus" Dense="true" Hover="true" NarrowLayout="QuasarTableNarrowLayout.Stack" Breakpoint="QuasarBreakpoint.Small" Items="HubStatuses" ShowPager="false">
                             <HeaderContent>
-                                <MudTh>Name</MudTh>
-                                <MudTh>Source</MudTh>
-                                <MudTh>Plugins</MudTh>
-                                <MudTh>Status</MudTh>
-                                <MudTh Class="quasar-actions-column"><span class="quasar-visually-hidden">Actions</span></MudTh>
+                                <QuasarTableColumn Title="Name" />
+                                <QuasarTableColumn Title="Source" />
+                                <QuasarTableColumn Title="Plugins" />
+                                <QuasarTableColumn Title="Status" />
+                                <QuasarTableColumn Title="Actions" Class="quasar-actions-column"><span class="quasar-visually-hidden">Actions</span></QuasarTableColumn>
                             </HeaderContent>
                             <RowTemplate>
-                                <MudTd DataLabel="Name">@context.Hub.Name</MudTd>
-                                <MudTd DataLabel="Source">
+                                <QuasarTableCell Label="Name">@context.Hub.Name</QuasarTableCell>
+                                <QuasarTableCell Label="Source">
                                     @if (context.Hub.IsLocal)
                                     {
                                         <CopyablePath Value="@context.Hub.Folder" TextClass="" />
@@ -1017,9 +957,9 @@ else
                                     {
                                         <span class="mono">@context.Hub.Location</span>
                                     }
-                                </MudTd>
-                                <MudTd DataLabel="Plugins">@context.PluginCount</MudTd>
-                                <MudTd DataLabel="Status">
+                                </QuasarTableCell>
+                                <QuasarTableCell Label="Plugins">@context.PluginCount</QuasarTableCell>
+                                <QuasarTableCell Label="Status">
                                     @if (!string.IsNullOrEmpty(context.Error))
                                     {
                                         <span class="quasar-text quasar-type-caption quasar-text-error">@context.Error</span>
@@ -1032,34 +972,32 @@ else
                                     {
                                         <span class="quasar-text quasar-type-caption config-secondary">Not read yet</span>
                                     }
-                                </MudTd>
-                                <MudTd DataLabel="" Class="quasar-actions-column">
+                                </QuasarTableCell>
+                                <QuasarTableCell Label="" Class="quasar-actions-column">
                                     @if (!context.IsDefault)
                                     {
-                                        <MudTooltip Text="Remove hub">
-                                            <MudIconButton Icon="@Icons.Material.Filled.DeleteOutline" Color="Color.Error" OnClick="@(() => RemovePluginHubAsync(context.Hub))" />
-                                        </MudTooltip>
+                                        <QuasarIconButton Label="Remove hub" Icon="@QuasarIcons.DeleteOutline" Class="quasar-tone-error" OnClick="@(() => RemovePluginHubAsync(context.Hub))" />
                                     }
-                                </MudTd>
+                                </QuasarTableCell>
                             </RowTemplate>
-                        </MudTable>
+                        </QuasarTable>
 
-                        <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-end quasar-gap-1 mt-3">
-                            <MudTextField @bind-Value="_newHubRepo" Label="GitHub repository (owner/name)" Variant="Variant.Outlined" Immediate="true" />
-                            <MudTextField @bind-Value="_newHubBranch" Label="Branch" Variant="Variant.Outlined" Immediate="true" />
-                            <MudTextField @bind-Value="_newHubName" Label="Hub name (optional)" Variant="Variant.Outlined" Immediate="true" />
-                            <MudButton Variant="Variant.Outlined" Color="Color.Default" OnClick="AddGitHubHubAsync" Disabled="@(string.IsNullOrWhiteSpace(_newHubRepo) || _hubSaving)">
+                        <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-end quasar-gap-1 quasar-mt-3">
+                            <QuasarTextField @bind-Value="_newHubRepo" Label="GitHub repository (owner/name)" Immediate="true" />
+                            <QuasarTextField @bind-Value="_newHubBranch" Label="Branch" Immediate="true" />
+                            <QuasarTextField @bind-Value="_newHubName" Label="Hub name (optional)" Immediate="true" />
+                            <QuasarButton OnClick="AddGitHubHubAsync" Disabled="@(string.IsNullOrWhiteSpace(_newHubRepo) || _hubSaving)">
                                 Add GitHub hub
-                            </MudButton>
+                            </QuasarButton>
                         </div>
-                        <div class="mt-3 mb-3">
-                            <MudButton Variant="Variant.Outlined" Color="Color.Default" Class="configs-add-button" StartIcon="@Icons.Material.Filled.Folder" OnClick="AddLocalHubAsync" Disabled="@_hubSaving">
+                        <div class="quasar-mt-3 quasar-mb-3">
+                            <QuasarButton Class="configs-add-button" StartIcon="@QuasarIcons.Folder" OnClick="AddLocalHubAsync" Disabled="@_hubSaving">
                                 Add local hub folder...
-                            </MudButton>
+                            </QuasarButton>
                         </div>
                         </ChildContent>
-                    </MudExpansionPanel>
-                </MudExpansionPanels>
+                    </QuasarDisclosure>
+                </div>
             </div>
             }
             else
@@ -1452,7 +1390,7 @@ else
             return;
         }
 
-        var confirmed = await QuasarDialogs.ShowMessageBoxAsync(
+        var confirmed = await DialogService.ShowMessageBoxAsync(
             "Clear all mods?",
             $"{_editor.Mods.Count} mod(s) will be removed from the pending config profile changes. Save the profile to persist this change.",
             yesText: "Clear Mods",
@@ -1630,7 +1568,7 @@ else
         var sourceName = string.IsNullOrWhiteSpace(_editor.Name)
             ? "current profile"
             : _editor.Name.Trim();
-        var confirmed = await QuasarDialogs.ShowMessageBoxAsync(
+        var confirmed = await DialogService.ShowMessageBoxAsync(
             "Clone profile for crossplay?",
             $"A new profile will be created from '{sourceName}' with EOS networking, Cross Platform enabled, Experimental Mode disabled, and all mods removed. The current profile will not be changed.",
             yesText: "Clone",
@@ -1658,7 +1596,7 @@ else
 
         var profile = GetProfile(configProfileId);
         var profileName = profile?.Name ?? configProfileId;
-        var confirmed = await QuasarDialogs.ShowMessageBoxAsync(
+        var confirmed = await DialogService.ShowMessageBoxAsync(
             "Delete config profile?",
             $"'{profileName}' will be permanently removed. This cannot be undone.",
             yesText: "Delete",
@@ -1677,7 +1615,7 @@ else
 
     private async Task ResetEditorAsync()
     {
-        var confirmed = await QuasarDialogs.ShowMessageBoxAsync(
+        var confirmed = await DialogService.ShowMessageBoxAsync(
             "Reset config profile?",
             "Pending editor changes will be discarded and the profile will be reloaded from disk.",
             yesText: "Reset",
@@ -1732,7 +1670,7 @@ else
     {
         var dialog = await DialogService.ShowAsync<ConfigProfilePendingChangesDialog>(
             "Unsaved config changes",
-            new DialogOptions { CloseOnEscapeKey = true, FullWidth = true, MaxWidth = MaxWidth.Small });
+            options: new QuasarDialogOptions { CloseOnEscapeKey = true, FullWidth = true, MaxWidth = QuasarDialogWidth.Small });
 
         var result = await dialog.Result;
         if (result is null ||
@@ -1850,12 +1788,12 @@ else
     private async Task OpenWorkshopApiKeyDialogAsync()
     {
         if (!_snapshot.CanEdit) return;
-        var options = new DialogOptions
+        var options = new QuasarDialogOptions
         {
             CloseOnEscapeKey = true,
         };
 
-        var dialog = await DialogService.ShowAsync<SteamWorkshopApiKeyDialog>("Steam Workshop API Key", new DialogParameters(), options);
+        var dialog = await DialogService.ShowAsync<SteamWorkshopApiKeyDialog>("Steam Workshop API Key", new QuasarDialogParameters(), options);
         var result = await dialog.Result;
         if (result is null || result.Canceled || result.Data is not string webApiKey)
             return;
@@ -1871,7 +1809,7 @@ else
     {
         if (!_snapshot.CanEdit) return;
         var dialog = await DialogService.ShowAsync<SteamWorkshopAccountDialog>("SteamCMD account",
-            new DialogParameters { ["CurrentUsername"] = _snapshot.SteamUsername });
+            new QuasarDialogParameters { ["CurrentUsername"] = _snapshot.SteamUsername });
         var result = await dialog.Result;
         if (result is null || result.Canceled || result.Data is not SteamWorkshopAccountDialog.SteamAccountUpdate update) return;
         if (!await ChangeAsync("workshop.account", update)) return;
@@ -2039,14 +1977,14 @@ else
     private string GetOptionCssClass(QuasarConfigOptionDefinition option)
     {
         if (!option.Matches(_worldSearch))
-            return "pa-3 config-option-card";
+            return "quasar-pa-3 config-option-card";
 
         if (string.Equals(FirstMatchingOptionId, GetOptionAnchorId(option), StringComparison.Ordinal))
-            return "pa-3 config-option-card config-option-first";
+            return "quasar-pa-3 config-option-card config-option-first";
 
         return string.IsNullOrWhiteSpace(_worldSearch)
-            ? "pa-3 config-option-card"
-            : "pa-3 config-option-card config-option-highlight";
+            ? "quasar-pa-3 config-option-card"
+            : "quasar-pa-3 config-option-card config-option-highlight";
     }
 
     private async Task JumpToFirstOptionAsync()
@@ -2748,12 +2686,15 @@ else
             RefreshModList();
     }
 
-    private void HandleModDropped(MudItemDropInfo<QuasarModSelection> dropInfo)
+    private long? _draggedModId;
+
+    private void DropModAt(int visibleIndex)
     {
-        if (dropInfo.Item is null)
+        if (_draggedModId is not { } workshopId)
             return;
 
-        MoveModToVisibleIndex(dropInfo.Item.WorkshopId, dropInfo.IndexInZone);
+        _draggedModId = null;
+        MoveModToVisibleIndex(workshopId, visibleIndex);
     }
 
     private void MoveModToVisibleIndex(long workshopId, int visibleIndex)
@@ -2827,25 +2768,25 @@ else
     private static string GetDependencyTreeIcon(QuasarModDependencyTreeRow row)
     {
         if (row.IsCycle)
-            return Icons.Material.Filled.ErrorOutline;
+            return QuasarIcons.ErrorOutline;
         if (row.IsAlreadyListed)
-            return Icons.Material.Filled.DoneAll;
+            return QuasarIcons.DoneAll;
         if (row.IsRoot)
-            return Icons.Material.Filled.AccountTree;
+            return QuasarIcons.AccountTree;
 
-        return Icons.Material.Filled.Extension;
+        return QuasarIcons.Extension;
     }
 
-    private static Color GetDependencyTreeIconColor(QuasarModDependencyTreeRow row)
+    private static QuasarTone GetDependencyTreeIconColor(QuasarModDependencyTreeRow row)
     {
         if (row.IsCycle)
-            return Color.Error;
+            return QuasarTone.Error;
         if (row.IsAlreadyListed)
-            return Color.Default;
+            return QuasarTone.Default;
         if (row.IsRoot)
-            return Color.Primary;
+            return QuasarTone.Primary;
 
-        return Color.Info;
+        return QuasarTone.Info;
     }
 
     private static string GetDependencyTreeRowKey(QuasarModDependencyTreeRow row, int rowIndex) =>
@@ -2872,7 +2813,7 @@ else
     private async Task AddDevFolderAsync()
     {
         if (!_snapshot.CanEdit) return;
-        var parameters = new DialogParameters
+        var parameters = new QuasarDialogParameters
         {
             [nameof(PluginManifestPickerDialog.InitialPath)] = _lastDevFolderPath,
             [nameof(PluginManifestPickerDialog.DialogTitle)] = "Pick plugin manifest",
@@ -2881,7 +2822,7 @@ else
         var dialog = await DialogService.ShowAsync<PluginManifestPickerDialog>(
             "Pick plugin manifest",
             parameters,
-            new DialogOptions { CloseOnEscapeKey = true, MaxWidth = MaxWidth.Medium, FullWidth = true });
+            new QuasarDialogOptions { CloseOnEscapeKey = true, MaxWidth = QuasarDialogWidth.Medium, FullWidth = true });
 
         var result = await dialog.Result;
         if (result is not { Canceled: false, Data: string xmlPath })
@@ -2944,7 +2885,7 @@ else
     private async Task AddLocalHubAsync()
     {
         if (!_snapshot.CanEdit) return;
-        var parameters = new DialogParameters
+        var parameters = new QuasarDialogParameters
         {
             [nameof(FolderPickerDialog.InitialPath)] = _lastDevFolderPath,
             [nameof(FolderPickerDialog.DialogTitle)] = "Pick plugin hub folder",
@@ -2954,7 +2895,7 @@ else
         var dialog = await DialogService.ShowAsync<FolderPickerDialog>(
             "Pick plugin hub folder",
             parameters,
-            new DialogOptions { CloseOnEscapeKey = true, MaxWidth = MaxWidth.Medium, FullWidth = true });
+            new QuasarDialogOptions { CloseOnEscapeKey = true, MaxWidth = QuasarDialogWidth.Medium, FullWidth = true });
 
         var result = await dialog.Result;
         if (result is not { Canceled: false, Data: string folder })
@@ -3021,7 +2962,7 @@ else
 
     private async Task<bool> ConfirmDestructiveActionAsync(string title, string message, string yesText)
     {
-        var confirmed = await QuasarDialogs.ShowMessageBoxAsync(
+        var confirmed = await DialogService.ShowMessageBoxAsync(
             title,
             message,
             yesText: yesText,
@@ -3035,17 +2976,17 @@ else
         if (_editor is null)
             return;
 
-        var parameters = new DialogParameters
+        var parameters = new QuasarDialogParameters
         {
             [nameof(MergeWorldTemplateModsDialog.ExistingWorkshopIds)] =
                 _editor.Mods.Select(mod => mod.WorkshopId).ToArray(),
         };
 
-        var options = new DialogOptions
+        var options = new QuasarDialogOptions
         {
             CloseOnEscapeKey = true,
             FullWidth = true,
-            MaxWidth = MaxWidth.Medium,
+            MaxWidth = QuasarDialogWidth.Medium,
         };
 
         var dialog = await DialogService.ShowAsync<MergeWorldTemplateModsDialog>(
@@ -3187,7 +3128,7 @@ else
 
     private async Task ShowPluginDescriptionAsync(QuasarPluginCatalogEntry entry)
     {
-        var parameters = new DialogParameters
+        var parameters = new QuasarDialogParameters
         {
             [nameof(PluginCatalogDescriptionDialog.DisplayName)] = string.IsNullOrWhiteSpace(entry.FriendlyName) ? entry.PluginId : entry.FriendlyName,
             [nameof(PluginCatalogDescriptionDialog.PluginId)] = entry.PluginId,
@@ -3197,7 +3138,7 @@ else
         await DialogService.ShowAsync<PluginCatalogDescriptionDialog>(
             "Plugin description",
             parameters,
-            new DialogOptions { CloseOnEscapeKey = true, MaxWidth = MaxWidth.Small, FullWidth = true });
+            new QuasarDialogOptions { CloseOnEscapeKey = true, MaxWidth = QuasarDialogWidth.Small, FullWidth = true });
     }
 
     private string GetPluginSourceUrl(QuasarPluginSelection plugin)

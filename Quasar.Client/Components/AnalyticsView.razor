@@ -1,5 +1,4 @@
 @using Microsoft.JSInterop
-@using MudBlazor
 @using Quasar.Services
 @using Quasar.Services.Analytics
 @using Quasar.Client.Formatting
@@ -8,111 +7,107 @@
 @implements IDisposable
 @inject DashboardSdk Sdk
 @inject IQuasarToastService Toasts
-@inject IDialogService DialogService
+@inject IQuasarDialogService DialogService
 @inject IJSRuntime JS
 @inject ViewerTimeZone ViewerTime
 
-@if (_error is not null) { <MudAlert Severity="Severity.Error">@_error</MudAlert> }
+@if (_error is not null) { <QuasarInlineNotice Severity="QuasarSeverity.Error" Variant="QuasarInlineNoticeVariant.Text">@_error</QuasarInlineNotice> }
 <DashboardPageHeading Section="Operations">
     <Title>Analytics</Title>
     <Description>Select servers or whole clusters. Each metric has one chart, with a separate colored series for each cluster node.</Description>
 </DashboardPageHeading>
 
-<div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-gap-2 mb-4">
+<div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-gap-2 quasar-mb-4">
     <div style="flex: 1 1 200px; min-width: 200px;">
-        <MudSelect T="string" Label="Time range" Value="_config.SelectedRangeKey" ValueChanged="HandleRangeChanged" Variant="Variant.Outlined">
+        <QuasarSelect T="string" Label="Time range" Value="_config.SelectedRangeKey" ValueChanged="HandleRangeChanged">
             @foreach (var option in RangeOptions)
             {
-                <MudSelectItem T="string" Value="@option.Key">@option.Label</MudSelectItem>
+                <QuasarSelectItem T="string" Value="@option.Key">@option.Label</QuasarSelectItem>
             }
-        </MudSelect>
+        </QuasarSelect>
     </div>
     <div style="flex: 1 1 180px; min-width: 180px;">
-        <MudSelect T="int" Label="Auto refresh" Value="_config.AutoRefreshSeconds" ValueChanged="HandleAutoRefreshChanged" Variant="Variant.Outlined">
-            <MudSelectItem T="int" Value="0">Off</MudSelectItem>
-            <MudSelectItem T="int" Value="5">5s</MudSelectItem>
-            <MudSelectItem T="int" Value="15">15s</MudSelectItem>
-            <MudSelectItem T="int" Value="30">30s</MudSelectItem>
-            <MudSelectItem T="int" Value="60">60s</MudSelectItem>
-        </MudSelect>
+        <QuasarSelect T="int" Label="Auto refresh" Value="_config.AutoRefreshSeconds" ValueChanged="HandleAutoRefreshChanged">
+            <QuasarSelectItem T="int" Value="0">Off</QuasarSelectItem>
+            <QuasarSelectItem T="int" Value="5">5s</QuasarSelectItem>
+            <QuasarSelectItem T="int" Value="15">15s</QuasarSelectItem>
+            <QuasarSelectItem T="int" Value="30">30s</QuasarSelectItem>
+            <QuasarSelectItem T="int" Value="60">60s</QuasarSelectItem>
+        </QuasarSelect>
     </div>
-    <MudSpacer />
+    <span class="quasar-spacer" aria-hidden="true"></span>
     <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-justify-flexend quasar-gap-1">
         <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-justify-flexend quasar-gap-1">
-            <MudButton Variant="Variant.Outlined" Color="MudBlazor.Color.Default" StartIcon="@Icons.Material.Filled.Refresh" OnClick="@(() => RefreshAsync())">
+            <QuasarButton StartIcon="@QuasarIcons.Refresh" Tone="QuasarTone.Default" OnClick="@(() => RefreshAsync())">
                 Refresh
-            </MudButton>
-            <MudButton Variant="Variant.Filled" Color="MudBlazor.Color.Primary" StartIcon="@Icons.Material.Filled.Download" OnClick="ExportAsync">
+            </QuasarButton>
+            <QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary" StartIcon="@QuasarIcons.Download" OnClick="ExportAsync">
                 Export
-            </MudButton>
-            <MudButton Variant="Variant.Filled" Color="MudBlazor.Color.Primary" StartIcon="@Icons.Material.Filled.SettingsBackupRestore" OnClick="ResetLayoutAsync">
+            </QuasarButton>
+            <QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary" StartIcon="@QuasarIcons.SettingsBackupRestore" OnClick="ResetLayoutAsync">
                 Reset layout
-            </MudButton>
-            <MudMenu StartIcon="@Icons.Material.Filled.Visibility"
-                     Label="Add panel"
-                     Variant="Variant.Outlined"
-                     Color="MudBlazor.Color.Default"
-                     Dense="true"
-                     Disabled="@(HiddenPanels.Count == 0)">
+            </QuasarButton>
+            <QuasarMenu
+                     Label="Add panel" TriggerClass="quasar-button" disabled="@(HiddenPanels.Count == 0)"><TriggerContent><QuasarIcon Icon="@QuasarIcons.Visibility" />Add panel</TriggerContent><ChildContent>
                 @foreach (var panel in HiddenPanels)
                 {
-                    <MudMenuItem OnClick="@(() => RestorePanelAsync(panel))">@ResolveMetricTitle(panel.Key)</MudMenuItem>
+                    <QuasarMenuItem OnClick="@(() => RestorePanelAsync(panel))">@ResolveMetricTitle(panel.Key)</QuasarMenuItem>
                 }
-            </MudMenu>
+            </ChildContent></QuasarMenu>
         </div>
     </div>
 </div>
 
 @if (IsCustomRange)
 {
-    <MudGrid Class="mb-4">
-        <MudItem xs="12" sm="6" lg="3">
-            <MudDatePicker Label="From date" Date="CustomFromDisplay.Date" DateChanged="HandleCustomFromDateChanged" Variant="Variant.Outlined" />
-        </MudItem>
-        <MudItem xs="12" sm="6" lg="3">
-            <MudTimePicker Label="From time" Time="CustomFromDisplay.TimeOfDay" TimeChanged="HandleCustomFromTimeChanged" Variant="Variant.Outlined" Editable="true" />
-        </MudItem>
-        <MudItem xs="12" sm="6" lg="3">
-            <MudDatePicker Label="To date" Date="CustomToDisplay.Date" DateChanged="HandleCustomToDateChanged" Variant="Variant.Outlined" />
-        </MudItem>
-        <MudItem xs="12" sm="6" lg="3">
-            <MudTimePicker Label="To time" Time="CustomToDisplay.TimeOfDay" TimeChanged="HandleCustomToTimeChanged" Variant="Variant.Outlined" Editable="true" />
-        </MudItem>
-    </MudGrid>
+    <div class="quasar-grid quasar-mb-4">
+        <div class="quasar-col-12 quasar-col-sm-6 quasar-col-lg-3">
+            <QuasarDateField Label="From date" Value="@((DateTime?)CustomFromDisplay.Date)" ValueChanged="HandleCustomFromDateChanged" />
+        </div>
+        <div class="quasar-col-12 quasar-col-sm-6 quasar-col-lg-3">
+            <QuasarTimeField Label="From time" Value="@((TimeSpan?)CustomFromDisplay.TimeOfDay)" ValueChanged="HandleCustomFromTimeChanged" />
+        </div>
+        <div class="quasar-col-12 quasar-col-sm-6 quasar-col-lg-3">
+            <QuasarDateField Label="To date" Value="@((DateTime?)CustomToDisplay.Date)" ValueChanged="HandleCustomToDateChanged" />
+        </div>
+        <div class="quasar-col-12 quasar-col-sm-6 quasar-col-lg-3">
+            <QuasarTimeField Label="To time" Value="@((TimeSpan?)CustomToDisplay.TimeOfDay)" ValueChanged="HandleCustomToTimeChanged" />
+        </div>
+    </div>
 }
 
-<section class="quasar-panel pa-4 mb-4">
-    <MudGrid>
-        <MudItem xs="12" xl="8">
+<section class="quasar-panel quasar-pa-4 quasar-mb-4">
+    <div class="quasar-grid">
+        <div class="quasar-col-12 quasar-col-lg-8">
             <div class="quasar-layout quasar-gap-2">
                 <div class="quasar-layout quasar-layout-row quasar-align-center quasar-justify-spacebetween quasar-gap-3">
                     <h2 class="quasar-text quasar-type-h6">Servers and clusters</h2>
                     <div class="quasar-layout quasar-layout-row quasar-align-center quasar-gap-1">
-                        <MudButton Variant="Variant.Text" Size="MudBlazor.Size.Small" OnClick="SelectAllServersAsync">Select all</MudButton>
-                        <MudButton Variant="Variant.Text" Size="MudBlazor.Size.Small" OnClick="SelectNoneServersAsync">Select none</MudButton>
+                        <QuasarButton Variant="QuasarVariant.Text" OnClick="SelectAllServersAsync" Size="QuasarSize.Small">Select all</QuasarButton>
+                        <QuasarButton Variant="QuasarVariant.Text" OnClick="SelectNoneServersAsync" Size="QuasarSize.Small">Select none</QuasarButton>
                     </div>
                 </div>
                 @if (_serverOptions.Count == 0 && _clusterOptions.Count == 0)
                 {
-                    <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">No servers known yet.</MudAlert>
+                    <QuasarInlineNotice Severity="QuasarSeverity.Info">No servers known yet.</QuasarInlineNotice>
                 }
                 else
                 {
-                    <MudGrid>
+                    <div class="quasar-grid">
                         @foreach (var option in _serverOptions.Where(option => option.ClusterId is null))
                         {
-                            <MudItem xs="12" sm="6">
-                                <MudCheckBox T="bool"
+                            <div class="quasar-col-12 quasar-col-sm-6">
+                                <QuasarCheckbox
                                              Value="@IsServerSelected(option.UniqueName)"
                                              ValueChanged="@(value => HandleServerToggled(option.UniqueName, value))"
                                              Label="@option.DisplayName" />
-                            </MudItem>
+                            </div>
                         }
-                    </MudGrid>
+                    </div>
                     @foreach (var cluster in _clusterOptions)
                     {
                         <section class="analytics-cluster-selection" @key="cluster.Id">
-                            <MudCheckBox T="bool" Value="@IsClusterSelected(cluster.Id)"
+                            <QuasarCheckbox Value="@IsClusterSelected(cluster.Id)"
                                          ValueChanged="@(value => HandleClusterToggled(cluster.Id, value))"
                                          Label="@cluster.DisplayName" />
                             <p class="quasar-text quasar-type-caption">Cluster · @cluster.Nodes.Count node series · all nodes are included</p>
@@ -137,130 +132,128 @@
                     }
                 }
             </div>
-        </MudItem>
-        <MudItem xs="12" xl="4">
+        </div>
+        <div class="quasar-col-12 quasar-col-lg-4">
             <div class="quasar-layout quasar-gap-2">
                 <div class="quasar-layout quasar-layout-row quasar-align-center quasar-justify-spacebetween quasar-gap-3">
                     <h2 class="quasar-text quasar-type-h6">Grid</h2>
-                    <MudButton Variant="Variant.Text" Size="MudBlazor.Size.Small" OnClick="ResetPanelsAsync">Reset panels</MudButton>
+                    <QuasarButton Variant="QuasarVariant.Text" OnClick="ResetPanelsAsync" Size="QuasarSize.Small">Reset panels</QuasarButton>
                 </div>
-                <MudNumericField T="int" Label="Columns" Value="_config.GridColumns" ValueChanged="HandleGridColumnsChanged" Variant="Variant.Outlined" Min="1" Max="6" />
-                <MudNumericField T="int" Label="Rows" Value="_config.GridRows" ValueChanged="HandleGridRowsChanged" Variant="Variant.Outlined" Min="1" Max="12" />
-                <MudNumericField T="int" Label="Row height (px)" Value="_config.RowHeightPx" ValueChanged="HandleRowHeightChanged" Variant="Variant.Outlined" Min="180" Max="960" />
+                <QuasarNumberField T="int" Min="1" Max="6" Label="Columns" Value="_config.GridColumns" ValueChanged="HandleGridColumnsChanged" />
+                <QuasarNumberField T="int" Min="1" Max="12" Label="Rows" Value="_config.GridRows" ValueChanged="HandleGridRowsChanged" />
+                <QuasarNumberField T="int" Min="180" Max="960" Label="Row height (px)" Value="_config.RowHeightPx" ValueChanged="HandleRowHeightChanged" />
             </div>
-        </MudItem>
-    </MudGrid>
+        </div>
+    </div>
 </section>
 
-<MudExpansionPanels MultiExpansion="false" Elevation="0" Outlined="true" Dense="true" Class="mb-4">
-    <MudExpansionPanel Expanded="@_analyticsProfilesExpanded" ExpandedChanged="SetAnalyticsProfilesExpanded" KeepContentAlive="false">
-        <TitleContent>
+<div class="quasar-disclosures quasar-mb-4">
+    <QuasarDisclosure Open="@_analyticsProfilesExpanded" OpenChanged="SetAnalyticsProfilesExpanded">
+        <SummaryContent>
             <div class="quasar-layout quasar-layout-row quasar-align-center quasar-justify-spacebetween quasar-gap-3 w-100">
                 <div class="quasar-layout quasar-layout-row quasar-align-center quasar-gap-1">
                     <h2 class="quasar-text quasar-type-h6">Analytics Profiles</h2>
-                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="@GetAnalyticsProfilesChipColor()">
+                    <QuasarChip Tone="@GetAnalyticsProfilesChipColor()" Size="QuasarSize.Small">
                         @GetAnalyticsProfilesChipText()
-                    </MudChip>
+                    </QuasarChip>
                 </div>
                 <span class="quasar-text quasar-type-caption">@GetAnalyticsProfilesSummaryText()</span>
             </div>
-        </TitleContent>
+        </SummaryContent>
         <ChildContent>
-            <div class="quasar-layout quasar-gap-2 mt-2">
-                <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
+            <div class="quasar-layout quasar-gap-2 quasar-mt-2">
+                <QuasarInlineNotice Severity="QuasarSeverity.Info" Dense="true">
                     Profiler samples render in the chart panels below. Simple mode fills Profiler: Frame, Update, Physics, Scripts, Network, and Other. Extensive mode also fills Profiler: Top Grids and Profiler: Entity Types.
-                </MudAlert>
+                </QuasarInlineNotice>
 
                 <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-gap-1">
-                    <MudButton Variant="Variant.Outlined" Color="MudBlazor.Color.Default" StartIcon="@Icons.Material.Filled.Visibility" OnClick="@(() => ShowProfilerPanelsAsync(includeExtensive: false))">
+                    <QuasarButton StartIcon="@QuasarIcons.Visibility" Tone="QuasarTone.Default" OnClick="@(() => ShowProfilerPanelsAsync(includeExtensive: false))">
                         Show simple profiler charts
-                    </MudButton>
-                    <MudButton Variant="Variant.Outlined" Color="MudBlazor.Color.Default" StartIcon="@Icons.Material.Filled.Visibility" OnClick="@(() => ShowProfilerPanelsAsync(includeExtensive: true))">
+                    </QuasarButton>
+                    <QuasarButton StartIcon="@QuasarIcons.Visibility" Tone="QuasarTone.Default" OnClick="@(() => ShowProfilerPanelsAsync(includeExtensive: true))">
                         Show extensive charts
-                    </MudButton>
+                    </QuasarButton>
                 </div>
 
                 @if (SelectedServerOptions.Count == 0)
                 {
-                    <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true">
+                    <QuasarInlineNotice Severity="QuasarSeverity.Warning" Dense="true">
                         Select at least one server above to configure analytics profiles.
-                    </MudAlert>
+                    </QuasarInlineNotice>
                 }
                 else
                 {
-                    <MudTable T="ServerOption" Items="SelectedServerOptions" Dense="true" Hover="true">
+                    <QuasarTable T="ServerOption" Items="SelectedServerOptions" Dense="true" Hover="true" ShowPager="false">
                         <HeaderContent>
-                            <MudTh>Server / node</MudTh>
-                            <MudTh>Mode</MudTh>
-                            <MudTh>Live state</MudTh>
-                            <MudTh>Data appears in</MudTh>
+                            <QuasarTableColumn Title="Server / node" />
+                            <QuasarTableColumn Title="Mode" />
+                            <QuasarTableColumn Title="Live state" />
+                            <QuasarTableColumn Title="Data appears in" />
                         </HeaderContent>
                         <RowTemplate>
                             @{
                                 var profiler = GetProfilerView(context.UniqueName);
                             }
-                            <MudTd DataLabel="Server / node">
+                            <QuasarTableCell Label="Server / node">
                                 <h3 class="quasar-text quasar-type-subtitle2">@context.DisplayName</h3>
                                 <span class="quasar-text quasar-type-caption">@context.UniqueName</span>
-                            </MudTd>
-                            <MudTd DataLabel="Mode">
+                            </QuasarTableCell>
+                            <QuasarTableCell Label="Mode">
                                 @if (_state?.CanControl == true)
                                 {
-                                <MudSelect T="string"
+                                <QuasarSelect T="string"
                                            Label="Startup and live mode"
-                                           HelperText="@GetProfilerModeHelperText(profiler)"
+                                           Hint="@GetProfilerModeHelperText(profiler)"
                                            Value="@profiler.ConfiguredMode"
                                            ValueChanged="@(value => HandleProfilerModeChanged(context.UniqueName, value))"
-                                           Variant="Variant.Outlined"
-                                           Dense="true"
                                            Disabled="@(!profiler.CanConfigure)">
                                     @foreach (var mode in ProfilerModeOptions)
                                     {
-                                        <MudSelectItem T="string" Value="@mode.Value">@mode.Label</MudSelectItem>
+                                        <QuasarSelectItem T="string" Value="@mode.Value">@mode.Label</QuasarSelectItem>
                                     }
-                                </MudSelect>
+                                </QuasarSelect>
                                 }
                                 else
                                 {@profiler.ConfiguredMode}
 
-                            </MudTd>
-                            <MudTd DataLabel="Live state">
+                            </QuasarTableCell>
+                            <QuasarTableCell Label="Live state">
                                 <div class="quasar-layout quasar-gap-1">
-                                    <MudChip T="string" Size="Size.Small" Color="@GetProfilerChipColor(profiler)" Variant="Variant.Outlined">
+                                    <QuasarChip Tone="@GetProfilerChipColor(profiler)" Size="QuasarSize.Small">
                                         @GetLiveProfilerChipText(profiler)
-                                    </MudChip>
+                                    </QuasarChip>
                                     <span class="quasar-text quasar-type-caption">@GetLiveProfilerStatusText(profiler)</span>
                                 </div>
-                            </MudTd>
-                            <MudTd DataLabel="Data appears in">
+                            </QuasarTableCell>
+                            <QuasarTableCell Label="Data appears in">
                                 <p class="quasar-text quasar-type-body2">@GetProfilerChartTargetText(profiler)</p>
-                            </MudTd>
+                            </QuasarTableCell>
                         </RowTemplate>
-                    </MudTable>
+                    </QuasarTable>
                 }
             </div>
         </ChildContent>
-    </MudExpansionPanel>
-</MudExpansionPanels>
+    </QuasarDisclosure>
+</div>
 
 @if (_pluginPanels.Count > 0 || _state?.HasHistory == true)
 {
-    <section class="quasar-panel pa-4 mb-4">
+    <section class="quasar-panel quasar-pa-4 quasar-mb-4">
         <div class="quasar-layout quasar-gap-2">
             <div class="quasar-layout quasar-layout-row quasar-align-center quasar-justify-spacebetween quasar-gap-3">
                 <h2 class="quasar-text quasar-type-h6">Plugin statistics</h2>
                 <div class="quasar-layout quasar-layout-row quasar-align-center quasar-gap-1">
-                    <MudButton Variant="Variant.Outlined" Size="MudBlazor.Size.Small" Color="MudBlazor.Color.Default" StartIcon="@Icons.Material.Filled.History" Href="analytics/plugin-history">
+                    <QuasarButton StartIcon="@QuasarIcons.History" Tone="QuasarTone.Default" Href="analytics/plugin-history" Size="QuasarSize.Small">
                         History per label
-                    </MudButton>
+                    </QuasarButton>
                     @if (_pluginPanels.Count > 0)
                     {
-                    <MudButton Variant="Variant.Outlined" Size="MudBlazor.Size.Small" Color="MudBlazor.Color.Default" StartIcon="@Icons.Material.Filled.Visibility" OnClick="ShowPluginStatsPanelsAsync">
+                    <QuasarButton StartIcon="@QuasarIcons.Visibility" Tone="QuasarTone.Default" OnClick="ShowPluginStatsPanelsAsync" Size="QuasarSize.Small">
                         Show plugin statistics charts
-                    </MudButton>
-                    <MudButton Variant="Variant.Text" Size="MudBlazor.Size.Small" Color="MudBlazor.Color.Default" StartIcon="@Icons.Material.Filled.VisibilityOff" OnClick="HidePluginStatsPanelsAsync">
+                    </QuasarButton>
+                    <QuasarButton Variant="QuasarVariant.Text" Tone="QuasarTone.Default" StartIcon="@QuasarIcons.VisibilityOff" OnClick="HidePluginStatsPanelsAsync" Size="QuasarSize.Small">
                         Hide all
-                    </MudButton>
+                    </QuasarButton>
                     }
                 </div>
             </div>
@@ -272,14 +265,14 @@
     </section>
 }
 
-<div class="quasar-layout quasar-layout-row quasar-gap-1 mb-4 analytics-chip-row">
+<div class="quasar-layout quasar-layout-row quasar-gap-1 quasar-mb-4 analytics-chip-row">
     @foreach (var chip in _summaryChips)
     {
-        <MudChip T="string" Color="MudBlazor.Color.Primary" Variant="Variant.Outlined">@chip.Label: @SummaryValue(chip)</MudChip>
+        <QuasarChip Tone="QuasarTone.Primary">@chip.Label: @SummaryValue(chip)</QuasarChip>
     }
 </div>
 
-<p class="quasar-text quasar-type-body2 mb-4">
+<p class="quasar-text quasar-type-body2 quasar-mb-4">
     Process CPU adds usage across all server threads: 150% means about 1.5 logical CPUs in use.
     Server Simulation CPU measures the update frame budget: 25% means about 4.2 ms of the 16.67 ms available.
     These readings can coexist with smooth gameplay. Neither CPU percentage triggers automatic alerts or restarts.
@@ -287,9 +280,9 @@
 
 @if (_chartCards.Count == 0)
 {
-    <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+    <QuasarInlineNotice Severity="QuasarSeverity.Info">
         No analytics samples match current filters yet.
-    </MudAlert>
+    </QuasarInlineNotice>
 }
 else
 {
@@ -297,18 +290,14 @@ else
         @foreach (var chart in _chartCards)
         {
             <div class="analytics-chart-card" style="@chart.LayoutStyle" @key="chart.Key">
-                <section class="quasar-panel pa-4 analytics-chart-paper">
-                    <div class="quasar-layout quasar-layout-row quasar-align-center quasar-justify-spacebetween quasar-gap-3 mb-2">
+                <section class="quasar-panel quasar-pa-4 analytics-chart-paper">
+                    <div class="quasar-layout quasar-layout-row quasar-align-center quasar-justify-spacebetween quasar-gap-3 quasar-mb-2">
                         <div class="quasar-layout quasar-gap-0">
                             <h2 class="quasar-text quasar-type-h6">@chart.Title</h2>
                             <span class="quasar-text quasar-type-caption">@chart.Subtitle</span>
                         </div>
-                        <MudTooltip Text="Panel settings">
-                            <MudIconButton Icon="@Icons.Material.Filled.Tune"
-                                           Size="MudBlazor.Size.Small"
-                                           Color="MudBlazor.Color.Default"
+                        <QuasarIconButton Label="Panel settings" Icon="@QuasarIcons.Tune" Class="quasar-tone-default"
                                            OnClick="@(() => OpenPanelDialogAsync(chart.Panel))" />
-                        </MudTooltip>
                     </div>
                     <div class="analytics-uplot" id="@chart.ContainerId" style="height: @(chart.Height)px;"></div>
                 </section>
@@ -938,19 +927,19 @@ else
             .Any(IsExtensiveProfilerEnabled);
     }
 
-    private static Color GetProfilerChipColor(ProfilerView profiler)
+    private static QuasarTone GetProfilerChipColor(ProfilerView profiler)
     {
         if (string.IsNullOrWhiteSpace(profiler.LiveMode))
-            return Color.Default;
+            return QuasarTone.Default;
 
         if (!string.Equals(profiler.LiveMode, profiler.ConfiguredMode, StringComparison.OrdinalIgnoreCase))
-            return Color.Warning;
+            return QuasarTone.Warning;
 
         return profiler.LiveMode switch
         {
-            "Off" => Color.Default,
-            "DeepContinuous" => Color.Info,
-            _ => Color.Success,
+            "Off" => QuasarTone.Default,
+            "DeepContinuous" => QuasarTone.Info,
+            _ => QuasarTone.Success,
         };
     }
 
@@ -962,12 +951,12 @@ else
         string.Equals(profiler.ConfiguredMode, "DeepContinuous", StringComparison.OrdinalIgnoreCase) ||
         string.Equals(profiler.LiveMode, "DeepContinuous", StringComparison.OrdinalIgnoreCase);
 
-    private Color GetAnalyticsProfilesChipColor() =>
+    private QuasarTone GetAnalyticsProfilesChipColor() =>
         SelectedServerOptions
             .Select(option => GetProfilerView(option.UniqueName))
             .Any(IsExtensiveProfilerEnabled)
-            ? Color.Info
-            : Color.Default;
+            ? QuasarTone.Info
+            : QuasarTone.Default;
 
     private string GetAnalyticsProfilesChipText() =>
         SelectedServerOptions
@@ -1080,7 +1069,7 @@ else
 
     private async Task OpenPanelDialogAsync(AnalyticsPanelConfig panel)
     {
-        var parameters = new DialogParameters
+        var parameters = new QuasarDialogParameters
         {
             ["Title"] = ResolveMetricTitle(panel.Key),
             ["Subtitle"] = "Panel display and layout",
@@ -1092,10 +1081,10 @@ else
             ["GridRows"] = _config.GridRows,
         };
 
-        var options = new DialogOptions
+        var options = new QuasarDialogOptions
         {
             CloseOnEscapeKey = true,
-            MaxWidth = MaxWidth.ExtraSmall,
+            MaxWidth = QuasarDialogWidth.ExtraSmall,
             FullWidth = true,
         };
 

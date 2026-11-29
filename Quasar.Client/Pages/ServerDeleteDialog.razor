@@ -1,6 +1,6 @@
 @using Quasar.Components.Shared
-<MudDialog>
-    <DialogContent>
+<QuasarDialogFrame ShowClose="true">
+    <ChildContent>
         <div class="quasar-layout quasar-gap-3">
             @if (Confirm)
             {
@@ -19,38 +19,38 @@
 
             <div>
                 <span class="quasar-text quasar-type-caption quasar-text-secondary">Server folder</span>
-                <CopyablePath Value="@FolderPath" Typo="Typo.body2" TextClass="" />
+                <CopyablePath Value="@FolderPath" TextClass="" />
             </div>
 
-            <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
+            <QuasarInlineNotice Severity="QuasarSeverity.Info" Dense="true">
                 Delete this folder yourself if you want to remove the actual world saves and all other
                 server data. Quasar leaves it in place on purpose to avoid accidental loss.
-            </MudAlert>
+            </QuasarInlineNotice>
 
-            <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
+            <QuasarInlineNotice Severity="QuasarSeverity.Info" Dense="true">
                 You can only recreate a server with the slug '<b>@Slug</b>' as a fresh world after this
                 folder is deleted, renamed, or moved elsewhere — otherwise the new server reuses the
                 leftover files in it.
-            </MudAlert>
+            </QuasarInlineNotice>
         </div>
-    </DialogContent>
-    <DialogActions>
+    </ChildContent>
+    <Actions>
         @if (Confirm)
         {
-            <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="Cancel">Cancel</MudButton>
-            <MudButton Variant="Variant.Filled" Color="Color.Error" OnClick="Accept">Delete</MudButton>
+            <QuasarButton Variant="QuasarVariant.Text" OnClick="Cancel">Cancel</QuasarButton>
+            <QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Error" OnClick="Accept">Delete</QuasarButton>
         }
         else
         {
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Accept">Close</MudButton>
+            <QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary" OnClick="Accept">Close</QuasarButton>
         }
-    </DialogActions>
-</MudDialog>
+    </Actions>
+</QuasarDialogFrame>
 
 @code
 {
     [CascadingParameter]
-    private IMudDialogInstance MudDialog { get; set; } = default!;
+    private IQuasarDialogInstance Dialog { get; set; } = default!;
 
     [Parameter]
     public string Slug { get; set; } = string.Empty;
@@ -61,7 +61,7 @@
     [Parameter]
     public bool Confirm { get; set; }
 
-    private void Cancel() => MudDialog.Cancel();
+    private void Cancel() => Dialog.Cancel();
 
-    private void Accept() => MudDialog.Close(DialogResult.Ok(true));
+    private void Accept() => Dialog.Close(QuasarDialogResult.Ok(true));
 }

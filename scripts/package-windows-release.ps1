@@ -266,9 +266,7 @@ $requiredApplicationFiles = @(
     'wwwroot',
     'wwwroot/_framework/blazor.web.js',
     'wwwroot/_quasar/sdk/v1/client.js',
-    'wwwroot/quasar-sdk.js',
-    'wwwroot/_content/MudBlazor/MudBlazor.min.css',
-    'wwwroot/_content/MudBlazor/MudBlazor.min.js'
+    'wwwroot/quasar-sdk.js'
 )
 foreach ($requiredFile in $requiredApplicationFiles) {
     if (-not (Test-Path -LiteralPath (Join-Path $PublishDir $requiredFile))) {

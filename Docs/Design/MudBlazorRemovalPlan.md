@@ -8,6 +8,25 @@ That commit includes the native dialog and toast host
 [#454](https://github.com/CometWorks/quasar/pull/454) adds the native message box
 and `QuasarNotice`.
 
+## Status: MudBlazor removed
+
+MudBlazor is gone from Quasar: no package reference, provider, `@using`, component,
+service, enum, icon constant, CSS rule or script remains. `MudBlazorRemovedTests`
+replaced the ratchet and fails on any new reference in code, stylesheets, scripts,
+project files or release scripts. The full test suite passes. The sections below
+are the original plan; this section records what was done and where the work
+differs from it.
+
+| Phase | Result |
+| --- | --- |
+| 0 Groundwork | Done. See its status notes. |
+| 1 Controls and patterns | The controls were completed and extended where the migration needed them: `QuasarSelectItem<T>`, `QuasarTabPanel` (with `ActiveIndex`, `KeepAlive`, disabled tabs), `QuasarDateField`, `QuasarTimeField`, `QuasarValidators.From`, field `ErrorText` and `OnBlur`, text field `OnKeyDown` and `StartIcon`, table `RowClass`, `OnRowMouseClick`, `SortedItems`, `InitialSortKey`, column headings and classes, every row shown without a pager, icon button `Target`. **Not built:** the patterns (`QuasarPage`, `QuasarSection`, `QuasarToolbar`, `QuasarEmptyState`, `QuasarConfirmDialog`, `QuasarFileBrowserDialog`, `QuasarLogView`) and the feature components (1e–1i). |
+| 2 Service sweeps | Done. See its status note. |
+| 3 Dialogs | All 23 dialogs use `QuasarDialogFrame` on the native host, and all callers use `IQuasarDialogService`. Dialogs show a header close button, except `DashboardSetupDialog` and `ImportExistingServerDialog`, which close only through their own buttons. The dialogs were moved one for one; the merges into shared dialogs were not done. |
+| 4 Pages and views | All pages use native controls. A converter mapped tags, parameters and Mud enums, followed by hand conversion of the special cases: the cluster setup stepper became an `<ol>` stepper, the mod load order uses native drag and drop with Move up and Move down buttons, chat command suggestions use a `<datalist>` on a single-line input, the Discord presence picker is a list of checkboxes, and the date and time pickers are native inputs. **Not done:** the page skeleton, `StatusTones`, `ActionRunner`, `PollingRefresh` and the feature-folder moves. |
+| 5 Theme bridge | Done. `QuasarColor` parses stored colors; `QuasarTheme.Create/Default/ToMudPalette*` and `ThemePalette.ToMudPalette*` are deleted; `QuasarThemeProvider` renders only the native hosts, and the Mud theme hooks in `quasar-sdk.js` and `dashboard.js` are gone. |
+| 6 Cutover | Done in code: package references, `App.razor` links, release layout and packaging script entries, `AddMudServices()`, `.mud-*` and `--mud-*` rules, test helpers and selectors are removed. Mud's global reset now lives in `app.css`. Mud utility classes became `quasar-`-prefixed utilities on the same 4 px scale in `quasar-ui.css`, so pages keep their spacing. The `.quasar-layout` aliases and `DashboardPageHeading` stay, because the page skeleton that replaces them was not built. **Still to do before release:** the catalog plugin recheck (step 1), screenshot comparison (step 3) and the acceptance pass. |
+
 ## Where things stand
 
 | Measure | Baseline (11 Oct) | Now |

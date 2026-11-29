@@ -1,5 +1,5 @@
 @inject DashboardSdk Sdk
-@inject IDialogService DialogService
+@inject IQuasarDialogService DialogService
 
 <PageTitle>Post-install setup</PageTitle>
 
@@ -7,9 +7,9 @@
     <Title>Post-install setup</Title>
     <Description>Configure administrator access after installing and starting Quasar.</Description>
 </DashboardPageHeading>
-@if (_error is not null) { <MudAlert Severity="Severity.Error">@_error</MudAlert> }
+@if (_error is not null) { <QuasarInlineNotice Severity="QuasarSeverity.Error" Variant="QuasarInlineNoticeVariant.Text">@_error</QuasarInlineNotice> }
 
-<section class="quasar-panel pa-4">
+<section class="quasar-panel quasar-pa-4">
     <h2 class="quasar-text quasar-type-h6">Choose how you reach Quasar</h2>
     <p>Use Nebula for a hosted dashboard, or self-deploy with your own reverse proxy, domain and certificate. Local access also works without public hosting.</p>
     @if (_state is { HasAdmin: true, Complete: true })
@@ -20,9 +20,9 @@
     {
         <p role="status">Access setup is not complete. Resume below if you closed it or an enrollment attempt failed. Hosted setup waits for activation and a working connection.</p>
     }
-    <MudButton OnClick="OpenSetupAsync" Variant="Variant.Filled" Color="Color.Primary">Manage access setup</MudButton>
-    <MudButton Href="settings/security" Variant="Variant.Outlined">Configure self-hosted security</MudButton>
-    <MudButton Href="./" Variant="Variant.Outlined">Continue to dashboard</MudButton>
+    <QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary" OnClick="OpenSetupAsync">Manage access setup</QuasarButton>
+    <QuasarButton Href="settings/security">Configure self-hosted security</QuasarButton>
+    <QuasarButton Href="./">Continue to dashboard</QuasarButton>
     <p>Initial setup requires an administrator session, normally from loopback or a trusted private LAN. Steam sign-in alone cannot claim a new installation. Nebula confirms Steam enrollment and any billing separately.</p>
 </section>
 
@@ -40,11 +40,11 @@
     private async Task OpenSetupAsync()
     {
         var dialog = await DialogService.ShowAsync<DashboardSetupDialog>("Set up administrator access",
-            new DialogOptions { CloseOnEscapeKey = false, BackdropClick = false, FullWidth = true, MaxWidth = MaxWidth.Large });
+            options: new QuasarDialogOptions { CloseOnEscapeKey = false, BackdropClick = false, FullWidth = true, MaxWidth = QuasarDialogWidth.Large });
         _ = AfterCloseAsync(dialog);
     }
 
-    private async Task AfterCloseAsync(IDialogReference dialog)
+    private async Task AfterCloseAsync(IQuasarDialogReference dialog)
     {
         await dialog.Result;
         await InvokeAsync(async () => { await RefreshAsync(); StateHasChanged(); });

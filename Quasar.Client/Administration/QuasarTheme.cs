@@ -1,40 +1,17 @@
 using System.Text;
-using MudBlazor;
-using MudBlazor.Utilities;
 using Quasar.Models;
 
 namespace Quasar.Services;
 
-/// <summary>
-/// Compatibility adapter for pages and UI plugins that still use MudBlazor.
-/// The persisted palette and native CSS tokens are owned by Quasar.
-/// </summary>
+/// <summary>Turns the persisted palette into the dashboard's native CSS tokens.</summary>
 public static class QuasarTheme
 {
-    public static readonly MudTheme Default = Create(BrandingSettings.Normalize(null));
-
-    public static MudTheme Create(BrandingSettings settings) => new()
-    {
-        LayoutProperties = new LayoutProperties { DefaultBorderRadius = "4px" },
-        PaletteLight = ToMudPaletteLight(settings.LightPalette),
-        PaletteDark = ToMudPaletteDark(settings.DarkPalette),
-        Typography = new Typography
-        {
-            Default = new DefaultTypography { FontFamily = ["DM Sans", "system-ui", "sans-serif"], FontSize = "0.8125rem" },
-            H5 = new H5Typography { FontFamily = ["Manrope", "system-ui", "sans-serif"], FontSize = "1.5rem", FontWeight = "700" },
-            H6 = new H6Typography { FontFamily = ["Manrope", "system-ui", "sans-serif"], FontSize = "1rem", FontWeight = "700" },
-            Body1 = new Body1Typography { FontFamily = ["DM Sans", "system-ui", "sans-serif"], FontSize = "0.8125rem" },
-            Body2 = new Body2Typography { FontFamily = ["DM Sans", "system-ui", "sans-serif"], FontSize = "0.75rem" },
-            Button = new ButtonTypography { FontFamily = ["DM Sans", "system-ui", "sans-serif"], FontSize = "0.75rem", TextTransform = "none" },
-        },
-    };
-
-    // Reuse the existing parser during migration so legacy external color formats
-    // remain accepted. Normalize before placing a value in a CSS declaration.
+    // Accepts the hex and rgb()/rgba() formats older themes stored. Normalize before
+    // placing a value in a CSS declaration.
     public static string NormalizeColor(string value, string fallback) =>
-        MudColor.TryParse(value, out var color)
-            ? color.ToString(MudColorOutputFormats.HexA)
-            : new MudColor(fallback).ToString(MudColorOutputFormats.HexA);
+        QuasarColor.TryParse(value, out var color)
+            ? color.ToHexA()
+            : QuasarColor.ParseOr(fallback, new QuasarColor(0, 0, 0)).ToHexA();
 
     public static string BuildCss(ThemePalette palette, bool isDark)
     {
@@ -73,67 +50,4 @@ public static class QuasarTheme
         css.Append("--quasar-hover-list-text:").Append(NormalizeColor(palette.HoverContrastText, fallback.HoverContrastText)).Append(';');
         return css.ToString();
     }
-
-    public static PaletteLight ToMudPaletteLight(this ThemePalette palette) => new()
-    {
-        Primary = NormalizeColor(palette.Primary, ThemePalette.QuasarLight().Primary),
-        PrimaryContrastText = NormalizeColor(palette.PrimaryContrastText, ThemePalette.QuasarLight().PrimaryContrastText),
-        Secondary = NormalizeColor(palette.Secondary, ThemePalette.QuasarLight().Secondary),
-        SecondaryContrastText = NormalizeColor(palette.SecondaryContrastText, ThemePalette.QuasarLight().SecondaryContrastText),
-        Background = NormalizeColor(palette.Background, ThemePalette.QuasarLight().Background),
-        BackgroundGray = NormalizeColor(palette.BackgroundGray, ThemePalette.QuasarLight().BackgroundGray),
-        Surface = NormalizeColor(palette.Surface, ThemePalette.QuasarLight().Surface),
-        DrawerBackground = NormalizeColor(palette.DrawerBackground, ThemePalette.QuasarLight().DrawerBackground),
-        DrawerText = NormalizeColor(palette.DrawerText, ThemePalette.QuasarLight().DrawerText),
-        DrawerIcon = NormalizeColor(palette.DrawerIcon, ThemePalette.QuasarLight().DrawerIcon),
-        AppbarBackground = NormalizeColor(palette.AppbarBackground, ThemePalette.QuasarLight().AppbarBackground),
-        AppbarText = NormalizeColor(palette.AppbarText, ThemePalette.QuasarLight().AppbarText),
-        TextPrimary = NormalizeColor(palette.TextPrimary, ThemePalette.QuasarLight().TextPrimary),
-        TextSecondary = NormalizeColor(palette.TextSecondary, ThemePalette.QuasarLight().TextSecondary),
-        LinesDefault = NormalizeColor(palette.LinesDefault, ThemePalette.QuasarLight().LinesDefault),
-        LinesInputs = NormalizeColor(palette.LinesInputs, ThemePalette.QuasarLight().LinesInputs),
-        TableLines = NormalizeColor(palette.TableLines, ThemePalette.QuasarLight().TableLines),
-        Divider = NormalizeColor(palette.Divider, ThemePalette.QuasarLight().Divider),
-        DividerLight = NormalizeColor(palette.DividerLight, ThemePalette.QuasarLight().DividerLight),
-        Info = NormalizeColor(palette.Info, ThemePalette.QuasarLight().Info),
-        InfoContrastText = NormalizeColor(palette.InfoContrastText, ThemePalette.QuasarLight().InfoContrastText),
-        Success = NormalizeColor(palette.Success, ThemePalette.QuasarLight().Success),
-        SuccessContrastText = NormalizeColor(palette.SuccessContrastText, ThemePalette.QuasarLight().SuccessContrastText),
-        Warning = NormalizeColor(palette.Warning, ThemePalette.QuasarLight().Warning),
-        WarningContrastText = NormalizeColor(palette.WarningContrastText, ThemePalette.QuasarLight().WarningContrastText),
-        Error = NormalizeColor(palette.Error, ThemePalette.QuasarLight().Error),
-        ErrorContrastText = NormalizeColor(palette.ErrorContrastText, ThemePalette.QuasarLight().ErrorContrastText),
-    };
-
-    public static PaletteDark ToMudPaletteDark(this ThemePalette palette) => new()
-    {
-        Primary = NormalizeColor(palette.Primary, ThemePalette.QuasarDark().Primary),
-        PrimaryContrastText = NormalizeColor(palette.PrimaryContrastText, ThemePalette.QuasarDark().PrimaryContrastText),
-        Secondary = NormalizeColor(palette.Secondary, ThemePalette.QuasarDark().Secondary),
-        SecondaryContrastText = NormalizeColor(palette.SecondaryContrastText, ThemePalette.QuasarDark().SecondaryContrastText),
-        Background = NormalizeColor(palette.Background, ThemePalette.QuasarDark().Background),
-        BackgroundGray = NormalizeColor(palette.BackgroundGray, ThemePalette.QuasarDark().BackgroundGray),
-        Surface = NormalizeColor(palette.Surface, ThemePalette.QuasarDark().Surface),
-        DrawerBackground = NormalizeColor(palette.DrawerBackground, ThemePalette.QuasarDark().DrawerBackground),
-        DrawerText = NormalizeColor(palette.DrawerText, ThemePalette.QuasarDark().DrawerText),
-        DrawerIcon = NormalizeColor(palette.DrawerIcon, ThemePalette.QuasarDark().DrawerIcon),
-        AppbarBackground = NormalizeColor(palette.AppbarBackground, ThemePalette.QuasarDark().AppbarBackground),
-        AppbarText = NormalizeColor(palette.AppbarText, ThemePalette.QuasarDark().AppbarText),
-        TextPrimary = NormalizeColor(palette.TextPrimary, ThemePalette.QuasarDark().TextPrimary),
-        TextSecondary = NormalizeColor(palette.TextSecondary, ThemePalette.QuasarDark().TextSecondary),
-        LinesDefault = NormalizeColor(palette.LinesDefault, ThemePalette.QuasarDark().LinesDefault),
-        LinesInputs = NormalizeColor(palette.LinesInputs, ThemePalette.QuasarDark().LinesInputs),
-        TableLines = NormalizeColor(palette.TableLines, ThemePalette.QuasarDark().TableLines),
-        Divider = NormalizeColor(palette.Divider, ThemePalette.QuasarDark().Divider),
-        DividerLight = NormalizeColor(palette.DividerLight, ThemePalette.QuasarDark().DividerLight),
-        Info = NormalizeColor(palette.Info, ThemePalette.QuasarDark().Info),
-        InfoContrastText = NormalizeColor(palette.InfoContrastText, ThemePalette.QuasarDark().InfoContrastText),
-        Success = NormalizeColor(palette.Success, ThemePalette.QuasarDark().Success),
-        SuccessContrastText = NormalizeColor(palette.SuccessContrastText, ThemePalette.QuasarDark().SuccessContrastText),
-        Warning = NormalizeColor(palette.Warning, ThemePalette.QuasarDark().Warning),
-        WarningContrastText = NormalizeColor(palette.WarningContrastText, ThemePalette.QuasarDark().WarningContrastText),
-        Error = NormalizeColor(palette.Error, ThemePalette.QuasarDark().Error),
-        ErrorContrastText = NormalizeColor(palette.ErrorContrastText, ThemePalette.QuasarDark().ErrorContrastText),
-    };
-
 }

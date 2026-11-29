@@ -27,7 +27,7 @@
                 @if (!Cluster.GoalOn)
                 {
                     <span class="quasar-tooltip" title="@(_canStart ? "Start cluster" : "Wait for stable stopped cluster services before starting")">
-                        <button class="quasar-button quasar-tone-@((_canStart ? Color.Success : Color.Default).ToString().ToLowerInvariant()) quasar-button-fill" type="button" disabled="@(Busy || !_canStart)" @onclick="StartAsync"><QuasarIcon Icon="@QuasarIcons.PlayArrow" />Start</button>
+                        <button class="quasar-button quasar-tone-@((_canStart ? QuasarTone.Success : QuasarTone.Default).ToString().ToLowerInvariant()) quasar-button-fill" type="button" disabled="@(Busy || !_canStart)" @onclick="StartAsync"><QuasarIcon Icon="@QuasarIcons.PlayArrow" />Start</button>
                     </span>
                 }
                 else
@@ -52,7 +52,7 @@
             <div class="quasar-stack" hidden="@Compact">
                 @if (Cluster.CanEdit) {
                         <details class="quasar-details"><summary>Cluster settings</summary>
-                            <div class="py-2 cluster-form-section quasar-stack">
+                            <div class="quasar-py-2 cluster-form-section quasar-stack">
                                 <label class="quasar-field"><span>Server name</span><input @bind="_displayName" disabled="@Busy" @bind:event="oninput" @onblur="@(_ => EnsureServerName())" /><small>Server name shown in Quasar lists and dashboards. A blank name receives an editable generated suggestion.</small></label>
                                 <div class="quasar-notice quasar-notice-info" role="status">
                                     Stage session settings, administrators, mods and plugin selections, then apply the pending update from Maintenance during full downtime. Quasar downloads and pins each mod, prepares matching plugins and backs up the stopped cluster before changing preserved worlds. Network and dedicated-server root settings cannot be changed here.
@@ -112,7 +112,7 @@
                     </div>
                 }
                 <details class="quasar-details"><summary>Diagnostics, maintenance and exports</summary>
-                    <div class="py-2 cluster-form-section quasar-stack">
+                    <div class="quasar-py-2 cluster-form-section quasar-stack">
                     <button class="quasar-button quasar-tone-primary" type="button" disabled="@Busy" @onclick="LoadDiagnosticsAsync">Load diagnostics</button>
                     <button class="quasar-button quasar-tone-primary" type="button" disabled="@Busy" @onclick="LoadArtifactsAsync">List world exports</button>
                     <button class="quasar-button quasar-tone-primary" type="button" disabled="@(!CanRun("POST /admin/v1/world-exports"))" @onclick="ExportAsync">Export vanilla world</button>
@@ -127,7 +127,7 @@
                     </div>
                 </details>
                 <details class="quasar-details"><summary>Client diagnostics and rotation publication</summary>
-                    <div class="py-2 cluster-form-section quasar-stack">
+                    <div class="quasar-py-2 cluster-form-section quasar-stack">
                     <button class="quasar-button quasar-tone-primary" type="button" disabled="@Busy" @onclick="LoadRotationAsync">Load rotation publication</button>
                     @if (_rotation is not null)
                     {
@@ -141,7 +141,7 @@
                     </div>
                 </details>
                 <details class="quasar-details"><summary>Advanced capacity configuration</summary>
-                    <div class="py-2 cluster-form-section quasar-stack">
+                    <div class="quasar-py-2 cluster-form-section quasar-stack">
                     <button class="quasar-button quasar-tone-primary" type="button" disabled="@Busy" @onclick="LoadConfigAsync">Load current configuration</button>
                     @if (_config is not null)
                     {

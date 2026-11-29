@@ -7,11 +7,11 @@
 @inject IJSRuntime JS
 @inject ViewerTimeZone ViewerTime
 
-<MudDialog>
-    <DialogContent>
+<QuasarDialogFrame ShowClose="true">
+    <ChildContent>
         <div class="quasar-console-tabs" role="group" aria-label="Log source">
-            <button type="button" class="quasar-button" aria-pressed="@(_activeTabIndex == ServerLogTabIndex ? "true" : "false")" @onclick="@(() => _activeTabIndex = ServerLogTabIndex)"><MudIcon Icon="@Icons.Material.Filled.Terminal" />Server log</button>
-            <button type="button" class="quasar-button" aria-pressed="@(_activeTabIndex == InfoLogTabIndex ? "true" : "false")" @onclick="@(() => _activeTabIndex = InfoLogTabIndex)"><MudIcon Icon="@Icons.Material.Filled.Description" />Magnetar info log</button>
+            <button type="button" class="quasar-button" aria-pressed="@(_activeTabIndex == ServerLogTabIndex ? "true" : "false")" @onclick="@(() => _activeTabIndex = ServerLogTabIndex)"><QuasarIcon Icon="@QuasarIcons.Terminal" />Server log</button>
+            <button type="button" class="quasar-button" aria-pressed="@(_activeTabIndex == InfoLogTabIndex ? "true" : "false")" @onclick="@(() => _activeTabIndex = InfoLogTabIndex)"><QuasarIcon Icon="@QuasarIcons.Description" />Magnetar info log</button>
         </div>
         @if (_activeTabIndex == ServerLogTabIndex)
         {
@@ -24,9 +24,9 @@
                 </label>
                 <div class="quasar-console-meta"><p class="quasar-text quasar-caption quasar-muted">@ServerLogStatusText()</p><button type="button" class="quasar-table-link" @onclick="@(() => CopyPathAsync(_serverLogPath))">@_serverLogPath</button></div>
                 <div class="quasar-row">
-                    <MudIconButton title="Download full server log" Icon="@Icons.Material.Filled.Download" OnClick="DownloadServerLogAsync" Disabled="@(!_serverLogLoaded || _serverLogMissing)" />
-                    <button type="button" class="quasar-button" @onclick="ShowServerLogErrorsAsync"><MudIcon Icon="@Icons.Material.Filled.Search" />Errors</button>
-                    <button type="button" class="quasar-button" @onclick="RefreshServerLogAsync" disabled="@(!CanRefreshServerLog)"><MudIcon Icon="@Icons.Material.Filled.Refresh" />Refresh</button>
+                    <QuasarIconButton Label="Download full server log" Icon="@QuasarIcons.Download" OnClick="DownloadServerLogAsync" Disabled="@(!_serverLogLoaded || _serverLogMissing)" />
+                    <button type="button" class="quasar-button" @onclick="ShowServerLogErrorsAsync"><QuasarIcon Icon="@QuasarIcons.Search" />Errors</button>
+                    <button type="button" class="quasar-button" @onclick="RefreshServerLogAsync" disabled="@(!CanRefreshServerLog)"><QuasarIcon Icon="@QuasarIcons.Refresh" />Refresh</button>
                 </div>
             </div>
             @if (_serverLogMissing)
@@ -43,7 +43,7 @@
                     @foreach (var line in _serverLogLines) { <div class="quasar-log-line">@line</div> }
                 </div>
             }
-            <p class="quasar-console-hint"><MudIcon Icon="@Icons.Material.Filled.Keyboard" /> Ctrl or Alt + PageUp / PageDown: 250 lines · Ctrl or Alt + Home / End: oldest / newest lines</p>
+            <p class="quasar-console-hint"><QuasarIcon Icon="@QuasarIcons.Keyboard" /> Ctrl or Alt + PageUp / PageDown: 250 lines · Ctrl or Alt + Home / End: oldest / newest lines</p>
         }
         else
         {
@@ -56,9 +56,9 @@
                 </label>
                 <div class="quasar-console-meta"><p class="quasar-text quasar-caption quasar-muted">@InfoLogStatusText()</p><button type="button" class="quasar-table-link" @onclick="@(() => CopyPathAsync(_infoLogPath))">@_infoLogPath</button></div>
                 <div class="quasar-row">
-                    <MudIconButton title="Download info log" Icon="@Icons.Material.Filled.Download" OnClick="DownloadInfoLogAsync" Disabled="@(!_infoLogLoaded || _infoLogMissing)" />
-                    <button type="button" class="quasar-button" @onclick="ShowInfoLogErrorsAsync"><MudIcon Icon="@Icons.Material.Filled.Search" />Errors</button>
-                    <button type="button" class="quasar-button" @onclick="RefreshInfoLogAsync" disabled="@(!CanRefreshInfoLog)"><MudIcon Icon="@Icons.Material.Filled.Refresh" />Refresh</button>
+                    <QuasarIconButton Label="Download info log" Icon="@QuasarIcons.Download" OnClick="DownloadInfoLogAsync" Disabled="@(!_infoLogLoaded || _infoLogMissing)" />
+                    <button type="button" class="quasar-button" @onclick="ShowInfoLogErrorsAsync"><QuasarIcon Icon="@QuasarIcons.Search" />Errors</button>
+                    <button type="button" class="quasar-button" @onclick="RefreshInfoLogAsync" disabled="@(!CanRefreshInfoLog)"><QuasarIcon Icon="@QuasarIcons.Refresh" />Refresh</button>
                 </div>
             </div>
             @if (_infoLogMissing)
@@ -74,11 +74,11 @@
                 <div id="@_infoLogScrollContainerId" class="quasar-console-output" role="region" aria-label="Magnetar log output" tabindex="0"><pre class="quasar-info-log-pre">@_infoLogContent</pre></div>
             }
         }
-    </DialogContent>
-    <DialogActions>
+    </ChildContent>
+    <Actions>
         <button type="button" class="quasar-button quasar-button-primary" @onclick="Close">Close</button>
-    </DialogActions>
-</MudDialog>
+    </Actions>
+</QuasarDialogFrame>
 
 @code
 {
@@ -95,7 +95,7 @@
     private static readonly TimeSpan LogAutoRefreshInterval = TimeSpan.FromSeconds(5);
 
     [CascadingParameter]
-    private IMudDialogInstance MudDialog { get; set; } = default!;
+    private IQuasarDialogInstance Dialog { get; set; } = default!;
 
     [Parameter]
     public string UniqueName { get; set; } = string.Empty;
@@ -1044,7 +1044,7 @@
 
     private async Task CopyPathAsync(string path) => await JS.InvokeVoidAsync("quasarConfigs.copyText", path);
 
-    private void Close() => MudDialog.Close();
+    private void Close() => Dialog.Close();
 
     public async ValueTask DisposeAsync()
     {

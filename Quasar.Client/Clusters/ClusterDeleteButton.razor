@@ -1,4 +1,4 @@
-@inject IDialogService Dialogs
+@inject IQuasarDialogService Dialogs
 @inject IQuasarToastService Toasts
 @inject DashboardSdk Sdk
 @inject NavigationManager Navigation
@@ -23,8 +23,8 @@
         try
         {
             var dialog = await Dialogs.ShowAsync<ClusterRemoveDialog>("Remove cluster",
-                new DialogParameters<ClusterRemoveDialog> { { p => p.UniqueName, UniqueName }, { p => p.DisplayName, DisplayName } },
-                new DialogOptions { CloseOnEscapeKey = true, FullWidth = true, MaxWidth = MaxWidth.Small });
+                new QuasarDialogParameters<ClusterRemoveDialog> { { p => p.UniqueName, UniqueName }, { p => p.DisplayName, DisplayName } },
+                new QuasarDialogOptions { CloseOnEscapeKey = true, FullWidth = true, MaxWidth = QuasarDialogWidth.Small });
             var result = await dialog.Result;
             if (result?.Canceled != false || result.Data is not string confirmation) return;
             await Sdk.RequestAsync<bool>("cluster.registration.remove", new { UniqueName, forget = confirmation.Length > 0, confirmation });

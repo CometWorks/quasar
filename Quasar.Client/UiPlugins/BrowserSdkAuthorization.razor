@@ -1,7 +1,7 @@
 @inject DashboardSdk Sdk
 @inject IJSRuntime JS
-<MudExpansionPanels Elevation="0" Outlined="true">
-    <MudExpansionPanel Text="Plugin endpoint authorization">
+<div class="quasar-disclosures">
+    <QuasarDisclosure Summary="Plugin endpoint authorization">
         <div class="quasar-layout quasar-gap-3">
             <p>SDK endpoints require authentication. Change their required policies or disable an operation for every supported transport.</p>
             @if (_message is not null)
@@ -20,11 +20,11 @@
                     {
                         <p role="alert">@row.Settings.Error</p>
                     }
-                    <MudCheckBox T="bool" @bind-Value="row.Enabled" Label="Operation enabled" Color="Color.Primary" Disabled="@_saving" />
-                    <MudTextField T="string" @bind-Value="row.Policies" Label="Required policies" HelperText="Separate policies with commas. Every policy must pass." Variant="Variant.Outlined" FullWidth="true" Disabled="@_saving" />
+                    <QuasarCheckbox @bind-Value="row.Enabled" Label="Operation enabled" Disabled="@_saving" />
+                    <QuasarTextField @bind-Value="row.Policies" Label="Required policies" Hint="Separate policies with commas. Every policy must pass." Disabled="@_saving" />
                     <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-gap-2">
-                        <MudButton OnClick="@(() => SaveAsync(row))" Disabled="@_saving" Variant="Variant.Outlined">Save endpoint rule</MudButton>
-                        <MudButton OnClick="@(() => ResetAsync(row))" Disabled="@_saving" Variant="Variant.Outlined">Restore declared policies</MudButton>
+                        <QuasarButton OnClick="@(() => SaveAsync(row))" Disabled="@_saving">Save endpoint rule</QuasarButton>
+                        <QuasarButton OnClick="@(() => ResetAsync(row))" Disabled="@_saving">Restore declared policies</QuasarButton>
                     </div>
                 </fieldset>
             }
@@ -39,37 +39,37 @@
                 {
                     <p>@policy.Key: @(policy.Value.Count == 0 ? "deny all" : string.Join(", ", policy.Value))</p>
                 }
-                <MudGrid Spacing="2">
-                    <MudItem xs="12" sm="6">
-                        <MudTextField T="string" @bind-Value="_policyName" Label="Policy name" Variant="Variant.Outlined" FullWidth="true" Disabled="@_saving" />
-                    </MudItem>
-                    <MudItem xs="12" sm="6">
-                        <MudTextField T="string" @bind-Value="_policyRoles" Label="Allowed roles" HelperText="Separate roles with commas. Leave empty to deny this policy." Variant="Variant.Outlined" FullWidth="true" Disabled="@_saving" />
-                    </MudItem>
-                </MudGrid>
+                <div class="quasar-grid quasar-gap-2">
+                    <div class="quasar-col-12 quasar-col-sm-6">
+                        <QuasarTextField @bind-Value="_policyName" Label="Policy name" Disabled="@_saving" />
+                    </div>
+                    <div class="quasar-col-12 quasar-col-sm-6">
+                        <QuasarTextField @bind-Value="_policyRoles" Label="Allowed roles" Hint="Separate roles with commas. Leave empty to deny this policy." Disabled="@_saving" />
+                    </div>
+                </div>
                 <div>
-                    <MudButton OnClick="SaveRolesAsync" Disabled="@_saving" Variant="Variant.Outlined">Save policy role grants</MudButton>
+                    <QuasarButton OnClick="SaveRolesAsync" Disabled="@_saving">Save policy role grants</QuasarButton>
                 </div>
             </section>
             <section class="sdk-authorization-policies quasar-layout quasar-gap-2">
                 <h3 class="quasar-text quasar-type-subtitle1">Agent roles</h3>
                 <p>The roles the AI agents of UI plugins act with: the admin assistant, the player agent and the monitor. The assistant also never does more than the person asking it could do. The monitor acts for nobody, so its roles alone limit it. None of them can hold the admin role, and security, RBAC, credential and shutdown operations stay closed to all three.</p>
-                <MudTextField T="string" @bind-Value="_assistantRoles" Label="Admin assistant roles" HelperText="Separate roles with commas." Variant="Variant.Outlined" FullWidth="true" Disabled="@_saving" />
+                <QuasarTextField @bind-Value="_assistantRoles" Label="Admin assistant roles" Hint="Separate roles with commas." Disabled="@_saving" />
                 <div>
-                    <MudButton OnClick='@(() => SaveAgentRolesAsync("assistant", _assistantRoles))' Disabled="@_saving" Variant="Variant.Outlined">Save assistant roles</MudButton>
+                    <QuasarButton OnClick='@(() => SaveAgentRolesAsync("assistant", _assistantRoles))' Disabled="@_saving">Save assistant roles</QuasarButton>
                 </div>
-                <MudTextField T="string" @bind-Value="_playerRoles" Label="Player agent roles" HelperText="Separate roles with commas." Variant="Variant.Outlined" FullWidth="true" Disabled="@_saving" />
+                <QuasarTextField @bind-Value="_playerRoles" Label="Player agent roles" Hint="Separate roles with commas." Disabled="@_saving" />
                 <div>
-                    <MudButton OnClick='@(() => SaveAgentRolesAsync("player", _playerRoles))' Disabled="@_saving" Variant="Variant.Outlined">Save player agent roles</MudButton>
+                    <QuasarButton OnClick='@(() => SaveAgentRolesAsync("player", _playerRoles))' Disabled="@_saving">Save player agent roles</QuasarButton>
                 </div>
-                <MudTextField T="string" @bind-Value="_monitorRoles" Label="Monitor roles" HelperText="Separate roles with commas." Variant="Variant.Outlined" FullWidth="true" Disabled="@_saving" />
+                <QuasarTextField @bind-Value="_monitorRoles" Label="Monitor roles" Hint="Separate roles with commas." Disabled="@_saving" />
                 <div>
-                    <MudButton OnClick='@(() => SaveAgentRolesAsync("monitor", _monitorRoles))' Disabled="@_saving" Variant="Variant.Outlined">Save monitor roles</MudButton>
+                    <QuasarButton OnClick='@(() => SaveAgentRolesAsync("monitor", _monitorRoles))' Disabled="@_saving">Save monitor roles</QuasarButton>
                 </div>
             </section>
         </div>
-    </MudExpansionPanel>
-</MudExpansionPanels>
+    </QuasarDisclosure>
+</div>
 
 @code {
     private List<EditRule> _rows = [];
