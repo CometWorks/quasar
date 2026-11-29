@@ -87,6 +87,14 @@ public sealed class PlayerCommandTests
                     Argument = "question",
                     Acknowledgement = "Asking the assistant...",
                 },
+                // The assistant's short form of ask (SE-2070).
+                new ChatCommandInfo
+                {
+                    Name = "a",
+                    Description = "Short for ask",
+                    Argument = "question",
+                    Acknowledgement = "Asking the assistant...",
+                },
                 new ChatCommandInfo { Name = "Bad Name" },
             ]);
             PlayerCommands.RegisterPending();
@@ -95,7 +103,10 @@ public sealed class PlayerCommandTests
         {
             ServerCommands.Registrar = previousRegistrar;
         }
-        var ask = Assert.Single(registrar.Types);
+        Assert.Equal(2, registrar.Types.Count);
+        var ask = registrar.Types.Single(type =>
+            type.GetCustomAttribute<CommandRootAttribute>()!.Prefix == "ask"
+        );
         Assert.True(typeof(PluginChatCommand).IsAssignableFrom(ask));
         Assert.Equal("ask", ask.GetCustomAttribute<CommandRootAttribute>()!.Prefix);
         var use = ask.GetMethods().Single(m => m.IsDefined(typeof(CommandAttribute)));
@@ -138,7 +149,44 @@ public sealed class PlayerCommandTests
             Assert.Equal(PlayerRequest.AuthorizeKind, sent[^1].Kind);
             Assert.Equal(string.Empty, sent[^1].Text);
 
+            // !a is its own command: only the exact word runs it, and it doesn't take over other words
+            // starting with a.
+            Assert.True(
+                dispatcher.Handle(
+                    "!a where is my ship?",
+                    new CommandCaller(Pilot, 34, "Pilot", MyPromoteLevel.None),
+                    new Responder()
+                )
+            );
+            Assert.Equal("a", sent[^1].Kind);
+            Assert.Equal("where is my ship?", sent[^1].Text);
             sent.Clear();
+            foreach (var other in new[] { "!admin hello", "!as hello", "!asking hello", "!ab" })
+                Assert.False(
+                    dispatcher.Handle(
+                        other,
+                        new CommandCaller(Pilot, 34, "Pilot", MyPromoteLevel.None),
+                        new Responder()
+                    )
+                );
+            Assert.Empty(sent);
+
+            // A bare !a answers like a bare !ask.
+            var bare = new Responder();
+            foreach (var alone in new[] { "!ask", "!a" })
+                Assert.True(
+                    dispatcher.Handle(
+                        alone,
+                        new CommandCaller(Pilot, 34, "Pilot", MyPromoteLevel.None),
+                        bare
+                    )
+                );
+            Assert.Empty(sent);
+            Assert.Equal(
+                ["Usage: !ask <question>", "Usage: !a <question>"],
+                bare.Replies.Select(reply => reply.Text)
+            );
+
             var refused = new Responder();
             dispatcher.Handle(
                 "!ask hello",
