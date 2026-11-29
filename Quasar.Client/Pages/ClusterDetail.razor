@@ -79,8 +79,8 @@ else
         @if (_gatewayAvailable != true)
         {
             <p id="cluster-gateway-connection" class="quasar-muted" role="status">@(_gatewayAvailable is null
-                ? "Checking Gateway admin connection. Nodes, Partitions, Events and Mods & plugins will be available when it responds."
-                : "Gateway admin connection unavailable. Nodes, Partitions, Events and Mods & plugins will be available when it reconnects. Maintenance and Settings remain available.")</p>
+                ? "Checking Gateway admin connection. Nodes, Partitions and Events will be available when it responds."
+                : "Gateway admin connection unavailable. Nodes, Partitions and Events will be available when it reconnects. Maintenance and Settings remain available.")</p>
         }
         <section id="cluster-settings" aria-label="Cluster controls and settings">
             <ClusterAdminPanel @ref="_admin" Changed="RefreshAsync" Cluster="Cluster" Capabilities="_runtime?.Capabilities" CapabilityError="@_runtimeError" Compact="@(_view != "settings")" GatewayAvailable="@(_gatewayAvailable == true)" />
@@ -112,13 +112,6 @@ else
                 <ClusterFleetPanel Runtime="_runtime" Cluster="Cluster" ShowEvents="true" />
             }
         </section>
-        <section id="cluster-content" aria-label="Cluster content updates" hidden="@(_view != "content")">
-            @if (_visited.Contains("content"))
-            {
-                @if (Cluster.Deployed) { <ClusterContentPanel UniqueName="@Cluster.UniqueName" CanManage="@Cluster.CanManage" /> }
-                else { <p>Deploy the cluster to manage its mods and plugins.</p> }
-            }
-        </section>
         <section id="cluster-configuration" aria-label="Cluster maintenance" hidden="@(_view != "configuration")" class="quasar-stack">
             @if (_visited.Contains("configuration"))
             {
@@ -144,6 +137,7 @@ else
                         <p class="quasar-text-warning">@releaseError</p>
                     }
                 </section>
+                @if (Cluster.Deployed) { <ClusterContentPanel UniqueName="@Cluster.UniqueName" CanManage="@Cluster.CanManage" /> }
                 <ClusterDeploymentPanel UniqueName="@Cluster.UniqueName" />
                 </details>
             }
@@ -158,7 +152,7 @@ else
 
     private ClusterDashboard? Cluster { get; set; }
     private ClusterAdminPanel? _admin;
-    private static readonly (string Key, string Label)[] Views = [("overview", "Overview"), ("nodes", "Nodes"), ("partitions", "Partitions"), ("events", "Events"), ("content", "Mods & plugins"), ("configuration", "Maintenance"), ("settings", "Settings")];
+    private static readonly (string Key, string Label)[] Views = [("overview", "Overview"), ("nodes", "Nodes"), ("partitions", "Partitions"), ("events", "Events"), ("configuration", "Maintenance"), ("settings", "Settings")];
     private string _requestedView = "overview";
     private string _view => CanSelectView(_requestedView) ? _requestedView : "overview";
     private bool? _gatewayAvailable;
@@ -180,6 +174,8 @@ else
     private void ReadView()
     {
         string fragment = new Uri(Navigation.Uri).Fragment;
+        // Mod and plugin update checks moved from the retired Mods & plugins view into Maintenance.
+        if (fragment == "#cluster-content") fragment = "#cluster-configuration";
         _requestedView = Views.FirstOrDefault(view => fragment == "#cluster-" + view.Key).Key ?? "overview";
         _visited.Add(_view);
     }

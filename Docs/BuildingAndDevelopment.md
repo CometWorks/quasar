@@ -630,7 +630,7 @@ See [the migration record](Design/QuasarUiRewrite.md) for completed surfaces.
 Focused checks, without launching the web service:
 
 ```bash
-dotnet test Quasar.Tests/Quasar.Tests.csproj --filter 'FullyQualifiedName~NativeUiThemeTests|FullyQualifiedName~NativeAppearanceTests|FullyQualifiedName~QuasarControlDialogTests|FullyQualifiedName~ServerListingPageTests|FullyQualifiedName~InstanceNotificationTests|FullyQualifiedName~ClusterContentPanelTests|FullyQualifiedName~ClusterConsoleDialogTests|FullyQualifiedName~ClusterPluginConfigurationPanelTests'
+dotnet test Quasar.Tests/Quasar.Tests.csproj --filter 'FullyQualifiedName~NativeUiThemeTests|FullyQualifiedName~NativeAppearanceTests|FullyQualifiedName~QuasarControlDialogTests|FullyQualifiedName~ServerListingPageTests|FullyQualifiedName~InstanceNotificationTests|FullyQualifiedName~ClusterContentPanelTests|FullyQualifiedName~ClusterConsoleDialogTests|FullyQualifiedName~ClusterPluginEditorTests'
 node --test Quasar.Tests/Browser/*.test.mjs
 ```
 

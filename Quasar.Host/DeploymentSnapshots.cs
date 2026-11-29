@@ -571,7 +571,8 @@ internal sealed class DeploymentSnapshots(
         "nodes/" + ExecutionBundle.Hash(System.Text.Encoding.UTF8.GetBytes(slotKey))[..24];
 
     // SE-1348: what a process writes again on its own: patched game assemblies (Magnetar's Preloader writes
-    // them on every start), native wrapper and compile caches, and logs.
+    // them on every start), native wrapper and compile caches, and logs. SE-1969: the Gateway's rotated logs too
+    // (200 MB of a live backup).
     private static readonly string[] RegeneratedRules =
     [
         "nodes/*/config/Preloader",
@@ -580,11 +581,17 @@ internal sealed class DeploymentSnapshots(
         "nodes/*/config/*.log",
         "nodes/*/data/*.log",
         "gateway/gateway.log",
+        "gateway/gateway.log.<n>",
     ];
 
     internal static bool Regenerated(string relative)
     {
-        if (relative == "gateway/gateway.log")
+        if (
+            relative == "gateway/gateway.log"
+            || relative.StartsWith("gateway/gateway.log.", StringComparison.Ordinal)
+                && relative["gateway/gateway.log.".Length..] is { Length: > 0 } rotation
+                && rotation.All(char.IsAsciiDigit)
+        )
             return true;
         string[] parts = relative.Split('/');
         if (parts.Length < 3 || parts[0] != "nodes")
@@ -1154,12 +1161,14 @@ internal sealed class DeploymentSnapshots(
 
     // QSR-26: the manifest holds a path, hash and mode per file, about 250 bytes each; a 273,000 file runtime
     // outgrew the earlier 64 MiB cap. SE-2035: a runtime past the file cap means something writes too many files,
-    // which has to be fixed there, so the default stays 500,000. maxSnapshotFiles in host.json raises it up to
-    // MaxManifestFilesLimit: reading a manifest holds its path and hash tables, about 1 KB per file.
-    internal static int MaxManifestFiles = 500_000;
+    // which has to be fixed there. maxSnapshotFiles in host.json raises it up to MaxManifestFilesLimit: reading a
+    // manifest holds its path and hash tables, about 1 KB per file. SE-2054: the default is 1,000,000 for now,
+    // because Quasar rewrites the local Host's host.json and the live runtime is close to 500,000 files. Set it
+    // back to 500,000 once SE-2054 is fixed.
+    internal static int MaxManifestFiles = 1_000_000;
     internal const int MaxManifestFilesLimit = 2_000_000;
 
-    // 512 MiB at the default cap, about 1 KB per file above it.
+    // At least 512 MiB, about 1 KB per file above that.
     internal static long MaxManifestBytes => Math.Max(512L * 1024 * 1024, MaxManifestFiles * 1024L);
 
     // Schema 2 archives start with the manifest. Schema 3 archives are written in one pass and end with it.

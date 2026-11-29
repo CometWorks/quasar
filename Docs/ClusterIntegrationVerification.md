@@ -409,7 +409,7 @@ requires the Registry's exact cluster/slot/node/epoch match.
 | --- | --- |
 | Agents and plugin observations | `GET /api/v1/clusters/{id}/fleet` joins Registry membership with Agent telemetry. Missing or ambiguous incarnations stay unknown. |
 | Analytics, profiler and plugin statistics | `/api/analytics/series` and `/api/analytics/plugin-stats/catalog` use the incarnation telemetry key from fleet/discovery. Analytics shows a separate, labelled option for each incarnation. |
-| Plugin configuration | Cluster details stage common PluginSdk settings through `ClusterUpdatePreparationService`; deployment preparation/activation applies the immutable revision to all Hosts. Direct per-Agent config updates remain rejected. |
+| Plugin configuration | The Plugins page lists the cluster once and stages common PluginSdk settings through `ClusterUpdatePreparationService`; deployment preparation/activation applies the immutable revision to all Hosts. Direct per-Agent config updates remain rejected. |
 | Companion plugins | `GetConnectedServers().ServerId` round-trips through `SendAsync`. A cluster node's discovery ID identifies one incarnation; process-name aliases cannot silently route to replacements. |
 | Registry diagnostics | `GET /api/v1/clusters/{id}/diagnostics` uses the existing cluster query policy and credential allow-list. |
 | Crash diagnostics and dumps | Authenticated `/host/v1/diagnostics/policy` and `/host/v1/diagnostics/reports` cover enrolled Hosts. Consent, encryption, verified durable handover and acknowledgement are independent of Agent ownership. |

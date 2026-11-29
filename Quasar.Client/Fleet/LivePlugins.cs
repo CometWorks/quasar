@@ -1,8 +1,11 @@
 namespace Quasar.Client.Fleet;
 
 public sealed record AgentPlugin(string Id, string Name);
-public sealed record ConfigAgent(string Id, string ConnectionId, string Name, string HostName, string? ClusterId, AgentPlugin[] Plugins);
-public sealed record LivePlugins(ConfigAgent[] Agents, bool CanEdit, long ConfigRevision, long LogRevision);
+public sealed record ConfigAgent(string Id, string ConnectionId, string Name, string HostName, AgentPlugin[] Plugins);
+public sealed record ClusterPlugin(string PluginId, string ConfigType, string Name);
+/// <summary>A deployed cluster, listed once for all its nodes. Its plugin configuration is staged and applied from Maintenance.</summary>
+public sealed record ConfigCluster(string UniqueName, string Name, int ConnectedNodes, bool CanEdit, string? Revision, ClusterPlugin[] Plugins);
+public sealed record LivePlugins(ConfigAgent[] Agents, ConfigCluster[] Clusters, bool CanEdit, long ConfigRevision, long LogRevision);
 public sealed record PluginSelection(string AgentId, string ConnectionId, string PluginId);
 public sealed record PluginLogRequest(string Server, string Plugin, string Level, string Text, string Range, int Limit,
     int Page, int PageSize, string? Sort, bool Descending);

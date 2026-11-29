@@ -58,7 +58,7 @@ internal static partial class QuasarClusterDetailOperations
         }, Change with { Description = "Stages a selected plugin's configuration for deployment.", Deadline = QuasarOperationMetadata.MaximumDeadline });
     }
 
-    private static ClusterPluginConfig[] PreparedPlugins(ClusterDefinition cluster, QuasarConfigProfileCatalog profiles)
+    internal static ClusterPluginConfig[] PreparedPlugins(ClusterDefinition cluster, QuasarConfigProfileCatalog profiles)
     {
         try
         {

@@ -62,7 +62,7 @@ public sealed class ClusterDetailPageTests
     [InlineData("#cluster-nodes", "Nodes")]
     [InlineData("#cluster-partitions", "Partitions")]
     [InlineData("#cluster-events", "Events")]
-    [InlineData("#cluster-content", "Mods & plugins")]
+    [InlineData("#cluster-content", "Maintenance")]
     [InlineData("#cluster-configuration", "Maintenance")]
     [InlineData("#cluster-settings", "Settings")]
     public async Task ViewsHonorBookmarksAndKeepOverviewAndControlsMounted(string fragment, string initialView)
@@ -115,7 +115,7 @@ public sealed class ClusterDetailPageTests
             var page = context.Render<ClusterDetail>(p => p.Add(c => c.UniqueName, "test"));
             Assert.Equal(initialView is "Maintenance" or "Settings" ? initialView : "Overview", page.Find("nav button[aria-pressed=true]").TextContent);
             Assert.All(page.FindAll("nav button"), button => Assert.Equal(
-                button.TextContent is "Nodes" or "Partitions" or "Events" or "Mods & plugins", button.HasAttribute("disabled")));
+                button.TextContent is "Nodes" or "Partitions" or "Events", button.HasAttribute("disabled")));
             Assert.Empty(page.FindComponents<Bunit.TestDoubles.Stub<ClusterPartitionsPanel>>());
             Assert.All(page.FindAll("nav button"), button => Assert.Single(page.FindAll("#" + button.GetAttribute("aria-controls"))));
             var admin = page.FindComponent<AdminStub>();
@@ -161,7 +161,7 @@ public sealed class ClusterDetailPageTests
             Assert.Equal("Maintenance", page.Find("nav button[aria-pressed=true]").TextContent);
             Assert.False(admin.Instance.GatewayAvailable);
             Assert.All(page.FindAll("nav button"), button => Assert.Equal(
-                button.TextContent is "Nodes" or "Partitions" or "Events" or "Mods & plugins", button.HasAttribute("disabled")));
+                button.TextContent is "Nodes" or "Partitions" or "Events", button.HasAttribute("disabled")));
             Assert.Contains("unavailable", page.Find("#cluster-gateway-connection").TextContent);
             Assert.False(page.Find("#cluster-configuration").HasAttribute("hidden"));
             await page.InvokeAsync(() => Availability(true));

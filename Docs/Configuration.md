@@ -1416,12 +1416,14 @@ No heartbeat or node actualization occurs, including for attachments without bun
 configuration.
 
 A snapshot (an update, offline or online backup) of a runtime with more than
-500,000 files is refused before its archive is written. That many files means
+1,000,000 files is refused before its archive is written. That many files means
 something in the runtime is writing too many of them; find and fix that first.
-`"maxSnapshotFiles"` in `host.json` raises the cap, up to 2,000,000; the manifest
-size limit grows with it from 512 MiB, about 1 KB per file. A Host that restores
+The default is 1,000,000 only until SE-2054 is fixed; it goes back to 500,000 then.
+`"maxSnapshotFiles"` in `host.json` sets the cap, up to 2,000,000; the manifest
+size limit is about 1 KB per file, at least 512 MiB. A Host that restores
 such a snapshot needs the same setting, and reading its manifest takes about 1 KB
-of memory per file.
+of memory per file. Quasar rewrites its local Host's `host.json` whenever it
+prepares that Host, so a value set there by hand does not last.
 
 Each state directory supports one running executor. If its lock is held, both
 `run` and `run --once` print the conflict and exit with code 5. For the local Host,
@@ -1556,12 +1558,13 @@ Chart metrics are kept per slot instead, under a hash of cluster/slot
 restarts keep one slot history. The Discord analytics export reports one entry per slot.
 Existing standalone history retains its original server key. Plugin configuration
 snapshots and edits are bound to a connection; reconnecting clears prior snapshots,
-and an editor from the old connection cannot apply to its replacement. The ordinary
-Plugins page and log selector display cluster/slot/node/epoch labels.
+and an editor from the old connection cannot apply to its replacement. The Plugins page
+lists each deployed cluster once instead of once per node; the log selector displays
+cluster/slot/node/epoch labels.
 
 The cluster page opens on **Overview**, with current health, a Gateway/node/World
 Authority map, resource totals, service addresses and expandable runtime details.
-Separate views group **Nodes & players**, **Mods & plugins**, **Maintenance** and
+Separate views group **Nodes & players**, **Partitions**, **Events**, **Maintenance** and
 **Settings**; lifecycle controls remain available across views. See
 [Cluster health overview](ClusterOverview.md) for sources, freshness and CPU units.
 Tabs beyond Overview unlock after a successful Gateway admin capabilities check,
@@ -1682,13 +1685,10 @@ explanation. Profile staging does not replace the cluster world.
 The one-server plugin-management requirement is specified in
 [Cluster Plugins](ClusterPlugins.md). Common plugin artifacts and effective config
 must be identical across the cluster, with centrally managed role-specific infrastructure.
-The current Plugins editor still addresses individual Agents; it does not synchronize
-cluster settings or confirm cluster-wide application. Do not treat a per-Agent edit as
-a cluster-wide change. Replacing that path, persisting cluster revisions and enforcing
-startup/config consistency are planned integration work, not shipped behavior.
-
-On the cluster page, **Settings → Plugin configuration** edits the
-plugin schemas in the saved deployment preparation. **Save and stage update** prepares the configuration
+The **Plugins** page lists a deployed cluster once, as "<name> (cluster)", next to the
+standalone servers. Individual nodes are not listed and cannot be edited one by one.
+Selecting the cluster edits the plugin schemas in the saved deployment preparation;
+**Settings** on the cluster page links there (`plugins?cluster=<uniqueName>`). **Save and stage update** prepares the configuration
 for all nodes; it does not apply settings to running Agents. Use **Maintenance → Pending
 update → Apply pending update** for the full-downtime activation. Pending configuration
 changes remain visible even when the cluster package is already current. Deployment
@@ -1704,8 +1704,8 @@ backup, because there is no world yet, and it starts the cluster.
 
 ## Cluster content update observations
 
-The cluster detail page includes a **Mods and plugins** expansion panel, independently
-of whether its cluster package is current. It defaults to collapsed and opens automatically
+The cluster page's **Maintenance** view includes a **Mod and plugin updates** expansion
+panel, independently of whether its cluster package is current. It defaults to collapsed and opens automatically
 when mod or plugin changes are available. You can expand or collapse it manually.
 **Check content updates** refreshes observations; scheduled
 checks use the existing `Quasar:Updates` enable/interval settings (15 minutes by default).

@@ -60,13 +60,12 @@ The cluster page is `/clusters/<Cluster ID>`. It opens on **Overview** and group
 | Overview | Status, Capacity, Players, Crash recovery readiness and a live map of Gateway, game nodes, hot spares and World Authority. Service addresses and expandable world/configuration/runtime details, including the last failed Gateway output. |
 | Nodes | Slots, registered nodes and performance. The **Drain** action, plugin statistics and recent plugin logs. |
 | Events | Cluster Registry event history, with sequence, time, actor and target. |
-| Mods & plugins | Content update checks and queues, with an active deployment. |
-| Maintenance | Deployed/latest versions, release staging, pending updates, **Backups**, **Recovery**, **Convert to a standalone server**, **Advanced deployment tools**. |
-| Settings | Server name, profile, hot spares, regular nodes, shutdown grace period, plugin configuration, advanced controls and cluster removal. Existing confirmations and permissions still apply. |
+| Maintenance | Deployed/latest versions, **Mod and plugin updates** (with an active deployment), release staging, pending updates, **Backups**, **Recovery**, **Convert to a standalone server**, **Advanced deployment tools**. |
+| Settings | Server name, profile, hot spares, regular nodes, shutdown grace period, advanced controls and cluster removal. A link points to the cluster on the **Plugins** page for plugin configuration. Existing confirmations and permissions still apply. |
 
 Live and historical cluster players appear in the top-level [Players page](Monitoring.md#players), grouped under one server per cluster. Node moves do not create duplicate player entries. Kick, Ban and Unban apply to the cluster through the Gateway.
 
-A resume banner appears when there is no active deployment: **Resume guided setup** if a setup exists, otherwise **Set up a new cluster**. Views have bookmarkable fragments. `#cluster-nodes` opens Nodes; `#cluster-events` opens Events; existing `#cluster-content` links open Mods & plugins; `#cluster-configuration` opens Maintenance; `#cluster-settings` opens Settings.
+A resume banner appears when there is no active deployment: **Resume guided setup** if a setup exists, otherwise **Set up a new cluster**. Views have bookmarkable fragments. `#cluster-nodes` opens Nodes; `#cluster-partitions` opens Partitions; `#cluster-events` opens Events; `#cluster-configuration` opens Maintenance, and so do older `#cluster-content` links; `#cluster-settings` opens Settings.
 
 The map shows connected players, routed players per node, hosted partitions, simulation speed, RAM in GB and process CPU. Hot spares are marked. Nodes show their host name when the cluster has at least two configured hosts. Configured empty slots remain visible. Solid links show player routing; dashed links show partition synchronization. Internal node links show Registry lease status. Counts describe player routing and partition ownership, not transport socket counts, which the current Registry contract does not expose.
 
@@ -106,7 +105,7 @@ one verified owner. They go to the node that owns the entity; shared or moving
 entities are refused rather than sent to an arbitrary node. See
 [Entities](Monitoring.md#entities).
 
-Overview, Maintenance and Settings stay available while the Gateway admin connection is being checked or is unavailable. Recovery, backups and local settings use the same tabs online and offline. Nodes, Events and Mods & plugins are grayed out until the authenticated capabilities endpoint responds, regardless of desired On/Off state. A selected live-only view falls back to Overview during an outage; reconnect restores its requested view and bookmark. Opened panels retain their state. The five-second poll checks availability again. Every action retains its permissions, confirmations and safety checks.
+Overview, Maintenance and Settings stay available while the Gateway admin connection is being checked or is unavailable. Recovery, backups and local settings use the same tabs online and offline. Nodes, Partitions and Events are grayed out until the authenticated capabilities endpoint responds, regardless of desired On/Off state. A selected live-only view falls back to Overview during an outage; reconnect restores its requested view and bookmark. Opened panels retain their state. The five-second poll checks availability again. Every action retains its permissions, confirmations and safety checks.
 
 The **Crash recovery readiness** metric reports whether the Registry can reconstruct
 saved cluster state after a crash. Its status comes from the recovery-readiness
@@ -264,7 +263,7 @@ Every node (regular nodes, the World Authority, spares and replacements) runs th
 
 ### Plugin settings
 
-**Settings → Plugin configuration** shows the normal plugin settings editor for each plugin in the saved preparation. **Save and stage update** prepares a new deployment for all nodes; it does not change running nodes. Apply it from **Maintenance → Pending update → Apply pending update** (full downtime). The individual Agent editor on the Plugins page cannot change cluster-owned configuration. Generated plugin sections use padded bodies; advanced controls keep spacing between the restart action and nested panels. If no editor appears, the page says "No editable plugin configurations are available in the saved preparation. Complete guided setup or prepare an imported deployment first."
+A cluster has one plugin configuration for all its nodes, like a single server. The [Plugins page](Plugins.md#plugin-configuration) lists each deployed cluster once, as "<name> (cluster)", next to the standalone servers; nodes are not listed one by one. **Settings** on the cluster page links to it. Selecting the cluster shows the normal plugin settings editor for each plugin in the saved preparation. **Save and stage update** prepares a new deployment for all nodes; it does not change running nodes. Apply it from **Maintenance → Pending update → Apply pending update** (full downtime). Editing needs the `ClusterManage` permission; without it the page says "Cluster plugin configuration requires cluster management access because it may contain credentials." If a cluster has no editors, the page says "No editable plugin configurations are available in the saved preparation. Complete guided setup or prepare an imported deployment first."
 
 New clusters start with each plugin's SDK default values. A converted server keeps the plugin settings the Agent recorded before you stopped it.
 
@@ -276,11 +275,11 @@ With one host machine, Quasar sets the plugin shared directory (`PluginStorage.G
 
 ## Mods and content updates
 
-The **Mods and plugins** panel on the cluster page tracks changes after deployment:
+The **Mod and plugin updates** panel under **Maintenance** on the cluster page tracks changes after deployment:
 
 1. **Check content updates** reads the Steam Workshop `time_updated` timestamp of each mod in the cluster profile and compares the deployed plugin commits with the hub that lists each plugin. Scheduled checks follow the Quasar update check setting (every 15 minutes by default). Repeated manual checks share one run and are limited to one per minute.
 2. **Queue mod and plugin updates** saves the observed changes as a pending request.
-3. **Maintenance → Stage queued content updates** (needs configuration editing) restages the whole active profile. Quasar downloads each changed mod with its managed SteamCMD, checks the Workshop timestamp before and after the download, checks each queued plugin commit against Magnetar's export, and prepares every host machine. It clears the queue only when every Host prepared successfully.
+3. **Stage queued content updates**, further down in Maintenance, (needs configuration editing) restages the whole active profile. Quasar downloads each changed mod with its managed SteamCMD, checks the Workshop timestamp before and after the download, checks each queued plugin commit against Magnetar's export, and prepares every host machine. It clears the queue only when every Host prepared successfully.
 4. **Apply pending update** stops the cluster, backs it up, activates the new deployment on every host machine and starts it again if it was running.
 
 Workshop downloads try anonymous SteamCMD first. Private items need a Steam account in the Steam Workshop settings, otherwise staging fails with "SteamCMD could not download Workshop item <id> anonymously." Quasar always adds Magnetar's companion mod (Workshop ID 3750200326) to the pinned mods, also for a crossplay profile: Magnetar adds it to every node, and the node configuration the cluster writes never enables crossplay. Nodes always load mods from the staged copies and never download from the Workshop themselves.
@@ -538,7 +537,9 @@ collisions, limits and the required Magnetar version.
 - `Quasar.Client/Clusters/ClusterDeploymentPanel.razor`
 - `Quasar.Client/Clusters/ClusterDetailPanel.razor`
 - `Quasar.Client/Clusters/ClusterFleetPanel.razor`
-- `Quasar.Client/Clusters/ClusterPluginConfigurationPanel.razor`
+- `Quasar.Client/Clusters/ClusterPluginEditor.razor`
+- `Quasar.Client/Components/ServerPluginSettings.razor`
+- `Quasar.Client/Pages/ClusterDetail.razor`
 - `Quasar/Components/Layout/NavMenu.razor`
 - `Quasar/Models/ClusterDefinition.cs`
 - `Quasar.Client/Administration/QuasarBackupSettings.cs`
