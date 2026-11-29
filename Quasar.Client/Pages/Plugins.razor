@@ -2,4 +2,9 @@
 @attribute [Authorize(Policy = QuasarPolicyNames.CanView)]
 
 <PageTitle>Plugins</PageTitle>
-<ServerPluginSettings />
+<ServerPluginSettings Cluster="@Cluster" />
+
+@code {
+    /// <summary>Cluster to select first, for links from the cluster page.</summary>
+    [SupplyParameterFromQuery] public string? Cluster { get; set; }
+}

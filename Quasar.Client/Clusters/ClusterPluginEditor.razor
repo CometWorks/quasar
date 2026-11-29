@@ -1,0 +1,62 @@
+@using Quasar.Client.Fleet
+@implements IDisposable
+@inject IJSRuntime JS
+
+@* Edits one plugin configuration of a cluster. Saving stages a pending update for every node. *@
+@if (_error is not null)
+{
+    <p role="alert">@_error</p>
+    <button type="button" class="quasar-button" @onclick="ReloadAsync">Retry</button>
+}
+else if (_config is null)
+{
+    <QuasarProgress Label="Loading plugin configuration" Indeterminate="true" />
+}
+else
+{
+    <SchemaConfigEditor PluginId="@Plugin.PluginId" ConfigJson="@_config.ConfigJson" DisplayName="@Plugin.Name"
+        SaveValues="SaveAsync" ApplyLabel="Save and stage update"
+        SuccessMessage="Configuration saved and staged for all nodes. Apply the pending update from the cluster's Maintenance view when ready." />
+}
+
+@code {
+    [Parameter, EditorRequired] public string UniqueName { get; set; } = "";
+    [Parameter, EditorRequired] public ClusterPlugin Plugin { get; set; } = null!;
+    /// <summary>Preparation revision; the editor reloads the saved configuration when it changes.</summary>
+    [Parameter] public string? Revision { get; set; }
+
+    private readonly CancellationTokenSource _stop = new();
+    private ClusterPluginConfig? _config;
+    private string? _error, _loadedRevision;
+    private bool _loaded;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_loaded && _loadedRevision == Revision) return;
+        await ReloadAsync();
+    }
+
+    private async Task ReloadAsync()
+    {
+        _loaded = true;
+        _loadedRevision = Revision;
+        try
+        {
+            var plugins = await JS.InvokeAsync<ClusterPluginConfig[]>("quasarSdk.readJson", _stop.Token, "quasar.core", "cluster.settings.plugins",
+                new ClusterPanelRequest(UniqueName));
+            _config = plugins.FirstOrDefault(p => p.PluginId == Plugin.PluginId && p.ConfigType == Plugin.ConfigType);
+            _error = _config is null ? "This plugin configuration is no longer in the saved preparation." : null;
+        }
+        catch (JSException error) { _config = null; _error = error.Message; }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
+    }
+
+    private async Task SaveAsync(string values)
+    {
+        await JS.InvokeAsync<bool>("quasarSdk.uploadJson", _stop.Token, "quasar.core", "cluster.settings.plugin.stage",
+            ClusterPanelRequest.For(UniqueName, new ClusterPluginTarget(Plugin.PluginId, Plugin.ConfigType)), values);
+        await ReloadAsync();
+    }
+
+    public void Dispose() { _stop.Cancel(); _stop.Dispose(); }
+}

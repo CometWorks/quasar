@@ -24,13 +24,25 @@ public static class QuasarLivePluginDashboardOperations
         {
             var configs = caller.Services.GetRequiredService<PluginConfigService>();
             var servers = caller.Services.GetRequiredService<DedicatedServerCatalog>();
-            var agents = caller.Services.GetRequiredService<AgentRegistry>().GetAgents()
-                .Where(a => a.IsConnected && (!a.IsCluster || caller.User.CanQueryCluster(a.ClusterId)) && configs.HasConfigs(a.AgentId))
-                .Select(a => new ConfigAgent(a.AgentId, a.ConnectionId, AgentName(servers, a), a.HostDisplayName, a.IsCluster ? a.ClusterId : null,
+            var connected = caller.Services.GetRequiredService<AgentRegistry>().GetAgents().Where(a => a.IsConnected).ToArray();
+            // Cluster nodes share one staged configuration, so the cluster is listed once instead of once per node.
+            var agents = connected.Where(a => !a.IsCluster && configs.HasConfigs(a.AgentId))
+                .Select(a => new ConfigAgent(a.AgentId, a.ConnectionId, AgentName(servers, a), a.HostDisplayName,
                     configs.GetConfigsForAgent(a.AgentId).Select(p => new AgentPlugin(p.PluginId, p.DisplayName)).ToArray())).ToArray();
-            bool canEdit = (await caller.Services.GetRequiredService<IAuthorizationService>().AuthorizeAsync(caller.User, null, QuasarPolicyNames.CanEditConfigs)).Succeeded;
-            return new(agents, canEdit, configs.Revision, caller.Services.GetRequiredService<PluginLogStream>().Revision);
-        }, Read with { Description = "Lists connected configuration providers and plugin names for the dashboard." });
+            var auth = caller.Services.GetRequiredService<IAuthorizationService>();
+            bool canEdit = (await auth.AuthorizeAsync(caller.User, null, QuasarPolicyNames.CanEditConfigs)).Succeeded;
+            bool canManageClusters = (await auth.AuthorizeAsync(caller.User, null, QuasarPolicyNames.ClusterQuery)).Succeeded
+                && (await auth.AuthorizeAsync(caller.User, null, QuasarPolicyNames.ClusterManage)).Succeeded;
+            var profiles = caller.Services.GetRequiredService<QuasarConfigProfileCatalog>();
+            var clusters = caller.Services.GetRequiredService<ClusterCatalog>().GetClusters()
+                .Where(c => c.ActiveDeployment is not null && caller.User.CanQueryCluster(c.UniqueName))
+                .Select(c => new ConfigCluster(c.UniqueName, string.IsNullOrWhiteSpace(c.DisplayName) ? c.UniqueName : c.DisplayName,
+                    connected.Count(a => a.IsCluster && string.Equals(a.ClusterId, c.UniqueName, StringComparison.OrdinalIgnoreCase)), canManageClusters,
+                    c.Preparation is { } prepared ? c.PreparedDeployment?.Revision ?? c.StagedRevision ?? ClusterDependencyService.DeploymentRevision(prepared) : null,
+                    QuasarClusterDetailOperations.PreparedPlugins(c, profiles).Select(p => new ClusterPlugin(p.PluginId, p.ConfigType, p.DisplayName)).ToArray()))
+                .ToArray();
+            return new(agents, clusters, canEdit, configs.Revision, caller.Services.GetRequiredService<PluginLogStream>().Revision);
+        }, Read with { Description = "Lists connected standalone configuration providers and deployed clusters with their plugin names for the dashboard." });
         services.AddQuasarRead<PluginSelection>(PluginId, "liveplugins.schema", Edit, (caller, input, _) =>
         {
             var config = FindPlugin(caller, input);

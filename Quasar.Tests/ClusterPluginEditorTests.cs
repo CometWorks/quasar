@@ -13,10 +13,10 @@ using Xunit;
 
 namespace Quasar.Tests;
 
-public sealed class ClusterPluginConfigurationPanelTests
+public sealed class ClusterPluginEditorTests
 {
     [Fact]
-    public async Task EditorFollowsSavedPreparationAndRejectsUnauthorizedSave()
+    public async Task EditorFollowsPreparationRevisionAndRejectsUnauthorizedSave()
     {
         string root = Path.Combine(Path.GetTempPath(), "cluster-plugin-panel-" + Guid.NewGuid());
         try
@@ -36,11 +36,9 @@ public sealed class ClusterPluginConfigurationPanelTests
             context.Services.AddSingleton(new QuasarConfigProfileCatalog(NullLogger<QuasarConfigProfileCatalog>.Instance));
             auth.SetPolicies(QuasarPolicyNames.ClusterQuery, QuasarPolicyNames.ClusterManage);
             context.ComponentFactories.AddStub<SchemaConfigEditor>();
-            IRenderedComponent<ClusterPluginConfigurationPanel> Open() =>
-                context.Render<ClusterPluginConfigurationPanel>(c => c.Add(x => x.UniqueName, cluster.UniqueName));
-            ClusterDashboard Dashboard() => BrowserClusterFixture.Dashboard(cluster) with
-                { GoalOn = true, PreparationRevision = catalog.GetCluster("test")?.PreparedDeployment?.Revision };
-            var page = context.Render<ClusterAdminPanel>(parameters => parameters.Add(c => c.Cluster, Dashboard()));
+            var plugin = new Quasar.Client.Fleet.ClusterPlugin("quasar-agent", "Primary", "Quasar Agent");
+            IRenderedComponent<ClusterPluginEditor> Open(string? revision) =>
+                context.Render<ClusterPluginEditor>(c => c.Add(x => x.UniqueName, cluster.UniqueName).Add(x => x.Plugin, plugin).Add(x => x.Revision, revision));
 
             var preparation = new ClusterPreparationRequest(new string('a', 64), """
                 {"pluginConfigurations":{"quasar-agent":{"configType":"Primary",
@@ -48,11 +46,11 @@ public sealed class ClusterPluginConfigurationPanelTests
                 """, "http://gateway.test", []);
             await catalog.RecordPreparationAsync(cluster, preparation, new(null, "revision", []), default);
             auth.SetPolicies(QuasarPolicyNames.ClusterQuery);
-            var denied = Open();
+            var denied = Open("revision");
             Assert.Empty(denied.FindComponents<Stub<SchemaConfigEditor>>());
             Assert.DoesNotContain("limit", denied.Markup);
             auth.SetPolicies(QuasarPolicyNames.ClusterQuery, QuasarPolicyNames.ClusterManage);
-            page.Render(parameters => parameters.Add(c => c.Cluster, Dashboard()));
+            var page = Open("revision");
             var editor = page.FindComponent<Stub<SchemaConfigEditor>>();
             Assert.Contains("\"limit\":1", editor.Instance.Parameters.Get(p => p.ConfigJson));
             var save = editor.Instance.Parameters.Get(p => p.SaveValues)!;
@@ -64,7 +62,7 @@ public sealed class ClusterPluginConfigurationPanelTests
                 { SpecificationJson = preparation.SpecificationJson.Replace("\"limit\":1", "\"limit\":2") },
                 new(null, "next", []), default);
             auth.SetPolicies(QuasarPolicyNames.ClusterQuery, QuasarPolicyNames.ClusterManage);
-            page.Render(parameters => parameters.Add(c => c.Cluster, Dashboard()));
+            page.Render(c => c.Add(x => x.Revision, "next"));
             Assert.Contains("\"limit\":2", page.FindComponent<Stub<SchemaConfigEditor>>().Instance.Parameters.Get(p => p.ConfigJson));
         }
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }

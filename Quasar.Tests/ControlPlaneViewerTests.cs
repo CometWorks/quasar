@@ -362,34 +362,64 @@ public sealed class ControlPlaneViewerTests : IDisposable
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(true, true)]
-    public async Task PluginInventoryDoesNotExposeUnclassifiedConfigurationValues(bool cluster, bool editor)
+    public async Task PluginInventoryDoesNotExposeUnclassifiedConfigurationValues(bool cluster, bool manage)
     {
-        await using var context = Context(editor);
+        await using var context = Context(editor: true);
+        if (manage)
+            Registered<BunitAuthorizationContext>(context).SetPolicies(QuasarPolicyNames.CanView, QuasarPolicyNames.CanEditConfigs,
+                QuasarPolicyNames.ClusterQuery, QuasarPolicyNames.ClusterManage);
         var registry = Registered<AgentRegistry>(context);
         registry.UpsertHello(new() { AgentId = "agent", UniqueName = "server", ClusterMode = cluster, ClusterId = cluster ? "fleet" : "" }, "connection", (_, _) => Task.CompletedTask);
         var configs = new PluginConfigService(registry, NullLogger<PluginConfigService>.Instance);
         configs.IngestSnapshot(new() { AgentId = "agent", Plugins = [new() { PluginId = "plugin", DisplayName = "Example plugin", ConfigJson = "{\"token\":\"secret-plugin-token\"}" }] }, "connection");
+        var clusters = new ClusterCatalog(NullLogger<ClusterCatalog>.Instance, new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Quasar:ClusterCatalogPath"] = Path.Combine(_root, "clusters") }).Build());
+        if (cluster)
+        {
+            var created = await clusters.CreateAsync(new("fleet", "Fleet", "http://registry.test", ""), default);
+            var gateway = new Quasar.Host.Contract.V1.GatewaySpec("fleet", Quasar.Host.Contract.V1.GatewayGoal.Off, "/bundle", new string('a', 64), "revision", [27032], "/run");
+            var host = new ClusterHostRevision("host", "http://host.test", "TEST_HOST_TOKEN", new("fleet", "revision", new string('a', 64),
+                new("fleet", "http://registry.test", ""), gateway));
+            await clusters.RecordActiveDeploymentAsync(created, new("revision", [host], DateTimeOffset.UtcNow), default);
+            await clusters.RecordPreparationAsync(clusters.GetCluster("fleet")!, new(new string('a', 64), """
+                {"pluginConfigurations":{"plugin":{"configType":"Primary","configuration":{"schema":{},"values":{"token":"secret-cluster-token"}}}}}
+                """, "http://registry.test", []), new(null, "revision", []), default);
+        }
+        context.Services.AddSingleton(clusters);
+        context.Services.AddSingleton(new QuasarConfigProfileCatalog(NullLogger<QuasarConfigProfileCatalog>.Instance));
         context.Services.AddSingleton(configs);
         context.Services.AddSingleton(new PluginLogStream());
         Quasar.Services.Plugins.QuasarLivePluginDashboardOperations.AddQuasarLivePluginDashboardOperations(context.Services);
         context.Services.AddSingleton(sp => new Quasar.Client.DashboardSdk(new FleetDashboardTestTransport(sp)));
         context.ComponentFactories.AddStub<Quasar.Client.Components.LivePluginLogs>();
+        context.ComponentFactories.AddStub<Quasar.Client.Components.LivePluginEditor>();
+        context.ComponentFactories.AddStub<Quasar.Client.Clusters.ClusterPluginEditor>();
         context.Render<MudPopoverProvider>();
         var page = context.Render<Quasar.Client.Components.ServerPluginSettings>();
-        await page.InvokeAsync(() => page.FindComponent<MudExpansionPanel>().Instance.ExpandedChanged.InvokeAsync(true));
-        if (editor)
-        {
-            var link = Assert.Single(page.FindAll("a"), a => a.TextContent.Trim() == "Open cluster plugin settings");
-            Assert.Equal("clusters/fleet#cluster-settings", link.GetAttribute("href"));
-        }
-        else
-        Assert.DoesNotContain("secret-plugin-token", page.Markup);
-        Assert.Empty(page.FindAll("pre"));
-        Assert.Empty(page.FindComponents<Quasar.Client.Components.SchemaConfigEditor>());
+        await page.InvokeAsync(() => cluster
+            ? page.FindComponent<Quasar.Ui.Components.QuasarDisclosure>().Instance.OpenChanged.InvokeAsync(true)
+            : page.FindComponent<MudExpansionPanel>().Instance.ExpandedChanged.InvokeAsync(true));
         var inventory = await context.Services.GetRequiredService<Quasar.Client.DashboardSdk>()
             .RequestAsync<Quasar.Client.Fleet.LivePlugins>("liveplugins.list");
-        Assert.DoesNotContain("secret-plugin-token", System.Text.Json.JsonSerializer.Serialize(inventory));
-
+        if (cluster)
+        {
+            // The cluster node is folded into one cluster entry that edits the staged configuration.
+            Assert.Empty(inventory.Agents);
+            var entry = Assert.Single(inventory.Clusters);
+            Assert.Equal(("fleet", 1, manage), (entry.UniqueName, entry.ConnectedNodes, entry.CanEdit));
+            Assert.Equal(new Quasar.Client.Fleet.ClusterPlugin("plugin", "Primary", "plugin"), Assert.Single(entry.Plugins));
+            Assert.Empty(page.FindComponents<Stub<Quasar.Client.Components.LivePluginEditor>>());
+            Assert.Equal(manage ? 1 : 0, page.FindComponents<Stub<Quasar.Client.Clusters.ClusterPluginEditor>>().Count);
+            if (!manage) Assert.Contains("requires cluster management access", page.Markup);
+        }
+        else
+        {
+            Assert.Empty(inventory.Clusters);
+            Assert.Single(page.FindComponents<Stub<Quasar.Client.Components.LivePluginEditor>>());
+        }
+        Assert.DoesNotContain("secret-", page.Markup);
+        Assert.Empty(page.FindAll("pre"));
+        Assert.DoesNotContain("secret-", System.Text.Json.JsonSerializer.Serialize(inventory));
     }
 
     [Fact]
