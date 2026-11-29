@@ -63,23 +63,54 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
     // Set on the wrapper of a grid with cell keyboard movement; the script looks for it.
     internal string? CellNavAttr => Rich is { CellNavigation: true } ? "grid" : null;
 
-    // The group headings above the columns: runs of neighbouring visible columns that share a heading.
-    internal List<(string? Title, int Count)> GroupHeadings()
+    // The group headings above the columns: runs of neighbouring visible columns that share a heading. A narrow screen hides
+    // a column with Priority 2 or 3 through CSS, which cannot change a heading's colspan, so a run is also split where the
+    // priority changes: each part carries its columns' priority class and goes with them. Of the parts of one group, the
+    // first with the most important columns shows the title; the others hold it for screen readers only, so a wide screen
+    // shows the title once and a narrow one still shows it.
+    internal List<(string? Title, int Count, int Priority, bool ShowsTitle)> GroupHeadings()
     {
-        var runs = new List<(string? Title, int Count)>();
+        var runs = new List<(string? Title, int Count, int Priority, bool ShowsTitle)>();
         foreach (var column in _ordered)
         {
-            if (_hidden.Contains(column.Title))
+            if (_hidden.Contains(column.ViewName))
                 continue;
 
-            if (runs.Count > 0 && string.Equals(runs[^1].Title, column.Group, StringComparison.Ordinal))
-                runs[^1] = (runs[^1].Title, runs[^1].Count + 1);
+            var priority = PriorityClassOf(column);
+            if (runs.Count > 0 && string.Equals(runs[^1].Title, column.Group, StringComparison.Ordinal) && runs[^1].Priority == priority)
+                runs[^1] = (runs[^1].Title, runs[^1].Count + 1, priority, false);
             else
-                runs.Add((column.Group, 1));
+                runs.Add((column.Group, 1, priority, false));
+        }
+
+        // Each group's parts are neighbours: mark the first part with the lowest priority number as the one that shows it.
+        for (var start = 0; start < runs.Count;)
+        {
+            var end = start;
+            while (end + 1 < runs.Count && string.Equals(runs[end + 1].Title, runs[start].Title, StringComparison.Ordinal))
+                end++;
+
+            var best = start;
+            for (var index = start + 1; index <= end; index++)
+            {
+                if (runs[index].Priority < runs[best].Priority)
+                    best = index;
+            }
+
+            runs[best] = (runs[best].Title, runs[best].Count, runs[best].Priority, true);
+            start = end + 1;
         }
 
         return runs;
     }
+
+    // The priority class a column's heading and cells carry (see QuasarTableColumn.Priority): 1, 2 or 3.
+    internal static int PriorityClassOf(QuasarTableColumnInfo<T> column) => column.Priority switch
+    {
+        2 => 2,
+        >= 3 => 3,
+        _ => 1,
+    };
 
     // True for a table that lists the records across and the fields down. Its headings are row headings.
     internal virtual bool Sideways => false;
@@ -104,9 +135,35 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
     // True once the table has been disposed, for a derived table's own awaits.
     internal bool IsDisposed => _disposed;
     internal readonly List<QuasarTableColumnInfo<T>> _columns = [];
+    // The hidden columns, by view name (QuasarTableColumnInfo.ViewName), so two columns of the same title in different
+    // groups are hidden one at a time.
     internal readonly HashSet<string> _hidden = new(StringComparer.Ordinal);
-    // A copy of _hidden, replaced (never changed) when the hidden columns change; the cells receive it as a read-only set.
+    // A copy of _hidden, replaced (never changed) when the hidden columns change, for the cells the table draws itself.
     internal HashSet<string> _hiddenView = new(StringComparer.Ordinal);
+
+    // The titles of the hidden columns, replaced (never changed) when they change. A QuasarTableCell in a RowTemplate
+    // receives it as a read-only set and matches it by its Label, which is the column's title.
+    internal HashSet<string> _hiddenTitles = new(StringComparer.Ordinal);
+
+    // Takes a new copy of the hidden columns for the cells, and of their titles for a QuasarTableCell, when they differ.
+    internal void RefreshHiddenView()
+    {
+        if (!_hiddenView.SetEquals(_hidden))
+            _hiddenView = new HashSet<string>(_hidden, StringComparer.Ordinal);
+
+        var titles = new HashSet<string>(StringComparer.Ordinal);
+        if (_hidden.Count > 0)
+        {
+            foreach (var column in _columns)
+            {
+                if (_hidden.Contains(column.ViewName))
+                    titles.Add(column.Title);
+            }
+        }
+
+        if (!_hiddenTitles.SetEquals(titles))
+            _hiddenTitles = titles;
+    }
     internal IReadOnlyCollection<T>? _appliedSelection;
     internal readonly Dictionary<string, string> _filters = new(StringComparer.Ordinal);
     internal readonly Dictionary<object, T> _selected = new();
@@ -193,8 +250,9 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
     /// <c language="text">aria-label</c>. Return <see langword="null"/> for none. These are left out and written to the log as a
     /// warning, and the row keeps its other attributes: names the table writes or depends on (<c language="text">class</c>,
     /// <c language="text">aria-rowindex</c>, <c language="text">role</c> and <c language="text">tabindex</c>, which would break
-    /// row clicks and keyboard movement, <c language="text">data-quasar-*</c> and every name starting with
-    /// <c language="text">on</c>); the look of the row (<c language="text">style</c>, <c language="text">background</c>,
+    /// row clicks and keyboard movement, <c language="text">data-quasar-*</c>, every name starting with
+    /// <c language="text">on</c>, and Blazor's own event settings, whose names start with <c language="text">__internal_</c>);
+    /// the look of the row (<c language="text">style</c>, <c language="text">background</c>,
     /// <c language="text">bgcolor</c>, <c language="text">align</c>, <c language="text">valign</c>,
     /// <c language="text">height</c> and <c language="text">width</c>); <c language="text">aria-selected</c> and
     /// <c language="text">aria-expanded</c>, which are not valid on a row of a table (the row's checkbox shows selection,
@@ -540,6 +598,9 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
         {
             _headingParameters = headings;
             ViewChanged?.Invoke();
+
+            // ShowFilters turned off takes every filter box away, and with it every filter.
+            DropFiltersWithoutBoxLater();
         }
 
         if (LoadData is null)
@@ -586,11 +647,84 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
 
     internal void UnregisterColumn(QuasarTableColumnInfo<T> column)
     {
-        if (_columns.Remove(column))
-            _columnsChanged = true;
+        if (!_columns.Remove(column))
+            return;
+
+        _columnsChanged = true;
+        DropFiltersWithoutBoxLater();
     }
 
-    internal void ColumnChanged() => _columnsChanged = true;
+    internal void ColumnChanged()
+    {
+        _columnsChanged = true;
+
+        // A column whose key changed, or that stopped offering a filter box, leaves its filter with no box.
+        DropFiltersWithoutBoxLater();
+    }
+
+    // A filter counts only while its box is on screen: with ShowFilters, on a filterable column with its key that is not
+    // hidden. Any other filter would keep rows out (or, with LoadData, keep reaching the server) with no way to see or clear it.
+    private bool HasFilterWithoutBox()
+    {
+        foreach (var key in _filters.Keys)
+        {
+            if (!ShowFilters || !IsFilterableColumn(key, shownOnly: true))
+                return true;
+        }
+
+        return false;
+    }
+
+    private bool _filterDropPending;
+
+    // The page took a filter's box away: it removed the column (an @if around it), changed the column's key, turned the
+    // column's filter off, or turned ShowFilters off. The filter goes, and the rows are taken again without it. This waits
+    // for the render that took the box away to finish, so a column that took over the key has registered by then (the sort
+    // does the same in DropSortWithoutColumnAsync).
+    private void DropFiltersWithoutBoxLater()
+    {
+        if (_disposed || _filterDropPending || !HasFilterWithoutBox())
+            return;
+
+        _filterDropPending = true;
+        _ = DropFiltersWithoutBoxAsync();
+    }
+
+    private async Task DropFiltersWithoutBoxAsync()
+    {
+        try
+        {
+            await Task.Yield();
+            await InvokeAsync(async () =>
+            {
+                _filterDropPending = false;
+                if (_disposed)
+                    return;
+
+                var removed = false;
+                foreach (var key in _filters.Keys.ToArray())
+                {
+                    if (!ShowFilters || !IsFilterableColumn(key, shownOnly: true))
+                        removed |= _filters.Remove(key);
+                }
+
+                if (!removed)
+                    return;
+
+                _page = 1;
+                ViewChanged?.Invoke();
+                await LoadAsync();
+
+                // A saved view that remembers filters must not keep one the user can no longer clear.
+                await SaveStateAsync();
+            });
+        }
+        catch (Exception ex)
+        {
+            _filterDropPending = false;
+            await DispatchExceptionAsync(ex);
+        }
+    }
 
     internal bool FiltersVisible => ShowFilters;
 
@@ -611,7 +745,9 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
         }
         else
         {
-            var trimmed = text.Trim();
+            // As long as a saved view keeps (the box's maxlength): a longer text would make the saved view too large to be
+            // read back, and it would then stay in the browser's storage.
+            var trimmed = QuasarTableStatics.CutFilterText(text.Trim());
             if (_filters.TryGetValue(key, out var existing) && existing == trimmed)
                 return;
             _filters[key] = trimmed;
@@ -624,14 +760,15 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
         await SaveStateAsync();
     }
 
-    internal bool IsHidden(string title) => _hidden.Contains(title);
+    // By the column's view name (QuasarTableColumnInfo.ViewName).
+    internal bool IsHidden(string name) => _hidden.Contains(name);
 
     internal bool IsFilterableColumn(string key, bool shownOnly = false)
     {
         foreach (var column in _columns)
         {
             if (column.Filterable && string.Equals(column.Key, key, StringComparison.Ordinal)
-                && !(shownOnly && _hidden.Contains(column.Title)))
+                && !(shownOnly && _hidden.Contains(column.ViewName)))
             {
                 return true;
             }
@@ -640,40 +777,41 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
         return false;
     }
 
-    // Hidden columns are told to their header and cells by title, through a cascading
-    // value, so no cell has to know its position.
-    internal async Task ToggleColumnAsync(string title, bool visible)
+    // Hidden columns are told to their header and cells by view name (the title, with the group's title in front for a
+    // column in a group), and to a QuasarTableCell by title, through a cascading value, so no cell has to know its position.
+    internal async Task ToggleColumnAsync(string name, bool visible)
     {
         // The checkbox of a column that cannot be hidden is drawn disabled, and the chooser only when ColumnChooser is set, but
         // an earlier handler id or a forged change can still arrive, so both are checked here.
         if (!ColumnChooser)
             return;
 
-        if (!visible)
+        // The menu passes the view name; a column's plain title reaches the first column that has it, as in MoveColumnAsync.
+        name = ViewNameOf(name) ?? name;
+
+        // Only a column the table has can be hidden, and only when every column of that name allows it.
+        if (!visible && (!_columns.Exists(column => column.ViewName == name)
+                         || _columns.Exists(column => column.ViewName == name && !column.Hideable)))
         {
-            foreach (var column in _columns)
-            {
-                if (column.Title == title && !column.Hideable)
-                    return;
-            }
+            return;
         }
 
         var filterRemoved = false;
         if (visible)
         {
-            _hidden.Remove(title);
+            _hidden.Remove(name);
         }
         else
         {
-            _hidden.Add(title);
+            _hidden.Add(name);
 
             // A filter on a column the user can no longer see would leave rows hidden
             // with no way to clear it.
-            foreach (var column in _columns.Where(column => column.Title == title))
+            foreach (var column in _columns.Where(column => column.ViewName == name))
                 filterRemoved |= _filters.Remove(column.Key);
         }
 
-        _hiddenView = new HashSet<string>(_hidden, StringComparer.Ordinal);
+        RefreshHiddenView();
 
         // The menu belongs to the toolbar, so the table has to ask for its own render to hide the headings and cells, and a
         // column that draws its own heading has to be told.
@@ -972,7 +1110,9 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
         {
             // The columns take their parameters after the table has drawn, so totals and differences worked out in that draw
             // may come from a column's old Property, Format or Aggregate, or miss a column that just arrived.
+            // A column that arrived or changed its title or group also changes which titles a QuasarTableCell hides.
             _columnsChanged = false;
+            RefreshHiddenView();
             OnDataApplied();
             StateHasChanged();
         }
@@ -1023,6 +1163,7 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
     // A footer or an edit row is written in a fixed order, so columns stay put when either is used.
     internal bool CanReorder => OwnsColumns && Rich is { Reorderable: true, FooterContent: null, EditTemplate: null };
 
+    // The column order the user chose, by view name (QuasarTableColumnInfo.ViewName).
     internal readonly List<string> _order = [];
     internal string? _focusColumnId;
 
@@ -1035,44 +1176,68 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
 
         return [.. ordered.OrderBy(column =>
         {
-            var index = _order.IndexOf(column.Title);
+            var index = _order.IndexOf(column.ViewName);
             return index < 0 ? int.MaxValue : index;
         })];
     }
 
     internal List<QuasarTableColumnInfo<T>> ChooserColumns() =>
         (CanReorder ? OrderedColumns() : _columns.Where(column => column.Hideable).ToList())
-            .DistinctBy(column => column.Title, StringComparer.Ordinal).ToList();
+            .DistinctBy(column => column.ViewName, StringComparer.Ordinal).ToList();
 
-    /// <summary>Moves a column one place earlier (-1) or later (1), past any column that is hidden.</summary>
-    public Task MoveColumnAsync(string title, int delta) => MoveColumnCoreAsync(title, delta, fromMenu: false);
+    // What the column menu calls a column: its title, or, when another column of the menu has the same title (columns of
+    // the same name in different groups), the group's title and its own, so the entries can be told apart.
+    internal static string ChooserLabel(QuasarTableColumnInfo<T> column, List<QuasarTableColumnInfo<T>> listed)
+    {
+        foreach (var other in listed)
+        {
+            if (!ReferenceEquals(other, column) && string.Equals(other.Title, column.Title, StringComparison.Ordinal))
+                return column.ViewName;
+        }
 
-    internal async Task MoveColumnCoreAsync(string title, int delta, bool fromMenu)
+        return column.Title;
+    }
+
+    /// <summary>
+    /// Moves the column with this title one place earlier (-1) or later (1), past any column that is hidden. When columns
+    /// in different <see cref="QuasarTableColumnGroup"/> elements share a title, name one with the group's title in front,
+    /// as the column menu shows it, for example "CPU › Max".
+    /// </summary>
+    public Task MoveColumnAsync(string title, int delta) =>
+        MoveColumnCoreAsync(ViewNameOf(title) ?? title, delta, fromMenu: false);
+
+    // A page names a column by its title. A column in a group is known to the view by the group's title and its own, so
+    // the name is looked up: as a view name first, then as the title of the first column that has it.
+    private string? ViewNameOf(string title) =>
+        _columns.Find(column => string.Equals(column.ViewName, title, StringComparison.Ordinal))?.ViewName
+        ?? _columns.Find(column => string.Equals(column.Title, title, StringComparison.Ordinal))?.ViewName;
+
+    internal async Task MoveColumnCoreAsync(string name, int delta, bool fromMenu)
     {
         if (!CanReorder)
             return;
 
-        var titles = OrderedColumns().Select(column => column.Title).Distinct(StringComparer.Ordinal).ToList();
-        var index = titles.IndexOf(title);
+        var names = OrderedColumns().Select(column => column.ViewName).Distinct(StringComparer.Ordinal).ToList();
+        var index = names.IndexOf(name);
         var step = Math.Sign(delta);
         var target = index + step;
 
         // A hidden column takes no room, so a move from a heading steps over it. The menu lists every column.
-        while (!fromMenu && target >= 0 && target < titles.Count && _hidden.Contains(titles[target]))
+        while (!fromMenu && target >= 0 && target < names.Count && _hidden.Contains(names[target]))
             target += step;
 
-        if (index < 0 || target < 0 || target >= titles.Count)
+        if (index < 0 || target < 0 || target >= names.Count)
             return;
 
-        (titles[index], titles[target]) = (titles[target], titles[index]);
-        var moved = _columns.Find(column => string.Equals(column.Title, title, StringComparison.Ordinal));
-        await ApplyColumnOrderAsync(titles, fromMenu && moved is not null ? moved.Id + (step < 0 ? "-up" : "-down") : moved?.Id);
+        (names[index], names[target]) = (names[target], names[index]);
+        var moved = _columns.Find(column => string.Equals(column.ViewName, name, StringComparison.Ordinal));
+        await ApplyColumnOrderAsync(names, fromMenu && moved is not null ? moved.Id + (step < 0 ? "-up" : "-down") : moved?.Id);
     }
 
-    internal Task ApplyColumnOrderAsync(List<string> titles, string? focusId)
+    internal Task ApplyColumnOrderAsync(List<string> names, string? focusId)
     {
         _order.Clear();
-        _order.AddRange(titles);
+        _order.AddRange(names);
         _focusColumnId = focusId;
 
         // A heading's key press reaches here through the column, so the table has to ask for its own render.
@@ -1084,7 +1249,7 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
     internal int _dragRow = -1;
     internal T? _dragItem;
 
-    internal void BeginColumnDrag(string title) => _dragColumn = title;
+    internal void BeginColumnDrag(string name) => _dragColumn = name;
 
     internal void EndDrag()
     {
@@ -1101,15 +1266,15 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
         if (from is null || !CanReorder || string.Equals(from, target, StringComparison.Ordinal))
             return;
 
-        var titles = OrderedColumns().Select(column => column.Title).Distinct(StringComparer.Ordinal).ToList();
-        var source = titles.IndexOf(from);
-        var destination = titles.IndexOf(target);
+        var names = OrderedColumns().Select(column => column.ViewName).Distinct(StringComparer.Ordinal).ToList();
+        var source = names.IndexOf(from);
+        var destination = names.IndexOf(target);
         if (source < 0 || destination < 0)
             return;
 
-        titles.RemoveAt(source);
-        titles.Insert(destination, from);
-        await ApplyColumnOrderAsync(titles, null);
+        names.RemoveAt(source);
+        names.Insert(destination, from);
+        await ApplyColumnOrderAsync(names, null);
     }
 
 
@@ -1129,7 +1294,7 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
             var shown = 0;
             foreach (var column in _columns)
             {
-                if (!_hiddenView.Contains(column.Title))
+                if (!_hiddenView.Contains(column.ViewName))
                     shown++;
             }
 

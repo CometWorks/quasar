@@ -9,7 +9,8 @@
     /// <summary>
     /// The column title. A table with a stacked narrow layout shows it beside the
     /// value, and a table with a column menu uses it to hide the cell together with
-    /// its column, so give every cell the title of its column.
+    /// its column, so give every cell the title of its column. A cell knows its column only by this title, so in a table with a
+    /// row template, columns of the same title (in different groups) hide their cells together; give them different titles there.
     /// </summary>
     [Parameter] public string? Label { get; set; }
 

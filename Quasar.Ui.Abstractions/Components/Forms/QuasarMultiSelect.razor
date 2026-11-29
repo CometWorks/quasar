@@ -549,7 +549,8 @@
         _filterDelay = source;
         try
         {
-            await Task.Delay(FilterDelayMilliseconds, source.Token);
+            // The pause runs on the app's clock (Clock), so a host or a test with its own TimeProvider decides when it ends.
+            await Task.Delay(TimeSpan.FromMilliseconds(FilterDelayMilliseconds), Clock, source.Token);
         }
         catch (OperationCanceledException)
         {

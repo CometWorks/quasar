@@ -7,6 +7,19 @@ internal static class QuasarTableStatics
 {
     internal static readonly int[] DefaultPageSizes = [10, 25, 50, 100];
 
+    // The longest filter text: what the filter box takes (its maxlength), what the table keeps and what a saved view gives back.
+    internal const int MaxFilterLength = 200;
+
+    // A filter text cut to MaxFilterLength, never between the two halves of a character made of two.
+    internal static string CutFilterText(string text)
+    {
+        if (text.Length <= MaxFilterLength)
+            return text;
+
+        var length = char.IsHighSurrogate(text[MaxFilterLength - 1]) ? MaxFilterLength - 1 : MaxFilterLength;
+        return text[..length].TrimEnd();
+    }
+
     // Draws nothing: the cell of a column whose Property was refused.
     internal static readonly Microsoft.AspNetCore.Components.RenderFragment EmptyFragment = static _ => { };
 
@@ -30,8 +43,8 @@ internal static class QuasarTableStatics
 
     // Names the table keeps for itself on a row: the ones it writes (class, aria-rowindex) and the ones its row click and
     // keyboard movement depend on (a role makes the whole row count as a control, so no click on it is a row click; a
-    // tabindex adds a tab stop to every row). The row's event handlers (every name that starts with "on") and the table's
-    // data-quasar-* markers are refused by prefix.
+    // tabindex adds a tab stop to every row). The row's event handlers (every name that starts with "on"), the table's
+    // data-quasar-* markers and Blazor's own __internal_* event settings are refused by prefix.
     internal static readonly FrozenSet<string> ReservedRowAttributes = new[]
     {
         "role", "tabindex", "class", "aria-rowindex",

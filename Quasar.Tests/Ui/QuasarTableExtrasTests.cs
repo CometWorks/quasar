@@ -68,18 +68,19 @@ public sealed class QuasarTableExtrasTests
             .Add(x => x.ExportCsv, true)
             .Add(x => x.ExportFileName, "ports.csv")
             .Add(x => x.ShowFilters, true)
-            .Add(x => x.HeaderContent, Header)
+            .Add(x => x.ColumnChooser, true)
+            .Add(x => x.HeaderContent, HeaderWithPort)
             .Add(x => x.RowTemplate, RowTemplate));
 
+        // Bravo is filtered out, and the Port column is hidden by the user.
         await cut.Find("input.quasar-table-filter").ChangeAsync("!bravo");
-        await cut.Find(".quasar-table-toolbar button").ClickAsync();
+        await cut.InvokeAsync(() => cut.Instance.ToggleColumnAsync("Port", visible: false));
+        Assert.True(cut.Instance.IsHidden("Port"));
+        await cut.FindAll(".quasar-table-toolbar button").First(button => button.TextContent.Contains("Export CSV", StringComparison.Ordinal)).ClickAsync();
 
         var call = Assert.Single(context.JSInterop.Invocations, invocation => invocation.Identifier == "quasarUi.downloadText");
         Assert.Equal("ports.csv", call.Arguments[0]);
-        var text = (string)call.Arguments[1]!;
-        Assert.StartsWith("﻿Name\r\n", text, StringComparison.Ordinal);
-        Assert.Contains("Alpha\r\n", text, StringComparison.Ordinal);
-        Assert.DoesNotContain("Bravo", text, StringComparison.Ordinal);
+        Assert.Equal("\uFEFFName\r\nAlpha\r\nCharlie\r\n", (string)call.Arguments[1]!);
     }
 
     [Fact]
@@ -140,7 +141,35 @@ public sealed class QuasarTableExtrasTests
             .Add(x => x.HeaderContent, Header)
             .Add(x => x.RowTemplate, RowTemplate));
 
-        await cut.WaitForAssertionAsync(() => Assert.Equal(3, cut.FindAll("tbody tr").Count));
+        // The view is read after the first draw; once it was asked for and the dispatcher has been drained, it was applied.
+        await cut.WaitForAssertionAsync(() => Assert.Contains(context.JSInterop.Invocations, call => call.Identifier == "quasarUi.readLocal"));
+        for (var hop = 0; hop < 5; hop++)
+        {
+            await Task.Yield();
+            await cut.InvokeAsync(() => Task.CompletedTask);
+        }
+
+        Assert.Equal(3, cut.FindAll("tbody tr").Count);
+        Assert.DoesNotContain("aria-sort=\"ascending\"", cut.Markup, StringComparison.Ordinal);
+        Assert.DoesNotContain("aria-sort=\"descending\"", cut.Markup, StringComparison.Ordinal);
+
+        // Positive control with the same wait and drain: a valid saved view in a twin grid IS applied, so "ignored" above is not
+        // "not yet processed".
+        using var goodRead = context.JSInterop.Setup<string?>("quasarUi.readLocal", "quasar-table:control");
+        goodRead.SetResult("{\"sort\":\"Name\",\"desc\":true}");
+        using var control = context.Render<QuasarDataGrid<Row>>(p => p
+            .Add(x => x.Items, Rows)
+            .Add(x => x.StateKey, "control")
+            .Add(x => x.HeaderContent, Header)
+            .Add(x => x.RowTemplate, RowTemplate));
+        await control.WaitForAssertionAsync(() => Assert.Contains(context.JSInterop.Invocations, call => call.Identifier == "quasarUi.readLocal" && Equals(call.Arguments[0], "quasar-table:control")));
+        for (var hop = 0; hop < 5; hop++)
+        {
+            await Task.Yield();
+            await control.InvokeAsync(() => Task.CompletedTask);
+        }
+
+        Assert.Contains("aria-sort=\"descending\"", control.Markup, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -184,6 +213,16 @@ public sealed class QuasarTableExtrasTests
         builder.AddAttribute(1, "Title", "Name");
         builder.AddAttribute(2, "SortBy", (Func<Row, object?>)(row => row.Name));
         builder.AddAttribute(3, "FilterBy", (Func<Row, string?>)(row => row.Name));
+        builder.CloseComponent();
+    }
+
+    // Name as in Header, and a Port column that can be filtered (so it would be exported) and hidden.
+    private static void HeaderWithPort(Microsoft.AspNetCore.Components.Rendering.RenderTreeBuilder builder)
+    {
+        Header(builder);
+        builder.OpenComponent<QuasarTableColumn<Row>>(4);
+        builder.AddAttribute(5, "Title", "Port");
+        builder.AddAttribute(6, "FilterBy", (Func<Row, string?>)(row => row.Port.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         builder.CloseComponent();
     }
 

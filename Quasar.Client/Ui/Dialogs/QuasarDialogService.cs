@@ -38,10 +38,15 @@ namespace Quasar.Client.Ui.Dialogs;
 /// </remarks>
 internal sealed class QuasarDialogService : IQuasarDialogService, IDisposable
 {
+    private readonly TimeProvider _time;
     private readonly Lock _sync = new();
     private readonly List<QuasarDialogEntry> _entries = [];
     private int _hostCount;
     private bool _disposed;
+
+    /// <summary>Creates the service. Dialog ids are version 7 ids stamped from the app's clock.</summary>
+    /// <param name="time">The app's clock. <see cref="TimeProvider.System"/> when none is given.</param>
+    public QuasarDialogService(TimeProvider? time = null) => _time = time ?? TimeProvider.System;
 
     /// <summary>
     /// Raised when the open dialog set changes. The host re-renders on the
@@ -79,7 +84,9 @@ internal sealed class QuasarDialogService : IQuasarDialogService, IDisposable
         if (!typeof(IComponent).IsAssignableFrom(componentType) || componentType.IsAbstract)
             throw new ArgumentException($"{componentType} is not a concrete Blazor component.", nameof(componentType));
 
-        var id = Guid.CreateVersion7();
+        // The id is stamped from the app's clock. A version 7 id cannot hold a time before 1970.
+        var now = _time.GetUtcNow();
+        var id = Guid.CreateVersion7(now < DateTimeOffset.UnixEpoch ? DateTimeOffset.UnixEpoch : now);
         var reference = new QuasarDialogReference(id);
         if (cancellationToken.IsCancellationRequested)
         {

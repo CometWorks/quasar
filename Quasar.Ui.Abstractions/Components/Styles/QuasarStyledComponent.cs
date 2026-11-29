@@ -36,6 +36,91 @@ public abstract class QuasarStyledComponent : ComponentBase
     // Reports mistakes in the page's parameters or data to the host's log, once per mistake; created on the first one.
     internal QuasarWarnings Warnings => _warnings ??= new QuasarWarnings(QuasarServices, GetType());
 
+    private IReadOnlyDictionary<string, object>? _attributesFor;
+    private IReadOnlyDictionary<string, object>? _attributesWithoutStyle;
+    private string? _callerStyle;
+
+    // The caller's attributes without "style": a control whose element needs a style of its own (an anchor name, a length)
+    // splats these and draws JoinStyle(own), so a caller's style adds to the control's and never replaces it. Built when the
+    // attributes change, not on every render.
+    internal IReadOnlyDictionary<string, object>? AttributesWithoutStyle
+    {
+        get
+        {
+            SplitAttributes();
+            return _attributesWithoutStyle;
+        }
+    }
+
+    // The control's own declarations followed by the caller's style, when there is one.
+    internal string? JoinStyle(string? own)
+    {
+        SplitAttributes();
+        if (string.IsNullOrWhiteSpace(_callerStyle))
+            return own;
+
+        if (string.IsNullOrWhiteSpace(own))
+            return _callerStyle;
+
+        // Joined again only when one of the two parts changes, not on every render.
+        if (_joinedStyle is null || !string.Equals(own, _joinedOwn, StringComparison.Ordinal)
+            || !ReferenceEquals(_callerStyle, _joinedCaller))
+        {
+            _joinedOwn = own;
+            _joinedCaller = _callerStyle;
+            _joinedStyle = own + ";" + _callerStyle;
+        }
+
+        return _joinedStyle;
+    }
+
+    private string? _joinedOwn;
+    private string? _joinedCaller;
+    private string? _joinedStyle;
+
+    private void SplitAttributes()
+    {
+        var attributes = AdditionalAttributes;
+        // Blazor passes a new dictionary on every parameter set, so they are compared by content.
+        if (QuasarAttributes.Same(attributes, _attributesFor))
+            return;
+
+        _attributesFor = attributes;
+        _callerStyle = null;
+        if (attributes is null)
+        {
+            _attributesWithoutStyle = null;
+            return;
+        }
+
+        var hasStyle = false;
+        foreach (var (name, value) in attributes)
+        {
+            if (string.Equals(name, "style", StringComparison.OrdinalIgnoreCase))
+            {
+                _callerStyle = value as string;
+                hasStyle = true;
+                break;
+            }
+        }
+
+        // Without a style the caller's dictionary is used as it is.
+        if (!hasStyle)
+        {
+            _attributesWithoutStyle = attributes;
+            return;
+        }
+
+        var rest = new Dictionary<string, object>(attributes.Count, StringComparer.Ordinal);
+        foreach (var (name, value) in attributes)
+        {
+            if (!string.Equals(name, "style", StringComparison.OrdinalIgnoreCase))
+                rest[name] = value;
+        }
+
+        _attributesWithoutStyle = rest;
+    }
+
     /// <summary>
     /// Returns the class a control uses for a tone, such as <c language="text">quasar-checkbox-tone-error</c>,
     /// or <see langword="null"/> for no tone or the default tone. The strings are built once per control name, for the first 64 names.

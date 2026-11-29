@@ -149,6 +149,6 @@ public sealed class QuasarIntegrationVerificationTests
 
         await cut.InvokeAsync(() => cut.Instance.Announce(null, "Page {0} of {1}", "2", "7"));
 
-        Assert.Equal("Page 2 of 7", cut.Instance._announcement?.TrimEnd('​'));
+        Assert.Equal("Page 2 of 7", cut.Instance._announcement?.TrimEnd('\u200B'));
     }
 }

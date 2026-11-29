@@ -93,6 +93,7 @@ public sealed class QuasarFormPendingEditTests
         cut.Render(parameters => parameters.Add(p => p.Show, true));
 
         await cut.WaitForAssertionAsync(() => Assert.NotEmpty(cut.FindAll("input")));
+        await QuasarFieldClock.SettleAsync(cut);
         Assert.False(cut.Instance.Form!.IsDirty);
         Assert.DoesNotContain(true, reports);
     }

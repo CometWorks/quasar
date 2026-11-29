@@ -666,7 +666,7 @@ else
     private bool CanRestart => IsRestartAvailable && State.RestartRequired && !_restartRequested
         && !HubOperationInProgress && !DotNetSdkInstallerBusy;
 
-    private readonly StableRows<QuasarUiPluginHubEntry> _hubEntryRows = new(entry => entry.CatalogId);
+    private readonly QuasarStableRows<QuasarUiPluginHubEntry> _hubEntryRows = new(entry => entry.CatalogId);
     private IReadOnlyList<QuasarUiPluginHubEntry> HubEntries => _hubEntryRows.Reuse(State.Entries);
 
     private List<QuasarUiPluginHubEntry> FilteredHubEntries => HubEntries.Where(MatchesHubEntry).ToList();

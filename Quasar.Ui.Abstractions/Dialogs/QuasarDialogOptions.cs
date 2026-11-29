@@ -5,8 +5,7 @@ namespace Quasar.Ui;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Every property is optional. The defaults reproduce the previous MudBlazor
-/// dialog behavior: a small, modal, scroll-locking dialog that closes on
+/// Every property is optional. The defaults give a small, modal, scroll-locking dialog that closes on
 /// Escape, a backdrop click, or navigation.
 /// </para>
 /// <para>
@@ -46,8 +45,8 @@ public sealed class QuasarDialogOptions
     /// Maximum dialog width. Defaults to <see cref="QuasarDialogWidth.Small"/>.
     /// </summary>
     /// <remarks>
-    /// The dialog is also limited by the viewport. Widths map to the same
-    /// values used by the previous MudBlazor dialogs.
+    /// The dialog is also limited by the viewport. The widths are 444, 600, 960, 1280 and 1920 CSS pixels; see
+    /// <see cref="QuasarDialogWidth"/>.
     /// </remarks>
     public QuasarDialogWidth MaxWidth { get; init; } = QuasarDialogWidth.Small;
 
@@ -87,7 +86,8 @@ public sealed class QuasarDialogOptions
     /// </summary>
     /// <remarks>
     /// When <c language="csharp">false</c>, the Escape key is prevented for both modal and
-    /// modeless dialogs. The close button and footer actions still work.
+    /// modeless dialogs; controls inside the dialog (a suggestion list, a tooltip, a table cell or row edit)
+    /// still receive it. The close button and footer actions still work.
     /// </remarks>
     public bool CloseOnEscapeKey { get; init; } = true;
 
@@ -120,8 +120,8 @@ public sealed class QuasarDialogOptions
     /// <remarks>
     /// Modeless dialogs ignore <see cref="BackdropClick"/> and
     /// <see cref="LockScroll"/> because neither concept applies without a
-    /// backdrop or a page lock. They close on Escape only while the dialog
-    /// itself has focus.
+    /// backdrop or a page lock. They close on Escape only while focus is inside the dialog, and not when a
+    /// control inside used that key (for example to close its suggestion list or leave a table cell).
     /// </remarks>
     public bool Modal { get; init; } = true;
 

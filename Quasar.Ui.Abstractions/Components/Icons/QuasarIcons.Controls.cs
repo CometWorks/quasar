@@ -1,9 +1,8 @@
 namespace Quasar.Ui.Components;
 
 /// <summary>
-/// Material icon paths used by the native controls: the rating stars and the
-/// carousel and pagination chevrons. Google Material icons (Apache-2.0); see
-/// wwwroot/licenses/material-icons.txt.
+/// Material icon paths for the native controls and for plugin pages. Google Material icons (Apache-2.0); the licence is
+/// in the Quasar host at Quasar/wwwroot/licenses/material-icons.txt.
 /// </summary>
 public static partial class QuasarIcons
 {

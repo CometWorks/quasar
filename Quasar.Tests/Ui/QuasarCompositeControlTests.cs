@@ -126,16 +126,26 @@ public sealed class QuasarCompositeControlTests
     }
 
     [Fact]
-    public void ReorderDisabledListCannotDrag()
+    public async Task ReorderDisabledListCannotDrag()
     {
-        using var context = new BunitContext();
+        QuasarReorderEventArgs? moved = null;
+        await using var context = new BunitContext();
         using var cut = context.Render<QuasarReorderList<string>>(p => p
             .Add(x => x.Label, "Order")
             .Add(x => x.Disabled, true)
             .Add(x => x.Items, StringsAB)
-            .Add(x => x.ItemTemplate, item => builder => builder.AddContent(0, item)));
+            .Add(x => x.ItemTemplate, item => builder => builder.AddContent(0, item))
+            .Add(x => x.OnReorder, EventCallback.Factory.Create<QuasarReorderEventArgs>(this, args => moved = args)));
 
         Assert.Equal("false", cut.FindAll("li.quasar-reorder-item")[0].GetAttribute("draggable"));
+
+        // The drag handlers stay attached while the list is disabled (a forged or late drop still arrives), so the move
+        // itself must refuse it.
+        await cut.FindAll("li.quasar-reorder-item")[0].TriggerEventAsync("ondragstart", new DragEventArgs());
+        await cut.FindAll("li.quasar-reorder-item")[1].TriggerEventAsync("ondrop", new DragEventArgs());
+
+        Assert.Null(moved);
+        Assert.Equal(string.Empty, cut.Find("[role=status]").TextContent.Trim());
     }
 
     [Fact]

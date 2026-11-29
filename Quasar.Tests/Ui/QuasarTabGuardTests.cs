@@ -125,7 +125,10 @@ public sealed class QuasarTabGuardTests
 
         Assert.Empty(changes);
         Assert.Equal("true", cut.FindAll("[role=tab]")[0].GetAttribute("aria-selected"));
-        Assert.Contains(context.JSInterop.Invocations, call => call.Identifier == "Blazor._internal.domWrapper.focus");
+
+        // Focus went to the disabled second tab, not back to the first.
+        var focus = Assert.Single(context.JSInterop.Invocations, call => call.Identifier == "Blazor._internal.domWrapper.focus");
+        Assert.Equal(cut.FindAll("[role=tab]")[1].GetAttribute("blazor:elementReference"), ((ElementReference)focus.Arguments[0]!).Id);
     }
 
     [Fact]
@@ -356,7 +359,7 @@ public sealed class QuasarTabGuardTests
         var first = cut.FindAll("[role=tab]")[1].ClickAsync();
         var second = cut.FindAll("[role=tab]")[1].ClickAsync();
         gate.SetResult();
-        await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(10));
+        await Task.WhenAll(first, second).WaitAsync(QuasarTestWait.Gate);
 
         await cut.WaitForAssertionAsync(() => Assert.Equal(["plain"], changes));
         Assert.Equal(1, calls);

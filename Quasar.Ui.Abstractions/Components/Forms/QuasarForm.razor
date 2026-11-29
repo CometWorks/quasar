@@ -120,7 +120,6 @@
     [CascadingParameter] internal QuasarForm? ParentForm { get; set; }
 
     private NestedForm? _asNested;
-    private bool _contextValid = true;
 
     /// <summary>The form content, including the fields.</summary>
     [Parameter] public RenderFragment? ChildContent { get; set; }
@@ -354,9 +353,29 @@
         }
     }
 
+    // The form whose fields are checked against the active context: the outermost form around this one that uses the same
+    // context. A form inside another one inherits that form's context through the cascade, and only the outer form knows
+    // every field that edits it, including fields outside this inner form.
+    private QuasarForm ContextOwner
+    {
+        get
+        {
+            var owner = this;
+            while (owner.ParentForm is { } parent && parent.ActiveContext is { } shared
+                && ReferenceEquals(shared, owner.ActiveContext))
+            {
+                owner = parent;
+            }
+
+            return owner;
+        }
+    }
+
     // Validate() is false while the context holds any message. A message about a property whose only fields here are
     // disabled does not stop the submit: those fields, and this form, do not count it (QuasarFieldBase.IsValid), the user
     // cannot fix it, and nothing would say why the submit failed. A message about a property no field shows still does.
+    // The fields are those of the form that owns the context (ContextOwner), so a disabled field outside an inner form
+    // still counts when the inner form is validated.
     private bool ContextIsValid(EditContext context)
     {
         if (context.Validate())
@@ -420,9 +439,10 @@
             field.CaptureBaseline();
     }
 
-    // The same pass the submit uses. Returns false when the edit context holds a message after validating, which can be
-    // about a property no field on this form shows.
-    private async Task<bool> RunValidationAsync()
+    // The same pass the submit uses. Returns false when an edit context checked in this pass holds a message after
+    // validating, which can be about a property no field on this form shows. fromParent: the form around this one runs the
+    // pass and checks a context it shares with this form itself, with every field it knows, so this form leaves that check to it.
+    private async Task<bool> RunValidationAsync(bool fromParent = false)
     {
         // The summary waits for the first attempt to validate the whole form, so it does not appear
         // and disappear under the pointer while the user is still filling fields in.
@@ -430,12 +450,18 @@
 
         // The fields go first: validating a field commits an edit the user is still typing, which writes the model, and the
         // model's attributes must be checked against the value that edit left there, not the one before it.
-        // A form inside this one is in the list at its place, and validates its own fields, context and rule.
+        // A form inside this one is in the list at its place, and validates its own fields, its own context and its rule. Its
+        // answer about a context of its own is part of this pass's answer; it is not kept, so it cannot go stale.
+        var nestedContextsValid = true;
         foreach (var field in _fields.ToArray())
-            await field.ValidateAsync();
+        {
+            if (field is NestedForm nested)
+                nestedContextsValid &= await nested.Form.RunValidationAsync(fromParent: true);
+            else
+                await field.ValidateAsync();
+        }
 
-        var contextValid = ActiveContext is not { } context || ContextIsValid(context);
-        _contextValid = contextValid;
+        var contextValid = nestedContextsValid && ContextValidForPass(fromParent);
 
         await RunRuleAsync();
 
@@ -445,6 +471,19 @@
             await InvokeAsync(StateHasChanged);
 
         return contextValid;
+    }
+
+    // The context check of one pass. A context shared with the form around this one is checked by that form when it runs
+    // the pass; otherwise the form that owns the context checks it with all of its fields.
+    private bool ContextValidForPass(bool fromParent)
+    {
+        if (ActiveContext is not { } context)
+            return true;
+
+        if (fromParent && ParentForm is { } parent && ReferenceEquals(parent.ActiveContext, context))
+            return true;
+
+        return ContextOwner.ContextIsValid(context);
     }
 
     // Validates, and checks again, a few times at most, when the user typed or another validation overlapped the form
@@ -824,18 +863,19 @@
     }
 
     // How a form inside another one stands in the outer form's list of fields. Validating it validates the inner form's
-    // fields, its model and its rule; it is valid when all of those were.
+    // fields, its model and its rule. It is valid while its fields and its rule are, the same as IsValid of any form; a
+    // message of an edit context about a property no field shows is part of the submit's answer, not of IsValid.
     private sealed class NestedForm(QuasarForm form) : IQuasarField
     {
         public QuasarForm Form { get; } = form;
 
-        public bool IsValid => Form.IsValid && Form._contextValid;
+        public bool IsValid => Form.IsValid;
 
         public bool IsValidating => Form.IsValidating;
 
         public bool IsDirty => Form.IsDirty;
 
-        public Task ValidateAsync() => Form.RunValidationAsync();
+        public Task ValidateAsync() => Form.RunValidationAsync(fromParent: true);
 
         public void CaptureBaseline() => Form.CaptureFieldBaselines();
     }

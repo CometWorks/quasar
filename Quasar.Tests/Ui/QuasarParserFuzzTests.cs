@@ -21,12 +21,21 @@ public sealed partial class QuasarParserFuzzTests
         "vbscript:x", "//evil.example/x", "\\\\evil\\share", "https://ok.example/a", "/relative/path", "./x", "#frag", "mailto:a@b.c",
         "10px", "calc(100% - 4px)", "100vh; background:url(//x)", "1e999px", "-5px", "expression(alert(1))", "url(x)", "10px}body{x:y",
         "#fff", "#12345", "rgb(1,2,3)", "rgba(999,-5,3,2)", "rgb(", "))))", "\0", "‮", new string('(', 5000), new string('9', 5000),
+        "\"=1+1", "\"@SUM(A1)", "\"\"=cmd",
     ];
 
-    [GeneratedRegex("^0$|^[0-9]+(\\.[0-9]+)?(px|%|em|rem|ch|vw|vh|dvw|dvh|svw|svh|lvw|lvh|vmin|vmax)$|^calc\\([0-9a-z%.+\\-*/ ()]{1,60}\\)$", RegexOptions.IgnoreCase | RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    // Sizes that the length pattern lets through and only the sanitizer's further rules refuse: a comment opener or closer,
+    // a function other than calc(), and unbalanced brackets. Each would break out of the inline style if it got through.
+    private static readonly string[] PastThePattern =
+    [
+        "calc(/*)", "calc(1px*/2)", "calc(var(--x))", "calc(url(x))", "calc(attr(x))", "calc((1px)", "calc(1px))", "calc(1px)/*)",
+        "calc(1px + url(x))", "calc(1px + expression(x))", "calc(/**/)", "calc(1px /* x */ + 2px)", "calc(100% - var(--x))",
+    ];
+
+    [GeneratedRegex("^0$|^([0-9]+(\\.[0-9]+)?|\\.[0-9]+)(px|%|em|rem|ch|vw|vh|dvw|dvh|svw|svh|lvw|lvh|vmin|vmax)$|^calc\\([0-9a-z%.+\\-*/ ()]{1,60}\\)$", RegexOptions.IgnoreCase | RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
     private static partial Regex SafeLength { get; }
 
-    private const string Alphabet = "javascript:data;()#%.-+0123456789abcdefABCDEF /\\<>\"'";
+    private const string Alphabet = "javascript:data;()#%.-+=@0123456789abcdefABCDEF /\\<>\"'";
 
     private static string Random(Random random)
     {
@@ -40,6 +49,9 @@ public sealed partial class QuasarParserFuzzTests
     private static IEnumerable<string> Inputs()
     {
         foreach (var text in Nasty)
+            yield return text;
+
+        foreach (var text in PastThePattern)
             yield return text;
 
         var random = new Random(20261127);
@@ -59,8 +71,42 @@ public sealed partial class QuasarParserFuzzTests
                 Assert.DoesNotContain("url(", result, StringComparison.OrdinalIgnoreCase);
                 Assert.DoesNotContain("var(", result, StringComparison.OrdinalIgnoreCase);
                 Assert.DoesNotContain("/*", result, StringComparison.Ordinal);
+                Assert.DoesNotContain("*/", result, StringComparison.Ordinal);
+                Assert.True(OnlyCalc(result), $"A function other than calc() passed through: {result}");
+                Assert.True(Balanced(result), $"Unbalanced brackets passed through: {result}");
             }
         }
+    }
+
+    [Fact]
+    public void CssLengthRefusesWhatOnlyItsFurtherRulesCatch()
+    {
+        foreach (var input in PastThePattern)
+        {
+            // The input gets past the length pattern, so only the further rules can refuse it.
+            Assert.Matches(SafeLength, input);
+            Assert.Null(QuasarCssLength.Sanitize(input));
+        }
+    }
+
+    [GeneratedRegex("[a-z]+\\(", RegexOptions.IgnoreCase, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex FunctionCall { get; }
+
+    private static bool OnlyCalc(string length) =>
+        FunctionCall.Matches(length).All(call => call.Value.Equals("calc(", StringComparison.OrdinalIgnoreCase));
+
+    private static bool Balanced(string length)
+    {
+        var depth = 0;
+        foreach (var character in length)
+        {
+            if (character == '(')
+                depth++;
+            else if (character == ')' && --depth < 0)
+                return false;
+        }
+
+        return depth == 0;
     }
 
     [Fact]
@@ -72,7 +118,14 @@ public sealed partial class QuasarParserFuzzTests
             var dangerous = collapsed.StartsWith("javascript:", StringComparison.OrdinalIgnoreCase)
                 || collapsed.StartsWith("vbscript:", StringComparison.OrdinalIgnoreCase)
                 || collapsed.StartsWith("data:", StringComparison.OrdinalIgnoreCase);
-            if (dangerous)
+            // An address that leaves this site without naming a scheme: protocol-relative (//host), a backslash (browsers
+            // read it as a slash), or a control character (browsers drop tabs and line breaks, so a tab between two slashes
+            // makes //host).
+            var trimmed = input.Trim();
+            var offSite = trimmed.StartsWith("//", StringComparison.Ordinal)
+                || trimmed.Contains('\\', StringComparison.Ordinal)
+                || trimmed.Any(character => character < ' ');
+            if (dangerous || offSite)
             {
                 Assert.False(QuasarUrlSafety.IsSafeHref(input), $"Href allowed: {input}");
                 Assert.False(QuasarUrlSafety.IsSafeImageSource(input), $"Image allowed: {input}");
@@ -83,6 +136,13 @@ public sealed partial class QuasarParserFuzzTests
                 _ = QuasarUrlSafety.IsSafeImageSource(input);
             }
         }
+
+        // The addresses Quasar uses still pass, so the refusals above are not a check that refuses everything.
+        foreach (var safe in new[] { "https://ok.example/a", "/relative/path", "./x", "#frag", "mailto:a@b.c" })
+            Assert.True(QuasarUrlSafety.IsSafeHref(safe), $"Href refused: {safe}");
+        Assert.True(QuasarUrlSafety.IsSafeImageSource("https://ok.example/a"));
+        Assert.True(QuasarUrlSafety.IsSafeImageSource("/relative/path"));
+        Assert.False(QuasarUrlSafety.IsSafeImageSource("mailto:a@b.c"));
     }
 
     [Fact]
@@ -129,8 +189,13 @@ public sealed partial class QuasarParserFuzzTests
     [Fact]
     public void CsvCellsThatLookLikeFormulasAreDefused()
     {
-        var formulas = Inputs().Where(text => text.Length > 0 && "=@".Contains(text[0], StringComparison.Ordinal)).ToList();
-        Assert.NotEmpty(formulas);
+        // Every input with each formula start in front of it, also behind quotes, which a spreadsheet that splits at a
+        // semicolon reads past; plus the inputs that already start that way.
+        string[] starts = ["=", "@", "\"=", "\"@"];
+        var formulas = Inputs()
+            .SelectMany(text => starts.Select(start => start + text))
+            .Concat(Inputs().Where(text => text.Length > 0 && "=@".Contains(text[0], StringComparison.Ordinal)))
+            .ToList();
         foreach (var input in formulas)
         {
             var cell = QuasarCsv.Cell(input).TrimStart('"');

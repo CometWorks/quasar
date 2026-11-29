@@ -127,6 +127,12 @@ public sealed class QuasarTableTests
             .Add(p => p.RowTemplate, RowTemplate()));
 
         Assert.Equal(2, cut.FindAll("tbody tr").Count);
+
+        // Without a RowKey rows are matched by position, so equal rows are drawn again and again without a clash.
+        cut.Render(p => p.Add(x => x.Items, [new Row("Other", 2), rows[1], rows[0]]));
+        Assert.Equal(3, cut.FindAll("tbody tr").Count);
+        cut.Render(p => p.Add(x => x.Items, [rows[1], rows[0]]));
+        Assert.Equal(2, cut.FindAll("tbody tr").Count);
     }
 
     [Fact]
@@ -493,12 +499,12 @@ public sealed class QuasarTableTests
         var rows = new[] { new Row("b", 1), new Row("a", 2) };
 
         // A different sequence number makes the table create a new column and dispose the old one.
-        static RenderFragment Header(bool second) => builder =>
+        static RenderFragment Header(bool second, string title) => builder =>
         {
             if (second)
             {
                 builder.OpenComponent<QuasarTableColumn<Row>>(10);
-                builder.AddAttribute(11, "Title", "Name");
+                builder.AddAttribute(11, "Title", title);
                 builder.AddAttribute(12, "SortBy", (Func<Row, object?>)(row => row.Name));
             }
             else
@@ -511,30 +517,48 @@ public sealed class QuasarTableTests
             builder.CloseComponent();
         };
 
+        // Sorts the table, swaps its column for a new one titled <paramref name="newTitle"/>, and drains the dispatcher.
+        async Task<IRenderedComponent<QuasarTable<Row>>> ReplaceAsync(BunitContext context, string newTitle)
+        {
+            var table = context.Render<QuasarTable<Row>>(parameters => parameters
+                .Add(p => p.Items, rows)
+                .Add(p => p.HeaderContent, Header(false, "Name"))
+                .Add(p => p.RowTemplate, RowTemplate()));
+
+            await table.Find("th .quasar-table-sort").ClickAsync();
+            Assert.StartsWith("a", table.FindAll("tbody tr")[0].TextContent, StringComparison.Ordinal);
+
+            table.Render(parameters => parameters
+                .Add(p => p.Items, rows)
+                .Add(p => p.HeaderContent, Header(true, newTitle))
+                .Add(p => p.RowTemplate, RowTemplate()));
+            table.Render(parameters => parameters
+                .Add(p => p.Items, rows)
+                .Add(p => p.HeaderContent, Header(true, newTitle))
+                .Add(p => p.RowTemplate, RowTemplate()));
+
+            // The table decides whether to drop the sort two dispatcher hops after the render that removed the old column (a
+            // yield, then a dispatch). The dispatcher is drained several times, so the assertions below cover that step too.
+            for (var hop = 0; hop < 5; hop++)
+            {
+                await Task.Yield();
+                await table.InvokeAsync(() => Task.CompletedTask);
+            }
+
+            return table;
+        }
+
         await using var context = new BunitContext();
-        using var cut = context.Render<QuasarTable<Row>>(parameters => parameters
-            .Add(p => p.Items, rows)
-            .Add(p => p.HeaderContent, Header(false))
-            .Add(p => p.RowTemplate, RowTemplate()));
-
-        await cut.Find("th .quasar-table-sort").ClickAsync();
-        Assert.StartsWith("a", cut.FindAll("tbody tr")[0].TextContent, StringComparison.Ordinal);
-
-        cut.Render(parameters => parameters
-            .Add(p => p.Items, rows)
-            .Add(p => p.HeaderContent, Header(true))
-            .Add(p => p.RowTemplate, RowTemplate()));
-        cut.Render(parameters => parameters
-            .Add(p => p.Items, rows)
-            .Add(p => p.HeaderContent, Header(true))
-            .Add(p => p.RowTemplate, RowTemplate()));
-
-        // The table decides whether to drop the sort one step after the render that removed
-        // the old column. Wait for that step, so the assertions below cover it too.
-        await cut.InvokeAsync(() => Task.CompletedTask);
+        using var cut = await ReplaceAsync(context, "Name");
 
         Assert.StartsWith("a", cut.FindAll("tbody tr")[0].TextContent, StringComparison.Ordinal);
         Assert.Equal("ascending", cut.Find("th").GetAttribute("aria-sort"));
+
+        // Positive control with the same drain: a replacement column with a different key does lose the sort, so the drain is
+        // long enough for the table to have made its decision, and "kept" above is not "not yet decided".
+        using var control = await ReplaceAsync(context, "Other");
+        Assert.StartsWith("b", control.FindAll("tbody tr")[0].TextContent, StringComparison.Ordinal);
+        Assert.Equal("none", control.Find("th").GetAttribute("aria-sort"));
     }
 
     [Fact]
@@ -660,7 +684,7 @@ public sealed class QuasarTableTests
     }
 
     [Fact]
-    public void LoadDataDoesNotReloadOnAnUnrelatedParentRender()
+    public async Task LoadDataDoesNotReloadOnAnUnrelatedParentRender()
     {
         var calls = 0;
 
@@ -683,6 +707,7 @@ public sealed class QuasarTableTests
                 calls++;
                 return Task.FromResult(new QuasarTableData<Row>(Rows, Rows.Count));
             }));
+        await QuasarFieldClock.SettleAsync(cut);
 
         Assert.Equal(1, calls);
     }

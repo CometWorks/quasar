@@ -15,7 +15,7 @@
 
     @if (Disabled || ReadOnly)
     {
-        <div class="quasar-rating" role="img" aria-label="@ReadOnlyText" aria-describedby="@DescribedBy">
+        <div @attributes="AdditionalAttributes" class="quasar-rating" role="img" aria-label="@ReadOnlyText" aria-describedby="@DescribedBy">
             @for (var star = 1; star <= EffectiveMax; star++)
             {
                 <span class="quasar-rating-star @(star <= CurrentValue ? "is-filled" : null)">
@@ -26,7 +26,8 @@
     }
     else
     {
-        <div id="@FieldId"
+        <div @attributes="AdditionalAttributes"
+             id="@FieldId"
              class="quasar-rating"
              role="radiogroup"
              aria-labelledby="@(string.IsNullOrWhiteSpace(Label) ? null : LabelId)"

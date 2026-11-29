@@ -67,7 +67,7 @@ public sealed class QuasarFullReviewFixHostTests
         bool flag => !flag,
         int number => number + 3,
         QuasarToastPosition position => position == QuasarToastPosition.BottomLeft ? QuasarToastPosition.TopCenter : QuasarToastPosition.BottomLeft,
-        _ => throw new InvalidOperationException($"Give the test a changed value for {value?.GetType().Name ?? "null"}."),
+        _ => throw new InvalidOperationException($"Give the test a changed value for {value}."),
     };
 
     // ----- code M8: the testing package's Close() with no result is a cancel, as in the host -----
@@ -76,11 +76,11 @@ public sealed class QuasarFullReviewFixHostTests
     public async Task ARecordedDialogClosedWithNoResultIsCancelledLikeTheHostsDialog()
     {
         var recording = new RecordingDialogService();
-        var recorded = recording.Show<QuasarInlineNotice>("fd recorded");
+        var recorded = await recording.ShowAsync<QuasarInlineNotice>("fd recorded");
 
         // The host's service with no dialog host drawn completes a close at once, with the same result rules.
         using var host = new QuasarDialogService();
-        var real = host.Show<QuasarInlineNotice>("fd real");
+        var real = await host.ShowAsync<QuasarInlineNotice>("fd real");
 
         recorded.Close();
         real.Close();
@@ -95,7 +95,7 @@ public sealed class QuasarFullReviewFixHostTests
     public async Task ARecordedDialogClosedWithAnOkResultIsNotCancelled()
     {
         var recording = new RecordingDialogService();
-        var reference = recording.Show<QuasarInlineNotice>("fd ok");
+        var reference = await recording.ShowAsync<QuasarInlineNotice>("fd ok");
 
         reference.Close(QuasarDialogResult.Ok());
 
@@ -120,9 +120,23 @@ public sealed class QuasarFullReviewFixHostTests
         {
             Assert.EndsWith("…", shown, StringComparison.Ordinal);
             Assert.True(shown.Length <= QuasarToastService.MaxMessageLength);
-            Assert.DoesNotContain(shown.EnumerateRunes(), rune => rune == Rune.ReplacementChar);
+            Assert.False(HasReplacementRune(shown));
             Assert.Equal(before == 997, shown.Contains("\U0001F600", StringComparison.Ordinal));
         }
+    }
+
+    // True when the text holds a lone surrogate (read as the replacement rune) or the replacement character itself.
+    private static bool HasReplacementRune(string text)
+    {
+        var consumed = 1;
+        for (var index = 0; index < text.Length; index += consumed)
+        {
+            Rune.DecodeFromUtf16(text.AsSpan(index), out var rune, out consumed);
+            if (rune == Rune.ReplacementChar)
+                return true;
+        }
+
+        return false;
     }
 
     // ----- L45 (QuasarLaterFixesTests:72): the host draws a corner close button only when asked -----
@@ -180,20 +194,20 @@ public sealed class QuasarFullReviewFixHostTests
         var lines = QuasarPublicApiTests.DescribeType(typeof(FixtureApi)).Split('\n', StringSplitOptions.TrimEntries);
 
         Assert.StartsWith("abstract class ", lines[0], StringComparison.Ordinal);
-        Assert.EndsWith(" : IFixtureContract", lines[0], StringComparison.Ordinal);
-        Assert.Contains("Int32 Settable { get; set; }", lines);
-        Assert.Contains("Int32 InitOnly { get; init; }", lines);
-        Assert.Contains("Int32 ProtectedSetter { get; protected set; }", lines);
-        Assert.Contains("static Int32 Shared { get; set; }", lines);
-        Assert.Contains("const Int32 Answer = 42", lines);
-        Assert.Contains("abstract Void TakeOut(out Int32 value)", lines);
-        Assert.Contains("abstract Void TakeRef(ref Int32 value)", lines);
-        Assert.Contains("abstract Void TakeIn(in Int32 value)", lines);
-        Assert.Contains("abstract Void TakeDefaults(Int32 count = 3, String text = \"a\\nb\")", lines);
-        Assert.Contains("virtual Void Overridable()", lines);
-        Assert.Contains("abstract event Action Shown", lines);
-        Assert.Contains("protected abstract event Action Guarded", lines);
-        Assert.Contains("protected new()", lines);
+        Assert.EndsWith(" : Quasar.Tests.Ui.QuasarFullReviewFixHostTests.IFixtureContract", lines[0], StringComparison.Ordinal);
+        Assert.Contains("System.Int32 Settable { get; set; }", lines, StringComparer.Ordinal);
+        Assert.Contains("System.Int32 InitOnly { get; init; }", lines, StringComparer.Ordinal);
+        Assert.Contains("System.Int32 ProtectedSetter { get; protected set; }", lines, StringComparer.Ordinal);
+        Assert.Contains("static System.Int32 Shared { get; set; }", lines, StringComparer.Ordinal);
+        Assert.Contains("const System.Int32 Answer = 42", lines, StringComparer.Ordinal);
+        Assert.Contains("abstract System.Void TakeOut(out System.Int32 value)", lines, StringComparer.Ordinal);
+        Assert.Contains("abstract System.Void TakeRef(ref System.Int32 value)", lines, StringComparer.Ordinal);
+        Assert.Contains("abstract System.Void TakeIn(in System.Int32 value)", lines, StringComparer.Ordinal);
+        Assert.Contains("abstract System.Void TakeDefaults(System.Int32 count = 3, System.String text = \"a\\nb\")", lines, StringComparer.Ordinal);
+        Assert.Contains("virtual System.Void Overridable()", lines, StringComparer.Ordinal);
+        Assert.Contains("abstract event System.Action Shown", lines, StringComparer.Ordinal);
+        Assert.Contains("protected abstract event System.Action Guarded", lines, StringComparer.Ordinal);
+        Assert.Contains("protected new()", lines, StringComparer.Ordinal);
         Assert.DoesNotContain(lines, line => line.Contains("Hidden", StringComparison.Ordinal));
     }
 
@@ -202,16 +216,16 @@ public sealed class QuasarFullReviewFixHostTests
     {
         var level = QuasarPublicApiTests.DescribeType(typeof(FixtureLevel)).Split('\n', StringSplitOptions.TrimEntries);
         Assert.EndsWith("FixtureLevel : Byte", level[0], StringComparison.Ordinal);
-        Assert.Contains("Low = 1", level);
-        Assert.Contains("High = 5", level);
+        Assert.Contains("Low = 1", level, StringComparer.Ordinal);
+        Assert.Contains("High = 5", level, StringComparer.Ordinal);
 
         var value = QuasarPublicApiTests.DescribeType(typeof(FixtureValue)).Split('\n', StringSplitOptions.TrimEntries);
         Assert.StartsWith("readonly struct ", value[0], StringComparison.Ordinal);
-        Assert.Contains("static FixtureValue op_Implicit(Int32 value)", value);
+        Assert.Contains("static Quasar.Tests.Ui.QuasarFullReviewFixHostTests.FixtureValue op_Implicit(System.Int32 value)", value, StringComparer.Ordinal);
 
         // The kit's own implicit operator, which lets a validator return a plain string.
         var result = QuasarPublicApiTests.DescribeType(typeof(QuasarValidationResult)).Split('\n', StringSplitOptions.TrimEntries);
-        Assert.Contains(result, line => line.StartsWith("static QuasarValidationResult op_Implicit(String ", StringComparison.Ordinal));
+        Assert.Contains(result, line => line.StartsWith("static Quasar.Ui.Components.QuasarValidationResult op_Implicit(System.String ", StringComparison.Ordinal));
     }
 
     [Fact]

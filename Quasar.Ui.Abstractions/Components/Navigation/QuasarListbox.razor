@@ -13,6 +13,7 @@
                id="@FilterId"
                class="quasar-listbox-filter"
                autocomplete="off"
+               maxlength="@MaxFilterLength"
                aria-label="@FilterLabel"
                aria-controls="@ListId"
                placeholder="@FilterLabel"
@@ -251,10 +252,11 @@
         return click;
     }
 
-    // Reads the caller's id once for each change of the attributes. The ids made from the old one are dropped.
+    // Reads the caller's id once for each change of the attributes, which are compared by content (Blazor passes a new
+    // dictionary on every parameter set). The ids made from the old one are dropped.
     private void ReadCallerId()
     {
-        if (ReferenceEquals(AdditionalAttributes, _attributesSeen) && _attributesSeen is not null)
+        if (QuasarAttributes.Same(AdditionalAttributes, _attributesSeen) && _attributesSeen is not null)
             return;
 
         _attributesSeen = AdditionalAttributes;
@@ -364,9 +366,22 @@
 
         // Working out the key, the text and the disabled state of every item is the costly part, so it is done again only
         // when the items or the functions that read them are not the ones the view was built from.
+        // Turning Filterable off removes the box, so a filter typed earlier could not be cleared: it is dropped.
+        var dropFilter = !Filterable && (_filter.Length > 0 || _filterText.Length > 0);
+        if (dropFilter)
+        {
+            CancelFilterDelay();
+            _filter = string.Empty;
+            _filterText = string.Empty;
+        }
+
         if (!ViewIsCurrent())
         {
             _all = Items as IReadOnlyList<T> ?? new List<T>(Items ?? []);
+            RebuildView();
+        }
+        else if (dropFilter)
+        {
             RebuildView();
         }
 
@@ -937,15 +952,29 @@
 
     // ---- Filter ----
 
+    // The longest filter text, as in the tables.
+    private const int MaxFilterLength = 200;
+
     private async Task OnFilterInputAsync(ChangeEventArgs args)
     {
+        // A disabled list takes no input, also not from a forged event or a handler drawn while it was enabled.
+        if (Disabled)
+            return;
+
+        // The box limits the text, and a forged event is cut to the same length: every kept filter costs a pass over all items.
         _filterText = args.Value?.ToString() ?? string.Empty;
+        if (_filterText.Length > MaxFilterLength)
+        {
+            var keep = char.IsHighSurrogate(_filterText[MaxFilterLength - 1]) ? MaxFilterLength - 1 : MaxFilterLength;
+            _filterText = _filterText[..keep];
+        }
+
         CancelFilterDelay();
         var source = new CancellationTokenSource();
         _filterDelay = source;
         try
         {
-            await Task.Delay(FilterDelayMilliseconds, source.Token);
+            await Task.Delay(TimeSpan.FromMilliseconds(FilterDelayMilliseconds), Clock, source.Token);
         }
         catch (OperationCanceledException)
         {

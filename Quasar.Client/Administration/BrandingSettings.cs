@@ -44,7 +44,8 @@ public sealed class BrandingSettings
 
     /// <summary>
     /// Returns a fully-populated settings object: fills null palettes/fields from
-    /// the Quasar defaults and trims branding text. A null input yields the
+    /// the Quasar defaults and trims branding text. A built-in preset id in any
+    /// letter case becomes that preset's own id. A null input yields the
     /// out-of-the-box Quasar branding (preset "quasar").
     /// </summary>
     public static BrandingSettings Normalize(BrandingSettings? settings)
@@ -55,10 +56,14 @@ public sealed class BrandingSettings
         var appSubtitle = string.IsNullOrWhiteSpace(settings.AppSubtitle)
             ? "Control plane"
             : settings.AppSubtitle.Trim();
+        // A hand-edited file may name a preset as "Midnight"; the preset list matches its options exactly.
+        var presetId = string.IsNullOrWhiteSpace(settings.PresetId)
+            ? null
+            : BrandingPresets.KnownId(settings.PresetId.Trim()) ?? settings.PresetId.Trim();
 
         // Only migrate the exact built-in palette pair. A custom color in either
         // mode, a different preset, or custom branding must survive the upgrade.
-        var upgradeDefault = string.Equals(settings.PresetId, BrandingPresets.QuasarId, StringComparison.OrdinalIgnoreCase)
+        var upgradeDefault = presetId == BrandingPresets.QuasarId
             && JsonSerializer.Serialize(ThemePalette.Normalize(settings.LightPalette, ThemePalette.LegacyQuasarLight()))
                 == JsonSerializer.Serialize(ThemePalette.LegacyQuasarLight())
             && JsonSerializer.Serialize(ThemePalette.Normalize(settings.DarkPalette, ThemePalette.LegacyQuasarDark()))
@@ -66,7 +71,7 @@ public sealed class BrandingSettings
 
         return new BrandingSettings
         {
-            PresetId = string.IsNullOrWhiteSpace(settings.PresetId) ? null : settings.PresetId.Trim(),
+            PresetId = presetId,
             AppName = appName,
             AppSubtitle = appSubtitle,
             LogoLightPath = NormalizePath(settings.LogoLightPath),

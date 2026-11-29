@@ -135,7 +135,7 @@ public sealed partial class QuasarGridTests
             directory = directory.Parent;
 
         var root = directory?.FullName ?? throw new InvalidOperationException("Repository root not found.");
-        var css = (await File.ReadAllTextAsync(Path.Combine(root, "Quasar", "wwwroot", "quasar-ui.css"))).ReplaceLineEndings("\n");
+        var css = QuasarSourceText.Code(await File.ReadAllTextAsync(Path.Combine(root, "Quasar", "wwwroot", "quasar-ui.css")));
         var start = css.IndexOf(".quasar-grid {", StringComparison.Ordinal);
         var rule = css[start..css.IndexOf('}', start)];
 
@@ -334,8 +334,10 @@ public sealed partial class QuasarGridTests
             .Add(x => x.OnSizeChanged, EventCallback.Factory.Create<QuasarViewportSizeChange>(this, reports.Add)));
         var observer = TheObserver(context).Value;
 
-        await context.DisposeAsync();
-        await observer.OnSizeChanged(2, -1, 1000, 700);
+        // The start call is still pending, so the awaits are bounded: a disposal that waited for it fails here instead of
+        // hanging the run.
+        await context.DisposeAsync().AsTask().WaitAsync(QuasarTestWait.Gate);
+        await observer.OnSizeChanged(2, -1, 1000, 700).WaitAsync(QuasarTestWait.Gate);
 
         Assert.Single(interop.Invocations, invocation => invocation.Identifier == "quasarUi.sizeStop");
         Assert.Empty(reports);

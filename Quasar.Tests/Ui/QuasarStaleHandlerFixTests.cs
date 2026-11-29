@@ -1,3 +1,4 @@
+using System.Reflection;
 using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
@@ -17,6 +18,18 @@ public sealed class QuasarStaleHandlerFixTests
     private sealed record Row(string Name);
 
     private static readonly Row[] Rows = [new("alpha"), new("beta"), new("gamma")];
+
+    /// <summary>
+    /// The click handler a control draws for itself (its private <c language="text">GuardedClick</c>), read while the control
+    /// is enabled. Blazor keeps that handler's id working until the browser confirms the render that removed it, which
+    /// bUnit cannot hold open, so a test calls the kept handler after disabling the control, the way a late click arrives.
+    /// </summary>
+    internal static EventCallback GuardedClickOf(IComponent component)
+    {
+        var property = component.GetType().GetProperty("GuardedClick", BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.True(property is not null, component.GetType().Name + " no longer has a GuardedClick handler; update this test helper.");
+        return Assert.IsType<EventCallback>(property.GetValue(component));
+    }
 
     [Theory]
     [InlineData(true, false)]
@@ -237,7 +250,9 @@ public sealed class QuasarStaleHandlerFixTests
     [Fact]
     public async Task LockingAFieldWithAnUncommittedEditTellsTheFormItIsCleanAgain()
     {
-        await using var context = new BunitContext();
+        // The commit pause runs on a fake clock that is never moved, so the edit is still uncommitted when the lock comes,
+        // however long the machine takes between the typing and the lock.
+        await using var context = QuasarFieldClock.Context(out _);
         using var resetCall = context.JSInterop.SetupVoid("quasarUi.resetInputValue", _ => true).SetVoidResult();
         using var cut = context.Render<LockHost>();
 

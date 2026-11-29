@@ -269,9 +269,7 @@
 
     private static bool TryParse(string? text, out T value)
     {
-        if (!string.IsNullOrWhiteSpace(text)
-            && BindConverter.TryConvertTo<T>(text, CultureInfo.InvariantCulture, out var parsed)
-            && IsFinite(parsed))
+        if (!string.IsNullOrWhiteSpace(text) && TryParseInvariant(text, out var parsed) && IsFinite(parsed))
         {
             value = parsed;
             return true;
@@ -279,6 +277,52 @@
 
         value = default!;
         return false;
+    }
+
+    // BindConverter has its own parsers for int, long, short, float, double and decimal. For the other whole-number types it
+    // falls back to a TypeConverter, which throws on text out of the type's range ("70000" for a ushort) or with a decimal
+    // ("12.5" for a byte) instead of answering false, so those are parsed here with the same number style.
+    private static bool TryParseInvariant(string text, out T value)
+    {
+        const NumberStyles style = NumberStyles.Number;
+        var culture = CultureInfo.InvariantCulture;
+        bool parsed;
+        object number;
+        switch (Type.GetTypeCode(NumberType))
+        {
+            case TypeCode.SByte:
+                parsed = sbyte.TryParse(text, style, culture, out var signedByte);
+                number = signedByte;
+                break;
+            case TypeCode.Byte:
+                parsed = byte.TryParse(text, style, culture, out var unsignedByte);
+                number = unsignedByte;
+                break;
+            case TypeCode.UInt16:
+                parsed = ushort.TryParse(text, style, culture, out var unsignedShort);
+                number = unsignedShort;
+                break;
+            case TypeCode.UInt32:
+                parsed = uint.TryParse(text, style, culture, out var unsignedInt);
+                number = unsignedInt;
+                break;
+            case TypeCode.UInt64:
+                parsed = ulong.TryParse(text, style, culture, out var unsignedLong);
+                number = unsignedLong;
+                break;
+            default:
+                if (BindConverter.TryConvertTo<T>(text, culture, out var converted))
+                {
+                    value = converted;
+                    return true;
+                }
+
+                value = default!;
+                return false;
+        }
+
+        value = parsed ? (T)number : default!;
+        return parsed;
     }
 
     // "NaN", "Infinity" and a value too large for the type are not numbers a model can use.

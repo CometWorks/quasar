@@ -10,7 +10,7 @@ namespace Quasar.Ui;
 /// The implementation lives in <c language="csharp">Quasar.Client</c>. UI plugins can inject this
 /// interface when the plugin's browser project references the
 /// <c language="csharp">Quasar.Ui.Abstractions</c> assembly supplied by the running Quasar worker.
-/// The plugin never needs a reference to <c language="csharp">Quasar.Client</c> or MudBlazor.
+/// The plugin never needs a reference to <c language="csharp">Quasar.Client</c>.
 /// </para>
 /// <para>
 /// A dialog is <em>modal</em> by default: the page is inert behind a backdrop,
@@ -157,10 +157,8 @@ public interface IQuasarDialogService
     /// </returns>
     /// <remarks>
     /// <para>
-    /// This is the native equivalent of the familiar message-box call shape.
-    /// It opens the same managed dialog host as
-    /// <see cref="ShowAsync{TComponent}"/> and does not delegate to MudBlazor
-    /// or any other dialog implementation.
+    /// A message box with up to three choices. It opens the same managed dialog host as
+    /// <see cref="ShowAsync{TComponent}"/>.
     /// </para>
     /// <para>
     /// Use <see cref="ShowAsync{TComponent}"/> with a custom component when the

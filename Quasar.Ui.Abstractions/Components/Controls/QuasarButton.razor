@@ -8,18 +8,20 @@
             disabled="@(Disabled || Loading)"
             aria-busy="@(Loading ? "true" : null)"
             @onclick="ClickHandler"
-            @attributes="AdditionalAttributes">
+            @attributes="ButtonAttributes">
         @Inner
     </button>
 }
 else if (IsNavigable)
 {
+    @* The address is the checked Href, never one passed as an extra attribute. target and rel come after the extra attributes,
+       so a target passed there also gets the rel that keeps the opened page away from this one. *@
     <a class="@CssClass"
        href="@Href"
-       target="@Target"
-       rel="@(!string.IsNullOrEmpty(Target) && !string.Equals(Target, "_self", StringComparison.OrdinalIgnoreCase) ? "noopener noreferrer" : null)"
        @onclick="ClickHandler"
-       @attributes="AdditionalAttributes">
+       @attributes="LinkAttributes"
+       target="@LinkTarget"
+       rel="@LinkRel">
         @Inner
     </a>
 }
@@ -31,7 +33,7 @@ else
        role="link"
        aria-disabled="true"
        aria-busy="@(Loading ? "true" : null)"
-       @attributes="AdditionalAttributes">
+       @attributes="DisabledLinkAttributes">
         @Inner
     </a>
 }
@@ -60,7 +62,10 @@ else
 
     /// <summary>
     /// Where a link opens, for example <c language="text">_blank</c>. A new window or tab gets
-    /// <c language="text">noopener noreferrer</c>, as does any named frame, so the page it opens cannot reach this one.
+    /// <c language="text">noopener noreferrer</c>, as does any named frame, so the page it opens cannot reach this one. A
+    /// <c language="html">target</c> passed as an extra attribute is treated the same way, and so is a <c language="html">rel</c>
+    /// (it keeps its own words and gets the two that are missing). An <c language="html">href</c> passed as an extra attribute
+    /// is ignored: the address is <see cref="Href"/>.
     /// </summary>
     [Parameter] public string? Target { get; set; }
 
@@ -92,6 +97,31 @@ else
     /// <summary>Additional attributes forwarded to the native element.</summary>
     [Parameter(CaptureUnmatchedValues = true)]
     public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+
+    // The extra attributes of a link: without an address, so one passed there cannot replace the checked Href or give a
+    // disabled link something to follow.
+    private IReadOnlyDictionary<string, object>? LinkAttributes => QuasarAttributes.WithoutHref(AdditionalAttributes);
+
+    // The kit's own aria-busy (while loading) and its role and aria-disabled (on a link that cannot be followed) are the
+    // state the control really has, so a caller's attribute of the same name does not replace them.
+    private IReadOnlyDictionary<string, object>? ButtonAttributes => Loading
+        ? QuasarAttributes.WithoutName(AdditionalAttributes, "aria-busy")
+        : AdditionalAttributes;
+
+    private IReadOnlyDictionary<string, object>? DisabledLinkAttributes
+    {
+        get
+        {
+            var attributes = QuasarAttributes.WithoutName(LinkAttributes, "role");
+            attributes = QuasarAttributes.WithoutName(attributes, "aria-disabled");
+            return Loading ? QuasarAttributes.WithoutName(attributes, "aria-busy") : attributes;
+        }
+    }
+
+    // The target the link really gets: the parameter, or else a target passed as an extra attribute.
+    private string? LinkTarget => !string.IsNullOrEmpty(Target) ? Target : QuasarAttributes.Text(AdditionalAttributes, "target");
+
+    private string? LinkRel => QuasarAttributes.LinkRel(LinkTarget, QuasarAttributes.Text(AdditionalAttributes, "rel"));
 
     private bool IsNavigable => !Disabled && !Loading && QuasarUrlSafety.IsSafeHref(Href);
 

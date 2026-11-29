@@ -51,11 +51,11 @@ public sealed class QuasarToastOptions
     public string? ActionText { get; set; }
 
     /// <summary>
-    /// Optional action callback. It runs before the toast is removed.
+    /// Optional action callback. The toast is removed first, then the callback runs, once, and not at all for a toast
+    /// that has already gone.
     /// </summary>
     /// <remarks>
-    /// An exception thrown by the callback is logged and does not prevent the
-    /// toast from closing. The callback runs on the Blazor synchronization
+    /// An exception thrown by the callback is logged; the toast has already closed. The callback runs on the Blazor synchronization
     /// context, so it can update component state directly.
     /// </remarks>
     public Func<Task>? OnAction { get; set; }

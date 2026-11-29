@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using MudBlazor;
 using MudBlazor.Utilities;
@@ -32,7 +33,7 @@ public static class QuasarTheme
     // Reuse the existing parser during migration so legacy external color formats
     // remain accepted. Normalize before placing a value in a CSS declaration.
     public static string NormalizeColor(string value, string fallback) =>
-        MudColor.TryParse(value, out var color)
+        MudColor.TryParse(value, CultureInfo.InvariantCulture, out var color)
             ? color.ToString(MudColorOutputFormats.HexA)
             : new MudColor(fallback).ToString(MudColorOutputFormats.HexA);
 

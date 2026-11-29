@@ -30,25 +30,29 @@
                 </TriggerContent>
                 <ChildContent>
                     <div class="quasar-multiselect-options" role="group" aria-label="Visible columns">
-                        @foreach (var column in table.ChooserColumns())
+                        @{ var listed = table.ChooserColumns(); }
+                        @foreach (var column in listed)
                         {
-                            var title = column.Title;
+                            // The view knows a column by its view name; the menu shows the title, with the group's title in
+                            // front when another entry has the same title.
+                            var name = column.ViewName;
+                            var label = QuasarTableBase<T>.ChooserLabel(column, listed);
                             <div class="quasar-table-chooser-row">
                                 <label class="quasar-choice quasar-multiselect-option">
                                     <input type="checkbox"
-                                           checked="@(!table._hidden.Contains(title))"
+                                           checked="@(!table._hidden.Contains(name))"
                                            disabled="@(!column.Hideable)"
-                                           @onchange="args => table.ToggleColumnAsync(title, args.Value is true)" />
-                                    <span class="quasar-choice-label">@column.Title</span>
+                                           @onchange="args => table.ToggleColumnAsync(name, args.Value is true)" />
+                                    <span class="quasar-choice-label">@label</span>
                                 </label>
                                 @if (table.CanReorder)
                                 {
-                                    <button type="button" id="@(column.Id + "-up")" class="quasar-icon-button quasar-table-move" aria-label="@($"Move {title} earlier")"
-                                            @onclick="() => table.MoveColumnCoreAsync(title, -1, fromMenu: true)">
+                                    <button type="button" id="@(column.Id + "-up")" class="quasar-icon-button quasar-table-move" aria-label="@($"Move {label} earlier")"
+                                            @onclick="() => table.MoveColumnCoreAsync(name, -1, fromMenu: true)">
                                         <QuasarIcon Icon="@QuasarIcons.ArrowUpward" />
                                     </button>
-                                    <button type="button" id="@(column.Id + "-down")" class="quasar-icon-button quasar-table-move" aria-label="@($"Move {title} later")"
-                                            @onclick="() => table.MoveColumnCoreAsync(title, 1, fromMenu: true)">
+                                    <button type="button" id="@(column.Id + "-down")" class="quasar-icon-button quasar-table-move" aria-label="@($"Move {label} later")"
+                                            @onclick="() => table.MoveColumnCoreAsync(name, 1, fromMenu: true)">
                                         <QuasarIcon Icon="@QuasarIcons.ArrowDownward" />
                                     </button>
                                 }

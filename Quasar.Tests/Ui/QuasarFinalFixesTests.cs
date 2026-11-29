@@ -13,6 +13,9 @@ namespace Quasar.Tests.Ui;
 // labels that can be translated, callbacks after a clamp, and the table and combobox options.
 public sealed class QuasarFinalFixesTests
 {
+    private static readonly bool[] OnlyFalse = [false];
+    private static readonly bool[] FalseThenTrue = [false, true];
+
     private sealed record Row(string Name);
 
     private static RenderFragment TwoFields(bool second, bool firstRequired = true) => builder =>
@@ -35,7 +38,7 @@ public sealed class QuasarFinalFixesTests
     [InlineData(true)]
     public async Task AFormIsToldWhenAnInvalidFieldGoesAway(bool firstRequired)
     {
-        var validChanges = new List<bool>();
+        var validChanges = new QuasarSyncList<bool>();
         await using var context = new BunitContext();
         using var cut = context.Render<QuasarForm>(p => p
             .Add(x => x.IsValidChanged, EventCallback.Factory.Create<bool>(this, validChanges.Add))
@@ -43,7 +46,7 @@ public sealed class QuasarFinalFixesTests
 
         await cut.InvokeAsync(() => cut.Instance.ValidateAsync());
         await cut.WaitForAssertionAsync(() => Assert.False(cut.Instance.IsValid));
-        Assert.Equal([false], validChanges);
+        Assert.Equal([false], validChanges.Snapshot());
 
         // The second field is removed. When the first is valid the form becomes valid and says so; when the first is
         // invalid too, validity does not change and nothing is raised.
@@ -51,7 +54,7 @@ public sealed class QuasarFinalFixesTests
         await cut.WaitForAssertionAsync(() => Assert.Single(cut.FindAll("input")));
         await cut.InvokeAsync(() => { });
         Assert.Equal(!firstRequired, cut.Instance.IsValid);
-        Assert.Equal(firstRequired ? new[] { false } : new[] { false, true }, validChanges);
+        Assert.Equal(firstRequired ? OnlyFalse : FalseThenTrue, validChanges.Snapshot());
     }
 
     [Fact]
@@ -201,8 +204,7 @@ public sealed class QuasarFinalFixesTests
     [Fact]
     public async Task AComboboxShowsItsItemTemplate()
     {
-        await using var context = new BunitContext();
-        context.JSInterop.Mode = JSRuntimeMode.Loose;
+        await using var context = QuasarFieldClock.Context(out var time);
         using var cut = context.Render<QuasarCombobox<string>>(p => p
             .Add(x => x.Items, [new QuasarOption<string>("a", "Apple"), new QuasarOption<string>("b", "Banana")])
             .Add(x => x.Label, "Fruit")
@@ -213,7 +215,12 @@ public sealed class QuasarFinalFixesTests
                 builder.CloseElement();
             }));
 
-        await cut.Find("input").InputAsync(new ChangeEventArgs { Value = "an" });
+        // The search pause (150 ms by default) runs on the fake clock and the input event lasts through it, so the event's
+        // task is kept, the clock is moved past the pause, and only then is the task awaited.
+        var typing = cut.Find("input").InputAsync(new ChangeEventArgs { Value = "an" });
+        await QuasarFieldClock.SettleAsync(cut);
+        time.Advance(TimeSpan.FromMilliseconds(150));
+        await typing.WaitAsync(QuasarTestWait.Gate, TimeProvider.System);
 
         await cut.WaitForAssertionAsync(() => Assert.Contains("[Banana]", cut.Markup, StringComparison.Ordinal));
     }

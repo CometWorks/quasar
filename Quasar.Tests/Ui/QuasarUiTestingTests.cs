@@ -43,7 +43,7 @@ public sealed class QuasarUiTestingTests
 
         reference.Close(QuasarDialogResult.Ok("done"));
 
-        var result = await reference.Result;
+        var result = await reference.Result.WaitAsync(QuasarUiTestDefaults.WaitTimeout);
         Assert.False(result.Canceled);
         Assert.True(result.TryGetData<string>(out var data));
         Assert.Equal("done", data);
@@ -57,7 +57,7 @@ public sealed class QuasarUiTestingTests
 
         reference.Cancel();
 
-        Assert.True((await reference.Result).Canceled);
+        Assert.True((await reference.Result.WaitAsync(QuasarUiTestDefaults.WaitTimeout)).Canceled);
     }
 
     [Fact]

@@ -207,7 +207,7 @@ public sealed class QuasarChoiceTests
         group = cut.Find("fieldset");
         Assert.Equal("true", group.GetAttribute("aria-invalid"));
         var messagesId = cut.Find(".quasar-input-error").Id;
-        Assert.Contains(messagesId!, group.GetAttribute("aria-describedby")!.Split(' '));
+        Assert.Contains(messagesId, group.GetAttribute("aria-describedby")!.Split(' '), StringComparer.Ordinal);
     }
 
     [Fact]

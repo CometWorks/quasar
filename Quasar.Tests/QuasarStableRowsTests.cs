@@ -3,7 +3,7 @@ using Xunit;
 
 namespace Quasar.Tests;
 
-public sealed class StableRowsTests
+public sealed class QuasarStableRowsTests
 {
     private sealed class Row
     {
@@ -14,7 +14,7 @@ public sealed class StableRowsTests
     [Fact]
     public void UnchangedCopiesReuseTheFirstInstances()
     {
-        var rows = new StableRows<Row>(row => row.Id);
+        var rows = new QuasarStableRows<Row>(row => row.Id);
         var first = rows.Reuse([new() { Id = "a", Name = "A" }, new() { Id = "b", Name = "B" }]);
 
         var second = rows.Reuse([new() { Id = "b", Name = "B" }, new() { Id = "a", Name = "A" }]);
@@ -26,7 +26,7 @@ public sealed class StableRowsTests
     [Fact]
     public void ChangedRowsGetTheFreshInstance()
     {
-        var rows = new StableRows<Row>(row => row.Id);
+        var rows = new QuasarStableRows<Row>(row => row.Id);
         var first = rows.Reuse([new() { Id = "a", Name = "A" }, new() { Id = "b", Name = "B" }]);
         var changed = new Row { Id = "a", Name = "A2" };
 
@@ -41,7 +41,7 @@ public sealed class StableRowsTests
     public void InstancesEditedInPlaceAreReplaced()
     {
         // An unsaved in-place edit, like a failed dev folder Debug toggle, must not outlive the next rebuild.
-        var rows = new StableRows<Row>(row => row.Id);
+        var rows = new QuasarStableRows<Row>(row => row.Id);
         var first = rows.Reuse([new() { Id = "a", Name = "A" }]);
         first[0].Name = "edited";
 
@@ -53,7 +53,7 @@ public sealed class StableRowsTests
     [Fact]
     public void DuplicateIdsNeverShareAnInstance()
     {
-        var rows = new StableRows<Row>(row => row.Id);
+        var rows = new QuasarStableRows<Row>(row => row.Id);
         rows.Reuse([new() { Id = "a", Name = "A" }]);
 
         var result = rows.Reuse([new() { Id = "a", Name = "A" }, new() { Id = "a", Name = "A" }]);

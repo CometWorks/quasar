@@ -16,7 +16,10 @@
          @onfocusin="FocusHandler(true)"
          @onfocusout="FocusHandler(false)"
          @attributes="AdditionalAttributes">
-    <div class="quasar-carousel-viewport" aria-live="@(Playing ? "off" : "polite")">
+    <div class="quasar-carousel-viewport"
+         aria-live="@(Playing ? "off" : "polite")"
+         @onfocusin="SlideFocusHandler(true)"
+         @onfocusout="SlideFocusHandler(false)">
         @for (var index = 0; index < Entries.Count; index++)
         {
             var position = index;
@@ -86,7 +89,8 @@
     /// <summary>
     /// Moves to the next slide on its own, this many milliseconds apart (at least 2,000). 0, the
     /// default, never moves by itself. A pause button is shown, and moving stops while the pointer or
-    /// keyboard focus is inside the carousel.
+    /// keyboard focus is inside the carousel. After the user presses Play, moving goes on while the pointer or focus is
+    /// still on the carousel, until both have left it, but it never moves while keyboard focus is inside a slide.
     /// </summary>
     [Parameter] public int AutoPlayMilliseconds { get; set; }
 
@@ -123,6 +127,7 @@
     private bool _paused;
     private bool _hovered;
     private bool _focused;
+    private bool _slideFocused;
     private bool _disposed;
     private bool _loopStarted;
 
@@ -134,8 +139,9 @@
     // that registers none uses the system clock.
     private TimeProvider Time => _time ??= Services.GetService(typeof(TimeProvider)) as TimeProvider ?? TimeProvider.System;
 
-    // Pressing Play is a choice to keep moving until the pointer and focus have left, even though they are on the button.
-    private bool Playing => AutoPlayMilliseconds > 0 && !_paused && (_chosenPlay || (!_hovered && !_focused));
+    // Pressing Play is a choice to keep moving until the pointer and focus have left, even though they are on the button. It
+    // never covers focus inside a slide: moving on would remove the element the user is on and the content they are reading.
+    private bool Playing => AutoPlayMilliseconds > 0 && !_paused && !_slideFocused && (_chosenPlay || (!_hovered && !_focused));
 
     // Without autoplay no pointer or focus event is registered at all.
     private EventCallback<MouseEventArgs> PointerHandler(bool inside) => AutoPlayMilliseconds > 0
@@ -152,6 +158,12 @@
     // pointer and focus outside (it cannot run between the two events of one move).
     private EventCallback<FocusEventArgs> FocusHandler(bool inside) => AutoPlayMilliseconds > 0
         ? EventCallback.Factory.Create<FocusEventArgs>(this, () => _focused = inside)
+        : default;
+
+    // Focus inside the slides (a link in the shown slide), as opposed to the carousel itself or its buttons. Moving between
+    // two elements of a slide sends focusout and then focusin, and no autoplay step runs between the two.
+    private EventCallback<FocusEventArgs> SlideFocusHandler(bool inside) => AutoPlayMilliseconds > 0
+        ? EventCallback.Factory.Create<FocusEventArgs>(this, () => _slideFocused = inside)
         : default;
 
     private void TogglePause()

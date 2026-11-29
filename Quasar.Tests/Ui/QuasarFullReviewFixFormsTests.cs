@@ -15,26 +15,6 @@ using Xunit;
 namespace Quasar.Tests.Ui;
 
 /// <summary>
-/// A bUnit context whose field commit pauses, autocomplete search pauses and searching rows wait on a fake clock, so a test
-/// decides when time passes instead of racing the real clock.
-/// </summary>
-internal static class QuasarFieldClock
-{
-    /// <summary>A loose-interop context with a <see cref="FakeTimeProvider"/> registered as the app's clock.</summary>
-    public static BunitContext Context(out FakeTimeProvider time)
-    {
-        time = new FakeTimeProvider();
-        var context = new BunitContext();
-        context.JSInterop.Mode = JSRuntimeMode.Loose;
-        context.Services.AddSingleton<TimeProvider>(time);
-        return context;
-    }
-
-    /// <summary>Lets the renderer run what a timer queued before this call.</summary>
-    public static Task SettleAsync<T>(IRenderedComponent<T> cut) where T : IComponent => cut.InvokeAsync(() => { });
-}
-
-/// <summary>
 /// The form findings of the full review (agent FA): nested forms, a cleared date and Enter, a caller's style on a field with
 /// an anchor, an Immediate number field that reports "", the colour picker's typing mistake, model messages of disabled
 /// fields, form redraws, the form scope, and the field timers on a fake clock.
@@ -276,7 +256,7 @@ public sealed class QuasarFullReviewFixFormsTests
     [Fact]
     public async Task ImmediateNullableFieldDoesNotCommitNullForAReportedEmptyText()
     {
-        var changes = new List<int?>();
+        var changes = new QuasarSyncList<int?>();
         await using var context = FakeClock(out var time);
         using var cut = context.Render<QuasarNumberField<int?>>(p => p
             .Add(x => x.Immediate, true)
@@ -288,11 +268,11 @@ public sealed class QuasarFullReviewFixFormsTests
         time.Advance(TimeSpan.FromMinutes(1));
         await Settle(cut);
 
-        Assert.Empty(changes);
+        Assert.Empty(changes.Snapshot());
 
         // The change that ends the edit with an empty box is a clear.
         await cut.Find("input").ChangeAsync(new ChangeEventArgs { Value = string.Empty });
-        Assert.Equal(new int?[] { null }, changes);
+        Assert.Equal(new int?[] { null }, changes.Snapshot());
     }
 
     // L17: Enter with a committed text different from the typed one puts the drawn text into the same input through the
@@ -521,9 +501,7 @@ public sealed class QuasarFullReviewFixFormsTests
             })));
         var forms = scope.Forms;
 
-        var invalid = await cut.InvokeAsync(() => scope.ValidateAsync().AsTask());
-
-        Assert.Same(forms[0], invalid);
+        Assert.Same(forms[0], await cut.InvokeAsync(() => scope.ValidateAsync().AsTask()));
         var fields = cut.FindComponents<QuasarTextField>();
         Assert.Equal(2, fields.Count);
         Assert.All(fields, field => Assert.Equal(["This field is required."], field.Instance.Errors));
@@ -552,8 +530,8 @@ public sealed class QuasarFullReviewFixFormsTests
     {
         var release = new TaskCompletionSource<IEnumerable<string>>(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var context = FakeClock(out _);
-        Func<string, CancellationToken, Task<IEnumerable<string>>> search = (text, token) =>
-            text == "/s" ? Task.FromResult<IEnumerable<string>>(["/save"]) : release.Task;
+        Func<string, CancellationToken, Task<IEnumerable<string>>> search = async (text, token) =>
+            text == "/s" ? ["/save"] : await release.Task.WaitAsync(QuasarTestWait.Gate, TimeProvider.System, CancellationToken.None);
         using var cut = context.Render<QuasarAutocomplete>(p => p
             .Add(x => x.DebounceMilliseconds, 0)
             .Add(x => x.SearchingDelay, -1)
@@ -568,7 +546,7 @@ public sealed class QuasarFullReviewFixFormsTests
         Assert.Equal("false", cut.Find("input").GetAttribute("aria-expanded"));
 
         release.SetResult(["/save", "/say"]);
-        await typing.WaitAsync(QuasarTestWait.Gate);
+        await typing.WaitAsync(QuasarTestWait.Gate, TimeProvider.System);
         await Settle(cut);
 
         Assert.Equal("false", cut.Find("input").GetAttribute("aria-expanded"));
@@ -598,6 +576,13 @@ public sealed class QuasarFullReviewFixFormsTests
             .Add(x => x.Value, "a")
             .Add(x => x.Validation, slow));
         await cut.InvokeAsync(() => gate.TrySetResult(QuasarValidationResult.Valid));
+        // The gate resumes the first validation on the thread pool; the key is pressed only once that run has ended, so the
+        // press is handled at once and not queued behind it.
+        await cut.WaitForAssertionAsync(() => Assert.Empty(cut.FindAll("[aria-busy]")));
+        // The markup is clear while the continuation that cleared it can still hold the renderer's dispatcher (it goes on
+        // to tell the form the field was validated). A key press made now would queue behind it and run after the
+        // assertions below. An empty call on the dispatcher returns only when everything queued before it has run.
+        await cut.InvokeAsync(() => { });
         gate = new TaskCompletionSource<QuasarValidationResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         var focusesBefore = FocusCalls(context);
 
@@ -606,7 +591,7 @@ public sealed class QuasarFullReviewFixFormsTests
         Assert.Equal(focusesBefore + 1, FocusCalls(context));
         Assert.False(pressing.IsCompleted);
         gate.SetResult(QuasarValidationResult.Valid);
-        await pressing.WaitAsync(QuasarTestWait.Gate);
+        await pressing.WaitAsync(QuasarTestWait.Gate, TimeProvider.System);
     }
 
     // The same bug as the tab strip's: after the number of options changes, a kept button still takes focus.
@@ -633,13 +618,17 @@ public sealed class QuasarFullReviewFixFormsTests
     [Fact]
     public async Task AComboboxWithoutANoMatchMessageStillRefusesUnmatchedText()
     {
-        await using var context = new BunitContext();
-        context.JSInterop.Mode = JSRuntimeMode.Loose;
+        await using var context = FakeClock(out var time);
         using var cut = context.Render<QuasarCombobox<string>>(p => p
             .Add(x => x.Items, [new QuasarOption<string>("a", "Alpha")])
             .Add(x => x.NoMatchMessage, null!));
 
-        await cut.Find("input").InputAsync(new ChangeEventArgs { Value = "zzz" });
+        // The search pause (150 ms by default) runs on the fake clock and the input event lasts through it, so the event's
+        // task is kept, the clock is moved past the pause, and only then is the task awaited. Only the blur commits.
+        var typing = cut.Find("input").InputAsync(new ChangeEventArgs { Value = "zzz" });
+        await Settle(cut);
+        time.Advance(TimeSpan.FromMilliseconds(150));
+        await typing.WaitAsync(QuasarTestWait.Gate, TimeProvider.System);
         await cut.Find("input").TriggerEventAsync("onblur", new FocusEventArgs());
 
         await cut.WaitForAssertionAsync(() =>
@@ -667,9 +656,9 @@ public sealed class QuasarFullReviewFixFormsTests
             InputFileContent.CreateFromText("c", "c.txt"));
 
         await cut.WaitForAssertionAsync(() => Assert.Single(picked));
-        Assert.Equal(["a.txt", "b.txt"], picked[0].Select(file => file.Name));
+        Assert.Equal(["a.txt", "b.txt"], picked[0].Select(file => file.Name), StringComparer.Ordinal);
         var errors = cut.FindAll(".quasar-input-errors li").Select(item => item.TextContent).ToList();
         Assert.Contains(errors, text => text.StartsWith("big.txt is larger than", StringComparison.Ordinal));
-        Assert.Contains("No more than 2 files can be chosen at a time; 1 more was not taken.", errors);
+        Assert.Contains("No more than 2 files can be chosen at a time; 1 more was not taken.", errors, StringComparer.Ordinal);
     }
 }

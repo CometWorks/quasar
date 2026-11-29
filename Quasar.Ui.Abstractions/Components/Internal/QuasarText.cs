@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 
 namespace Quasar.Ui.Components;
 
@@ -9,14 +10,48 @@ namespace Quasar.Ui.Components;
 /// </summary>
 internal static class QuasarText
 {
-    /// <summary>Replaces {0}, {1} and so on with the values, last placeholder first, so a value holding "{1}" is not replaced again.</summary>
+    /// <summary>
+    /// Replaces {0}, {1} and so on with the values in one pass from left to right, so the text of a value is never read for
+    /// placeholders: a value holding "{0}" or "{1}" is shown as it is. A placeholder with no value is left as it is.
+    /// </summary>
     public static string Fill(string? template, string fallback, params string?[] values)
     {
         var format = string.IsNullOrWhiteSpace(template) ? fallback : template;
-        for (var index = values.Length - 1; index >= 0; index--)
-            format = format.Replace("{" + index.ToString(CultureInfo.InvariantCulture) + "}", values[index] ?? string.Empty, StringComparison.Ordinal);
+        if (values.Length == 0 || !format.Contains('{', StringComparison.Ordinal))
+            return format;
 
-        return format;
+        var text = new StringBuilder(format.Length + 16);
+        var position = 0;
+        while (position < format.Length)
+        {
+            var open = format.IndexOf('{', position);
+            if (open < 0)
+            {
+                text.Append(format, position, format.Length - position);
+                break;
+            }
+
+            text.Append(format, position, open - position);
+            var end = open + 1;
+            while (end < format.Length && char.IsAsciiDigit(format[end]))
+                end++;
+
+            // Only the plain form of a number names a value: {1}, not {01} or {+1}.
+            var digits = format.AsSpan(open + 1, end - open - 1);
+            if (end < format.Length && format[end] == '}' && digits.Length > 0 && (digits.Length == 1 || digits[0] != '0')
+                && int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var index) && index < values.Length)
+            {
+                text.Append(values[index]);
+                position = end + 1;
+            }
+            else
+            {
+                text.Append('{');
+                position = open + 1;
+            }
+        }
+
+        return text.ToString();
     }
 
     /// <summary>Formats with the current culture; a template that is not a valid format is shown as it is.</summary>

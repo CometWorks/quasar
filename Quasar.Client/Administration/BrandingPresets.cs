@@ -26,15 +26,21 @@ public static class BrandingPresets
         new(HighContrastId, "High Contrast"),
     ];
 
-    public static bool IsKnownPreset(string? presetId)
-    {
-        return presetId is not null && All.Any(preset =>
-            string.Equals(preset.Id, presetId, StringComparison.OrdinalIgnoreCase));
-    }
+    public static bool IsKnownPreset(string? presetId) => KnownId(presetId) is not null;
+
+    /// <summary>
+    /// The preset's own id for a stored id in any letter case, or null for an unknown or missing id.
+    /// <see cref="BrandingSettings.Normalize"/> stores this form, so the Appearance page's preset list,
+    /// which matches its options by exact value, finds the active preset.
+    /// </summary>
+    internal static string? KnownId(string? presetId) =>
+        presetId is null
+            ? null
+            : All.FirstOrDefault(preset => string.Equals(preset.Id, presetId, StringComparison.OrdinalIgnoreCase))?.Id;
 
     public static ThemePalette GetLightPalette(string presetId)
     {
-        return presetId?.ToLowerInvariant() switch
+        return KnownId(presetId) switch
         {
             CometWorksId => ThemePalette.QuasarLight(),
             MidnightId => MidnightLight(),
@@ -46,7 +52,7 @@ public static class BrandingPresets
 
     public static ThemePalette GetDarkPalette(string presetId)
     {
-        return presetId?.ToLowerInvariant() switch
+        return KnownId(presetId) switch
         {
             CometWorksId => ThemePalette.QuasarDark(),
             MidnightId => MidnightDark(),

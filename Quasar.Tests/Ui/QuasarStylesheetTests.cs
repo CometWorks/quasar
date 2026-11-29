@@ -71,13 +71,12 @@ public sealed partial class QuasarStylesheetTests
         var selectors = RulePrelude.Matches(await WithoutCommentsAsync()).Select(match => match.Groups["selector"].Value).ToArray();
 
         Assert.Contains(".quasar-grid", selectors, StringComparer.Ordinal);
-        Assert.Contains(selectors, selector => selector.StartsWith(".quasar-grid-viewport", StringComparison.Ordinal)
-            || selector.Contains(".quasar-grid-viewport", StringComparison.Ordinal));
+        Assert.Contains(selectors, selector => selector.Contains(".quasar-grid-viewport", StringComparison.Ordinal));
         Assert.Contains(selectors, selector => selector.Contains(".quasar-grid-auto", StringComparison.Ordinal));
     }
 
     [Fact]
-    public async Task AClickOnlyTooltipIsNotShownByHoverOrFocus()
+    public async Task TheClickOnlyTooltipSelectorsStillExist()
     {
         var css = await WithoutCommentsAsync();
         Assert.Contains(".quasar-tip[data-quasar-tip-click]:not([data-quasar-tip-open])", css, StringComparison.Ordinal);
@@ -118,7 +117,7 @@ public sealed partial class QuasarStylesheetTests
     }
 
     [Fact]
-    public async Task TheMessageIconKeepsItsColourInForcedColoursMode()
+    public async Task TheMessageIconForcedColoursRuleStillExists()
     {
         var css = await WithoutCommentsAsync();
 

@@ -23,35 +23,29 @@ namespace Quasar.Tests.Ui;
 /// modifiers, base type, the interfaces a type adds, generic constraints and variance; for members their visibility
 /// (public or protected), <c>static</c>, <c>abstract</c>/<c>virtual</c>/<c>override</c>, the accessors of a property
 /// and whether a setter is <c>init</c>, <c>required</c>, parameter passing (<c>ref</c>, <c>out</c>, <c>in</c>,
-/// <c>ref readonly</c>, <c>params</c>, <c>this</c>) and default values, constant values, operators, and enum values.
+/// <c>ref readonly</c>, <c>params</c>, <c>this</c>) and default values, constant values, operators, and enum values;
+/// for component parameters the <c>[Parameter]</c> marker with <c>CaptureUnmatchedValues</c>, the cascading name and
+/// <c>[EditorRequired]</c>.
 /// Nullable annotations are not recorded: changing them gives warnings, not a broken plugin.
 /// </remarks>
 public sealed class QuasarPublicApiTests
 {
     [Fact]
-    public void PublicSurfaceMatchesTheApprovedSnapshot()
+    public async Task PublicSurfaceMatchesTheApprovedSnapshot()
     {
         var actual = Describe(typeof(QuasarButton).Assembly);
         var path = Path.Combine(FindRepositoryRoot(), "Quasar.Tests", "Ui", "PublicApi.approved.txt");
 
         if (Environment.GetEnvironmentVariable("QUASAR_API_OUT") is { Length: > 0 } outPath)
-            File.WriteAllText(outPath, actual, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            await WriteAtomicallyAsync(outPath, actual);
 
         if (Environment.GetEnvironmentVariable("QUASAR_UPDATE_API") == "1")
         {
-            // write beside the file and move it into place, so a crash cannot leave it half written
-            var staging = path + ".new";
-            using (var stream = File.Create(staging))
-            {
-                var bytes = Encoding.UTF8.GetBytes(actual);
-                stream.Write(bytes, 0, bytes.Length);
-            }
-
-            File.Move(staging, path, overwrite: true);
+            await WriteAtomicallyAsync(path, actual);
             Assert.Fail("PublicApi.approved.txt was rewritten. Review the change, then run the test again without QUASAR_UPDATE_API.");
         }
 
-        var expected = File.ReadAllText(path).ReplaceLineEndings("\n");
+        var expected = (await File.ReadAllTextAsync(path)).ReplaceLineEndings("\n");
         var current = actual.ReplaceLineEndings("\n");
         if (expected == current)
             return;
@@ -59,6 +53,14 @@ public sealed class QuasarPublicApiTests
         Assert.Fail(
             "The public API of Quasar.Ui.Abstractions changed. Run the test with QUASAR_UPDATE_API=1 to update "
             + "Quasar.Tests/Ui/PublicApi.approved.txt after reviewing it.\n" + Difference(expected, current));
+    }
+
+    // Writes beside the file and moves it into place, so a crash cannot leave it half written.
+    private static async Task WriteAtomicallyAsync(string path, string text)
+    {
+        var staging = path + ".new";
+        await File.WriteAllBytesAsync(staging, Encoding.UTF8.GetBytes(text));
+        File.Move(staging, path, overwrite: true);
     }
 
     /// <summary>
@@ -81,7 +83,7 @@ public sealed class QuasarPublicApiTests
         var currentAt = first < currentLines.Count ? currentLines[first] : "(end of file)";
         return "Removed:\n  " + string.Join("\n  ", removed)
             + "\nAdded:\n  " + string.Join("\n  ", added)
-            + $"\nFirst difference at line {first + 1}:\n  approved: {expectedAt}\n  current:  {currentAt}";
+            + $"\nFirst difference at line {(first + 1).ToString(CultureInfo.InvariantCulture)}:\n  approved: {expectedAt}\n  current:  {currentAt}";
     }
 
     // A member line on its own ("  Boolean Dense { get; set; }") does not say which type it belongs to.
@@ -205,7 +207,7 @@ public sealed class QuasarPublicApiTests
         }
 
         if (bases.Count > 0)
-            text.Append(" : ").Append(string.Join(", ", bases));
+            text.Append(" : ").AppendJoin(", ", bases);
         if (type.IsGenericTypeDefinition)
             text.Append(Constraints(type.GetGenericArguments()));
         return text.ToString();
@@ -215,7 +217,7 @@ public sealed class QuasarPublicApiTests
     private static bool IsPartOfTheApi(MemberInfo member) => member switch
     {
         // Operators are special names too, and a plugin calls them like any method.
-        MethodInfo method => IsVisible(method) && method.Name != "<Clone>$"
+        MethodInfo method => IsVisible(method) && method.Name != "<Clone>$" && !IsGeneratedRenderMethod(method)
             && (!method.IsSpecialName || method.Name.StartsWith("op_", StringComparison.Ordinal)),
         PropertyInfo property => property.GetAccessors(nonPublic: true).Any(IsVisible),
         FieldInfo field => field.IsPublic || field.IsFamily || field.IsFamilyOrAssembly,
@@ -223,6 +225,11 @@ public sealed class QuasarPublicApiTests
         EventInfo @event => @event.AddMethod is { } add && IsVisible(add),
         _ => false,
     };
+
+    // The Razor compiler writes BuildRenderTree(RenderTreeBuilder) for every component; it is not something the author declared.
+    private static bool IsGeneratedRenderMethod(MethodInfo method) =>
+        string.Equals(method.Name, "BuildRenderTree", StringComparison.Ordinal)
+        && method.GetParameters() is [{ ParameterType.FullName: "Microsoft.AspNetCore.Components.Rendering.RenderTreeBuilder" }];
 
     private static bool IsVisible(MethodBase method) => method.IsPublic || method.IsFamily || method.IsFamilyOrAssembly;
 
@@ -239,10 +246,12 @@ public sealed class QuasarPublicApiTests
         _ => member.Name,
     };
 
+    private static MethodInfo? VisibleAccessor(MethodInfo? accessor) => accessor is not null && IsVisible(accessor) ? accessor : null;
+
     private static string DescribeProperty(PropertyInfo property)
     {
-        var getter = property.GetMethod is { } get && IsVisible(get) ? get : null;
-        var setter = property.SetMethod is { } set && IsVisible(set) ? set : null;
+        var getter = VisibleAccessor(property.GetMethod);
+        var setter = VisibleAccessor(property.SetMethod);
         var accessor = (getter ?? setter)!;
         var anyPublic = getter?.IsPublic == true || setter?.IsPublic == true;
 
@@ -255,7 +264,7 @@ public sealed class QuasarPublicApiTests
 
         var index = property.GetIndexParameters();
         if (index.Length > 0)
-            text.Append('[').Append(string.Join(", ", index.Select(Parameter))).Append(']');
+            text.Append('[').AppendJoin(", ", index.Select(Parameter)).Append(']');
 
         text.Append(" {");
         if (getter is not null)
@@ -308,6 +317,15 @@ public sealed class QuasarPublicApiTests
             (extension && position == 0 ? "this " : string.Empty) + Parameter(parameter)));
     }
 
+    private static string PassingKeyword(ParameterInfo parameter)
+    {
+        if (parameter.IsOut)
+            return "out ";
+        if (HasAttribute(parameter, "System.Runtime.CompilerServices.RequiresLocationAttribute"))
+            return "ref readonly ";
+        return parameter.IsIn ? "in " : "ref ";
+    }
+
     private static string Parameter(ParameterInfo parameter)
     {
         var text = new StringBuilder();
@@ -318,18 +336,20 @@ public sealed class QuasarPublicApiTests
         var type = parameter.ParameterType;
         if (type.IsByRef)
         {
-            text.Append(parameter.IsOut ? "out "
-                : HasAttribute(parameter, "System.Runtime.CompilerServices.RequiresLocationAttribute") ? "ref readonly "
-                : parameter.IsIn ? "in "
-                : "ref ");
+            text.Append(PassingKeyword(parameter));
             type = type.GetElementType()!;
         }
 
         text.Append(TypeName(type)).Append(' ').Append(parameter.Name);
         if (parameter.IsOptional)
-            text.Append(" = ").Append(parameter.HasDefaultValue ? Literal(parameter.RawDefaultValue) : "default");
+            text.Append(" = ").Append(parameter.HasDefaultValue ? DefaultValue(type, parameter.RawDefaultValue) : "default");
         return text.ToString();
     }
+
+    // The metadata keeps no value for a struct's default (a CancellationToken = default, for example), so it reads as null;
+    // a struct cannot be null, and the line says what the plugin's compiler fills in.
+    private static string DefaultValue(Type type, object? value) =>
+        value is null && type.IsValueType && Nullable.GetUnderlyingType(type) is null ? "default" : Literal(value);
 
     private static string Literal(object? value) => value switch
     {
@@ -377,7 +397,7 @@ public sealed class QuasarPublicApiTests
                 parts.Add("allows ref struct");
 
             if (parts.Count > 0)
-                text.Append(" where ").Append(parameter.Name).Append(" : ").Append(string.Join(", ", parts));
+                text.Append(" where ").Append(parameter.Name).Append(" : ").AppendJoin(", ", parts);
         }
 
         return text.ToString();
@@ -392,8 +412,11 @@ public sealed class QuasarPublicApiTests
     private static string PropertyMarkers(PropertyInfo property)
     {
         var markers = new StringBuilder();
-        if (Attribute.IsDefined(property, typeof(ParameterAttribute)))
-            markers.Append("[Parameter] ");
+
+        // A parameter that takes the attributes nothing else matches is what lets a plugin pass class, data-* or aria-*
+        // to the component; without it the same markup throws when it renders, so the flag is part of the line.
+        if (property.GetCustomAttribute<ParameterAttribute>() is { } parameter)
+            markers.Append(parameter.CaptureUnmatchedValues ? "[Parameter CaptureUnmatchedValues] " : "[Parameter] ");
         if (property.GetCustomAttribute<CascadingParameterAttribute>() is { } cascading)
             markers.Append(cascading.Name is null ? "[CascadingParameter] " : $"[CascadingParameter {cascading.Name}] ");
         if (Attribute.IsDefined(property, typeof(EditorRequiredAttribute)))
@@ -414,11 +437,22 @@ public sealed class QuasarPublicApiTests
     {
         if (type.IsByRef)
             return "ref " + TypeName(type.GetElementType()!);
-        if (!type.IsGenericType)
+        if (type.IsArray)
+            return TypeName(type.GetElementType()!) + "[" + new string(',', type.GetArrayRank() - 1) + "]";
+        if (type.IsGenericParameter)
             return type.Name;
 
-        var name = type.Name[..type.Name.IndexOf('`', StringComparison.Ordinal)];
-        return $"{name}<{string.Join(", ", type.GetGenericArguments().Select(TypeName))}>";
+        // The namespace (or the type that holds a nested type) is part of the name, so two types of the same name in different
+        // namespaces are told apart.
+        var simple = type.IsGenericType ? type.Name[..type.Name.IndexOf('`', StringComparison.Ordinal)] : type.Name;
+        var container = type.DeclaringType is { } holder ? TypeName(holder) : type.Namespace;
+        var qualified = string.IsNullOrEmpty(container) ? simple : container + "." + simple;
+        if (!type.IsGenericType)
+            return qualified;
+
+        // A nested type of a generic holder repeats the holder's arguments; only its own are listed.
+        var own = type.GetGenericArguments().Skip(type.DeclaringType?.GetGenericArguments().Length ?? 0);
+        return $"{qualified}<{string.Join(", ", own.Select(TypeName))}>";
     }
 
     private static string FindRepositoryRoot()

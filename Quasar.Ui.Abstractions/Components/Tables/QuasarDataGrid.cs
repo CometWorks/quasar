@@ -170,8 +170,9 @@ public class QuasarDataGrid<T> : QuasarTable<T>
 
     /// <summary>
     /// Adds a button that copies the selected rows, or every row that passes the filters when none is selected, as
-    /// tab-separated text that pastes into a spreadsheet. The selected rows are all of them, as
-    /// <see cref="QuasarTableBase{T}.SelectedItemsChanged"/> reports them, including selected rows a filter hides now. It needs
+    /// tab-separated text that pastes into a spreadsheet. The selected rows are all of them that
+    /// <see cref="QuasarTableBase{T}.Items"/> still holds, including selected rows a filter hides now; a selected row the page
+    /// has taken out of <see cref="QuasarTableBase{T}.Items"/> is not copied (CSV export does not write it either). It needs
     /// <see cref="QuasarTableBase{T}.Items"/>.
     /// </summary>
     [Parameter] public bool CopyRows { get; set; }
@@ -188,8 +189,33 @@ public class QuasarDataGrid<T> : QuasarTable<T>
     /// </summary>
     [Parameter] public bool CellNavigation { get; set; }
 
-    /// <summary>Text of the first footer cell when it has no total of its own, for example "Total".</summary>
+    /// <summary>
+    /// Text of the totals row, for example "Total". It goes under the first shown column when that column has no total of its
+    /// own. When that column has a <see cref="QuasarTableColumn{T}.Priority"/> that a narrow screen hides, the label goes under
+    /// the most important column before the first total instead, so it stays on screen.
+    /// </summary>
     [Parameter] public string TotalLabel { get; set; } = "Total";
+
+    // The column whose footer cell shows TotalLabel: of the shown columns before the first one with a total, the first with
+    // the lowest priority class. None when the first shown column has a total of its own. A column the user hid is skipped,
+    // and so, when it can be, is one a narrow screen hides, so the label is not hidden with it.
+    internal QuasarTableColumnInfo<T>? TotalLabelColumn(List<QuasarTableColumnInfo<T>> ordered, Dictionary<QuasarTableColumnInfo<T>, string> totals)
+    {
+        QuasarTableColumnInfo<T>? label = null;
+        foreach (var column in ordered)
+        {
+            if (_hiddenView.Contains(column.ViewName))
+                continue;
+
+            if (totals.ContainsKey(column))
+                break;
+
+            if (label is null || PriorityClassOf(column) < PriorityClassOf(label))
+                label = column;
+        }
+
+        return label;
+    }
 
     // True when a column asked for a total and the rows are in memory, which is the only case the totals are exact.
     internal bool HasAggregates => Items is not null && LoadData is null && _columns.Exists(column => column.Aggregate != QuasarAggregate.None && column.Value is not null);
@@ -257,10 +283,31 @@ public class QuasarDataGrid<T> : QuasarTable<T>
         return base.OnInitializedAsync();
     }
 
+    // The windowing of the last parameter set, to see the page turn Virtualize on or off. Null before the first one.
+    private bool? _seenWindowed;
+
     /// <inheritdoc />
-    protected override Task OnParametersSetAsync()
+    protected override async Task OnParametersSetAsync()
     {
         WarnWindowedLoadData();
+
+        // A window onto a server keeps its rows in blocks and a paged table keeps them in _items, so turning Virtualize on or
+        // off has to load the rows again, from the first page (or block 0). Nothing else would: the size the server is asked
+        // for has not changed. The blocks of a window that was turned off are let go.
+        var windowingChanged = _seenWindowed is { } seen && seen != Windowed;
+        _seenWindowed = Windowed;
+        if (windowingChanged && !Windowed)
+        {
+            _blocks.Clear();
+            _fresh.Clear();
+            _failedBlocks.Clear();
+            _requested.Clear();
+        }
+        else if (windowingChanged && LoadData is not null)
+        {
+            // The page the paged table showed is not part of the window, and a selection must not find its rows there.
+            _items = [];
+        }
 
         // Without a RowKey no cell can be matched to its row, so nothing is highlighted; the log says why.
         if (HighlightChanges && RowKey is null)
@@ -276,7 +323,14 @@ public class QuasarDataGrid<T> : QuasarTable<T>
                 Warnings.Warning($"Quasar {Warnings.Category}: HighlightChanges marks cells the table draws, so it does nothing with a RowTemplate. Give the columns a Property or CellText instead.");
         }
 
-        return base.OnParametersSetAsync();
+        // The base reloads by itself when the page size changed; a second load is not started then.
+        var generation = _generation;
+        await base.OnParametersSetAsync();
+        if (windowingChanged && LoadData is not null && generation == _generation && !IsDisposed)
+        {
+            _page = 1;
+            await LoadAsync();
+        }
     }
 
     // The text each cell showed on the previous render and shows on this one, by row key and column key.
@@ -294,6 +348,49 @@ public class QuasarDataGrid<T> : QuasarTable<T>
     private TimeProvider Time => _time ??= QuasarServices?.GetService(typeof(TimeProvider)) as TimeProvider ?? TimeProvider.System;
 
     private bool FlashOver(long started) => Time.GetElapsedTime(started).TotalMilliseconds >= FlashMilliseconds;
+
+    // Draws the table again when the oldest flash is over. The class is only dropped by a render, and a steady outline (for
+    // people who ask for less motion) would otherwise stay until something else drew the table. Its time comes from the
+    // app's TimeProvider, like the flash itself.
+    private ITimer? _flashTimer;
+
+    private void ScheduleFlashEnd()
+    {
+        if (!HighlightChanges || _flash.Count == 0)
+        {
+            _flash.Clear();
+            _flashTimer?.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+            return;
+        }
+
+        var remaining = TimeSpan.MaxValue;
+        foreach (var (started, _) in _flash.Values)
+        {
+            var left = TimeSpan.FromMilliseconds(FlashMilliseconds) - Time.GetElapsedTime(started);
+            if (left < remaining)
+                remaining = left;
+        }
+
+        // A flash that is already over (it ended while the table drew) is drawn away at once.
+        if (remaining < TimeSpan.Zero)
+            remaining = TimeSpan.Zero;
+
+        if (_flashTimer is null)
+        {
+            _flashTimer = Time.CreateTimer(static state => ((QuasarDataGrid<T>)state!).OnFlashEnded(), this, remaining, Timeout.InfiniteTimeSpan);
+        }
+        else
+        {
+            _flashTimer.Change(remaining, Timeout.InfiniteTimeSpan);
+        }
+    }
+
+    // On the timer's thread: the render runs on the renderer's.
+    private void OnFlashEnded() => _ = InvokeAsync(() =>
+    {
+        if (!IsDisposed)
+            StateHasChanged();
+    });
 
     internal void BeginRender()
     {
@@ -337,7 +434,7 @@ public class QuasarDataGrid<T> : QuasarTable<T>
             return;
 
         var columns = OrderedColumns()
-            .Where(column => (column.Text ?? column.FilterBy) is not null && !_hidden.Contains(column.Title))
+            .Where(column => (column.Text ?? column.FilterBy) is not null && !_hidden.Contains(column.ViewName))
             .ToList();
         // A selection left over from before selection was turned off is not one the user can see.
         var rows = SelectionMode != QuasarTableSelectionMode.None && _selected.Count > 0 ? SelectedRows() : AllRows();
@@ -358,30 +455,10 @@ public class QuasarDataGrid<T> : QuasarTable<T>
         }
     }
 
-    // Every selected row, the same rows SelectedItemsChanged reports: those a filter hides too. The ones still in Items come
-    // first, in the chosen order and as the objects Items holds now; a selected row Items no longer holds (without RowKey, a
-    // row rebuilt as a new object) follows, as it was selected.
-    private List<T> SelectedRows()
-    {
-        var rows = Ordered((Items ?? []).Where(IsSelected)).ToList();
-        if (rows.Count < _selected.Count)
-        {
-            var found = new HashSet<object>();
-            foreach (var row in rows)
-            {
-                if (SelectionKeyOf(row) is { } key)
-                    found.Add(key);
-            }
-
-            foreach (var (key, row) in _selected)
-            {
-                if (!found.Contains(key))
-                    rows.Add(row);
-            }
-        }
-
-        return rows;
-    }
+    // Every selected row that Items still holds, in the chosen order and as the objects Items holds now; the ones a filter
+    // hides too, as they were selected. A selected row Items no longer holds is not copied, as export does not write it: the
+    // table does not show it, and what the page took out of the list must not come back through the clipboard.
+    private List<T> SelectedRows() => Ordered((Items ?? []).Where(IsSelected)).ToList();
 
     // ---- The window: which rows (or, sideways, which record columns) are drawn ----
 
@@ -687,6 +764,8 @@ public class QuasarDataGrid<T> : QuasarTable<T>
             }
 
             _windowReference?.Dispose();
+            _flashTimer?.Dispose();
+            _flashTimer = null;
         }
 
         base.Dispose(disposing);
@@ -710,6 +789,9 @@ public class QuasarDataGrid<T> : QuasarTable<T>
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         await base.OnAfterRenderAsync(firstRender);
+        if (HighlightChanges || _flash.Count > 0)
+            ScheduleFlashEnd();
+
         await AfterWindowDrawAsync();
 
         if (firstRender && UsesStateKey)
@@ -860,7 +942,7 @@ public class QuasarDataGrid<T> : QuasarTable<T>
             return;
 
         var columns = OrderedColumns()
-            .Where(column => column.FilterBy is not null && !_hidden.Contains(column.Title))
+            .Where(column => column.FilterBy is not null && !_hidden.Contains(column.ViewName))
             .ToList();
         var text = new System.Text.StringBuilder("\uFEFF");
         text.AppendJoin(',', columns.Select(column => QuasarCsv.Cell(column.Title))).Append("\r\n");
@@ -916,8 +998,17 @@ public class QuasarDataGrid<T> : QuasarTable<T>
             return false;
         }
 
-        if (string.IsNullOrEmpty(json) || json.Length > 20_000)
+        if (string.IsNullOrEmpty(json))
             return false;
+
+        // A saved view that cannot be read (too long, not JSON, not an object) is never restored, and whatever it holds, filter
+        // text among it, would stay in the browser's storage until the user next changed the view. It is replaced at once with
+        // the view the table opens with.
+        if (json.Length > 20_000)
+        {
+            await SaveStateAsync();
+            return false;
+        }
 
         // Filter text saved while RememberFilters was on, read now that it is off: it is taken out of storage at once, not
         // left there until the user next changes the view. The rest of the saved view is written back as it was.
@@ -927,7 +1018,10 @@ public class QuasarDataGrid<T> : QuasarTable<T>
             using var document = System.Text.Json.JsonDocument.Parse(json);
             var root = document.RootElement;
             if (root.ValueKind != System.Text.Json.JsonValueKind.Object)
+            {
+                await SaveStateAsync();
                 return false;
+            }
 
             if (!RememberFilters && root.TryGetProperty("filters", out var storedFilters)
                 && storedFilters.ValueKind == System.Text.Json.JsonValueKind.Object && FirstProperties(storedFilters, 1).Count > 0)
@@ -971,7 +1065,7 @@ public class QuasarDataGrid<T> : QuasarTable<T>
                 foreach (var entry in FirstProperties(filters, 20))
                 {
                     if (entry.Value.ValueKind == System.Text.Json.JsonValueKind.String
-                        && entry.Value.GetString()?.Trim() is { Length: > 0 and <= 200 } text
+                        && entry.Value.GetString()?.Trim() is { Length: > 0 and <= QuasarTableStatics.MaxFilterLength } text
                         && IsFilterableColumn(entry.Name))
                     {
                         // The saved view comes from the browser, so a filter is only taken for a column that offers one.
@@ -985,11 +1079,11 @@ public class QuasarDataGrid<T> : QuasarTable<T>
                 foreach (var entry in FirstElements(order, 100))
                 {
                     if (entry.ValueKind == System.Text.Json.JsonValueKind.String
-                        && entry.GetString() is { } title
-                        && _columns.Exists(column => string.Equals(column.Title, title, StringComparison.Ordinal))
-                        && !_order.Contains(title))
+                        && entry.GetString() is { } name
+                        && _columns.Exists(column => string.Equals(column.ViewName, name, StringComparison.Ordinal))
+                        && !_order.Contains(name))
                     {
-                        _order.Add(title);
+                        _order.Add(name);
                     }
                 }
             }
@@ -999,24 +1093,25 @@ public class QuasarDataGrid<T> : QuasarTable<T>
                 foreach (var entry in FirstElements(hidden, 100))
                 {
                     if (entry.ValueKind == System.Text.Json.JsonValueKind.String
-                        && entry.GetString() is { } title
-                        && _columns.Exists(column => column.Hideable && string.Equals(column.Title, title, StringComparison.Ordinal)))
+                        && entry.GetString() is { } name
+                        && _columns.Exists(column => column.Hideable && string.Equals(column.ViewName, name, StringComparison.Ordinal)))
                     {
-                        _hidden.Add(title);
+                        _hidden.Add(name);
                     }
                 }
             }
         }
         catch (System.Text.Json.JsonException)
         {
+            await SaveStateAsync();
             return false;
         }
 
         // A filter on a column the user cannot see would hide rows with no way to clear it.
-        foreach (var column in _columns.Where(column => _hidden.Contains(column.Title)))
+        foreach (var column in _columns.Where(column => _hidden.Contains(column.ViewName)))
             _filters.Remove(column.Key);
 
-        _hiddenView = new HashSet<string>(_hidden, StringComparer.Ordinal);
+        RefreshHiddenView();
 
         // The restored sort, filters and hidden columns must show in a heading a column draws itself.
         RaiseViewChanged();

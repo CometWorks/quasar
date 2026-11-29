@@ -1,7 +1,8 @@
 @namespace Quasar.Ui.Components
 @using Microsoft.AspNetCore.Components.Forms
+@inherits QuasarStyledComponent
 
-<div class="quasar-input quasar-file-upload @(Disabled ? "is-disabled" : null) @(_errors.Count > 0 ? "is-invalid" : null) @Class">
+<div @attributes="AdditionalAttributes" class="quasar-input quasar-file-upload @(Disabled ? "is-disabled" : null) @(_errors.Count > 0 ? "is-invalid" : null) @Class">
     @if (!string.IsNullOrWhiteSpace(Label))
     {
         <label class="quasar-input-label" for="@_id">@Label</label>
@@ -90,9 +91,6 @@
     /// from the browser: never use a name as a path, and read content with a bounded size.
     /// </summary>
     [Parameter] public EventCallback<IReadOnlyList<IBrowserFile>> OnFilesSelected { get; set; }
-
-    /// <summary>Additional class applied to the wrapper.</summary>
-    [Parameter] public string? Class { get; set; }
 
     private string? DescribedBy
     {

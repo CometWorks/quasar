@@ -307,6 +307,20 @@ public sealed class QuasarTableWindowTests
 
         Assert.All(cut.FindAll("tbody .quasar-table-handle button"), button => Assert.True(button.HasAttribute("disabled")));
         Assert.Contains("Clear the sort", cut.FindAll("tbody .quasar-table-handle button")[0].GetAttribute("title"), StringComparison.Ordinal);
+
+        // Grouping alone, with no filter, stops rows from being moved too.
+        await using var groupedContext = Context();
+        using var grouped = groupedContext.Render<QuasarDataGrid<Server>>(p => p
+            .Add(x => x.Items, Many(4))
+            .Add(x => x.RowKey, (Func<Server, string>)(s => s.Name))
+            .Add(x => x.RowReorder, true)
+            .Add(x => x.GroupBy, (Func<Server, string>)(s => s.Kind.ToString()))
+            .Add(x => x.OnRowReorder, EventCallback.Factory.Create<QuasarReorderEventArgs>(this, _ => { }))
+            .Add(x => x.HeaderContent, Columns(NameAndLoad)));
+        await grouped.WaitForAssertionAsync(() => Assert.NotEmpty(grouped.FindAll("tbody .quasar-table-handle button")));
+
+        Assert.All(grouped.FindAll("tbody .quasar-table-handle button"), button => Assert.True(button.HasAttribute("disabled")));
+        Assert.Contains("grouping", grouped.FindAll("tbody .quasar-table-handle button")[0].GetAttribute("title"), StringComparison.Ordinal);
     }
 
     // ---- The saved view ----
@@ -317,16 +331,16 @@ public sealed class QuasarTableWindowTests
         private readonly JSRuntimeInvocationHandler<string?> _read;
         private readonly BunitContext _context;
 
-        public Saved(BunitContext context, string json, Action<ComponentParameterCollectionBuilder<QuasarDataGrid<Server>>>? more)
+        public Saved(BunitContext context, string json, Action<ComponentParameterCollectionBuilder<QuasarDataGrid<Server>>>? more, string key = "saved")
         {
             _context = context;
-            var read = context.JSInterop.Setup<string?>("quasarUi.readLocal", "quasar-table:saved");
+            var read = context.JSInterop.Setup<string?>("quasarUi.readLocal", "quasar-table:" + key);
             read.SetResult(json);
             _read = read;
             Cut = context.Render<QuasarDataGrid<Server>>(p =>
             {
                 p.Add(x => x.Items, Many(3))
-                 .Add(x => x.StateKey, "saved")
+                 .Add(x => x.StateKey, key)
                  .Add(x => x.HeaderContent, Columns(NameAndLoad));
                 more?.Invoke(p);
             });
@@ -334,11 +348,16 @@ public sealed class QuasarTableWindowTests
 
         public IRenderedComponent<QuasarDataGrid<Server>> Cut { get; }
 
-        // The view is read after the first draw. Once it has been asked for and the dispatcher is idle, it has been applied.
+        // The view is read after the first draw. Once it has been asked for and the dispatcher has been drained several times
+        // (applying it takes more than one hop), it has been applied.
         public async Task ReadyAsync()
         {
             await Cut.WaitForAssertionAsync(() => Assert.Contains(_context.JSInterop.Invocations, call => call.Identifier == "quasarUi.readLocal"));
-            await Cut.InvokeAsync(() => Task.CompletedTask);
+            for (var hop = 0; hop < 5; hop++)
+            {
+                await Task.Yield();
+                await Cut.InvokeAsync(() => Task.CompletedTask);
+            }
         }
 
         public void Dispose()
@@ -348,9 +367,9 @@ public sealed class QuasarTableWindowTests
         }
     }
 
-    private static async Task<Saved> RenderSaved(BunitContext context, string json, Action<ComponentParameterCollectionBuilder<QuasarDataGrid<Server>>>? more = null)
+    private static async Task<Saved> RenderSaved(BunitContext context, string json, Action<ComponentParameterCollectionBuilder<QuasarDataGrid<Server>>>? more = null, string key = "saved")
     {
-        var saved = new Saved(context, json, more);
+        var saved = new Saved(context, json, more, key);
         try
         {
             await saved.ReadyAsync();
@@ -375,6 +394,23 @@ public sealed class QuasarTableWindowTests
         var cut = saved.Cut;
 
         Assert.Equal(["S0", "S1", "S2"], FirstColumn(cut), StringComparer.Ordinal);
+
+        // Positive control with the same drain: the same view with RememberFilters on IS applied, so "ignored" above is not "not
+        // yet processed".
+        using var control = await RenderSaved(
+            context,
+            "{\"filters\":{\"Name\":\"=S1\"}}",
+            p => p.Add(x => x.ShowFilters, true).Add(x => x.RememberFilters, true),
+            "control");
+        Assert.Equal(["S1"], FirstColumn(control.Cut), StringComparer.Ordinal);
+    }
+
+    // A twin grid with a valid saved sort, drained the same way as the grid under test: its rows are in the saved order, which
+    // tells "the saved view was ignored" apart from "the saved view was not processed yet".
+    private static async Task AssertAValidViewIsAppliedAfterTheSameDrainAsync(BunitContext context)
+    {
+        using var control = await RenderSaved(context, "{\"sort\":\"Name\",\"desc\":true}", key: "control");
+        Assert.Equal(["S2", "S1", "S0"], FirstColumn(control.Cut), StringComparer.Ordinal);
     }
 
     [Fact]
@@ -406,10 +442,12 @@ public sealed class QuasarTableWindowTests
         await using var context = Context();
         using var large = await RenderSaved(context, "{\"sort\":\"Name\",\"desc\":true,\"pad\":\"" + new string('x', 21_000) + "\"}");
         Assert.Equal(["S0", "S1", "S2"], FirstColumn(large.Cut), StringComparer.Ordinal);
+        await AssertAValidViewIsAppliedAfterTheSameDrainAsync(context);
 
         await using var other = Context();
         using var array = await RenderSaved(other, "[1,2,3]");
         Assert.Equal(["S0", "S1", "S2"], FirstColumn(array.Cut), StringComparer.Ordinal);
+        await AssertAValidViewIsAppliedAfterTheSameDrainAsync(other);
     }
 
     [Fact]
@@ -438,7 +476,7 @@ public sealed class QuasarTableWindowTests
         await cut.Find("thead button.quasar-table-sort").ClickAsync();
         await cut.Find("thead button.quasar-table-sort").ClickAsync();
 
-        Assert.Equal("Sortiert nach Name, absteigend", cut.Find("div[aria-live=polite]").TextContent.Replace("​", string.Empty, StringComparison.Ordinal).Trim());
+        Assert.Equal("Sortiert nach Name, absteigend", cut.Find("div[aria-live=polite]").TextContent.Replace("\u200B", string.Empty, StringComparison.Ordinal).Trim());
     }
 
     [Fact]
@@ -461,7 +499,12 @@ public sealed class QuasarTableWindowTests
         await using var context = Context();
         using var cut = context.Render<QuasarTable<Server>>(p => p
             .Add(x => x.Items, Many(2))
-            .Add(x => x.RowTemplate, (RenderFragment<Server>)(row => builder => builder.AddMarkupContent(0, "<td>" + row.Name + "</td>")))
+            .Add(x => x.RowTemplate, (RenderFragment<Server>)(row => builder =>
+            {
+                builder.OpenElement(0, "td");
+                builder.AddContent(1, row.Name);
+                builder.CloseElement();
+            }))
             .Add(x => x.HeaderContent, Columns(new Col(s => s.Name, ("Priority", 3), ("Pin", QuasarColumnPin.Start)))));
 
         await cut.WaitForAssertionAsync(() => Assert.NotEmpty(cut.FindAll("thead th")));

@@ -8,6 +8,7 @@
 @inject DashboardSdk Sdk
 @inject NavigationManager Navigation
 @inject ViewerTimeZone ViewerTime
+@inject TimeProvider Time
 
 <PageTitle>@(Cluster?.DisplayName ?? "Cluster")</PageTitle>
 
@@ -239,7 +240,7 @@ else
     {
         try
         {
-            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(5));
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(5), Time);
             while (await timer.WaitForNextTickAsync(token))
                 await InvokeAsync(async () => { await RefreshAsync(); StateHasChanged(); });
         }

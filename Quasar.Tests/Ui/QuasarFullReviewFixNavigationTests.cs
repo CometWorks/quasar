@@ -1,3 +1,4 @@
+using System.Globalization;
 using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
@@ -83,7 +84,7 @@ public sealed class QuasarFullReviewFixNavigationTests
     [Fact]
     public async Task ChosenPlaySurvivesFocusMovingBetweenTheCarouselButtonsAndEndsWhenFocusLeaves()
     {
-        var clock = new FakeTimeProvider();
+        var clock = new QuasarCountingClock();
         await using var context = new BunitContext();
         context.Services.AddSingleton<TimeProvider>(clock);
         context.JSInterop.Mode = JSRuntimeMode.Loose;
@@ -106,9 +107,12 @@ public sealed class QuasarFullReviewFixNavigationTests
         Assert.Equal("off", cut.Find(".quasar-carousel-viewport").GetAttribute("aria-live"));
         Assert.Equal("Pause slideshow", cut.Find(".quasar-carousel-controls button").GetAttribute("aria-label"));
 
-        // Still playing: the next step moves the slide although focus is inside.
+        // Still playing: the next step moves the slide although focus is inside. The clock moves only once the loop waits on it.
+        await cut.WaitForAssertionAsync(() => Assert.True(clock.Timers > 0));
+        var timers = clock.Timers;
         clock.Advance(TimeSpan.FromMilliseconds(2000));
         await cut.WaitForAssertionAsync(() => Assert.Equal([1], seen));
+        await cut.WaitForAssertionAsync(() => Assert.True(clock.Timers > timers));
 
         // Focus leaves; the next step forgets the choice, so coming back with the pointer pauses again.
         await cut.Find(".quasar-carousel").TriggerEventAsync("onfocusout", new FocusEventArgs());
@@ -363,7 +367,7 @@ public sealed class QuasarFullReviewFixNavigationTests
         var warnings = new QuasarWarnings(services, typeof(QuasarFullReviewFixNavigationTests));
 
         for (var index = 0; index < QuasarWarnings.MaxKeys; index++)
-            Assert.True(warnings.Claim("fr-kind", "key-" + index));
+            Assert.True(warnings.Claim("fr-kind", "key-" + index.ToString(CultureInfo.InvariantCulture)));
 
         Assert.False(warnings.Claim("fr-kind", "one-too-many"));
 
@@ -426,7 +430,7 @@ public sealed class QuasarFullReviewFixNavigationTests
             directory = directory.Parent;
 
         Assert.NotNull(directory);
-        return (await File.ReadAllTextAsync(Path.Combine([directory.FullName, .. parts]))).ReplaceLineEndings("\n");
+        return QuasarSourceText.Code(await File.ReadAllTextAsync(Path.Combine([directory.FullName, .. parts])));
     }
 
     // M10, M11, L27, L28, L29, L37: the stylesheet rules the browser harness checks (FC1 to FC5) are in the file. The
@@ -436,15 +440,15 @@ public sealed class QuasarFullReviewFixNavigationTests
     {
         var css = await RepositoryTextAsync("Quasar", "wwwroot", "quasar-ui.css");
 
-        Assert.Contains(".quasar-table th:is(.quasar-table-pin-start, .quasar-table-pin-end) { position: sticky; }", css, StringComparison.Ordinal);
-        Assert.Contains(".quasar-table-fixed thead th:is(.quasar-table-pin-start, .quasar-table-pin-end) { z-index: 3; }", css, StringComparison.Ordinal);
-        Assert.Contains(":is(.quasar-button, .quasar-chip)[class*=\"quasar-tone-\"]:not(.quasar-tone-default, .quasar-variant-filled, .quasar-button-fill, .quasar-button-primary)", css, StringComparison.Ordinal);
-        Assert.Contains(".quasar-table-changed-b { animation: quasar-cell-flash-b 1.4s ease-out; }", css, StringComparison.Ordinal);
-        Assert.Contains(".quasar-input input:not([type=\"checkbox\"], [type=\"radio\"], [type=\"range\"])", css, StringComparison.Ordinal);
-        Assert.Contains(".quasar-muted", css, StringComparison.Ordinal);
-        Assert.Contains(".quasar-chip-group-items {", css, StringComparison.Ordinal);
-        Assert.DoesNotContain("--quasar-palette-primary-text", css, StringComparison.Ordinal);
-        Assert.DoesNotContain("--quasar-palette-action-hover", css, StringComparison.Ordinal);
+        Assert.Contains(QuasarSourceText.Code(".quasar-table th:is(.quasar-table-pin-start, .quasar-table-pin-end) { position: sticky; }"), css, StringComparison.Ordinal);
+        Assert.Contains(QuasarSourceText.Code(".quasar-table-fixed thead th:is(.quasar-table-pin-start, .quasar-table-pin-end) { z-index: 3; }"), css, StringComparison.Ordinal);
+        Assert.Contains(QuasarSourceText.Code(":is(.quasar-button, .quasar-chip)[class*=\"quasar-tone-\"]:not(.quasar-tone-default, .quasar-variant-filled, .quasar-button-fill, .quasar-button-primary)"), css, StringComparison.Ordinal);
+        Assert.Contains(QuasarSourceText.Code(".quasar-table-changed-b { animation: quasar-cell-flash-b 1.4s ease-out; }"), css, StringComparison.Ordinal);
+        Assert.Contains(QuasarSourceText.Code(".quasar-input input:not([type=\"checkbox\"], [type=\"radio\"], [type=\"range\"])"), css, StringComparison.Ordinal);
+        Assert.Contains(QuasarSourceText.Code(".quasar-muted { color: var(--quasar-palette-text-muted); }"), css, StringComparison.Ordinal);
+        Assert.Contains(QuasarSourceText.Code(".quasar-chip-group-items {"), css, StringComparison.Ordinal);
+        Assert.DoesNotContain(QuasarSourceText.Code("--quasar-palette-primary-text"), css, StringComparison.Ordinal);
+        Assert.DoesNotContain(QuasarSourceText.Code("--quasar-palette-action-hover"), css, StringComparison.Ordinal);
     }
 
     // L31, L30, security M3, Minor dialog reason: the script fixes the harness checks (FC6 to FC9), plus the dashboard's
@@ -455,13 +459,13 @@ public sealed class QuasarFullReviewFixNavigationTests
         var script = await RepositoryTextAsync("Quasar", "wwwroot", "quasar-ui.js");
         var dashboard = await RepositoryTextAsync("Quasar", "wwwroot", "_quasar", "sdk", "v1", "dashboard.js");
 
-        Assert.Contains("refresh().catch(() => {});\n            const timer", dashboard, StringComparison.Ordinal);
-        Assert.DoesNotContain("\n            refresh();\n", dashboard, StringComparison.Ordinal);
-        Assert.Contains("copy.quasarMirrored = true;", script, StringComparison.Ordinal);
-        Assert.Contains("if (document.activeElement !== area)", script, StringComparison.Ordinal);
-        Assert.Contains("copyHost().appendChild(area);", script, StringComparison.Ordinal);
-        Assert.Contains("state.closing && !state.dismissed ? \"close\" : \"dismissed\"", script, StringComparison.Ordinal);
-        Assert.Contains("'quasardisclosureopen'", script, StringComparison.Ordinal);
+        Assert.Contains(QuasarSourceText.Code("refresh().catch(() => {});\n            const timer"), dashboard, StringComparison.Ordinal);
+        Assert.DoesNotContain(QuasarSourceText.Code("\n            refresh();\n"), dashboard, StringComparison.Ordinal);
+        Assert.Contains(QuasarSourceText.Code("copy.quasarMirrored = true;"), script, StringComparison.Ordinal);
+        Assert.Contains(QuasarSourceText.Code("if (document.activeElement !== area)"), script, StringComparison.Ordinal);
+        Assert.Contains(QuasarSourceText.Code("copyHost().appendChild(area);"), script, StringComparison.Ordinal);
+        Assert.Contains(QuasarSourceText.Code("state.closing && !state.dismissed ? \"close\" : \"dismissed\""), script, StringComparison.Ordinal);
+        Assert.Contains(QuasarSourceText.Code("'quasardisclosureopen'"), script, StringComparison.Ordinal);
     }
 
     // A probe that takes any unnamed string cascading value.
@@ -497,7 +501,7 @@ public sealed class QuasarFullReviewFixNavigationTests
     public async Task ATreeItemListedAsItsOwnChildCannotBeOpenedByTheKeyboard()
     {
         var expanded = new List<string>();
-        using var context = new QuasarUiTestContext();
+        await using var context = new QuasarUiTestContext();
         using var cut = context.Render<QuasarTreeView<string>>(p => p
             .Add(x => x.Label, "Tree")
             .Add(x => x.Items, ["self"])

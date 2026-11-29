@@ -1,7 +1,9 @@
 @using Quasar.Components.Shared
+@using Microsoft.Extensions.Logging
 @inject DashboardSdk Sdk
 @inject NavigationManager PanelNavigation
 @inject IJSRuntime JS
+@inject ILogger<AppearancePage> Logger
 
 <PageTitle>Appearance</PageTitle>
 
@@ -35,7 +37,7 @@
                     <p>Light and dark colors are editable independently. Color edits create a custom palette.</p>
                     <div class="quasar-fields">
                         <label>Preset
-                            <select value="@(_draft.PresetId ?? CustomPresetValue)" @onchange="@(args => ApplyPreset(args.Value?.ToString() ?? string.Empty))">
+                            <select value="@(BrandingPresets.KnownId(_draft.PresetId) ?? CustomPresetValue)"@onchange="@(args => ApplyPreset(args.Value?.ToString() ?? string.Empty))">
                                 @foreach (var preset in BrandingPresets.All)
                                 {
                                     <option value="@preset.Id">@preset.DisplayName</option>
@@ -166,15 +168,24 @@
 
     private InputFile? _light, _dark, _favicon;
     private bool _loaded;
-    protected override async Task OnInitializedAsync()
+    // Loaded after the first render: browser calls belong there, and the form stays disabled until _loaded is set. The
+    // save, reset and upload handlers check _loaded as well, so nothing acts on the defaults the page starts with. Any
+    // failure is logged and shown, as in those handlers, instead of escaping to the renderer.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (!firstRender) return;
         try
         {
             _draft = await Sdk.RequestAsync<BrandingSettings>("appearance.read");
             _editDark = await JS.InvokeAsync<bool>("quasarSdk.darkMode");
             _loaded = true;
         }
-        catch (JSException error) { Notice(error.Message, true); }
+        catch (Exception error)
+        {
+            Logger.LogWarning(error, "Loading the appearance settings failed.");
+            Notice(error.Message, true);
+        }
+        StateHasChanged();
     }
 
     private RenderFragment RenderPaletteEditor(ThemePalette palette, bool isDark) => __builder =>
@@ -204,10 +215,10 @@
 
     private void ApplyPreset(string presetId)
     {
-        if (!BrandingPresets.IsKnownPreset(presetId)) return;
-        _draft.PresetId = presetId;
-        _draft.LightPalette = BrandingPresets.GetLightPalette(presetId);
-        _draft.DarkPalette = BrandingPresets.GetDarkPalette(presetId);
+        if (BrandingPresets.KnownId(presetId) is not { } id) return;
+        _draft.PresetId = id;
+        _draft.LightPalette = BrandingPresets.GetLightPalette(id);
+        _draft.DarkPalette = BrandingPresets.GetDarkPalette(id);
         _invalidColors.Clear();
     }
 
@@ -219,7 +230,7 @@
 
     private async Task UploadAsync(IBrowserFile file, InputFile? control, string kind)
     {
-        if (_busy || control?.Element is not { } input) return;
+        if (_busy || !_loaded || control?.Element is not { } input) return;
         if (file.Size > MaxUploadBytes) { Notice("The upload exceeds 10 MiB.", true); return; }
         _busy = true;
         try
@@ -232,13 +243,17 @@
             await assets.ApplyAsync(JS, PanelNavigation);
             Notice(kind == "favicon" ? "Favicon updated." : $"{(kind == "dark" ? "Dark" : "Light")}-mode logo updated.");
         }
-        catch (Exception error) { Notice($"Upload failed: {error.Message}", true); }
+        catch (Exception error)
+        {
+            Logger.LogWarning(error, "Uploading the {Kind} image failed.", kind);
+            Notice($"Upload failed: {error.Message}", true);
+        }
         finally { _busy = false; }
     }
 
     private async Task SaveAsync()
     {
-        if (_busy || _invalidColors.Count > 0) return;
+        if (_busy || !_loaded || _invalidColors.Count > 0) return;
         _busy = true;
         try
         {
@@ -246,13 +261,17 @@
             await _draft.ApplyAsync(JS, PanelNavigation);
             Notice("Appearance saved.");
         }
-        catch (Exception exception) { Notice($"Save failed: {exception.Message}", true); }
+        catch (Exception exception)
+        {
+            Logger.LogWarning(exception, "Saving the appearance settings failed.");
+            Notice($"Save failed: {exception.Message}", true);
+        }
         finally { _busy = false; }
     }
 
     private async Task ResetAsync()
     {
-        if (_busy) return;
+        if (_busy || !_loaded) return;
         _busy = true;
         try
         {
@@ -261,7 +280,11 @@
             _invalidColors.Clear();
             Notice("Appearance reset to Quasar default.");
         }
-        catch (Exception exception) { Notice($"Reset failed: {exception.Message}", true); }
+        catch (Exception exception)
+        {
+            Logger.LogWarning(exception, "Resetting the appearance settings failed.");
+            Notice($"Reset failed: {exception.Message}", true);
+        }
         finally { _busy = false; }
     }
 

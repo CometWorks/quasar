@@ -23,7 +23,11 @@
         }
     </summary>
 
-    <div class="quasar-disclosure-body">@ChildContent</div>
+    @* Only the disclosures placed straight in an accordion are its members. A disclosure in this body is not one of them:
+       opening it would close this one, its own parent. A QuasarAccordion inside the body cascades itself again. *@
+    <CascadingValue TValue="QuasarAccordion" Value="null" IsFixed="true">
+        <div class="quasar-disclosure-body">@ChildContent</div>
+    </CascadingValue>
 </details>
 
 @code {
@@ -73,7 +77,10 @@
         _lastOpen = Open;
     }
 
-    /// <summary>The accordion this disclosure belongs to, when it is inside one.</summary>
+    /// <summary>
+    /// The accordion this disclosure belongs to, when it is placed straight inside one. A disclosure inside another
+    /// disclosure's body does not belong to the outer accordion.
+    /// </summary>
     [CascadingParameter] public QuasarAccordion? Group { get; set; }
 
     /// <inheritdoc />

@@ -703,10 +703,10 @@ are allowed to extend or replace:
 ```razor
 <QuasarExtensionOutlet TargetKey="quasar.entities.toolbar-actions"
                        Parameters="@ToolbarParameters">
-    <MudButton StartIcon="@Icons.Material.Filled.Refresh"
-               OnClick="LoadAsync">
+    <QuasarButton StartIcon="@QuasarIcons.Refresh"
+                  OnClick="LoadAsync">
         Refresh
-    </MudButton>
+    </QuasarButton>
 </QuasarExtensionOutlet>
 ```
 
@@ -1038,8 +1038,9 @@ appropriate uses of custom HTML/CSS.
 Changes that need a plugin to be recompiled:
 
 - `QuasarValidator<T>` returns `ValueTask<QuasarValidationResult>`. In the
-  v1.7.1.21 and v1.7.1.22 releases it returned `Task<QuasarValidationResult>`,
-  so a plugin built against those releases that sets a field's `Validation`
+  v1.7.1.25 release and the earlier ones that had it, it returned
+  `Task<QuasarValidationResult>`, so a plugin built against v1.7.1.25 or an
+  earlier release that sets a field's `Validation`
   must be changed and recompiled. An `async` lambda compiles unchanged. A
   validator that returned a task changes its return, for example
   `Task.FromResult<QuasarValidationResult>(...)` becomes
@@ -1049,12 +1050,17 @@ Changes that need a plugin to be recompiled:
   counts as an error.
 - `QuasarProgress`, `QuasarOperationLoader` and `StableRows<T>` moved from the
   namespace `Quasar.Components.Shared` (in `Quasar.Client`) to
-  `Quasar.Ui.Components` (in `Quasar.Ui.Abstractions`). Quasar no longer
-  forwards the old names, so a plugin built against v1.7.1.21 or v1.7.1.22 that
-  uses any of them fails to load that type until it is recompiled. Change
-  `@using Quasar.Components.Shared` (or the full name
-  `Quasar.Components.Shared.QuasarProgress`) to `@using Quasar.Ui.Components`
-  and recompile. `StableRows<T>.Reuse` now returns `List<T>` instead of
+  `Quasar.Ui.Components` (in `Quasar.Ui.Abstractions`), and `StableRows<T>` was
+  renamed `QuasarStableRows<T>` to carry the `Quasar` prefix like every other
+  type in the kit. Quasar no longer forwards the old names, so a plugin built
+  against v1.7.1.25 or an earlier release that uses any of them fails to load
+  that type until it is recompiled. Change `@using Quasar.Components.Shared`
+  (or the full name `Quasar.Components.Shared.QuasarProgress`) to
+  `@using Quasar.Ui.Components`, change `StableRows<Row>` to
+  `QuasarStableRows<Row>` (for example
+  `new StableRows<Row>(row => row.Id)` becomes
+  `new QuasarStableRows<Row>(row => row.Id)`), and recompile.
+  `QuasarStableRows<T>.Reuse` now returns `List<T>` instead of
   `IReadOnlyList<T>`; code that keeps the result as an `IReadOnlyList<T>`
   compiles unchanged.
 
@@ -1076,13 +1082,13 @@ Quasar 1.7.1 adds a native dialog and toast host with a public contract in
   `Show<TComponent>` returns the dialog reference immediately;
   `ShowAsync<TComponent>` returns the same reference as an awaitable task.
   Await `reference.Result` for the dialog result. Both render the
-  plugin component in a native modal `<dialog>`; the component receives
+  plugin component in a native `<dialog>`, modal by default (`QuasarDialogOptions.Modal` is `true`; set it to `false` for a modeless one, below); the component receives
   `IQuasarDialogInstance` as a `[CascadingParameter]` (it is not a registered
   service, so `@inject` fails) and calls its `Close` with a `QuasarDialogResult`. A supplied
   cancellation token is observed for the dialog's lifetime: canceling before it
   opens returns a canceled result, and canceling while it is open closes it with
   a canceled result. Toasts support severity, duration, actions, icons, and
-  interaction-required mode.
+  interaction-required mode. A toast's action callback (`OnAction`) runs once, after the toast has been removed, and not for a toast that has already gone.
 - `ShowMessageBoxAsync(title, message, yesText, noText, cancelText, options)`
   returns `Task<bool?>`: `true` for Yes, `false` for No, and `null` for
   Cancel, the header close button, Escape, a backdrop click, navigation, or a
@@ -1119,7 +1125,7 @@ Quasar 1.7.1 adds a native dialog and toast host with a public contract in
 - `QuasarInlineNotice` is also in `Quasar.Ui.Abstractions.dll`, so dashboard and
   plugin browser pages can use the same native notice component. It supports
   `Severity`, `Role`, `Variant` (Outlined/Filled/Text), `Dense`, `Class`, `Style`,
-  `AdditionalAttributes` (for `id`, `data-*`, and extra `aria-*`), and automatic
+  `AdditionalAttributes` (every attribute except `class`, `style`, `role` and `aria-atomic`, which the notice owns), and automatic
   `status`/`alert` roles. `Role` overrides the severity default; use
   `Role="status"` for a static warning that should not interrupt, or
   `Role="alert"` for an immediate one. The component renders its live region
@@ -1145,18 +1151,24 @@ example for each control.
   `QuasarButton`.
 - Display and navigation: `QuasarChip`, `QuasarTooltip`, `QuasarMenu` and
   `QuasarMenuItem`, `QuasarTabs` and `QuasarTabItem`, `QuasarDisclosure`,
-  `QuasarList` and `QuasarListItem`, `QuasarTable<T>`, `QuasarDataGrid<T>`,
+  `QuasarList` and `QuasarListItem`, `QuasarAccordion`, `QuasarContextMenu`
+  and `QuasarSubmenu`, `QuasarChipGroup`, `QuasarAvatarGroup`,
+  `QuasarSkeletonTable`, `QuasarTable<T>`, `QuasarDataGrid<T>`,
   `QuasarCompareTable<T>`, `QuasarTableColumn<T>`, `QuasarTableCell`, `QuasarTablePager`,
   `QuasarCopyablePath`, `QuasarIcon`, `QuasarIconButton`, and `QuasarIcons`.
   `QuasarCopyablePath` shows a path with a copy button and reports the result
   through `IQuasarToastService`.
 - More form controls: `QuasarMultiSelect<T>` (a checkbox list in a popover),
   `QuasarDateField` and `QuasarTimeField` (`DateOnly?` and `TimeOnly?`, with
-  `Min`, `Max` and, for time, `StepSeconds`), `QuasarAutocomplete`,
+  `Min`, `Max` and, for time, `StepSeconds`; a typed date or time outside `Min` or
+  `Max` stays as typed while the user types and is raised or lowered when the
+  edit ends: when the field loses focus, or when the form is submitted or
+  validated), `QuasarAutocomplete`,
   `QuasarMaskedField` with `QuasarMask`, `QuasarOtpField`, `QuasarSlider`,
-  `QuasarRating`, `QuasarToggleGroup<T>`, and `QuasarFileUpload`. Text, number,
+  `QuasarRating`, `QuasarToggleGroup<T>`, `QuasarFileUpload`,
+  `QuasarColorPicker`, `QuasarDateRangeField` and `QuasarRangeSlider`. Text, number,
   date, time and masked fields take `StartIcon`, `EndIcon`, `EndIconLabel`,
-  `OnEndIconClick` and `Clearable`.
+  `OnEndIconClick` and `Clearable`. A date in a year below 1000 is committed when the edit ends, not while typing.
 - More display and navigation: `QuasarBadge`, `QuasarAvatar`, `QuasarCard`,
   `QuasarDivider`, `QuasarSkeleton`, `QuasarSpinner`, `QuasarProgress`,
   `QuasarOperationLoader`, `QuasarButtonGroup`, `QuasarBreadcrumbs`,
@@ -1221,7 +1233,8 @@ example for each control.
   validation through that context. A field commits its value when the user finishes an edit:
   on change (blur or Enter) for text and number fields, and on selection for
   the other controls. Set `Immediate` on a text or number field to commit while
-  the user types, after a 300 ms pause in typing, and on blur. Use it for
+  the user types, after a 300 ms pause in typing, and on blur. The change at the
+  end of the edit does not commit the same value a second time. Use it for
   search and filter boxes.
 - Validation is asynchronous: `QuasarValidator<T>` returns
   `ValueTask<QuasarValidationResult>` (return `ValueTask.FromResult(...)` for a
@@ -1241,11 +1254,13 @@ example for each control.
   reports as empty while typing (a lone `-`) changes nothing until the edit ends.
   When the committed text differs from what was typed (a clamp, `007`), the
   input shows it and keeps its focus. A whole-number field steps by one
-  unless `Step` is set and shows a numeric keyboard. Without a `Culture`,
-  `quasar-ui.js` ignores the keys `.`, `,`, `e`, `E` and `+` in it, and `-` when
-  the type is unsigned or `Min` is zero or more, so a decimal cannot be typed.
-  With a `Culture` the field shows that culture's grouping separator, so those
-  keys can be typed and a decimal is refused when the text is read. A pasted
+  unless `Step` is set and shows a numeric keyboard. A whole-number field
+  without a `Culture` is marked for `quasar-ui.js`, which ignores the keys `.`,
+  `,`, `e`, `E` and `+` in it, and `-` when the type is unsigned or `Min` is
+  zero or more, so a decimal cannot be typed. A floating-point field is not
+  marked and accepts those keys. With a `Culture` the field shows that
+  culture's grouping separator, so those keys can be typed in a whole-number
+  field too, and a decimal is refused when the text is read. A pasted
   decimal is rejected and the last value is restored.
 - `QuasarForm` exposes `IsValid`, `IsValidating`, `IsDirty`,
   `ValidateAsync()`, `CaptureBaseline()`, and form-level `AddError`/`ClearErrors`.
@@ -1275,7 +1290,8 @@ example for each control.
   no keyboard equivalent, so give keyboard users a button or link in the row for
   the same action. `DetailTemplate` with `IsExpanded` renders an expanded row.
   `QuasarTableColumn<T>` provides `aria-sort` and the sort button, which needs a
-  `SortBy` selector for in-memory rows or a `SortKey` for a `LoadData` table;
+  `SortBy` selector (or a `Property`) for in-memory rows or a `SortKey` for a
+  `LoadData` table;
   `QuasarTablePager` is the built-in pager.
 - A table scrolls sideways on a narrow screen by default. Set
   `NarrowLayout="QuasarTableNarrowLayout.Stack"` to turn each row into a card
@@ -1291,9 +1307,10 @@ example for each control.
   live mask formatting in `QuasarMaskedField`, the value shown beside a
   `QuasarSlider` while it moves, the mixed state of a box (`QuasarCheckbox`
   with `Indeterminate`, and the select-all box of `QuasarMultiSelect<T>` and of
-  a table), copying (`QuasarCopyablePath` and a table's copy), a table's CSV
-  export, saved view (`StateKey`) and `Virtualize` windowing, `Virtualize` on
-  `QuasarListbox<T>`, `QuasarGrid.OnSizeChanged`, the `Open`/`OpenChanged`
+  a table), copying (`QuasarCopyablePath` and a data grid's `CopyRows`), a data
+  grid's CSV export (`ExportCsv`), saved view (`StateKey`) and `Virtualize`
+  windowing (these four belong to `QuasarDataGrid<T>`, not to `QuasarTable<T>`),
+  `Virtualize` on `QuasarListbox<T>`, `QuasarGrid.OnSizeChanged`, the `Open`/`OpenChanged`
   link of `QuasarMenu` and `QuasarPopover`, and a `Lazy` menu's `OnOpening`.
 - `QuasarMenu` positions itself against its trigger with CSS anchor positioning.
   A browser without it opens the menu centred in the viewport.

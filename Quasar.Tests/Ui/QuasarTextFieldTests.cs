@@ -140,17 +140,20 @@ public sealed class QuasarTextFieldTests
     }
 
     [Fact]
-    public void BlurCommitsAPendingEditImmediately()
+    public async Task BlurCommitsAPendingEditImmediately()
     {
         var values = new List<string>();
 
-        using var context = new BunitContext();
+        // The commit pause runs on a fake clock that is never moved, so only the blur can commit the edit.
+        await using var context = QuasarFieldClock.Context(out _);
         using var cut = context.Render<QuasarTextField>(parameters => parameters
             .Add(p => p.Immediate, true)
             .Add(p => p.ValueChanged, EventCallback.Factory.Create<string>(this, values.Add)));
 
-        cut.Find("input").Input("done");
-        cut.Find("input").TriggerEvent("onblur", new FocusEventArgs());
+        await cut.Find("input").InputAsync("done");
+        Assert.Empty(values);
+
+        await cut.Find("input").TriggerEventAsync("onblur", new FocusEventArgs());
 
         Assert.Equal(["done"], values);
     }
@@ -171,7 +174,7 @@ public sealed class QuasarTextFieldTests
     }
 
     [Fact]
-    public void ValidationRunsOnceForAChangeFollowedByBlur()
+    public async Task ValidationRunsOnceForAChangeFollowedByBlur()
     {
         var runs = 0;
         QuasarValidator<string> validator = (_, _) =>
@@ -180,18 +183,21 @@ public sealed class QuasarTextFieldTests
             return ValueTask.FromResult(QuasarValidationResult.Valid);
         };
 
-        using var context = new BunitContext();
+        await using var context = new BunitContext();
         using var cut = context.Render<QuasarTextField>(parameters => parameters
             .Add(p => p.Validation, validator));
 
         // The field validates its starting value once, when it appears.
-        cut.WaitForAssertion(() => Assert.Equal(1, runs));
+        await cut.WaitForAssertionAsync(() => Assert.Equal(1, runs));
 
-        cut.Find("input").Change("x");
-        cut.Find("input").TriggerEvent("onblur", new FocusEventArgs());
+        await cut.Find("input").ChangeAsync("x");
+        await cut.Find("input").TriggerEventAsync("onblur", new FocusEventArgs());
 
-        // The change validates once more, and the blur that follows adds nothing.
-        cut.WaitForAssertion(() => Assert.Equal(2, runs));
+        // The change validates once more, and the blur that follows adds nothing: after the renderer has settled, there is
+        // still no third run.
+        await cut.WaitForAssertionAsync(() => Assert.Equal(2, runs));
+        await cut.InvokeAsync(() => { });
+        Assert.Equal(2, runs);
     }
 
     [Fact]

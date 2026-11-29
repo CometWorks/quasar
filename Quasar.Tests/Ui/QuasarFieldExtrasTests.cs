@@ -2,6 +2,7 @@ using System.Globalization;
 using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
+using Microsoft.Extensions.Time.Testing;
 using Quasar.Ui.Components;
 using Xunit;
 
@@ -24,14 +25,18 @@ public sealed class QuasarFieldExtrasTests
     [Fact]
     public async Task CounterFollowsTheTextWhileTypingBeforeItIsCommitted()
     {
-        await using var context = new BunitContext();
+        // On a fake clock the commit pause never passes, so the counter below can only come from the uncommitted text.
+        var committed = new List<string>();
+        await using var context = QuasarFieldClock.Context(out _);
         using var cut = context.Render<QuasarTextField>(p => p
             .Add(x => x.MaxLength, 10)
-            .Add(x => x.ShowCounter, true));
+            .Add(x => x.ShowCounter, true)
+            .Add(x => x.ValueChanged, EventCallback.Factory.Create<string>(this, committed.Add)));
 
         await cut.Find("input").InputAsync("abcd");
 
         Assert.Equal("4 / 10", cut.Find(".quasar-input-counter").TextContent);
+        Assert.Empty(committed);
     }
 
     [Fact]
@@ -170,13 +175,12 @@ public sealed class QuasarFieldExtrasTests
         int? value = null;
         QuasarOption<int?>[] items = [new(1, "Alpha"), new(2, "Beta")];
 
-        await using var context = new BunitContext();
-        context.JSInterop.Mode = JSRuntimeMode.Loose;
+        await using var context = QuasarFieldClock.Context(out var time);
         using var cut = context.Render<QuasarCombobox<int?>>(p => p
             .Add(x => x.Items, items)
             .Add(x => x.ValueChanged, EventCallback.Factory.Create<int?>(this, next => value = next)));
 
-        await cut.Find("input").InputAsync("beta");
+        await TypeThroughTheSearchPauseAsync(cut, time, "beta");
         await cut.Find("input").TriggerEventAsync("onblur", new FocusEventArgs());
 
         await cut.WaitForAssertionAsync(() => Assert.Equal(2, value));
@@ -187,15 +191,26 @@ public sealed class QuasarFieldExtrasTests
     {
         QuasarOption<int?>[] items = [new(1, "Alpha")];
 
-        await using var context = new BunitContext();
-        context.JSInterop.Mode = JSRuntimeMode.Loose;
+        await using var context = QuasarFieldClock.Context(out var time);
         using var cut = context.Render<QuasarCombobox<int?>>(p => p.Add(x => x.Items, items));
 
-        await cut.Find("input").InputAsync("zzz");
+        await TypeThroughTheSearchPauseAsync(cut, time, "zzz");
         await cut.Find("input").TriggerEventAsync("onblur", new FocusEventArgs());
 
         await cut.WaitForAssertionAsync(() =>
             Assert.Contains("Choose one of the options.", cut.Markup, StringComparison.Ordinal));
+    }
+
+    // The combobox's search pause (150 ms by default) runs on the fake clock and the typing event lasts through it, so the
+    // event's task is kept, the clock is moved past the pause, and only then is the task awaited. The commit pause is longer
+    // and is not reached, so only the blur commits.
+    private static async Task TypeThroughTheSearchPauseAsync<T>(IRenderedComponent<T> cut, FakeTimeProvider time, string text)
+        where T : IComponent
+    {
+        var typing = cut.Find("input").InputAsync(text);
+        await QuasarFieldClock.SettleAsync(cut);
+        time.Advance(TimeSpan.FromMilliseconds(150));
+        await typing.WaitAsync(QuasarTestWait.Gate, TimeProvider.System);
     }
 
     [Fact]

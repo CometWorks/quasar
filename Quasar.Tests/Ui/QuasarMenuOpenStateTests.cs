@@ -409,6 +409,9 @@ public sealed class QuasarMenuOpenStateTests
         Assert.Equal("handler failed", (await unhandled).Message);
     }
 
+    // One awaited use of the observer's ValueTask; the call itself starts when this method is called.
+    private static async Task<bool> ObserveOnceAsync(QuasarOpenObserver observer) => await observer.ObserveAsync();
+
     [Fact]
     public async Task TheObserverStopsWhenItIsDisposedWhileTheScriptCallIsPending()
     {
@@ -417,14 +420,16 @@ public sealed class QuasarMenuOpenStateTests
         using var pending = context.JSInterop.Setup<bool>("quasarUi.menuObserve", call => call.Arguments[1] is not null);
         var observer = new QuasarOpenObserver(context.JSInterop.JSRuntime, "popover-id", _ => Task.CompletedTask);
 
-        var first = observer.ObserveAsync().AsTask();
-        var overlapping = await observer.ObserveAsync();
+        // The script call stays pending until the test releases it after the disposal, so every await before that is bounded:
+        // a call that waited for the pending one fails here instead of hanging the run.
+        var first = ObserveOnceAsync(observer);
+        var overlapping = await ObserveOnceAsync(observer).WaitAsync(QuasarTestWait.Gate, TimeProvider.System);
         Assert.False(overlapping);
         Assert.True(observer.IsObserving);
 
-        await observer.DisposeAsync();
+        await observer.DisposeAsync().AsTask().WaitAsync(QuasarTestWait.Gate);
         pending.SetResult(true);
-        var alreadyOpen = await first;
+        var alreadyOpen = await first.WaitAsync(QuasarTestWait.Gate);
 
         Assert.False(alreadyOpen);
 

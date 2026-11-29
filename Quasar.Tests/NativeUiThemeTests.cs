@@ -163,6 +163,8 @@ public sealed class NativeAppearanceTests : IDisposable
         context.JSInterop.Setup<bool>("quasarSdk.darkMode").SetResult(true);
         context.Services.AddSingleton(_branding);
         var page = context.Render<Quasar.Client.Administration.AppearancePage>();
+        // The settings load after the first render; the form is enabled once they have.
+        await page.WaitForAssertionAsync(() => Assert.False(page.Find("fieldset").HasAttribute("disabled")), TimeSpan.FromSeconds(10));
         Assert.Equal(60, page.FindAll("input[type=color]").Count);
         Assert.Equal("Quasar.png", page.Find("img[alt='Dark-mode logo preview']").GetAttribute("src"));
         Assert.Equal("Quasar-inverted-transparent.png", page.Find("img[alt='Light-mode logo preview']").GetAttribute("src"));
@@ -195,25 +197,29 @@ public sealed class NativeAppearanceTests : IDisposable
         context.AddAuthorization().SetAuthorized("admin");
         context.Services.AddDirectCoreOperations();
         context.Services.AddSingleton(provider => new Quasar.Client.DashboardSdk(new DashboardTestTransport(provider)));
-        context.JSInterop.Setup<bool>("quasarSdk.darkMode").SetResult(true);
+        using var darkMode = context.JSInterop.Setup<bool>("quasarSdk.darkMode");
+        darkMode.SetResult(true);
         context.Services.AddSingleton(_branding);
         var navigation = new PrefixNavigation("https://dash.test/my-server-panel/");
         context.Services.AddSingleton<Microsoft.AspNetCore.Components.NavigationManager>(navigation);
         void AssertImagesUnderPrefix(IRenderedComponent<Quasar.Client.Administration.AppearancePage> rendered) => Assert.All(rendered.FindAll("img"), image =>
-            Assert.StartsWith("/my-server-panel/", new Uri(new Uri(navigation.BaseUri), image.GetAttribute("src")!).AbsolutePath));
+            Assert.StartsWith("/my-server-panel/", new Uri(new Uri(navigation.BaseUri), image.GetAttribute("src")).AbsolutePath, StringComparison.Ordinal));
 
-        var page = context.Render<Quasar.Client.Administration.AppearancePage>();
+        using var page = context.Render<Quasar.Client.Administration.AppearancePage>();
         AssertImagesUnderPrefix(page); // Dark palette, default logos.
-        page.Find("button[aria-pressed='false']").Click();
+        await page.Find("button[aria-pressed='false']").ClickAsync();
         AssertImagesUnderPrefix(page); // Light palette, default logos.
 
         // Uploaded assets are stored with a root-relative /branding path.
         foreach (bool dark in new[] { true, false })
             await _branding.SaveLogoAsync(dark, new MemoryStream([1]), ".png");
-        page = context.Render<Quasar.Client.Administration.AppearancePage>();
-        AssertImagesUnderPrefix(page);
-        page.Find("button[aria-pressed='false']").Click();
-        AssertImagesUnderPrefix(page);
+        using var uploaded = context.Render<Quasar.Client.Administration.AppearancePage>();
+        await uploaded.WaitForAssertionAsync(() => Assert.False(uploaded.Find("fieldset").HasAttribute("disabled")), TimeSpan.FromSeconds(10));
+        AssertImagesUnderPrefix(uploaded);
+        Assert.StartsWith("/my-server-panel/branding/", new Uri(new Uri(navigation.BaseUri), uploaded.Find("img[alt='Dark-mode logo preview']").GetAttribute("src")).AbsolutePath, StringComparison.Ordinal);
+        await uploaded.Find("button[aria-pressed='false']").ClickAsync();
+        AssertImagesUnderPrefix(uploaded);
+        Assert.StartsWith("/my-server-panel/branding/", new Uri(new Uri(navigation.BaseUri), uploaded.Find("img[alt='Light-mode logo preview']").GetAttribute("src")).AbsolutePath, StringComparison.Ordinal);
     }
 
     private sealed class PrefixNavigation : Microsoft.AspNetCore.Components.NavigationManager
@@ -327,7 +333,7 @@ public sealed class NativeAppearanceTests : IDisposable
             "connection-other", (_, _) => Task.CompletedTask);
         foreach (var agent in registry.GetAgents())
         {
-            var sample = new MetricSample(DateTimeOffset.UtcNow.AddSeconds(-5).ToUnixTimeSeconds(), 1, 20, 1024, 16.67f, 7, 100, 10, 20);
+            var sample = new MetricSample(TimeProvider.System.GetUtcNow().AddSeconds(-5).ToUnixTimeSeconds(), 1, 20, 1024, 16.67f, 7, 100, 10, 20);
             metrics.Enqueue(agent.TelemetryKey, sample);
             metrics.GetStore(agent.TelemetryKey)!.Ingest(sample);
         }
@@ -514,15 +520,15 @@ public sealed class NativeAppearanceTests : IDisposable
             var name = "server-" + i;
             var definition = new DedicatedServerDefinition { UniqueName = name, DisplayName = names[i], WorldSaveName = worlds[i], ServerPort = 27016 + i };
             await catalog.UpsertAsync(definition);
-            agents[name] = new AgentRuntimeState { AgentId = name, IsConnected = i < 5, LastSeenUtc = DateTimeOffset.UtcNow,
-                LastSnapshotReceivedUtc = DateTimeOffset.UtcNow,
+            agents[name] = new AgentRuntimeState { AgentId = name, IsConnected = i < 5, LastSeenUtc = TimeProvider.System.GetUtcNow(),
+                LastSnapshotReceivedUtc = TimeProvider.System.GetUtcNow(),
                 Snapshot = new() { UniqueName = name, IsRunning = true, ServerName = names[i], WorldName = worlds[i], HostName = i < 3 ? "eu-01" : "eu-02",
                     Metrics = new() { PlayersOnline = players[i], MaxPlayers = slots[i], SimSpeed = i == 1 ? .92f : 1f, ServerCpuLoadPercent = 62 + i * 25, MemoryWorkingSetMb = memory[i] } } };
             var state = Activator.CreateInstance(stateType)!;
             stateType.GetProperty("UniqueName")!.SetValue(state, name);
             stateType.GetProperty("Definition")!.SetValue(state, definition);
             stateType.GetProperty("State")!.SetValue(state, i < 5 ? DedicatedServerProcessState.Running : DedicatedServerProcessState.Stopped);
-            stateType.GetProperty("StartedAtUtc")!.SetValue(state, DateTimeOffset.UtcNow.AddMinutes(-5 - i));
+            stateType.GetProperty("StartedAtUtc")!.SetValue(state, TimeProvider.System.GetUtcNow().AddMinutes(-5 - i));
             states[name] = state;
         }
         context.Services.AddSingleton(catalog); context.Services.AddSingleton(clusters);
@@ -584,7 +590,7 @@ public sealed class NativeAppearanceTests : IDisposable
         Directory.CreateDirectory(magnetar);
         await File.WriteAllTextAsync(Path.Combine(ds, "SpaceEngineersDedicated-old.log"), "Historical server output\n");
         await File.WriteAllTextAsync(Path.Combine(ds, "SpaceEngineersDedicated.log"), "Live server output\nException: sample failure\n");
-        File.SetLastWriteTimeUtc(Path.Combine(ds, "SpaceEngineersDedicated-old.log"), DateTime.UtcNow.AddDays(-1));
+        File.SetLastWriteTimeUtc(Path.Combine(ds, "SpaceEngineersDedicated-old.log"), TimeProvider.System.GetUtcNow().UtcDateTime.AddDays(-1));
         await File.WriteAllTextAsync(Path.Combine(magnetar, "info.log"), "Magnetar plugin output\n");
         var page = context.Render<MudDialogProvider>();
         await page.InvokeAsync(() => context.Services.GetRequiredService<IDialogService>().ShowAsync<ServerConsoleDialog>("Server console", new DialogParameters { [nameof(ServerConsoleDialog.UniqueName)] = "console-test" }));
@@ -639,7 +645,7 @@ public sealed class NativeAppearanceTests : IDisposable
         var clusterKey = PluginStatsHistoryService.ClusterKey("cluster");
         history.Record(clusterKey, new PluginStatsProvider
         {
-            Provider = "client-lag", CapturedAtUtc = DateTimeOffset.UtcNow.AddMinutes(-1),
+            Provider = "client-lag", CapturedAtUtc = TimeProvider.System.GetUtcNow().AddMinutes(-1),
             Groups = [new() { Name = "ClientLagRow", LabelDescription = "Player Steam ID",
                 Fields = [new() { Name = "P99Ms", Kind = "gauge", Description = "Tick time p99", Unit = "ms", OverTime = "Max" }],
                 Instances = [new() { Label = "76561198000000001", Values = [12.5] }] }],

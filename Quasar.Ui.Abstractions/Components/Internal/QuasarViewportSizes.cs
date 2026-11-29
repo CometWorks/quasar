@@ -12,7 +12,12 @@ internal static class QuasarViewportSizes
     // The largest width or height passed on to a page: the numbers come from the browser and are not trusted.
     internal const double MaxReportedLength = 100_000;
 
-    /// <summary>The band a width falls in. A width that is not a number counts as 0.</summary>
+    /// <summary>
+    /// The band a width falls in. A width that is not a number counts as 0. The page script works the band out itself
+    /// (<c language="text">bandOf</c> in <c language="text">quasar-ui.js</c>, with these thresholds) and reports only its
+    /// index, which <see cref="FromIndex"/> reads; this is the same rule in C#, which the tests check the thresholds with.
+    /// A change to the rule is made in both.
+    /// </summary>
     internal static QuasarViewportSize FromWidth(double width)
     {
         var size = QuasarViewportSize.Xs;

@@ -12,7 +12,9 @@ namespace Quasar.Ui;
 /// <c language="text">#rrggbbaa</c>, and <c language="text">rgb()</c> or <c language="text">rgba()</c> with comma or space
 /// separated numbers, percentages, and an alpha given as a number from 0 to 1 or
 /// as a percentage. Components outside their range are clamped, as CSS does.
-/// Output is lower-case hexadecimal, so text that is already in that form round-trips unchanged.
+/// Output is lower-case <c language="text">#rrggbb</c>, or <c language="text">#rrggbbaa</c> when the color is not fully
+/// opaque. Text already in that form round-trips unchanged; a short form such as <c language="text">#abc</c> comes back as
+/// <c language="text">#aabbcc</c>, and an alpha of <c language="text">ff</c> is left out.
 /// </remarks>
 /// <param name="R">Red, 0 to 255.</param>
 /// <param name="G">Green, 0 to 255.</param>

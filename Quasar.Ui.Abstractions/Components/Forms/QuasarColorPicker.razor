@@ -39,7 +39,7 @@
                @onchange="OnTextAsync"
                @onblur="OnBlurAsync"
                @attributes="AdditionalAttributes" />
-        <span class="quasar-colorpick-preview" style="background:@(AllowAlpha ? CurrentValue.ToCss() : CurrentValue.ToHex())" aria-hidden="true"></span>
+        <span class="quasar-colorpick-preview" style="background:@CurrentValue.ToCss()" aria-hidden="true"></span>
         @if (AllowAlpha)
         {
             <input type="range"
@@ -81,7 +81,9 @@
 
     /// <summary>
     /// Lets the user choose how see-through the colour is. The text then shows eight digits when the
-    /// colour is not fully opaque. Without it the colour is always opaque.
+    /// colour is not fully opaque. Without it every colour the user picks or types is opaque. A value the page gives that is
+    /// not opaque (including an unset <see cref="QuasarColor"/>, which is fully transparent) is shown as it is, with eight
+    /// digits and a see-through preview, until the user picks another colour.
     /// </summary>
     [Parameter] public bool AllowAlpha { get; set; }
 
@@ -112,7 +114,7 @@
 
     internal override bool ReportsInputErrors => true;
 
-    private string Shown => AllowAlpha && CurrentValue.HasAlpha ? CurrentValue.ToHexA() : CurrentValue.ToHex();
+    private string Shown => CurrentValue.HasAlpha ? CurrentValue.ToHexA() : CurrentValue.ToHex();
 
     /// <inheritdoc />
     protected override void OnParametersSet()
@@ -150,7 +152,7 @@
         _textKey++;
     }
 
-    // A value without alpha support is always opaque.
+    // A colour the user picks without alpha support is always opaque.
     private QuasarColor Normalise(QuasarColor color) => AllowAlpha ? color : color.WithAlpha(255);
 
     // The text box is drawn again only when a pick came from somewhere else (the picker, a swatch or the opacity slider,

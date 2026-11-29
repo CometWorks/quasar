@@ -33,10 +33,14 @@ public sealed class QuasarRoundFourControlTests
 
         await QuasarServerGuardTests.ForgeAsync(context, cut, cut.Find("button"), "onclick", EventArgs.Empty);
         Assert.Equal(1, raised);
+        var earlier = QuasarStaleHandlerFixTests.GuardedClickOf(cut.Instance);
 
         cut.Render(parameters => parameters.Add(p => p.Disabled, true));
 
+        // The disabled button draws no handler, and the handler it drew while enabled, which a late click can still reach,
+        // checks Disabled when it runs.
         Assert.Throws<InvalidOperationException>(() => { _ = QuasarServerGuardTests.ForgeAsync(context, cut, cut.Find("button"), "onclick", EventArgs.Empty); });
+        await cut.InvokeAsync(() => earlier.InvokeAsync());
         Assert.Equal(1, raised);
     }
 
@@ -51,11 +55,13 @@ public sealed class QuasarRoundFourControlTests
 
         await QuasarServerGuardTests.ForgeAsync(context, cut, cut.Find("button"), "onclick", EventArgs.Empty);
         Assert.Equal(1, raised);
+        var earlier = QuasarStaleHandlerFixTests.GuardedClickOf(cut.Instance);
 
         cut.Render(parameters => parameters.Add(p => p.Disabled, true));
 
         Assert.True(cut.Find("button").HasAttribute("disabled"));
         Assert.Throws<InvalidOperationException>(() => { _ = QuasarServerGuardTests.ForgeAsync(context, cut, cut.Find("button"), "onclick", EventArgs.Empty); });
+        await cut.InvokeAsync(() => earlier.InvokeAsync());
         Assert.Equal(1, raised);
     }
 
@@ -84,6 +90,14 @@ public sealed class QuasarRoundFourControlTests
 
         Assert.False(cut.Find(".inner-item").HasAttribute("disabled"));
         await QuasarServerGuardTests.ForgeAsync(context, cut, cut.Find(".inner-item"), "onclick", EventArgs.Empty);
+        Assert.Equal(1, raised);
+
+        // Disabled again: the handler the item drew while the submenu was enabled checks the submenu when a late click runs it.
+        var earlier = QuasarStaleHandlerFixTests.GuardedClickOf(cut.FindComponent<QuasarMenuItem>().Instance);
+        cut.Render(parameters => parameters.Add(p => p.Disabled, true));
+
+        Assert.True(cut.Find(".inner-item").HasAttribute("disabled"));
+        await cut.InvokeAsync(() => earlier.InvokeAsync());
         Assert.Equal(1, raised);
     }
 
@@ -231,7 +245,8 @@ public sealed class QuasarRoundFourControlTests
     [Fact]
     public async Task ANumberFieldShowsTheValueThePageSetsWhileTypedTextWasHeld()
     {
-        await using var context = new BunitContext();
+        // The commit pause runs on a fake clock that is never moved, so the typed text is still held when the page sets the value.
+        await using var context = QuasarFieldClock.Context(out _);
         using var cut = context.Render<QuasarNumberField<int>>(parameters => parameters
             .Add(p => p.Value, 5)
             .Add(p => p.Max, "100")

@@ -257,22 +257,35 @@ public sealed class QuasarAutocompleteStatesTests
     {
         var release = new TaskCompletionSource<IEnumerable<string>>();
         var started = new TaskCompletionSource();
+        var reads = 0;
         await using var context = new BunitContext();
         using var cut = Render(context, p => p.Add(x => x.SearchingDelay, -1), async (text, token) =>
         {
             started.TrySetResult();
-            return await release.Task.WaitAsync(QuasarTestWait.Gate, CancellationToken.None);
+            var found = await release.Task.WaitAsync(QuasarTestWait.Gate, CancellationToken.None);
+
+            // The field reads the suggestions only when it uses them, so a read means the late result was applied.
+            return CountedRead(found, () => Interlocked.Increment(ref reads));
         });
 
         var typing = cut.Find("input").InputAsync("/s");
-        await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await started.Task.WaitAsync(QuasarTestWait.Gate, TimeProvider.System);
 
         await context.Renderer.DisposeComponents();
         release.SetResult(Commands);
 
-        // The handler ends without an exception: a result that arrives for a removed field is dropped.
-        await typing.WaitAsync(TimeSpan.FromSeconds(10));
+        // The handler ends without an exception, and the result that arrived for the removed field is never read.
+        await typing.WaitAsync(QuasarTestWait.Gate, TimeProvider.System);
         Assert.True(typing.IsCompletedSuccessfully);
+        Assert.Equal(0, Volatile.Read(ref reads));
+    }
+
+    // Runs onRead when the caller starts to read the items, not when the sequence is handed over.
+    private static IEnumerable<string> CountedRead(IEnumerable<string> items, Action onRead)
+    {
+        onRead();
+        foreach (var item in items)
+            yield return item;
     }
 
     [Fact]
@@ -304,7 +317,7 @@ public sealed class QuasarAutocompleteStatesTests
 
         Assert.Empty(cut.FindAll("li.is-searching"));
         release.SetResult(Commands);
-        await typing.WaitAsync(QuasarTestWait.Gate);
+        await typing.WaitAsync(QuasarTestWait.Gate, TimeProvider.System);
     }
 
     [Fact]
@@ -355,20 +368,35 @@ public sealed class QuasarAutocompleteStatesTests
     public async Task ABurstOfKeystrokesMakesOneSearch()
     {
         var searches = 0;
-        await using var context = new BunitContext();
+        string? searchedFor = null;
 
-        // The pause is long next to the three keystrokes, so a slow machine cannot let the first one run a search on its own.
-        using var cut = Render(context, search: async (text, token) => { Interlocked.Increment(ref searches); return await Search(text, token); }, debounce: 750);
+        // The pause runs on a fake clock, so the three keystrokes fall inside one pause however slow the machine is.
+        await using var context = QuasarFieldClock.Context(out var time);
+        using var cut = Render(context, search: async (text, token) =>
+        {
+            Interlocked.Increment(ref searches);
+            searchedFor = text;
+            return await Search(text, token);
+        }, debounce: 750);
 
         // Each handler lasts through the pause, so the three keystrokes are sent before any of them is awaited.
         var burst = Task.WhenAll(
             cut.Find("input").InputAsync("/"),
             cut.Find("input").InputAsync("/s"),
             cut.Find("input").InputAsync("/sa"));
+        await QuasarFieldClock.SettleAsync(cut);
 
-        await burst;
-        await cut.WaitForAssertionAsync(() => Assert.Equal(2, cut.FindAll("li[role=option]").Count), TimeSpan.FromSeconds(10));
+        // Just short of the pause after the last keystroke: nothing has searched yet.
+        time.Advance(TimeSpan.FromMilliseconds(749));
+        await QuasarFieldClock.SettleAsync(cut);
+        Assert.Equal(0, Volatile.Read(ref searches));
+
+        time.Advance(TimeSpan.FromMilliseconds(1));
+        await burst.WaitAsync(QuasarTestWait.Gate, TimeProvider.System);
+
+        Assert.Equal(2, cut.FindAll("li[role=option]").Count);
         Assert.Equal(1, Volatile.Read(ref searches));
+        Assert.Equal("/sa", searchedFor);
     }
 
     [Fact]
@@ -384,7 +412,7 @@ public sealed class QuasarAutocompleteStatesTests
 
         // The older input event returns only after its stale result has been dropped.
         slow.SetResult(Commands);
-        await older.WaitAsync(QuasarTestWait.Gate);
+        await older.WaitAsync(QuasarTestWait.Gate, TimeProvider.System);
 
         Assert.Equal(2, cut.FindAll("li[role=option]").Count);
     }
@@ -434,7 +462,7 @@ public sealed class QuasarAutocompleteStatesTests
         // The input event returns only after the answer that arrived late has been dropped.
         await cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = key });
         release.SetResult(Commands);
-        await typing.WaitAsync(QuasarTestWait.Gate);
+        await typing.WaitAsync(QuasarTestWait.Gate, TimeProvider.System);
 
         Assert.Equal("false", cut.Find("input").GetAttribute("aria-expanded"));
         Assert.Empty(cut.FindAll("li[role=option]"));

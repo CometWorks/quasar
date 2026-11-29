@@ -1,8 +1,7 @@
 namespace Quasar.Ui;
 
 /// <summary>
-/// Supported dialog widths, matching the values used by the previous MudBlazor
-/// dialogs during the UI migration.
+/// Supported dialog widths: 444, 600, 960, 1280 and 1920 CSS pixels.
 /// </summary>
 /// <remarks>
 /// The width is a maximum. A dialog never exceeds the viewport, and

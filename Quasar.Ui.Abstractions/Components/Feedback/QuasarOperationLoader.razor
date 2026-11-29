@@ -5,13 +5,13 @@
 <section class="quasar-operation-loader" aria-label="@Title">
     <div class="quasar-row quasar-between">
         <strong>@Title</strong>
-        <span class="quasar-muted quasar-caption">Elapsed @Elapsed.ToString(@"hh\:mm\:ss")</span>
+        <span class="quasar-muted quasar-caption">Elapsed @ElapsedText</span>
     </div>
     <p role="status" aria-live="polite">@Message</p>
     <div aria-busy="true">
-        <QuasarProgress Label="@Title" Value="@(Percent ?? 0)" Indeterminate="@(!Percent.HasValue)" />
+        <QuasarProgress Label="@Title" Value="@(KnownPercent ?? 0)" Indeterminate="@(!KnownPercent.HasValue)" />
     </div>
-    @if (Percent is { } percent)
+    @if (KnownPercent is { } percent)
     {
         <span class="quasar-muted quasar-caption">@Math.Clamp(percent, 0, 100).ToString("0", System.Globalization.CultureInfo.CurrentCulture)%</span>
     }
@@ -26,7 +26,10 @@
     [Parameter, EditorRequired] public string Title { get; set; } = string.Empty;
     /// <summary>Live status text, announced politely when it changes.</summary>
     [Parameter, EditorRequired] public string Message { get; set; } = string.Empty;
-    /// <summary>Reported progress from 0 to 100. Leave it unset when none is known; it is never estimated from elapsed time.</summary>
+    /// <summary>
+    /// Reported progress from 0 to 100. Leave it unset when none is known; it is never estimated from elapsed time. A value
+    /// that is not a number (NaN or infinity) counts as unset.
+    /// </summary>
     [Parameter] public double? Percent { get; set; }
     private long _started;
     private ITimer? _timer;
@@ -37,6 +40,20 @@
     private TimeProvider Time { get; set; } = TimeProvider.System;
 
     private TimeSpan Elapsed => Time.GetElapsedTime(_started);
+
+    // Hours are counted in full, so an operation that runs past a day shows 25:00:05 and not 01:00:05.
+    private string ElapsedText
+    {
+        get
+        {
+            var elapsed = Elapsed;
+            return string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"{(long)elapsed.TotalHours:00}:{elapsed.Minutes:00}:{elapsed.Seconds:00}");
+        }
+    }
+
+    // A percent that is not a number is no progress at all: the bar shows activity and no caption is drawn, as for unset.
+    private double? KnownPercent => Percent is { } percent && double.IsFinite(percent) ? percent : null;
 
     /// <summary>
     /// Starts the elapsed-time clock and a one-second timer that redraws the elapsed time.

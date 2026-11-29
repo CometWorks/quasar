@@ -447,7 +447,9 @@ current Material SVG paths and mode-specific Quasar logos.
 
 Light, dark, and system preference use the existing `quasar.theme.mode` browser
 storage key and service events (including analytics chart updates). The shell
-observes OS changes through a disposable native `matchMedia` subscription.
+observes OS changes through a native `matchMedia` change listener that
+`bindShell` in `Quasar/wwwroot/_quasar/sdk/v1/dashboard.js` adds once and never
+removes (it lives as long as the page).
 Manual light/dark choices stay fixed when the OS preference changes. Branding
 file changes still update open sessions through `BrandingService.Changed`.
 
@@ -610,9 +612,9 @@ pass as the background loop. Success requires clean-stop proof and fenced Host
 confirmation, not just an accepted goal or a Down phase. A per-cluster waiting
 deadline reports failure without forcing processes down. Goals already accepted
 remain Off. Observed-only clusters are excluded. Errors are collected while other
-stops continue. MainLayout displays the existing operation loader with elapsed
-time, current activity and stopped count; it shows a persistent error panel on
-failure. Worker-only shutdown keeps its existing goal-preservation policy.
+stops continue. The power button (`DashboardPower`) shows a status overlay with the job's current
+message (and a Close button once it is no longer busy) and reports a failure in a
+snackbar; it does not use the operation loader. Worker-only shutdown keeps its existing goal-preservation policy.
 
 
 ## Logging

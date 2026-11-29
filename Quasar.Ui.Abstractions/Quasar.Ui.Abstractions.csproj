@@ -20,4 +20,11 @@
     <InternalsVisibleTo Include="Quasar.Tests" />
   </ItemGroup>
 
+  <!-- QuasarIcons carries Google Material icon paths (Apache-2.0), so a package of this library carries their licence. -->
+  <ItemGroup>
+    <None Include="$(MSBuildThisFileDirectory)..\Quasar\wwwroot\licenses\material-icons.txt"
+          Link="licenses\material-icons.txt" Visible="false"
+          Pack="true" PackagePath="licenses\material-icons.txt" />
+  </ItemGroup>
+
 </Project>

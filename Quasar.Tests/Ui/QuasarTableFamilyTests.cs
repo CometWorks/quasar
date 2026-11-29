@@ -57,7 +57,7 @@ public sealed class QuasarTableFamilyTests
 
     private static string Said(IRenderedComponent<QuasarDataGrid<Server>> cut) => SaidBy(cut.Find("div[aria-live=polite]").TextContent);
 
-    private static string SaidBy(string text) => text.Replace("​", string.Empty, StringComparison.Ordinal).Trim();
+    private static string SaidBy(string text) => text.Replace("\u200B", string.Empty, StringComparison.Ordinal).Trim();
 
     private static BunitContext Context()
     {
@@ -319,15 +319,24 @@ public sealed class QuasarTableFamilyTests
     public async Task HighlightChangesWithoutARowKeyHighlightsNothingAndTheLogSaysWhy()
     {
         using var capture = new QuasarTraceCapture();
+        var rows = new List<Live> { new() { Name = "A", Load = 1 }, new() { Name = "B", Load = 2 } };
         await using var context = Context();
 
-        using var cut = context.Render<QuasarDataGrid<Server>>(p => p
-            .Add(x => x.Items, Servers)
+        // The same frozen clock as the test with a RowKey, so a mark could not end on its own before the check.
+        context.Services.AddSingleton<TimeProvider>(new FakeTimeProvider());
+        using var cut = context.Render<QuasarDataGrid<Live>>(p => p
+            .Add(x => x.Items, rows)
             .Add(x => x.HighlightChanges, true)
-            .Add(x => x.HeaderContent, Columns(new Col<Server>(s => s.Name))));
+            .Add(x => x.HeaderContent, Columns(new Col<Live>(row => row.Name), new Col<Live>(row => row.Load))));
 
-        await cut.WaitForAssertionAsync(() => Assert.Equal(Servers.Length, cut.FindAll("tbody tr").Count));
+        await cut.WaitForAssertionAsync(() => Assert.Equal(2, cut.FindAll("tbody tr").Count));
         Assert.Contains(capture.Messages, message => message.Contains("HighlightChanges needs a RowKey", StringComparison.Ordinal));
+
+        // A value changes and the grid draws again: with no key to match rows by, no cell is marked.
+        rows[1].Load = 99;
+        cut.Render(p => p.Add(x => x.Class, "again"));
+        Assert.Equal("99", cut.FindAll("tbody tr")[1].QuerySelectorAll("td")[1].TextContent.Trim());
+        Assert.Empty(cut.FindAll("td.quasar-table-changed, td.quasar-table-changed-b"));
     }
 
     [Fact]
@@ -406,6 +415,15 @@ public sealed class QuasarTableFamilyTests
     public void ACopiedCellCannotRunAsAFormula()
     {
         Assert.Equal("'=SUM(A1)", QuasarCsv.TsvCell("=SUM(A1)"));
+        Assert.Equal("'@SUM(A1)", QuasarCsv.TsvCell("@SUM(A1)"));
+        Assert.Equal("'+cmd", QuasarCsv.TsvCell("+cmd"));
+        Assert.Equal("'-1+1", QuasarCsv.TsvCell("-1+1"));
+
+        // A quote in front does not stop a formula; the defused cell has a quote in it, so it is quoted for the paste.
+        Assert.Equal("\"'\"\"=1+1\"", QuasarCsv.TsvCell("\"=1+1"));
+
+        // A signed number is data and stays as it is.
+        Assert.Equal("-5", QuasarCsv.TsvCell("-5"));
         Assert.Equal("a b c", QuasarCsv.TsvCell("a\tb\nc"));
         Assert.Equal(string.Empty, QuasarCsv.TsvCell(null));
     }
@@ -546,6 +564,7 @@ public sealed class QuasarTableFamilyTests
 
         cut.Render(p => p.Add(x => x.Class, "one"));
         cut.Render(p => p.Add(x => x.Class, "two"));
+        await QuasarFieldClock.SettleAsync(cut);
 
         Assert.Equal(before, calls);
     }
@@ -563,6 +582,10 @@ public sealed class QuasarTableFamilyTests
 
         await cut.WaitForAssertionAsync(() => Assert.Contains("Could not load the table.", cut.Markup, StringComparison.Ordinal));
         Assert.IsType<InvalidOperationException>(reported);
+
+        // The exception text ("down") is for the page's own handler and the log, not for the markup.
+        Assert.DoesNotContain("InvalidOperationException", cut.Markup, StringComparison.Ordinal);
+        Assert.DoesNotContain(">down<", cut.Markup, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -594,8 +617,11 @@ public sealed class QuasarTableFamilyTests
             .Add(x => x.Virtualize, true)
             .Add(x => x.HeaderContent, Columns(new Col<Server>(s => s.Name))));
 
-        // Drawn without windowing: every record heads a column.
+        // Drawn without windowing: every record heads a column, with no window marks and no spacers.
         await cut.WaitForAssertionAsync(() => Assert.Contains(Servers[^1].Name, cut.Markup, StringComparison.Ordinal));
+        Assert.Equal(Servers.Length, cut.FindAll("thead th[scope=col]:not(.quasar-compare-corner):not(.quasar-compare-total)").Count);
+        Assert.Empty(cut.FindAll("thead th[data-quasar-win-index]"));
+        Assert.Empty(cut.FindAll(".quasar-window-spacer"));
         Assert.Contains(capture.Messages, message => message.Contains("Virtualize needs Items", StringComparison.Ordinal));
     }
 

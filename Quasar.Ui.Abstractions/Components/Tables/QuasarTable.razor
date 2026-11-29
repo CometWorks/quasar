@@ -28,7 +28,7 @@
             }
 
             <CascadingValue Value="this" IsFixed="true">
-            <CascadingValue Name="QuasarTableHiddenColumns" Value="_hiddenView">
+            <CascadingValue Name="QuasarTableHiddenColumns" Value="_hiddenTitles">
                 @if (HeaderContent is not null)
                 {
                     <thead>
@@ -47,7 +47,8 @@
 
                                 @foreach (var run in GroupHeadings())
                                 {
-                                    <th scope="colgroup" colspan="@run.Count" class="quasar-table-groupheading">@run.Title</th>
+                                    @* A part of a group whose columns a narrow screen hides carries their class and goes with them. *@
+                                    <th scope="colgroup" colspan="@run.Count" class="@GroupHeadingClass(run.Priority)">@if (run.ShowsTitle) { @run.Title } else if (run.Title is not null) { <span class="quasar-sr-only">@run.Title</span> }</th>
                                 }
                             </tr>
                         }
@@ -107,6 +108,7 @@
                                         aria-rowindex="@(rowIndex + 1 + HeaderRowCount)"
                                         class="@RowClassFor(windowItem, windowSelected, false)"
                                         data-quasar-row-click="@RowClickMarker"
+                                        data-quasar-editing="@EditingMarker(windowItem)"
                                         @onkeydown="EditKey(windowItem)"
                                         @attributes="RowAttributesFor(windowItem)">
                                         @RowCells(windowItem, windowSelected, -1)
@@ -154,6 +156,7 @@
                                 <tr @key="key"
                                     class="@RowClassFor(item, selected, expanded)"
                                     data-quasar-row-click="@RowClickMarker"
+                                    data-quasar-editing="@EditingMarker(item)"
                                     @onkeydown="EditKey(item)"
                                     @ondragover:preventDefault="@(Rich is { CanMoveRows: true })"
                                     @ondrop="RowDrop(index)"
@@ -193,6 +196,7 @@
                 else if (OwnsColumns && Rich is { HasAggregates: true } totals)
                 {
                     var sums = totals.AggregateTexts();
+                    var labelColumn = totals.TotalLabelColumn(_ordered, sums);
                     <tfoot>
                         <tr class="quasar-table-foot">
                             @if (SelectionMode != QuasarTableSelectionMode.None)
@@ -205,10 +209,9 @@
                                 <td></td>
                             }
 
-                            @for (var position = 0; position < _ordered.Count; position++)
+                            @foreach (var column in _ordered)
                             {
-                                var column = _ordered[position];
-                                <td @key="column" class="@column.AlignClass" hidden="@_hiddenView.Contains(column.Title)">@(sums.TryGetValue(column, out var total) ? total : position == 0 ? totals.TotalLabel : null)</td>
+                                <td @key="column" class="@column.AlignClass" hidden="@_hiddenView.Contains(column.ViewName)">@(sums.TryGetValue(column, out var total) ? total : ReferenceEquals(column, labelColumn) ? totals.TotalLabel : null)</td>
                             }
                         </tr>
                     </tfoot>
@@ -301,13 +304,25 @@
     // A plain table has no edit form and no row drop target; the grid supplies both.
     private EventCallback<KeyboardEventArgs> EditKey(T item) => Rich is { } grid ? grid.EditKeyHandler(item) : default;
 
+    // Marks the row in its edit form, whose Escape ends the edit. A dialog around the table reads the mark, so that Escape is
+    // not also a request to close the dialog.
+    private string? EditingMarker(T item) => Rich is { EditTemplate: not null } grid && grid.IsEditing(item) ? "true" : null;
+
+    // A group heading's class, with the priority class of its columns so a narrow screen hides it with them.
+    private static string GroupHeadingClass(int priority) => priority switch
+    {
+        2 => "quasar-table-groupheading quasar-table-p2",
+        3 => "quasar-table-groupheading quasar-table-p3",
+        _ => "quasar-table-groupheading",
+    };
+
     private EventCallback<DragEventArgs> RowDrop(int index) => Rich is { } grid ? grid.RowDropHandler(index) : default;
 
     // The cells of one row for columns that own their cells. They are plain elements, because the table draws them itself.
     private RenderFragment OwnedCells(T item) => @<text>
         @foreach (var column in _ordered)
         {
-            <td @key="column" class="@column.AlignClass @(Rich?.ChangedClass(item, column))" data-label="@column.Title" hidden="@_hiddenView.Contains(column.Title)">@column.Cell!(item)</td>
+            <td @key="column" class="@column.AlignClass @(Rich?.ChangedClass(item, column))" data-label="@column.Title" hidden="@_hiddenView.Contains(column.ViewName)">@column.Cell!(item)</td>
         }
     </text>;
 }

@@ -3,6 +3,7 @@
 @using Microsoft.AspNetCore.Components.Web
 @using Microsoft.JSInterop
 @inject IJSRuntime Js
+@inject IServiceProvider Services
 
 <div class="quasar-calendar @(ShowWeekNumbers ? "has-week-numbers" : null) @Class" role="group" aria-label="@Label" @attributes="AdditionalAttributes">
     <div class="quasar-calendar-head">
@@ -32,6 +33,7 @@
         <tbody>
             @{
                 var grid = CurrentGrid();
+                var today = Today;
             }
             @for (var row = 0; row < grid.Rows.Count; row++)
             {
@@ -54,11 +56,11 @@
                             <td role="gridcell" aria-selected="@(selected ? "true" : "false")">
                                 <button type="button"
                                         id="@DayId(day)"
-                                        class="quasar-calendar-day @(selected ? "is-selected" : null) @(disabled ? "is-disabled" : null) @(day == Today ? "is-today" : null)"
+                                        class="quasar-calendar-day @(selected ? "is-selected" : null) @(disabled ? "is-disabled" : null) @(day == today ? "is-today" : null)"
                                         tabindex="@(day == _focus ? "0" : "-1")"
-                                        aria-label="@day.ToString("D", Culture)"
+                                        aria-label="@day.ToString("D", DisplayCulture)"
                                         aria-disabled="@(disabled ? "true" : null)"
-                                        aria-current="@(day == Today ? "date" : null)"
+                                        aria-current="@(day == today ? "date" : null)"
                                         @onclick="() => PickAsync(day)">@day.Day.ToString(Culture)</button>
                             </td>
                         }
@@ -137,11 +139,58 @@
 
     private static CultureInfo Culture => CultureInfo.CurrentCulture;
 
-    private static DateOnly Today => DateOnly.FromDateTime(TimeProvider.System.GetLocalNow().DateTime);
+    private TimeProvider? _clock;
+
+    // "Today" comes from the app's clock (AddQuasarUi registers TimeProvider.System, tests register a fake one); a host that
+    // registers none uses the system clock.
+    private TimeProvider Clock => _clock ??= Services.GetService(typeof(TimeProvider)) as TimeProvider ?? TimeProvider.System;
+
+    private DateOnly Today => DateOnly.FromDateTime(Clock.GetLocalNow().DateTime);
 
     private DayOfWeek StartOfWeek => FirstDayOfWeek ?? Culture.DateTimeFormat.FirstDayOfWeek;
 
-    private string Title => _month.ToString("MMMM yyyy", Culture);
+    // The grid is Gregorian, so the title and the day names are written with the Gregorian calendar too. A culture whose own
+    // calendar is another one (Hijri, Persian, Thai Buddhist) would otherwise show a month and year that do not match the days.
+    // The culture is copied once per culture, with a Gregorian calendar the culture offers; one that offers none keeps the
+    // invariant culture's month names.
+    private CultureInfo? _displayFor;
+    private CultureInfo? _display;
+
+    private CultureInfo DisplayCulture
+    {
+        get
+        {
+            var culture = Culture;
+            if (ReferenceEquals(culture, _displayFor) && _display is not null)
+                return _display;
+
+            _displayFor = culture;
+            return _display = GregorianCopy(culture);
+        }
+    }
+
+    private static CultureInfo GregorianCopy(CultureInfo culture)
+    {
+        if (culture.DateTimeFormat.Calendar is GregorianCalendar)
+            return culture;
+
+        var copy = (CultureInfo)culture.Clone();
+        var gregorian = Array.Find(culture.OptionalCalendars, static calendar => calendar is GregorianCalendar);
+        if (gregorian is null)
+            return CultureInfo.InvariantCulture;
+
+        try
+        {
+            copy.DateTimeFormat.Calendar = gregorian;
+            return copy;
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            return CultureInfo.InvariantCulture;
+        }
+    }
+
+    private string Title => _month.ToString("MMMM yyyy", DisplayCulture);
 
     private string DayId(DateOnly day) => $"quasar-cal-{_id}-{day.ToString("yyyyMMdd", CultureInfo.InvariantCulture)}";
 

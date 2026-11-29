@@ -151,6 +151,9 @@
     private int _syncedActive = -1;
     private bool _isDisposed;
     private string _announcement = string.Empty;
+
+    // True once a render has drawn the live region empty since the last search cleared it.
+    private bool _clearDrawn = true;
     private readonly string _anchorName = $"--quasar-autocomplete-{Guid.NewGuid():n}";
     private string? _idsOf;
     private string _listId = string.Empty;
@@ -314,6 +317,9 @@
     /// <inheritdoc />
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (_announcement.Length == 0)
+            _clearDrawn = true;
+
         if (_open == _syncedOpen && _active == _syncedActive)
             return;
 
@@ -349,8 +355,10 @@
         CancelSearch();
 
         // The live region only speaks when its text changes, so the last message is cleared and the next search speaks
-        // again even when it gives the same text.
+        // again even when it gives the same text. The cleared region must be drawn for that: see AnnounceResultAsync.
+        var spoken = _announcement;
         _announcement = string.Empty;
+        _clearDrawn = false;
         if (SearchAsync is null || text.Length < MinCharacters || Disabled || ReadOnly)
         {
             // Suggestions for text that is gone must not come back with the arrow keys.
@@ -403,7 +411,7 @@
                 ClearItems();
                 _phase = Phase.Failed;
                 _open = HasFailedRow;
-                Announce(FailedText);
+                await AnnounceResultAsync(FailedText, spoken, token);
             }
 
             return;
@@ -415,14 +423,31 @@
         {
             _phase = Phase.Results;
             _open = true;
-            Announce(QuasarText.Format(ResultsText, "Suggestions: {0}", _items.Count));
+            await AnnounceResultAsync(QuasarText.Format(ResultsText, "Suggestions: {0}", _items.Count), spoken, token);
         }
         else
         {
             _phase = Phase.Empty;
             _open = HasEmptyRow;
-            Announce(string.IsNullOrEmpty(EmptyText) ? QuasarText.Format(ResultsText, "Suggestions: {0}", 0) : EmptyText);
+            await AnnounceResultAsync(
+                string.IsNullOrEmpty(EmptyText) ? QuasarText.Format(ResultsText, "Suggestions: {0}", 0) : EmptyText, spoken, token);
         }
+    }
+
+    // Announces a search's result. When it repeats what the region said before and nothing has drawn the cleared region yet
+    // (no pause, and a search that answered at once), the handler yields once first: the event's render then draws the
+    // region empty, so the repeated text is a change the screen reader announces.
+    private async Task AnnounceResultAsync(string? text, string spoken, CancellationToken token)
+    {
+        text ??= string.Empty;
+        if (!_clearDrawn && text.Length > 0 && string.Equals(text, spoken, StringComparison.Ordinal))
+        {
+            await Task.Yield();
+            if (_isDisposed || token.IsCancellationRequested)
+                return;
+        }
+
+        Announce(text);
     }
 
     // Shows the searching row when the search is still running after SearchingDelay.
@@ -518,8 +543,10 @@
         Close();
     }
 
-    private void Announce(string text)
+    private void Announce(string? text)
     {
+        // A text parameter set to null announces nothing.
+        text ??= string.Empty;
         if (!string.Equals(_announcement, text, StringComparison.Ordinal))
             _announcement = text;
     }

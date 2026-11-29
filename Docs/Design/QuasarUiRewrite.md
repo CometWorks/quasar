@@ -31,9 +31,11 @@ Built-in route components load with the WASM application. At startup the browser
 Long operations use the shared native `QuasarOperationLoader`: a named activity,
 live status, elapsed time and a progress bar. Percentages come only from reported
 progress; elapsed time never generates an estimated percentage. At 30 seconds,
-the loader adds a long-operation note. This covers cluster setup, maintenance and
-conversion, Host enrollment, managed runtime installation on Dashboard and Updates,
-private .NET SDK installation, UI plugin changes and service shutdown. Restart
+the loader adds a long-operation note. It is used for cluster maintenance and partition
+reads, managed runtime installation on Dashboard and Updates (and the fleet preparation
+panel), importing an existing server, private .NET SDK installation and UI plugin
+changes. Cluster setup and conversion and Host enrollment still show a MudBlazor
+progress bar, and the service shutdown overlay shows a message without a loader. Restart
 feedback remains in browser JavaScript so it survives the worker stopping; its
 progress bar counts completed restart stages alongside the existing status and
 elapsed time. During a planned restart it also suppresses the normal reconnect
@@ -195,14 +197,16 @@ and snackbar call sites. The native dialog and toast hosts are the preferred
 target for new UI and for plugin integrations; the Mud dependency is removed
 only after the remaining consumers and installed plugin binaries migrate.
 
-The native control kit in `Quasar.Ui.Abstractions` now has a control for every MudBlazor component the
-dashboard still uses: buttons, fields (text and number with adornments and a clear button, select and
+The native control kit in `Quasar.Ui.Abstractions` now has a control for nearly every MudBlazor component the
+dashboard still uses (`MudLink` and `MudSpacer` have no native counterpart yet; the plan leaves them to a plain `<a>` or `NavLink` and to CSS, and the dialog is a service, not a control): buttons, fields (text and number with adornments and a clear button, select and
 multi-select, date, time, masked, one-time code, autocomplete, checkbox, switch, radio), tables with row
 selection, filters and a column menu, menus and popovers, tabs, disclosures, steppers, a reorderable list,
 chips, tooltips, notices, progress and loaders, and the grid and spacing classes that replace MudBlazor's
-layout and utility classes. `QuasarColor` parses and formats CSS colors in place of `MudColor`. The
-navigation drawer of the shell is the shared `QuasarDrawer`. No page or dialog has moved to these controls
-yet.
+layout and utility classes. `QuasarColor` is available to parse and format CSS colors in place of `MudColor`; the Appearance color field still uses `MudColor`. The
+navigation drawer of the shell is the shared `QuasarDrawer`. Pages and dialogs already use
+`QuasarIcon`, `QuasarIconButton`, `QuasarProgress` and `QuasarOperationLoader` (and the drawer's
+`QuasarDrawerToggle`), and the dialog host, toast host and message box are native. No page or dialog
+uses the other controls (buttons, fields, tables, menus, tabs and so on) yet.
 
 Focused verification passes 36 core component/service tests, including exact-default
 palette migration, custom-color preservation, live fleet totals, view switching,

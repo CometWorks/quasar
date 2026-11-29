@@ -14,7 +14,8 @@
         </span>
     }
 
-    <div id="@FieldId"
+    <div @attributes="AdditionalAttributes"
+         id="@FieldId"
          class="quasar-chip-group-items"
          role="group"
          aria-labelledby="@(string.IsNullOrWhiteSpace(Label) ? null : LabelId)"
@@ -62,23 +63,24 @@
     {
         base.OnParametersSet();
         _options = Items as IReadOnlyList<QuasarOption<T>> ?? Items?.ToList() ?? [];
+
+        // The page may have changed the list in place (same list, an item replaced) before it drew again, so the set is
+        // built again from the list as it is now.
+        _selectedSource = null;
     }
 
     private HashSet<T>? _selectedSet;
     private IReadOnlyList<T>? _selectedSource;
-    private int _selectedSnapshotCount;
 
-    // One set per list the field holds, built when the list changes.
+    // One set per list the field holds, built when the list changes and on each parameter set, not for every chip.
     private bool IsSelected(T value)
     {
         if (CurrentValue is not { Count: > 0 } selected)
             return false;
 
-        // A list that the caller changes in place keeps its identity but not its length.
-        if (!ReferenceEquals(selected, _selectedSource) || selected.Count != _selectedSnapshotCount)
+        if (!ReferenceEquals(selected, _selectedSource))
         {
             _selectedSource = selected;
-            _selectedSnapshotCount = selected.Count;
             _selectedSet = [.. selected];
         }
 

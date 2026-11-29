@@ -221,35 +221,36 @@ public sealed class QuasarAutocompleteTests
         // really arrives after the blur: the component itself must drop it.
         using var cut = context.Render<QuasarAutocomplete>(p => p
             .Add(x => x.DebounceMilliseconds, 0)
-            .Add(x => x.SearchAsync, (text, token) =>
+            .Add(x => x.SearchAsync, async (text, token) =>
             {
                 started.TrySetResult();
-                return release.Task;
+                return await release.Task.WaitAsync(QuasarTestWait.Gate, TimeProvider.System, CancellationToken.None);
             }));
 
         // Typing returns only when the search does, so the task is kept and the search is released from here.
         var typing = cut.Find("input").InputAsync("/s");
-        await started.Task.WaitAsync(QuasarTestWait.Gate);
+        await started.Task.WaitAsync(QuasarTestWait.Gate, TimeProvider.System);
         await cut.Find("input").TriggerEventAsync("onblur", new FocusEventArgs());
         release.SetResult(Commands);
-        await typing.WaitAsync(QuasarTestWait.Gate);
+        await typing.WaitAsync(QuasarTestWait.Gate, TimeProvider.System);
 
         Assert.Equal("false", cut.Find("input").GetAttribute("aria-expanded"));
         Assert.Empty(cut.FindAll("li[role=option]"));
     }
 
     [Fact]
-    public void AFailingSearchShowsNoSuggestionsAndDoesNotThrow()
+    public async Task AFailingSearchShowsNoSuggestionsAndDoesNotThrow()
     {
-        using var context = new BunitContext();
-        context.JSInterop.Mode = JSRuntimeMode.Loose;
+        await using var context = QuasarFieldClock.Context(out _);
         using var cut = context.Render<QuasarAutocomplete>(p => p
+            .Add(x => x.DebounceMilliseconds, 0)
             .Add(x => x.SearchAsync, (text, token) => throw new InvalidOperationException("backend down")));
 
-        cut.Find("input").Input("/s");
+        // No search pause on the fake clock, so the failed search has finished when the input event returns.
+        await cut.Find("input").InputAsync("/s");
 
         // The failure is shown as a status row, not as a suggestion; the typed text stays.
-        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll("li.is-failed")));
+        Assert.NotEmpty(cut.FindAll("li.is-failed"));
         Assert.Empty(cut.FindAll("li[role=option]"));
         Assert.Equal("/s", cut.Find("input").GetAttribute("value"));
     }
@@ -316,15 +317,17 @@ public sealed class QuasarAutocompleteTests
         await using var context = QuasarFieldClock.Context(out var time);
         using var cut = context.Render<QuasarAutocomplete>(parameters => parameters
             .Add(p => p.ReadOnly, true)
-            .Add(p => p.SearchAsync, async (text, token) => { searches++; return await Search(text, token); }));
+            .Add(p => p.SearchAsync, async (text, token) => { Interlocked.Increment(ref searches); return await Search(text, token); }));
 
-        await cut.Find("input").InputAsync("/sa");
-
-        // The default 150 ms search pause (and any searching row) has passed before the check.
+        // If the read-only guard ever failed, the handler would wait out the default 150 ms search pause on the fake clock, so
+        // the task is kept, the clock is moved past the pause (and any searching row), and only then is the task awaited.
+        var typing = cut.Find("input").InputAsync("/sa");
+        await QuasarFieldClock.SettleAsync(cut);
         time.Advance(TimeSpan.FromSeconds(10));
+        await typing.WaitAsync(QuasarTestWait.Gate, TimeProvider.System);
         await QuasarFieldClock.SettleAsync(cut);
 
-        Assert.Equal(0, searches);
+        Assert.Equal(0, Volatile.Read(ref searches));
         Assert.Empty(cut.FindAll("li[role=option]"));
     }
 }

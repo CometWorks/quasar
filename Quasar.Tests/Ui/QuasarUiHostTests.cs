@@ -16,50 +16,60 @@ public sealed class QuasarUiHostTests
     [Fact]
     public async Task DialogHostRendersNativeDialogAndCallsShow()
     {
-        using var context = CreateContext();
-        var cut = context.Render<QuasarDialogHost>();
+        await using var context = CreateContext();
+        using var cut = context.Render<QuasarDialogHost>();
         var dialogs = context.Services.GetRequiredService<IQuasarDialogService>();
 
         var reference = await dialogs.ShowAsync<HostTestDialog>("Host dialog");
-        cut.WaitForAssertion(() =>
+        await cut.WaitForAssertionAsync(() =>
         {
             var dialog = cut.Find("dialog");
             Assert.Equal("Host dialog", dialog.GetAttribute("aria-label"));
             Assert.Contains("quasar-dialog", dialog.ClassList);
             Assert.Contains("<p>Host dialog content</p>", cut.Markup);
         });
-        Assert.Contains(context.JSInterop.Invocations, invocation => invocation.Identifier == "quasarUi.dialogs.show");
+
+        // The host asks the script to show the dialog after the render that drew it, so the call is waited for too.
+        await cut.WaitForAssertionAsync(() =>
+            Assert.Contains(context.JSInterop.Invocations, invocation => invocation.Identifier == "quasarUi.dialogs.show"));
 
         reference.Close(QuasarDialogResult.Ok("done"));
-        cut.WaitForAssertion(() =>
+        await cut.WaitForAssertionAsync(() =>
             Assert.Contains(context.JSInterop.Invocations, invocation => invocation.Identifier == "quasarUi.dialogs.close"));
 
         // The JS runtime bridge raises the native close event from the close
         // invocation, so the host removes the dialog without a manual callback.
-        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("dialog")));
+        await cut.WaitForAssertionAsync(() => Assert.Empty(cut.FindAll("dialog")));
         var result = await Bounded(reference.Result);
         Assert.False(result.Canceled);
         Assert.Equal("done", result.Data);
     }
 
     [Fact]
-    public void DialogHostAppliesOptions()
+    public async Task DialogHostAppliesOptions()
     {
-        using var context = CreateContext();
-        var cut = context.Render<QuasarDialogHost>();
+        await using var context = CreateContext();
+        using var cut = context.Render<QuasarDialogHost>();
         var dialogs = context.Services.GetRequiredService<IQuasarDialogService>();
 
-        _ = cut.InvokeAsync(() => dialogs.ShowAsync<HostTestDialog>("Custom",
-            options: new QuasarDialogOptions
-            {
-                Class = "custom-dialog",
-                Style = "--quasar-dialog-radius: 12px;",
-                MaxWidth = QuasarDialogWidth.Large,
-                FullWidth = true,
-            }));
-
-        cut.WaitForAssertion(() =>
+        // The call starts on the renderer's dispatcher and its task is kept, so a failure is shown by the wait below.
+        Task<IQuasarDialogReference>? shown = null;
+        await cut.InvokeAsync(() =>
         {
+            shown = dialogs.ShowAsync<HostTestDialog>("Custom",
+                options: new QuasarDialogOptions
+                {
+                    Class = "custom-dialog",
+                    Style = "--quasar-dialog-radius: 12px;",
+                    MaxWidth = QuasarDialogWidth.Large,
+                    FullWidth = true,
+                });
+        });
+
+        await cut.WaitForAssertionAsync(() =>
+        {
+            // A call that threw shows its own error here, not a wait that ran out.
+            Assert.False(shown!.IsFaulted, shown.Exception?.ToString());
             var dialog = cut.Find("dialog");
             Assert.Contains("custom-dialog", dialog.ClassList);
             Assert.Contains("quasar-dialog-width-lg", dialog.ClassList);
@@ -69,16 +79,16 @@ public sealed class QuasarUiHostTests
     }
 
     [Fact]
-    public void ToastHostRendersSeverityRolesAndDismisses()
+    public async Task ToastHostRendersSeverityRolesAndDismisses()
     {
-        using var context = CreateContext();
-        var cut = context.Render<QuasarToastHost>();
+        await using var context = CreateContext();
+        using var cut = context.Render<QuasarToastHost>();
         var toasts = context.Services.GetRequiredService<IQuasarToastService>();
 
         toasts.Add("A success", QuasarSeverity.Success, options => options.Duration = TimeSpan.FromMinutes(1));
         toasts.Add("A failure", QuasarSeverity.Error, options => options.Duration = TimeSpan.FromMinutes(1));
 
-        cut.WaitForAssertion(() =>
+        await cut.WaitForAssertionAsync(() =>
         {
             Assert.Equal(2, cut.FindAll(".quasar-toast").Count);
             Assert.Single(cut.FindAll("[role='status']"));
@@ -93,9 +103,9 @@ public sealed class QuasarUiHostTests
         Assert.Equal(-1, items[1].Instance.Order);
 
         // DOM order is oldest first; the failure toast is the second one.
-        cut.FindAll("button[aria-label='Dismiss notification']")[1].Click();
+        await cut.FindAll("button[aria-label='Dismiss notification']")[1].ClickAsync();
 
-        cut.WaitForAssertion(() =>
+        await cut.WaitForAssertionAsync(() =>
         {
             Assert.Single(cut.FindAll(".quasar-toast"));
             Assert.Contains("A success", cut.Markup);
@@ -105,25 +115,25 @@ public sealed class QuasarUiHostTests
     [Fact]
     public async Task NativeDismissWithoutCloseRequestCancelsResult()
     {
-        using var context = CreateContext();
-        var cut = context.Render<QuasarDialogHost>();
+        await using var context = CreateContext();
+        using var cut = context.Render<QuasarDialogHost>();
         var dialogs = context.Services.GetRequiredService<IQuasarDialogService>();
 
         var reference = await dialogs.ShowAsync<HostTestDialog>("Dismissed");
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("dialog")));
+        await cut.WaitForAssertionAsync(() => Assert.Single(cut.FindAll("dialog")));
 
         await cut.InvokeAsync(() =>
             cut.FindComponent<QuasarDialogInstanceHost>().Instance.OnNativeClosedAsync("dismissed"));
 
-        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("dialog")));
+        await cut.WaitForAssertionAsync(() => Assert.Empty(cut.FindAll("dialog")));
         Assert.True((await Bounded(reference.Result)).Canceled);
     }
 
     [Fact]
     public async Task FailedShowCompletesDialogAsCanceled()
     {
-        using var context = CreateContext();
-        var cut = context.Render<QuasarDialogHost>();
+        await using var context = CreateContext();
+        using var cut = context.Render<QuasarDialogHost>();
         var dialogs = context.Services.GetRequiredService<IQuasarDialogService>();
         context.JSInterop.SetupVoid("quasarUi.dialogs.show", _ => true).SetException(new JSException("boom"));
 
@@ -133,14 +143,14 @@ public sealed class QuasarUiHostTests
         // host drew the dialog, tried to show it and gave up. Then the dialog must be gone.
         Assert.True((await Bounded(reference.Result)).Canceled);
         Assert.Contains(context.JSInterop.Invocations, invocation => invocation.Identifier == "quasarUi.dialogs.show");
-        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("dialog")));
+        await cut.WaitForAssertionAsync(() => Assert.Empty(cut.FindAll("dialog")));
     }
 
     [Fact]
     public async Task DialogHostForwardsOptionsToJavaScript()
     {
-        using var context = CreateContext();
-        var cut = context.Render<QuasarDialogHost>();
+        await using var context = CreateContext();
+        using var cut = context.Render<QuasarDialogHost>();
         var dialogs = context.Services.GetRequiredService<IQuasarDialogService>();
 
         _ = await cut.InvokeAsync(() => dialogs.ShowAsync<HostTestDialog>("Options",
@@ -155,7 +165,11 @@ public sealed class QuasarUiHostTests
                 DefaultFocus = QuasarDialogFocus.Dialog,
             }));
 
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("dialog")));
+        await cut.WaitForAssertionAsync(() => Assert.Single(cut.FindAll("dialog")));
+
+        // The show call is made after the render that drew the dialog, so it is waited for before it is read.
+        await cut.WaitForAssertionAsync(() =>
+            Assert.Contains(context.JSInterop.Invocations, invocation => invocation.Identifier == "quasarUi.dialogs.show"));
         var show = context.JSInterop.Invocations.Last(invocation => invocation.Identifier == "quasarUi.dialogs.show");
         var payload = show.Arguments[1]!;
         var type = payload.GetType();
@@ -222,7 +236,13 @@ public sealed class QuasarUiHostTests
         });
 
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".quasar-toast")));
-        Assert.DoesNotContain("<img", cut.Markup);
+        Assert.DoesNotContain("<img", cut.Markup, StringComparison.Ordinal);
+
+        // The hostile text is drawn as text in the fallback icon span: no image element, no event attribute, and the icon
+        // is kept (it is not dropped).
+        Assert.Empty(cut.FindAll("img"));
+        Assert.Empty(cut.FindAll("[onerror]"));
+        Assert.Equal("</svg><img src=x onerror=alert(1)>", cut.Find("span.quasar-toast-icon").TextContent);
     }
 
     [Fact]
@@ -333,7 +353,7 @@ public sealed class QuasarUiHostTests
         using var cut = context.Render<QuasarDialogHost>();
         var dialogs = context.Services.GetRequiredService<IQuasarDialogService>();
 
-        _ = dialogs.ShowMessageBoxAsync(
+        var shown = dialogs.ShowMessageBoxAsync(
             "<img src=x onerror=alert(1)>",
             "<script>alert(1)</script>",
             "<b>Yes</b>",
@@ -342,6 +362,7 @@ public sealed class QuasarUiHostTests
 
         await cut.WaitForAssertionAsync(() =>
         {
+            Assert.False(shown.IsFaulted, shown.Exception?.ToString());
             Assert.Empty(cut.FindAll("img"));
             Assert.Empty(cut.FindAll("script"));
             Assert.Empty(cut.FindAll("b"));

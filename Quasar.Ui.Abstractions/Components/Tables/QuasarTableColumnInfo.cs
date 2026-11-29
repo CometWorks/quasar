@@ -8,6 +8,36 @@ internal sealed class QuasarTableColumnInfo<T>
 
     public string Title { get; set; } = string.Empty;
 
+    /// <summary>
+    /// The name the user's view (hidden columns, column order, the saved view) knows the column by: its title, or for a column
+    /// in a <see cref="QuasarTableColumnGroup"/> the group's title and its own, so "CPU › Max" and "RAM › Max" are two columns.
+    /// </summary>
+    public string ViewName
+    {
+        get
+        {
+            if (string.IsNullOrEmpty(Group))
+                return Title;
+
+            // Read for every cell of every drawn row, so the joined name is made once per title and group.
+            if (_viewName is null || !ReferenceEquals(_viewNameTitle, Title) || !ReferenceEquals(_viewNameGroup, Group))
+            {
+                _viewNameTitle = Title;
+                _viewNameGroup = Group;
+                _viewName = Group + " › " + Title;
+            }
+
+            return _viewName;
+        }
+    }
+
+    private string? _viewName;
+    private string? _viewNameTitle;
+    private string? _viewNameGroup;
+
+    /// <summary>How important the column is on a narrow screen: 1 is always shown, 2 and 3 are hidden on narrower screens.</summary>
+    public int Priority { get; set; } = 1;
+
     public bool Hideable { get; set; } = true;
 
     public Func<T, string?>? FilterBy { get; set; }

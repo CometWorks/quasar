@@ -32,8 +32,8 @@ dialogs, accessible toasts, and the active palette without a MudBlazor or
 `Quasar.Client` reference. The same assembly provides the `QuasarInlineNotice`
 component; add `@using Quasar.Ui.Components` for the component and
 `@using Quasar.Ui` for `QuasarSeverity`, then use it for inline page notices in
-core pages or plugin pages. `AdditionalAttributes` forwards `id`, `data-*`, and
-extra `aria-*`; `Class`, `Style`, `role`, and `aria-atomic` stay component-owned.
+core pages or plugin pages. `AdditionalAttributes` forwards every attribute except
+`class`, `style`, `role`, and `aria-atomic`, which stay component-owned (use `Class`, `Style` and `Role`).
 `Role` overrides the severity default; use `Role="status"` for a static warning
 that should not interrupt. The component renders its live region before the
 content, so a dynamically inserted notice can be announced.
@@ -44,7 +44,8 @@ the page interactive and shows a keyboard-operable drag handle by default;
 A cancellation token supplied to `Show`/`ShowAsync` is observed for the dialog's
 lifetime: canceling it before the dialog opens returns a canceled result, and
 canceling it while the dialog is open closes it with a canceled result.
-Per-call `Class`/`Style`, the documented
+Per-call `Class`/`Style` (trusted CSS from the plugin: do not pass untrusted input,
+because CSS can load external URLs and reposition content in the dashboard shell), the documented
 `--quasar-dialog-*`, `--quasar-toast-*` and `--quasar-notice-accent` tokens, and
 the public `.quasar-dialog`/`.quasar-toast`/`.quasar-notice` classes cover
 plugin-specific styling. Plugins that do not use the shared hosts keep the
@@ -298,14 +299,14 @@ The QuasarHub installer always writes to `{install}/Plugins`. If you point `Quas
 
 ## Native UI kit for plugins
 
-The dashboard's native controls ship in `Quasar.Ui.Abstractions.dll`, so a browser plugin can use the same buttons, fields, tables, tabs and menus as the dashboard without MudBlazor, and the same notices from `Quasar.Ui.Components`. Controls are in `Quasar.Ui.Components`; shared vocabulary (`QuasarTone`, `QuasarVariant`, `QuasarSize`) is in `Quasar.Ui`. Text and number fields commit on change; set `Immediate` to commit while typing, after a short pause. Field validation is asynchronous and can return several messages; `QuasarForm` aggregates validity and dirty state. Tables take in-memory `Items` or a `LoadData` callback, scroll sideways on narrow screens, and can stack rows into labelled cards instead. The kit also has multi-select, date, time, masked, one-time code, slider, rating and file upload fields, an autocomplete, badges, avatars, cards, steppers, a tree view, a carousel, a drawer and app bar, and table row selection, filters and a column menu. Fields can show warnings and information as well as errors, and a form can wait for asynchronous rules before it submits. Menus and popovers report whether they are open, tables can add a class or attributes to a row and let people choose the rows per page, and a selectable list, tooltips that can be shown from code, tabs that guard unsaved changes and steppers that check their steps before moving on are included. Styles come from the host's `quasar-ui.css`, and its `quasar-ui.js` adds keyboard handling for tabs, menus, tooltips, drawers and the other composite controls. See the "Native controls" section of `Docs/QuasarPluginSystem.md`.
+The dashboard's native controls ship in `Quasar.Ui.Abstractions.dll`, so a browser plugin can use the same buttons, fields, tables, tabs and menus as the dashboard without MudBlazor, and the same notices from `Quasar.Ui.Components`. Controls are in `Quasar.Ui.Components`; shared vocabulary (`QuasarTone`, `QuasarVariant`, `QuasarSize`) is in `Quasar.Ui`. Text and number fields commit on change; set `Immediate` to commit while typing, after a short pause. Field validation is asynchronous and can return several messages; `QuasarForm` aggregates validity and dirty state. Tables take in-memory `Items` or a `LoadData` callback, scroll sideways on narrow screens, and can stack rows into labelled cards instead. The kit also has multi-select, date, time, masked, one-time code, slider, rating and file upload fields, an autocomplete, badges, avatars, cards, steppers, a tree view, a carousel, a drawer and app bar, an accordion, context menus with submenus, chip and avatar groups, a skeleton table, a colour picker, a date-range field and a range slider, and table row selection, filters and a column menu. Fields can show warnings and information as well as errors, and a form can wait for asynchronous rules before it submits. Menus and popovers report whether they are open, tables can add a class or attributes to a row and let people choose the rows per page, and a selectable list, tooltips that can be shown from code, tabs that guard unsaved changes and steppers that check their steps before moving on are included. Styles come from the host's `quasar-ui.css`, and its `quasar-ui.js` adds keyboard handling for tabs, menus, tooltips, drawers and the other composite controls. See the "Native controls" section of `Docs/QuasarPluginSystem.md`.
 
 For layout, `QuasarGrid` holds `QuasarGridItem` blocks on a 12-column grid (`Xs`, `Sm`, `Md`, `Lg`, `Xl`, `Xxl`, the same breakpoints as MudBlazor's grid). By default the breakpoints follow the grid's own width, so a grid in a narrow plugin pane lays out for the pane; `FollowWindow` (or the host's `AddQuasarUi(..., configureGrid: g => g.FollowWindow = true)`) makes them follow the window. `Spacing` sets the gap in 4 px steps (default 3, 12 px), and `OnSizeChanged` tells page code when the grid moves into another size band, so it can change prompts, columns or layout. See `Docs/QuasarNativeControls.md`.
 
-A UI plugin built against Quasar v1.7.1.21 or v1.7.1.22 must be recompiled by its author before it works with this release if it uses either of these, otherwise the page or control that uses them fails to load:
+A UI plugin built against Quasar v1.7.1.25 or an earlier release must be recompiled by its author before it works with this release if it uses either of these, otherwise the page or control that uses them fails to load:
 
 - a field `Validation` rule: `QuasarValidator<T>` now returns `ValueTask<QuasarValidationResult>` instead of `Task<QuasarValidationResult>`;
-- `QuasarProgress`, `QuasarOperationLoader` or `StableRows<T>`: they moved from `Quasar.Components.Shared` to `Quasar.Ui.Components` (in `Quasar.Ui.Abstractions.dll`), and the old names are gone.
+- `QuasarProgress`, `QuasarOperationLoader` or `StableRows<T>`: they moved from `Quasar.Components.Shared` to `Quasar.Ui.Components` (in `Quasar.Ui.Abstractions.dll`), and `StableRows<T>` was also renamed `QuasarStableRows<T>`. The old names are gone. In a plugin, change `@using Quasar.Components.Shared` to `@using Quasar.Ui.Components` and `new StableRows<Row>(...)` to `new QuasarStableRows<Row>(...)`.
 
 The changes a plugin author makes are in the "UI migration and MudBlazor compatibility" section of `Docs/QuasarPluginSystem.md`.
 

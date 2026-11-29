@@ -43,7 +43,7 @@ public sealed class QuasarPickerExtrasTests
         var message = cut.Find("[aria-live=polite] .quasar-input-error");
         Assert.Contains("Enter a colour", message.TextContent, StringComparison.Ordinal);
         Assert.Equal("true", cut.Find(".quasar-colorpick-text").GetAttribute("aria-invalid"));
-        Assert.Contains(message.Id!, cut.Find(".quasar-colorpick-text").GetAttribute("aria-describedby")!.Split(' '));
+        Assert.Contains(message.Id!, cut.Find(".quasar-colorpick-text").GetAttribute("aria-describedby")!.Split(' '), StringComparer.Ordinal);
         Assert.False(cut.Instance.IsValid);
     }
 

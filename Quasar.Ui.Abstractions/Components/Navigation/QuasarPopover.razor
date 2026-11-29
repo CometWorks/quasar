@@ -96,7 +96,7 @@
 
     // A style passed in AdditionalAttributes would replace this one and un-anchor the panel, so it is
     // folded into it instead. Both are worked out when the attributes change, not on every render (the panel draws again
-    // each time it opens or closes).
+    // each time it opens or closes). Blazor passes a new dictionary on every parameter set, so they are compared by content.
     private IReadOnlyDictionary<string, object>? TriggerAttributes { get; set; }
 
     private string TriggerStyle { get; set; } = string.Empty;
@@ -105,7 +105,7 @@
 
     private void SplitTriggerAttributes()
     {
-        if (TriggerStyle.Length > 0 && ReferenceEquals(AdditionalAttributes, _attributesSeen))
+        if (TriggerStyle.Length > 0 && QuasarAttributes.Same(AdditionalAttributes, _attributesSeen))
             return;
 
         _attributesSeen = AdditionalAttributes;

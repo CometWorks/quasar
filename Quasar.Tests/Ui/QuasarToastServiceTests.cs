@@ -73,7 +73,7 @@ public sealed class QuasarToastServiceTests
     }
 
     [Fact]
-    public async Task ARepeatedToastStartsItsTimeAgain()
+    public void ARepeatedToastStartsItsTimeAgain()
     {
         var time = new FakeTimeProvider();
         using var service = new QuasarToastService(time, new QuasarToastHostOptions { PreventDuplicates = true });
@@ -88,15 +88,15 @@ public sealed class QuasarToastServiceTests
         service.Pause(id);
         Assert.Single(service.Snapshot);
 
-        // The timer started again at 4 s ends at 9 s, and the toast goes then.
+        // The timer started again at 4 s ends at 9 s, and the toast goes then. The fake clock runs a timer's callback inside
+        // Advance, so the toast is gone when Advance returns.
         service.Resume(id);
         time.Advance(TimeSpan.FromSeconds(1));
-        await WaitUntilAsync(() => service.Snapshot.Count == 0);
         Assert.Empty(service.Snapshot);
     }
 
     [Fact]
-    public async Task TimerRemovesToastUnlessInteractionIsRequired()
+    public void TimerRemovesToastUnlessInteractionIsRequired()
     {
         var time = new FakeTimeProvider();
         using var service = new QuasarToastService(time, new QuasarToastHostOptions());
@@ -104,14 +104,13 @@ public sealed class QuasarToastServiceTests
         service.Add("Sticky", QuasarSeverity.Warning, options => options.RequireInteraction = true);
 
         time.Advance(TimeSpan.FromSeconds(5));
-        await WaitUntilAsync(() => !service.Snapshot.Any(toast => toast.Message == "Timed"));
 
         Assert.DoesNotContain(service.Snapshot, toast => toast.Message == "Timed");
         Assert.Contains(service.Snapshot, toast => toast.Message == "Sticky");
     }
 
     [Fact]
-    public async Task PauseAndResumeKeepTheRemainingTime()
+    public void PauseAndResumeKeepTheRemainingTime()
     {
         var time = new FakeTimeProvider();
         using var service = new QuasarToastService(time, new QuasarToastHostOptions());
@@ -130,12 +129,11 @@ public sealed class QuasarToastServiceTests
 
         // It goes at 6 s, which only a timer that kept the remaining time does.
         time.Advance(TimeSpan.FromSeconds(1));
-        await WaitUntilAsync(() => service.Snapshot.Count == 0);
         Assert.Empty(service.Snapshot);
     }
 
     [Fact]
-    public async Task RepeatedResumeThenPauseKeepsToastVisible()
+    public void RepeatedResumeThenPauseKeepsToastVisible()
     {
         var time = new FakeTimeProvider();
         using var service = new QuasarToastService(time, new QuasarToastHostOptions());
@@ -157,7 +155,7 @@ public sealed class QuasarToastServiceTests
         Assert.Single(service.Snapshot);
 
         time.Advance(TimeSpan.FromSeconds(1));
-        await WaitUntilAsync(() => service.Snapshot.Count == 0);
+        Assert.Empty(service.Snapshot);
     }
 
     [Fact]
@@ -210,8 +208,4 @@ public sealed class QuasarToastServiceTests
 
         Assert.Throws<ArgumentException>(() => service.Add(" "));
     }
-
-    // The removal after a fake-time advance runs as a continuation, so it is polled for, with the suite's usual wait.
-    private static Task WaitUntilAsync(Func<bool> condition) =>
-        Eventually.UntilAsync(condition, "the toast to be removed");
 }

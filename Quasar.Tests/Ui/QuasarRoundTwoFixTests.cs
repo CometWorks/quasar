@@ -133,6 +133,10 @@ public sealed class QuasarRoundTwoFixTests
 
         await cut.Find("input").ChangeAsync(new ChangeEventArgs { Value = "500" });
         Assert.Equal(10, raised[^1]);
+
+        // A value between the limits is committed as typed.
+        await cut.Find("input").ChangeAsync(new ChangeEventArgs { Value = "7" });
+        Assert.Equal(7, raised[^1]);
     }
 
     [Fact]
@@ -185,6 +189,7 @@ public sealed class QuasarRoundTwoFixTests
         });
 
         Assert.Null(exception);
+        Assert.Contains(capture.Messages, line => line.Contains("an item, or the ItemKey result for it, is null", StringComparison.Ordinal));
     }
 
     private static readonly string[] Letters = ["x", "y", "z"];
@@ -224,6 +229,7 @@ public sealed class QuasarRoundTwoFixTests
         await cut.Find("[role=tablist]").KeyDownAsync(new KeyboardEventArgs { Key = "ArrowRight" });
 
         Assert.Contains("second", changes, StringComparer.Ordinal);
+        Assert.Contains(capture.Messages, line => line.Contains("IQuasarDialogService, which is not registered", StringComparison.Ordinal));
     }
 
     [Fact]

@@ -2,8 +2,8 @@
 
 <div class="quasar-skeleton-table @Class"
      role="status"
-     style="--quasar-skeleton-columns:@ColumnCount"
-     @attributes="AdditionalAttributes">
+     style="@Style"
+     @attributes="OtherAttributes">
     <span class="quasar-sr-only">@Label</span>
     @for (var row = 0; row < RowCount; row++)
     {
@@ -32,6 +32,20 @@
     /// <summary>Additional attributes forwarded to the placeholder.</summary>
     [Parameter(CaptureUnmatchedValues = true)]
     public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+
+    // The column count first, then a style passed as an extra attribute, so the caller's style adds to it and never
+    // replaces it.
+    private string Style
+    {
+        get
+        {
+            var own = "--quasar-skeleton-columns:" + ColumnCount.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var caller = QuasarAttributes.Text(AdditionalAttributes, "style");
+            return string.IsNullOrWhiteSpace(caller) ? own : own + ";" + caller;
+        }
+    }
+
+    private IReadOnlyDictionary<string, object>? OtherAttributes => QuasarAttributes.WithoutName(AdditionalAttributes, "style");
 
     private int RowCount => Math.Clamp(Rows, 1, 50);
 

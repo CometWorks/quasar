@@ -101,6 +101,52 @@ export async function checkUiExtrasDeep(page, prefix) {
     await page.keyboard.press("ArrowRight");
     assert.ok((await loadHeading.boundingBox()).width >= dragged + 8, "The arrow key must widen the column");
 
+    // A column under a group heading must resize too: a fixed table layout reads its widths from the first row, which here
+    // holds the group heading.
+    console.log("  extras deep: grouped column resize (" + engine + ")");
+    await open();
+    const grouped = page.locator(".grouped-table");
+    await grouped.locator("thead tr.quasar-table-groups").waitFor({ timeout: 10000 });
+    // The Server column is dragged, not the last one: its edge is 60 px from the right of the 1280 px window, and a mouse moved
+    // outside the window is reported by Firefox at x = 0.
+    const groupedLoad = grouped.locator("thead tr:not(.quasar-table-groups) th", { hasText: "Server" });
+    const groupedHealth = grouped.locator("thead tr:not(.quasar-table-groups) th", { hasText: "Health" });
+    await groupedLoad.scrollIntoViewIfNeeded();
+    const loadBefore = (await groupedLoad.boundingBox()).width;
+    const groupedHandle = groupedLoad.locator(".quasar-table-resize");
+    // The card is below the fold of the page: the mouse works in view coordinates, so the heading is scrolled into view first.
+    await groupedHandle.scrollIntoViewIfNeeded();
+    const groupedBox = await groupedHandle.boundingBox();
+    await page.mouse.move(groupedBox.x + groupedBox.width / 2, groupedBox.y + groupedBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(groupedBox.x + groupedBox.width / 2 + 60, groupedBox.y + groupedBox.height / 2, { steps: 5 });
+    await page.mouse.up();
+    const loadDragged = (await groupedLoad.boundingBox()).width;
+    assert.ok(loadDragged > loadBefore + 30, `Dragging a column under a group heading must widen it (${loadBefore} -> ${loadDragged})`);
+    await groupedHandle.focus();
+    await page.keyboard.press("ArrowRight");
+    assert.ok((await groupedLoad.boundingBox()).width >= loadDragged + 8, "The arrow key must widen a column under a group heading");
+    // A narrower column stays narrower, and the column next to it is not changed by a width pinned on the group heading.
+    const healthBefore = (await groupedHealth.boundingBox()).width;
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("ArrowLeft");
+    assert.ok((await groupedLoad.boundingBox()).width < loadDragged, "The arrow key must narrow a column under a group heading");
+    assert.ok(Math.abs((await groupedHealth.boundingBox()).width - healthBefore) <= 2, "A column that was not resized must keep its width");
+
+    // The browser opening or closing a disclosure itself (find in page does this) must reach the component: its
+    // OpenChanged callback fires. Setting open on the details element is the same toggle event the browser raises.
+    console.log("  extras deep: disclosure events (" + engine + ")");
+    await open();
+    const disclosureState = page.getByTestId("disclosure-state");
+    assert.equal((await disclosureState.textContent()).trim(), "untouched");
+    await page.locator("details.events-disclosure").evaluate(element => { element.open = true; });
+    await page.waitForFunction(() => document.querySelector("[data-testid=disclosure-state]")?.textContent.trim() === "open", null, { timeout: 5000 });
+    assert.equal(await page.locator("details.events-disclosure").getAttribute("data-quasar-open"), "true", "The component must draw the open state the browser made");
+    await page.locator("details.events-disclosure").evaluate(element => { element.open = false; });
+    await page.waitForFunction(() => document.querySelector("[data-testid=disclosure-state]")?.textContent.trim() === "closed", null, { timeout: 5000 });
+    assert.equal(await page.locator("details.events-disclosure").getAttribute("data-quasar-open"), "false", "The component must draw the closed state the browser made");
+
     // The table family: a window onto a long list, keyboard movement between cells, moving rows, totals, and a compare table.
     console.log("  extras deep: table family (" + engine + ")");
     await open();

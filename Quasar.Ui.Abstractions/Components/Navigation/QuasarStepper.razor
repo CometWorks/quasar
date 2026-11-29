@@ -440,7 +440,8 @@
     private int NextEnabled()
     {
         var steps = Steps;
-        for (var index = ActiveIndex + 1; index < steps.Count; index++)
+        // A page that sets ActiveIndex below -1 still gets a step that exists: the first one that is enabled.
+        for (var index = Math.Max(ActiveIndex + 1, 0); index < steps.Count; index++)
         {
             if (!steps[index].Disabled)
                 return index;

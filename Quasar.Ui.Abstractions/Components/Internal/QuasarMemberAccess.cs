@@ -62,6 +62,24 @@ internal static class QuasarMember
         _ => value.ToString() ?? string.Empty,
     };
 
+    /// <summary>
+    /// The text of a cell: as <see cref="Text"/>, except that a format the value's type does not accept (a date's
+    /// <c language="text">Q</c>, say) shows the value without a format, and does not throw while the table draws.
+    /// </summary>
+    /// <param name="value">The value to show.</param>
+    /// <param name="format">A format string, or null.</param>
+    public static string CellText(object? value, string? format)
+    {
+        try
+        {
+            return Text(value, format);
+        }
+        catch (FormatException)
+        {
+            return Text(value, null);
+        }
+    }
+
     // The members from the row down to the value, or null when the expression is anything else.
     private static List<MemberInfo>? Chain(LambdaExpression property)
     {
@@ -105,6 +123,12 @@ internal static class QuasarMember
             steps.Add(Expression.Assign(step, access));
             if (!access.Type.IsValueType)
                 steps.Add(Expression.IfThen(Expression.Equal(step, Expression.Constant(null, access.Type)), Expression.Return(done, Expression.Constant(null, typeof(object)))));
+            else if (Nullable.GetUnderlyingType(access.Type) is not null)
+            {
+                // A nullable value with nothing in it ends the chain with null too, so r => r.LastSeen!.Value.Year gives an
+                // empty cell and not an InvalidOperationException from .Value.
+                steps.Add(Expression.IfThen(Expression.Not(Expression.Property(step, "HasValue")), Expression.Return(done, Expression.Constant(null, typeof(object)))));
+            }
             current = step;
         }
 

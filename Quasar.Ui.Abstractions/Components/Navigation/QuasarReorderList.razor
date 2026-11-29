@@ -233,12 +233,15 @@
         if (!EqualityComparer<T>.Default.Equals(Entries[from], item))
             return;
 
-        _announcement = QuasarText.Fill(MovedLabel, "{0} moved to position {1} of {2}.", NameOf(item), (to + 1).ToString(System.Globalization.CultureInfo.CurrentCulture), Entries.Count.ToString(System.Globalization.CultureInfo.CurrentCulture));
+        // Worked out before the handler runs (the page may change the list meanwhile) but only read out once the handler has
+        // finished without an error: a move the page's handler refused by throwing is not announced.
+        var announcement = QuasarText.Fill(MovedLabel, "{0} moved to position {1} of {2}.", NameOf(item), (to + 1).ToString(System.Globalization.CultureInfo.CurrentCulture), Entries.Count.ToString(System.Globalization.CultureInfo.CurrentCulture));
         var pending = direction is null ? null : new PendingFocus(item, to, direction);
         _focusAfterRender = pending;
         try
         {
             await OnReorder.InvokeAsync(new QuasarReorderEventArgs(from, to));
+            _announcement = announcement;
         }
         finally
         {

@@ -144,6 +144,7 @@ public sealed class QuasarFieldSeverityTests
         // A render with nothing new is silent.
         cut.Render(parameters => parameters
             .Add(p => p.OnValidated, EventCallback.Factory.Create<QuasarFieldValidation>(this, seen.Add)));
+        await QuasarFieldClock.SettleAsync(cut);
         Assert.Empty(seen);
 
         cut.Render(parameters => parameters
@@ -158,6 +159,7 @@ public sealed class QuasarFieldSeverityTests
         cut.Render(parameters => parameters
             .Add(p => p.OnValidated, EventCallback.Factory.Create<QuasarFieldValidation>(this, seen.Add))
             .Add(p => p.ErrorText, "Rejected."));
+        await QuasarFieldClock.SettleAsync(cut);
         Assert.Single(seen);
 
         cut.Render(parameters => parameters

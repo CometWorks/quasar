@@ -177,7 +177,15 @@ public sealed class QuasarRoundFiveDataTests
         using var calendar = context.Render<QuasarCalendar>(p => p
             .Add(x => x.ShowWeekNumbers, true)
             .Add(x => x.WeekLabel, null!));
-        Assert.NotEmpty(calendar.Markup);
+
+        // Each week row tells a screen reader "Week N" with the default text, N being the number the row shows.
+        var weeks = calendar.FindAll("th.quasar-calendar-week");
+        Assert.NotEmpty(weeks);
+        Assert.All(weeks, week =>
+        {
+            var number = int.Parse(week.QuerySelector("[aria-hidden=true]")!.TextContent, System.Globalization.CultureInfo.CurrentCulture);
+            Assert.Equal(string.Format(System.Globalization.CultureInfo.CurrentCulture, "Week {0}", number), week.QuerySelector(".quasar-sr-only")!.TextContent);
+        });
     }
 
     [Fact]

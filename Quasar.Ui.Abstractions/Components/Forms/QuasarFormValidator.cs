@@ -7,5 +7,8 @@ namespace Quasar.Ui.Components;
 /// It runs after every field has validated, when the form is submitted or <see cref="QuasarForm.ValidateAsync"/> is called.
 /// It returns the same messages a field rule does, with a severity for each. Only an error makes the form invalid.
 /// </remarks>
-/// <param name="cancellationToken">Cancelled when a newer run starts or the form is disposed.</param>
+/// <param name="cancellationToken">
+/// Cancelled when a newer run starts, when the user edits a field of the form, when <see cref="QuasarForm.ClearErrors"/> is
+/// called, or when the form is disposed. A cancelled run's answer is not used.
+/// </param>
 public delegate ValueTask<QuasarValidationResult> QuasarFormValidator(CancellationToken cancellationToken);

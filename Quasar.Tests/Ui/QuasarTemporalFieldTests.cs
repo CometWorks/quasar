@@ -84,11 +84,13 @@ public sealed class QuasarTemporalFieldTests
             .Add(p => p.Min, new DateOnly(2026, 1, 1))
             .Add(p => p.ValueChanged, EventCallback.Factory.Create<DateOnly?>(this, value => committed = value)));
 
+        // The value outside the range is held while the user may still be typing; leaving the field commits it raised.
         cut.Find("input").Change("2025-06-01");
-        Assert.Equal(new DateOnly(2026, 1, 1), committed);
+        Assert.Null(committed);
 
         cut.Find("input").TriggerEvent("onblur", new Microsoft.AspNetCore.Components.Web.FocusEventArgs());
 
+        Assert.Equal(new DateOnly(2026, 1, 1), committed);
         Assert.Equal("2026-01-01", cut.Find("input").GetAttribute("value"));
     }
 
@@ -103,6 +105,7 @@ public sealed class QuasarTemporalFieldTests
             .Add(p => p.ValueChanged, EventCallback.Factory.Create<DateOnly?>(this, value => committed = value)));
 
         cut.Find("input").Change("2030-05-05");
+        cut.Find("input").TriggerEvent("onblur", new Microsoft.AspNetCore.Components.Web.FocusEventArgs());
 
         Assert.Equal(new DateOnly(2026, 12, 31), committed);
     }

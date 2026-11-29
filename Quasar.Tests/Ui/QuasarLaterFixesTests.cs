@@ -45,6 +45,7 @@ public sealed class QuasarLaterFixesTests
         // The log names the position and the item type, never the key value (row data stays out of log lines).
         Assert.Contains(capture.Messages, message => message.Contains("the String at position 1 has the key of an earlier item", StringComparison.Ordinal)
             && message.Contains("matched by position", StringComparison.Ordinal));
+        Assert.DoesNotContain(capture.Messages, message => message.Contains("twin-key", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -89,5 +90,19 @@ public sealed class QuasarLaterFixesTests
         await boxes[2].ChangeAsync(true);
 
         Assert.Equal([2, 3], value);
+
+        // The chip group looks its chips up in the same kind of set.
+        IReadOnlyList<int> chips = [];
+        using var group = context.Render<QuasarChipGroup<int>>(p => p
+            .Add(x => x.Items, items)
+            .Add(x => x.Multiple, true)
+            .Add(x => x.Value, [2])
+            .Add(x => x.ValueChanged, EventCallback.Factory.Create<IReadOnlyList<int>>(this, next => chips = next)));
+
+        Assert.Equal(["false", "true", "false"], group.FindAll("button.quasar-chip-action").Select(chip => chip.GetAttribute("aria-pressed")), StringComparer.Ordinal);
+
+        await group.FindAll("button.quasar-chip-action")[2].ClickAsync();
+
+        Assert.Equal([2, 3], chips);
     }
 }

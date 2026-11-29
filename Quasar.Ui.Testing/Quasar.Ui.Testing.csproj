@@ -7,6 +7,7 @@
     <AssemblyName>Quasar.Ui.Testing</AssemblyName>
     <RootNamespace>Quasar.Ui.Testing</RootNamespace>
     <PackageId>Quasar.Ui.Testing</PackageId>
+    <IsPackable>false</IsPackable>
     <Description>bUnit helpers for testing Quasar UI plugins that use the native controls.</Description>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
   </PropertyGroup>

@@ -31,17 +31,26 @@
     private static bool IsTime => typeof(TValue) == typeof(TimeOnly);
 
     private int _resetKey;
-    private bool _resetOnBlur;
 
     // True while an emptied field waits for the end of the edit. The input keeps drawing the text it drew before, so the
     // render does not write an empty value into the browser's input and wipe the parts of the date the user is retyping.
     private bool _clearHeld;
     private string? _heldText;
 
-    /// <summary>Earliest value the picker offers. A typed value before it is raised to it when the field loses focus.</summary>
+    // True while a complete value outside Min and Max waits for the end of the edit. It is not committed or redrawn while the
+    // user may still be typing (a day "1" on the way to "15" below Min); the end of the edit commits it raised or lowered.
+    private bool _rangeHeld;
+
+    /// <summary>
+    /// Earliest value the picker offers. A typed value before it is raised to it when the edit ends: when the field loses
+    /// focus, or when a validation such as the form's submit runs.
+    /// </summary>
     [Parameter] public TValue? Min { get; set; }
 
-    /// <summary>Latest value the picker offers. A typed value after it is lowered to it when the field loses focus.</summary>
+    /// <summary>
+    /// Latest value the picker offers. A typed value after it is lowered to it when the edit ends: when the field loses
+    /// focus, or when a validation such as the form's submit runs.
+    /// </summary>
     [Parameter] public TValue? Max { get; set; }
 
     /// <summary>
@@ -90,6 +99,7 @@
     protected override Task ClearAsync()
     {
         _clearHeld = false;
+        _rangeHeld = false;
         _resetKey++;
         return SetValueAsync(null);
     }
@@ -98,12 +108,40 @@
     protected override void OnPendingEditDropped()
     {
         _clearHeld = false;
+        _rangeHeld = false;
         base.OnPendingEditDropped();
+    }
+
+    // A validation (the form's submit, Enter in the field) ends the edit: a held value outside the range is raised or lowered
+    // first, so it is never committed or submitted as typed.
+    internal override Task CommitInnerEditsAsync()
+    {
+        ClampHeldValue();
+        return Task.CompletedTask;
+    }
+
+    private void ClampHeldValue()
+    {
+        if (!_rangeHeld)
+            return;
+
+        _rangeHeld = false;
+        if (!HasPendingEdit || CurrentValue is not { } held)
+            return;
+
+        var clamped = Clamp(held);
+        if (EqualityComparer<TValue>.Default.Equals(clamped, held))
+            return;
+
+        // The browser's input still shows the typed value; it is drawn again with the value that is committed.
+        _resetKey++;
+        HoldEdit(clamped);
     }
 
     // A browser raises change for every keystroke that makes a valid value, so
     // typing a year gives 0002, 0020, 0202 and then 2026. Only a complete value is
-    // committed, and the element is never recreated while the user is typing.
+    // committed, and the element is never recreated while the user is typing. A complete value outside Min and Max is held
+    // as it is until the end of the edit, which commits it raised or lowered into the range.
     // An emptied field (the browser reports "" while any part of the date is missing) is held as an edit: the end of the
     // edit commits it, which is leaving the field or a validation such as the form's submit, so Enter in a cleared field
     // never submits the old date. A complete value typed afterwards replaces it.
@@ -122,6 +160,7 @@
                 _clearHeld = true;
             }
 
+            _rangeHeld = false;
             HoldEdit(null);
             return;
         }
@@ -129,29 +168,29 @@
         if (!TryParse(text, out var parsed))
             return;
 
-        // Years below 1000 are the first digits of a year still being typed.
-        if (parsed is DateOnly date && date.Year < 1000)
-            return;
-
-        var committed = Clamp(parsed);
-        if (!EqualityComparer<TValue>.Default.Equals(committed, parsed))
-            _resetOnBlur = true;
-
+        // Years below 1000 are the first digits of a year still being typed, so such a value is held, not committed, and the
+        // end of the edit commits it: a year the user really meant (0500) is then kept, as the browser shows it.
         _clearHeld = false;
-        await SetValueAsync(committed);
+        var clamped = Clamp(parsed);
+        var outsideRange = !EqualityComparer<TValue>.Default.Equals(clamped, parsed);
+        if (outsideRange || parsed is DateOnly { Year: < 1000 })
+        {
+            // Drawn as typed, so the render does not write a raised or lowered value into the input mid-typing.
+            _rangeHeld = outsideRange;
+            HoldEdit(parsed);
+            return;
+        }
+
+        _rangeHeld = false;
+        await SetValueAsync(parsed);
     }
 
     private async Task OnFocusLostAsync()
     {
-        // The element still shows what was typed after a clamp; refresh it now that
-        // typing is over.
-        if (_resetOnBlur)
-        {
-            _resetOnBlur = false;
-            _resetKey++;
-        }
+        // A value outside the range is raised or lowered now that typing is over, and the input is drawn again with it.
+        ClampHeldValue();
 
-        // A held clear is committed here, as any pending edit is.
+        // A held clear or a held value is committed here, as any pending edit is.
         await OnBlurAsync();
     }
 

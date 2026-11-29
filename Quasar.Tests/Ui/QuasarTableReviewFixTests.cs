@@ -105,24 +105,52 @@ public sealed class QuasarTableReviewFixTests
         var row = cut.Find("tbody tr");
         Assert.Equal("yes", row.GetAttribute("data-kept"));
         Assert.Contains(capture.Messages, message => message.Contains($"RowAttributes cannot set '{name}'", StringComparison.Ordinal));
+
+        // The row has exactly the attributes of a row given only the valid one: the refused name was not written in any form.
+        using var baseline = Render<QuasarTable<Row>>(context, Make(1), p => p
+            .Add(x => x.RowAttributes, _ => new Dictionary<string, object>(StringComparer.Ordinal) { ["data-kept"] = "yes" }));
+        Assert.Equal(AttributeNames(baseline.Find("tbody tr")), AttributeNames(row));
     }
+
+    private static string[] AttributeNames(AngleSharp.Dom.IElement element) =>
+        [.. element.Attributes.Select(attribute => attribute.Name).Order(StringComparer.Ordinal)];
 
     [Fact]
     public void AGridWithASavedViewAsksTheServerOnceAtStartUp()
     {
-        var loads = 0;
+        var requests = new List<QuasarTableState>();
         using var context = new BunitContext();
-        using var cut = Render<QuasarDataGrid<Row>>(context, null, p => p
+        context.JSInterop.Mode = JSRuntimeMode.Loose;
+
+        // The saved view sorts by the server's "name" key, descending. Without the deferred first load the grid asks once
+        // unsorted at start-up and again once the saved view is read.
+        using var read = context.JSInterop.Setup<string?>("quasarUi.readLocal", "quasar-table:servers");
+        read.SetResult("{\"sort\":\"name\",\"desc\":true}");
+        using var cut = context.Render<QuasarDataGrid<Row>>(p => p
             .Add(x => x.StateKey, "servers")
-            .Add(x => x.LoadData, (_, _) =>
+            .Add(x => x.RowTemplate, RowTemplate())
+            .Add(x => x.HeaderContent, builder =>
             {
-                Interlocked.Increment(ref loads);
+                builder.OpenComponent<QuasarTableColumn<Row>>(0);
+                builder.AddAttribute(1, "Title", "Name");
+                builder.AddAttribute(2, "SortKey", "name");
+                builder.CloseComponent();
+            })
+            .Add(x => x.LoadData, (state, _) =>
+            {
+                requests.Add(state);
                 return Task.FromResult(new QuasarTableData<Row>(Make(3), 3));
             }));
 
-        cut.WaitForAssertion(() => Assert.Equal(3, cut.FindAll("tbody tr").Count));
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Equal(3, cut.FindAll("tbody tr").Count);
+            Assert.Contains(requests, request => request.SortKey == "name");
+        });
 
-        Assert.Equal(1, loads);
+        var only = Assert.Single(requests);
+        Assert.Equal("name", only.SortKey);
+        Assert.True(only.Descending);
     }
 
     [Fact]
@@ -154,19 +182,38 @@ public sealed class QuasarTableReviewFixTests
     }
 
     [Fact]
-    public void ThePagerKeepsTheTextsOfItsOptionsAcrossRenders()
+    public async Task ThePagerKeepsTheTextsOfItsOptionsAcrossRenders()
     {
-        using var context = new BunitContext();
+        await using var context = new BunitContext();
         using var cut = Render<QuasarTable<Row>>(context, Make(40), p => p
             .Add(x => x.RowsPerPage, 10)
             .Add(x => x.PageSizeOptions, [10, 25])
             .Add(x => x.RowsPerPageChanged, EventCallback.Factory.Create<int>(this, _ => { })));
 
-        var options = cut.FindAll("select.quasar-table-pagesize-select option");
+        Assert.Equal(["10", "25"], OptionTexts(cut));
+        Assert.Equal("10", SizeShown(cut));
 
-        Assert.Equal(["10", "25"], options.Select(option => option.GetAttribute("value") ?? string.Empty).ToArray());
-        Assert.Equal("10", cut.Find("select.quasar-table-pagesize-select").GetAttribute("value"));
+        // A pick draws the pager again: the select shows the new size and the options keep their texts.
+        await cut.Find("select.quasar-table-pagesize-select").ChangeAsync(new ChangeEventArgs { Value = "25" });
+        Assert.Equal("25", SizeShown(cut));
+        Assert.Equal(["10", "25"], OptionTexts(cut));
+
+        // A new list of the same length gets its own texts.
+        cut.Render(p => p.Add(x => x.PageSizeOptions, [25, 50]));
+        Assert.Equal(["25", "50"], OptionTexts(cut));
+        Assert.Equal("25", SizeShown(cut));
     }
+
+    // The value and the shown text of every option, which must agree.
+    private static string[] OptionTexts(IRenderedComponent<QuasarTable<Row>> cut)
+    {
+        var options = cut.FindAll("select.quasar-table-pagesize-select option");
+        Assert.All(options, option => Assert.Equal(option.GetAttribute("value"), option.TextContent.Trim()));
+        return [.. options.Select(option => option.TextContent.Trim())];
+    }
+
+    private static string? SizeShown(IRenderedComponent<QuasarTable<Row>> cut) =>
+        cut.Find("select.quasar-table-pagesize-select").GetAttribute("value");
 
     [Fact]
     public async Task ABoundPickIsSavedWithTheSizeAndThePagesOwnRowsPerPage()

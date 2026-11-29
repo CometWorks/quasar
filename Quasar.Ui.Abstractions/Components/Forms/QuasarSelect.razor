@@ -31,7 +31,7 @@
             {
                 @foreach (var index in group.Indexes)
                 {
-                    <option value="@index" disabled="@_options[index].Disabled">@_options[index].Text</option>
+                    <option value="@_optionIds[index]" disabled="@_options[index].Disabled">@_options[index].Text</option>
                 }
             }
             else
@@ -39,7 +39,7 @@
                 <optgroup label="@group.Label">
                     @foreach (var index in group.Indexes)
                     {
-                        <option value="@index" disabled="@_options[index].Disabled">@_options[index].Text</option>
+                        <option value="@_optionIds[index]" disabled="@_options[index].Disabled">@_options[index].Text</option>
                     }
                 </optgroup>
             }
@@ -52,6 +52,18 @@
 @code {
     private IReadOnlyList<QuasarOption<T>> _options = [];
     private List<(string? Label, List<int> Indexes)> _groups = [];
+
+    // Each value keeps the same option id for the life of the field, whatever its position, so a choice the browser sends
+    // from a list drawn before the items changed (a poll that reordered them, a picker still open on the old list) names
+    // the value the user saw, never whatever sits at that position now. An id whose value is no longer listed is ignored.
+    private readonly Dictionary<ValueKey, int> _ids = [];
+    private string[] _optionIds = [];
+    private int _nextId;
+
+    // Ids of values that left the list are forgotten once this many are known, keeping the ids of the values listed now.
+    private const int IdLimit = 4096;
+
+    private readonly record struct ValueKey(T Value);
 
     /// <summary>
     /// Adds an empty choice at the top, so the value can be cleared. Picking it commits the default
@@ -74,7 +86,7 @@
             for (var index = 0; index < _options.Count; index++)
             {
                 if (EqualityComparer<T>.Default.Equals(_options[index].Value, CurrentValue))
-                    return index.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    return _optionIds[index];
             }
 
             return string.Empty;
@@ -86,6 +98,7 @@
     {
         base.OnParametersSet();
         _options = Items as IReadOnlyList<QuasarOption<T>> ?? Items?.ToList() ?? [];
+        AssignIds();
         _groups = [];
         for (var index = 0; index < _options.Count; index++)
         {
@@ -101,22 +114,53 @@
         }
     }
 
-    private Task OnChangeAsync(ChangeEventArgs args)
+    private void AssignIds()
     {
-        if (Clearable && string.IsNullOrEmpty(args.Value?.ToString()))
-            return SetValueAsync(default!);
-
-        if (!int.TryParse(
-                args.Value?.ToString(),
-                System.Globalization.NumberStyles.None,
-                System.Globalization.CultureInfo.InvariantCulture,
-                out var index)
-            || index >= _options.Count
-            || _options[index].Disabled)
+        if (_ids.Count + _options.Count > IdLimit)
         {
-            return Task.CompletedTask;
+            var listed = new Dictionary<ValueKey, int>();
+            foreach (var option in _options)
+            {
+                var key = new ValueKey(option.Value);
+                if (_ids.TryGetValue(key, out var kept))
+                    listed[key] = kept;
+            }
+
+            _ids.Clear();
+            foreach (var (key, kept) in listed)
+                _ids[key] = kept;
         }
 
-        return SetValueAsync(_options[index].Value);
+        var ids = _optionIds.Length == _options.Count ? _optionIds : new string[_options.Count];
+        for (var index = 0; index < _options.Count; index++)
+        {
+            var key = new ValueKey(_options[index].Value);
+            if (!_ids.TryGetValue(key, out var id))
+                _ids[key] = id = _nextId++;
+
+            ids[index] = id.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        _optionIds = ids;
+    }
+
+    private Task OnChangeAsync(ChangeEventArgs args)
+    {
+        var text = args.Value?.ToString();
+        if (Clearable && string.IsNullOrEmpty(text))
+            return SetValueAsync(default!);
+
+        if (string.IsNullOrEmpty(text))
+            return Task.CompletedTask;
+
+        // The option is found by its id among the options listed now; a disabled one is refused, since a forged event or a
+        // list drawn earlier can still send it.
+        for (var index = 0; index < _options.Count; index++)
+        {
+            if (string.Equals(_optionIds[index], text, StringComparison.Ordinal) && !_options[index].Disabled)
+                return SetValueAsync(_options[index].Value);
+        }
+
+        return Task.CompletedTask;
     }
 }

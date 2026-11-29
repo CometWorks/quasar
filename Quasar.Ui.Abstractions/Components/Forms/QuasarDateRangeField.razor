@@ -1,7 +1,8 @@
 @namespace Quasar.Ui.Components
 @inherits QuasarFieldBase<QuasarDateRange>
 
-<fieldset id="@FieldId"
+<fieldset @attributes="AdditionalAttributes"
+          id="@FieldId"
           class="@FieldClass quasar-fieldset quasar-date-range"
           aria-busy="@(IsValidating ? "true" : null)"
           aria-describedby="@DescribedBy"

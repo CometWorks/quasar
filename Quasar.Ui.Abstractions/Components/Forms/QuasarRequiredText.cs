@@ -3,6 +3,9 @@ namespace Quasar.Ui.Components;
 /// <summary>The text of a required message, with the field's label put in.</summary>
 internal static class QuasarRequiredText
 {
+    // The longest text built from a template and a label.
+    private const int MaxLength = 100_000;
+
     /// <summary>The text shown when a validation rule throws and the page has not set its own text.</summary>
     internal const string ValidationFailed = "Validation failed. Try again.";
 
@@ -40,7 +43,16 @@ internal static class QuasarRequiredText
         if (occurrences == 0)
             return template;
 
-        var length = template.Length + occurrences * (value.Length - marker.Length);
+        // Worked out in 64 bits and capped: a template with very many markers and a long label could pass the size of a
+        // string. Past the cap the label is left out instead of the sum wrapping round.
+        var wanted = template.Length + ((long)occurrences * (value.Length - marker.Length));
+        if (wanted > MaxLength)
+        {
+            value = string.Empty;
+            wanted = template.Length - ((long)occurrences * marker.Length);
+        }
+
+        var length = (int)wanted;
         var result = string.Create(length, (template, value), static (buffer, state) =>
         {
             var source = state.template.AsSpan();

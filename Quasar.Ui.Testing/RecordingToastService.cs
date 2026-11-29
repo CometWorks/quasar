@@ -1,6 +1,11 @@
 namespace Quasar.Ui.Testing;
 
-/// <summary>A toast service for tests. It keeps every toast it is given, and never dismisses one by itself.</summary>
+/// <summary>
+/// A toast service for tests. It keeps every toast it is given, and never dismisses one by itself. A toast's
+/// <see cref="QuasarToast.CreatedAt"/> comes from a clock, as in the host: in a <see cref="QuasarUiTestContext"/> it is
+/// the <see cref="TimeProvider"/> registered in the context's services (for example a fake clock), otherwise
+/// <see cref="TimeProvider.System"/>.
+/// </summary>
 public sealed class RecordingToastService : IQuasarToastService
 {
     private const int MaxMessageLength = 1_000;
@@ -9,6 +14,16 @@ public sealed class RecordingToastService : IQuasarToastService
     private static readonly TimeSpan MaxDuration = TimeSpan.FromHours(24);
     private readonly List<QuasarToast> _toasts = [];
     private readonly Lock _sync = new();
+    private readonly Func<TimeProvider> _clock;
+
+    /// <summary>Creates the service. Toast creation times come from <see cref="TimeProvider.System"/>.</summary>
+    public RecordingToastService()
+        : this(static () => TimeProvider.System)
+    {
+    }
+
+    // QuasarUiTestContext passes its services' clock, read when a toast is added.
+    internal RecordingToastService(Func<TimeProvider> clock) => _clock = clock;
 
     /// <inheritdoc />
     public event Action? Changed;
@@ -54,7 +69,9 @@ public sealed class RecordingToastService : IQuasarToastService
             Class = configured.Class,
             Style = configured.Style,
         };
-        var toast = new QuasarToast(Guid.CreateVersion7(), message, severity, options, DateTimeOffset.UtcNow);
+        // One reading of the clock for the id and the creation time, as the real service does.
+        var createdAt = _clock().GetUtcNow();
+        var toast = new QuasarToast(QuasarUiTestClock.NewId(createdAt), message, severity, options, createdAt);
         lock (_sync)
             _toasts.Add(toast);
 

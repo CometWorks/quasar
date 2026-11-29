@@ -265,7 +265,7 @@ public sealed class QuasarStepperValidationTests
         var first = cut.FindAll("button.quasar-step-button")[0].ClickAsync();
         var second = cut.FindAll("button.quasar-step-button")[1].ClickAsync();
         gate.SetResult();
-        await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(10));
+        await Task.WhenAll(first, second).WaitAsync(QuasarTestWait.Gate);
 
         await cut.WaitForAssertionAsync(() => Assert.Equal([1], changes));
         Assert.Equal(1, checks - before);
@@ -287,10 +287,17 @@ public sealed class QuasarStepperValidationTests
 
         var before = checks;
         var first = cut.FindAll(".quasar-step-actions button")[1].ClickAsync();
-        await cut.WaitForAssertionAsync(() => Assert.Equal("true", cut.FindAll(".quasar-step-actions button")[1].GetAttribute("aria-busy")));
-        Assert.True(cut.FindAll(".quasar-step-actions button")[0].HasAttribute("disabled"));
+        try
+        {
+            await cut.WaitForAssertionAsync(() => Assert.Equal("true", cut.FindAll(".quasar-step-actions button")[1].GetAttribute("aria-busy")));
+            Assert.True(cut.FindAll(".quasar-step-actions button")[0].HasAttribute("disabled"));
+        }
+        finally
+        {
+            // Released even when an assertion above fails, so the held check never outlives the test.
+            gate.TrySetResult();
+        }
 
-        gate.SetResult();
         await first;
 
         await cut.WaitForAssertionAsync(() => Assert.Equal([1], changes));

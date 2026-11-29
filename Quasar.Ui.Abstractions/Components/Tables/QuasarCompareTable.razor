@@ -22,7 +22,7 @@
 
     <div class="@ScrollClass" style="@HeightStyle" id="@(Windowed ? WindowId : null)">
         <CascadingValue Value="this" IsFixed="true">
-            <CascadingValue Name="QuasarTableHiddenColumns" Value="_hiddenView">
+            <CascadingValue Name="QuasarTableHiddenColumns" Value="_hiddenTitles">
                 @* The columns only describe their field; the grid below is drawn after they have, in the same pass. *@
                 @HeaderContent
                 @Deferred(Grid())
@@ -243,7 +243,7 @@
             @foreach (var column in _ordered)
             {
                 var different = Differs(column);
-                <tr @key="column" class="@(different ? "is-different" : null)" hidden="@_hiddenView.Contains(column.Title)">
+                <tr @key="column" class="@(different ? "is-different" : null)" hidden="@_hiddenView.Contains(column.ViewName)">
                     @column.Header
                     @if (Windowed)
                     {

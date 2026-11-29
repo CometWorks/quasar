@@ -50,9 +50,18 @@ file-manager launch. These fixtures never open a real installer or install servi
   model, nav contributions, page/component patch contributions, and the generic
   companion-channel interface.
 - `Quasar.Ui.Abstractions`
-  Shared native UI contract and primitives for the dashboard and plugin browser
-  assemblies: dialog/toast services, dialog options and results, and the
-  `QuasarInlineNotice` component.
+  The native UI control kit and the shared UI contract for the dashboard and
+  plugin browser assemblies: the controls (buttons, fields, tables, navigation,
+  layout, feedback and patterns, under `Components/`) and the dialog and toast
+  services with their options and results. `Docs/QuasarNativeControls.md`
+  describes the controls.
+- `Quasar.Ui.Testing`
+  bUnit test helpers for plugin authors: `QuasarUiTestContext` (including the
+  `QuasarUiTestContext(Action<IServiceCollection>)` constructor, which registers
+  the test's own services such as a fake `TimeProvider`) and recording
+  stand-ins for the dialog and toast services. It is not packable
+  (`IsPackable` is false); a plugin test project references it from a source
+  checkout.
 - `Magnetar.Protocol`
   Shared transport, discovery, and Magnetar bridge contracts currently used by
   Quasar, Quasar.Agent, and companion plugins.
@@ -584,11 +593,11 @@ prefix. With the variable unset, the fixture exercises the HTTPS fallback.
 
 MudTable keys each row by its item. A table fed fresh copies on every render
 recreates every row and its tooltip and menu popovers, and Firefox froze under
-that churn (QSR-16). Feed tables stable instances: `StableRows<T>` for catalog
+that churn (QSR-16). Feed tables stable instances: `QuasarStableRows<T>` for catalog
 copies that rarely change, or key-based equality on a page's own row type when
 rows change on most updates, like the Players page's `KnownPlayerView`.
 
-Run `dotnet test Quasar.Tests/Quasar.Tests.csproj --filter 'FullyQualifiedName~StableRowsTests|FullyQualifiedName~WorldTemplateRowsSurviveRerenders|FullyQualifiedName~LiveUpdatesKeepPlayerRowsAndTheirPopovers'`
+Run `dotnet test Quasar.Tests/Quasar.Tests.csproj --filter 'FullyQualifiedName~QuasarStableRowsTests|FullyQualifiedName~WorldTemplateRowsSurviveRerenders|FullyQualifiedName~LiveUpdatesKeepPlayerRowsAndTheirPopovers'`
 to check that unchanged rows keep their components across re-renders and live
 updates.
 
@@ -624,6 +633,9 @@ Focused checks, without launching the web service:
 dotnet test Quasar.Tests/Quasar.Tests.csproj --filter 'FullyQualifiedName~NativeUiThemeTests|FullyQualifiedName~NativeAppearanceTests|FullyQualifiedName~QuasarControlDialogTests|FullyQualifiedName~ServerListingPageTests|FullyQualifiedName~InstanceNotificationTests|FullyQualifiedName~ClusterContentPanelTests|FullyQualifiedName~ClusterConsoleDialogTests|FullyQualifiedName~ClusterPluginConfigurationPanelTests'
 node --test Quasar.Tests/Browser/*.test.mjs
 ```
+
+The tests of the native control kit are in the `Quasar.Tests.Ui` namespace, so
+`--filter 'FullyQualifiedName~Quasar.Tests.Ui'` runs them.
 
 Use a Magnetar `PluginSdk.dll` that includes the clustering broadcast/view APIs
 already required by Quasar.Agent. Set `MagnetarBin` to that SDK directory when

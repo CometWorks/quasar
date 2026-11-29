@@ -1,7 +1,8 @@
 @namespace Quasar.Ui.Components
 @using Quasar.Ui
+@inherits QuasarStyledComponent
 
-<span class="@CssClass">
+<span @attributes="AdditionalAttributes" class="@CssClass">
     @if (!string.IsNullOrWhiteSpace(Icon))
     {
         <QuasarIcon Icon="@Icon" />
@@ -77,9 +78,6 @@
 
     /// <summary>Accessible name of the close button.</summary>
     [Parameter] public string CloseLabel { get; set; } = "Remove";
-
-    /// <summary>Additional class applied to the chip.</summary>
-    [Parameter] public string? Class { get; set; }
 
     /// <summary>Chip content.</summary>
     [Parameter] public RenderFragment? ChildContent { get; set; }

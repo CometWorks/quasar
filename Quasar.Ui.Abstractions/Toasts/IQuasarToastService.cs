@@ -8,7 +8,7 @@ namespace Quasar.Ui;
 /// The implementation lives in <c language="csharp">Quasar.Client</c>. UI plugins can inject this
 /// interface when the plugin's browser project references the
 /// <c language="csharp">Quasar.Ui.Abstractions</c> assembly supplied by the running Quasar worker.
-/// The host renders plain HTML and CSS; a plugin does not need MudBlazor or a
+/// The host renders plain HTML and CSS; a plugin does not need a UI library or a
 /// reference to <c language="csharp">Quasar.Client</c>.
 /// </para>
 /// <para>

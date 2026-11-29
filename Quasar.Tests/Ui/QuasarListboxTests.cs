@@ -3,6 +3,7 @@ using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
 using Microsoft.JSInterop;
 using Quasar.Ui.Components;
 using Xunit;
@@ -404,10 +405,10 @@ public sealed class QuasarListboxTests
     [Fact]
     public async Task TheFilterShowsOnlyTheMatchingItemsAndAnnouncesTheCount()
     {
-        await using var context = new BunitContext();
+        await using var context = QuasarFieldClock.Context(out var time);
         using var cut = Render(context, p => p.Add(x => x.Filterable, true));
 
-        await cut.Find("input[type=search]").InputAsync("an");
+        await FilterAsync(cut, time, "an");
 
         await cut.WaitForAssertionAsync(() =>
         {
@@ -419,13 +420,24 @@ public sealed class QuasarListboxTests
     [Fact]
     public async Task AFilterWithNoMatchShowsTheNoMatchesText()
     {
-        await using var context = new BunitContext();
+        await using var context = QuasarFieldClock.Context(out var time);
         using var cut = Render(context, p => p.Add(x => x.Filterable, true).Add(x => x.NoMatchesText, "Nichts"));
 
-        await cut.Find("input[type=search]").InputAsync("zzz");
+        await FilterAsync(cut, time, "zzz");
 
         await cut.WaitForAssertionAsync(() => Assert.Equal("Nichts", cut.Find("p.quasar-listbox-empty").TextContent.Trim()));
         Assert.Empty(cut.FindAll("li[role=option]"));
+    }
+
+    // The filter waits a pause (150 ms) on the app's clock and the input event lasts through it, so the event's task is kept,
+    // the fake clock is moved past the pause, and only then is the task awaited. The pause itself is checked in
+    // QuasarC1FixFXT1Tests.
+    private static async Task FilterAsync(IRenderedComponent<QuasarListbox<string>> cut, FakeTimeProvider time, string text)
+    {
+        var typing = cut.Find("input[type=search]").InputAsync(text);
+        await QuasarFieldClock.SettleAsync(cut);
+        time.Advance(TimeSpan.FromMilliseconds(150));
+        await typing.WaitAsync(QuasarTestWait.Gate, TimeProvider.System);
     }
 
     [Fact]
@@ -498,6 +510,8 @@ public sealed class QuasarListboxTests
         Assert.Contains("C", options[1].TextContent, StringComparison.Ordinal);
         // The log names the position and the item type, never the key value (row data stays out of log lines).
         Assert.Contains(capture.Messages, message => message.Contains("the Server at position 1 has the key of an earlier item", StringComparison.Ordinal));
+        Assert.DoesNotContain(capture.Messages, message =>
+            message.Contains("the Server at position 1", StringComparison.Ordinal) && message.Contains("4711", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -612,10 +626,23 @@ public sealed class QuasarListboxTests
         await using var context = new BunitContext();
         using var cut = Render(context);
 
+        // Keyboard focus already asks for a reveal, so the arrow key's own call is the one after those.
         await Focus(cut);
+        var before = Reveals(context).Length;
+
         await Press(cut, "ArrowDown");
 
-        Assert.Contains(context.JSInterop.Invocations, call => call.Identifier == "quasarUi.listbox.reveal");
+        await cut.WaitForAssertionAsync(() =>
+        {
+            var calls = Reveals(context);
+            Assert.Equal(before + 1, calls.Length);
+            var active = cut.FindAll("li[role=option]")[1];
+            Assert.Contains("is-active", active.ClassList, StringComparer.Ordinal);
+            Assert.Equal(active.Id, calls[^1].Arguments[1] as string);
+        });
+
+        static JSRuntimeInvocation[] Reveals(BunitContext context) =>
+            [.. context.JSInterop.Invocations.Where(call => call.Identifier == "quasarUi.listbox.reveal")];
     }
 
     [Fact]

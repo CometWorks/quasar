@@ -416,7 +416,7 @@
     // content, not by reference.
     private void BuildTriggerAttributes()
     {
-        if (_triggerStyle.Length > 0 && SameAttributes(AdditionalAttributes, _attributesSeen))
+        if (_triggerStyle.Length > 0 && QuasarAttributes.Same(AdditionalAttributes, _attributesSeen))
             return;
 
         _attributesSeen = AdditionalAttributes;
@@ -444,23 +444,6 @@
 
         _triggerAttributes = rest;
         _triggerStyle = style;
-    }
-
-    private static bool SameAttributes(IReadOnlyDictionary<string, object>? current, IReadOnlyDictionary<string, object>? seen)
-    {
-        if (ReferenceEquals(current, seen))
-            return true;
-
-        if (current is null || seen is null || current.Count != seen.Count)
-            return false;
-
-        foreach (var (name, value) in current)
-        {
-            if (!seen.TryGetValue(name, out var before) || !Equals(value, before))
-                return false;
-        }
-
-        return true;
     }
 
     private string BuildTriggerClass()

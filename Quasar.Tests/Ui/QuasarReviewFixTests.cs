@@ -78,7 +78,7 @@ public sealed class QuasarReviewFixTests
         // clock moves past both pauses.
         var typing = cut.Find("input").InputAsync("Al");
         time.Advance(TimeSpan.FromSeconds(1));
-        await typing.WaitAsync(QuasarTestWait.Gate);
+        await typing.WaitAsync(QuasarTestWait.Gate, TimeProvider.System);
         await QuasarFieldClock.SettleAsync(cut);
 
         // "Al" matches no option, so no value is raised, and the text being typed stays.
@@ -90,7 +90,8 @@ public sealed class QuasarReviewFixTests
     [Fact]
     public async Task PlayResumesTheSlideshowEvenWhileThePointerIsStillOnTheButton()
     {
-        await using var context = new BunitContext();
+        // The slideshow's clock is a fake one that never moves, so no real timer is waiting.
+        await using var context = QuasarFieldClock.Context(out _);
         using var cut = context.Render<QuasarCarousel<string>>(p => p
             .Add(x => x.Label, "Gallery")
             .Add(x => x.AutoPlayMilliseconds, 600_000)
@@ -158,6 +159,11 @@ public sealed class QuasarReviewFixTests
         using var plain = context.Render<QuasarNumberField<double?>>(p => p
             .Add(x => x.Value, value)
             .Add(x => x.ValueChanged, EventCallback.Factory.Create<double?>(this, next => value = next)));
+
+        // A positive control: a plain number reaches the field and is taken, so the refusals below are the field's own.
+        await plain.Find("input").ChangeAsync("2");
+        Assert.Equal(2d, value);
+
         await plain.Find("input").ChangeAsync("NaN");
         await plain.Find("input").ChangeAsync("1e999");
 
@@ -167,7 +173,7 @@ public sealed class QuasarReviewFixTests
             .Add(x => x.ValueChanged, EventCallback.Factory.Create<double?>(this, next => value = next)));
         await cultured.Find("input").ChangeAsync("Infinity");
 
-        Assert.Equal(1d, value);
+        Assert.Equal(2d, value);
     }
 
     [Fact]
@@ -201,12 +207,30 @@ public sealed class QuasarReviewFixTests
     public void AMaliciousPageLabelFormatCannotAskForAHugeString()
     {
         using var context = new BunitContext();
+
+        // Only the literal "{0}" is replaced, so a width in a format item is never applied: the text stays as it is.
         using var cut = context.Render<QuasarPagination>(p => p
             .Add(x => x.PageCount, 3)
             .Add(x => x.PageLabelFormat, "{0,2000000000}"));
+        Assert.Equal("{0,2000000000}", PageOneLabel(cut));
 
-        Assert.NotEmpty(cut.FindAll("button"));
+        // A format longer than 100 characters is not used at all, whatever it holds.
+        using var tooLong = context.Render<QuasarPagination>(p => p
+            .Add(x => x.PageCount, 3)
+            .Add(x => x.PageLabelFormat, "{0}" + new string('x', 98)));
+        Assert.Equal("Page " + 1.ToString(CultureInfo.CurrentCulture), PageOneLabel(tooLong));
+
+        // One of exactly 100 characters is still used.
+        using var longest = context.Render<QuasarPagination>(p => p
+            .Add(x => x.PageCount, 3)
+            .Add(x => x.PageLabelFormat, "{0}" + new string('x', 97)));
+        Assert.Equal(1.ToString(CultureInfo.CurrentCulture) + new string('x', 97), PageOneLabel(longest));
     }
+
+    private static string? PageOneLabel(IRenderedComponent<QuasarPagination> cut) =>
+        cut.FindAll("button.quasar-pagination-button")
+            .Single(button => string.Equals(button.TextContent.Trim(), 1.ToString(CultureInfo.CurrentCulture), StringComparison.Ordinal))
+            .GetAttribute("aria-label");
 
     [Fact]
     public void AnyNamedFrameGetsNoopener()
@@ -272,7 +296,7 @@ public sealed class QuasarReviewFixTests
         // The server now has only 10 rows, so page 2 is empty. The grid asks again for page 1 and shows it.
         await cut.InvokeAsync(() => cut.Instance.ReloadAsync());
 
-        await cut.WaitForAssertionAsync(() => Assert.Single(cut.FindAll("tbody tr")));
+        await cut.WaitForAssertionAsync(() => Assert.Equal("Row 1", Assert.Single(cut.FindAll("tbody td")).TextContent.Trim()));
         Assert.Equal([1, 2, 2, 1], calls);
     }
 
@@ -284,8 +308,18 @@ public sealed class QuasarReviewFixTests
         using var cut = context.Render<QuasarDataGrid<GridRow>>(p => p
             .Add(x => x.Items, rows)
             .Add(x => x.RowKey, row => row.Name)
-            .Add(x => x.RowTemplate, row => builder => builder.AddMarkupContent(0, "<td>" + row.Name + "</td>"))
-            .Add(x => x.EditTemplate, row => builder => builder.AddMarkupContent(0, "<td>Editing " + row.Name + "</td>")));
+            .Add(x => x.RowTemplate, row => builder =>
+            {
+                builder.OpenElement(0, "td");
+                builder.AddContent(1, row.Name);
+                builder.CloseElement();
+            })
+            .Add(x => x.EditTemplate, row => builder =>
+            {
+                builder.OpenElement(0, "td");
+                builder.AddContent(1, "Editing " + row.Name);
+                builder.CloseElement();
+            }));
 
         await cut.InvokeAsync(() => cut.Instance.BeginEditAsync(new GridRow("Bravo")));
 
@@ -294,7 +328,7 @@ public sealed class QuasarReviewFixTests
     }
 
     [Fact]
-    public async Task ColumnsKeepTheirOrderWhenAFooterIsShown()
+    public async Task AFooterTurnsColumnReorderOff()
     {
         await using var context = new BunitContext();
         using var cut = context.Render<QuasarDataGrid<GridRow>>(p => p

@@ -14,6 +14,16 @@ public sealed class RecordingDialogService : IQuasarDialogService
 {
     private readonly List<RecordedDialog> _shown = [];
     private readonly Lock _sync = new();
+    private readonly Func<TimeProvider> _clock;
+
+    /// <summary>Creates the service. Dialog ids are stamped with <see cref="TimeProvider.System"/>.</summary>
+    public RecordingDialogService()
+        : this(static () => TimeProvider.System)
+    {
+    }
+
+    // QuasarUiTestContext passes its services' clock, read when a dialog is recorded.
+    internal RecordingDialogService(Func<TimeProvider> clock) => _clock = clock;
 
     /// <summary>What a message box answers with: true for Yes, false for No, null for Cancel. Defaults to true.</summary>
     public bool? MessageBoxAnswer { get; set; } = true;
@@ -61,7 +71,7 @@ public sealed class RecordingDialogService : IQuasarDialogService
     private RecordedReference Record(Type? componentType, string? title, QuasarDialogParameters? parameters,
         QuasarDialogOptions? options, string? message)
     {
-        var reference = new RecordedReference();
+        var reference = new RecordedReference(QuasarUiTestClock.NewId(_clock().GetUtcNow()));
         lock (_sync)
             _shown.Add(new RecordedDialog(componentType, title, parameters, options, reference, message));
 
@@ -91,12 +101,12 @@ public sealed class RecordingDialogService : IQuasarDialogService
         return Task.FromResult(cancellationToken.IsCancellationRequested ? null : MessageBoxAnswer);
     }
 
-    private sealed class RecordedReference : IQuasarDialogReference
+    private sealed class RecordedReference(Guid id) : IQuasarDialogReference
     {
         private readonly TaskCompletionSource<QuasarDialogResult> _result = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private CancellationTokenRegistration _registration;
 
-        public Guid Id { get; } = Guid.CreateVersion7();
+        public Guid Id { get; } = id;
 
         public Task<QuasarDialogResult> Result => _result.Task.WaitAsync(CancellationToken.None);
 

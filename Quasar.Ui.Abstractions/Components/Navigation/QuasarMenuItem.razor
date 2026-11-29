@@ -54,5 +54,7 @@
     // gets it.
     private EventCallback GuardedClick => _guardedClick ??= EventCallback.Factory.Create(this, ClickWhenAllowedAsync);
 
-    private Task ClickWhenAllowedAsync() => IsDisabled ? Task.CompletedTask : OnClick.InvokeAsync();
+    // Internal so a test can run the guard while the item is disabled: a forged click cannot reach a handler the markup no
+    // longer has, so only a direct call shows that the guard itself holds.
+    internal Task ClickWhenAllowedAsync() => IsDisabled ? Task.CompletedTask : OnClick.InvokeAsync();
 }

@@ -94,7 +94,7 @@ public sealed class QuasarDisplayExtrasTests
         Assert.Equal(["A", "B"], hidden, StringComparer.Ordinal);
         Assert.Equal("Home", cut.Find("nav > ol > li:first-child a").TextContent);
         Assert.Equal("Here", cut.Find("[aria-current=page]").TextContent);
-        Assert.Contains("C", cut.Markup, StringComparison.Ordinal);
+        Assert.Contains(cut.FindAll("nav > ol > li"), item => string.Equals(item.TextContent.Trim(), "C", StringComparison.Ordinal));
     }
 
     [Fact]

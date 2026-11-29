@@ -180,12 +180,17 @@ public sealed class QuasarTableReorderTests
                 builder.OpenComponent<QuasarTableColumn<Row>>(0);
                 builder.AddAttribute(1, "Title", "Name");
                 builder.CloseComponent();
+                builder.OpenComponent<QuasarTableColumn<Row>>(2);
+                builder.AddAttribute(3, "Title", "Region");
+                builder.CloseComponent();
             }));
 
         Assert.False(cut.Instance.OwnsColumns);
         Assert.Empty(cut.FindAll(".quasar-table-move"));
+
+        // Two columns, so a move would change the order if it were allowed.
         await cut.InvokeAsync(() => cut.Instance.MoveColumnAsync("Name", 1));
-        Assert.Equal(["Name"], Headings(cut), StringComparer.Ordinal);
+        Assert.Equal(["Name", "Region"], Headings(cut), StringComparer.Ordinal);
     }
 
     private static RenderFragment CapturingColumn(string suffix) => builder =>

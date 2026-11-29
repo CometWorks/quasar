@@ -14,7 +14,8 @@
         </span>
     }
 
-    <div class="quasar-toggle-group"
+    <div @attributes="AdditionalAttributes"
+         class="quasar-toggle-group"
          id="@FieldId"
          role="radiogroup"
          aria-labelledby="@(string.IsNullOrWhiteSpace(Label) ? null : LabelId)"

@@ -9,7 +9,7 @@
            href="@Href"
            aria-current="@(Selected ? "page" : null)"
            @onclick="@(OnClick.HasDelegate ? GuardedClick : default)"
-           @attributes="AdditionalAttributes"
+           @attributes="LinkAttributes"
            target="@LinkTarget"
            rel="@LinkRel">
             @Inner
@@ -18,7 +18,7 @@
     else if (Href is not null && Disabled)
     {
         @* A disabled link item: no address to follow and no handler, as QuasarButton does for a disabled link. *@
-        <a class="@CssClass" role="link" aria-disabled="true" aria-current="@(Selected ? "page" : null)" @attributes="AdditionalAttributes">
+        <a class="@CssClass" role="link" aria-disabled="true" aria-current="@(Selected ? "page" : null)" @attributes="LinkAttributes">
             @Inner
         </a>
     }
@@ -67,44 +67,13 @@
     [Parameter] public string? Target { get; set; }
 
     // The target the link really gets: the parameter, or else a target passed as an extra attribute.
-    private string? LinkTarget => !string.IsNullOrEmpty(Target) ? Target : ExtraAttribute("target");
+    private string? LinkTarget => !string.IsNullOrEmpty(Target) ? Target : QuasarAttributes.Text(AdditionalAttributes, "target");
 
-    // A link that opens anywhere but this frame cannot reach back to the panel (window.opener) or learn its address.
-    private string? LinkRel
-    {
-        get
-        {
-            var own = ExtraAttribute("rel");
-            var target = LinkTarget;
-            if (string.IsNullOrEmpty(target) || string.Equals(target, "_self", StringComparison.OrdinalIgnoreCase))
-                return own;
+    private string? LinkRel => QuasarAttributes.LinkRel(LinkTarget, QuasarAttributes.Text(AdditionalAttributes, "rel"));
 
-            if (string.IsNullOrWhiteSpace(own))
-                return "noopener noreferrer";
-
-            var words = own.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-            var rel = own.Trim();
-            if (!words.Contains("noopener", StringComparer.OrdinalIgnoreCase))
-                rel += " noopener";
-            if (!words.Contains("noreferrer", StringComparer.OrdinalIgnoreCase))
-                rel += " noreferrer";
-            return rel;
-        }
-    }
-
-    private string? ExtraAttribute(string name)
-    {
-        if (AdditionalAttributes is null)
-            return null;
-
-        foreach (var (key, value) in AdditionalAttributes)
-        {
-            if (string.Equals(key, name, StringComparison.OrdinalIgnoreCase))
-                return value?.ToString();
-        }
-
-        return null;
-    }
+    // The extra attributes of a link: without an address, so one passed there cannot replace the checked Href or give a
+    // disabled link something to follow.
+    private IReadOnlyDictionary<string, object>? LinkAttributes => QuasarAttributes.WithoutHref(AdditionalAttributes);
 
     /// <summary>Raised when the item is activated.</summary>
     [Parameter] public EventCallback OnClick { get; set; }

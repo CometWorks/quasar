@@ -64,7 +64,23 @@ public sealed class QuasarTooltipStateTests
             .Add(x => x.Visible, (bool?)null)
             .AddChildContent("x"));
 
+        // Back to automatic: neither pinned open nor kept closed, so hover and focus show it again.
         Assert.DoesNotContain("is-open", cut.Find(".quasar-tip").ClassList, StringComparer.Ordinal);
+        Assert.DoesNotContain("is-off", cut.Find(".quasar-tip").ClassList, StringComparer.Ordinal);
+
+        cut.Render(p => p
+            .Add(x => x.Text, "Hint")
+            .Add(x => x.Visible, false)
+            .AddChildContent("x"));
+        Assert.Contains("is-off", cut.Find(".quasar-tip").ClassList, StringComparer.Ordinal);
+        Assert.DoesNotContain("is-open", cut.Find(".quasar-tip").ClassList, StringComparer.Ordinal);
+
+        cut.Render(p => p
+            .Add(x => x.Text, "Hint")
+            .Add(x => x.Visible, true)
+            .AddChildContent("x"));
+        Assert.Contains("is-open", cut.Find(".quasar-tip").ClassList, StringComparer.Ordinal);
+        Assert.DoesNotContain("is-off", cut.Find(".quasar-tip").ClassList, StringComparer.Ordinal);
     }
 
     [Fact]

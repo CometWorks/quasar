@@ -329,6 +329,7 @@ public sealed class QuasarTableRowsAndPagingTests
         await cut.Find("select.quasar-table-pagesize-select").ChangeAsync("50");
 
         await cut.WaitForAssertionAsync(() => Assert.Equal(50, cut.FindAll("tbody tr").Count));
+        await QuasarFieldClock.SettleAsync(cut);
         Assert.Equal(before + 1, calls.Count);
         Assert.Equal(50, calls[^1].PageSize);
         Assert.Equal(1, calls[^1].Page);

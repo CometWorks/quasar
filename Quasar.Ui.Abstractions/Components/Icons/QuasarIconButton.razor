@@ -1,16 +1,17 @@
 @namespace Quasar.Ui.Components
+@inherits QuasarStyledComponent
 @if (Href is not null && QuasarUrlSafety.IsSafeHref(Href) && !Disabled)
 {
-    <a class="quasar-icon-button @Class" href="@Href" title="@Label" aria-label="@Label"><QuasarIcon Icon="@Icon" TrustedMarkup="@TrustedMarkup" />@if (ShowLabel) { <span>@(Text ?? Label)</span> }</a>
+    <a @attributes="LinkAttributes" class="quasar-icon-button @Class" href="@Href" target="@LinkTarget" rel="@LinkRel" title="@Label" aria-label="@Label"><QuasarIcon Icon="@Icon" TrustedMarkup="@TrustedMarkup" />@if (ShowLabel) { <span>@(Text ?? Label)</span> }</a>
 }
 else if (Href is not null)
 {
     @* A disabled or unsafe link has no href, so it cannot be followed, and no handler, as QuasarButton does. *@
-    <a class="quasar-icon-button @Class" role="link" aria-disabled="true" title="@Label" aria-label="@Label"><QuasarIcon Icon="@Icon" TrustedMarkup="@TrustedMarkup" />@if (ShowLabel) { <span>@(Text ?? Label)</span> }</a>
+    <a @attributes="LinkAttributes" class="quasar-icon-button @Class" role="link" aria-disabled="true" title="@Label" aria-label="@Label"><QuasarIcon Icon="@Icon" TrustedMarkup="@TrustedMarkup" />@if (ShowLabel) { <span>@(Text ?? Label)</span> }</a>
 }
 else
 {
-    <button type="button" class="quasar-icon-button @Class" title="@Label" aria-label="@Label"
+    <button @attributes="AdditionalAttributes" type="button" class="quasar-icon-button @Class" title="@Label" aria-label="@Label"
             aria-expanded="@(Expanded?.ToString().ToLowerInvariant())" popovertarget="@ClosePopover" popovertargetaction="hide" disabled="@Disabled" @onclick="@(Disabled || !OnClick.HasDelegate ? default : GuardedClick)"><QuasarIcon Icon="@Icon" TrustedMarkup="@TrustedMarkup" />@if (ShowLabel) { <span>@(Text ?? Label)</span> }</button>
 }
 
@@ -26,9 +27,6 @@ else
     /// disabled link, renders as a link that cannot be followed.
     /// </summary>
     [Parameter] public string? Href { get; set; }
-
-    /// <summary>Additional class applied to the button or link.</summary>
-    [Parameter] public string? Class { get; set; }
 
     /// <summary>Disables the button, or turns a link into one that cannot be followed. A disabled button raises nothing.</summary>
     [Parameter] public bool Disabled { get; set; }
@@ -55,6 +53,16 @@ else
     /// </summary>
     [Parameter] public bool TrustedMarkup { get; set; }
 
+    // The extra attributes of a link: without an address, so one passed there cannot replace the checked Href or give a
+    // disabled link something to follow.
+    private IReadOnlyDictionary<string, object>? LinkAttributes => QuasarAttributes.WithoutHref(AdditionalAttributes);
+
+    // A target passed as an extra attribute opens the page somewhere else, so it gets the rel that keeps that page away from
+    // this one, as QuasarButton's links do. These come after the extra attributes and so replace a rel passed there.
+    private string? LinkTarget => QuasarAttributes.Text(AdditionalAttributes, "target");
+
+    private string? LinkRel => QuasarAttributes.LinkRel(LinkTarget, QuasarAttributes.Text(AdditionalAttributes, "rel"));
+
     // The button draws a handler of its own that checks Disabled when it runs: Blazor keeps an earlier handler id working
     // until the browser confirms the new render, so leaving the handler out of a disabled button's markup alone is not enough.
     private EventCallback? _guardedClick;
@@ -63,5 +71,6 @@ else
     // gets it.
     private EventCallback GuardedClick => _guardedClick ??= EventCallback.Factory.Create(this, ClickWhenAllowedAsync);
 
-    private Task ClickWhenAllowedAsync() => Disabled ? Task.CompletedTask : OnClick.InvokeAsync();
+    // Internal so a test can run the guard the way a stale handler id does, after the button was disabled.
+    internal Task ClickWhenAllowedAsync() => Disabled ? Task.CompletedTask : OnClick.InvokeAsync();
 }

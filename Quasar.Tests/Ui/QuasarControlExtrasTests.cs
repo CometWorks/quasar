@@ -76,6 +76,10 @@ public sealed class QuasarControlExtrasTests
         await inputs[0].ChangeAsync("80");
         Assert.Equal(new QuasarRange(60, 60), value);
 
+        // The upper thumb moves first, so the pulled-down value below shows a change, not an event that was ignored.
+        await cut.FindAll("input[type=range]")[1].ChangeAsync("70");
+        Assert.Equal(new QuasarRange(60, 70), value);
+
         await cut.FindAll("input[type=range]")[1].ChangeAsync("10");
         Assert.Equal(new QuasarRange(60, 60), value);
     }
@@ -228,7 +232,8 @@ public sealed class QuasarControlExtrasTests
     [Fact]
     public async Task CarouselWithAutoplayHasAPauseButtonThatTogglesToPlay()
     {
-        await using var context = new BunitContext();
+        // The autoplay timer runs on a fake clock that the test never moves, so no real timer is left running.
+        await using var context = QuasarFieldClock.Context(out _);
         using var cut = context.Render<QuasarCarousel<string>>(p => p
             .Add(x => x.Label, "Gallery")
             .Add(x => x.AutoPlayMilliseconds, 600_000)

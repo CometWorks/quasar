@@ -1476,8 +1476,12 @@ label.quasar-input-label {
     transition: opacity .12s;
 }
 
-/* Keeps the tooltip open while the pointer moves from the control onto it. */
-.quasar-tip-text::before { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 8px; }
+/* Keeps the tooltip open while the pointer moves from the control onto it: an invisible strip over the 6px gap. It reaches
+   past both sides of the text along the placement's axis, so it also covers a tooltip the browser flipped to the other
+   side. It sits under the text (the text box is a stacking context), so the text can still be pointed at and selected. */
+.quasar-tip-text::before { content: ""; position: absolute; inset: -8px 0; z-index: -1; }
+.quasar-tip-start > .quasar-tip-text::before,
+.quasar-tip-end > .quasar-tip-text::before { inset: 0 -8px; }
 
 .quasar-tip:hover .quasar-tip-text,
 .quasar-tip:focus-within .quasar-tip-text,
@@ -1838,7 +1842,7 @@ label.quasar-multiselect-option:hover { background: var(--quasar-palette-hover-b
 
 .quasar-table tr:last-child td { border-bottom: 0; }
 .quasar-table-dense th, .quasar-table-dense td { padding: 5px 10px; }
-.quasar-table-hover .quasar-table-row:hover td { background: var(--quasar-palette-hover-background); }
+.quasar-table-hover .quasar-table-row:hover td { background: var(--quasar-palette-hover-background); color: var(--quasar-palette-hover-contrast-text); }
 .quasar-table-row-clickable { cursor: pointer; }
 .quasar-table-detail > td { background: var(--quasar-palette-background-gray); }
 .quasar-table-fixed thead th { position: sticky; top: 0; z-index: 1; }
@@ -2309,25 +2313,32 @@ label.quasar-multiselect-option:hover { background: var(--quasar-palette-hover-b
 .quasar-drawer-footer { flex: 0 0 auto; }
 .quasar-drawer-scrim { display: none; }
 
+/* The open overlay and its backdrop sit above a modeless dialog (--quasar-dialog-z), which the open overlay makes inert, and
+   below toasts. --quasar-drawer-shift is the closed offset: off the edge the drawer slides in from, which is the other
+   physical side on a right-to-left page. The backdrop is the drawer's own: the component draws it right after the drawer,
+   so a second drawer beside it does not show this one's backdrop. */
 @media (max-width: 900px) {
     .quasar-drawer {
+        --quasar-drawer-shift: -100%;
         display: flex;
         position: fixed;
         top: 0;
         bottom: 0;
         inset-inline-start: 0;
-        z-index: 50;
-        transform: translateX(-100%);
+        z-index: calc(var(--quasar-dialog-z, 1500) + 2);
+        transform: translateX(var(--quasar-drawer-shift));
         visibility: hidden;
         transition: transform .18s ease, visibility 0s linear .18s;
     }
-    .quasar-drawer[data-side="end"] { inset-inline-start: auto; inset-inline-end: 0; transform: translateX(100%); }
+    .quasar-drawer:dir(rtl) { --quasar-drawer-shift: 100%; }
+    .quasar-drawer[data-side="end"] { inset-inline-start: auto; inset-inline-end: 0; --quasar-drawer-shift: 100%; }
+    .quasar-drawer[data-side="end"]:dir(rtl) { --quasar-drawer-shift: -100%; }
     .quasar-drawer[data-overlay-open] { transform: none; visibility: visible; transition: transform .18s ease; }
-    .quasar-drawer[data-overlay-open] ~ .quasar-drawer-scrim {
+    .quasar-drawer[data-overlay-open] + .quasar-drawer-scrim {
         display: block;
         position: fixed;
         inset: 0;
-        z-index: 40;
+        z-index: calc(var(--quasar-dialog-z, 1500) + 1);
         border: 0;
         background: #0006;
     }
@@ -2577,6 +2588,7 @@ label.quasar-multiselect-option:hover { background: var(--quasar-palette-hover-b
 .quasar-table-columns-trigger .quasar-icon { width: 16px; height: 16px; }
 th.quasar-table-select, td.quasar-table-select { width: 36px; text-align: center; }
 tr.is-selected { background: color-mix(in srgb, var(--quasar-palette-primary) 10%, transparent); }
+tr.is-selected > :is(.quasar-table-pin-start, .quasar-table-pin-end) { background: color-mix(in srgb, var(--quasar-palette-primary) 10%, var(--quasar-palette-surface)); }
 .quasar-table-filter {
     display: block;
     width: 100%;
@@ -2671,7 +2683,7 @@ textarea.quasar-input-autogrow { field-sizing: content; min-height: 3lh; max-hei
 .quasar-submenu-trigger { width: 100%; }
 .quasar-submenu-label { flex: 1 1 auto; text-align: start; }
 .quasar-submenu-chevron { margin-inline-start: auto; }
-.quasar-submenu-trigger[aria-expanded="true"] { background: var(--quasar-palette-hover-background); }
+.quasar-submenu-trigger[aria-expanded="true"] { background: var(--quasar-palette-hover-background); color: var(--quasar-palette-hover-contrast-text); }
 .quasar-context-menu { position-area: none; position-anchor: none; inset: auto; left: var(--quasar-x, 0); top: var(--quasar-y, 0); margin: 0; }
 
 /* Tabs: position, icon and badge, close button */
@@ -2687,7 +2699,7 @@ textarea.quasar-input-autogrow { field-sizing: content; min-height: 3lh; max-hei
 .quasar-tab-badge { padding: 0 6px; border-radius: 9px; background: var(--quasar-palette-primary); color: var(--quasar-palette-primary-contrast-text, #fff); font-size: 10px; line-height: 16px; }
 .quasar-tab-wrap { display: inline-flex; align-items: center; }
 .quasar-tab-close { display: inline-flex; padding: 2px; margin-inline-start: -4px; border-radius: 50%; color: inherit; cursor: pointer; opacity: .6; }
-.quasar-tab-close:hover { opacity: 1; background: var(--quasar-palette-hover-background); }
+.quasar-tab-close:hover { opacity: 1; background: var(--quasar-palette-hover-background); color: var(--quasar-palette-hover-contrast-text); }
 /* A disabled tab cannot be closed (the click is refused), so its mark does not look clickable. */
 .quasar-tab.is-disabled ~ .quasar-tab-close { cursor: default; opacity: .3; }
 .quasar-tab.is-disabled ~ .quasar-tab-close:hover { opacity: .3; background: none; }
@@ -2748,7 +2760,7 @@ textarea.quasar-input-autogrow { field-sizing: content; min-height: 3lh; max-hei
 .quasar-calendar-grid th { padding: 4px 0; font-size: 11px; font-weight: 600; text-align: center; color: var(--quasar-palette-text-secondary); }
 .quasar-calendar-grid td { padding: 1px; text-align: center; }
 .quasar-calendar-day { display: block; width: 2.25rem; height: 2.25rem; margin: 0 auto; padding: 0; border: 1px solid transparent; border-radius: 50%; background: none; color: inherit; font: inherit; font-size: 12px; cursor: pointer; }
-.quasar-calendar-day:hover { background: var(--quasar-palette-hover-background); }
+.quasar-calendar-day:hover { background: var(--quasar-palette-hover-background); color: var(--quasar-palette-hover-contrast-text); }
 .quasar-calendar-day.is-today { border-color: var(--quasar-palette-primary); }
 .quasar-calendar-day.is-selected { background: var(--quasar-palette-primary); color: var(--quasar-palette-primary-contrast-text, #fff); }
 .quasar-calendar-day.is-disabled { opacity: .35; cursor: not-allowed; text-decoration: line-through; }
@@ -2796,6 +2808,11 @@ textarea.quasar-input-autogrow { field-sizing: content; min-height: 3lh; max-hei
 .quasar-table-group th { padding: 6px 12px; text-align: start; font-size: 11px; font-weight: 600; letter-spacing: .02em; background: var(--quasar-palette-background-gray); color: var(--quasar-palette-text-secondary); }
 .quasar-table-foot td { font-weight: 600; border-top: 2px solid var(--quasar-palette-table-lines); }
 .quasar-table.is-resized { table-layout: fixed; }
+/* The width a heading is dragged to is its whole box, so the column is as wide as the heading says. */
+.quasar-table.is-resized th { box-sizing: border-box; }
+/* A table with group headings above its column headings keeps the automatic layout: a fixed one reads its widths from the first row,
+   which there is the group row. The script gives such a table the width its columns add up to. */
+.quasar-table.is-resized.is-resized-auto { table-layout: auto; }
 .quasar-table-heading { position: relative; }
 .quasar-table-resize { padding: 0; border: 0; background: none; position: absolute; top: 0; inset-inline-end: -3px; z-index: 1; width: 7px; height: 100%; cursor: col-resize; touch-action: none; }
 .quasar-table-resize:hover, .quasar-table-resize:focus-visible { background: var(--quasar-palette-primary); opacity: .55; outline: none; }
@@ -2824,8 +2841,8 @@ thead .quasar-table-pin-start, thead .quasar-table-pin-end { z-index: 3; }
    it stays in place while the row scrolls sideways, and stays above the pinned body cells under a fixed header. */
 .quasar-table th:is(.quasar-table-pin-start, .quasar-table-pin-end) { position: sticky; }
 .quasar-table-fixed thead th:is(.quasar-table-pin-start, .quasar-table-pin-end) { z-index: 3; }
-@media (max-width: 1000px) { .quasar-table-p3 { display: none; } }
-@media (max-width: 700px) { .quasar-table-p2 { display: none; } }
+@media (max-width: 1000px) { .quasar-table :is(th, td).quasar-table-p3 { display: none; } }
+@media (max-width: 700px) { .quasar-table :is(th, td).quasar-table-p2 { display: none; } }
 .quasar-table-wrap[aria-busy="true"] tbody { opacity: .55; transition: opacity .15s; }
 @media (prefers-reduced-motion: reduce) { .quasar-table-wrap[aria-busy="true"] tbody { transition: none; } }
 .quasar-compare-total { font-weight: 600; border-inline-start: 1px solid var(--quasar-palette-lines-inputs); }
@@ -3183,7 +3200,10 @@ label.quasar-choice.quasar-switch.is-label-top > .quasar-switch-track { order: 1
 .quasar-autocomplete-footer { border-top: 1px solid var(--quasar-autocomplete-divider-color, var(--quasar-palette-divider)); margin-top: var(--quasar-autocomplete-divider-gap, 4px); }
 
 /* ===== Multi-select: filter, select all, no matches (N4) ===== */
-.quasar-multiselect-filter {
+/* The filter sits inside the field (.quasar-input), whose text box rule (".quasar-input input:not(...)") outranks a single
+   class: the qualified selector has the same weight and comes later, so the filter tokens apply. */
+.quasar-multiselect-filter,
+.quasar-input input.quasar-multiselect-filter {
     box-sizing: border-box;
     width: 100%;
     min-height: var(--quasar-multiselect-filter-min-height, 30px);
@@ -3197,7 +3217,8 @@ label.quasar-choice.quasar-switch.is-label-top > .quasar-switch-track { order: 1
     font-size: var(--quasar-multiselect-filter-font-size, 12px);
 }
 
-.quasar-multiselect-filter:focus-visible { outline: 2px solid var(--quasar-palette-primary); outline-offset: 1px; }
+.quasar-multiselect-filter:focus-visible,
+.quasar-input input.quasar-multiselect-filter:focus-visible { outline: 2px solid var(--quasar-palette-primary); outline-offset: 1px; }
 .quasar-multiselect-all { border-bottom: 1px solid var(--quasar-multiselect-divider-color, var(--quasar-palette-divider)); border-radius: 0; margin-block-end: var(--quasar-multiselect-divider-gap, 2px); font-weight: 600; }
 .quasar-multiselect-count { margin-inline-start: auto; font-size: var(--quasar-multiselect-count-font-size, 11px); font-weight: 400; color: var(--quasar-multiselect-count-color, var(--quasar-palette-text-secondary)); }
 .quasar-multiselect-empty { margin: 0; padding: var(--quasar-multiselect-empty-padding, 6px 8px); font-size: var(--quasar-multiselect-empty-font-size, 12px); color: var(--quasar-multiselect-empty-color, var(--quasar-palette-text-secondary)); }

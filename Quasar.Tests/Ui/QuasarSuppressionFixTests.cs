@@ -70,7 +70,8 @@ public sealed class QuasarSuppressionFixTests
     public async Task CopyingRowsCallsTheBrowserWithoutALoadToken()
     {
         await using var context = Context();
-        context.JSInterop.Setup<bool>("quasarUi.copyText", _ => true).SetResult(true);
+        using var clipboard = context.JSInterop.Setup<bool>("quasarUi.copyText", _ => true);
+        clipboard.SetResult(true);
         using var cut = context.Render<QuasarDataGrid<Server>>(p => p
             .Add(x => x.Items, Servers)
             .Add(x => x.CopyRows, true)

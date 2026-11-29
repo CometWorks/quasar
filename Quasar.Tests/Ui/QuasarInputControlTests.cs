@@ -396,21 +396,22 @@ public sealed class QuasarInputControlTests
     }
 
     [Fact]
-    public void OtpDoesNotCommitTheSameCodeTwiceWhenTypingPastTheEnd()
+    public async Task OtpDoesNotCommitTheSameCodeTwiceWhenTypingPastTheEnd()
     {
         var commits = new List<string>();
-        using var context = new BunitContext();
+        await using var context = new BunitContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         using var cut = context.Render<QuasarOtpField>(p => p
             .Add(x => x.Length, 3)
             .Add(x => x.ValueChanged, EventCallback.Factory.Create<string>(this, value => commits.Add(value))));
 
-        cut.Find("input").Input("123");
-        cut.WaitForAssertion(() => Assert.Single(commits));
+        await cut.Find("input").InputAsync("123");
+        await cut.WaitForAssertionAsync(() => Assert.Single(commits));
 
-        cut.Find("input").Input("1234");
+        await cut.Find("input").InputAsync("1234");
 
-        cut.WaitForAssertion(() => Assert.Contains(context.JSInterop.Invocations, call => call.Identifier == "quasarUi.focus"));
+        await cut.WaitForAssertionAsync(() => Assert.Contains(context.JSInterop.Invocations, call => call.Identifier == "quasarUi.focus"));
+        await QuasarFieldClock.SettleAsync(cut);
         Assert.Equal("123", Assert.Single(commits));
     }
 
@@ -454,16 +455,39 @@ public sealed class QuasarInputControlTests
     {
         using var context = new BunitContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
+
+        // The page as it was drawn at the moment focus was asked for. The matcher runs when the call is made.
+        Func<(int Renders, bool ClearButtonDrawn)>? drawnNow = null;
+        var atFocus = new List<(int Renders, bool ClearButtonDrawn)>();
+        using var focusCall = context.JSInterop.SetupVoid(call =>
+        {
+            if (call.Identifier != "quasarUi.focus" || drawnNow is null)
+                return false;
+
+            atFocus.Add(drawnNow());
+            return true;
+        });
+        focusCall.SetVoidResult();
+
         using var cut = context.Render<QuasarNumberField<int?>>(p => p
             .Add(x => x.Id, "port")
             .Add(x => x.Clearable, true)
             .Add(x => x.Value, 5));
+        drawnNow = () => (cut.RenderCount, cut.FindAll(".quasar-input-action.is-clear").Count > 0);
+        var rendersBeforeClear = cut.RenderCount;
 
         cut.Find(".quasar-input-action.is-clear").Click();
 
-        // Focus is requested after the render that replaced the input, not before it.
+        // Focus is requested after the render that replaced the input (the same render removes the clear button), not
+        // inside the click, before it.
         cut.WaitForAssertion(() => Assert.Contains(context.JSInterop.Invocations,
             call => call.Identifier == "quasarUi.focus" && Equals(call.Arguments[0], "port")));
+        Assert.NotEmpty(atFocus);
+        Assert.All(atFocus, state =>
+        {
+            Assert.True(state.Renders > rendersBeforeClear, "Focus was asked for before the field drew again.");
+            Assert.False(state.ClearButtonDrawn, "Focus was asked for while the old input was still drawn.");
+        });
     }
 
     [Fact]

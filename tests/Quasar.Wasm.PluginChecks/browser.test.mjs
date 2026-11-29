@@ -9,6 +9,9 @@ import { checkUiExtras } from "./ui-extras-check.mjs";
 import { checkUiExtrasDeep } from "./ui-extras-deep-check.mjs";
 
 const fixture = path.dirname(fileURLToPath(import.meta.url));
+// Screenshots overwrite files of the same name in QUASAR_SHOTS and nothing is deleted there, so the baseline check
+// is told when this run started and ignores older pictures left by an earlier run.
+const runStarted = Date.now();
 const playwright = await import(process.env.PLAYWRIGHT_MODULE
     ? pathToFileURL(process.env.PLAYWRIGHT_MODULE).href : "playwright");
 const { chromium, firefox, webkit } = playwright.default ?? playwright;
@@ -822,8 +825,9 @@ try {
     // With QUASAR_SHOTS and QUASAR_BASELINE set, the screenshots of this run are compared with the recorded
     // ones and a changed picture fails the run. QUASAR_UPDATE_BASELINE=1 accepts the new pictures instead.
     if (process.env.QUASAR_SHOTS && process.env.QUASAR_BASELINE) {
-        const args = [path.join(fixture, "pngdiff.mjs"), process.env.QUASAR_SHOTS, process.env.QUASAR_BASELINE];
-        if (process.env.QUASAR_UPDATE_BASELINE)
+        const args = [path.join(fixture, "pngdiff.mjs"), process.env.QUASAR_SHOTS, process.env.QUASAR_BASELINE,
+            "--since", String(runStarted), "--engines", requested.join(",")];
+        if (process.env.QUASAR_UPDATE_BASELINE === "1")
             args.push("--update");
         execFileSync("node", args, { stdio: "inherit" });
     }

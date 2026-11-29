@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using Bunit;
 using Bunit.TestDoubles;
 using Magnetar.Protocol.Runtime;
+using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Quasar.Models;
@@ -33,10 +34,12 @@ public sealed class QuasarMutedTextColourTests
     public void EveryPresetStartsMutedTextAtItsOwnSecondaryText()
     {
         foreach (var preset in BrandingPresets.All)
-        foreach (var palette in new[] { BrandingPresets.GetLightPalette(preset.Id), BrandingPresets.GetDarkPalette(preset.Id) })
         {
-            Assert.False(string.IsNullOrWhiteSpace(palette.TextMuted), preset.Id);
-            Assert.Equal(palette.TextSecondary, palette.TextMuted);
+            foreach (var palette in new[] { BrandingPresets.GetLightPalette(preset.Id), BrandingPresets.GetDarkPalette(preset.Id) })
+            {
+                Assert.False(string.IsNullOrWhiteSpace(palette.TextMuted), preset.Id);
+                Assert.Equal(palette.TextSecondary, palette.TextMuted);
+            }
         }
 
         Assert.Equal("#3b5278", BrandingPresets.GetLightPalette(BrandingPresets.MidnightId).TextMuted);
@@ -53,19 +56,19 @@ public sealed class QuasarMutedTextColourTests
         palette.TextMuted = "#13579b";
 
         var css = QuasarTheme.BuildCss(palette, false);
-        Assert.Contains("--quasar-palette-text-secondary:#654321ff;", css);
-        Assert.Contains("--quasar-palette-text-muted:#13579bff;", css);
+        Assert.Contains("--quasar-palette-text-secondary:#654321ff;", css, StringComparison.Ordinal);
+        Assert.Contains("--quasar-palette-text-muted:#13579bff;", css, StringComparison.Ordinal);
 
         // A value that is not a colour never reaches the declaration.
         palette.TextMuted = "red;position:fixed;inset:0";
         css = QuasarTheme.BuildCss(palette, false);
-        Assert.DoesNotContain("position", css);
-        Assert.Contains("--quasar-palette-text-muted:#616773ff;", css);
+        Assert.DoesNotContain("position", css, StringComparison.Ordinal);
+        Assert.Contains("--quasar-palette-text-muted:#616773ff;", css, StringComparison.Ordinal);
 
         // A palette that was never normalized shows its own secondary text, as Normalize would.
         palette.TextMuted = "";
         css = QuasarTheme.BuildCss(palette, false);
-        Assert.Contains("--quasar-palette-text-muted:#654321ff;", css);
+        Assert.Contains("--quasar-palette-text-muted:#654321ff;", css, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -165,9 +168,12 @@ public sealed class QuasarMutedTextColourAppearanceTests : IDisposable
         context.AddAuthorization().SetAuthorized("admin");
         context.Services.AddDirectCoreOperations();
         context.Services.AddSingleton(provider => new Quasar.Client.DashboardSdk(new DashboardTestTransport(provider)));
-        context.JSInterop.Setup<bool>("quasarSdk.darkMode").SetResult(true);
+        using var darkMode = context.JSInterop.Setup<bool>("quasarSdk.darkMode");
+        darkMode.SetResult(true);
         context.Services.AddSingleton(branding);
-        var page = context.Render<Quasar.Client.Administration.AppearancePage>();
+        using var page = context.Render<Quasar.Client.Administration.AppearancePage>();
+        // The settings load after the first render; the form is enabled once they have.
+        await page.WaitForAssertionAsync(() => Assert.False(page.Find("fieldset").HasAttribute("disabled")), TimeSpan.FromSeconds(10));
 
         // One field per palette, light first.
         AngleSharp.Dom.IElement MutedInput(int index) => page.FindAll(".quasar-color-field")
@@ -176,12 +182,12 @@ public sealed class QuasarMutedTextColourAppearanceTests : IDisposable
         Assert.Equal("#616773", MutedInput(0).GetAttribute("value"));
         Assert.Equal("#adb1b8", MutedInput(1).GetAttribute("value"));
 
-        MutedInput(0).Change("#13579b");
-        MutedInput(1).Change("#2468ac");
-        Assert.Contains("--quasar-palette-text-muted:#2468acff;", page.Find(".quasar-preview").GetAttribute("style"));
-        Assert.Contains("--quasar-palette-text-secondary:#adb1b8ff;", page.Find(".quasar-preview").GetAttribute("style"));
+        await MutedInput(0).ChangeAsync(new ChangeEventArgs { Value = "#13579b" });
+        await MutedInput(1).ChangeAsync(new ChangeEventArgs { Value = "#2468ac" });
+        Assert.Contains("--quasar-palette-text-muted:#2468acff;", page.Find(".quasar-preview").GetAttribute("style"), StringComparison.Ordinal);
+        Assert.Contains("--quasar-palette-text-secondary:#adb1b8ff;", page.Find(".quasar-preview").GetAttribute("style"), StringComparison.Ordinal);
 
-        page.Find("form").Submit();
+        await page.Find("form").SubmitAsync();
         await page.WaitForAssertionAsync(() => Assert.Equal("#13579b", branding.Settings.LightPalette.TextMuted), TimeSpan.FromSeconds(10));
         Assert.Equal("#2468ac", branding.Settings.DarkPalette.TextMuted);
         Assert.Equal("#616773", branding.Settings.LightPalette.TextSecondary);
@@ -189,7 +195,7 @@ public sealed class QuasarMutedTextColourAppearanceTests : IDisposable
         Assert.Null(branding.Settings.PresetId);
 
         // The saved file holds the value, and a fresh load reads it back.
-        Assert.Contains("\"textMuted\": \"#13579b\"", await File.ReadAllTextAsync(MagnetarPaths.GetQuasarBrandingPath()));
+        Assert.Contains("\"textMuted\": \"#13579b\"", await File.ReadAllTextAsync(MagnetarPaths.GetQuasarBrandingPath()), StringComparison.Ordinal);
         using var reloaded = new BrandingService(NullLogger<BrandingService>.Instance);
         Assert.Equal("#13579b", reloaded.Settings.LightPalette.TextMuted);
         Assert.Equal("#2468ac", reloaded.Settings.DarkPalette.TextMuted);

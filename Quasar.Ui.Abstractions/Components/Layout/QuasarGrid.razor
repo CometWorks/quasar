@@ -33,7 +33,7 @@
 
     /// <summary>
     /// The gap between items, in steps of the theme's step size (<c language="text">--quasar-grid-unit</c>, 4 px by default),
-    /// from 0 to 20; the same steps as MudBlazor's grid. When it is not set, the grid uses the theme's gap
+    /// from 0 to 20. When it is not set, the grid uses the theme's gap
     /// (3 steps, 12 px with the default step size). A theme that sets <c language="text">--quasar-grid-gap</c> forces that one gap on
     /// every grid. A value outside 0 to 20 is logged and ignored.
     /// </summary>
@@ -145,10 +145,10 @@
     }
 
     // Returns the page's style attribute, if any, and leaves the other attributes for splatting. A copy of the attributes
-    // is made only when the page passed a style, and only once for the same attributes.
+    // is made only when the page passed a style, and only once for the same attributes (compared by content: Blazor passes a new dictionary on every parameter set).
     private string? SplitCallerStyle()
     {
-        if (_split && ReferenceEquals(AdditionalAttributes, _splitSource))
+        if (_split && QuasarAttributes.Same(AdditionalAttributes, _splitSource))
             return _splitStyle;
 
         _split = true;

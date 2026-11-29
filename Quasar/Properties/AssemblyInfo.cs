@@ -12,7 +12,7 @@ using Quasar.Services;
 [assembly: TypeForwardedTo(typeof(Quasar.Ui.Components.QuasarProgress))]
 [assembly: TypeForwardedTo(typeof(Quasar.Ui.Components.QuasarOperationLoader))]
 [assembly: TypeForwardedTo(typeof(Quasar.Ui.Components.QuasarIcons))]
-[assembly: TypeForwardedTo(typeof(Quasar.Ui.Components.StableRows<>))]
+[assembly: TypeForwardedTo(typeof(Quasar.Ui.Components.QuasarStableRows<>))]
 [assembly: TypeForwardedTo(typeof(Quasar.Components.Pages.PluginCatalogDescriptionDialog))]
 [assembly: TypeForwardedTo(typeof(Quasar.Services.Plugins.QuasarUiPluginHubEntry))]
 [assembly: TypeForwardedTo(typeof(Quasar.Services.Plugins.QuasarUiPluginInstallState))]

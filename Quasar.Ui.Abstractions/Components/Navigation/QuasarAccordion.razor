@@ -7,7 +7,10 @@
 @code {
     private readonly List<QuasarDisclosure> _members = [];
 
-    /// <summary>The disclosures in the group.</summary>
+    /// <summary>
+    /// The disclosures in the group. A disclosure inside the body of a member is not a member, so opening it leaves its
+    /// parent open; put a <see cref="QuasarAccordion"/> inside the member to group such disclosures.
+    /// </summary>
     [Parameter] public RenderFragment? ChildContent { get; set; }
 
     /// <summary>

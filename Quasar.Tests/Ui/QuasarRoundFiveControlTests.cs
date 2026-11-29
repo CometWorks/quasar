@@ -44,8 +44,8 @@ public sealed class QuasarRoundFiveControlTests
     [Fact]
     public async Task LockingANumberFieldThatHoldsTypedTextResetsItToTheModelsValue()
     {
-        await using var context = new BunitContext();
-        context.JSInterop.Mode = JSRuntimeMode.Loose;
+        // The commit pause runs on a fake clock that is never moved, so the typed text is still held when the field is locked.
+        await using var context = QuasarFieldClock.Context(out _);
         using var cut = context.Render<QuasarNumberField<int>>(parameters => parameters
             .Add(p => p.Id, "r5-number")
             .Add(p => p.Value, 42)
@@ -64,6 +64,7 @@ public sealed class QuasarRoundFiveControlTests
     [Fact]
     public async Task ASubmenuInsideADisabledSubmenuIsDisabledAndItsItemsRefuseClicks()
     {
+        var clicks = 0;
         await using var context = new BunitContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         RenderFragment inner = builder =>
@@ -74,7 +75,7 @@ public sealed class QuasarRoundFiveControlTests
             builder.AddComponentParameter(3, nameof(QuasarSubmenu.ChildContent), (RenderFragment)(items =>
             {
                 items.OpenComponent<QuasarMenuItem>(0);
-                items.AddComponentParameter(1, nameof(QuasarMenuItem.OnClick), EventCallback.Factory.Create(this, () => { }));
+                items.AddComponentParameter(1, nameof(QuasarMenuItem.OnClick), EventCallback.Factory.Create(this, () => clicks++));
                 items.AddComponentParameter(2, nameof(QuasarMenuItem.Class), "r5-deep-item");
                 items.CloseComponent();
             }));
@@ -93,6 +94,16 @@ public sealed class QuasarRoundFiveControlTests
 
         Assert.False(cut.Find(".r5-inner-trigger").HasAttribute("disabled"));
         Assert.Contains("blazor:onclick", cut.Find(".r5-deep-item").OuterHtml, StringComparison.Ordinal);
+        await QuasarServerGuardTests.ForgeAsync(context, cut, cut.Find(".r5-deep-item"), "onclick", EventArgs.Empty);
+        Assert.Equal(1, clicks);
+
+        // The outer submenu is disabled again: a late click on the handler the deep item drew while enabled raises nothing.
+        var earlier = QuasarStaleHandlerFixTests.GuardedClickOf(cut.FindComponent<QuasarMenuItem>().Instance);
+        cut.Render(parameters => parameters.Add(p => p.Disabled, true));
+
+        Assert.True(cut.Find(".r5-deep-item").HasAttribute("disabled"));
+        await cut.InvokeAsync(() => earlier.InvokeAsync());
+        Assert.Equal(1, clicks);
     }
 
     [Fact]
@@ -207,8 +218,10 @@ public sealed class QuasarRoundFiveControlTests
         Assert.Equal(1, closed);
     }
 
-    [Fact]
-    public async Task AStepThePageDisablesWhileTheCheckRunsIsNotOpened()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AStepThePageDisablesWhileTheCheckRunsIsNotOpened(bool disableTheStep)
     {
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var changes = new List<int>();
@@ -227,11 +240,15 @@ public sealed class QuasarRoundFiveControlTests
         var pick = cut.FindAll("button.quasar-step-button")[^1].ClickAsync();
         cut.Render(parameters => parameters.Add(
             p => p.Items,
-            [new QuasarStepItem("r5 one") { Content = slow }, new QuasarStepItem("r5 two"), new QuasarStepItem("r5 three") { Disabled = true }]));
+            [new QuasarStepItem("r5 one") { Content = slow }, new QuasarStepItem("r5 two"), new QuasarStepItem("r5 three") { Disabled = disableTheStep }]));
         gate.SetResult();
         await pick.WaitAsync(QuasarTestWait.Gate);
 
-        Assert.Empty(changes);
+        // Positive control (the step is not disabled): the same click with the same check does open the step.
+        if (disableTheStep)
+            Assert.Empty(changes);
+        else
+            Assert.Equal([2], changes);
     }
 
     private static RenderFragment SlowStep(TaskCompletionSource gate) => builder =>

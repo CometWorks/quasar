@@ -38,6 +38,9 @@ public abstract class QuasarFieldBase<T> : QuasarStyledComponent, IQuasarField, 
     private ValidationRun? _running;
     private int _commitGeneration;
     private QuasarValidationResult _validation;
+
+    // True when _validation is the Required message: the value counted as empty for Required, so the rule did not run.
+    private bool _requiredFailed;
     private QuasarFieldMessageSet _setAll = QuasarFieldMessageSet.Empty;
     private QuasarFieldMessageSet _setBase = QuasarFieldMessageSet.Empty;
     private string? _fieldClass;
@@ -72,9 +75,6 @@ public abstract class QuasarFieldBase<T> : QuasarStyledComponent, IQuasarField, 
     private bool _disposed;
     private string? _inputError;
     private TimeProvider? _clock;
-    private IReadOnlyDictionary<string, object>? _attributesFor;
-    private IReadOnlyDictionary<string, object>? _attributesWithoutStyle;
-    private string? _callerStyle;
 
     /// <summary>The form that owns this field, when the field is inside one.</summary>
     [CascadingParameter] public QuasarForm? Form { get; set; }
@@ -232,91 +232,13 @@ public abstract class QuasarFieldBase<T> : QuasarStyledComponent, IQuasarField, 
     // True for a control that can report an input error, so its message line is kept free for it.
     internal virtual bool ReportsInputErrors => false;
 
-    // The caller's attributes without "style": a control whose element needs a style of its own (an anchor name, a length)
-    // splats these and draws JoinStyle(own), so a caller's style adds to the control's and never replaces it. Built when the
-    // attributes change, not on every render.
-    internal IReadOnlyDictionary<string, object>? AttributesWithoutStyle
-    {
-        get
-        {
-            SplitAttributes();
-            return _attributesWithoutStyle;
-        }
-    }
-
-    // The control's own declarations followed by the caller's style, when there is one.
-    internal string? JoinStyle(string? own)
-    {
-        SplitAttributes();
-        if (string.IsNullOrWhiteSpace(_callerStyle))
-            return own;
-
-        if (string.IsNullOrWhiteSpace(own))
-            return _callerStyle;
-
-        // Joined again only when one of the two parts changes, not on every render.
-        if (_joinedStyle is null || !string.Equals(own, _joinedOwn, StringComparison.Ordinal)
-            || !ReferenceEquals(_callerStyle, _joinedCaller))
-        {
-            _joinedOwn = own;
-            _joinedCaller = _callerStyle;
-            _joinedStyle = own + ";" + _callerStyle;
-        }
-
-        return _joinedStyle;
-    }
-
-    private string? _joinedOwn;
-    private string? _joinedCaller;
-    private string? _joinedStyle;
-
-    private void SplitAttributes()
-    {
-        var attributes = AdditionalAttributes;
-        if (ReferenceEquals(attributes, _attributesFor))
-            return;
-
-        _attributesFor = attributes;
-        _callerStyle = null;
-        if (attributes is null)
-        {
-            _attributesWithoutStyle = null;
-            return;
-        }
-
-        var hasStyle = false;
-        foreach (var (name, value) in attributes)
-        {
-            if (string.Equals(name, "style", StringComparison.OrdinalIgnoreCase))
-            {
-                _callerStyle = value as string;
-                hasStyle = true;
-                break;
-            }
-        }
-
-        // Without a style the caller's dictionary is used as it is.
-        if (!hasStyle)
-        {
-            _attributesWithoutStyle = attributes;
-            return;
-        }
-
-        var rest = new Dictionary<string, object>(attributes.Count, StringComparer.Ordinal);
-        foreach (var (name, value) in attributes)
-        {
-            if (!string.Equals(name, "style", StringComparison.OrdinalIgnoreCase))
-                rest[name] = value;
-        }
-
-        _attributesWithoutStyle = rest;
-    }
-
     /// <summary>
     /// The texts of the error messages to show. A value that fails validation shows its
     /// messages from the first render, including one loaded from a stored
-    /// configuration. A field that is empty and has not been touched shows none,
-    /// so a new form does not open full of errors, although it is not valid. A warning or an
+    /// configuration. A field that has no value (nothing, empty text or an empty list) and has not been touched shows
+    /// none, and neither does an untouched field whose only message is the <see cref="Required"/> one, so a new form does
+    /// not open full of errors, although it is not valid. A value such as a switch that is off or a rating of 0 is a value:
+    /// what <see cref="Validation"/> says about it is shown from the first render. A warning or an
     /// information message is not in this list; see <see cref="Messages"/>.
     /// </summary>
     public IReadOnlyList<string> Errors => (ShowsValidation ? _setAll : _setBase).ErrorList;
@@ -339,8 +261,11 @@ public abstract class QuasarFieldBase<T> : QuasarStyledComponent, IQuasarField, 
     public bool IsValid => !IsValidating && !_setAll.HasError;
 
     // An empty field the user has not touched is not shown as an error yet. A value
-    // the field holds, such as one loaded from a stored configuration, is.
-    private bool ShowsValidation => _validation.HasMessages && (_touched || !IsEmpty(CurrentValue));
+    // the field holds, such as one loaded from a stored configuration, is. The Required message waits for the user while the
+    // value counts as empty for Required (a switch that is off, a rating of 0, a code half typed); what the rule says about
+    // such a value is shown at once, as it is for any other value the field holds.
+    private bool ShowsValidation => _validation.HasMessages
+        && (_touched || (_requiredFailed ? !IsEmpty(CurrentValue) : !HasNoValue(CurrentValue)));
 
     /// <inheritdoc />
     public bool IsValidating { get; private set; }
@@ -535,10 +460,23 @@ public abstract class QuasarFieldBase<T> : QuasarStyledComponent, IQuasarField, 
         if (Disabled || ReadOnly)
             return Task.CompletedTask;
 
+        // The value is already committed and validated, for example when the browser's change event at the end of an edit
+        // repeats what a pause in typing committed: nothing is raised or validated a second time.
+        if (!_pending && _validatedCurrent && _parametersSeen && ValuesEqual(CurrentValue, value))
+        {
+            CancelCommitTimer();
+            _touched = true;
+            return Task.CompletedTask;
+        }
+
         CancelCommitTimer();
         CurrentValue = value;
         _touched = true;
         _validatedCurrent = false;
+
+        // A validation still running belongs to the value this one replaces: its result must not be applied to this value
+        // while ValueChanged runs.
+        DropRunningValidation();
         Form?.NotifyFieldEdited();
         return CommitAsync();
     }
@@ -669,7 +607,11 @@ public abstract class QuasarFieldBase<T> : QuasarStyledComponent, IQuasarField, 
     /// Returns true when <paramref name="value"/> counts as empty for
     /// <see cref="Required"/>. Controls override this for their own value type.
     /// </summary>
-    protected virtual bool IsEmpty(T value) => value switch
+    protected virtual bool IsEmpty(T value) => HasNoValue(value);
+
+    // No value at all: nothing, empty text or an empty list. A control's own IsEmpty can count more as empty for Required,
+    // such as a switch that is off, but such a value is still one the field holds.
+    private static bool HasNoValue(T value) => value switch
     {
         null => true,
         string text => string.IsNullOrWhiteSpace(text),
@@ -768,6 +710,7 @@ public abstract class QuasarFieldBase<T> : QuasarStyledComponent, IQuasarField, 
             if (_validation.HasMessages || IsValidating)
             {
                 _validation = default;
+                _requiredFailed = false;
                 IsValidating = false;
                 RebuildSets();
                 Form?.NotifyFieldChanged();
@@ -785,10 +728,17 @@ public abstract class QuasarFieldBase<T> : QuasarStyledComponent, IQuasarField, 
         Form?.NotifyFieldChanged();
         StateHasChanged();
 
+        // Required runs first and short-circuits the rule for an empty value.
+        var requiredFailed = Required && IsEmpty(CurrentValue);
         QuasarValidationResult result;
         try
         {
-            result = await ComputeValidationAsync(cts.Token);
+            if (requiredFailed)
+                result = ResolveRequiredMessage();
+            else if (Validation is null)
+                result = QuasarValidationResult.Valid;
+            else
+                result = await Validation(CurrentValue, cts.Token);
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested)
         {
@@ -813,23 +763,13 @@ public abstract class QuasarFieldBase<T> : QuasarStyledComponent, IQuasarField, 
         _running = null;
 
         _validation = result;
+        _requiredFailed = requiredFailed;
         IsValidating = false;
         RebuildSets();
 
         Form?.NotifyFieldChanged();
         StateHasChanged();
         await NotifyValidatedAsync();
-    }
-
-    private async Task<QuasarValidationResult> ComputeValidationAsync(
-        CancellationToken cancellationToken)
-    {
-        if (Required && IsEmpty(CurrentValue))
-            return ResolveRequiredMessage();
-
-        return Validation is null
-            ? QuasarValidationResult.Valid
-            : await Validation(CurrentValue, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -1010,11 +950,13 @@ public abstract class QuasarFieldBase<T> : QuasarStyledComponent, IQuasarField, 
     }
 
     // Subscribes once to the edit context for the property this field edits. Returns true when the messages it holds changed.
+    // The same component can be handed a different property later (an unkeyed list of rows that lost a row in the middle),
+    // so while connected the bound expression is checked again on each parameter set and the field reconnects to the new one.
     private bool ConnectContext()
     {
         var context = EditContext;
         var expression = ValueExpression;
-        if (ReferenceEquals(context, _context) && (_hasFieldIdentifier || expression is null))
+        if (ReferenceEquals(context, _context) && (expression is null || (_hasFieldIdentifier && EditsSameField(expression))))
             return false;
 
         // The same refused expression is not tried, and not logged, again on every parameter set. Razor builds a new expression
@@ -1054,6 +996,21 @@ public abstract class QuasarFieldBase<T> : QuasarStyledComponent, IQuasarField, 
         _contextHandler ??= OnModelValidationStateChanged;
         context.OnValidationStateChanged += _contextHandler;
         return RefreshModelMessages() || cleared;
+    }
+
+    // True when the expression still names the property the field is connected to: the same model object and member name.
+    // Razor builds a new expression object on each render, so the reference cannot be compared.
+    private bool EditsSameField(Expression<Func<T>> expression)
+    {
+        try
+        {
+            return FieldIdentifier.Create(expression).Equals(_fieldIdentifier);
+        }
+        catch (ArgumentException)
+        {
+            // Refused now: ConnectContext disconnects and logs it once.
+            return false;
+        }
     }
 
     private bool DisconnectContext()

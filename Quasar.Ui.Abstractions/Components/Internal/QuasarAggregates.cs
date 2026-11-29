@@ -40,13 +40,19 @@ internal static class QuasarAggregates
         }
     }
 
-    // Sums in decimal when every value allows it, so 0.1 + 0.2 shows as 0.3; a double or an overflow falls back to double. A
-    // sum of whole numbers that fits is a long, so a whole-number Format such as D3 or X2 still applies to it.
+    // Sums in decimal, so 0.1 + 0.2 shows as 0.3. A float or a double is taken at the precision its type really has (7
+    // significant digits for a float, 15 for a double: the rounding Convert.ToDecimal does), so neither the noise a float
+    // shows once widened (0.1f is 0.10000000149011612 as a double) nor the noise of a double sum (0.1 + 0.2 is
+    // 0.30000000000000004) reaches the footer. A total of float or double values is still returned as a double, so a format
+    // made for the column keeps working. Only a value decimal cannot hold (NaN, an infinity, or beyond about 7.9e28) falls
+    // back to a double sum, rounded to the 15 digits a double keeps. A sum of whole numbers that fits is a long, so a
+    // whole-number Format such as D3 or X2 still applies to it.
     private static object? Total<T>(IReadOnlyList<T> rows, Func<T, object?> value, bool average)
     {
         decimal exact = 0;
         var approximate = 0d;
         var useDouble = false;
+        var floating = false;
         var wholeNumbers = true;
         var count = 0;
         foreach (var row in rows)
@@ -58,14 +64,9 @@ internal static class QuasarAggregates
             count++;
             approximate += number;
             wholeNumbers &= Type.GetTypeCode(raw!.GetType()) is >= TypeCode.SByte and <= TypeCode.UInt64;
+            floating |= raw is double or float;
             if (useDouble)
                 continue;
-
-            if (raw is double or float)
-            {
-                useDouble = true;
-                continue;
-            }
 
             try
             {
@@ -81,7 +82,10 @@ internal static class QuasarAggregates
             return null;
 
         if (useDouble)
-            return average ? approximate / count : approximate;
+            return RoundToDoublePrecision(average ? approximate / count : approximate);
+
+        if (floating)
+            return (double)(average ? exact / count : exact);
 
         if (average)
             return exact / count;
@@ -92,6 +96,13 @@ internal static class QuasarAggregates
 
         return exact;
     }
+
+    // The 15 significant digits a double holds exactly, so the noise in the digits past them is not shown. NaN and the
+    // infinities are kept as they are.
+    private static double RoundToDoublePrecision(double value) =>
+        double.IsFinite(value)
+            ? double.Parse(value.ToString("G15", CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture)
+            : value;
 
     private static bool TryNumber(object? value, out double number)
     {

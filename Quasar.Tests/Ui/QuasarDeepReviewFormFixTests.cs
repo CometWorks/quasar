@@ -1,6 +1,7 @@
 using Bunit;
 using System.Linq.Expressions;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
 using Quasar.Ui;
 using Quasar.Ui.Components;
 using Quasar.Ui.Testing;
@@ -60,9 +61,35 @@ public sealed class QuasarDeepReviewFormFixTests
             .Add(p => p.Required, true));
         await cut.InvokeAsync(() => cut.Instance.ValidateAsync());
 
-        Assert.False(cut.Instance.Errors is string[]);
-        Assert.False(cut.Instance.Messages is QuasarValidationMessage[]);
-        Assert.False(new QuasarFormScope().Forms is QuasarForm[] { Length: > 0 });
+        // A write through the list interfaces must be refused: an array or a List<T> handed out would take it.
+        var errors = cut.Instance.Errors;
+        var messages = cut.Instance.Messages;
+        Assert.NotEmpty(errors);
+        Assert.NotEmpty(messages);
+        Assert.Throws<NotSupportedException>(() => ((IList<string>)errors)[0] = "forged");
+        Assert.Throws<NotSupportedException>(() => ((IList<QuasarValidationMessage>)messages)[0] = messages[0]);
+        Assert.Throws<NotSupportedException>(() => ((ICollection<string>)errors).Add("forged"));
+        Assert.Equal("This field is required.", cut.Instance.Errors[0]);
+
+        // The scope hands out a copy of its forms: writing to that copy leaves the scope's own list as it was.
+        var scope = new QuasarFormScope();
+        using var scoped = context.Render<CascadingValue<QuasarFormScope>>(parameters => parameters
+            .Add(p => p.Value, scope)
+            .Add(p => p.IsFixed, true)
+            .Add(p => p.ChildContent, builder =>
+            {
+                builder.OpenComponent<QuasarForm>(0);
+                builder.CloseComponent();
+            }));
+        var form = scoped.FindComponent<QuasarForm>().Instance;
+        var handedOut = scope.Forms;
+        Assert.Same(form, Assert.Single(handedOut));
+
+        // A copy takes the write, a read-only view refuses it; either way the scope's own list must not change.
+        var write = Record.Exception(() => ((IList<QuasarForm>)handedOut)[0] = null!);
+        Assert.True(write is null or NotSupportedException, $"Unexpected {write?.GetType().Name}");
+
+        Assert.Same(form, Assert.Single(scope.Forms));
     }
 
     [Fact]
@@ -168,14 +195,25 @@ public sealed class QuasarDeepReviewFormFixTests
             new("a", "A", Text("A")) { Tooltip = "First" },
             new("b", "B", Text("B")) { Disabled = true, DisabledReason = "Off" },
         ];
+        var closed = new List<string>();
         using var cut = context.Render<QuasarTabs>(p => p
             .Add(x => x.Tabs, tabs)
-            .Add(x => x.OnClose, EventCallback.Factory.Create<string>(this, _ => { })));
+            .Add(x => x.OnClose, EventCallback.Factory.Create<string>(this, closed.Add)));
 
         var buttons = cut.FindAll("[role=tab]");
         Assert.Equal("Delete", buttons[0].GetAttribute("aria-keyshortcuts"));
         Assert.Null(buttons[1].GetAttribute("aria-keyshortcuts"));
         Assert.All(cut.FindAll("[role=tooltip]"), tip => Assert.Equal("true", tip.GetAttribute("aria-hidden")));
+
+        // Focus can sit on the disabled tab; Delete there closes nothing.
+        await cut.FindAll("[role=tab]")[1].TriggerEventAsync("onfocus", new FocusEventArgs());
+        await cut.Find("[role=tablist]").KeyDownAsync(new KeyboardEventArgs { Key = "Delete" });
+        Assert.Empty(closed);
+
+        // The same key on the enabled tab does close it, so the press above really reached the tab list.
+        await cut.FindAll("[role=tab]")[0].TriggerEventAsync("onfocus", new FocusEventArgs());
+        await cut.Find("[role=tablist]").KeyDownAsync(new KeyboardEventArgs { Key = "Delete" });
+        Assert.Equal(["a"], closed);
     }
 
     [Fact]

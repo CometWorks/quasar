@@ -17,7 +17,7 @@
     // moved the column to. Otherwise the column draws it here, in the order of the markup.
     private RenderFragment HeaderCell => @<th @key="_info" id="@(Table?.CanReorder == true ? _info.Id : null)" tabindex="@(Table?.CanReorder == true ? "-1" : null)"
                                               scope="@(Table?.Sideways == true ? "row" : "col")" class="quasar-table-heading @AlignClass" aria-sort="@AriaSort" data-sort-rank="@SortRank"
-                                              hidden="@(Table?.IsHidden(EffectiveTitle) == true)" data-quasar-mirror-keys="@(Table?.CanReorder == true && !Table.Sideways ? "true" : null)" @onkeydown="HeaderKeyHandler"
+                                              hidden="@(Table?.IsHidden(_info.ViewName) == true)" data-quasar-mirror-keys="@(Table?.CanReorder == true && !Table.Sideways ? "true" : null)" @onkeydown="HeaderKeyHandler"
                                               @ondragover:preventDefault="@(Table?.CanReorder == true)" @ondrop="DropHandler">
     @if (Table?.CanReorder == true)
     {
@@ -59,6 +59,7 @@
             <input type="search"
                    class="quasar-table-filter"
                    aria-label="@($"Filter {EffectiveTitle}")"
+                   maxlength="@QuasarTableStatics.MaxFilterLength"
                    placeholder="Filter"
                    title="Matches text anywhere in the cell. Start with = for an exact match, ! to leave out, or &gt; &lt; to compare."
                    value="@Table.FilterText(Key)"
@@ -86,17 +87,18 @@
         if (!args.AltKey || Table is null)
             return Task.CompletedTask;
 
+        // The table knows the column by its view name, which tells apart columns of the same title in different groups.
         if (Table.Sideways)
-            return args.Key is "ArrowUp" or "ArrowDown" ? Table.MoveColumnAsync(EffectiveTitle, args.Key == "ArrowUp" ? -1 : 1) : Task.CompletedTask;
+            return args.Key is "ArrowUp" or "ArrowDown" ? Table.MoveColumnCoreAsync(_info.ViewName, args.Key == "ArrowUp" ? -1 : 1, fromMenu: false) : Task.CompletedTask;
 
         return args.Key is "ArrowLeft" or "ArrowRight"
-            ? Table.MoveColumnAsync(EffectiveTitle, args.Key == "ArrowLeft" ? -1 : 1)
+            ? Table.MoveColumnCoreAsync(_info.ViewName, args.Key == "ArrowLeft" ? -1 : 1, fromMenu: false)
             : Task.CompletedTask;
     }
 
     // Dragging is only registered for a table that can move columns, so other tables listen for nothing.
     private EventCallback<DragEventArgs> DragStartHandler => Table?.CanReorder == true
-        ? EventCallback.Factory.Create<DragEventArgs>(this, () => Table.BeginColumnDrag(EffectiveTitle))
+        ? EventCallback.Factory.Create<DragEventArgs>(this, () => Table.BeginColumnDrag(_info.ViewName))
         : default;
 
     private EventCallback<DragEventArgs> DragEndHandler => Table?.CanReorder == true
@@ -104,7 +106,7 @@
         : default;
 
     private EventCallback<DragEventArgs> DropHandler => Table?.CanReorder == true
-        ? EventCallback.Factory.Create<DragEventArgs>(this, () => Table.DropColumnAsync(EffectiveTitle))
+        ? EventCallback.Factory.Create<DragEventArgs>(this, () => Table.DropColumnAsync(_info.ViewName))
         : default;
 
     private static string MoveHint => "Drag to move this column, or press Alt and the left or right arrow key";
@@ -134,7 +136,9 @@
     [Parameter] public string? Format { get; set; }
 
     /// <summary>
-    /// Lets a <see cref="Property"/> column be sorted. Set it to false for a column that should not sort. Defaults to true.
+    /// Lets the column be sorted. Set it to false for a column that should not sort; it then does not sort even when it has
+    /// a <see cref="SortBy"/>, or a <see cref="SortKey"/> in a table that uses <c>LoadData</c> (the key still names its filter
+    /// there). Defaults to true.
     /// </summary>
     [Parameter] public bool Sortable { get; set; } = true;
 
@@ -147,7 +151,7 @@
     /// <summary>
     /// Stable sort key, passed to <c>LoadData</c> as the sort key. Defaults to the property path of a
     /// <see cref="Property"/> (for example <c>Owner.Name</c>), otherwise to <see cref="Title"/>. In a table that uses <c>LoadData</c>, setting it makes
-    /// the column sortable without a <see cref="SortBy"/> selector.
+    /// the column sortable without a <see cref="SortBy"/> selector, unless <see cref="Sortable"/> is false.
     /// </summary>
     [Parameter] public string? SortKey { get; set; }
 
@@ -204,7 +208,8 @@
     /// <summary>
     /// How important the column is on a narrow screen. 1, the default, is always shown. 2 is hidden below 700 pixels
     /// and 3 below 1,000 pixels, so the table keeps its key columns instead of scrolling. Like <see cref="Pin"/>, it applies to
-    /// columns that give their own cell and does nothing in a compare table.
+    /// columns that give their own cell and does nothing in a compare table. In a <see cref="QuasarTableColumnGroup"/> the group
+    /// heading over a hidden column narrows with it.
     /// </summary>
     [Parameter] public int Priority { get; set; } = 1;
 
@@ -262,12 +267,17 @@
     private string[]? _choices;
 
     // The values a filter can pick from: yes and no for a bool, the names of an enum, otherwise none and the box takes text.
+    // A pick is matched exactly against the cell's text, so an enum offers its names only when the cell shows one name: not
+    // with a Format (D shows the number) and not for a [Flags] enum (a cell can show "Read, Write"). Those get the text box.
     private string[]? FilterChoices
     {
         get
         {
             // A column with its own FilterBy text is not filtered by the property's values.
             var type = FilterBy is null ? _member?.ValueType : null;
+            if (type is { IsEnum: true } && (!string.IsNullOrEmpty(Format) || type.IsDefined(typeof(FlagsAttribute), inherit: false)))
+                type = null;
+
             if (!ReferenceEquals(type, _choicesFor))
             {
                 _choicesFor = type;
@@ -282,14 +292,15 @@
 
     private string Key => SortKey ?? (_member is not null ? _member.Name : EffectiveTitle);
 
-    private Func<T, object?>? EffectiveSortBy => SortBy ?? (Sortable ? _member?.Get : null);
+    // Sortable false wins over a SortBy and a SortKey: the page said the column does not sort.
+    private Func<T, object?>? EffectiveSortBy => Sortable ? SortBy ?? _member?.Get : null;
 
     private Func<T, string?>? EffectiveFilterBy => FilterBy ?? (_member is { } member
-        ? item => QuasarMember.Text(member.Get(item), Format)
+        ? item => QuasarMember.CellText(member.Get(item), Format)
         : null);
 
     // A column sorts when it has a selector (a SortBy, or a Property), or, with LoadData, when it only names a key for the server to sort by.
-    private bool IsSortable => EffectiveSortBy is not null || (Table?.UsesLoadData == true && SortKey is not null);
+    private bool IsSortable => EffectiveSortBy is not null || (Sortable && Table?.UsesLoadData == true && SortKey is not null);
 
     /// <inheritdoc />
     protected override void OnInitialized()
@@ -314,9 +325,11 @@
 
         // What the table reads from the column (its totals among them): a change has to reach the table, which drew before
         // the column took its new parameters.
-        var before = (_info.Key, _info.Title, _info.Hideable, _info.AlignClass, _info.Group, _info.Aggregate, _info.Format, _info.Value);
+        // The priority places the footer's total label and splits the group headings; a column that stops offering a filter
+        // box leaves its filter with nothing to clear it.
+        var before = (_info.Key, _info.Title, _info.Hideable, _info.AlignClass, _info.Group, _info.Aggregate, _info.Format, _info.Value, _info.Priority, _info.Filterable);
         Describe();
-        if (before != (_info.Key, _info.Title, _info.Hideable, _info.AlignClass, _info.Group, _info.Aggregate, _info.Format, _info.Value))
+        if (before != (_info.Key, _info.Title, _info.Hideable, _info.AlignClass, _info.Group, _info.Aggregate, _info.Format, _info.Value, _info.Priority, _info.Filterable))
             Table?.ColumnChanged();
 
         // The selector or key can change between renders, for example when the selector captures state, so registration
@@ -338,11 +351,12 @@
         _info.Key = Key;
         _info.Title = EffectiveTitle;
         _info.Group = Group?.Title;
+        _info.Priority = Priority;
         _info.ValueType = _member?.ValueType;
         _info.Aggregate = Aggregate;
         _info.Value = _member?.Get;
         _info.Format = Format;
-        _info.Text = CellText ?? (_member is { } plain ? item => QuasarMember.Text(plain.Get(item), Format) : null);
+        _info.Text = CellText ?? (_member is { } plain ? item => QuasarMember.CellText(plain.Get(item), Format) : null);
         _info.Hideable = Hideable;
         _info.FilterBy = EffectiveFilterBy;
         _info.Filterable = Filterable || EffectiveFilterBy is not null;
@@ -352,7 +366,7 @@
             ? item => template(item)
             : CellText is { } text
                 ? item => builder => builder.AddContent(0, text(item))
-                : _member is { } member ? item => builder => builder.AddContent(0, QuasarMember.Text(member.Get(item), Format))
+                : _member is { } member ? item => builder => builder.AddContent(0, QuasarMember.CellText(member.Get(item), Format))
                 : Property is not null ? EmptyCell : null;
     }
 
@@ -393,7 +407,8 @@
         ? rank.ToString(System.Globalization.CultureInfo.InvariantCulture)
         : null;
 
-    private static string SortHint => "Sort. Hold Shift to also sort by this column.";
+    // Only a data grid sorts by more than one column; Shift does nothing extra in a plain table, so it is not offered there.
+    private string SortHint => Table?.Rich is not null ? "Sort. Hold Shift to also sort by this column." : "Sort by this column.";
 
     /// <inheritdoc />
     public void Dispose()

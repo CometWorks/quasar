@@ -156,8 +156,10 @@ public sealed class QuasarRoundFourLoggingTests
                 builder.CloseComponent();
             })));
 
+        // The item is drawn before the failure is written, so the wait is on the log line itself.
         await cut.WaitForAssertionAsync(() => Assert.Single(cut.FindAll(".quasar-menu-item")));
-        Assert.Contains(capture.Messages, line => line.Contains("could not start listening for its popover", StringComparison.Ordinal));
+        await cut.WaitForAssertionAsync(() =>
+            Assert.Contains(capture.Messages, line => line.Contains("could not start listening for its popover", StringComparison.Ordinal)));
         Assert.DoesNotContain(capture.Messages, line => line.Contains("fx6-browser-text", StringComparison.Ordinal));
     }
 

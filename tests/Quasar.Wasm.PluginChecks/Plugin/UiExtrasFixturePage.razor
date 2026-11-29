@@ -110,6 +110,21 @@
                 </HeaderContent>
             </QuasarDataGrid>
         </QuasarCard>
+        <QuasarCard Title="Grouped columns">
+            <QuasarDataGrid T="GridRow" Items="_rows" Resizable="true" Caption="Grouped columns" Class="grouped-table">
+                <HeaderContent>
+                    <QuasarTableColumnGroup Title="Machine">
+                        <QuasarTableColumn T="GridRow" Title="Server" CellText="r => r.Name" />
+                        <QuasarTableColumn T="GridRow" Title="Load" CellText="r => r.Load.ToString(CultureInfo.InvariantCulture)" />
+                    </QuasarTableColumnGroup>
+                    <QuasarTableColumn T="GridRow" Title="Health" CellText='r => r.Load > 20 ? "busy" : "calm"' />
+                </HeaderContent>
+            </QuasarDataGrid>
+        </QuasarCard>
+        <QuasarCard Title="Disclosure events">
+            <QuasarDisclosure Summary="Browser disclosure" Class="events-disclosure" OpenChanged='open => _disclosure = open ? "open" : "closed"'>Disclosure events body</QuasarDisclosure>
+            <p data-testid="disclosure-state" role="status">@_disclosure</p>
+        </QuasarCard>
         <QuasarCard Title="Windowed grid">
             <QuasarDataGrid T="GridRow" Items="_manyRows" Virtualize="true" Height="260px" RowHeight="40" RowKey="r => r.Name" Caption="Many rows" Class="windowed-table">
                 <HeaderContent>
@@ -148,6 +163,7 @@
     private readonly string[] _swatches = ["#00c0fd", "#ff5722"];
     private QuasarForm? _form;
     private string _state = "ready";
+    private string _disclosure = "untouched";
     private string? _tab = "one";
     private int _page = 5;
     private int _step;
@@ -204,9 +220,11 @@
         _state = "closed=" + id;
     }
 
+    // The tree raises OnExpand on every expand, also after a collapse, so a level loads only once.
     private void LoadKids(Node node)
     {
-        node.Kids.Add(new Node("kid", []));
+        if (node.Kids.Count == 0)
+            node.Kids.Add(new Node("kid", []));
         _state = "expanded=" + node.Id;
     }
 

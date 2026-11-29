@@ -139,7 +139,9 @@ public sealed class QuasarMenuCancelAndSizeTests
             .Add(x => x.OnOpening, async token =>
             {
                 started.TrySetResult();
-                await Task.Delay(Timeout.Infinite, token);
+
+                // A load that never ends by itself and stops on the token, as a cancelled request does. No timer or clock.
+                await new TaskCompletionSource().Task.WaitAsync(token);
             })
             .Add(x => x.ChildContent, Items));
 
@@ -148,7 +150,7 @@ public sealed class QuasarMenuCancelAndSizeTests
         await started.Task.WaitAsync(QuasarTestWait.Gate);
         await cut.InvokeAsync(() => observer.OnToggled(false)).WaitAsync(QuasarTestWait.Gate);
 
-        // The cancelled delay throws inside the handler; the closed menu has nothing to report, so nothing reaches the
+        // The cancelled wait throws inside the handler; the closed menu has nothing to report, so nothing reaches the
         // renderer's error handling either.
         await opening.WaitAsync(QuasarTestWait.Gate);
         Assert.Empty(cut.FindAll(".quasar-menu-item"));
@@ -216,8 +218,8 @@ public sealed class QuasarMenuCancelAndSizeTests
     [Fact]
     public async Task TheMenuCapLeavesRoomForTheFitThatTheScriptMeasures()
     {
-        var css = await File.ReadAllTextAsync(RepositoryFile("Quasar", "wwwroot", "quasar-ui.css"));
-        var script = await File.ReadAllTextAsync(RepositoryFile("Quasar", "wwwroot", "quasar-ui.js"));
+        var css = QuasarSourceText.Code(await File.ReadAllTextAsync(RepositoryFile("Quasar", "wwwroot", "quasar-ui.css")));
+        var script = QuasarSourceText.Code(await File.ReadAllTextAsync(RepositoryFile("Quasar", "wwwroot", "quasar-ui.js")));
 
         Assert.Contains("max-height: min(var(--quasar-menu-own-max-height, var(--quasar-menu-max-height, 360px)), 60vh, var(--quasar-menu-fit-height, 100vh));", css, StringComparison.Ordinal);
         Assert.Contains("addEventListener('beforetoggle'", script, StringComparison.Ordinal);
@@ -275,10 +277,14 @@ public sealed class QuasarMenuCancelAndSizeTests
     // only a control that can really take focus takes the tab stop, and the wrapper becomes the button again otherwise.
     public async Task TheScriptHandsTheTabStopOnlyToAChildThatCanTakeFocus()
     {
-        var script = await File.ReadAllTextAsync(RepositoryFile("Quasar", "wwwroot", "quasar-ui.js"));
+        var script = QuasarSourceText.Code(await File.ReadAllTextAsync(RepositoryFile("Quasar", "wwwroot", "quasar-ui.js")));
 
-        Assert.Contains("button:not(:disabled)", script, StringComparison.Ordinal);
-        Assert.Contains("input:not([type=\"hidden\"]):not(:disabled)", script, StringComparison.Ordinal);
+        // The tooltip's own list of elements that can take focus. A part of it alone (such as "button:not(:disabled)") also
+        // appears in the menu, drawer and other selectors, so the start of the whole list is pinned.
+        Assert.Contains(
+            "const focusable = 'a[href], button:not(:disabled), input:not([type=\"hidden\"]):not(:disabled), select:not(:disabled), '",
+            script,
+            StringComparison.Ordinal);
         Assert.Contains("checkVisibility", script, StringComparison.Ordinal);
         Assert.Contains("removeAttr(tip, 'tabindex');", script, StringComparison.Ordinal);
         Assert.Contains("setAttr(tip, 'role', 'button');", script, StringComparison.Ordinal);

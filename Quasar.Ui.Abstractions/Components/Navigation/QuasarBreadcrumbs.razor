@@ -1,5 +1,8 @@
 @namespace Quasar.Ui.Components
 
+@{
+    TrackTrail();
+}
 <nav class="quasar-breadcrumbs @Class" aria-label="@Label" @attributes="AdditionalAttributes">
     <ol>
         @for (var index = 0; index < Items.Count; index++)
@@ -9,7 +12,9 @@
                 if (index == HiddenFrom)
                 {
                     <li class="quasar-breadcrumbs-more">
-                        <details>
+                        @* The browser keeps the open state of a details element and Blazor never sees it, so a level picked
+                           from the open list would leave it open over the next page. A new trail draws a new, closed one. *@
+                        <details @key="_trailVersion">
                             <summary aria-label="@MoreLabel">&hellip;</summary>
                             <ol>
                                 @for (var hidden = HiddenFrom; hidden < HiddenTo; hidden++)
@@ -46,7 +51,8 @@
     /// <summary>
     /// The most items shown at once. A longer trail keeps the first item and the last ones, and tucks
     /// the middle behind an expander that lists them. 0, the default, or less shows every item. The first item and the
-    /// current page are always shown, so 1 counts as 2.
+    /// current page are always shown, so 1 counts as 2. A new <see cref="Trail"/>, for example after the user picked a level
+    /// from the expander, closes the expander.
     /// </summary>
     [Parameter] public int MaxItems { get; set; }
 
@@ -54,6 +60,22 @@
     [Parameter] public string MoreLabel { get; set; } = "Show hidden levels";
 
     private IReadOnlyList<QuasarBreadcrumbItem> Items => Trail ?? [];
+
+    // Counts the trails seen. A parent that draws again with an equal trail (often a new list) keeps the number, so an open
+    // expander stays open; a different trail, such as the one after the user picked a level, changes it. Counted while
+    // drawing, so the component adds no lifecycle overrides to its public surface.
+    private int _trailVersion;
+    private QuasarBreadcrumbItem[] _seenTrail = [];
+
+    private void TrackTrail()
+    {
+        var items = Items;
+        if (items.Count == _seenTrail.Length && items.SequenceEqual(_seenTrail))
+            return;
+
+        _seenTrail = [.. items];
+        _trailVersion++;
+    }
 
     // The most items shown: 0 for all, otherwise at least the first item and the current page.
     private int Shown => MaxItems <= 0 ? 0 : Math.Max(2, MaxItems);

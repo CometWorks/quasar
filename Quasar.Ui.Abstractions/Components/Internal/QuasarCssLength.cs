@@ -5,10 +5,11 @@ namespace Quasar.Ui.Components;
 /// <summary>
 /// Accepts only plain CSS lengths for the size parameters controls turn into inline styles: a number with a unit, a
 /// bare <c language="text">0</c>, or a <c language="text">calc()</c> of lengths. A number with no unit is not a length in CSS, so it is refused.
+/// The number may leave out the zero before its point (<c language="text">.5rem</c>), as CSS allows.
 /// </summary>
 internal static partial class QuasarCssLength
 {
-    [GeneratedRegex(@"^(?:0|[0-9]+(?:\.[0-9]+)?(?:px|%|em|rem|ch|vw|vh|dvw|dvh|svw|svh|lvw|lvh|vmin|vmax)|calc\([0-9a-z%.+\-*/ ()]{1,60}\))$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
+    [GeneratedRegex(@"^(?:0|(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:px|%|em|rem|ch|vw|vh|dvw|dvh|svw|svh|lvw|lvh|vmin|vmax)|calc\([0-9a-z%.+\-*/ ()]{1,60}\))$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
     private static partial Regex Pattern { get; }
 
     [GeneratedRegex(@"(?<name>[a-z]+)\(", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 100)]

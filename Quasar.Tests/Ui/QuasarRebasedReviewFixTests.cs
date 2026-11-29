@@ -157,7 +157,7 @@ public sealed class QuasarRebasedReviewFixTests
         var (provider, time, services) = Logging();
         using var _ = services;
         var warnings = new QuasarWarnings(services, typeof(QuasarTable<string>));
-        string Text(string round, int index) => "rf1 " + round + " " + index.ToString(CultureInfo.InvariantCulture);
+        static string Text(string round, int index) => "rf1 " + round + " " + index.ToString(CultureInfo.InvariantCulture);
 
         for (var index = 0; index <= QuasarWarnings.MaxErrorKinds; index++)
             warnings.Error("rf1-a-" + index.ToString(CultureInfo.InvariantCulture), Text("a", index), null);
@@ -219,14 +219,18 @@ public sealed class QuasarRebasedReviewFixTests
     [Fact]
     public async Task AComboboxKeepsTypedTextWhenItsOptionsChange()
     {
-        await using var context = Loose();
+        // Both pauses run on a fake clock: the clock is moved past the 150 ms search pause, which the input event waits for,
+        // but not to the 300 ms commit pause, so only leaving the field commits the text.
+        await using var context = QuasarFieldClock.Context(out var time);
         var items = new QuasarOption<int?>[] { new(1, "Alpha"), new(2, "Bravo") };
         using var cut = context.Render<QuasarCombobox<int?>>(p => p
             .Add(x => x.Value, 2)
             .Add(x => x.Items, items));
 
         // Typed and committed (leaving the field commits it), but it matches no option, so the value stays 2.
-        await cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Al" });
+        var typing = cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Al" });
+        time.Advance(TimeSpan.FromMilliseconds(160));
+        await typing.WaitAsync(QuasarTestWait.Gate, TimeProvider.System);
         await cut.Find("input").BlurAsync(new FocusEventArgs());
         cut.Render(p => p.Add(x => x.Items, new QuasarOption<int?>[] { new(1, "Alpha"), new(2, "Bravo"), new(3, "Charlie") }));
 
@@ -258,7 +262,7 @@ public sealed class QuasarRebasedReviewFixTests
             .Add(x => x.Severity, QuasarSeverity.Warning)
             .Add(x => x.OnClose, EventCallback.Factory.Create(this, () => { }))
             .Add(x => x.ActionContent, builder => builder.AddContent(0, "Retry"))
-            .Add(x => x.AdditionalAttributes, new Dictionary<string, object> { ["aria-label"] = "Backups" })
+            .Add(x => x.AdditionalAttributes, new Dictionary<string, object>(StringComparer.Ordinal) { ["aria-label"] = "Backups" })
             .Add(x => x.ChildContent, builder => builder.AddContent(0, "Backups are paused.")));
 
         var notice = cut.Find(".quasar-notice");
@@ -328,14 +332,15 @@ public sealed class QuasarRebasedReviewFixTests
             gate.TrySetResult();
         }
 
-        await clearing.WaitAsync(QuasarTestWait.Gate);
+        await clearing.WaitAsync(QuasarTestWait.Gate, TimeProvider.System);
     }
 
     [Fact]
     public async Task AFocusCallCancelledByTheBrowserIsACourtesyThatFailsQuietly()
     {
         await using var context = Loose();
-        context.JSInterop.SetupVoid("quasarUi.focus").SetException(new TaskCanceledException("timed out"));
+        using var focusCall = context.JSInterop.SetupVoid("quasarUi.focus");
+        focusCall.SetException(new TaskCanceledException("timed out"));
         using var cut = context.Render<QuasarTextField>(p => p
             .Add(x => x.Value, "text")
             .Add(x => x.Clearable, true));
@@ -391,8 +396,8 @@ public sealed class QuasarRebasedReviewFixTests
     public async Task AToggleGroupKeepsWorkingWhenMovingFocusFails()
     {
         await using var context = Loose();
-        context.JSInterop.SetupVoid(invocation => invocation.Identifier.EndsWith("focus", StringComparison.OrdinalIgnoreCase))
-            .SetException(new JSException("the button is gone"));
+        using var focusCall = context.JSInterop.SetupVoid(invocation => invocation.Identifier.EndsWith("focus", StringComparison.OrdinalIgnoreCase));
+        focusCall.SetException(new JSException("the button is gone"));
         string? value = "a";
         using var cut = context.Render<QuasarToggleGroup<string>>(p => p
             .Add(x => x.Items, new QuasarOption<string>[] { new("a", "Alpha"), new("b", "Bravo") })
@@ -441,10 +446,17 @@ public sealed class QuasarRebasedReviewFixTests
 
         var observer = TheObserver(context).Value;
         var opening = cut.InvokeAsync(async () => await observer.OnToggled(true));
-        await cut.InvokeAsync(() => observer.OnToggled(false));
+        try
+        {
+            await cut.InvokeAsync(() => observer.OnToggled(false));
+        }
+        finally
+        {
+            // Released even when an assertion above fails, so the held handler never outlives the test.
+            handler.TrySetResult();
+        }
 
-        handler.SetResult();
-        await opening.WaitAsync(QuasarTestWait.Gate);
+        await opening.WaitAsync(QuasarTestWait.Gate, TimeProvider.System);
 
         Assert.Equal(0, Volatile.Read(ref loads));
         Assert.DoesNotContain("is-busy", cut.Markup, StringComparison.Ordinal);
@@ -523,7 +535,7 @@ public sealed class QuasarRebasedReviewFixTests
         }
 
         await using var context = Loose();
-        var read = context.JSInterop.Setup<string?>("quasarUi.readLocal", "quasar-table:rf1");
+        using var read = context.JSInterop.Setup<string?>("quasarUi.readLocal", "quasar-table:rf1");
         using var host = context.Render<Toggle>(p => p.Add(x => x.ChildContent, builder =>
         {
             builder.OpenComponent<QuasarDataGrid<Server>>(0);
@@ -535,13 +547,35 @@ public sealed class QuasarRebasedReviewFixTests
         await host.WaitForAssertionAsync(() => Assert.Contains(context.JSInterop.Invocations, call => call.Identifier == "quasarUi.readLocal"));
         Assert.Equal(0, Volatile.Read(ref loads));
 
+        // A second table, kept on the page, reads its saved view at the same moment. Its load is the signal that the read
+        // continuations have run, because the first table's read is completed before it.
+        var sentinelLoads = 0;
+        Task<QuasarTableData<Server>> SentinelLoad(QuasarTableState state, CancellationToken token)
+        {
+            Interlocked.Increment(ref sentinelLoads);
+            return Task.FromResult(new QuasarTableData<Server>(Many(3), 3));
+        }
+
+        using var sentinelRead = context.JSInterop.Setup<string?>("quasarUi.readLocal", "quasar-table:rf1-sentinel");
+        using var sentinel = context.Render<QuasarDataGrid<Server>>(p => p
+            .Add(x => x.LoadData, (Func<QuasarTableState, CancellationToken, Task<QuasarTableData<Server>>>)SentinelLoad)
+            .Add(x => x.StateKey, "rf1-sentinel")
+            .Add(x => x.HeaderContent, Columns(Col(s => s.Name))));
+        await sentinel.WaitForAssertionAsync(() => Assert.Equal(1, context.JSInterop.Invocations.Count(call => call.Identifier == "quasarUi.readLocal" && Equals(call.Arguments[0], "quasar-table:rf1-sentinel"))));
+        Assert.Equal(0, Volatile.Read(ref sentinelLoads));
+
         // The page removes the table while the browser reads the saved view.
         host.Render(p => p.Add(x => x.Show, false));
         read.SetResult("{\"sort\":\"Name\"}");
+        sentinelRead.SetResult("{\"sort\":\"Name\"}");
 
-        // The read's continuation is queued on the renderer before these calls, and LoadData would be called in it at once.
-        await context.Renderer.Dispatcher.InvokeAsync(() => { });
-        await context.Renderer.Dispatcher.InvokeAsync(() => { });
+        await sentinel.WaitForAssertionAsync(() => Assert.Equal(1, Volatile.Read(ref sentinelLoads)));
+
+        // The apply step of a saved view may take more than one dispatcher hop, so the dispatcher is drained several times
+        // before the absence of a load is asserted.
+        for (var hop = 0; hop < 5; hop++)
+            await context.Renderer.Dispatcher.InvokeAsync(() => { });
+
         Assert.Equal(0, Volatile.Read(ref loads));
     }
 
@@ -579,16 +613,27 @@ public sealed class QuasarRebasedReviewFixTests
         var rulesBefore = Volatile.Read(ref rules);
         var fieldBefore = Volatile.Read(ref fieldRuns);
 
-        var validating = host.InvokeAsync(() => form!.ValidateAsync());
-        await host.WaitForAssertionAsync(() => Assert.True(Volatile.Read(ref fieldRuns) > fieldBefore));
+        var validating = ValidateAsync(host, form!);
+        try
+        {
+            await host.WaitForAssertionAsync(() => Assert.True(Volatile.Read(ref fieldRuns) > fieldBefore));
 
-        // The page removes the form while its field still validates; the form's own rule would run next.
-        host.Render(p => p.Add(x => x.Show, false));
-        field.SetResult(QuasarValidationResult.Valid);
-        await validating.WaitAsync(QuasarTestWait.Gate);
+            // The page removes the form while its field still validates; the form's own rule would run next.
+            host.Render(p => p.Add(x => x.Show, false));
+        }
+        finally
+        {
+            // Released even when an assertion above fails, so the held rule never outlives the test.
+            field.TrySetResult(QuasarValidationResult.Valid);
+        }
+
+        await validating.WaitAsync(QuasarTestWait.Gate, TimeProvider.System);
 
         Assert.Equal(rulesBefore, Volatile.Read(ref rules));
     }
+
+    private static Task ValidateAsync(IRenderedComponent<Toggle> host, QuasarForm form) =>
+        host.InvokeAsync(() => form.ValidateAsync());
 
     // Draws its content while Show is true; set it false and the content is removed (and disposed) as a page would remove it.
     private sealed class Toggle : ComponentBase
@@ -660,7 +705,7 @@ public sealed class QuasarRebasedReviewFixTests
 
         await cut.InvokeAsync(() => cut.Instance.ToggleColumnAsync("Load", false));
 
-        cut.WaitForAssertion(() => Assert.Equal("2", cut.Find("tr.quasar-table-group th").GetAttribute("colspan")));
+        await cut.WaitForAssertionAsync(() => Assert.Equal("2", cut.Find("tr.quasar-table-group th").GetAttribute("colspan")));
     }
 
     [Fact]
@@ -686,7 +731,8 @@ public sealed class QuasarRebasedReviewFixTests
     public async Task AWindowWhoseAttachFailedTriesAgainOnTheNextDraw()
     {
         await using var context = Loose();
-        context.JSInterop.SetupVoid("quasarUi.windows.attach", _ => true).SetException(new JSException("not yet"));
+        using var attachCall = context.JSInterop.SetupVoid("quasarUi.windows.attach", _ => true);
+        attachCall.SetException(new JSException("not yet"));
         using var cut = context.Render<QuasarDataGrid<Server>>(p => p
             .Add(x => x.Items, Many(200))
             .Add(x => x.Virtualize, true)
@@ -696,7 +742,7 @@ public sealed class QuasarRebasedReviewFixTests
 
         cut.Render(p => p.Add(x => x.Height, "420px"));
 
-        await cut.WaitForAssertionAsync(() => Assert.True(context.JSInterop.Invocations.Count(call => call.Identifier == "quasarUi.windows.attach") >= 2));
+        await cut.WaitForAssertionAsync(() => Assert.True(context.JSInterop.Invocations.Where(call => call.Identifier == "quasarUi.windows.attach").Skip(1).Any()));
     }
 
     [Fact]
@@ -772,18 +818,19 @@ public sealed class QuasarRebasedReviewFixTests
         var dialogs = new RecordingDialogService();
         await Assert.ThrowsAsync<ArgumentException>(() => dialogs.ShowMessageBoxAsync(" ", "body"));
         await Assert.ThrowsAsync<ArgumentNullException>(() => dialogs.ShowMessageBoxAsync("Title", null!));
-        Assert.Throws<ArgumentException>(() => dialogs.Show(typeof(string)));
+        await Assert.ThrowsAsync<ArgumentException>(() => dialogs.ShowAsync(typeof(string)));
 
         using var cancelled = new CancellationTokenSource();
         await cancelled.CancelAsync();
         Assert.Null(await dialogs.ShowMessageBoxAsync("Title", "body", cancellationToken: cancelled.Token));
-        Assert.True((await dialogs.Show<Probe>(cancellationToken: cancelled.Token).Result.WaitAsync(QuasarTestWait.Gate)).Canceled);
+        var alreadyCancelled = await dialogs.ShowAsync<Probe>(cancellationToken: cancelled.Token);
+        Assert.True((await alreadyCancelled.Result.WaitAsync(QuasarTestWait.Gate, TimeProvider.System, CancellationToken.None)).Canceled);
 
         using var later = new CancellationTokenSource();
-        var open = dialogs.Show<Probe>(cancellationToken: later.Token);
+        var open = await dialogs.ShowAsync<Probe>(cancellationToken: later.Token);
         Assert.False(open.Result.IsCompleted);
         await later.CancelAsync();
-        Assert.True((await open.Result.WaitAsync(QuasarTestWait.Gate)).Canceled);
+        Assert.True((await open.Result.WaitAsync(QuasarTestWait.Gate, TimeProvider.System, CancellationToken.None)).Canceled);
     }
 
     [Fact]

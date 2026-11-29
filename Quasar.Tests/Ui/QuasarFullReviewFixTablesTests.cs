@@ -96,7 +96,7 @@ public sealed class QuasarFullReviewFixTablesTests
         using var read = context.JSInterop.Setup<string?>("quasarUi.readLocal", "quasar-table:fb-sort");
         read.SetResult("{\"sort\":\"name\",\"desc\":true}");
         using var cut = context.Render<QuasarDataGrid<Row>>(p => p
-            .Add(x => x.LoadData, (state, _) => Page(state))
+            .Add(x => x.LoadData, async (state, _) => await Page(state))
             .Add(x => x.StateKey, "fb-sort")
             .Add(x => x.HeaderContent, (RenderFragment)(b => Column<Row>(b, ("Title", "Name"), ("SortKey", "name"))))
             .Add(x => x.RowTemplate, CellsOf));
@@ -260,7 +260,7 @@ public sealed class QuasarFullReviewFixTablesTests
     public async Task ATotalTurnedOnByThePageShowsWithoutAnotherRender()
     {
         await using var context = Loose();
-        RenderFragment Header(QuasarAggregate aggregate) => b =>
+        static RenderFragment Header(QuasarAggregate aggregate) => b =>
         {
             Column<Row>(b, ("Property", NameOf));
             Column<Row>(b, ("Title", "Count"), ("Property", CountOf), ("Aggregate", aggregate));
@@ -316,7 +316,7 @@ public sealed class QuasarFullReviewFixTablesTests
         Assert.Same(rows, cut.Instance._items);
     }
 
-    // ---- L7: StableRows ----
+    // ---- L7: QuasarStableRows ----
 
     private class BaseRow
     {
@@ -345,12 +345,12 @@ public sealed class QuasarFullReviewFixTablesTests
     [Fact]
     public void StableRowsComparesTheMembersOfTheRuntimeTypeAndFields()
     {
-        var derived = new StableRows<BaseRow>(row => row.Id);
+        var derived = new QuasarStableRows<BaseRow>(row => row.Id);
         derived.Reuse([new DerivedRow { Id = "a", Extra = 1 }]);
         var changed = new DerivedRow { Id = "a", Extra = 2 };
         Assert.Same(changed, derived.Reuse([changed])[0]);
 
-        var fields = new StableRows<FieldRow>(row => row.Id);
+        var fields = new QuasarStableRows<FieldRow>(row => row.Id);
         fields.Reuse([new FieldRow { Id = "a", Value = 1 }]);
         var changedField = new FieldRow { Id = "a", Value = 2 };
         Assert.Same(changedField, fields.Reuse([changedField])[0]);
@@ -363,7 +363,7 @@ public sealed class QuasarFullReviewFixTablesTests
     [Fact]
     public void StableRowsTakesARowItCannotWriteAsChanged()
     {
-        var rows = new StableRows<CycleRow>(row => row.Id);
+        var rows = new QuasarStableRows<CycleRow>(row => row.Id);
         var first = new CycleRow { Id = "a" };
         first.Self = first;
         rows.Reuse([first]);

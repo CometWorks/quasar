@@ -100,9 +100,25 @@
     private ElementReference[] _buttons = [];
     private string? _activeId;
     private string? _lastActiveParameter;
+
+    // A tab the page asked for (a new ActiveTab) that is not in Tabs yet, for example a saved tab id given while the tabs
+    // load. It is opened when it arrives, unless the page asks for another one or the user picks a tab first.
+    private string? _requestedActive;
     private readonly HashSet<string> _visited = new(StringComparer.Ordinal);
     private readonly Dictionary<string, QuasarFormScope> _scopes = new(StringComparer.Ordinal);
-    private int? _focusAfterClose;
+
+    // A close the user asked for, waiting for the page to remove the tab: focus moves once the tab is gone, and the close is
+    // forgotten when the page's handler has finished and kept the tab (the user chose to keep it).
+    private sealed class PendingClose(string id, int position)
+    {
+        public string Id { get; } = id;
+
+        public int Position { get; } = position;
+
+        public bool Settled { get; set; }
+    }
+
+    private PendingClose? _pendingClose;
     private int _focused = -1;
     private bool _changing;
     private bool _disposed;
@@ -130,22 +146,47 @@
         if (index < 0 || Items[index].Disabled)
             return Task.CompletedTask;
 
-        _focusAfterClose = index;
-        return OnClose.InvokeAsync(id);
+        return RequestCloseAsync(index);
+    }
+
+    // Asks the page to close the tab. The handler can ask a question first, so the tab bar draws before the tab is gone:
+    // focus waits for a render without the tab.
+    private async Task RequestCloseAsync(int index)
+    {
+        var id = Items[index].Id;
+        var pending = new PendingClose(id, index);
+        _pendingClose = pending;
+        try
+        {
+            await OnClose.InvokeAsync(id);
+        }
+        finally
+        {
+            pending.Settled = true;
+        }
     }
 
     /// <inheritdoc />
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        // The tab that was closed is gone, so focus goes to the one that took its place, or the last one.
-        if (_focusAfterClose is not { } position)
+        if (_pendingClose is not { } pending)
             return;
 
-        _focusAfterClose = null;
+        if (IndexOfId(pending.Id) >= 0)
+        {
+            // The tab is still there: the handler is still working, or it finished and kept the tab.
+            if (pending.Settled)
+                _pendingClose = null;
+
+            return;
+        }
+
+        // The tab that was closed is gone, so focus goes to the one that took its place, or the last one.
+        _pendingClose = null;
         if (Items.Count == 0 || _buttons.Length == 0)
             return;
 
-        await FocusButtonAsync(Math.Clamp(position, 0, Math.Min(Items.Count, _buttons.Length) - 1));
+        await FocusButtonAsync(Math.Clamp(pending.Position, 0, Math.Min(Items.Count, _buttons.Length) - 1));
     }
 
     // Moves focus to a tab's button. Focus is a courtesy: a button that is not in the page yet, or a page that is closing,
@@ -318,11 +359,17 @@
 
     /// <summary>
     /// Controlled active tab id. The first tab is used when omitted. Setting it from the page switches the tab
-    /// at once: <see cref="OnTabChanging"/> and <see cref="GuardDirty"/> only look at changes the user makes.
+    /// at once: <see cref="OnTabChanging"/> and <see cref="GuardDirty"/> only look at changes the user makes. An id
+    /// that is not in <see cref="Tabs"/> yet shows the first tab until that tab arrives, then opens it, unless the user
+    /// picked a tab first. When the shown tab leaves <see cref="Tabs"/>, the first tab is shown and
+    /// <see cref="ActiveTabChanged"/> reports it.
     /// </summary>
     [Parameter] public string? ActiveTab { get; set; }
 
-    /// <summary>Raised when the user selects a tab.</summary>
+    /// <summary>
+    /// Raised when the user selects a tab, and after a render where the shown tab left <see cref="Tabs"/> and the
+    /// first tab took its place.
+    /// </summary>
     [Parameter] public EventCallback<string?> ActiveTabChanged { get; set; }
 
     /// <summary>
@@ -421,10 +468,21 @@
     /// <inheritdoc />
     protected override void OnParametersSet()
     {
-        if (ActiveTab is not null && !string.Equals(ActiveTab, _lastActiveParameter, StringComparison.Ordinal))
-            _activeId = ActiveTab;
+        // A new ActiveTab is the page's request. One that names a tab not in Tabs yet shows the first tab meanwhile and waits
+        // for its tab instead of being lost. A page that stops passing one (null) withdraws a request that is still waiting.
+        if (!string.Equals(ActiveTab, _lastActiveParameter, StringComparison.Ordinal))
+        {
+            _requestedActive = ActiveTab;
+            if (ActiveTab is not null)
+                _activeId = ActiveTab;
+        }
 
         _lastActiveParameter = ActiveTab;
+        if (_requestedActive is not null && IndexOfId(_requestedActive) >= 0)
+        {
+            _activeId = _requestedActive;
+            _requestedActive = null;
+        }
 
         if (_buttons.Length != Items.Count)
         {
@@ -446,13 +504,40 @@
         RebuildViews();
 
         if (IndexOfId(_activeId) < 0)
+        {
+            // The tab that was shown left Tabs (closed, or the list changed), so the first tab is shown. A bound page is told,
+            // so its value matches what is shown and setting the old id again later is seen as a change. A fallback while a
+            // request waits is not news: the page's request still stands.
+            var lost = _activeId is not null;
             _activeId = Items.Count == 0 ? null : Items[0].Id;
+            if (lost && _requestedActive is null && ActiveTabChanged.HasDelegate)
+            {
+                _lastActiveParameter = _activeId;
+                _ = NotifyFallbackAsync(_activeId);
+            }
+        }
 
         if (_activeId is not null)
             _visited.Add(_activeId);
 
         PruneScopes();
         CheckGuardSetup();
+    }
+
+    // Parameters are set synchronously, so the page hears of the fallback after the render. A tab the user or the page opened
+    // since then is not overwritten, and a handler that throws is reported like any other component failure.
+    private async Task NotifyFallbackAsync(string? shown)
+    {
+        try
+        {
+            await InvokeAsync(() => _disposed || !string.Equals(_activeId, shown, StringComparison.Ordinal)
+                ? Task.CompletedTask
+                : ActiveTabChanged.InvokeAsync(shown));
+        }
+        catch (Exception ex)
+        {
+            await DispatchExceptionAsync(ex);
+        }
     }
 
     // A guard that cannot ask its question is a mistake in the page. It is written to the log when the tabs are drawn and
@@ -600,6 +685,7 @@
                 return;
 
             _activeId = item.Id;
+            _requestedActive = null;
             _focused = target;
             _visited.Add(item.Id);
             await ActiveTabChanged.InvokeAsync(item.Id);
@@ -683,8 +769,7 @@
             if (items[current].Disabled)
                 return;
 
-            _focusAfterClose = current;
-            await OnClose.InvokeAsync(items[current].Id);
+            await RequestCloseAsync(current);
             return;
         }
 

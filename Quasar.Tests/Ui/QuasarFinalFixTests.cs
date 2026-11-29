@@ -174,15 +174,19 @@ public sealed class QuasarFinalFixTests
     public async Task ALaterStepTheLinearStepperShowsAsCompletedCanBePicked()
     {
         var steps = new[] { new QuasarStepItem("One"), new QuasarStepItem("Two") { Completed = true }, new QuasarStepItem("Three") };
+        var picked = new List<int>();
         await using var context = new BunitContext();
         using var cut = context.Render<QuasarStepper>(parameters => parameters
             .Add(p => p.Items, steps)
             .Add(p => p.ActiveIndex, 0)
-            .Add(p => p.OnStepClick, EventCallback.Factory.Create<int>(this, _ => { })));
+            .Add(p => p.OnStepClick, EventCallback.Factory.Create<int>(this, picked.Add)));
 
         var items = cut.FindAll("li");
-        Assert.Single(items[1].QuerySelectorAll("button.quasar-step-button"));
         Assert.Empty(items[2].QuerySelectorAll("button.quasar-step-button"));
+
+        // The later step shown as completed can be picked: clicking it raises the step click for its index.
+        await Assert.Single(items[1].QuerySelectorAll("button.quasar-step-button")).ClickAsync();
+        Assert.Equal([1], picked);
     }
 
     [Fact]
