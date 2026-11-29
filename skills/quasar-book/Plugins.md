@@ -71,13 +71,13 @@ Quasar uses one GitHub token for its own hub reads and passes the same token to 
 
 For a standalone server, Quasar does not pin plugin versions. The generated files point Magnetar at the MagnetarHub manifests on the `main` branch and at each registered hub's branch or folder, and Quasar has no per-plugin update button for standalone servers. A plugin update in a hub reaches a server through Magnetar when the server starts.
 
-Clusters work differently. Staging a cluster profile freezes the exact plugin builds and source commits, Quasar watches each plugin's hub for new commits, and you queue and apply plugin updates from the cluster page. See [Clusters](Clusters.md).
+Clusters work differently. Staging a cluster profile freezes the exact plugin builds and source commits, Quasar watches each plugin's hub for new commits, and you queue and apply plugin updates from **Maintenance** on the cluster page. See [Clusters](Clusters.md#mods-and-content-updates).
 
 ## Plugin configuration
 
 The **Plugins** page (navigation **Plugins**, title "Plugin configuration") edits live settings of plugins that expose a configuration to Quasar.
 
-1. Pick the server in **Server**. Only connected servers that report at least one configurable plugin are listed. With none, the page shows "No connected server is exposing editable plugin configuration."
+1. Pick the server in **Server**. Connected standalone servers that report at least one configurable plugin are listed, and each deployed cluster once, as "<name> (cluster)". With none, the page shows "No connected server or deployed cluster is exposing editable plugin configuration."
 2. Expand a plugin. Quasar renders an editor from the plugin's own schema (tabs, sections, fields, lists, dictionaries), with padding below each expansion header, padded sections, and space between fields and tab content. Values that have no dedicated field type are edited as raw JSON text.
 3. Click the apply button. **Reset defaults** fills in the plugin's default values; you still have to apply them.
 
@@ -87,7 +87,7 @@ Who may see and edit configuration:
 
 - Any user with `CanView` can open the **Plugins** page and see the plugin list and logs.
 - Configuration values need `CanEditConfigs`, because plugin settings may contain credentials. Others see "Configuration values require editor access because they may contain credentials."
-- Cluster nodes are not edited here. The page shows "Plugin configuration is managed for the whole cluster." and **Open cluster plugin settings**. This opens **Settings** on the cluster page; expand **Plugin configuration** to use the normal settings editor, which needs the `ClusterManage` permission. Node views never show the raw configuration document. The cluster settings editor calls the built-in networking plugin **Cluster networking**. See [Clusters](Clusters.md).
+- A cluster is configured once for all its nodes, so its nodes are not listed one by one. Selecting the cluster edits the plugins in its saved preparation: **Save and stage update** stages a pending update for every node, applied from **Maintenance** on the cluster page during full downtime. The header shows how many nodes are connected; editing works with none connected. Editing needs the `ClusterManage` permission; others see "Cluster plugin configuration requires cluster management access because it may contain credentials." The raw configuration document is never shown. The built-in networking plugin is called **Cluster networking**. See [Clusters](Clusters.md#plugin-settings).
 
 ### Configuration snapshots
 
@@ -319,7 +319,8 @@ collisions, limits and the required Magnetar version.
 - `Quasar.Client/Components/LivePluginLogs.razor`
 - `Quasar.Client/Components/FleetLiveDetails.razor`
 - `Quasar.Client/Components/AnalyticsView.razor`
-- `Quasar.Client/Clusters/ClusterPluginConfigurationPanel.razor`
+- `Quasar.Client/Clusters/ClusterPluginEditor.razor`
+- `Quasar/Services/Plugins/QuasarLivePluginDashboardOperations.cs`
 - `Quasar/Components/Layout/NavMenu.razor`
 - `Quasar.Agent/AdminPlugin.cs`
 - `Quasar.Agent/AgentConnection.cs`

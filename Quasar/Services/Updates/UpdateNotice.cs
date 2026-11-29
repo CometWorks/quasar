@@ -98,7 +98,7 @@ internal static class UpdateNotices
                     { item.Kind, item.Id, item.PinnedVersion, item.BaselineVersion, item.LatestVersion }))))).ToLowerInvariant();
             yield return new("content:" + cluster.UniqueName + ":" + key, "Cluster content changes available",
                 $"{cluster.DisplayName}: {changed.Count(i => i.Kind == "mod")} mod change(s), {changed.Count(i => i.Kind == "plugin")} plugin update(s). Review before updating.",
-                "/clusters/" + Uri.EscapeDataString(cluster.UniqueName) + "#cluster-content");
+                "/clusters/" + Uri.EscapeDataString(cluster.UniqueName) + "#cluster-configuration");
         }
     }
 }

@@ -99,9 +99,8 @@ The page groups controls into five views:
 | Overview | Current health, topology, service addresses, expandable runtime details. |
 | Nodes | Node operations and detailed process telemetry. |
 | Events | Cluster Registry event history. |
-| Mods & plugins | Content observations, update checks and queues. |
-| Maintenance | Deployed/latest versions, release staging, pending updates, backups, recovery and deployment tools. |
-| Settings | Name, profile, hot spares, shutdown grace period, plugin configuration, advanced controls and cluster removal. |
+| Maintenance | Deployed/latest versions, mod and plugin update checks and queues, release staging, pending updates, backups, recovery and deployment tools. |
+| Settings | Name, profile, hot spares, shutdown grace period, advanced controls and cluster removal. Plugin configuration is on the Plugins page, where the cluster is listed once for all its nodes. |
 
 Start, Stop, Save and the current operation result stay visible across views.
 Save world requires a reachable Gateway with management scope and save support;
@@ -121,16 +120,16 @@ Removal remains confirmed through the existing removal dialog. All existing
 query, management and configuration permissions remain enforced.
 
 Views have bookmarkable fragments: `#cluster-overview`, `#cluster-nodes`,
-`#cluster-events`, `#cluster-content`, `#cluster-configuration` (Maintenance) and `#cluster-settings`.
-Existing content notifications and maintenance links select their corresponding
-view. Opened views retain their component state when switching views.
+`#cluster-events`, `#cluster-configuration` (Maintenance) and `#cluster-settings`.
+Content notifications and maintenance links open Maintenance; older `#cluster-content`
+links open it too. Opened views retain their component state when switching views.
 
 Overview, Maintenance and Settings remain available while Quasar checks the
 Gateway admin connection or it is unavailable. Host-based recovery, backups and
 local settings remain reachable through their usual tabs. Each action retains its
 permissions, confirmations and safety checks.
 
-Nodes, Events and Mods & plugins unlock when the authenticated Gateway capabilities
+Nodes, Partitions and Events unlock when the authenticated Gateway capabilities
 endpoint responds, regardless of desired On/Off state. A failed check returns a
 selected live-only view to Overview. The five-second poll restores the requested
 view and its existing state when the connection recovers, including bookmarks.
