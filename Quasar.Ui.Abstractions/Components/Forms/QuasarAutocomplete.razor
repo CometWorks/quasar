@@ -17,7 +17,8 @@
 
     @if (Multiline)
     {
-        <textarea id="@FieldId"
+        <textarea @attributes="AttributesWithoutStyle"
+                  id="@FieldId"
                   rows="@Lines"
                   aria-autocomplete="list"
                   aria-controls="@ListId"
@@ -30,18 +31,19 @@
                   disabled="@Disabled"
                   readonly="@ReadOnly"
                   aria-invalid="@(Errors.Count > 0 ? "true" : null)"
+                  aria-required="@AriaRequired"
                   aria-describedby="@DescribedBy"
                   style="@AnchorStyle"
                   value="@CurrentValue"
                   @oninput="OnInputAsync"
                   @onkeydown="OnKeyDownAsync"
                   @onfocus="OnFocusAsync"
-                  @onblur="OnFocusLostAsync"
-                  @attributes="AttributesWithoutStyle"></textarea>
+                  @onblur="OnFocusLostAsync"></textarea>
     }
     else
     {
-        <input id="@FieldId"
+        <input @attributes="AttributesWithoutStyle"
+               id="@FieldId"
                type="text"
                role="combobox"
                autocomplete="off"
@@ -57,14 +59,14 @@
                disabled="@Disabled"
                readonly="@ReadOnly"
                aria-invalid="@(Errors.Count > 0 ? "true" : null)"
+               aria-required="@AriaRequired"
                aria-describedby="@DescribedBy"
                style="@AnchorStyle"
                value="@CurrentValue"
                @oninput="OnInputAsync"
                @onkeydown="OnKeyDownAsync"
                @onfocus="OnFocusAsync"
-               @onblur="OnFocusLostAsync"
-               @attributes="AttributesWithoutStyle" />
+               @onblur="OnFocusLostAsync" />
     }
 
     <ul id="@ListId"
@@ -191,7 +193,11 @@
     /// </summary>
     [Parameter] public RenderFragment<string>? ItemTemplate { get; set; }
 
-    /// <summary>Renders a textarea instead of a single-line input.</summary>
+    /// <summary>
+    /// Renders a textarea instead of a single-line input. A textarea cannot be a combobox, so the arrow keys still reach the
+    /// list but the field does not report that it is open: the suggestion the arrow keys reach is said through the status
+    /// region, and Down Arrow does not open the list (it moves the caret).
+    /// </summary>
     [Parameter] public bool Multiline { get; set; }
 
     /// <summary>Visible rows when <see cref="Multiline"/> is set.</summary>
@@ -206,7 +212,7 @@
     /// <summary>
     /// Starts a search when the field gets focus, so the list opens without typing. With the default
     /// <see cref="MinCharacters"/> of 1 an empty field has nothing to search for; set it to 0 to list suggestions
-    /// for an empty field.
+    /// for an empty field. Without it Down Arrow still opens the list of a single-line field that has none yet.
     /// </summary>
     [Parameter] public bool OpenOnFocus { get; set; }
 
@@ -327,7 +333,7 @@
         _syncedActive = _active;
         try
         {
-            await Js.InvokeVoidAsync("quasarUi.syncListbox", ListId, _open);
+            await Js.InvokeVoidAsync("quasarUi.syncListbox", CancellationToken.None, ListId, _open);
         }
         catch (Exception ex) when (ex is JSException or InvalidOperationException or JSDisconnectedException or OperationCanceledException)
         {
@@ -402,18 +408,19 @@
         }
         catch (Exception ex)
         {
+            // A search the user has moved on from (typed again, left the field) is dropped whatever it threw: an exception its
+            // abort caused, such as a disposed object or an aborted request, is not a failing search and is not logged.
+            if (token.IsCancellationRequested)
+                return;
+
             // A failing search must not take the page down, as a failing validator does not. A cancellation that did
             // not come from this component's token, such as a timeout inside the search, is a failed search too.
             Warnings.Error("search", $"Quasar {Warnings.Category} '{QuasarWarnings.Clean(FieldId)}': its search threw.", ex);
-            if (!token.IsCancellationRequested)
-            {
-                _searchDone = true;
-                ClearItems();
-                _phase = Phase.Failed;
-                _open = HasFailedRow;
-                await AnnounceResultAsync(FailedText, spoken, token);
-            }
-
+            _searchDone = true;
+            ClearItems();
+            _phase = Phase.Failed;
+            _open = HasFailedRow;
+            await AnnounceResultAsync(FailedText, spoken, token);
             return;
         }
 
@@ -564,6 +571,14 @@
                 {
                     _open = true;
                     _active = Step(+1);
+                    AnnounceActive();
+                }
+                else if (!_open && !Multiline && SearchAsync is not null)
+                {
+                    // The list is closed and holds nothing yet (no search has run, for example before the first key): Down
+                    // Arrow asks for the suggestions of the text that is there, as the combobox pattern says. A textarea keeps
+                    // the key for its caret.
+                    await RunSearchAsync(CurrentValue ?? string.Empty, immediate: true);
                 }
 
                 break;
@@ -572,6 +587,7 @@
                 {
                     _open = true;
                     _active = Step(-1);
+                    AnnounceActive();
                 }
 
                 break;
@@ -584,6 +600,14 @@
                 Dismiss();
                 break;
         }
+    }
+
+    // The multiline field is a textarea, which has no combobox role to carry the open state, so the suggestion the arrow keys
+    // reach is said through the status region as well.
+    private void AnnounceActive()
+    {
+        if (Multiline && _active >= 0 && _active < _items.Count)
+            Announce(_items[_active]);
     }
 
     // Moves to the next enabled row, wrapping at either end. -1 means no row.
@@ -621,7 +645,11 @@
             return;
 
         var text = _items[index];
+
+        // The list was built for the text that was typed, not for the picked text now in the field, so it is not kept: the
+        // arrow keys must ask for suggestions of the picked text instead of showing the old list again.
         Dismiss();
+        ClearResults();
         await SetValueAsync(text);
     }
 

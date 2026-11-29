@@ -14,7 +14,7 @@ public sealed partial class QuasarShellDrawerWiringTests
 {
     private static async Task<string> ReadAsync(params string[] parts)
     {
-        var root = Path.GetFullPath(FindRepositoryRoot()) + Path.DirectorySeparatorChar;
+        var root = Path.GetFullPath(QuasarSourceText.RepositoryPath()) + Path.DirectorySeparatorChar;
         var path = Path.GetFullPath(Path.Combine([root, .. parts]));
         if (!path.StartsWith(root, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("The path leaves the repository: " + path);
@@ -22,16 +22,10 @@ public sealed partial class QuasarShellDrawerWiringTests
         return (await File.ReadAllTextAsync(path)).ReplaceLineEndings("\n");
     }
 
-    [GeneratedRegex("/\\*.*?\\*/", RegexOptions.Singleline, matchTimeoutMilliseconds: 1000)]
-    private static partial Regex BlockComment { get; }
-
-    [GeneratedRegex("^\\s*//.*$", RegexOptions.Multiline, matchTimeoutMilliseconds: 1000)]
-    private static partial Regex LineComment { get; }
-
-    // A script or stylesheet without its block comments and its whole-line comments, so a name that only a comment holds
-    // does not satisfy a pin.
+    // A script or stylesheet without its comments (block, whole-line and trailing), so a name that only a comment holds does
+    // not satisfy a pin. The shared reader does it, with a scanner that knows strings and patterns.
     private static async Task<string> ReadCodeAsync(params string[] parts) =>
-        LineComment.Replace(BlockComment.Replace(await ReadAsync(parts), string.Empty), string.Empty);
+        QuasarSourceText.Stripped(await ReadAsync(parts));
 
     [GeneratedRegex("<QuasarDrawer\\s+Id=\"(?<id>[^\"]+)\"", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex DrawerTag { get; }
@@ -221,8 +215,11 @@ public sealed partial class QuasarShellDrawerWiringTests
     {
         var script = await ReadAsync("Quasar", "wwwroot", "quasar-ui.js");
 
-        // `throw error;` outside a `catch (error)` block would throw a ReferenceError and hide the real failure.
-        Assert.DoesNotContain(false, RethrowsInsideTheirCatch(script));
+        // `throw error;` outside a `catch (error)` block would throw a ReferenceError and hide the real failure. The list must
+        // hold the rethrows that exist, or the check would pass when the script is renamed and holds none.
+        var rethrows = RethrowsInsideTheirCatch(script);
+        Assert.NotEmpty(rethrows);
+        Assert.DoesNotContain(false, rethrows);
     }
 
     [Fact]
@@ -232,14 +229,5 @@ public sealed partial class QuasarShellDrawerWiringTests
 
         Assert.Contains("window.quasarUi.drawers", script, StringComparison.Ordinal);
         Assert.Contains("closeOverlays", script, StringComparison.Ordinal);
-    }
-
-    private static string FindRepositoryRoot()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "Quasar.sln")))
-            directory = directory.Parent;
-
-        return directory?.FullName ?? throw new InvalidOperationException("Repository root not found.");
     }
 }

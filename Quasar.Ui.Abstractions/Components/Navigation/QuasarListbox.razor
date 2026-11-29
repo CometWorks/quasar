@@ -342,8 +342,8 @@
     /// <inheritdoc />
     protected override void OnParametersSet()
     {
-        // Mistakes in the parameters are written to the log and the list carries on: a throw while drawing would end a Blazor
-        // Server user's connection.
+        // Mistakes in the parameters are written to the log and the list carries on: a throw while drawing would fail the page
+        // region the list sits in.
         if (string.IsNullOrWhiteSpace(Label))
         {
             Warnings.Once("label",
@@ -594,7 +594,7 @@
                 _reveal = false;
                 var top = Virtualize && _active >= 0 ? Window.OffsetOf(_active) : -1;
                 var bottom = Virtualize && _active >= 0 ? Window.OffsetOf(_active + 1) : -1;
-                await Js.InvokeVoidAsync("quasarUi.listbox.reveal", ListId, _active >= 0 ? OptionId(_active) : null, top, bottom);
+                await Js.InvokeVoidAsync("quasarUi.listbox.reveal", CancellationToken.None, ListId, _active >= 0 ? OptionId(_active) : null, top, bottom);
             }
         }
         catch (Exception ex) when (ex is JSException or InvalidOperationException or JSDisconnectedException or OperationCanceledException)
@@ -611,13 +611,13 @@
 
             // Marked before the call, so a dispose or an id change that arrives while the call is in flight still releases it.
             _windowAttachStarted = true;
-            await Js.InvokeVoidAsync("quasarUi.windows.attach", ListId, "y", _windowReference);
+            await Js.InvokeVoidAsync("quasarUi.windows.attach", CancellationToken.None, ListId, "y", _windowReference);
 
             // Only an attach that ran counts: if it threw, the next render tries again and the list is not left on its first window.
             _windowAttached = true;
         }
 
-        var flat = await Js.InvokeAsync<double[]>("quasarUi.windows.measure", ListId, "y");
+        var flat = await Js.InvokeAsync<double[]>("quasarUi.windows.measure", CancellationToken.None, ListId, "y");
         if (flat is null || flat.Length < 2)
             return;
 
@@ -989,8 +989,14 @@
         if (Virtualize)
             SyncWindow();
 
-        _announcement = FormatCount(FilterCountText ?? "Items shown: {0}", _view.Count);
+        // The same words twice in a row would not change the page, and a screen reader would say nothing the second time:
+        // a filter that leaves the same count still answers the user's typing.
+        _announceFlip = !_announceFlip;
+        var count = FormatCount(FilterCountText ?? "Items shown: {0}", _view.Count);
+        _announcement = _announceFlip ? count : count + "\u200B";
     }
+
+    private bool _announceFlip;
 
     private async Task OnFilterKeyDownAsync(KeyboardEventArgs args)
     {
@@ -1003,7 +1009,7 @@
 
         try
         {
-            await Js.InvokeVoidAsync("quasarUi.focus", ListId);
+            await Js.InvokeVoidAsync("quasarUi.focus", CancellationToken.None, ListId);
         }
         catch (Exception ex) when (ex is JSException or InvalidOperationException or JSDisconnectedException or OperationCanceledException)
         {
@@ -1051,7 +1057,7 @@
     {
         try
         {
-            await Js.InvokeVoidAsync("quasarUi.windows.detach", listId);
+            await Js.InvokeVoidAsync("quasarUi.windows.detach", CancellationToken.None, listId);
         }
         catch (Exception ex) when (ex is JSException or InvalidOperationException or JSDisconnectedException or OperationCanceledException)
         {

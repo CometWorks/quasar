@@ -1,27 +1,27 @@
 @namespace Quasar.Ui.Components
 @using System.Globalization
 @inherits QuasarStyledComponent
+@* The extra attributes come first, so the control's own class, range and name win. *@
 @if (_showText)
 {
     <span class="quasar-progress-wrap @Class">
-        <progress class="@_progressClass"
+        <progress @attributes="AdditionalAttributes"
+                  class="@_progressClass"
                   max="@_max"
                   value="@_value"
-                  aria-label="@Label"
-                  aria-valuetext="@ValueText"
-                  @attributes="AdditionalAttributes"></progress>
+                  aria-label="@Named(Label)"
+                  aria-valuetext="@ValueText"></progress>
         <span class="quasar-progress-text" aria-hidden="true">@ValueText</span>
     </span>
 }
 else
 {
-    <progress class="@_progressClass"
+    <progress @attributes="AdditionalAttributes"
+              class="@_progressClass"
               max="@_max"
               value="@_value"
-              aria-label="@Label"
-              aria-valuetext="@ValueText"
-              title="@_title"
-              @attributes="AdditionalAttributes"></progress>
+              aria-label="@Named(Label)"
+              aria-valuetext="@ValueText"></progress>
 }
 
 @code {
@@ -31,10 +31,8 @@ else
     private double _maxFor = double.NaN;
     private double _valueFor = double.NaN;
     private bool _showText;
-    private string? _title;
     private QuasarProgressBand[] _bands = [];
-    private IReadOnlyList<QuasarProgressBand>? _bandsSource;
-    private int _bandsCount;
+    private QuasarProgressBand[] _bandsRaw = [];
 
     /// <summary>Accessible name of the bar.</summary>
     [Parameter, EditorRequired] public string Label { get; set; } = string.Empty;
@@ -58,8 +56,9 @@ else
     [Parameter] public bool Indeterminate { get; set; }
 
     /// <summary>
-    /// What the bar means in words, such as "12 of 16 threads". Assistive technology reads it instead of a percentage, and
-    /// it is the bar's tooltip while <see cref="ShowValueText"/> is off. Translate it like any other text.
+    /// What the bar means in words, such as "12 of 16 threads". Assistive technology reads it instead of a percentage.
+    /// It is not drawn as a tooltip as well, since a tooltip with the same text would be read twice; turn
+    /// <see cref="ShowValueText"/> on to show it. Translate it like any other text.
     /// </summary>
     [Parameter] public string? ValueText { get; set; }
 
@@ -74,7 +73,7 @@ else
 
     /// <summary>
     /// Thresholds that change the tone with the value, such as green up to 70, amber up to 90 and red beyond. The list is
-    /// sorted once when it changes. Replace the list to change it; changing its items in place is not noticed.
+    /// sorted again whenever its items change, including an item replaced in the same list.
     /// </summary>
     [Parameter] public IReadOnlyList<QuasarProgressBand>? Bands { get; set; }
 
@@ -83,11 +82,14 @@ else
     {
         base.OnParametersSet();
 
-        if (!ReferenceEquals(Bands, _bandsSource) || (Bands?.Count ?? 0) != _bandsCount)
+        if (string.IsNullOrWhiteSpace(Label))
+            Warnings.Once("label", "Quasar QuasarProgress: Label is empty, so the bar has no accessible name. Give every progress bar a Label.");
+
+        // The list is small, so its items are compared on every parameter set: an item replaced in the same list is noticed too.
+        if (!SameBands(Bands, _bandsRaw))
         {
-            _bandsSource = Bands;
-            _bandsCount = Bands?.Count ?? 0;
-            _bands = SortBands(Bands);
+            _bandsRaw = Bands is null ? [] : [.. Bands];
+            _bands = SortBands(_bandsRaw);
         }
 
         // A range that cannot be measured (a total that is still 0, or a limit that is not a number) draws an empty bar and
@@ -125,7 +127,6 @@ else
         }
 
         _showText = ShowValueText && !string.IsNullOrWhiteSpace(ValueText);
-        _title = _showText ? null : ValueText;
 
         var tone = Indeterminate || _bands.Length == 0 ? Tone : BandTone(value);
         var toneClass = ToneClass("progress", tone);
@@ -139,12 +140,26 @@ else
             extra);
     }
 
-    private static QuasarProgressBand[] SortBands(IReadOnlyList<QuasarProgressBand>? bands)
+    private static bool SameBands(IReadOnlyList<QuasarProgressBand>? bands, QuasarProgressBand[] seen)
     {
-        if (bands is null || bands.Count == 0)
+        if ((bands?.Count ?? 0) != seen.Length)
+            return false;
+
+        for (var index = 0; index < seen.Length; index++)
+        {
+            if (bands![index] != seen[index])
+                return false;
+        }
+
+        return true;
+    }
+
+    private static QuasarProgressBand[] SortBands(QuasarProgressBand[] bands)
+    {
+        if (bands.Length == 0)
             return [];
 
-        var sorted = new QuasarProgressBand[bands.Count];
+        var sorted = new QuasarProgressBand[bands.Length];
         for (var index = 0; index < sorted.Length; index++)
             sorted[index] = bands[index];
 

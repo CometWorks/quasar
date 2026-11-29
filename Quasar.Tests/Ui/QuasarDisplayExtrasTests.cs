@@ -1,6 +1,7 @@
 using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
+using Microsoft.JSInterop;
 using Quasar.Ui;
 using Quasar.Ui.Components;
 using Xunit;
@@ -113,6 +114,9 @@ public sealed class QuasarDisplayExtrasTests
     {
         var page = 5;
         await using var context = new BunitContext();
+
+        // The pager moves focus when the pressed edge button turns disabled, which is a call to the page script.
+        context.JSInterop.Mode = JSRuntimeMode.Loose;
         using var cut = context.Render<QuasarPagination>(p => p
             .Add(x => x.Page, page)
             .Add(x => x.PageCount, 9)

@@ -12,6 +12,7 @@
             @if (Required)
             {
                 <span class="quasar-input-required" aria-hidden="true">*</span>
+                <span class="quasar-sr-only">@QuasarRequiredText.RequiredWord</span>
             }
         </label>
     }
@@ -24,6 +25,14 @@
 @code {
     internal override string? DrawnInputText => DrawnText;
 
+    // The browser can hand over a date that DateOnly cannot hold (a year above 9999 typed into the date input). It is reported as
+    // an error of the field, so the form is not valid while the old value is still the model's.
+    internal override bool ReportsInputErrors => true;
+
+    private TValue? _lastParameterValue;
+
+    private static string UnreadableMessage => IsDate ? "Enter a date with a year from 0001 to 9999." : "Enter a valid time.";
+
     // These compare types, which the runtime folds to a constant, and keep no static state per
     // closed generic type.
     private static bool IsDate => typeof(TValue) == typeof(DateOnly);
@@ -31,6 +40,20 @@
     private static bool IsTime => typeof(TValue) == typeof(TimeOnly);
 
     private int _resetKey;
+
+    // True while the date range this field belongs to is invalid: the input is marked invalid too, though the message
+    // belongs to the range and is not drawn here.
+    private bool _outerInvalid;
+
+    // Called by the date range field that holds this one.
+    internal void SetOuterInvalid(bool invalid)
+    {
+        if (_outerInvalid == invalid)
+            return;
+
+        _outerInvalid = invalid;
+        StateHasChanged();
+    }
 
     // True while an emptied field waits for the end of the edit. The input keeps drawing the text it drew before, so the
     // render does not write an empty value into the browser's input and wipe the parts of the date the user is retyping.
@@ -77,6 +100,7 @@
 
     private RenderFragment TemporalInput =>
         @<input @key="_resetKey"
+                @attributes="AdditionalAttributes"
                 id="@FieldId"
                 type="@InputTypeName"
                 placeholder="@Placeholder"
@@ -85,12 +109,11 @@
                 min="@Format(Min)"
                 max="@Format(Max)"
                 step="@(IsTime && StepSeconds is > 0 ? StepSeconds?.ToString(CultureInfo.InvariantCulture) : null)"
-                aria-invalid="@(Errors.Count > 0 ? "true" : null)"
+                aria-invalid="@(Errors.Count > 0 || _outerInvalid ? "true" : null)"
                 aria-describedby="@DescribedBy"
                 value="@DrawnText"
                 @onchange="OnChangeAsync"
-                @onblur="OnFocusLostAsync"
-                @attributes="AdditionalAttributes" />;
+                @onblur="OnFocusLostAsync" />;
 
     // Once the held clear is committed (on blur or by a validation) the field draws its value again.
     private string? DrawnText => _clearHeld && HasPendingEdit ? _heldText : Format(CurrentValue);
@@ -98,10 +121,24 @@
     /// <inheritdoc />
     protected override Task ClearAsync()
     {
+        SetInputError(null);
         _clearHeld = false;
         _rangeHeld = false;
         _resetKey++;
         return SetValueAsync(null);
+    }
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        base.OnParametersSet();
+
+        // A new value from the page makes an earlier typing mistake out of date.
+        if (!EqualityComparer<TValue?>.Default.Equals(Value, _lastParameterValue))
+        {
+            _lastParameterValue = Value;
+            SetInputError(null);
+        }
     }
 
     /// <inheritdoc />
@@ -154,6 +191,8 @@
             if (Disabled || ReadOnly || (CurrentValue is null && !HasPendingEdit))
                 return;
 
+            SetInputError(null);
+
             if (!_clearHeld || !HasPendingEdit)
             {
                 _heldText = DrawnText;
@@ -162,11 +201,24 @@
 
             _rangeHeld = false;
             HoldEdit(null);
+            await NotifyMessagesChangedAsync();
             return;
         }
 
-        if (!TryParse(text, out var parsed))
+        // A locked field takes nothing from the browser.
+        if (Disabled || ReadOnly)
             return;
+
+        if (!TryParse(text, out var parsed))
+        {
+            // Text the browser accepts but the value type cannot hold: kept on screen, and said, so the old value is not
+            // submitted unnoticed.
+            SetInputError(UnreadableMessage);
+            await NotifyMessagesChangedAsync();
+            return;
+        }
+
+        SetInputError(null);
 
         // Years below 1000 are the first digits of a year still being typed, so such a value is held, not committed, and the
         // end of the edit commits it: a year the user really meant (0500) is then kept, as the browser shows it.
@@ -178,11 +230,13 @@
             // Drawn as typed, so the render does not write a raised or lowered value into the input mid-typing.
             _rangeHeld = outsideRange;
             HoldEdit(parsed);
+            await NotifyMessagesChangedAsync();
             return;
         }
 
         _rangeHeld = false;
         await SetValueAsync(parsed);
+        await NotifyMessagesChangedAsync();
     }
 
     private async Task OnFocusLostAsync()

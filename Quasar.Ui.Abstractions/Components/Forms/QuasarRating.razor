@@ -15,7 +15,16 @@
 
     @if (Disabled || ReadOnly)
     {
-        <div @attributes="AdditionalAttributes" class="quasar-rating" role="img" aria-label="@ReadOnlyText" aria-describedby="@DescribedBy">
+        @* The summary's link to a field moves focus to the element with the field's id, so a read-only rating that holds an error
+           has the id and can take focus by script (tabindex -1) without joining the tab order. aria-invalid is not allowed on an
+           image: the error is in aria-describedby. *@
+        <div @attributes="AdditionalAttributes"
+             id="@FieldId"
+             class="quasar-rating"
+             role="img"
+             tabindex="@(Errors.Count > 0 ? "-1" : null)"
+             aria-label="@ReadOnlyText"
+             aria-describedby="@DescribedBy">
             @for (var star = 1; star <= EffectiveMax; star++)
             {
                 <span class="quasar-rating-star @(star <= CurrentValue ? "is-filled" : null)">
@@ -33,6 +42,7 @@
              aria-labelledby="@(string.IsNullOrWhiteSpace(Label) ? null : LabelId)"
              aria-label="@(string.IsNullOrWhiteSpace(Label) ? "Rating" : null)"
              aria-invalid="@(Errors.Count > 0 ? "true" : null)"
+             aria-required="@AriaRequired"
              aria-describedby="@DescribedBy">
             @for (var star = 1; star <= EffectiveMax; star++)
             {
@@ -61,7 +71,14 @@
 @code {
     private readonly string _group = $"quasar-rating-{Guid.NewGuid():n}";
 
-    /// <summary>The number of stars.</summary>
+    // A radio group's legend, a rating, a toggle group and the multiple-choice button have a fallback name ("Options", "Rating",
+    // "Choices"), the date range names its two dates and the range slider names its thumbs, so none needs a Label to be named.
+    internal override bool NeedsAccessibleName => false;
+
+    /// <summary>
+    /// The number of stars, from 1 to 20. A value outside that range is brought into it (50 draws 20 stars) and written to the
+    /// log.
+    /// </summary>
     [Parameter] public int Max { get; set; } = 5;
 
     /// <summary>Shows a button that sets the rating back to 0.</summary>
@@ -77,6 +94,26 @@
         : $"{Label}: {CurrentValue} of {EffectiveMax}";
 
     private int EffectiveMax => Math.Clamp(Max, 1, 20);
+
+    private int _checkedMax = 5;
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        base.OnParametersSet();
+
+        // Checked when the value changes, not on every draw.
+        if (Max == _checkedMax)
+            return;
+
+        _checkedMax = Max;
+        if (Max is < 1 or > 20 && Warnings.Claim("max", Max.ToString(System.Globalization.CultureInfo.InvariantCulture)))
+        {
+            Warnings.Warning(
+                $"Quasar {Warnings.Category} '{QuasarWarnings.Clean(FieldId)}': Max {Max.ToString(System.Globalization.CultureInfo.InvariantCulture)} is outside 1 to 20, "
+                + $"so the rating has {EffectiveMax.ToString(System.Globalization.CultureInfo.InvariantCulture)} stars.");
+        }
+    }
 
     // A star or the clear button drawn for an earlier render can still be clicked after Max shrank or AllowClear turned
     // off, so the value is checked against what the rating allows now.

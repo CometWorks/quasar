@@ -37,7 +37,7 @@
                     <p>Light and dark colors are editable independently. Color edits create a custom palette.</p>
                     <div class="quasar-fields">
                         <label>Preset
-                            <select value="@(BrandingPresets.KnownId(_draft.PresetId) ?? CustomPresetValue)"@onchange="@(args => ApplyPreset(args.Value?.ToString() ?? string.Empty))">
+                            <select value="@(BrandingPresets.KnownId(_draft.PresetId) ?? CustomPresetValue)" @onchange="@(args => ApplyPreset(args.Value?.ToString() ?? string.Empty))">
                                 @foreach (var preset in BrandingPresets.All)
                                 {
                                     <option value="@preset.Id">@preset.DisplayName</option>

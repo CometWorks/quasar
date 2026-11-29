@@ -65,7 +65,7 @@ internal sealed class QuasarOpenObserver : IAsyncDisposable
         var reference = _reference ??= DotNetObjectReference.Create(this);
         try
         {
-            var alreadyOpen = await _js.InvokeAsync<bool>("quasarUi.menuObserve", _popoverId, reference);
+            var alreadyOpen = await _js.InvokeAsync<bool>("quasarUi.menuObserve", CancellationToken.None, _popoverId, reference);
 
             // Disposed while the call was pending: DisposeAsync has already told the script to stop and released the reference.
             return !_disposed && alreadyOpen;
@@ -94,7 +94,7 @@ internal sealed class QuasarOpenObserver : IAsyncDisposable
         _observing = false;
         try
         {
-            await _js.InvokeVoidAsync("quasarUi.menuObserve", _popoverId, null);
+            await _js.InvokeVoidAsync("quasarUi.menuObserve", CancellationToken.None, _popoverId, null);
         }
         catch (Exception ex) when (IsScriptUnavailable(ex))
         {
@@ -113,7 +113,7 @@ internal sealed class QuasarOpenObserver : IAsyncDisposable
 
         try
         {
-            return await _js.InvokeAsync<bool?>("quasarUi.setPopoverOpen", _popoverId, open);
+            return await _js.InvokeAsync<bool?>("quasarUi.setPopoverOpen", CancellationToken.None, _popoverId, open);
         }
         catch (Exception ex) when (IsScriptUnavailable(ex))
         {
@@ -130,7 +130,7 @@ internal sealed class QuasarOpenObserver : IAsyncDisposable
 
         try
         {
-            await _js.InvokeVoidAsync("quasarUi.menuFocusFirst", _popoverId);
+            await _js.InvokeVoidAsync("quasarUi.menuFocusFirst", CancellationToken.None, _popoverId);
         }
         catch (Exception ex) when (IsScriptUnavailable(ex))
         {

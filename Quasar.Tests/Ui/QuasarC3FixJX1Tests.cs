@@ -8,18 +8,10 @@ namespace Quasar.Tests.Ui;
 /// </summary>
 public sealed class QuasarC3FixJX1Tests
 {
-    private static async Task<string> RepositoryTextAsync(params string[] parts)
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "Quasar.sln")))
-            directory = directory.Parent;
-
-        Assert.NotNull(directory);
-        return (await File.ReadAllTextAsync(Path.Combine([directory.FullName, .. parts]))).ReplaceLineEndings("\n");
-    }
+    private static Task<string> RepositoryTextAsync(params string[] parts) => QuasarSourceText.ReadCodeAsync(parts);
 
     [Fact]
-    public async Task AResizedHeadingIsAsWideAsItsWholeBoxSoThePinnedWidthDoesNotAddItsPadding()
+    public async Task TheStylesheetTextPinsTheBorderBoxRuleThatKeepsAResizedHeadingAsWideAsItsWholeBox()
     {
         var css = await RepositoryTextAsync("Quasar", "wwwroot", "quasar-ui.css");
 
@@ -27,7 +19,7 @@ public sealed class QuasarC3FixJX1Tests
     }
 
     [Fact]
-    public async Task AGroupedTableIsGivenTheWidthItsColumnsAddUpToAndEveryWidthIsMeasuredBeforeAnyIsSet()
+    public async Task TheScriptTextPinsTheGroupedTableWidthAndTheMeasureBeforeSetOrder()
     {
         var script = await RepositoryTextAsync("Quasar", "wwwroot", "quasar-ui.js");
 
@@ -38,7 +30,10 @@ public sealed class QuasarC3FixJX1Tests
         Assert.Contains("measured.push([cell, cell.getBoundingClientRect().width]);", script, StringComparison.Ordinal);
         Assert.Contains("measured.forEach(([cell, width]) => pinWidth(cell, width));", script, StringComparison.Ordinal);
         // A drag or a key press keeps the table width in step with the column.
-        var setWidth = script[script.IndexOf("const setWidth = (heading, width) =>", StringComparison.Ordinal)..];
-        Assert.Contains("fitGroupedTable(table);", setWidth[..300], StringComparison.Ordinal);
+        var start = script.IndexOf("const setWidth = (heading, width) =>", StringComparison.Ordinal);
+        Assert.True(start >= 0);
+        var end = script.IndexOf("const isRtl", start, StringComparison.Ordinal);
+        Assert.True(end > start);
+        Assert.Contains("fitGroupedTable(table);", script[start..end], StringComparison.Ordinal);
     }
 }

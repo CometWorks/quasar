@@ -97,6 +97,29 @@ public sealed class QuasarChoiceTests
         using var cut = context.Render<QuasarSelect<string>>(parameters => parameters
             .Add(p => p.Value, "a")
             .Add(p => p.Items, items));
+        Assert.True(cut.FindAll("option")[0].HasAttribute("selected"));
+
+        cut.Render(parameters => parameters
+            .Add(p => p.Value, "b")
+            .Add(p => p.Items, items));
+
+        Assert.True(cut.FindAll("option")[1].HasAttribute("selected"));
+        Assert.False(cut.FindAll("option")[0].HasAttribute("selected"));
+    }
+
+    [Fact]
+    public void SelectShowsTheParentsValueAgainWhenAPickIsNotKept()
+    {
+        var items = new[]
+        {
+            new QuasarOption<string>("a", "Alpha"),
+            new QuasarOption<string>("b", "Bravo"),
+        };
+
+        using var context = new BunitContext();
+        using var cut = context.Render<QuasarSelect<string>>(parameters => parameters
+            .Add(p => p.Value, "a")
+            .Add(p => p.Items, items));
 
         cut.Find("select").Change("1");
         cut.Render(parameters => parameters

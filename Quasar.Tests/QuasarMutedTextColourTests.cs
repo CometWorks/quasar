@@ -76,8 +76,8 @@ public sealed class QuasarMutedTextColourTests
     {
         var css = await RepositoryTextAsync("Quasar", "wwwroot", "quasar-ui.css");
 
-        Assert.Matches(@"(?m)^\.quasar-muted \{ color: var\(--quasar-palette-text-muted\); \}$", css);
-        Assert.Matches(@"(?m)^\.quasar-text-secondary \{ color: var\(--quasar-palette-text-secondary\); \}$", css);
+        Assert.Matches(@"(?m)^\.quasar-muted\s*\{\s*color:\s*var\(--quasar-palette-text-muted\)\s*;?\s*\}", css);
+        Assert.Matches(@"(?m)^\.quasar-text-secondary\s*\{\s*color:\s*var\(--quasar-palette-text-secondary\)\s*;?\s*\}", css);
         Assert.DoesNotMatch(@"\.quasar-muted[^{]*\{[^}]*text-secondary", css);
     }
 

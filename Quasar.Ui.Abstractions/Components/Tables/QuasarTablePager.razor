@@ -3,7 +3,8 @@
 
 @if (TotalItems > 0)
 {
-    <nav class="quasar-table-pager" aria-label="Table pagination">
+    @* The extra attributes come first, so the pager's own attributes win over an extra with the same name. *@
+    <nav @attributes="AdditionalAttributes" class="quasar-table-pager @QuasarAttributes.Text(AdditionalAttributes, "class")" aria-label="@NavName">
         <span class="quasar-table-pageinfo">@StartItem&ndash;@EndItem of @TotalItems</span>
         @if (ShowsPageSize)
         {
@@ -19,10 +20,12 @@
         }
 
         <div class="quasar-table-pages">
+            @* The end buttons use aria-disabled and ignore the click, not disabled: a disabled button that has just been pressed
+               would lose the keyboard focus the moment the last or first page is reached. *@
             <button type="button" class="quasar-page-button" aria-label="First page"
-                    disabled="@(CurrentPage <= 1)" @onclick="() => GoAsync(1)">&laquo;</button>
+                    aria-disabled="@(CurrentPage <= 1 ? "true" : null)" @onclick="() => AtFirst ? Task.CompletedTask : GoAsync(1)">&laquo;</button>
             <button type="button" class="quasar-page-button" aria-label="Previous page"
-                    disabled="@(CurrentPage <= 1)" @onclick="() => GoAsync(CurrentPage - 1)">&lsaquo;</button>
+                    aria-disabled="@(CurrentPage <= 1 ? "true" : null)" @onclick="() => AtFirst ? Task.CompletedTask : GoAsync(CurrentPage - 1)">&lsaquo;</button>
 
             @* At most five numbers, counted by an offset, so the loop ends even when the last page is int.MaxValue. *@
             @for (var offset = 0; offset < VisibleCount; offset++)
@@ -36,14 +39,26 @@
             }
 
             <button type="button" class="quasar-page-button" aria-label="Next page"
-                    disabled="@(CurrentPage >= PageCount)" @onclick="() => GoAsync(CurrentPage + 1L)">&rsaquo;</button>
+                    aria-disabled="@(CurrentPage >= PageCount ? "true" : null)" @onclick="() => AtLast ? Task.CompletedTask : GoAsync(CurrentPage + 1L)">&rsaquo;</button>
             <button type="button" class="quasar-page-button" aria-label="Last page"
-                    disabled="@(CurrentPage >= PageCount)" @onclick="() => GoAsync(PageCount)">&raquo;</button>
+                    aria-disabled="@(CurrentPage >= PageCount ? "true" : null)" @onclick="() => AtLast ? Task.CompletedTask : GoAsync(PageCount)">&raquo;</button>
         </div>
     </nav>
 }
 
 @code {
+    /// <summary>Additional attributes forwarded to the root element. The control's own attributes win over an extra with the same name.</summary>
+    [Parameter(CaptureUnmatchedValues = true)]
+    public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+
+    /// <summary>
+    /// Names this pager for assistive technology, so two paged tables on one page do not both offer a navigation called
+    /// "Table pagination". The name becomes "Table pagination, {Caption}". The tables set it from their <c language="text">Label</c> or caption.
+    /// </summary>
+    [Parameter] public string? Caption { get; set; }
+
+    private string NavName => string.IsNullOrWhiteSpace(Caption) ? "Table pagination" : "Table pagination, " + Caption.Trim();
+
     /// <summary>One-based current page.</summary>
     [Parameter] public int Page { get; set; } = 1;
 
@@ -112,6 +127,10 @@
 
     // The page shown, kept inside the pages there are.
     private int CurrentPage => Math.Clamp(Page, 1, PageCount);
+
+    private bool AtFirst => CurrentPage <= 1;
+
+    private bool AtLast => CurrentPage >= PageCount;
 
     private int FirstVisible => Math.Max(1, Math.Min(CurrentPage - 2, PageCount - 4));
 

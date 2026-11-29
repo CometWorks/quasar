@@ -1,7 +1,7 @@
 @namespace Quasar.Ui.Components
 @inherits QuasarStyledComponent
 
-<div class="@_class" @attributes="AdditionalAttributes">@ChildContent</div>
+<div @attributes="AdditionalAttributes" class="@_class">@ChildContent</div>
 
 @code {
     // One class name per band and column count, built once: [band][columns], columns 1 to 12 at index 1 to 12.
@@ -65,7 +65,7 @@
     }
 
     // A value outside 0 to 12 is a mistake in the page: it is logged and left out, never thrown (a throw while drawing
-    // would end a Blazor Server user's connection).
+    // would fail the page region the control sits in).
     private int Checked(string name, int value)
     {
         if (value is >= 0 and <= 12)

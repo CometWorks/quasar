@@ -241,7 +241,7 @@ On Linux the install directory is also the data directory, `QUASAR_INSTALL_DIR`.
 | `supervisor-state.json`, `service-manifest.json` | Supervisor runtime state and the running Quasar's address and process |
 | `discord.json`, `branding.json`, `Branding/`, `backup-settings.json`, `known-players.json`, `data-handling-consent.json` | Settings saved from the UI |
 
-Back up the whole install root as one unit, with the keys. A main unit written or repaired by the current installer also sends Quasar's log to the journal, at the same minimum level and format as `Logs/quasar.log` (see [The generated unit](#the-generated-unit)), so `journalctl -u <name>` shows it. An older unit sends only what Quasar prints before logging starts, such as a refused start, until it is repaired with `install.sh --repair-supervision`. `Logs/quasar.log` always has the log.
+Back up the whole install root as one unit, with the keys. A main unit written or repaired by the current installer also sends Quasar's log to the journal, at the same minimum level and format as `Logs/quasar.log` (see [The generated unit](#the-generated-unit)), so `journalctl --user -u <name>` shows it (`sudo journalctl -u <name>` for a system install). An older unit sends only what Quasar prints before logging starts, such as a refused start, until it is repaired with `install.sh --repair-supervision`. `Logs/quasar.log` always has the log.
 
 ## Network ports
 

@@ -1,13 +1,15 @@
 @namespace Quasar.Ui.Components
+@inject IServiceProvider Services
 
-<button type="button"
+@* The extra attributes come first, so the toggle's own attributes win over an extra with the same name. *@
+<button @attributes="AdditionalAttributes"
+        type="button"
         class="quasar-icon-button quasar-drawer-toggle @Class"
-        data-quasar-drawer-toggle="@For"
-        aria-controls="@For"
+        data-quasar-drawer-toggle="@(string.IsNullOrWhiteSpace(For) ? null : For)"
+        aria-controls="@(string.IsNullOrWhiteSpace(For) ? null : For)"
         aria-expanded="false"
         aria-label="@Label"
-        title="@Label"
-        @attributes="AdditionalAttributes">
+        title="@Label">
     @if (ChildContent is not null)
     {
         @ChildContent
@@ -19,6 +21,18 @@
 </button>
 
 @code {
+    private QuasarWarnings? _warnings;
+
+    // Reports mistakes in the page's parameters to the host's log, once per mistake; created on the first one.
+    private QuasarWarnings Warnings => _warnings ??= new QuasarWarnings(Services, GetType());
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        if (string.IsNullOrWhiteSpace(For))
+            Warnings.Once("for", "Quasar QuasarDrawerToggle: For is empty, so the button opens no drawer. Set For to the Id of a QuasarDrawer.");
+    }
+
     /// <summary>The id of the <see cref="QuasarDrawer"/> this button opens and closes.</summary>
     [Parameter, EditorRequired] public string For { get; set; } = string.Empty;
 

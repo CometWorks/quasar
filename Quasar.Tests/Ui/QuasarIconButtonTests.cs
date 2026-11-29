@@ -12,6 +12,13 @@ public sealed class QuasarIconButtonTests
     [InlineData("//evil.example/path")]
     [InlineData("/\\evil.example/path")]
     [InlineData("java\nscript:alert(1)")]
+    [InlineData("JaVaScRiPt:alert(1)")]
+    [InlineData("  javascript:alert(1)")]
+    [InlineData("\tjavascript:alert(1)")]
+    [InlineData("file:///c:/windows/win.ini")]
+    [InlineData("blob:https://example.test/id")]
+    [InlineData("ftp://example.test/file")]
+    [InlineData("about:blank")]
     public void UnsafeHrefIsNotRendered(string href)
     {
         using var context = new QuasarBunitContext();

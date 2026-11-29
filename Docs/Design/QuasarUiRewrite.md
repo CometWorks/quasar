@@ -60,7 +60,7 @@ The approved visual overhaul now extends across the core workspace. Migrated sur
   the sidebar branding row; long branding text is ellipsized with the full text
   available on hover. Navigation controls stay
   vertically centered, and anchor scrolling leaves room for the docked bar.
-- Native appearance form with all 29 fields in both palettes, presets, custom
+- Native appearance form with all 30 fields in both palettes, presets, custom
   branding, separate mode-specific logo uploads, favicon, draft preview, save,
   reset, busy states, and invalid-color validation. RGB selection preserves alpha.
 - Fleet overview with four summary tiles, compact server rows by default, a
@@ -137,7 +137,7 @@ modes. The CometWorks preset remains as an alias. On normalization, only a saved
 `quasar` preset with both complete palettes matching the old defaults is
 upgraded. Any edited color in either palette protects the pair; custom presets,
 identity, logos, favicon, Midnight, Slate, and High Contrast retain their values.
-All 29 fields remain editable in both modes. The live appearance preview includes
+All 30 fields remain editable in both modes. The live appearance preview includes
 the configured mode-specific Quasar logo.
 
 Operational pages, configuration/PluginSdk editors, host/cluster workflows, and
@@ -205,7 +205,7 @@ chips, tooltips, notices, progress and loaders, and the grid and spacing classes
 layout and utility classes. `QuasarColor` is available to parse and format CSS colors in place of `MudColor`; the Appearance color field still uses `MudColor`. The
 navigation drawer of the shell is the shared `QuasarDrawer`. Pages and dialogs already use
 `QuasarIcon`, `QuasarIconButton`, `QuasarProgress` and `QuasarOperationLoader` (and the drawer's
-`QuasarDrawerToggle`), and the dialog host, toast host and message box are native. No page or dialog
+`QuasarDrawerToggle`), the plugin settings use `QuasarDisclosure`, and the dialog host, toast host and message box are native. No page or dialog
 uses the other controls (buttons, fields, tables, menus, tabs and so on) yet.
 
 Focused verification passes 36 core component/service tests, including exact-default

@@ -72,6 +72,15 @@ internal sealed class QuasarTableColumnInfo<T>
     /// <summary>Draws this column's heading, so the table can place it.</summary>
     public Microsoft.AspNetCore.Components.RenderFragment? Header { get; set; }
 
+    /// <summary>The extra attributes the page gave this column's group, drawn on the group heading (the table's own attributes win).</summary>
+    public IReadOnlyDictionary<string, object>? GroupAttributes { get; set; }
+
+    /// <summary>Extra class of a body cell, by row.</summary>
+    public Func<T, string?>? CellClass { get; set; }
+
+    /// <summary>Extra attributes of a body cell, by row.</summary>
+    public Func<T, IReadOnlyDictionary<string, object>?>? CellAttributes { get; set; }
+
     /// <summary>The alignment class of the column's cells.</summary>
     public string? AlignClass { get; set; }
 }

@@ -114,14 +114,29 @@ internal static class QuasarCsv
         }
 
         var result = clean.ToString().Trim('.', ' ');
-        if (result.Length == 0)
+        if (result.Length == 0 || string.Equals(clean.ToString(), ".csv", StringComparison.OrdinalIgnoreCase))
             result = "export";
+        else if (IsReservedDeviceName(result))
+            result = "_" + result;
 
         // Cut without splitting a character made of two halves.
         if (result.Length > 100)
             result = result[..(char.IsHighSurrogate(result[99]) ? 99 : 100)].TrimEnd('.', ' ');
 
         return result.EndsWith(".csv", StringComparison.OrdinalIgnoreCase) ? result : result + ".csv";
+    }
+
+    // Windows refuses these names, with or without an extension (CON.csv too), so a browser would rename or refuse the download.
+    private static bool IsReservedDeviceName(string name)
+    {
+        var dot = name.IndexOf('.', StringComparison.Ordinal);
+        var stem = (dot < 0 ? name : name[..dot]).TrimEnd(' ');
+        if (stem.Length is 3 && (stem.Equals("CON", StringComparison.OrdinalIgnoreCase) || stem.Equals("PRN", StringComparison.OrdinalIgnoreCase)
+            || stem.Equals("AUX", StringComparison.OrdinalIgnoreCase) || stem.Equals("NUL", StringComparison.OrdinalIgnoreCase)))
+            return true;
+
+        return stem.Length is 4 && stem[3] is >= '1' and <= '9'
+            && (stem.StartsWith("COM", StringComparison.OrdinalIgnoreCase) || stem.StartsWith("LPT", StringComparison.OrdinalIgnoreCase));
     }
 
     // Control characters, line and paragraph separators, invisible format characters and the characters Windows refuses.

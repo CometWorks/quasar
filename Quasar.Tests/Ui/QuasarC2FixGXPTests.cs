@@ -35,7 +35,7 @@ public sealed class QuasarC2FixGXPTests
         var before = CultureInfo.CurrentCulture;
         try
         {
-            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(name);
+            CultureInfo.CurrentCulture = QuasarTestCultures.Get(name);
             action();
         }
         finally

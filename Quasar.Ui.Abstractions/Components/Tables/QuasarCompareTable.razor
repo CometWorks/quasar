@@ -10,14 +10,17 @@
     same QuasarTableColumn elements, so there is one way to describe a field.
 *@
 
-<div class="quasar-table-wrap quasar-compare @Class" aria-busy="@(_loading ? "true" : null)"
-     data-quasar-cellnav="@CellNavAttr" data-quasar-capture-keys="@CellNavAttr" tabindex="@(CellNavAttr is null ? null : "0")" @attributes="AdditionalAttributes">
+@* The extra attributes come first, so an attribute of the same name that the table sets itself comes after and wins. *@
+<div class="quasar-table-wrap quasar-compare @Class" @attributes="AdditionalAttributes" aria-busy="@(_loading ? "true" : null)"
+     data-quasar-cellnav="@CellNavAttr" data-quasar-capture-keys="@CellNavAttr" tabindex="@(CellNavAttr is null ? null : "0")"
+     role="@(CellNavAttr is null ? null : "group")" aria-label="@(CellNavAttr is null ? null : AccessibleName)">
     <QuasarTableToolbar T="T" Table="this" />
     <div class="quasar-sr-only" role="status" aria-live="polite">@_announcement</div>
 
     @if (_loading)
     {
-        <div class="quasar-table-progress" role="status"><span class="quasar-sr-only">Loading</span></div>
+        @* The bar is only for the eye. "Loading" is said through the live region above, which is always in the page. *@
+        <div class="quasar-table-progress" aria-hidden="true"></div>
     }
 
     <div class="@ScrollClass" style="@HeightStyle" id="@(Windowed ? WindowId : null)">
@@ -45,7 +48,8 @@
         <QuasarTablePager Page="_page"
                           PageSize="EffectivePageSize"
                           TotalItems="_totalItems"
-                          PageChanged="SetPageAsync" />
+                          PageChanged="SetPageAsync"
+                          Caption="@AccessibleName" />
     }
 </div>
 
@@ -134,8 +138,29 @@
         _ordered.RemoveAll(static column => column.Cell is null);
         BeginRender();
         SyncWindow();
+        ReadRecordKeys();
         GridContent(builder);
     };
+
+    // The key of each record drawn, as RowKey gave it and as the table draws it (a repeated or missing key is replaced by the
+    // position). RowKey is asked once for each record in a render, not once for every field of every record.
+    private string?[] _recordRawKeys = [];
+
+    private object[] _recordKeys = [];
+
+    private void ReadRecordKeys()
+    {
+        var count = Math.Max(0, LastRecord - FirstRecord + 1);
+        _recordRawKeys = new string?[count];
+        _recordKeys = new object[count];
+        BeginRowKeys();
+        for (var offset = 0; offset < count; offset++)
+        {
+            var item = _items[FirstRecord + offset];
+            _recordRawKeys[offset] = RowKey is null || item is null ? null : RowKey(item);
+            _recordKeys[offset] = KeyFor(_recordRawKeys[offset], FirstRecord + offset);
+        }
+    }
 
     // A windowed table tells assistive technology how many columns there are: the field headings, every record and the totals.
     private int? AriaColumnCount => Windowed ? Window.Count + 1 + (HasAggregates ? 1 : 0) : null;
@@ -143,7 +168,7 @@
     // The totals column comes after the last record.
     private int? TotalsColumnIndex => Windowed ? Window.Count + 2 : null;
 
-    private RenderFragment GridContent => @<table class="quasar-table quasar-compare-table" aria-colcount="@AriaColumnCount" data-quasar-win-count="@(Windowed ? Window.Count : null)" data-quasar-win-axis="@(Windowed ? "x" : null)">
+    private RenderFragment GridContent => @<table class="quasar-table quasar-compare-table" aria-label="@TableLabel" aria-colcount="@AriaColumnCount" data-quasar-win-count="@(Windowed ? Window.Count : null)" data-quasar-win-axis="@(Windowed ? "x" : null)">
         @if (!string.IsNullOrWhiteSpace(Caption))
         {
             <caption class="quasar-table-caption">@Caption</caption>
@@ -171,28 +196,33 @@
             }
 
             <tr>
-                <th scope="col" class="quasar-compare-corner">
-                    @if (SelectionMode == QuasarTableSelectionMode.Multiple && !Windowed)
-                    {
+                @if (SelectionMode == QuasarTableSelectionMode.Multiple && !Windowed)
+                {
+                    <th scope="col" class="quasar-compare-corner">
                         <input type="checkbox"
                                id="@_selectAllId"
                                aria-label="@SelectAllLabel"
                                checked="@(PageSelectionState == "all")"
                                @onchange="args => SelectPageAsync(args.Value is true)" />
-                    }
-                </th>
+                    </th>
+                }
+                else
+                {
+                    @* Nothing to name here, so it is a cell and not a heading with no text. *@
+                    <td class="quasar-compare-corner"></td>
+                }
                 @if (Windowed)
                 {
                     <th aria-hidden="true" class="quasar-window-spacer" style="min-width:@Px(Window.Before);padding:0;border:0"></th>
                 }
 
-                @{ BeginRowKeys(); }
                 @for (var index = FirstRecord; index <= LastRecord; index++)
                 {
                     var item = _items[index];
                     var position = RowPosition(index);
                     var title = RecordTitle(item);
-                    <th @key="KeyOf(item, index)" data-quasar-win-index="@(Windowed ? index : null)" aria-colindex="@(Windowed ? index + 2 : null)" scope="col" class="@(IsSelected(item) ? "is-selected" : null)"
+                    <th @key="_recordKeys[index - FirstRecord]" data-quasar-win-index="@(Windowed ? index : null)" aria-colindex="@(Windowed ? index + 2 : null)" scope="col" class="@(IsSelected(item) ? "is-selected" : null)"
+                        data-quasar-reorder-item="@(RowReorderShown ? string.Empty : null)"
                         @ondragover:preventDefault="@CanMoveRows" @ondrop="RowDropHandler(index)">
                         @if (SelectionMode != QuasarTableSelectionMode.None)
                         {
@@ -205,7 +235,7 @@
 
                         @if (RowReorderShown)
                         {
-                            <span class="quasar-table-grip" draggable="@(CanMoveRows ? "true" : "false")" data-quasar-reorder-item aria-hidden="true"
+                            <span class="quasar-table-grip" draggable="@(CanMoveRows ? "true" : "false")" aria-hidden="true"
                                   title="@(CanMoveRows ? RowMoveHint : RowReorderBlockedLabel)"
                                   @ondragstart="RowDragStartHandler(index, item)" @ondragend="RowDragEndHandler"><QuasarIcon Icon="@QuasarIcons.DragIndicator" /></span>
                             <button type="button" id="@RowButtonId(position, "up")" class="quasar-icon-button quasar-table-move"
@@ -250,17 +280,21 @@
                         <td aria-hidden="true" class="quasar-window-spacer" style="min-width:@Px(Window.Before);padding:0;border:0"></td>
                     }
 
-                    @{ BeginRowKeys(); }
                     @for (var index = FirstRecord; index <= LastRecord; index++)
                     {
                         var item = _items[index];
-                        <td @key="KeyOf(item, index)" class="@column.AlignClass @(ChangedClass(item, column))" data-label="@column.Title" aria-colindex="@(Windowed ? index + 2 : null)">
+                        <td @attributes="CellAttributesFor(column, item)" @key="_recordKeys[index - FirstRecord]" class="@column.AlignClass @(ChangedClass(item, _recordRawKeys[index - FirstRecord], column)) @CellClassFor(column, item)" data-label="@column.Title" aria-colindex="@(Windowed ? index + 2 : null)">
                             @if (different && index == FirstRecord)
                             {
                                 <span class="quasar-sr-only">@DifferentLabel</span>
                             }
 
                             @column.Cell!(item)
+                            @if (different)
+                            {
+                                @* The shade alone is no cue for someone who cannot tell it apart, and print drops it. *@
+                                <span class="quasar-compare-mark" aria-hidden="true">&ne;</span>
+                            }
                         </td>
                     }
 

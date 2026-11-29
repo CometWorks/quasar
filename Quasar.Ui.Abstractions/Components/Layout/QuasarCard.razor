@@ -1,8 +1,9 @@
 @namespace Quasar.Ui.Components
 
-<section class="quasar-card @(Elevated ? "is-elevated" : null) @(Padded ? null : "is-flush") @QuasarToneClasses.Section(Tone) @Class"
-         aria-labelledby="@(HasTitle ? _titleId : null)"
-         @attributes="AdditionalAttributes">
+@* The extra attributes come first, so the card's own attributes win over an extra with the same name. *@
+<section @attributes="AdditionalAttributes"
+         class="quasar-card @(Elevated ? "is-elevated" : null) @(Padded ? null : "is-flush") @QuasarToneClasses.Section(Tone) @Class"
+         aria-labelledby="@(HasTitle ? _titleId : null)">
     @if (HasTitle || HeaderContent is not null)
     {
         <header class="quasar-card-header">

@@ -12,7 +12,9 @@ internal static class QuasarText
 {
     /// <summary>
     /// Replaces {0}, {1} and so on with the values in one pass from left to right, so the text of a value is never read for
-    /// placeholders: a value holding "{0}" or "{1}" is shown as it is. A placeholder with no value is left as it is.
+    /// placeholders: a value holding "{0}" or "{1}" is shown as it is. A placeholder with no value is left as it is. There is
+    /// no escape for a brace (unlike <see cref="Format"/>, where "{{" is a literal brace): "{{0}}" is a brace, the value and a
+    /// brace.
     /// </summary>
     public static string Fill(string? template, string fallback, params string?[] values)
     {

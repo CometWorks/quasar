@@ -36,6 +36,11 @@ namespace Quasar.Ui;
 /// token is used.
 /// </para>
 /// <para>
+/// A dialog asked for while no <c language="csharp">QuasarDialogHost</c> is mounted is not shown: the reference's
+/// <see cref="IQuasarDialogReference.Result"/> is completed at once as canceled, the same as a message box that is asked for
+/// with no host, and a warning is written to the host's log. Put a dialog host in the layout.
+/// </para>
+/// <para>
 /// Quasar implements this interface. Adding members is a breaking change for
 /// third-party implementations but not for callers; plugins should consume the
 /// interface rather than implement it.
@@ -64,7 +69,8 @@ public interface IQuasarDialogService
     /// <remarks>
     /// Use this overload when the caller does not need to await the open
     /// operation. The dialog result remains asynchronous through
-    /// <see cref="IQuasarDialogReference.Result"/>. A modeless dialog is
+    /// <see cref="IQuasarDialogReference.Result"/>. With no dialog host mounted the dialog is not shown and the result is
+    /// already completed as canceled. A modeless dialog is
     /// requested through <see cref="QuasarDialogOptions.Modal"/>. Cancellation
     /// before the dialog is queued returns a canceled reference; cancellation
     /// after it opens closes the dialog with a canceled result.
@@ -107,7 +113,8 @@ public interface IQuasarDialogService
     /// <remarks>
     /// The returned task completes as soon as the dialog is queued for
     /// rendering. It does not wait for the user to close the dialog; await
-    /// <see cref="IQuasarDialogReference.Result"/> for that.
+    /// <see cref="IQuasarDialogReference.Result"/> for that. With no dialog host mounted the dialog is not shown and the
+    /// result is already completed as canceled (see the remarks of the interface).
     /// </remarks>
     Task<IQuasarDialogReference> ShowAsync<TComponent>(
         string? title = null,
@@ -171,10 +178,9 @@ public interface IQuasarDialogService
     /// <see cref="IQuasarToastService"/> for non-blocking messages.
     /// </para>
     /// <para>
-    /// A call made before a <c language="csharp">QuasarDialogHost</c> is mounted
-    /// is queued and completes when a host renders and closes the box. If no host
-    /// ever mounts, the returned task stays pending until the token is canceled;
-    /// cancellation completes it with <c language="csharp">null</c>.
+    /// A message box asked for while no <c language="csharp">QuasarDialogHost</c> is mounted
+    /// is not shown: it completes at once with <c language="csharp">null</c>, the same as Cancel, and a warning is written
+    /// to the host's log. Put a dialog host in the layout.
     /// </para>
     /// <para>
     /// This member is additive for callers. Custom implementations of this

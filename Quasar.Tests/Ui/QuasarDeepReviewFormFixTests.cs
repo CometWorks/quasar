@@ -163,7 +163,12 @@ public sealed class QuasarDeepReviewFormFixTests
         var gate = new TaskCompletionSource<QuasarValidationResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var context = new BunitContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
-        QuasarValidator<string> slow = (_, _) => new ValueTask<QuasarValidationResult>(gate.Task);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        QuasarValidator<string> slow = (_, _) =>
+        {
+            entered.TrySetResult();
+            return new ValueTask<QuasarValidationResult>(gate.Task);
+        };
         using var cut = context.Render<QuasarForm>(parameters => parameters
             .Add(p => p.OnSubmit, EventCallback.Factory.Create(this, () => submitted++))
             .Add(p => p.OnInvalidSubmit, EventCallback.Factory.Create(this, () => rejected++))
@@ -176,6 +181,9 @@ public sealed class QuasarDeepReviewFormFixTests
             }));
 
         var pending = cut.Find("form").TriggerEventAsync("onsubmit", EventArgs.Empty);
+
+        // The positive control: the field's rule is running (held open) when the form is removed.
+        await entered.Task.WaitAsync(QuasarTestWait.Gate);
         await context.Renderer.DisposeComponents();
         gate.SetResult(QuasarValidationResult.Valid);
         // The submit ends quietly: no exception of any kind, and no callback.
@@ -221,7 +229,8 @@ public sealed class QuasarDeepReviewFormFixTests
     {
         await using var context = new QuasarUiTestContext();
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var changes = new List<string?>();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var changes = new QuasarSyncList<string?>();
         QuasarTabItem[] tabs =
         [
             new("form", "Form", builder =>
@@ -241,16 +250,23 @@ public sealed class QuasarDeepReviewFormFixTests
             .Add(x => x.Tabs, tabs)
             .Add(x => x.GuardDirty, true)
             .Add(x => x.ActiveTabChanged, EventCallback.Factory.Create<string?>(this, changes.Add))
-            .Add(x => x.OnTabChanging, EventCallback.Factory.Create<QuasarTabChangingEventArgs>(this, async _ => await gate.Task.WaitAsync(QuasarTestWait.Gate))));
+            .Add(x => x.OnTabChanging, EventCallback.Factory.Create<QuasarTabChangingEventArgs>(this, async _ =>
+            {
+                entered.TrySetResult();
+                await gate.Task.WaitAsync(QuasarTestWait.Gate);
+            })));
         await cut.Find("input").ChangeAsync("edited");
 
         var click = cut.FindAll("[role=tab]")[1].ClickAsync();
+
+        // The positive control: the tab bar's handler is running (held open) when the bar is removed.
+        await entered.Task.WaitAsync(QuasarTestWait.Gate);
         await context.Renderer.DisposeComponents();
         gate.SetResult();
         var failure = await Record.ExceptionAsync(async () => await click.WaitAsync(QuasarTestWait.Gate));
 
         Assert.Null(failure);
-        Assert.Empty(changes);
+        Assert.Equal(0, changes.Count);
         Assert.Empty(context.Dialogs.Shown);
     }
 

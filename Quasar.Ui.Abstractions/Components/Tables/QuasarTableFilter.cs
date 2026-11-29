@@ -19,7 +19,11 @@ internal static class QuasarTableFilter
             return true;
 
         if (rule[0] == '=')
-            return Compare(text.Trim(), rule[1..].Trim()) == 0;
+        {
+            // A lone symbol is a rule still being typed, not a request: it filters nothing, as `!`, `>` and `<` do.
+            var exact = rule[1..].Trim();
+            return exact.Length == 0 || Compare(text.Trim(), exact) == 0;
+        }
 
         if (rule[0] == '!')
         {

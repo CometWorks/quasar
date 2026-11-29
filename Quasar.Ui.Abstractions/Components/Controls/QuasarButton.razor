@@ -1,25 +1,31 @@
 @namespace Quasar.Ui.Components
+@inject IServiceProvider Services
 @using Quasar.Ui
 
+@* The extra attributes come first, so the control's own type, class, state and click handler win. A busy button is not given the
+   disabled attribute, which would take the focus from the button the user just pressed: it is aria-disabled, and a click
+   (or Enter in a form) does nothing, not even a submit. *@
 @if (Href is null)
 {
-    <button type="@TypeAttribute"
+    <button @attributes="AdditionalAttributes"
+            type="@TypeAttribute"
             class="@CssClass"
-            disabled="@(Disabled || Loading)"
+            disabled="@Disabled"
+            aria-disabled="@(Loading && !Disabled ? "true" : null)"
             aria-busy="@(Loading ? "true" : null)"
             @onclick="ClickHandler"
-            @attributes="ButtonAttributes">
+            @onclick:preventDefault="Loading">
         @Inner
     </button>
 }
 else if (IsNavigable)
 {
-    @* The address is the checked Href, never one passed as an extra attribute. target and rel come after the extra attributes,
-       so a target passed there also gets the rel that keeps the opened page away from this one. *@
-    <a class="@CssClass"
+    @* The address is the checked Href, never one passed as an extra attribute. A target passed as an extra attribute is read
+       by LinkTarget, so it also gets the rel that keeps the opened page away from this one. *@
+    <a @attributes="AdditionalAttributes"
+       class="@CssClass"
        href="@Href"
        @onclick="ClickHandler"
-       @attributes="LinkAttributes"
        target="@LinkTarget"
        rel="@LinkRel">
         @Inner
@@ -29,11 +35,11 @@ else
 {
     @* A disabled, busy or unsafe link has no href, so it cannot be followed,
        and no click handler, so it raises nothing. *@
-    <a class="@CssClass"
+    <a @attributes="DisabledLinkAttributes"
+       class="@CssClass"
        role="link"
        aria-disabled="true"
-       aria-busy="@(Loading ? "true" : null)"
-       @attributes="DisabledLinkAttributes">
+       aria-busy="@(Loading ? "true" : null)">
         @Inner
     </a>
 }
@@ -98,30 +104,26 @@ else
     [Parameter(CaptureUnmatchedValues = true)]
     public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
 
-    // The extra attributes of a link: without an address, so one passed there cannot replace the checked Href or give a
-    // disabled link something to follow.
-    private IReadOnlyDictionary<string, object>? LinkAttributes => QuasarAttributes.WithoutHref(AdditionalAttributes);
-
-    // The kit's own aria-busy (while loading) and its role and aria-disabled (on a link that cannot be followed) are the
-    // state the control really has, so a caller's attribute of the same name does not replace them.
-    private IReadOnlyDictionary<string, object>? ButtonAttributes => Loading
-        ? QuasarAttributes.WithoutName(AdditionalAttributes, "aria-busy")
-        : AdditionalAttributes;
-
-    private IReadOnlyDictionary<string, object>? DisabledLinkAttributes
-    {
-        get
-        {
-            var attributes = QuasarAttributes.WithoutName(LinkAttributes, "role");
-            attributes = QuasarAttributes.WithoutName(attributes, "aria-disabled");
-            return Loading ? QuasarAttributes.WithoutName(attributes, "aria-busy") : attributes;
-        }
-    }
+    // The extra attributes of a link that cannot be followed: without an address, so one passed there cannot give it something
+    // to follow. Its own role, aria-disabled and aria-busy are drawn after the extras and so win.
+    private IReadOnlyDictionary<string, object>? DisabledLinkAttributes => QuasarAttributes.WithoutHref(AdditionalAttributes);
 
     // The target the link really gets: the parameter, or else a target passed as an extra attribute.
     private string? LinkTarget => !string.IsNullOrEmpty(Target) ? Target : QuasarAttributes.Text(AdditionalAttributes, "target");
 
     private string? LinkRel => QuasarAttributes.LinkRel(LinkTarget, QuasarAttributes.Text(AdditionalAttributes, "rel"));
+
+    private QuasarWarnings? _warnings;
+
+    // Reports mistakes in the page's parameters to the host's log, once per mistake; created on the first one.
+    private QuasarWarnings Warnings => _warnings ??= new QuasarWarnings(Services, GetType());
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        if (Href is not null && !QuasarUrlSafety.IsSafeHref(Href))
+            Warnings.Once("href", "Quasar QuasarButton: Href is not an address the kit follows (use a relative path, or an http, https, mailto or tel address), so it is drawn as a link that cannot be followed.");
+    }
 
     private bool IsNavigable => !Disabled && !Loading && QuasarUrlSafety.IsSafeHref(Href);
 
@@ -146,17 +148,28 @@ else
         _ => "button",
     };
 
+    private string _cssClass = "quasar-button";
+    private (QuasarTone, QuasarVariant, QuasarSize, bool, string?) _cssClassFor;
+    private bool _cssClassBuilt;
+
     private string CssClass
     {
         get
         {
+            // Built again only when one of its inputs changes, not on every render.
+            var inputs = (Tone, Variant, Size, FullWidth, Class);
+            if (_cssClassBuilt && _cssClassFor.Equals(inputs))
+                return _cssClass;
+
             var classes = "quasar-button";
             classes = Append(classes, QuasarClasses.Tone(Tone));
             classes = Append(classes, QuasarClasses.Variant(Variant));
             classes = Append(classes, QuasarClasses.Size(Size));
             if (FullWidth)
                 classes += " quasar-button-full";
-            return Append(classes, Class);
+            _cssClassFor = inputs;
+            _cssClassBuilt = true;
+            return _cssClass = Append(classes, Class);
         }
     }
 

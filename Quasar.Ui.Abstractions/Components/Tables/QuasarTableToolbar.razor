@@ -4,7 +4,7 @@
 @* The export button and the column menu above a table. It is shared by the table components and is not meant to be used on its own. *@
 @if (Table is { } table && (table.ColumnChooser && (table.CanReorder || table._columns.Any(column => column.Hideable)) || table.Rich is { CanExport: true } || table.Rich is { CanCopy: true }))
 {
-    <div class="quasar-table-toolbar">
+    <div @attributes="AdditionalAttributes" class="quasar-table-toolbar @QuasarAttributes.Text(AdditionalAttributes, "class")">
         @if (table.Rich is { CanExport: true } exporter)
         {
             <QuasarButton Variant="QuasarVariant.Outlined"
@@ -29,7 +29,8 @@
                     <span>Columns</span>
                 </TriggerContent>
                 <ChildContent>
-                    <div class="quasar-multiselect-options" role="group" aria-label="Visible columns">
+                    @* The popover already names the dialog "Visible columns"; the group inside it is not named again. *@
+                    <div class="quasar-multiselect-options" role="group">
                         @{ var listed = table.ChooserColumns(); }
                         @foreach (var column in listed)
                         {
@@ -66,6 +67,10 @@
 }
 
 @code {
+    /// <summary>Additional attributes forwarded to the root element. The control's own attributes win over an extra with the same name.</summary>
+    [Parameter(CaptureUnmatchedValues = true)]
+    public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+
     /// <summary>The table this toolbar belongs to.</summary>
     [Parameter, EditorRequired] public QuasarTableBase<T>? Table { get; set; }
 }

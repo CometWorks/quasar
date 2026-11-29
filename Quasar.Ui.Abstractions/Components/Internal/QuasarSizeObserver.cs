@@ -34,8 +34,15 @@ internal sealed class QuasarSizeObserver : IAsyncDisposable
     /// <summary>True when the script could not be asked to observe, for example because it is not loaded. It is not retried until <see cref="ResetFailure"/>.</summary>
     public bool HasFailed { get; private set; }
 
+    /// <summary>Why observing failed, when <see cref="HasFailed"/> is true.</summary>
+    public Exception? Failure { get; private set; }
+
     /// <summary>Allows <see cref="ObserveAsync"/> to try again after a failure.</summary>
-    public void ResetFailure() => HasFailed = false;
+    public void ResetFailure()
+    {
+        HasFailed = false;
+        Failure = null;
+    }
 
     /// <summary>Called by the page script when the measured width moved into another band.</summary>
     /// <param name="index">The band's position in <see cref="QuasarViewportSize"/>.</param>
@@ -60,7 +67,7 @@ internal sealed class QuasarSizeObserver : IAsyncDisposable
         {
             // The script's answer (whether it found the element) is not needed: a missing element simply never reports.
             await _js.InvokeVoidAsync(
-                "quasarUi.sizeObserve", element, reference, followWindow, QuasarViewportSizes.Thresholds, reportInitial);
+                "quasarUi.sizeObserve", CancellationToken.None, element, reference, followWindow, QuasarViewportSizes.Thresholds, reportInitial);
         }
         catch (Exception ex) when (IsScriptUnavailable(ex))
         {
@@ -68,7 +75,10 @@ internal sealed class QuasarSizeObserver : IAsyncDisposable
                 _observing = false;
 
             if (!_disposed)
+            {
                 HasFailed = true;
+                Failure = ex;
+            }
         }
     }
 
@@ -81,7 +91,7 @@ internal sealed class QuasarSizeObserver : IAsyncDisposable
         _observing = false;
         try
         {
-            await _js.InvokeVoidAsync("quasarUi.sizeStop", _element);
+            await _js.InvokeVoidAsync("quasarUi.sizeStop", CancellationToken.None, _element);
         }
         catch (Exception ex) when (IsScriptUnavailable(ex))
         {

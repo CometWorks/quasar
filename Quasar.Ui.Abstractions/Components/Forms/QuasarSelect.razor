@@ -14,13 +14,14 @@
         </label>
     }
 
-    <select id="@FieldId"
+    <select @attributes="AdditionalAttributes"
+            id="@FieldId"
             value="@SelectedValue"
             disabled="@(Disabled || ReadOnly)"
             aria-invalid="@(Errors.Count > 0 ? "true" : null)"
+            aria-required="@AriaRequired"
             aria-describedby="@DescribedBy"
-            @onchange="OnChangeAsync"
-            @attributes="AdditionalAttributes">
+            @onchange="OnChangeAsync">
         @if (Clearable)
         {
             <option value="">@(EmptyText ?? Placeholder ?? "None")</option>
@@ -60,8 +61,12 @@
     private string[] _optionIds = [];
     private int _nextId;
 
-    // Ids of values that left the list are forgotten once this many are known, keeping the ids of the values listed now.
+    // Ids of values that left the list are forgotten once more than this many are known and more than twice as many as are
+    // listed, keeping the ids of the values listed now. A list longer than the limit keeps its ids as they are.
     private const int IdLimit = 4096;
+
+    // The ids met in one pass over the options, to find a value that is listed twice. Kept and cleared, not made each time.
+    private readonly HashSet<int> _seenIds = [];
 
     private readonly record struct ValueKey(T Value);
 
@@ -74,7 +79,10 @@
     /// <summary>Text of the empty choice. Defaults to the placeholder, then to "None".</summary>
     [Parameter] public string? EmptyText { get; set; }
 
-    /// <summary>Options rendered as native option elements.</summary>
+    /// <summary>
+    /// Options rendered as native option elements. Every option needs its own <see cref="QuasarOption{T}.Value"/>: a value that
+    /// is listed twice has one choice in the browser, so the second option can never be picked, and the log says so.
+    /// </summary>
     [Parameter] public IEnumerable<QuasarOption<T>>? Items { get; set; }
 
     // Binding through the select's value keeps the displayed choice in step with
@@ -116,7 +124,7 @@
 
     private void AssignIds()
     {
-        if (_ids.Count + _options.Count > IdLimit)
+        if (_ids.Count > IdLimit && _ids.Count > 2 * _options.Count)
         {
             var listed = new Dictionary<ValueKey, int>();
             foreach (var option in _options)
@@ -132,16 +140,25 @@
         }
 
         var ids = _optionIds.Length == _options.Count ? _optionIds : new string[_options.Count];
+        var duplicate = false;
+        _seenIds.Clear();
         for (var index = 0; index < _options.Count; index++)
         {
             var key = new ValueKey(_options[index].Value);
             if (!_ids.TryGetValue(key, out var id))
                 _ids[key] = id = _nextId++;
 
+            duplicate |= !_seenIds.Add(id);
             ids[index] = id.ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
 
         _optionIds = ids;
+        if (duplicate)
+        {
+            Warnings.Once("duplicate-values",
+                $"Quasar {Warnings.Category} '{QuasarWarnings.Clean(FieldId)}': two options have the same Value, so they are one choice and the second "
+                + "can never be picked. Give every option its own Value.");
+        }
     }
 
     private Task OnChangeAsync(ChangeEventArgs args)

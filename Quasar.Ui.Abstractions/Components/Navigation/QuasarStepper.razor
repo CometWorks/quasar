@@ -4,23 +4,29 @@
 @implements IDisposable
 @inject IJSRuntime Js
 
-<ol class="quasar-stepper @(Orientation == QuasarOrientation.Vertical ? "is-vertical" : null) @Class"
-    aria-label="@Label"
-    @attributes="AdditionalAttributes">
+<ol @attributes="AdditionalAttributes"
+    class="quasar-stepper @(Orientation == QuasarOrientation.Vertical ? "is-vertical" : null) @Class"
+    aria-label="@Label">
     @for (var index = 0; index < _views.Length; index++)
     {
         var position = index;
         var view = _views[position];
-        <li class="@view.Class" aria-current="@(position == ActiveIndex ? "step" : null)">
+        <li class="@(CanPick(position) ? view.ItemClass : view.Class)" style="@(CanPick(position) ? view.ItemStyle : null)" aria-current="@(position == ActiveIndex ? "step" : null)">
             @if (CanPick(position))
             {
+                @* The reason a step is off is a tooltip that shows on hover and on keyboard focus, and the button points at it as
+                   its description, as a disabled tab does. A title would show on hover only. *@
                 <button type="button"
                         class="@(view.Step.Disabled ? "quasar-step-button is-disabled" : "quasar-step-button")"
                         aria-disabled="@(view.Step.Disabled ? "true" : null)"
-                        title="@view.Reason"
+                        aria-describedby="@(view.Reason is null ? null : view.TipId)"
                         @onclick="view.Pick">
                     @view.ButtonBody
                 </button>
+                @if (view.Reason is not null)
+                {
+                    <span id="@view.TipId" role="tooltip" aria-hidden="true" class="quasar-tip-text" style="@view.TipStyle">@view.Reason</span>
+                }
             }
             else
             {
@@ -47,7 +53,7 @@
 @if (ShowButtons && Steps.Count > 0)
 {
     var last = IsLast;
-    <div class="quasar-step-actions">
+    <div class="quasar-step-actions" @ref="_actions" tabindex="-1">
         <QuasarButton Variant="QuasarVariant.Text"
                       Disabled="@(_busy || PreviousEnabled() < 0)"
                       OnClick="BackAsync">@BackLabel</QuasarButton>
@@ -62,7 +68,7 @@
 @code {
     // What the markup needs to draw one step. A view is kept while its step, state and texts stay the same, so a render
     // only reads it: its texts, click handler and body are made when something it shows changes.
-    private sealed class StepView(QuasarStepItem step, string state, string cssClass, bool done)
+    private sealed class StepView(QuasarStepItem step, string state, string cssClass, bool done, bool current)
     {
         public QuasarStepItem Step { get; } = step;
 
@@ -71,6 +77,17 @@
         public string Class { get; } = cssClass;
 
         public bool Done { get; } = done;
+
+        public bool Current { get; } = current;
+
+        public string TipId { get; init; } = string.Empty;
+
+        public string? TipStyle { get; init; }
+
+        // The step's own classes, and the tooltip's when the step has a reason to show; the anchor the tooltip is placed against.
+        public string ItemClass { get; init; } = string.Empty;
+
+        public string? ItemStyle { get; init; }
 
         public string Number { get; init; } = string.Empty;
 
@@ -117,6 +134,12 @@
         return true;
     }
     private int _announcedIndex = -1;
+
+    // The Back or Next button the user pressed last (1 or 2, 0 for none). When the move it asked for ends where that button
+    // is disabled, the button cannot keep focus, so focus moves to the row of buttons instead of falling to the page.
+    private int _lastButton;
+    private bool _refocusActions;
+    private ElementReference _actions;
     private bool _seen;
     private bool _busy;
     private bool _disposed;
@@ -201,7 +224,7 @@
     /// <summary>
     /// What a screen reader hears when the current step changes. <c language="text">{0}</c> is the step number,
     /// <c language="text">{1}</c> the number of steps and <c language="text">{2}</c> the step's title. It is spoken only
-    /// when <see cref="NonLinear"/> or <see cref="ValidateSteps"/> is on.
+    /// when <see cref="NonLinear"/>, <see cref="ValidateSteps"/> or <see cref="ShowButtons"/> is on.
     /// </summary>
     [Parameter] public string StepAnnouncement { get; set; } = DefaultAnnouncement;
 
@@ -220,7 +243,8 @@
 
     private IReadOnlyList<QuasarStepItem> Steps => Items ?? [];
 
-    private bool Announces => NonLinear || ValidateSteps;
+    // With Back and Next the focus stays on the button that was pressed, so the new step has to be said.
+    private bool Announces => NonLinear || ValidateSteps || ShowButtons;
 
     private string PanelId => $"{_baseId}-panel";
 
@@ -242,6 +266,19 @@
             // The page moved the stepper by itself (a reset to the first step, its own buttons): the steps from there on
             // start again, so they are neither shown as completed nor pickable until they pass again.
             _validated.RemoveWhere(index => index >= ActiveIndex);
+        }
+
+        // The page answered the stepper's own Back or Next: a button that is disabled now must not be left holding focus.
+        if (_indexSeen && ActiveIndex != _lastIndex)
+        {
+            if (ShowButtons && ActiveIndex == _requestedIndex && _lastButton != 0)
+            {
+                _refocusActions = _lastButton == 1
+                    ? PreviousEnabled() < 0
+                    : !CanAdvance || (IsLast && !OnFinish.HasDelegate);
+            }
+
+            _lastButton = 0;
         }
 
         // A render that does not move the stepper keeps the stepper's own request waiting for the page's answer.
@@ -295,29 +332,54 @@
 
             // Nothing this step shows has changed, so its view, with its handler and body, is reused.
             if (!labelsChanged && index < previous.Length && previous[index] is { } kept
-                && ReferenceEquals(kept.Step, step) && kept.State == state && kept.Done == marked)
+                && ReferenceEquals(kept.Step, step) && kept.State == state && kept.Done == marked && kept.Current == current)
             {
                 _views[index] = kept;
                 continue;
             }
 
             var position = index;
-            var view = new StepView(step, state, ClassOf(state, marked), marked)
+            var reason = ReasonTitle(step);
+            var tipId = $"{_baseId}-tip-{index}";
+            var itemClass = ClassOf(state, marked);
+            var view = new StepView(step, state, itemClass, marked, current)
             {
                 Number = (index + 1).ToString(System.Globalization.CultureInfo.CurrentCulture),
                 StateText = state switch
                 {
                     "complete" => CompleteLabel,
                     "current" => marked ? CurrentLabel + ", " + CompleteLabel : CurrentLabel,
-                    "error" => ErrorLabel,
+                    // A step that is both the current one and failed says both.
+                    "error" => current ? ErrorLabel + ", " + CurrentLabel : ErrorLabel,
                     _ => UpcomingLabel,
                 },
-                Reason = ReasonTitle(step),
+                Reason = reason,
+                TipId = tipId,
+                TipStyle = reason is null ? null : $"position-anchor:--{_baseId}-tip-{index}",
+                ItemClass = reason is null ? itemClass : itemClass + " quasar-tip quasar-tip-bottom",
+                ItemStyle = reason is null ? null : $"anchor-name:--{_baseId}-tip-{index}",
             };
             view.Pick = EventCallback.Factory.Create(this, () => PickStepAsync(position));
             view.ButtonBody = StepBody(view, false);
             view.PlainBody = StepBody(view, true);
             _views[index] = view;
+        }
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_refocusActions)
+            return;
+
+        _refocusActions = false;
+        try
+        {
+            await _actions.FocusAsync();
+        }
+        catch (Exception ex) when (ex is JSException or InvalidOperationException or JSDisconnectedException or OperationCanceledException)
+        {
+            // Focus is a courtesy; the step has already changed.
         }
     }
 
@@ -409,6 +471,7 @@
                 RecomputeViews();
 
             _requestedIndex = position;
+            _lastButton = 0;
             await OnStepClick.InvokeAsync(position);
             await ActiveIndexChanged.InvokeAsync(position);
         }
@@ -464,6 +527,7 @@
             RecomputeViews();
 
         _requestedIndex = target;
+        _lastButton = 1;
         await ActiveIndexChanged.InvokeAsync(target);
     }
 
@@ -493,6 +557,7 @@
             else
             {
                 _requestedIndex = target;
+                _lastButton = 2;
                 await ActiveIndexChanged.InvokeAsync(target);
             }
         }
@@ -522,7 +587,7 @@
         RecomputeViews();
         try
         {
-            await Js.InvokeVoidAsync("quasarUi.focusFirstInvalid", PanelId);
+            await Js.InvokeVoidAsync("quasarUi.focusFirstInvalid", CancellationToken.None, PanelId);
         }
         catch (Exception ex) when (ex is JSException or InvalidOperationException or JSDisconnectedException or OperationCanceledException)
         {

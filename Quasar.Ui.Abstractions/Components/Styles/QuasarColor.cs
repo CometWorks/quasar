@@ -15,6 +15,11 @@ namespace Quasar.Ui;
 /// Output is lower-case <c language="text">#rrggbb</c>, or <c language="text">#rrggbbaa</c> when the color is not fully
 /// opaque. Text already in that form round-trips unchanged; a short form such as <c language="text">#abc</c> comes back as
 /// <c language="text">#aabbcc</c>, and an alpha of <c language="text">ff</c> is left out.
+/// The parser is lenient about the parts around the numbers: <c language="text">rgb()</c> and <c language="text">rgba()</c> are
+/// interchangeable (three or four numbers are read in either), commas, spaces and a slash may be mixed, and empty entries
+/// (a trailing comma) are skipped, so some text that CSS itself would refuse is read. The color it gives is the one the
+/// numbers name. <c language="csharp">default(QuasarColor)</c> is fully transparent black (alpha 0), not opaque black; use
+/// <c language="csharp">new QuasarColor(0, 0, 0)</c> for black.
 /// </remarks>
 /// <param name="R">Red, 0 to 255.</param>
 /// <param name="G">Green, 0 to 255.</param>

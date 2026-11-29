@@ -403,12 +403,16 @@ public class QuasarDataGrid<T> : QuasarTable<T>
             _flash.Remove(expired);
     }
 
-    internal string? ChangedClass(T item, QuasarTableColumnInfo<T> column)
+    internal string? ChangedClass(T item, QuasarTableColumnInfo<T> column) =>
+        HighlightChanges && RowKey is { } rowKey && column.Text is not null ? ChangedClass(item, rowKey(item), column) : null;
+
+    // The same, for a row key the caller already has (a compare table draws one row's key in every field).
+    internal string? ChangedClass(T item, string? rowKey, QuasarTableColumnInfo<T> column)
     {
         if (!HighlightChanges || RowKey is null || column.Text is not { } text)
             return null;
 
-        var key = (RowKey(item), column.Key);
+        var key = (rowKey ?? string.Empty, column.Key);
         var shown = text(item);
         _nextText[key] = shown;
 
@@ -470,6 +474,9 @@ public class QuasarDataGrid<T> : QuasarTable<T>
     internal string WindowId { get; } = "quasar-window-" + Guid.NewGuid().ToString("n");
 
     private readonly Dictionary<int, IReadOnlyList<T>> _blocks = [];
+
+    internal override IEnumerable<T> ShownRows() =>
+        LoadData is not null && Virtualized ? _blocks.Values.SelectMany(static block => block) : _items;
 
     // A server-windowed grid keeps its rows in loaded blocks, not in _items.
     internal override bool TryLoadedRow(object key, [System.Diagnostics.CodeAnalysis.MaybeNullWhen(false)] out T row)
@@ -674,6 +681,7 @@ public class QuasarDataGrid<T> : QuasarTable<T>
         if (!_keepRows)
             _blocks.Clear();
 
+        var replacedRows = !_keepRows;
         _keepRows = false;
         _fresh.Clear();
         _failedBlocks.Clear();
@@ -684,12 +692,18 @@ public class QuasarDataGrid<T> : QuasarTable<T>
             return;
 
         _loading = true;
-        StateHasChanged();
+        Announce(null, "Loading");
 
         _requested.Add(0);
         await FetchBlockAsync(0, generation, token);
         if (generation != _generation)
             return;
+
+        // A sort, filter or first load shows other rows: the selected rows the first block does not hold are deselected.
+        // A reload and scrolling keep them, because the rows scrolled out of the blocks are still the table's rows.
+        _selectionApplied = false;
+        if (replacedRows && PruneHiddenSelection())
+            RaisePrunedSelection();
 
         _loading = false;
         SyncWindow();
@@ -1101,8 +1115,9 @@ public class QuasarDataGrid<T> : QuasarTable<T>
                 }
             }
         }
-        catch (System.Text.Json.JsonException)
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or ArgumentException)
         {
+            // ArgumentException: text with an unpaired surrogate cannot be turned into JSON bytes, so it is no readable view either.
             await SaveStateAsync();
             return false;
         }

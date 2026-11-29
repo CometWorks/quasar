@@ -18,6 +18,14 @@ internal static class QuasarUrlSafety
             return false;
         if (value[0] is '/' or '#' or '?')
             return true;
+
+        // A colon is a scheme separator only in the part before the first '/', '?' or '#': 'servers?filter=a:b' and
+        // 'docs/a:b' are relative addresses, while 'javascript:alert(1)//x' has its scheme before the first '/'.
+        var end = value.IndexOfAny(['/', '?', '#']);
+        var head = end < 0 ? value : value[..end];
+        if (!head.Contains(':', StringComparison.Ordinal))
+            return true;
+
         if (Uri.TryCreate(value, UriKind.Absolute, out var uri))
         {
             return uri.Scheme.Equals(Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase)
@@ -26,7 +34,7 @@ internal static class QuasarUrlSafety
                 || uri.Scheme.Equals("tel", StringComparison.OrdinalIgnoreCase);
         }
 
-        return !value.Contains(':', StringComparison.Ordinal);
+        return false;
     }
 
     /// <summary>True for an absolute http(s) address, which the browser fetches from another site.</summary>

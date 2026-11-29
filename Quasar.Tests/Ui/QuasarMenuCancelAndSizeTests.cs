@@ -24,23 +24,16 @@ public sealed class QuasarMenuCancelAndSizeTests
             .Single(call => call.Identifier == "quasarUi.menuObserve" && call.Arguments[1] is not null)
             .Arguments[1]!;
 
-    private static string RepositoryFile(params string[] parts)
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "Quasar.sln")))
-            directory = directory.Parent;
-
-        Assert.NotNull(directory);
-        return Path.Combine([directory.FullName, .. parts]);
-    }
-
-    private sealed class SlowLoad
+    private sealed class SlowLoad : IDisposable
     {
         private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public List<CancellationToken> Tokens { get; } = [];
+        public QuasarSyncList<CancellationToken> Tokens { get; } = new();
 
         public void Release() => _release.TrySetResult();
+
+        // The gate opens when the test ends, so a failed assertion never leaves a handler waiting.
+        public void Dispose() => Release();
 
         // Waits for the release and ignores the token, like a handler written before the token existed.
         public Task RunAsync(CancellationToken token)
@@ -53,7 +46,7 @@ public sealed class QuasarMenuCancelAndSizeTests
     [Fact]
     public async Task ClosingTheMenuCancelsTheRunningLoad()
     {
-        var load = new SlowLoad();
+        using var load = new SlowLoad();
         await using var context = new BunitContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         using var cut = context.Render<QuasarMenu>(p => p
@@ -64,7 +57,7 @@ public sealed class QuasarMenuCancelAndSizeTests
 
         var observer = TheObserver(context).Value;
         var opening = cut.InvokeAsync(async () => await observer.OnToggled(true));
-        await cut.WaitForAssertionAsync(() => Assert.Single(load.Tokens));
+        await cut.WaitForAssertionAsync(() => Assert.Equal(1, load.Tokens.Count));
         Assert.False(load.Tokens[0].IsCancellationRequested);
 
         await cut.InvokeAsync(() => observer.OnToggled(false));
@@ -78,7 +71,7 @@ public sealed class QuasarMenuCancelAndSizeTests
     [Fact]
     public async Task OpeningAgainCancelsTheEarlierLoadAndShowsOnlyTheNewOne()
     {
-        var load = new SlowLoad();
+        using var load = new SlowLoad();
         await using var context = new BunitContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         using var cut = context.Render<QuasarMenu>(p => p
@@ -89,7 +82,7 @@ public sealed class QuasarMenuCancelAndSizeTests
 
         var observer = TheObserver(context).Value;
         var first = cut.InvokeAsync(async () => await observer.OnToggled(true));
-        await cut.WaitForAssertionAsync(() => Assert.Single(load.Tokens));
+        await cut.WaitForAssertionAsync(() => Assert.Equal(1, load.Tokens.Count));
         await cut.InvokeAsync(() => observer.OnToggled(false));
         var second = cut.InvokeAsync(async () => await observer.OnToggled(true));
         await cut.WaitForAssertionAsync(() => Assert.Equal(2, load.Tokens.Count));
@@ -106,7 +99,7 @@ public sealed class QuasarMenuCancelAndSizeTests
     [Fact]
     public async Task RemovingTheMenuCancelsTheRunningLoad()
     {
-        var load = new SlowLoad();
+        using var load = new SlowLoad();
 
         // Disposed in the test as the step under test; the using also disposes it when an earlier line fails.
         await using var context = new BunitContext();
@@ -118,7 +111,7 @@ public sealed class QuasarMenuCancelAndSizeTests
             .Add(x => x.ChildContent, Items));
 
         var opening = cut.InvokeAsync(async () => await TheObserver(context).Value.OnToggled(true));
-        await cut.WaitForAssertionAsync(() => Assert.Single(load.Tokens));
+        await cut.WaitForAssertionAsync(() => Assert.Equal(1, load.Tokens.Count));
 
         await context.DisposeAsync();
 
@@ -216,10 +209,10 @@ public sealed class QuasarMenuCancelAndSizeTests
     }
 
     [Fact]
-    public async Task TheMenuCapLeavesRoomForTheFitThatTheScriptMeasures()
+    public async Task TheStylesheetAndScriptTextPinTheMenuCapAndTheFitTheScriptMeasures()
     {
-        var css = QuasarSourceText.Code(await File.ReadAllTextAsync(RepositoryFile("Quasar", "wwwroot", "quasar-ui.css")));
-        var script = QuasarSourceText.Code(await File.ReadAllTextAsync(RepositoryFile("Quasar", "wwwroot", "quasar-ui.js")));
+        var css = await QuasarSourceText.ReadCodeAsync("Quasar", "wwwroot", "quasar-ui.css");
+        var script = await QuasarSourceText.ReadCodeAsync("Quasar", "wwwroot", "quasar-ui.js");
 
         Assert.Contains("max-height: min(var(--quasar-menu-own-max-height, var(--quasar-menu-max-height, 360px)), 60vh, var(--quasar-menu-fit-height, 100vh));", css, StringComparison.Ordinal);
         Assert.Contains("addEventListener('beforetoggle'", script, StringComparison.Ordinal);
@@ -275,9 +268,9 @@ public sealed class QuasarMenuCancelAndSizeTests
     [Fact]
     // The script itself runs only in a browser (the harness checks the behaviour); this pins the contract it must keep:
     // only a control that can really take focus takes the tab stop, and the wrapper becomes the button again otherwise.
-    public async Task TheScriptHandsTheTabStopOnlyToAChildThatCanTakeFocus()
+    public async Task TheScriptTextPinsTheTabStopHandedOnlyToAChildThatCanTakeFocus()
     {
-        var script = QuasarSourceText.Code(await File.ReadAllTextAsync(RepositoryFile("Quasar", "wwwroot", "quasar-ui.js")));
+        var script = await QuasarSourceText.ReadCodeAsync("Quasar", "wwwroot", "quasar-ui.js");
 
         // The tooltip's own list of elements that can take focus. A part of it alone (such as "button:not(:disabled)") also
         // appears in the menu, drawer and other selectors, so the start of the whole list is pinned.
@@ -285,8 +278,13 @@ public sealed class QuasarMenuCancelAndSizeTests
             "const focusable = 'a[href], button:not(:disabled), input:not([type=\"hidden\"]):not(:disabled), select:not(:disabled), '",
             script,
             StringComparison.Ordinal);
-        Assert.Contains("checkVisibility", script, StringComparison.Ordinal);
-        Assert.Contains("removeAttr(tip, 'tabindex');", script, StringComparison.Ordinal);
-        Assert.Contains("setAttr(tip, 'role', 'button');", script, StringComparison.Ordinal);
+        // The rest is read inside the tooltip's own script block, so a match elsewhere in the 100 KB file does not count.
+        var start = script.IndexOf("(function installTooltipClickToggle() {", StringComparison.Ordinal);
+        Assert.True(start >= 0);
+        var end = script.IndexOf("(function ", start + 1, StringComparison.Ordinal);
+        var block = end < 0 ? script[start..] : script[start..end];
+        Assert.Contains("element.checkVisibility()", block, StringComparison.Ordinal);
+        Assert.Contains("removeAttr(tip, 'tabindex');", block, StringComparison.Ordinal);
+        Assert.Contains("setAttr(tip, 'role', 'button');", block, StringComparison.Ordinal);
     }
 }

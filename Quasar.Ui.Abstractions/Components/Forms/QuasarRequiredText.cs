@@ -6,6 +6,12 @@ internal static class QuasarRequiredText
     // The longest text built from a template and a label.
     private const int MaxLength = 100_000;
 
+    /// <summary>
+    /// The word a control with no ARIA attribute for it adds to its label for assistive technology (a date or time input, a
+    /// date range, a multiple-choice button), because the asterisk is hidden from them. It is fixed English text.
+    /// </summary>
+    internal const string RequiredWord = "required";
+
     /// <summary>The text shown when a validation rule throws and the page has not set its own text.</summary>
     internal const string ValidationFailed = "Validation failed. Try again.";
 

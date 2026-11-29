@@ -1,4 +1,5 @@
 using Bunit;
+using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 using Quasar.Ui.Components;
@@ -14,11 +15,12 @@ public sealed class OperationLoaderTests
         await using var context = new QuasarBunitContext();
         var time = new FakeTimeProvider();
         context.Services.AddSingleton<TimeProvider>(time);
+        context.Renderer.SetRendererInfo(new RendererInfo("WebAssembly", true));
         using var loader = context.Render<QuasarOperationLoader>(p => p
             .Add(c => c.Title, "Preparing runtime")
             .Add(c => c.Message, "Downloading Dedicated Server"));
 
-        Assert.Equal("true", loader.Find("[aria-busy]").GetAttribute("aria-busy"));
+        Assert.Empty(loader.FindAll("[aria-busy]"));
         Assert.Equal("Preparing runtime", loader.Find("progress").GetAttribute("aria-label"));
         Assert.False(loader.Find("progress").HasAttribute("value"));
         Assert.Contains("Elapsed 00:00:", loader.Markup, StringComparison.Ordinal);

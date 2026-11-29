@@ -165,10 +165,15 @@ public sealed class NativeAppearanceTests : IDisposable
         var page = context.Render<Quasar.Client.Administration.AppearancePage>();
         // The settings load after the first render; the form is enabled once they have.
         await page.WaitForAssertionAsync(() => Assert.False(page.Find("fieldset").HasAttribute("disabled")), TimeSpan.FromSeconds(10));
-        Assert.Equal(60, page.FindAll("input[type=color]").Count);
+        // The page holds one editor per palette (light, dark), each in its own div; the one for the palette being edited is not hidden.
+        var editors = page.FindAll("div").Where(div => div.Children.Any(child => child.ClassList.Contains("quasar-palette-group"))).ToList();
+        Assert.Equal(2, editors.Count);
+        Assert.Equal(editors[0].QuerySelectorAll("input[type=color]").Length, editors[1].QuerySelectorAll("input[type=color]").Length);
+        Assert.NotEmpty(editors[1].QuerySelectorAll("input[type=color]"));
         Assert.Equal("Quasar.png", page.Find("img[alt='Dark-mode logo preview']").GetAttribute("src"));
         Assert.Equal("Quasar-inverted-transparent.png", page.Find("img[alt='Light-mode logo preview']").GetAttribute("src"));
-        var darkPrimary = page.FindAll("input[type=text]")[32]; // Two identity inputs followed by 30 light fields.
+        var darkEditor = Assert.Single(editors, div => !div.HasAttribute("hidden")); // The dark palette is the one being edited.
+        var darkPrimary = darkEditor.QuerySelectorAll("input[type=text]")[0]; // "Primary" is the first colour of the first group.
         darkPrimary.Change("invalid");
         Assert.True(page.Find("button[type=submit]").HasAttribute("disabled"));
         page.Find("button[aria-pressed='false']").Click();
@@ -338,7 +343,7 @@ public sealed class NativeAppearanceTests : IDisposable
             metrics.GetStore(agent.TelemetryKey)!.Ingest(sample);
         }
         using var clusters = new ClusterCatalog(NullLogger<ClusterCatalog>.Instance, new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?> { ["Quasar:ClusterCatalogPath"] = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")) }).Build());
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Quasar:ClusterCatalogPath"] = Path.Combine(_root, "clusters-" + Guid.NewGuid().ToString("N")) }).Build());
         await clusters.CreateAsync(new("cluster", "Survival cluster", "http://gateway.test", "ADMIN"), default);
         context.Services.AddSingleton(clusters);
         if (migrateLegacySelection)
@@ -581,7 +586,7 @@ public sealed class NativeAppearanceTests : IDisposable
         var authorization = context.AddAuthorization();
         authorization.SetAuthorized("viewer");
         authorization.SetPolicies(QuasarPolicyNames.CanView);
-        var catalog = new DedicatedServerCatalog(NullLogger<DedicatedServerCatalog>.Instance);
+        using var catalog = new DedicatedServerCatalog(NullLogger<DedicatedServerCatalog>.Instance);
         await catalog.UpsertAsync(new() { UniqueName = "console-test", DisplayName = "Console", WorldSaveName = "World", ServerPort = 27022 });
         context.Services.AddSingleton(catalog);
         var ds = MagnetarPaths.GetQuasarServerDedicatedServerAppDataDirectory("console-test");

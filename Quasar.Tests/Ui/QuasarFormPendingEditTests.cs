@@ -86,15 +86,15 @@ public sealed class QuasarFormPendingEditTests
     [Fact]
     public async Task AFieldThatJoinsADrawnFormStartsCleanWithTheValueItArrivesWith()
     {
-        var reports = new List<bool>();
+        var reports = new QuasarSyncList<bool>();
         await using var context = new BunitContext();
         using var cut = context.Render<LateFieldHost>(parameters => parameters.Add(p => p.Dirty, reports.Add));
 
         cut.Render(parameters => parameters.Add(p => p.Show, true));
 
         await cut.WaitForAssertionAsync(() => Assert.NotEmpty(cut.FindAll("input")));
-        await QuasarFieldClock.SettleAsync(cut);
+        await QuasarFieldClock.DrainAsync(cut);
         Assert.False(cut.Instance.Form!.IsDirty);
-        Assert.DoesNotContain(true, reports);
+        Assert.DoesNotContain(true, reports.Snapshot());
     }
 }

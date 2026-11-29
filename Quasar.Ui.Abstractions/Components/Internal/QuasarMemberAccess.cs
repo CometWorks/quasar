@@ -45,10 +45,14 @@ internal static class QuasarMember
         if (members is null)
             throw new ArgumentException("A column Property must be a property of the row, such as r => r.Name or r => r.Owner.Name. Use CellText for anything else.", nameof(property));
 
+        var path = string.Join('.', members.Select(member => member.Name));
+        if (Cache.TryGetValue((typeof(T), path), out var known))
+            return (QuasarMemberAccess<T>)known;
+
+        // Count takes every lock of the dictionary, so it is read only when something has to be added.
         if (Cache.Count > CacheLimit)
             Cache.Clear();
 
-        var path = string.Join('.', members.Select(member => member.Name));
         return (QuasarMemberAccess<T>)Cache.GetOrAdd((typeof(T), path), static (key, chain) => Build<T>(key.Path, chain), members);
     }
 
@@ -151,22 +155,52 @@ internal static class QuasarMember
     private static string TitleOf(MemberInfo member) =>
         member.GetCustomAttribute<DisplayAttribute>()?.GetName() is { Length: > 0 } display ? display : Words(member.Name);
 
-    // "RegionName" becomes "Region Name" and "CPULoad" becomes "CPU Load".
+    // "RegionName" becomes "Region Name", "CPULoad" becomes "CPU Load", "IPv4Address" becomes "IPv4 Address" and "URLs" stays "URLs".
     private static string Words(string name)
     {
         var text = new StringBuilder(name.Length + 4);
         for (var index = 0; index < name.Length; index++)
         {
             var letter = name[index];
-            if (index > 0 && char.IsUpper(letter)
-                && (char.IsLower(name[index - 1]) || (index + 1 < name.Length && char.IsLower(name[index + 1]) && char.IsUpper(name[index - 1]))))
-            {
+            if (index > 0 && char.IsUpper(letter) && StartsWord(name, index))
                 text.Append(' ');
-            }
 
             text.Append(letter);
         }
 
         return text.ToString();
+    }
+
+    // An upper-case letter starts a new word after a lower-case letter, after a digit when a lower-case letter follows it
+    // ("IPv4Address"), and at the last capital of a run of capitals when a word follows it ("CPULoad"), unless that word is only
+    // the plural "s" ("URLs") or the "v" of "IPv4", which belong to the capitals before them.
+    private static bool StartsWord(string name, int index)
+    {
+        var previous = name[index - 1];
+        if (char.IsLower(previous))
+            return true;
+
+        var lowerFollows = index + 1 < name.Length && char.IsLower(name[index + 1]);
+        if (!lowerFollows)
+            return false;
+
+        if (char.IsDigit(previous))
+            return true;
+
+        return char.IsUpper(previous) && !IsPluralOrVersionLetter(name, index + 1);
+    }
+
+    // True when the lower-case run that starts at the position is one "s" at the end of the name or before a capital, or one "v"
+    // before a digit.
+    private static bool IsPluralOrVersionLetter(string name, int position)
+    {
+        var atEnd = position + 1 >= name.Length;
+        var after = atEnd ? ' ' : name[position + 1];
+        return name[position] switch
+        {
+            's' => atEnd || char.IsUpper(after),
+            'v' => !atEnd && char.IsDigit(after),
+            _ => false,
+        };
     }
 }

@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
@@ -82,17 +81,27 @@ public sealed class QuasarRoundFiveDataTests
     public async Task WithoutRowKeyARowRebuiltAsANewObjectIsStillSelectedFromAnOlderHandler()
     {
         var older = new Plain("rf5-plain");
+        var newer = new Plain("rf5-plain");
+        IReadOnlyCollection<Plain>? selected = null;
         await using var context = new BunitContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         using var cut = context.Render<QuasarTable<Plain>>(p => p
             .Add(x => x.Items, [older])
             .Add(x => x.SelectionMode, QuasarTableSelectionMode.Multiple)
+            .Add(x => x.SelectedItemsChanged, EventCallback.Factory.Create<IReadOnlyCollection<Plain>>(this, rows => selected = rows))
             .Add(x => x.RowTemplate, PlainCells()));
 
-        cut.Render(p => p.Add(x => x.Items, [new Plain("rf5-plain")]));
+        cut.Render(p => p.Add(x => x.Items, [newer]));
         await cut.InvokeAsync(() => cut.Instance.SelectRowAsync(older, true));
 
-        Assert.Single(cut.Instance._selected);
+        // What the page is told, through the public callback: one selected row, and it is the captured one (without RowKey a
+        // rebuilt row cannot be found again, so the table keeps the row the handler was drawn for).
+        Assert.Same(older, Assert.Single(selected!));
+
+        // Decision 14: a row the table does not show is deselected, so the next draw of the table drops this one (the older
+        // object is not among the rows shown now) and tells the page.
+        cut.Render(p => p.Add(x => x.Items, [newer, new Plain("rf5-other")]));
+        await cut.WaitForAssertionAsync(() => Assert.Empty(selected!));
     }
 
     [Fact]
@@ -203,7 +212,7 @@ public sealed class QuasarRoundFiveDataTests
     [Fact]
     public void AnErrorWrittenAnIntervalAgoNoLongerCountsTowardTheLimit()
     {
-        using var provider = new CaptureProvider();
+        using var provider = new QuasarLogCapture();
         var time = new FakeTimeProvider();
         using var services = new ServiceCollection()
             .AddSingleton<ILoggerFactory>(_ => new LoggerFactory([provider]))
@@ -224,7 +233,7 @@ public sealed class QuasarRoundFiveDataTests
     [Fact]
     public void ARepeatFromAnotherInstanceKeepsItsDetailsAtDebugLevelOncePerInterval()
     {
-        using var provider = new CaptureProvider();
+        using var provider = new QuasarLogCapture();
         var time = new FakeTimeProvider();
         using var services = new ServiceCollection()
             .AddSingleton<ILoggerFactory>(_ => new LoggerFactory([provider]))
@@ -248,31 +257,5 @@ public sealed class QuasarRoundFiveDataTests
         time.Advance(TimeSpan.FromMilliseconds(QuasarWarnings.ErrorSummaryMilliseconds / 2));
         second.Error("validation", "rf5 'field-d': its rule threw.", new FormatException("d"));
         Assert.Single(provider.Entries, line => line.Level == LogLevel.Debug && line.Message.Contains("rf5 'field-d'", StringComparison.Ordinal));
-    }
-
-    private sealed record Entry(string Category, LogLevel Level, string Message, Exception? Exception);
-
-    private sealed class CaptureProvider : ILoggerProvider
-    {
-        private readonly ConcurrentQueue<Entry> _entries = new();
-
-        public IReadOnlyCollection<Entry> Entries => _entries.ToArray();
-
-        public ILogger CreateLogger(string categoryName) => new CaptureLogger(categoryName, _entries);
-
-        public void Dispose()
-        {
-        }
-
-        private sealed class CaptureLogger(string category, ConcurrentQueue<Entry> entries) : ILogger
-        {
-            public IDisposable? BeginScope<TState>(TState state)
-                where TState : notnull => null;
-
-            public bool IsEnabled(LogLevel logLevel) => true;
-
-            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
-                entries.Enqueue(new Entry(category, logLevel, formatter(state, exception), exception));
-        }
     }
 }

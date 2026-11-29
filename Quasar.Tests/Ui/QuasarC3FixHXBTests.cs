@@ -14,24 +14,6 @@ using Xunit;
 namespace Quasar.Tests.Ui;
 
 /// <summary>
-/// The shared reader of the host's script and stylesheet text used by the text-pin tests: the code without its comments and
-/// with every run of white space made one space, so a pin that sits in a comment does not count and a reformat does not
-/// break one.
-/// </summary>
-internal static class QuasarSourceText
-{
-    private static readonly TimeSpan RegexTimeout = TimeSpan.FromSeconds(10);
-
-    /// <summary>The text without block comments and whole-line comments, white space collapsed.</summary>
-    public static string Code(string text)
-    {
-        var withoutBlocks = Regex.Replace(text, @"/\*.*?\*/", string.Empty, RegexOptions.Singleline, RegexTimeout);
-        var withoutLines = Regex.Replace(withoutBlocks, @"^[ \t]*//.*$", string.Empty, RegexOptions.Multiline, RegexTimeout);
-        return Regex.Replace(withoutLines, @"\s+", " ", RegexOptions.None, RegexTimeout);
-    }
-}
-
-/// <summary>
 /// Security test gaps found by review round C3 (ISSUES-C3 item 52), the ones that sit with the native kit's input checks:
 /// the address allow-list, the spreadsheet and file-name defences, forged events on locked controls, the avatar's picture
 /// address and the toast time. Fixed by agent HXB.
@@ -117,17 +99,14 @@ public sealed class QuasarC3FixHXBTests
     }
 
     [Theory]
-    [InlineData("\t=1+1")]
-    [InlineData("\r=1+1")]
-    [InlineData("\"=1+1\"")]
-    public void ACsvCellThatStartsWithATabOrACarriageReturnOrAQuoteBeforeAFormulaIsDefused(string value)
+    [InlineData("\t=1+1", "\"'\t'=1+1\"")]
+    [InlineData("\r=1+1", "\"'\r'=1+1\"")]
+    [InlineData("\"=1+1\"", "\"'\"\"=1+1\"\"\"")]
+    public void ACsvCellThatStartsWithATabOrACarriageReturnOrAQuoteBeforeAFormulaIsDefused(string value, string expected)
     {
-        var cell = QuasarCsv.Cell(value);
-
-        // Every part that could start a spreadsheet cell now starts with an apostrophe, so no formula start is left.
-        Assert.Contains("'", cell, StringComparison.Ordinal);
-        Assert.DoesNotContain("\t=", cell, StringComparison.Ordinal);
-        Assert.DoesNotContain("\r=", cell, StringComparison.Ordinal);
+        // Every part that could start a spreadsheet cell starts with an apostrophe, and the whole cell is quoted because it
+        // holds a tab, a carriage return or a quote.
+        Assert.Equal(expected, QuasarCsv.Cell(value));
     }
 
     [Theory]
@@ -191,9 +170,9 @@ public sealed class QuasarC3FixHXBTests
         {
             await QuasarServerGuardTests.ForgeAsync(context, cut, element, eventName, args);
         }
-        catch (InvalidOperationException)
+        catch (InvalidOperationException ex) when (ex.Message.Contains("has no " + eventName + " handler", StringComparison.Ordinal))
         {
-            // No handler for the event: nothing to reach.
+            // No handler for the event: nothing to reach. Any other exception is a failure of the test.
         }
     }
 

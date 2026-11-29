@@ -238,10 +238,18 @@ public sealed class QuasarRoundFiveControlTests
         // Keep the click's task, change the steps, release the check, then wait: the handler waits on the gate.
         // The active step is not a button, so the last button is the third step.
         var pick = cut.FindAll("button.quasar-step-button")[^1].ClickAsync();
-        cut.Render(parameters => parameters.Add(
-            p => p.Items,
-            [new QuasarStepItem("r5 one") { Content = slow }, new QuasarStepItem("r5 two"), new QuasarStepItem("r5 three") { Disabled = disableTheStep }]));
-        gate.SetResult();
+        try
+        {
+            cut.Render(parameters => parameters.Add(
+                p => p.Items,
+                [new QuasarStepItem("r5 one") { Content = slow }, new QuasarStepItem("r5 two"), new QuasarStepItem("r5 three") { Disabled = disableTheStep }]));
+        }
+        finally
+        {
+            // Released even when the render above throws, so the held check never outlives the test.
+            gate.TrySetResult();
+        }
+
         await pick.WaitAsync(QuasarTestWait.Gate);
 
         // Positive control (the step is not disabled): the same click with the same check does open the step.

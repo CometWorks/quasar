@@ -1,13 +1,15 @@
 @namespace Quasar.Ui.Components
+@inject IServiceProvider Services
 
-<aside id="@Id"
+@* The extra attributes come first, so the drawer's own attributes win over an extra with the same name. *@
+<aside @attributes="AdditionalAttributes"
+       id="@(string.IsNullOrWhiteSpace(Id) ? null : Id)"
        class="quasar-drawer @Class"
        data-quasar-drawer
        data-side="@(Side == QuasarDrawerSide.End ? "end" : "start")"
        data-open="@(DefaultOpen ? string.Empty : null)"
-       aria-label="@Label"
-       tabindex="-1"
-       @attributes="AdditionalAttributes">
+       aria-label="@(string.IsNullOrWhiteSpace(Label) ? null : Label)"
+       tabindex="-1">
     @if (HeaderContent is not null)
     {
         <div class="quasar-drawer-header">@HeaderContent</div>
@@ -22,11 +24,25 @@
 </aside>
 <button type="button"
         class="quasar-drawer-scrim"
-        data-quasar-drawer-scrim="@Id"
+        data-quasar-drawer-scrim="@(string.IsNullOrWhiteSpace(Id) ? null : Id)"
         aria-label="@CloseLabel"
         tabindex="-1"></button>
 
 @code {
+    private QuasarWarnings? _warnings;
+
+    // Reports mistakes in the page's parameters to the host's log, once per mistake; created on the first one.
+    private QuasarWarnings Warnings => _warnings ??= new QuasarWarnings(Services, GetType());
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        if (string.IsNullOrWhiteSpace(Id))
+            Warnings.Once("id", "Quasar QuasarDrawer: Id is empty, so no QuasarDrawerToggle can open this drawer and the drawer draws no id. Give every drawer an Id.");
+        if (string.IsNullOrWhiteSpace(Label))
+            Warnings.Once("label", "Quasar QuasarDrawer: Label is empty, so the drawer has no accessible name. Give every drawer a Label.");
+    }
+
     /// <summary>Element id. A <see cref="QuasarDrawerToggle"/> points at it, so it is required.</summary>
     [Parameter, EditorRequired] public string Id { get; set; } = string.Empty;
 

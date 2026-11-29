@@ -51,7 +51,6 @@ public sealed class QuasarTableFamilyTests
         }
     };
 
-    // A component that throws while it draws surfaces from bUnit as the exception or wrapped in one; look at the cause.
     // What the page says to a screen reader. A zero-width character is added to every other message so that the same words twice are heard twice.
     private static string Said(IRenderedComponent<QuasarTable<Server>> cut) => SaidBy(cut.Find("div[aria-live=polite]").TextContent);
 
@@ -519,7 +518,7 @@ public sealed class QuasarTableFamilyTests
     [Fact]
     public async Task AWindowOntoAServerAsksForABlockOfRowsNotAPage()
     {
-        var requested = new List<(int Page, int Size)>();
+        var requested = new QuasarSyncList<(int Page, int Size)>();
         var all = Many(500);
         Task<QuasarTableData<Server>> Load(QuasarTableState state, CancellationToken token)
         {
@@ -539,7 +538,7 @@ public sealed class QuasarTableFamilyTests
         await cut.WaitForAssertionAsync(() => Assert.NotEmpty(cut.FindAll("tbody tr[data-quasar-win-index]:not(.quasar-table-placeholder)")));
 
         Assert.Equal((1, 50), requested[0]);
-        Assert.Equal(1, requested.Count(request => request.Page == 1));
+        Assert.Equal(1, requested.Snapshot().Count(request => request.Page == 1));
         Assert.Equal("S0", cut.FindAll("tbody tr[data-quasar-win-index]")[0].QuerySelector("td")!.TextContent.Trim());
         Assert.Equal("501", cut.Find("table").GetAttribute("aria-rowcount"));
     }

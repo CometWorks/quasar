@@ -85,7 +85,10 @@ public abstract class QuasarFieldBase<T> : QuasarStyledComponent, IQuasarField, 
     /// <summary>Raised when the user commits a new value.</summary>
     [Parameter] public EventCallback<T> ValueChanged { get; set; }
 
-    /// <summary>Visible label, also used as the accessible name.</summary>
+    /// <summary>
+    /// Visible label, also used as the accessible name. A field with no label has no name for assistive technology unless the
+    /// page passes <c language="html">aria-label</c> or <c language="html">aria-labelledby</c>; the log says so, once.
+    /// </summary>
     [Parameter] public string? Label { get; set; }
 
     /// <summary>Marks the value as required and renders the required marker.</summary>
@@ -94,7 +97,8 @@ public abstract class QuasarFieldBase<T> : QuasarStyledComponent, IQuasarField, 
     /// <summary>
     /// Asynchronous validation rule. It runs after <see cref="Required"/> and
     /// receives a token that is cancelled when the value changes or a newer
-    /// validation starts.
+    /// validation starts. The rule must honour the token: one that never ends keeps the field validating and a form's submit
+    /// waiting, and nothing times it out.
     /// </summary>
     [Parameter] public QuasarValidator<T>? Validation { get; set; }
 
@@ -294,6 +298,14 @@ public abstract class QuasarFieldBase<T> : QuasarStyledComponent, IQuasarField, 
     /// <summary>Element id of the message container.</summary>
     protected string MessagesId => $"{FieldId}-messages";
 
+    /// <summary>
+    /// <c language="text">"true"</c> when the field is <see cref="Required"/>, otherwise <see langword="null"/>. A control puts it
+    /// as <c language="html">aria-required</c> on the element that carries a role that supports it (a text box, a select, a radio
+    /// group), because the asterisk beside the label is hidden from assistive technology. The native
+    /// <c language="html">required</c> attribute is not used: it would turn on the browser's own validation.
+    /// </summary>
+    protected string? AriaRequired => Required ? "true" : null;
+
     /// <summary>Space-separated ids referenced by <c language="html">aria-describedby</c>.</summary>
     protected string? DescribedBy
     {
@@ -354,9 +366,46 @@ public abstract class QuasarFieldBase<T> : QuasarStyledComponent, IQuasarField, 
     /// <inheritdoc />
     protected override void OnInitialized() => Form?.RegisterField(this);
 
+    // True for a control whose element has no name of its own when Label is empty. A control that supplies a fallback name
+    // (a radio group's "Options", a rating's "Rating") or names its inner elements itself returns false.
+    internal virtual bool NeedsAccessibleName => true;
+
+    private bool _nameChecked;
+
+    // A field with no Label draws no label element, and nothing else names it: a screen reader reads only its type. One
+    // line in the log, once per kind of control, says so, unless the page names it with aria-label or aria-labelledby.
+    // A placeholder is not a name.
+    private void CheckAccessibleName()
+    {
+        if (_nameChecked)
+            return;
+
+        _nameChecked = true;
+        if (!NeedsAccessibleName || !string.IsNullOrWhiteSpace(Label))
+            return;
+
+        if (AdditionalAttributes is { } extra)
+        {
+            foreach (var key in extra.Keys)
+            {
+                if (string.Equals(key, "aria-label", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(key, "aria-labelledby", StringComparison.OrdinalIgnoreCase))
+                {
+                    return;
+                }
+            }
+        }
+
+        Warnings.Once("no-name",
+            $"Quasar {Warnings.Category}: a field has no Label and no aria-label or aria-labelledby, so assistive technology has no name "
+            + "for it. Set Label (it is also drawn), or pass aria-label.");
+    }
+
     /// <inheritdoc />
     protected override void OnParametersSet()
     {
+        CheckAccessibleName();
+
         // The page's error text, the disabled state and the edit context all feed the messages the field shows.
         var disabledChanged = _parametersSeen && Disabled != _lastDisabled;
         var errorTextChanged = !string.Equals(ErrorText, _lastErrorText, StringComparison.Ordinal)
@@ -753,7 +802,11 @@ public abstract class QuasarFieldBase<T> : QuasarStyledComponent, IQuasarField, 
         }
         catch (Exception ex)
         {
-            Warnings.Error("validation", $"Quasar {Warnings.Category} '{QuasarWarnings.Clean(FieldId)}': its validation rule threw.", ex);
+            // A run that was cancelled (the user typed again) is dropped below whatever it threw: an exception its abort caused,
+            // such as a disposed object or an aborted request, is not a failing rule and is not written to the log.
+            if (!cts.IsCancellationRequested)
+                Warnings.Error("validation", $"Quasar {Warnings.Category} '{QuasarWarnings.Clean(FieldId)}': its validation rule threw.", ex);
+
             result = ResolveValidationFailedMessage();
         }
 
@@ -955,6 +1008,9 @@ public abstract class QuasarFieldBase<T> : QuasarStyledComponent, IQuasarField, 
     private bool ConnectContext()
     {
         var context = EditContext;
+        if (_boundField is { } bound)
+            return ConnectBoundField(context, bound);
+
         var expression = ValueExpression;
         if (ReferenceEquals(context, _context) && (expression is null || (_hasFieldIdentifier && EditsSameField(expression))))
             return false;
@@ -998,10 +1054,75 @@ public abstract class QuasarFieldBase<T> : QuasarStyledComponent, IQuasarField, 
         return RefreshModelMessages() || cleared;
     }
 
+    // The model property a wrapping control (the combobox, whose own value is text) says this field stands for. It replaces
+    // ValueExpression, which names a property of another type.
+    private FieldIdentifier? _boundField;
+
+    /// <summary>
+    /// Tells the field which model property it stands for, or <see langword="null"/> for none (then <see cref="ValueExpression"/>
+    /// decides again). Used by a control that wraps this one and edits a value of another type than this field's text.
+    /// </summary>
+    internal void BindModelField(FieldIdentifier? field)
+    {
+        if (_boundField.Equals(field))
+            return;
+
+        _boundField = field;
+        var cleared = false;
+        if (field is null)
+            cleared = DisconnectContext();
+
+        if (!ConnectContext() && !cleared)
+            return;
+
+        RebuildSets();
+        Form?.NotifyFieldChanged();
+        StateHasChanged();
+        _ = NotifyBoundChangeAsync();
+    }
+
+    private async Task NotifyBoundChangeAsync()
+    {
+        try
+        {
+            await NotifyValidatedAsync();
+        }
+        catch (Exception ex)
+        {
+            await DispatchExceptionAsync(ex);
+        }
+    }
+
+    private bool ConnectBoundField(EditContext? context, FieldIdentifier bound)
+    {
+        if (ReferenceEquals(context, _context) && _hasFieldIdentifier && bound.Equals(_fieldIdentifier))
+            return false;
+
+        var cleared = DisconnectContext();
+        _context = context;
+        if (context is null)
+            return cleared;
+
+        _fieldIdentifier = bound;
+        _refusedExpression = null;
+        _hasFieldIdentifier = true;
+        _contextHandler ??= OnModelValidationStateChanged;
+        context.OnValidationStateChanged += _contextHandler;
+        return RefreshModelMessages() || cleared;
+    }
+
     // True when the expression still names the property the field is connected to: the same model object and member name.
     // Razor builds a new expression object on each render, so the reference cannot be compared.
     private bool EditsSameField(Expression<Func<T>> expression)
     {
+        // The usual shapes are read from the tree: building the identifier compiles a lambda for most of them, and this runs
+        // on every parameter set of every field.
+        if (QuasarFieldExpression.TryRead(expression, out var model, out var name))
+        {
+            return ReferenceEquals(model, _fieldIdentifier.Model)
+                && string.Equals(name, _fieldIdentifier.FieldName, StringComparison.Ordinal);
+        }
+
         try
         {
             return FieldIdentifier.Create(expression).Equals(_fieldIdentifier);

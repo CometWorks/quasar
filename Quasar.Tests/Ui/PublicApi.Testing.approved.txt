@@ -1,0 +1,40 @@
+sealed class Quasar.Ui.Testing.QuasarRecordedDialog : System.IEquatable<Quasar.Ui.Testing.QuasarRecordedDialog>
+  Quasar.Ui.IQuasarDialogReference Reference { get; init; }
+  Quasar.Ui.QuasarDialogOptions Options { get; init; }
+  Quasar.Ui.QuasarDialogParameters Parameters { get; init; }
+  System.Boolean Equals(Quasar.Ui.Testing.QuasarRecordedDialog other)
+  System.String CancelText { get; init; }
+  System.String Message { get; init; }
+  System.String NoText { get; init; }
+  System.String Title { get; init; }
+  System.String YesText { get; init; }
+  System.Type ComponentType { get; init; }
+  System.Void Deconstruct(out System.Type ComponentType, out System.String Title, out Quasar.Ui.QuasarDialogParameters Parameters, out Quasar.Ui.QuasarDialogOptions Options, out Quasar.Ui.IQuasarDialogReference Reference, out System.String Message, out System.String YesText, out System.String NoText, out System.String CancelText)
+  new(System.Type ComponentType, System.String Title, Quasar.Ui.QuasarDialogParameters Parameters, Quasar.Ui.QuasarDialogOptions Options, Quasar.Ui.IQuasarDialogReference Reference, System.String Message = null, System.String YesText = null, System.String NoText = null, System.String CancelText = null)
+  override System.Boolean Equals(System.Object obj)
+  override System.Int32 GetHashCode()
+  override System.String ToString()
+  static System.Boolean op_Equality(Quasar.Ui.Testing.QuasarRecordedDialog left, Quasar.Ui.Testing.QuasarRecordedDialog right)
+  static System.Boolean op_Inequality(Quasar.Ui.Testing.QuasarRecordedDialog left, Quasar.Ui.Testing.QuasarRecordedDialog right)
+sealed class Quasar.Ui.Testing.QuasarRecordingDialogService : Quasar.Ui.IQuasarDialogService
+  Quasar.Ui.IQuasarDialogReference Show(System.Type componentType, System.String title = null, Quasar.Ui.QuasarDialogParameters parameters = null, Quasar.Ui.QuasarDialogOptions options = null, System.Threading.CancellationToken cancellationToken = default)
+  Quasar.Ui.IQuasarDialogReference Show<TComponent>(System.String title = null, Quasar.Ui.QuasarDialogParameters parameters = null, Quasar.Ui.QuasarDialogOptions options = null, System.Threading.CancellationToken cancellationToken = default) where TComponent : Microsoft.AspNetCore.Components.IComponent
+  System.Collections.Generic.IReadOnlyList<Quasar.Ui.Testing.QuasarRecordedDialog> Shown { get; }
+  System.Nullable<System.Boolean> MessageBoxAnswer { get; set; }
+  System.Threading.Tasks.Task<Quasar.Ui.IQuasarDialogReference> ShowAsync(System.Type componentType, System.String title = null, Quasar.Ui.QuasarDialogParameters parameters = null, Quasar.Ui.QuasarDialogOptions options = null, System.Threading.CancellationToken cancellationToken = default)
+  System.Threading.Tasks.Task<Quasar.Ui.IQuasarDialogReference> ShowAsync<TComponent>(System.String title = null, Quasar.Ui.QuasarDialogParameters parameters = null, Quasar.Ui.QuasarDialogOptions options = null, System.Threading.CancellationToken cancellationToken = default) where TComponent : Microsoft.AspNetCore.Components.IComponent
+  System.Threading.Tasks.Task<System.Nullable<System.Boolean>> ShowMessageBoxAsync(System.String title, System.String message, System.String yesText = "OK", System.String noText = null, System.String cancelText = null, Quasar.Ui.QuasarDialogOptions options = null, System.Threading.CancellationToken cancellationToken = default)
+  System.Void Clear()
+  new()
+sealed class Quasar.Ui.Testing.QuasarRecordingToastService : Quasar.Ui.IQuasarToastService
+  System.Boolean Remove(System.Guid id)
+  System.Collections.Generic.IReadOnlyList<Quasar.Ui.QuasarToast> Snapshot { get; }
+  System.Guid Add(System.String message, Quasar.Ui.QuasarSeverity severity = 0, System.Action<Quasar.Ui.QuasarToastOptions> configure = null)
+  System.Void Clear()
+  event System.Action Changed
+  new()
+sealed class Quasar.Ui.Testing.QuasarUiTestContext : Bunit.BunitContext
+  Quasar.Ui.Testing.QuasarRecordingDialogService Dialogs { get; }
+  Quasar.Ui.Testing.QuasarRecordingToastService Toasts { get; }
+  new()
+  new(System.Action<Microsoft.Extensions.DependencyInjection.IServiceCollection> configureServices)

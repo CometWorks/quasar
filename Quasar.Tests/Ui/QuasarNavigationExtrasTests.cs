@@ -1,6 +1,7 @@
 using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
+using Quasar.Ui;
 using Quasar.Ui.Components;
 using Xunit;
 
@@ -55,7 +56,7 @@ public sealed class QuasarNavigationExtrasTests
     }
 
     [Fact]
-    public async Task ClosableTabsShowAButtonAndTheDeleteKeyClosesTheFocusedTab()
+    public async Task ClosableTabsDrawAPointerCloseMarkAndTheDeleteKeyClosesTheFocusedTab()
     {
         var closed = new List<string>();
         await using var context = new BunitContext();

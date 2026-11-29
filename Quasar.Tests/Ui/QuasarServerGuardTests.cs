@@ -161,7 +161,7 @@ public sealed partial class QuasarServerGuardTests
             .Add(p => p.Loading, loading)
             .Add(p => p.OnClick, EventCallback.Factory.Create(this, () => { })));
 
-        Assert.DoesNotContain("blazor:onclick", cut.Find("button").OuterHtml, StringComparison.Ordinal);
+        Assert.DoesNotContain("blazor:onclick=", cut.Find("button").OuterHtml, StringComparison.Ordinal);
     }
 
     [Fact]

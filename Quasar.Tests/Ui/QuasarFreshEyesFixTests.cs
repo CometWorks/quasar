@@ -19,7 +19,10 @@ public sealed class QuasarFreshEyesFixTests
         using var cut = context.Render<QuasarForm>(parameters => parameters
             .Add(p => p.OnSubmit, EventCallback.Factory.Create(this, () => { })));
 
-        Assert.Contains("stopPropagation", cut.Find("form").OuterHtml, StringComparison.OrdinalIgnoreCase);
+        // The form element's own submit handler carries the stop-propagation attribute (not some other part of its markup).
+        Assert.Contains(cut.Find("form").Attributes, attribute =>
+            attribute.Name.Contains("onsubmit", StringComparison.OrdinalIgnoreCase)
+            && attribute.Name.Contains("stoppropagation", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]

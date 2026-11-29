@@ -186,8 +186,8 @@ public sealed class QuasarUiHostTests
     [Fact]
     public async Task DialogClosedDuringInitializationIsRemoved()
     {
-        using var context = CreateContext();
-        var cut = context.Render<QuasarDialogHost>();
+        await using var context = CreateContext();
+        using var cut = context.Render<QuasarDialogHost>();
         var dialogs = context.Services.GetRequiredService<IQuasarDialogService>();
 
         var reference = await dialogs.ShowAsync<SelfClosingDialog>("Self-closing");
@@ -200,9 +200,9 @@ public sealed class QuasarUiHostTests
     }
 
     [Fact]
-    public void ToastHostRendersAtMostMaxVisibleToasts()
+    public async Task ToastHostRendersAtMostMaxVisibleToasts()
     {
-        using var context = new QuasarBunitContext();
+        await using var context = new QuasarBunitContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         context.Services.Replace(ServiceDescriptor.Singleton(new QuasarToastHostOptions
         {
@@ -210,12 +210,12 @@ public sealed class QuasarUiHostTests
             NewestOnTop = false,
         }));
 
-        var cut = context.Render<QuasarToastHost>();
+        using var cut = context.Render<QuasarToastHost>();
         var toasts = context.Services.GetRequiredService<IQuasarToastService>();
         toasts.Add("One", QuasarSeverity.Normal, options => options.Duration = TimeSpan.FromMinutes(1));
         toasts.Add("Two", QuasarSeverity.Normal, options => options.Duration = TimeSpan.FromMinutes(1));
 
-        cut.WaitForAssertion(() =>
+        await cut.WaitForAssertionAsync(() =>
         {
             Assert.Single(cut.FindAll(".quasar-toast"));
             Assert.Contains("Two", cut.Markup);
@@ -223,10 +223,10 @@ public sealed class QuasarUiHostTests
     }
 
     [Fact]
-    public void ToastIconOverrideIsNotTrustedMarkup()
+    public async Task ToastIconOverrideIsNotTrustedMarkup()
     {
-        using var context = CreateContext();
-        var cut = context.Render<QuasarToastHost>();
+        await using var context = CreateContext();
+        using var cut = context.Render<QuasarToastHost>();
         var toasts = context.Services.GetRequiredService<IQuasarToastService>();
 
         toasts.Add("Icon", QuasarSeverity.Normal, options =>
@@ -235,7 +235,7 @@ public sealed class QuasarUiHostTests
             options.Icon = "</svg><img src=x onerror=alert(1)>";
         });
 
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".quasar-toast")));
+        await cut.WaitForAssertionAsync(() => Assert.Single(cut.FindAll(".quasar-toast")));
         Assert.DoesNotContain("<img", cut.Markup, StringComparison.Ordinal);
 
         // The hostile text is drawn as text in the fallback icon span: no image element, no event attribute, and the icon
@@ -246,10 +246,10 @@ public sealed class QuasarUiHostTests
     }
 
     [Fact]
-    public void ToastActionLabelWithoutCallbackDoesNotRender()
+    public async Task ToastActionLabelWithoutCallbackDoesNotRender()
     {
-        using var context = CreateContext();
-        var cut = context.Render<QuasarToastHost>();
+        await using var context = CreateContext();
+        using var cut = context.Render<QuasarToastHost>();
         var toasts = context.Services.GetRequiredService<IQuasarToastService>();
 
         toasts.Add("No callback", QuasarSeverity.Normal, options =>
@@ -258,15 +258,15 @@ public sealed class QuasarUiHostTests
             options.ActionText = "Do something";
         });
 
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".quasar-toast")));
+        await cut.WaitForAssertionAsync(() => Assert.Single(cut.FindAll(".quasar-toast")));
         Assert.Empty(cut.FindAll(".quasar-toast-action"));
     }
 
     [Fact]
     public async Task DialogHostRendersModelessDragHandle()
     {
-        using var context = CreateContext();
-        var cut = context.Render<QuasarDialogHost>();
+        await using var context = CreateContext();
+        using var cut = context.Render<QuasarDialogHost>();
         var dialogs = context.Services.GetRequiredService<IQuasarDialogService>();
 
         await cut.InvokeAsync(() => dialogs.ShowAsync<HostTestDialog>("Modeless",
@@ -401,7 +401,7 @@ public sealed class QuasarUiHostTests
     [Fact]
     public async Task MessageBoxHeaderCloseCancels()
     {
-        using var context = CreateContext();
+        await using var context = CreateContext();
         using var cut = context.Render<QuasarDialogHost>();
         var dialogs = context.Services.GetRequiredService<IQuasarDialogService>();
 
@@ -439,7 +439,7 @@ public sealed class QuasarUiHostTests
     [Fact]
     public async Task DisposingTheHostCancelsAnOpenMessageBox()
     {
-        using var context = CreateContext();
+        await using var context = CreateContext();
         var wrapper = context.Render<DialogHostWrapper>();
         var dialogs = context.Services.GetRequiredService<IQuasarDialogService>();
 

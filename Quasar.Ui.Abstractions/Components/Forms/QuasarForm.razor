@@ -19,11 +19,11 @@
     private RenderFragment Root => _root ??= @<text>
         @if (RenderAsForm)
         {
-            <form class="@_rootClass" novalidate @onsubmit="HandleSubmitAsync" @onsubmit:preventDefault="true" @onsubmit:stopPropagation="true" @attributes="AdditionalAttributes">@Body</form>
+            <form @attributes="AdditionalAttributes" class="@_rootClass" novalidate @onsubmit="HandleSubmitAsync" @onsubmit:preventDefault="true" @onsubmit:stopPropagation="true">@Body</form>
         }
         else
         {
-            <div class="@_rootClass" @attributes="AdditionalAttributes">@Body</div>
+            <div @attributes="AdditionalAttributes" class="@_rootClass">@Body</div>
         }
     </text>;
 
@@ -31,7 +31,10 @@
         @ChildContent
         @if (ShowSummary && _summaryArmed && FieldsWithErrors() is { Count: > 0 } failing)
         {
-            <div class="quasar-form-summary" role="alert">
+            @* An alert is read out whole (aria-atomic is true) each time its content changes, so after every field that is fixed
+               the whole list would be read again. aria-atomic false reads out only what was added or reworded: the whole
+               summary when it appears, and a field that starts failing afterwards. *@
+            <div class="quasar-form-summary" role="alert" aria-atomic="false">
                 <p>@SummaryTitle</p>
                 <ul>
                     @foreach (var failingField in failing)
@@ -46,6 +49,7 @@
                 </ul>
             </div>
         }
+
         @* Messages that are not errors go into a status region that is always there, because a live region that is
            created together with its text is often not announced. An error is an alert, which is announced when it appears. *@
         <div class="quasar-form-live" role="status" aria-live="polite">
@@ -128,7 +132,8 @@
     /// Lists every field that has an error under the fields, where the Save button usually is, each as a button that moves focus
     /// to that field. It appears after <see cref="ValidateAsync"/> is first called, for example when the
     /// user presses Save, and then follows the fields. Use it on a long form, where an error can be out
-    /// of sight.
+    /// of sight. Assistive technology is told the whole summary when it appears and afterwards only what is added or reworded,
+    /// not the whole list again after each fixed field.
     /// </summary>
     [Parameter] public bool ShowSummary { get; set; }
 
@@ -179,7 +184,9 @@
     /// <summary>
     /// A rule across fields, for example "the end must be after the start". It runs after every field has validated, on
     /// submit and on <see cref="ValidateAsync"/>, and returns messages with a severity like a field rule. Only an error makes
-    /// the form invalid. Its result clears when the user edits a field.
+    /// the form invalid. Its result clears when the user edits a field. The rule gets a token that is cancelled when the user
+    /// edits a field or the form goes away, and it must honour it: a rule that never ends keeps a submit, and a stepper's step
+    /// check, waiting, and nothing times it out.
     /// </summary>
     [Parameter] public QuasarFormValidator? Validation { get; set; }
 
@@ -238,9 +245,12 @@
 
     /// <summary>
     /// Validates every registered field, including fields the user did not touch, then the model's attributes when there is
-    /// an edit context, then <see cref="Validation"/>.
+    /// an edit context, then <see cref="Validation"/>. It returns when the checks end, with the answer:
+    /// <see langword="true"/> when the form is valid, <see langword="false"/> when it is not, and <see langword="null"/> when
+    /// the user kept changing fields during every attempt (three are made), so the form is not known to be valid or invalid
+    /// and the caller asks again. <see cref="IsValid"/> still gives the current state afterwards.
     /// </summary>
-    public async Task ValidateAsync() => _ = await ValidateSettledAsync();
+    public Task<bool?> ValidateAsync() => ValidateSettledAsync();
 
     /// <summary>
     /// Records the current value of every field as the clean baseline. Call it
@@ -252,7 +262,11 @@
         NotifyFieldChanged();
     }
 
-    /// <summary>Adds a form-level error and re-renders the form.</summary>
+    /// <summary>
+    /// Adds a form-level error and re-renders the form. The error is only shown: it does not make <see cref="IsValid"/> false,
+    /// and an edit or a new submit does not remove it. Call <see cref="ClearErrors"/> when it no longer applies, for example
+    /// when the user starts to fix what it names.
+    /// </summary>
     public void AddError(string error)
     {
         if (string.IsNullOrWhiteSpace(error))
@@ -394,6 +408,7 @@
                 (enabled ??= []).Add(identifier);
         }
 
+        WarnAboutUnclaimedMessages(context, disabled, enabled);
         if (disabled is null)
             return false;
 
@@ -405,6 +420,35 @@
             ignored += context.GetValidationMessages(identifier).Count();
 
         return context.GetValidationMessages().Count() <= ignored;
+    }
+
+    // A message of the edit context about a property that no field of the form edits (a field without @bind-Value,
+    // a QuasarCombobox included) stops the submit and shows nowhere, so the log names it, once.
+    private void WarnAboutUnclaimedMessages(EditContext context, HashSet<FieldIdentifier>? disabled, HashSet<FieldIdentifier>? enabled)
+    {
+        var claimed = new List<string>();
+        foreach (var identifiers in new[] { enabled, disabled })
+        {
+            if (identifiers is null)
+                continue;
+
+            foreach (var identifier in identifiers)
+                claimed.AddRange(context.GetValidationMessages(identifier));
+        }
+
+        var unclaimed = context.GetValidationMessages().Count() - claimed.Count;
+        if (unclaimed <= 0)
+            return;
+
+        // Only to name one: the first message that is not one of the fields'.
+        var first = context.GetValidationMessages().FirstOrDefault(message => !claimed.Contains(message)) ?? string.Empty;
+        if (Warnings.Claim("unclaimed-message", first))
+        {
+            Warnings.Warning(
+                "Quasar QuasarForm: the edit context holds a message that no field of the form shows (\"" + QuasarWarnings.Clean(first)
+                + "\"), so the submit is refused and nothing on the page says why. A field shows the messages of its property only when it "
+                + "is bound with @bind-Value (a QuasarCombobox included); put the rule in the field's own Validation.");
+        }
     }
 
     // One callback for each field in the summary, made the first time and kept, so drawing the summary allocates nothing.
@@ -425,7 +469,7 @@
 
         try
         {
-            await Js.InvokeVoidAsync("quasarUi.focus", field.ElementId);
+            await Js.InvokeVoidAsync("quasarUi.focus", CancellationToken.None, field.ElementId);
         }
         catch (Exception ex) when (ex is JSException or InvalidOperationException or JSDisconnectedException or OperationCanceledException)
         {

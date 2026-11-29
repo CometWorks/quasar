@@ -135,7 +135,7 @@ public sealed class QuasarFullReviewFixFormsTests
     [Fact]
     public async Task AClearedDateWaitsForTheEndOfTheEditAndKeepsItsDrawnText()
     {
-        var changes = new List<DateOnly?>();
+        var changes = new QuasarSyncList<DateOnly?>();
         await using var context = FakeClock(out var time);
         using var cut = context.Render<QuasarDateField>(p => p
             .Add(x => x.Value, new DateOnly(2026, 1, 1))
@@ -143,21 +143,21 @@ public sealed class QuasarFullReviewFixFormsTests
 
         await cut.Find("input").ChangeAsync(new ChangeEventArgs { Value = string.Empty });
         time.Advance(TimeSpan.FromMinutes(1));
-        await Settle(cut);
+        await QuasarFieldClock.DrainAsync(cut);
 
-        Assert.Empty(changes);
+        Assert.Equal(0, changes.Count);
         Assert.Equal("2026-01-01", cut.Find("input").GetAttribute("value"));
 
         await cut.Find("input").TriggerEventAsync("onblur", new FocusEventArgs());
 
-        Assert.Equal(new DateOnly?[] { null }, changes);
+        Assert.Equal(new DateOnly?[] { null }, changes.Snapshot());
     }
 
     // M4: a complete date typed after the clear replaces it and is committed at once.
     [Fact]
     public async Task ADateTypedAfterAClearIsCommitted()
     {
-        var changes = new List<DateOnly?>();
+        var changes = new QuasarSyncList<DateOnly?>();
         await using var context = FakeClock(out _);
         using var cut = context.Render<QuasarDateField>(p => p
             .Add(x => x.Value, new DateOnly(2026, 1, 1))
@@ -166,7 +166,7 @@ public sealed class QuasarFullReviewFixFormsTests
         await cut.Find("input").ChangeAsync(new ChangeEventArgs { Value = string.Empty });
         await cut.Find("input").ChangeAsync(new ChangeEventArgs { Value = "2026-02-03" });
 
-        Assert.Equal(new DateOnly?[] { new DateOnly(2026, 2, 3) }, changes);
+        Assert.Equal(new DateOnly?[] { new DateOnly(2026, 2, 3) }, changes.Snapshot());
     }
 
     // M4: a date range commits a date the user emptied when the form validates it (its dates do not report to the form).
@@ -236,7 +236,7 @@ public sealed class QuasarFullReviewFixFormsTests
     public async Task ImmediateIntFieldKeepsItsValueAttributeWhenTheInputReportsEmpty()
     {
         await using var context = FakeClock(out var time);
-        var changes = new List<int>();
+        var changes = new QuasarSyncList<int>();
         using var cut = context.Render<QuasarNumberField<int>>(p => p
             .Add(x => x.Immediate, true)
             .Add(x => x.Value, 0)
@@ -245,10 +245,16 @@ public sealed class QuasarFullReviewFixFormsTests
         Assert.Equal("0", cut.Find("input").GetAttribute("value"));
         await cut.Find("input").InputAsync(new ChangeEventArgs { Value = string.Empty });
         time.Advance(TimeSpan.FromMinutes(1));
-        await Settle(cut);
+        await QuasarFieldClock.DrainAsync(cut);
 
         Assert.Equal("0", cut.Find("input").GetAttribute("value"));
-        Assert.Empty(changes);
+        Assert.Equal(0, changes.Count);
+
+        // The positive control: a value the field can read is committed through the same field.
+        await cut.Find("input").InputAsync(new ChangeEventArgs { Value = "3" });
+        time.Advance(TimeSpan.FromMinutes(1));
+        await QuasarFieldClock.DrainAsync(cut);
+        Assert.Equal([3], changes.Snapshot());
     }
 
     // M6: a nullable Immediate field does not commit null for a reported "" (a half-typed "-"), and an edit typed before it
@@ -266,9 +272,9 @@ public sealed class QuasarFullReviewFixFormsTests
         await cut.Find("input").InputAsync(new ChangeEventArgs { Value = "7" });
         await cut.Find("input").InputAsync(new ChangeEventArgs { Value = string.Empty });
         time.Advance(TimeSpan.FromMinutes(1));
-        await Settle(cut);
+        await QuasarFieldClock.DrainAsync(cut);
 
-        Assert.Empty(changes.Snapshot());
+        Assert.Equal(0, changes.Count);
 
         // The change that ends the edit with an empty box is a clear.
         await cut.Find("input").ChangeAsync(new ChangeEventArgs { Value = string.Empty });
@@ -305,7 +311,7 @@ public sealed class QuasarFullReviewFixFormsTests
     {
         using var context = new BunitContext();
         using var grouped = context.Render<QuasarNumberField<int>>(p => p
-            .Add(x => x.Culture, CultureInfo.GetCultureInfo("de-DE"))
+            .Add(x => x.Culture, QuasarTestCultures.Get("de-DE"))
             .Add(x => x.Format, "N0")
             .Add(x => x.Value, 1234));
         using var native = context.Render<QuasarNumberField<uint>>(p => p.Add(x => x.Value, 5u));
@@ -324,7 +330,7 @@ public sealed class QuasarFullReviewFixFormsTests
         var value = 0;
         await using var context = new BunitContext();
         using var cut = context.Render<QuasarNumberField<int>>(p => p
-            .Add(x => x.Culture, CultureInfo.GetCultureInfo("de-DE"))
+            .Add(x => x.Culture, QuasarTestCultures.Get("de-DE"))
             .Add(x => x.Format, "N0")
             .Add(x => x.Value, value)
             .Add(x => x.ValueChanged, EventCallback.Factory.Create<int>(this, next => value = next)));
@@ -339,7 +345,7 @@ public sealed class QuasarFullReviewFixFormsTests
     public async Task AColourTypingMistakeStopsTheSubmit()
     {
         int submitted = 0, rejected = 0;
-        var reports = new List<QuasarFieldValidation>();
+        var reports = new QuasarSyncList<QuasarFieldValidation>();
         await using var context = new BunitContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         using var cut = context.Render<QuasarForm>(p => p
@@ -357,7 +363,7 @@ public sealed class QuasarFullReviewFixFormsTests
         await cut.Find("input.quasar-colorpick-text").ChangeAsync(new ChangeEventArgs { Value = "banana" });
 
         Assert.False(cut.Instance.IsValid);
-        Assert.False(Assert.Single(reports).IsValid);
+        Assert.False(Assert.Single(reports.Snapshot()).IsValid);
         Assert.Contains("Enter a colour", cut.Find("#brand-messages").TextContent, StringComparison.Ordinal);
         Assert.Equal("polite", cut.Find(".quasar-colorpick .quasar-input-reserve").GetAttribute("aria-live"));
 
@@ -449,10 +455,14 @@ public sealed class QuasarFullReviewFixFormsTests
 
         await cut.Find("input").InputAsync(new ChangeEventArgs { Value = "a" });
         await cut.Find("input").InputAsync(new ChangeEventArgs { Value = "ab" });
-        await Settle(cut);
+        await QuasarFieldClock.DrainAsync(cut);
 
         Assert.Equal(before, formDraws);
         Assert.Equal("ab", cut.Find("input").GetAttribute("value"));
+
+        // The positive control: the probe does count when the form really draws its content again.
+        cut.Render(p => p.Add(x => x.ShowSummary, true));
+        Assert.True(formDraws > before);
     }
 
     private sealed class DrawProbe : ComponentBase

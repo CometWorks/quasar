@@ -154,10 +154,11 @@ these risks beside the option and in its opt-out confirmation. Skip additions on
 for deliberate compatibility testing or troubleshooting. Skipped defaults are not
 added automatically later; add them manually to the cluster's profile if needed.
 
-The activity panel shows the current phase and elapsed time. Runtime downloads
-show their reported percentage when available. Other steps keep an indeterminate
-bar, with a note after 30 seconds that the operation is still running. Host
-installation uses the same activity panel.
+While setup runs, the page shows a status line with the current step and a progress
+bar under the **Create and deploy cluster** button. The bar shows the reported
+percentage when there is one (runtime downloads, for example) and stays
+indeterminate for other steps. Enrolling a Host executor shows its own
+indeterminate bar, labeled "Preparing Host executor".
 
 Setup runs these phases:
 
@@ -261,5 +262,4 @@ Before the prepared-inputs checkpoint exists, resume also re-checks the PluginSd
 - `Quasar/Services/ClusterSteamClientLibrary.cs`
 - `Quasar/Services/ClusterWorkshopModStager.cs`
 - `Quasar/Program.cs`
-- `Quasar.Ui.Abstractions/Components/Feedback/QuasarOperationLoader.razor`
 - `Quasar/wwwroot/quasar-ui.css`

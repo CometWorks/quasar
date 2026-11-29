@@ -1,5 +1,6 @@
 @namespace Quasar.Ui.Components
 @using Quasar.Ui
+@inherits QuasarStyledComponent
 
 <div @attributes="MergedAttributes"
      class="quasar-notice @VariantClass @SeverityClass @(Dense ? "quasar-notice-dense" : null) @(IsRich ? "quasar-notice-rich" : null) @Class"
@@ -8,11 +9,17 @@
     {
         @* Only the message is the live region: a change announces the text, not the names of the buttons beside it. The
            notice around it is a group, so a name given through AdditionalAttributes (aria-label) stays valid. *@
-        @if (!string.IsNullOrWhiteSpace(Icon))
+        @if (ShownIcon is { } shownIcon)
         {
-            <QuasarIcon Icon="@Icon" Class="quasar-notice-icon" />
+            <QuasarIcon Icon="@shownIcon" Class="quasar-notice-icon" />
         }
-        <div class="quasar-notice-content" role="@AriaRole" aria-atomic="true">@(_contentReady ? ChildContent : null)</div>
+        <div class="quasar-notice-content" role="@AriaRole" aria-atomic="true">
+            @if (_contentReady && SeverityWord is not null)
+            {
+                <span class="quasar-sr-only">@SeverityWord</span>
+            }
+            @(_contentReady ? ChildContent : null)
+        </div>
         @if (ActionContent is not null)
         {
             <div class="quasar-notice-actions">@ActionContent</div>
@@ -26,6 +33,10 @@
     }
     else
     {
+        @if (_contentReady && SeverityWord is not null)
+        {
+            <span class="quasar-sr-only">@SeverityWord</span>
+        }
         @(_contentReady ? ChildContent : null)
     }
 </div>
@@ -39,11 +50,12 @@
     [Parameter] public QuasarSeverity Severity { get; set; }
 
     /// <summary>
-    /// Overrides the severity-derived live-region role. Use
-    /// <c language="html">status</c> for a polite, non-urgent warning or
-    /// <c language="html">alert</c> for an immediate one. When null,
+    /// Overrides the severity-derived live-region role. Only
+    /// <c language="html">status</c> (a polite, non-urgent warning) and
+    /// <c language="html">alert</c> (an immediate one) are accepted; any other text is written to the host's log
+    /// once and ignored, so the severity decides. When null,
     /// Warning/Error use <c language="html">alert</c> and all other severities
-    /// use <c language="html">status</c>. When the notice has an <see cref="Icon"/>,
+    /// use <c language="html">status</c>. When the notice has an icon,
     /// <see cref="ActionContent"/> or a close button, the role is on the message
     /// alone and the notice around it is a <c language="html">group</c>, so the
     /// buttons are not read out with every change of the message.
@@ -57,10 +69,18 @@
     [Parameter] public bool Dense { get; set; }
 
     /// <summary>
-    /// Icon drawn before the content, for example one of <see cref="QuasarIcons"/>. It is decoration;
-    /// the severity and the text carry the meaning.
+    /// Icon of the page's own, drawn before the content, for example one of <see cref="QuasarIcons"/>. It is
+    /// always drawn. It is decoration; the severity word and the text carry the meaning.
     /// </summary>
     [Parameter] public string? Icon { get; set; }
+
+    /// <summary>
+    /// Draws the icon of the <see cref="Severity"/> (information, success, warning or error) before the content. It is off
+    /// by default: the notice always starts with a visually hidden severity word for screen readers, so no one depends on
+    /// the icon. An <see cref="Icon"/> of the page's own is always drawn and replaces the severity icon. A
+    /// <see cref="QuasarSeverity.Normal"/> notice has no severity icon.
+    /// </summary>
+    [Parameter] public bool ShowSeverityIcon { get; set; }
 
     /// <summary>Buttons or links shown after the content.</summary>
     [Parameter] public RenderFragment? ActionContent { get; set; }
@@ -97,13 +117,6 @@
     /// </remarks>
     [Parameter] public RenderFragment? ChildContent { get; set; }
 
-    /// <summary>Additional class applied to the notice element.</summary>
-    /// <remarks>
-    /// The value is trusted CSS from the caller. Do not pass untrusted input;
-    /// global classes can change layout or presentation.
-    /// </remarks>
-    [Parameter] public string? Class { get; set; }
-
     /// <summary>Optional inline style applied to the notice element.</summary>
     /// <remarks>
     /// The value is trusted CSS from the caller. Do not pass untrusted input;
@@ -111,32 +124,32 @@
     /// </remarks>
     [Parameter] public string? Style { get; set; }
 
-    /// <summary>
-    /// Additional attributes forwarded to the root element, such as
-    /// <c language="html">id</c>, <c language="html">data-*</c>, or
-    /// <c language="html">aria-label</c>.
-    /// </summary>
-    /// <remarks>
-    /// <c language="html">class</c>, <c language="html">style</c>,
-    /// <c language="html">role</c>, and <c language="html">aria-atomic</c> are
-    /// component-owned; use <see cref="Class"/>, <see cref="Style"/>, and
-    /// <see cref="Severity"/> instead. Values that remain are trusted markup
-    /// attributes from the caller.
-    /// </remarks>
-    [Parameter(CaptureUnmatchedValues = true)]
-    public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
-
     private bool _contentReady;
 
-    private bool IsRich => !string.IsNullOrWhiteSpace(Icon) || ActionContent is not null || OnClose.HasDelegate;
+    // The page's own icon wins; the severity icon only when asked for.
+    private string? ShownIcon =>
+        !string.IsNullOrWhiteSpace(Icon) ? Icon
+        : ShowSeverityIcon ? Severity switch
+        {
+            QuasarSeverity.Info => QuasarIcons.Info,
+            QuasarSeverity.Success => QuasarIcons.CheckCircle,
+            QuasarSeverity.Warning => QuasarIcons.ReportProblem,
+            QuasarSeverity.Error => QuasarIcons.ErrorOutline,
+            _ => null,
+        }
+        : null;
 
-    /// <summary>
-    /// Static rendering has no second render. In an interactive renderer the
-    /// live region is rendered empty first and the content is added on the next
-    /// render, so a dynamically inserted notice is announced.
-    /// </summary>
-    protected override void OnInitialized() =>
-        _contentReady = !RendererInfo.IsInteractive;
+    // Hidden text read before the message, as a toast does; none for a Normal notice.
+    private string? SeverityWord => Severity switch
+    {
+        QuasarSeverity.Info => "Information: ",
+        QuasarSeverity.Success => "Success: ",
+        QuasarSeverity.Warning => "Warning: ",
+        QuasarSeverity.Error => "Error: ",
+        _ => null,
+    };
+
+    private bool IsRich => ShownIcon is not null || ActionContent is not null || OnClose.HasDelegate;
 
     /// <summary>
     /// After the first interactive render, which drew the live region empty, adds the content and renders again so
@@ -152,21 +165,32 @@
         }
     }
 
+    // The extras without the names the notice owns. Built when the attributes change, not on every render: Blazor passes a new
+    // dictionary on every parameter set, so they are compared by content.
+    private IReadOnlyDictionary<string, object>? _mergedFor;
+    private IReadOnlyDictionary<string, object>? _merged;
+
     private IReadOnlyDictionary<string, object>? MergedAttributes
     {
         get
         {
-            if (AdditionalAttributes is null || AdditionalAttributes.Count == 0)
-                return null;
+            var attributes = AdditionalAttributes;
+            if (QuasarAttributes.Same(attributes, _mergedFor))
+                return _merged;
+
+            _mergedFor = attributes;
+            if (attributes is null || attributes.Count == 0)
+                return _merged = null;
 
             var merged = new Dictionary<string, object>(StringComparer.Ordinal);
-            foreach (var pair in AdditionalAttributes)
+            foreach (var pair in attributes)
             {
                 if (pair.Key is "class" or "style" or "role" or "aria-atomic")
                     continue;
                 merged[pair.Key] = pair.Value;
             }
-            return merged.Count == 0 ? null : merged;
+
+            return _merged = merged.Count == 0 ? null : merged;
         }
     }
 
@@ -186,7 +210,26 @@
         _ => null,
     };
 
-    private string AriaRole => string.IsNullOrWhiteSpace(Role)
-        ? Severity is QuasarSeverity.Warning or QuasarSeverity.Error ? "alert" : "status"
-        : Role;
+    // Only the two live-region roles are accepted: any other text (a typo, a landmark role) would break the notice's announcement.
+    private string AriaRole => RequestedRole ?? (Severity is QuasarSeverity.Warning or QuasarSeverity.Error ? "alert" : "status");
+
+    private string? RequestedRole
+    {
+        get
+        {
+            var role = Role?.Trim();
+            if (string.Equals(role, "status", StringComparison.OrdinalIgnoreCase))
+                return "status";
+
+            return string.Equals(role, "alert", StringComparison.OrdinalIgnoreCase) ? "alert" : null;
+        }
+    }
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        base.OnParametersSet();
+        if (!string.IsNullOrWhiteSpace(Role) && RequestedRole is null && Warnings.Claim("role", Role))
+            Warnings.Warning($"Quasar QuasarInlineNotice: Role=\"{QuasarWarnings.Clean(Role)}\" is not status or alert and is ignored; the severity decides the role.");
+    }
 }

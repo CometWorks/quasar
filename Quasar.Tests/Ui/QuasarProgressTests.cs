@@ -130,7 +130,7 @@ public sealed class QuasarProgressTests
     }
 
     [Fact]
-    public void ValueTextBecomesTheAccessibleValueAndTheTooltip()
+    public void ValueTextBecomesTheAccessibleValueWithoutATooltip()
     {
         using var context = new BunitContext();
         using var cut = context.Render<QuasarProgress>(p => p
@@ -140,7 +140,7 @@ public sealed class QuasarProgressTests
 
         var bar = cut.Find("progress");
         Assert.Equal("12 of 16 threads", bar.GetAttribute("aria-valuetext"));
-        Assert.Equal("12 of 16 threads", bar.GetAttribute("title"));
+        Assert.Null(bar.GetAttribute("title"));
         Assert.Empty(cut.FindAll(".quasar-progress-text"));
     }
 

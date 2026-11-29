@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Globalization;
 using Bunit;
 using Microsoft.AspNetCore.Components;
@@ -15,9 +14,9 @@ namespace Quasar.Tests.Ui;
 /// mode switch and the lazy menu's observe failure.</summary>
 public sealed class QuasarRoundFourLoggingTests
 {
-    private static (CaptureProvider Provider, FakeTimeProvider Time, ServiceProvider Services) Logging()
+    private static (QuasarLogCapture Provider, FakeTimeProvider Time, ServiceProvider Services) Logging()
     {
-        var provider = new CaptureProvider();
+        var provider = new QuasarLogCapture();
         var time = new FakeTimeProvider();
         var services = new ServiceCollection()
             .AddSingleton<ILoggerFactory>(_ => new LoggerFactory([provider]))
@@ -167,30 +166,4 @@ public sealed class QuasarRoundFourLoggingTests
         (DotNetObjectReference<QuasarSizeObserver>)context.JSInterop.Invocations
             .Last(call => call.Identifier == "quasarUi.sizeObserve" && call.Arguments[1] is not null)
             .Arguments[1]!;
-
-    private sealed record Entry(string Category, LogLevel Level, string Message, Exception? Exception);
-
-    private sealed class CaptureProvider : ILoggerProvider
-    {
-        private readonly ConcurrentQueue<Entry> _entries = new();
-
-        public IReadOnlyCollection<Entry> Entries => _entries.ToArray();
-
-        public ILogger CreateLogger(string categoryName) => new CaptureLogger(categoryName, _entries);
-
-        public void Dispose()
-        {
-        }
-
-        private sealed class CaptureLogger(string category, ConcurrentQueue<Entry> entries) : ILogger
-        {
-            public IDisposable? BeginScope<TState>(TState state)
-                where TState : notnull => null;
-
-            public bool IsEnabled(LogLevel logLevel) => true;
-
-            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
-                entries.Enqueue(new Entry(category, logLevel, formatter(state, exception), exception));
-        }
-    }
 }

@@ -1,6 +1,6 @@
 @namespace Quasar.Ui.Components
 
-<header class="quasar-appbar @(Sticky ? "is-sticky" : null) @(Dense ? "is-dense" : null) @Class" @attributes="AdditionalAttributes">
+<header @attributes="AdditionalAttributes" class="quasar-appbar @(Sticky ? "is-sticky" : null) @(Dense ? "is-dense" : null) @Class">
     @if (StartContent is not null)
     {
         <div class="quasar-appbar-start">@StartContent</div>

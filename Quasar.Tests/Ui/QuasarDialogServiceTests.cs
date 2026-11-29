@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Components;
+using Microsoft.Extensions.Logging;
 using Quasar.Client.Ui.Dialogs;
 using Quasar.Ui;
 using Xunit;
@@ -35,6 +36,7 @@ public sealed class QuasarDialogServiceTests
     public async Task ShowReturnsReferenceAndEntryImmediately()
     {
         using var service = new QuasarDialogService();
+        service.HostMounted();
         var reference = service.Show<TestDialog>("Sync dialog");
 
         Assert.Single(service.Entries);
@@ -61,6 +63,7 @@ public sealed class QuasarDialogServiceTests
     public async Task ShowAddsOneEntryPerDialog()
     {
         using var service = new QuasarDialogService();
+        service.HostMounted();
         var first = await service.ShowAsync<TestDialog>("First");
         var second = await service.ShowAsync<TestDialog>("Second");
 
@@ -73,6 +76,7 @@ public sealed class QuasarDialogServiceTests
     public async Task CanceledTokenReturnsCanceledReference()
     {
         using var service = new QuasarDialogService();
+        service.HostMounted();
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
 
@@ -122,20 +126,27 @@ public sealed class QuasarDialogServiceTests
     public async Task CancelingAfterCloseIsIgnored()
     {
         using var service = new QuasarDialogService();
+        service.HostMounted();
         using var cancellation = new CancellationTokenSource();
         var reference = await service.ShowAsync<TestDialog>(cancellationToken: cancellation.Token);
+        var entry = Assert.Single(service.Entries);
 
+        // A choice is recorded and the dialog finishes closing; a later cancel must not turn it into a cancelled result.
+        service.RequestClose(entry, QuasarDialogResult.Ok("kept"));
         service.FinishClose(reference.Id);
         await cancellation.CancelAsync();
 
         Assert.Empty(service.Entries);
-        Assert.True((await reference.Result).Canceled);
+        var result = await reference.Result;
+        Assert.False(result.Canceled);
+        Assert.Equal("kept", result.Data);
     }
 
     [Fact]
     public async Task DisposedTokenSourceStillOpensTheDialog()
     {
         using var service = new QuasarDialogService();
+        service.HostMounted();
         var cancellation = new CancellationTokenSource();
         var token = cancellation.Token;
         cancellation.Dispose();
@@ -151,6 +162,7 @@ public sealed class QuasarDialogServiceTests
     public async Task DisposingTheTokenSourceWhileOpenStillCloses()
     {
         using var service = new QuasarDialogService();
+        service.HostMounted();
         var cancellation = new CancellationTokenSource();
         var reference = await service.ShowAsync<TestDialog>(cancellationToken: cancellation.Token);
         Assert.Single(service.Entries);
@@ -166,7 +178,9 @@ public sealed class QuasarDialogServiceTests
     public async Task DisposeCompletesOpenDialogsAsCanceled()
     {
         var service = new QuasarDialogService();
+        service.HostMounted();
         var reference = await service.ShowAsync<TestDialog>();
+        Assert.Single(service.Entries);
 
         service.Dispose();
 
@@ -178,6 +192,7 @@ public sealed class QuasarDialogServiceTests
     public async Task NavigationClosesOnlyDialogsThatAllowIt()
     {
         using var service = new QuasarDialogService();
+        service.HostMounted();
         var closable = await service.ShowAsync<TestDialog>();
         var locked = await service.ShowAsync<TestDialog>(options: new QuasarDialogOptions { CloseOnNavigation = false });
 
@@ -191,6 +206,7 @@ public sealed class QuasarDialogServiceTests
     public async Task ModelessOptionsDefaultToMovableAndResizable()
     {
         using var service = new QuasarDialogService();
+        service.HostMounted();
         var reference = await service.ShowAsync<TestDialog>(
             options: new QuasarDialogOptions { Modal = false });
 
@@ -206,6 +222,7 @@ public sealed class QuasarDialogServiceTests
     public async Task GenericAndTypeOverloadsRenderTheRequestedComponent()
     {
         using var service = new QuasarDialogService();
+        service.HostMounted();
         var reference = await service.ShowAsync(typeof(TestDialog));
 
         var entry = Assert.Single(service.Entries);
@@ -220,6 +237,7 @@ public sealed class QuasarDialogServiceTests
     public async Task MessageBoxYesReturnsTrueAndPassesParameters()
     {
         using var service = new QuasarDialogService();
+        service.HostMounted();
         var task = service.ShowMessageBoxAsync("Delete backup", "Permanently delete it?", "Delete", "Keep", "Cancel");
 
         var entry = Assert.Single(service.Entries);
@@ -239,6 +257,7 @@ public sealed class QuasarDialogServiceTests
     public async Task MessageBoxNoReturnsFalse()
     {
         using var service = new QuasarDialogService();
+        service.HostMounted();
         var task = service.ShowMessageBoxAsync("Question", "Choose", "Yes", "No", "Cancel");
 
         var entry = Assert.Single(service.Entries);
@@ -252,6 +271,7 @@ public sealed class QuasarDialogServiceTests
     public async Task MessageBoxCancelReturnsNull()
     {
         using var service = new QuasarDialogService();
+        service.HostMounted();
         var task = service.ShowMessageBoxAsync("Question", "Choose", "Yes", "No", "Cancel");
 
         var entry = Assert.Single(service.Entries);
@@ -265,9 +285,11 @@ public sealed class QuasarDialogServiceTests
     public async Task MessageBoxCanceledTokenReturnsNull()
     {
         using var service = new QuasarDialogService();
+        service.HostMounted();
         using var cancellation = new CancellationTokenSource();
         await cancellation.CancelAsync();
 
+        // A host is mounted, so the message box reaches the pre-cancelled token and not the no-host path.
         var result = await service.ShowMessageBoxAsync("Question", "Choose", cancellationToken: cancellation.Token);
 
         Assert.Null(result);
@@ -292,14 +314,11 @@ public sealed class QuasarDialogServiceTests
     }
 
     [Fact]
-    public async Task MessageBoxCanceledTokenWithoutHostCompletesImmediately()
+    public async Task MessageBoxWithoutHostCompletesImmediately()
     {
         using var service = new QuasarDialogService();
         using var cancellation = new CancellationTokenSource();
         var task = service.ShowMessageBoxAsync("Question", "Choose", cancellationToken: cancellation.Token);
-
-        Assert.Single(service.Entries);
-        await cancellation.CancelAsync();
 
         Assert.Empty(service.Entries);
         Assert.Null(await task.WaitAsync(TimeSpan.FromSeconds(2)));
@@ -337,6 +356,7 @@ public sealed class QuasarDialogServiceTests
     public async Task MessageBoxCancellationAfterConfirmationReturnsTrue()
     {
         using var service = new QuasarDialogService();
+        service.HostMounted();
         using var cancellation = new CancellationTokenSource();
         var task = service.ShowMessageBoxAsync("Question", "Choose", cancellationToken: cancellation.Token);
 
@@ -362,6 +382,7 @@ public sealed class QuasarDialogServiceTests
     public async Task MessageBoxNormalizesOptionalLabelsAndPassesOptions()
     {
         using var service = new QuasarDialogService();
+        service.HostMounted();
         var task = service.ShowMessageBoxAsync("Question", "Choose",
             yesText: "  ", noText: " ", cancelText: "  ",
             options: new QuasarDialogOptions { MaxWidth = QuasarDialogWidth.Medium });
@@ -377,10 +398,13 @@ public sealed class QuasarDialogServiceTests
         Assert.Null(await task);
     }
 
+    // With a host a recorded close stays in flight when the token is cancelled afterwards: the host finishes it, and the
+    // recorded choice wins over the cancellation.
     [Fact]
-    public async Task CloseRecordedWithoutHostIsCompletedWhenTokenIsCancelled()
+    public async Task ARecordedCloseStaysInFlightWhenTheTokenIsCancelledAfterwards()
     {
         using var service = new QuasarDialogService();
+        service.HostMounted();
         using var cancellation = new CancellationTokenSource();
         var reference = service.Show<TestDialog>(cancellationToken: cancellation.Token);
         var entry = Assert.Single(service.Entries);
@@ -388,36 +412,77 @@ public sealed class QuasarDialogServiceTests
         service.RequestClose(entry, QuasarDialogResult.Ok("recorded"));
         await cancellation.CancelAsync();
 
-        Assert.Empty(service.Entries);
+        Assert.Same(entry, Assert.Single(service.Entries));
+        Assert.False(reference.Result.IsCompleted);
+        service.FinishClose(entry.Id);
         var result = await reference.Result.WaitAsync(TimeSpan.FromSeconds(2));
         Assert.False(result.Canceled);
         Assert.Equal("recorded", result.Data);
     }
 
+    // Decision 18: a dialog asked for while no host is mounted is not shown. It completes as Cancelled at once and a warning
+    // says why.
     [Fact]
-    public async Task CloseWithoutHostCompletesImmediately()
+    public async Task ADialogWithNoHostCompletesAsCancelledAndLogsAWarning()
     {
-        using var service = new QuasarDialogService();
-        var reference = service.Show<TestDialog>();
+        var logger = new ListLogger();
+        using var service = new QuasarDialogService(null, logger);
 
-        reference.Close(QuasarDialogResult.Ok("closed"));
+        var shown = service.Show<TestDialog>("No host");
+        var shownAsync = await service.ShowAsync<TestDialog>("No host either");
 
         Assert.Empty(service.Entries);
-        var result = await reference.Result.WaitAsync(TimeSpan.FromSeconds(2));
-        Assert.False(result.Canceled);
-        Assert.Equal("closed", result.Data);
+        Assert.True((await shown.Result.WaitAsync(TimeSpan.FromSeconds(2))).Canceled);
+        Assert.True((await shownAsync.Result.WaitAsync(TimeSpan.FromSeconds(2))).Canceled);
+        Assert.Equal(2, logger.Entries.Count);
+        Assert.All(logger.Entries, entry =>
+        {
+            Assert.Equal(LogLevel.Warning, entry.Level);
+            Assert.Contains("dialog host", entry.Text, StringComparison.Ordinal);
+        });
+    }
+
+    // The control for the test above: with a host the same call opens the dialog and logs nothing.
+    [Fact]
+    public void ADialogWithAHostIsOpenedAndLogsNothing()
+    {
+        var logger = new ListLogger();
+        using var service = new QuasarDialogService(null, logger);
+        service.HostMounted();
+
+        var reference = service.Show<TestDialog>("Hosted");
+
+        Assert.Single(service.Entries);
+        Assert.False(reference.Result.IsCompleted);
+        Assert.Empty(logger.Entries);
     }
 
     [Fact]
-    public async Task CancelWithoutHostCompletesImmediately()
+    public async Task ADialogAskedForAfterTheLastHostLeftCompletesAsCancelled()
+    {
+        using var service = new QuasarDialogService();
+        service.HostMounted();
+        service.HostUnmounted();
+
+        var reference = await service.ShowAsync<TestDialog>();
+
+        Assert.Empty(service.Entries);
+        Assert.True((await reference.Result.WaitAsync(TimeSpan.FromSeconds(2))).Canceled);
+    }
+
+    [Fact]
+    public async Task ClosingADialogThatNeverOpenedKeepsItsCancelledResult()
     {
         using var service = new QuasarDialogService();
         var reference = service.Show<TestDialog>();
 
+        reference.Close(QuasarDialogResult.Ok("late"));
         reference.Cancel();
 
         Assert.Empty(service.Entries);
-        Assert.True((await reference.Result.WaitAsync(TimeSpan.FromSeconds(2))).Canceled);
+        var result = await reference.Result.WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.True(result.Canceled);
+        Assert.Null(result.Data);
     }
 
     [Fact]
@@ -433,9 +498,22 @@ public sealed class QuasarDialogServiceTests
     public async Task MessageBoxRejectsNullMessage()
     {
         using var service = new QuasarDialogService();
+        service.HostMounted();
 
         await Assert.ThrowsAsync<ArgumentNullException>(() =>
             service.ShowMessageBoxAsync("Question", null!));
+    }
+
+    private sealed class ListLogger : ILogger<QuasarDialogService>
+    {
+        public List<(LogLevel Level, string Text)> Entries { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            Entries.Add((logLevel, formatter(state, exception)));
     }
 
     private sealed class TestDialog : IComponent

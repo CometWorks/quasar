@@ -5,15 +5,15 @@
 
 <div class="@FieldClass" aria-busy="@(IsValidating ? "true" : null)">
     <label class="@_choiceClass">
-        <input type="checkbox"
+        <input @attributes="AdditionalAttributes"
+               type="checkbox"
                id="@FieldId"
                checked="@CurrentValue"
-               aria-checked="@(_indeterminate ? "mixed" : null)"
                disabled="@(Disabled || ReadOnly)"
                aria-invalid="@(Errors.Count > 0 ? "true" : null)"
+               aria-required="@AriaRequired"
                aria-describedby="@DescribedBy"
-               @onchange="OnChangeAsync"
-               @attributes="AdditionalAttributes" />
+               @onchange="OnChangeAsync" />
         <span class="quasar-choice-label">@Label</span>
         @if (Required)
         {
@@ -52,7 +52,9 @@
 
     /// <summary>
     /// Shows the mixed state, for a select-all box over a partly selected list. It is a display
-    /// state: the first change by the user clears it and raises <see cref="IndeterminateChanged"/>.
+    /// state: the first change by the user clears it and raises <see cref="IndeterminateChanged"/>. The page owns the flag:
+    /// when it passes <c language="text">true</c> without <c language="text">@bind-Indeterminate</c>, it must set its own flag to
+    /// false in <see cref="IndeterminateChanged"/>, otherwise the mixed state returns the next time the page draws the box.
     /// </summary>
     [Parameter] public bool Indeterminate { get; set; }
 
@@ -80,11 +82,12 @@
         _shown = _indeterminate;
         try
         {
-            await Js.InvokeVoidAsync("quasarUi.setIndeterminate", FieldId, _indeterminate);
+            await Js.InvokeVoidAsync("quasarUi.setIndeterminate", CancellationToken.None, FieldId, _indeterminate);
         }
         catch (Exception ex) when (ex is JSException or InvalidOperationException or JSDisconnectedException or OperationCanceledException)
         {
-            // The mixed look is a courtesy; aria-checked still reports it.
+            // The mixed look is a courtesy. It is the input's indeterminate property that reports the mixed state, not aria-checked,
+            // which HTML says not to use on a native checkbox.
         }
     }
 

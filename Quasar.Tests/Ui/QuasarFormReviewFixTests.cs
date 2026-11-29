@@ -34,12 +34,12 @@ public sealed class QuasarFormReviewFixTests
     [Fact]
     public async Task APageSettingErrorTextTellsTheFormItIsInvalid()
     {
-        var reported = new List<bool>();
+        var reported = new QuasarSyncList<bool>();
         await using var context = new BunitContext();
         using var cut = context.Render<ErrorTextHost>(parameters => parameters.Add(p => p.Validity, reported.Add));
 
         cut.Render(parameters => parameters.Add(p => p.Error, "Name is taken."));
-        await cut.WaitForAssertionAsync(() => Assert.Contains(false, reported));
+        await cut.WaitForAssertionAsync(() => Assert.Contains(false, reported.Snapshot()));
 
         cut.Render(parameters => parameters.Add(p => p.Error, null));
         await cut.WaitForAssertionAsync(() => Assert.True(reported[^1]));

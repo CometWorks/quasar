@@ -56,8 +56,8 @@ public sealed class QuasarC1FixFXUTests
     public async Task TheContextKeepsItsOwnToastAndDialogServicesWhateverTheTestRegistered()
     {
         await using var context = new QuasarUiTestContext(services => services
-            .AddSingleton<IQuasarToastService>(new RecordingToastService())
-            .AddSingleton<IQuasarDialogService>(new RecordingDialogService()));
+            .AddSingleton<IQuasarToastService>(new QuasarRecordingToastService())
+            .AddSingleton<IQuasarDialogService>(new QuasarRecordingDialogService()));
 
         Assert.Same(context.Toasts, context.Services.GetRequiredService<IQuasarToastService>());
         Assert.Same(context.Dialogs, context.Services.GetRequiredService<IQuasarDialogService>());

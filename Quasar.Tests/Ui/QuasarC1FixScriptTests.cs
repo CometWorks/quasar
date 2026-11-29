@@ -9,20 +9,12 @@ namespace Quasar.Tests.Ui;
 /// Review round C1, the host's browser script and stylesheet (quasar-ui.js, quasar-ui.css). No browser runs here, so the
 /// script and stylesheet fixes are pinned by their text, and the markup the script and the selectors rely on is pinned by
 /// rendering the components. These are text pins (the code is read with its comments removed and its white space collapsed,
-/// so a pin in a comment does not count and a reformat does not break one); the browser behaviour itself is proved by the
-/// browser harness.
+/// so a pin in a comment does not count and a reformat does not break one). They are tripwires for the text, not proof that the
+/// code works: the browser behaviour itself is proved by the browser harness.
 /// </summary>
 public sealed class QuasarC1FixScriptTests
 {
-    private static async Task<string> RepositoryTextAsync(params string[] parts)
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "Quasar.sln")))
-            directory = directory.Parent;
-
-        Assert.NotNull(directory);
-        return Code(await File.ReadAllTextAsync(Path.Combine([directory.FullName, .. parts])));
-    }
+    private static Task<string> RepositoryTextAsync(params string[] parts) => QuasarSourceText.ReadCodeAsync(parts);
 
     private static string Code(string text) => QuasarSourceText.Code(text);
 
@@ -187,7 +179,7 @@ public sealed class QuasarC1FixScriptTests
     {
         var script = await ScriptAsync();
 
-        Assert.Contains(Code("if (target.getAttribute('aria-expanded') !== 'true' || !panel || !panel.matches(':popover-open')) {"), script, StringComparison.Ordinal);
+        Assert.Contains(Code("if (target.getAttribute('aria-expanded') !== 'true' || !panel || !popoverOpen(panel)) {"), script, StringComparison.Ordinal);
     }
 
     // C3-9: Ctrl+Home and Ctrl+End in a windowed table go to the same row wherever the table is scrolled.

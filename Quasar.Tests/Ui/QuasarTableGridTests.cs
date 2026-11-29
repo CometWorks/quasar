@@ -224,7 +224,7 @@ public sealed class QuasarTableGridTests
 
         await cut.WaitForAssertionAsync(() => Assert.Equal(2, cut.FindAll("tbody tr").Count));
 
-        Assert.Equal(["Alpha", "Charlie"], cut.FindAll("thead th[scope=col]").Skip(1).Select(th => th.TextContent.Trim()).ToArray(), StringComparer.Ordinal);
+        Assert.Equal(["Alpha", "Charlie"], cut.FindAll("thead th[scope=col]:not(.quasar-compare-corner)").Select(th => th.TextContent.Trim()).ToArray(), StringComparer.Ordinal);
         Assert.True(cut.FindAll("tbody tr")[0].ClassList.Contains("is-different"));
         Assert.False(cut.FindAll("tbody tr")[1].ClassList.Contains("is-different"));
         Assert.Equal("row", cut.FindAll("tbody tr")[0].QuerySelector("th")!.GetAttribute("scope"));
@@ -243,6 +243,6 @@ public sealed class QuasarTableGridTests
 
         await cut.FindAll("tbody th button.quasar-table-sort")[1].ClickAsync();
 
-        Assert.Equal(["Bravo", "Charlie", "Alpha"], cut.FindAll("thead th[scope=col]").Skip(1).Select(th => th.TextContent.Trim()).ToArray(), StringComparer.Ordinal);
+        Assert.Equal(["Bravo", "Charlie", "Alpha"], cut.FindAll("thead th[scope=col]:not(.quasar-compare-corner)").Select(th => th.TextContent.Trim()).ToArray(), StringComparer.Ordinal);
     }
 }

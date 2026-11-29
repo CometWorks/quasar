@@ -4,7 +4,7 @@
 @inject IJSRuntime JS
 @inject IServiceProvider Services
 
-<div @ref="_element" class="@_class" style="@_style" @attributes="_attributes">@ChildContent</div>
+<div @attributes="_attributes" @ref="_element" class="@_class" style="@_style">@ChildContent</div>
 
 @code {
     // "--quasar-grid-spacing:N" for every allowed step count, built once. Only the count is written: the stylesheet turns it
@@ -29,6 +29,7 @@
     private bool _observedFollowWindow;
     private bool _observedReportInitial;
     private bool _wantedObserving;
+    private bool _observeFailureReported;
     private bool _disposed;
 
     /// <summary>
@@ -198,7 +199,10 @@
 
         // Turning the handler off and on again allows one more try after the script was missing.
         if (want && !_wantedObserving)
+        {
             _observer.ResetFailure();
+            _observeFailureReported = false;
+        }
 
         _wantedObserving = want;
 
@@ -227,6 +231,13 @@
             // After a switch between the box and the window the script's first measurement is asked for even without a first
             // report: the band kept from before decides here whether it is a change, so the new mode's band is not swallowed.
             await _observer.ObserveAsync(_element, _followWindow, ReportInitialSize || modeSwitch);
+
+            // Said once: without the page script OnSizeChanged never fires, and nothing else would show why.
+            if (_observer.HasFailed && !_observeFailureReported && !_disposed)
+            {
+                _observeFailureReported = true;
+                Warnings.Error("size-observe", "Quasar QuasarGrid: the page script could not start measuring the grid, so OnSizeChanged will not run.", _observer.Failure);
+            }
         }
     }
 

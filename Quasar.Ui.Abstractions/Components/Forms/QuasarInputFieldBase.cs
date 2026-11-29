@@ -195,7 +195,7 @@ public abstract class QuasarInputFieldBase<T> : QuasarFieldBase<T>
             _resetInBrowser = false;
             try
             {
-                await Js.InvokeVoidAsync("quasarUi.resetInputValue", FieldId, DrawnInputText ?? string.Empty);
+                await Js.InvokeVoidAsync("quasarUi.resetInputValue", CancellationToken.None, FieldId, DrawnInputText ?? string.Empty);
             }
             catch (JSException)
             {
@@ -217,7 +217,7 @@ public abstract class QuasarInputFieldBase<T> : QuasarFieldBase<T>
         _refocus = false;
         try
         {
-            await Js.InvokeVoidAsync("quasarUi.focus", FieldId);
+            await Js.InvokeVoidAsync("quasarUi.focus", CancellationToken.None, FieldId);
         }
         catch (Exception ex) when (ex is JSException or InvalidOperationException or JSDisconnectedException or OperationCanceledException)
         {

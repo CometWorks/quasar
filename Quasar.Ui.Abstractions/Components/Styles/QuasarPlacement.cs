@@ -1,4 +1,6 @@
-namespace Quasar.Ui.Components;
+using Quasar.Ui.Components;
+
+namespace Quasar.Ui;
 
 /// <summary>The side of its trigger on which a floating panel, such as a menu or a tooltip, opens.</summary>
 /// <remarks>

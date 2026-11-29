@@ -23,6 +23,10 @@ public static class QuasarUiServiceCollectionExtensions
     /// A later configured call replaces the previous options; an unconfigured
     /// call keeps the existing options.
     /// </param>
+    /// <exception cref="InvalidOperationException">
+    /// <c>MaxVisibleToasts</c> is below 1, or <c>Position</c> is not one of the <see cref="QuasarToastPosition"/> values.
+    /// Nothing is registered in that case.
+    /// </exception>
     /// <remarks>
     /// <para>
     /// The concrete services are scoped and shared through their public
@@ -34,9 +38,8 @@ public static class QuasarUiServiceCollectionExtensions
     /// <para>
     /// The application must render <c>QuasarDialogHost</c> and
     /// <c>QuasarToastHost</c> once, normally in the shell layout. Without the
-    /// hosts, the services still accept calls but nothing is displayed. A
-    /// shown dialog's result stays pending until a host renders or the
-    /// application is disposed; a toast is tracked but never seen.
+    /// dialog host, a dialog or message box that is asked for is not shown: it completes at
+    /// once as Cancelled and a warning is written to the log. Without the toast host a toast is tracked but never seen.
     /// </para>
     /// </remarks>
     /// <example>
@@ -80,6 +83,8 @@ public static class QuasarUiServiceCollectionExtensions
         configureToasts?.Invoke(toastOptions);
         if (toastOptions.MaxVisibleToasts < 1)
             throw new InvalidOperationException("MaxVisibleToasts must be at least 1.");
+        if (!Enum.IsDefined(toastOptions.Position))
+            throw new InvalidOperationException("Position must be one of the QuasarToastPosition values.");
 
         var gridOptions = new QuasarGridOptions();
         configureGrid?.Invoke(gridOptions);

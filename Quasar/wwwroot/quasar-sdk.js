@@ -58,7 +58,7 @@
         }
     }
 
-    let themeListener, currentBranding;
+    let themeListener, currentBranding, lastNavigatedPath = location.pathname;
     const updateTheme = branding => themeListener?.invokeMethodAsync("ApplyTheme",
         document.querySelector("#quasar-wasm-shell").dataset.theme === "dark", branding);
     window.quasarSdk = Object.freeze({
@@ -73,7 +73,11 @@
             return sdk.connecting ? "connecting" : sdk.transport.path;
         },
         dashboardNavigated() {
-            window.quasarUi?.drawers?.closeOverlays();
+            // Only a move to another page closes the overlay drawers: a page that changes its own query or hash keeps the
+            // drawer it opened, and following a link inside a drawer is closed by the drawer's own click handler.
+            if (location.pathname !== lastNavigatedPath)
+                window.quasarUi?.drawers?.closeOverlays();
+            lastNavigatedPath = location.pathname;
             for (const link of document.querySelectorAll(".quasar-nav-link")) {
                 const active = new URL(link.href).pathname === location.pathname;
                 link.classList.toggle("active", active);

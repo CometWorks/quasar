@@ -1101,10 +1101,9 @@ Quasar 1.7.1 adds a native dialog and toast host with a public contract in
   not a notification. A canceled token also closes a box that is already open.
   Use `ShowAsync<TComponent>` for rich content or more than three choices.
 - A cancellation closes the dialog only while it is still open. If a button was
-  already pressed, that choice wins. A message-box call made before a dialog
-  host is mounted is queued and completes when a host renders and closes the
-  box. If no host ever mounts, the task stays pending until the token is
-  canceled; cancellation completes it with `null`.
+  already pressed, that choice wins. A `Show` or `ShowAsync` call made while no
+  dialog host is mounted is not shown: its reference completes at once as cancelled and a warning is written to the host's log. A message-box call in that state completes at once with `null` (the same as
+  Cancel) and a warning is written to the host's log.
 - The host supplies focus trapping, focus return, Escape/backdrop policy, top-layer
   stacking, scroll locking, accessible roles, and the active palette.
 - Set `QuasarDialogOptions.Modal = false` for a modeless dialog. It uses the
@@ -1178,7 +1177,7 @@ example for each control.
   CSS color text: `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb()` and `rgba()`.
 - Messages and forms: every field built on the kit's field base takes `RequiredMessage` (with `{0}` for the label),
   `ErrorText` with `ErrorSeverity`, `ShowMessages` and `OnValidated`. `QuasarCombobox<T>`, `QuasarCalendar` and
-  `QuasarFileUpload` are not built on it and take none of these; the combobox has `Required`, `Validation` and
+  `QuasarFileUpload` are not built on it and take none of these; the combobox has `Required`, `Validation` (and, with `@bind-Value`, takes the form's model messages) and
   `NoMatchMessage`. Validators can return messages with a severity, and only `Error`
   blocks a field or form. `QuasarForm` takes `OnSubmit`, `OnInvalidSubmit`, `Model` and a form-level `Validation`, and
   waits for async rules before it submits. `QuasarAutocomplete` has built-in no-results, searching and more-results
@@ -1199,11 +1198,13 @@ example for each control.
 - `QuasarTable<T>` also selects rows (`SelectionMode`, `SelectedItems`), shows a
   filter box under the title of a filterable column (`ShowFilters` with
   `Filterable`, `FilterBy` or a `Property`; `LoadData` receives the text in
-  `QuasarTableState.Filters`, keyed by the column's `SortKey`, its property path or its title; a filter commits on change, not while typing), and offers a menu to hide columns
+  `QuasarTableState.Filters`, keyed by the column's `SortKey`, its property path or its title (a column in a `QuasarTableColumnGroup` with neither a `Property` nor a `SortKey` is keyed by the group's title and its own, "Network › In"); a filter commits on change, not while typing), and offers a menu to hide columns
   (`ColumnChooser`). Give every `QuasarTableCell` the `Label` of its column: the menu hides a
   cell together with the column whose title it matches. `RowLabel` names each row's select
   control for screen readers. `SelectedItems` is applied when you pass a different collection,
-  so use `@bind-SelectedItems`.
+  so use `@bind-SelectedItems`. A selected row that is no longer shown (filtered out, on another page, removed) is
+  deselected unless `KeepHiddenSelection` is set. `Label` names a table that has no `Caption`, and the
+  pager takes the name too.
 - `QuasarDrawer` needs no interop of its own: `quasar-ui.js` opens and closes it
   from any `QuasarDrawerToggle`, so it also works before the WebAssembly runtime
   has loaded. On a wide screen it takes the place its layout gives it; the
@@ -1226,7 +1227,8 @@ example for each control.
   classes from `QuasarClasses`.
 - `ReadOnly` on the new controls: the rating shows as a labelled image; the toggle group, slider
   and multi-select render as disabled, because they have no read-only state; the date,
-  time, masked and text fields use the native read-only state. The file upload has no `ReadOnly`;
+  time, masked, one-time-code and text fields use the native read-only state; the colour picker turns its
+  swatches, picker and alpha slider off and makes its text box read-only. The file upload has no `ReadOnly`;
   use `Disabled` to stop it taking files. A non-nullable number field never shows a clear button.
 - Fields do not derive from Blazor's `InputBase<T>`, and they work without an `EditForm`. Bind
   with `@bind-Value`. Inside a `QuasarForm` that has a `Model` or an `EditContext`, a field takes part in model
@@ -1281,7 +1283,7 @@ example for each control.
   not `Errors`, to decide whether a value is acceptable.
 - Tables take either `Items` or `LoadData`; with both, `LoadData` is used and a
   warning is written to the log. `LoadData` receives a
-  `QuasarTableState` (one-based page, page size, sort key, direction) and
+  `QuasarTableState` (one-based page, page size, sort key, direction, filters, tie-breaking sorts; two states are equal when those, filter texts and sort order included, are equal) and
   returns `QuasarTableData<T>`; it is called again on a page, sort, filter or
   `RowsPerPage` change and on `ReloadAsync()`. Rows are matched by position
   unless `RowKey` is set; set it, with a unique value per row, when rows contain

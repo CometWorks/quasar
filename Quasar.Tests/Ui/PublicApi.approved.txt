@@ -61,26 +61,22 @@ class Quasar.Ui.Components.QuasarAutocomplete : Quasar.Ui.Components.QuasarField
   protected override System.Threading.Tasks.Task OnAfterRenderAsync(System.Boolean firstRender)
   protected override System.Void Dispose(System.Boolean disposing)
   protected override System.Void OnParametersSet()
-class Quasar.Ui.Components.QuasarAvatar : Microsoft.AspNetCore.Components.ComponentBase
-  [Parameter CaptureUnmatchedValues] System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> AdditionalAttributes { get; set; }
+class Quasar.Ui.Components.QuasarAvatar : Quasar.Ui.Components.QuasarStyledComponent
   [Parameter] Quasar.Ui.QuasarSize Size { get; set; }
   [Parameter] Quasar.Ui.QuasarTone Tone { get; set; }
   [Parameter] System.Boolean AllowRemoteImage { get; set; }
-  [Parameter] System.String Class { get; set; }
   [Parameter] System.String ImageUrl { get; set; }
   [Parameter] [EditorRequired] System.String Name { get; set; }
   new()
   protected override System.Void OnParametersSet()
-class Quasar.Ui.Components.QuasarAvatarGroup : Microsoft.AspNetCore.Components.ComponentBase
-  [Parameter CaptureUnmatchedValues] System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> AdditionalAttributes { get; set; }
+class Quasar.Ui.Components.QuasarAvatarGroup : Quasar.Ui.Components.QuasarStyledComponent
   [Parameter] Microsoft.AspNetCore.Components.RenderFragment ChildContent { get; set; }
   [Parameter] System.Int32 Extra { get; set; }
-  [Parameter] System.String Class { get; set; }
   [Parameter] System.String ExtraLabel { get; set; }
   [Parameter] [EditorRequired] System.String Label { get; set; }
   new()
-class Quasar.Ui.Components.QuasarBadge : Microsoft.AspNetCore.Components.ComponentBase
-  [Parameter CaptureUnmatchedValues] System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> AdditionalAttributes { get; set; }
+  protected override System.Void OnParametersSet()
+class Quasar.Ui.Components.QuasarBadge : Quasar.Ui.Components.QuasarStyledComponent
   [Parameter] Microsoft.AspNetCore.Components.RenderFragment ChildContent { get; set; }
   [Parameter] Quasar.Ui.QuasarTone Tone { get; set; }
   [Parameter] System.Boolean Dot { get; set; }
@@ -89,10 +85,10 @@ class Quasar.Ui.Components.QuasarBadge : Microsoft.AspNetCore.Components.Compone
   [Parameter] System.Boolean Visible { get; set; }
   [Parameter] System.Int32 Max { get; set; }
   [Parameter] System.Nullable<System.Int32> Count { get; set; }
-  [Parameter] System.String Class { get; set; }
   [Parameter] System.String Label { get; set; }
   [Parameter] System.String Text { get; set; }
   new()
+  protected override System.Void OnParametersSet()
 sealed class Quasar.Ui.Components.QuasarBreadcrumbItem : System.IEquatable<Quasar.Ui.Components.QuasarBreadcrumbItem>
   System.Boolean Equals(Quasar.Ui.Components.QuasarBreadcrumbItem other)
   System.String Href { get; init; }
@@ -133,12 +129,12 @@ class Quasar.Ui.Components.QuasarButton : Microsoft.AspNetCore.Components.Compon
   [Parameter] System.String StartIcon { get; set; }
   [Parameter] System.String Target { get; set; }
   new()
-class Quasar.Ui.Components.QuasarButtonGroup : Microsoft.AspNetCore.Components.ComponentBase
-  [Parameter CaptureUnmatchedValues] System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> AdditionalAttributes { get; set; }
+  protected override System.Void OnParametersSet()
+class Quasar.Ui.Components.QuasarButtonGroup : Quasar.Ui.Components.QuasarStyledComponent
   [Parameter] Microsoft.AspNetCore.Components.RenderFragment ChildContent { get; set; }
-  [Parameter] System.String Class { get; set; }
   [Parameter] [EditorRequired] System.String Label { get; set; }
   new()
+  protected override System.Void OnParametersSet()
 enum Quasar.Ui.Components.QuasarButtonType
   Button = 0
   Submit = 1
@@ -214,6 +210,7 @@ class Quasar.Ui.Components.QuasarChip : Quasar.Ui.Components.QuasarStyledCompone
   [Parameter] Quasar.Ui.QuasarTone Tone { get; set; }
   [Parameter] Quasar.Ui.QuasarVariant Variant { get; set; }
   [Parameter] System.Boolean Disabled { get; set; }
+  [Parameter] System.Boolean ReadOnly { get; set; }
   [Parameter] System.Nullable<System.Boolean> Selected { get; set; }
   [Parameter] System.String CloseLabel { get; set; }
   [Parameter] System.String Icon { get; set; }
@@ -250,6 +247,7 @@ class Quasar.Ui.Components.QuasarCombobox`1<T> : Microsoft.AspNetCore.Components
   [Parameter] System.Boolean Required { get; set; }
   [Parameter] System.Collections.Generic.IEnumerable<Quasar.Ui.Components.QuasarOption<T>> Items { get; set; }
   [Parameter] System.Int32 MaxItems { get; set; }
+  [Parameter] System.Linq.Expressions.Expression<System.Func<T>> ValueExpression { get; set; }
   [Parameter] System.String Class { get; set; }
   [Parameter] System.String Hint { get; set; }
   [Parameter] System.String Id { get; set; }
@@ -258,6 +256,7 @@ class Quasar.Ui.Components.QuasarCombobox`1<T> : Microsoft.AspNetCore.Components
   [Parameter] System.String Placeholder { get; set; }
   [Parameter] T Value { get; set; }
   new()
+  protected override System.Void OnAfterRender(System.Boolean firstRender)
   protected override System.Void OnParametersSet()
 class Quasar.Ui.Components.QuasarCompareTable`1<T> : Quasar.Ui.Components.QuasarDataGrid<T>
   [Parameter] System.Boolean HighlightDifferences { get; set; }
@@ -272,10 +271,10 @@ class Quasar.Ui.Components.QuasarContextMenu : Microsoft.AspNetCore.Components.C
   [Parameter] System.String RegionClass { get; set; }
   [Parameter] [EditorRequired] System.String Label { get; set; }
   new()
-class Quasar.Ui.Components.QuasarCopyablePath : Microsoft.AspNetCore.Components.ComponentBase
+  protected override System.Void OnParametersSet()
+class Quasar.Ui.Components.QuasarCopyablePath : Quasar.Ui.Components.QuasarStyledComponent
   [Parameter] System.Boolean Inline { get; set; }
   [Parameter] System.Boolean ShowValueTooltip { get; set; }
-  [Parameter] System.String Class { get; set; }
   [Parameter] System.String DisplayValue { get; set; }
   [Parameter] System.String FailureMessage { get; set; }
   [Parameter] System.String Label { get; set; }
@@ -321,18 +320,7 @@ class Quasar.Ui.Components.QuasarDataGrid`1<T> : Quasar.Ui.Components.QuasarTabl
   protected override System.Void Dispose(System.Boolean disposing)
 sealed class Quasar.Ui.Components.QuasarDateField : Quasar.Ui.Components.QuasarTemporalField<System.DateOnly>
   new()
-readonly struct Quasar.Ui.Components.QuasarDateRange : System.IEquatable<Quasar.Ui.Components.QuasarDateRange>
-  System.Boolean Equals(Quasar.Ui.Components.QuasarDateRange other)
-  System.Nullable<System.DateOnly> End { get; init; }
-  System.Nullable<System.DateOnly> Start { get; init; }
-  System.Void Deconstruct(out System.Nullable<System.DateOnly> Start, out System.Nullable<System.DateOnly> End)
-  new(System.Nullable<System.DateOnly> Start, System.Nullable<System.DateOnly> End)
-  override System.Boolean Equals(System.Object obj)
-  override System.Int32 GetHashCode()
-  override System.String ToString()
-  static System.Boolean op_Equality(Quasar.Ui.Components.QuasarDateRange left, Quasar.Ui.Components.QuasarDateRange right)
-  static System.Boolean op_Inequality(Quasar.Ui.Components.QuasarDateRange left, Quasar.Ui.Components.QuasarDateRange right)
-class Quasar.Ui.Components.QuasarDateRangeField : Quasar.Ui.Components.QuasarFieldBase<Quasar.Ui.Components.QuasarDateRange>
+class Quasar.Ui.Components.QuasarDateRangeField : Quasar.Ui.Components.QuasarFieldBase<Quasar.Ui.QuasarDateRange>
   [Parameter] System.Func<System.DateOnly, System.Boolean> DisabledDate { get; set; }
   [Parameter] System.Nullable<System.DateOnly> Max { get; set; }
   [Parameter] System.Nullable<System.DateOnly> Min { get; set; }
@@ -341,7 +329,8 @@ class Quasar.Ui.Components.QuasarDateRangeField : Quasar.Ui.Components.QuasarFie
   [Parameter] System.String OrderMessage { get; set; }
   [Parameter] System.String StartLabel { get; set; }
   new()
-  protected override System.Boolean IsEmpty(Quasar.Ui.Components.QuasarDateRange value)
+  protected override System.Boolean IsEmpty(Quasar.Ui.QuasarDateRange value)
+  protected override System.Void OnAfterRender(System.Boolean firstRender)
   protected override System.Void OnParametersSet()
 class Quasar.Ui.Components.QuasarDisclosure : Microsoft.AspNetCore.Components.ComponentBase, System.IDisposable
   System.Void Dispose()
@@ -358,6 +347,7 @@ class Quasar.Ui.Components.QuasarDisclosure : Microsoft.AspNetCore.Components.Co
   protected override System.Void OnInitialized()
   protected override System.Void OnParametersSet()
 class Quasar.Ui.Components.QuasarDivider : Microsoft.AspNetCore.Components.ComponentBase
+  [Parameter CaptureUnmatchedValues] System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> AdditionalAttributes { get; set; }
   [Parameter] System.Boolean Inset { get; set; }
   [Parameter] System.Boolean Vertical { get; set; }
   [Parameter] System.String Class { get; set; }
@@ -374,6 +364,7 @@ class Quasar.Ui.Components.QuasarDrawer : Microsoft.AspNetCore.Components.Compon
   [Parameter] [EditorRequired] System.String Id { get; set; }
   [Parameter] [EditorRequired] System.String Label { get; set; }
   new()
+  protected override System.Void OnParametersSet()
 enum Quasar.Ui.Components.QuasarDrawerSide
   Start = 0
   End = 1
@@ -384,6 +375,7 @@ class Quasar.Ui.Components.QuasarDrawerToggle : Microsoft.AspNetCore.Components.
   [Parameter] System.String Label { get; set; }
   [Parameter] [EditorRequired] System.String For { get; set; }
   new()
+  protected override System.Void OnParametersSet()
 abstract class Quasar.Ui.Components.QuasarFieldBase`1<T> : Quasar.Ui.Components.QuasarStyledComponent, Quasar.Ui.Components.IQuasarField, System.IDisposable
   System.Boolean IsDirty { get; }
   System.Boolean IsValid { get; }
@@ -415,6 +407,7 @@ abstract class Quasar.Ui.Components.QuasarFieldBase`1<T> : Quasar.Ui.Components.
   [Parameter] T Value { get; set; }
   protected System.Boolean HasPendingEdit { get; }
   protected System.Boolean ReserveMessages { get; }
+  protected System.String AriaRequired { get; }
   protected System.String DescribedBy { get; }
   protected System.String FieldClass { get; }
   protected System.String FieldId { get; }
@@ -473,7 +466,7 @@ class Quasar.Ui.Components.QuasarForm : Quasar.Ui.Components.QuasarStyledCompone
   System.Boolean IsValidating { get; }
   System.Collections.Generic.IReadOnlyList<Quasar.Ui.Components.QuasarValidationMessage> Messages { get; }
   System.Collections.Generic.IReadOnlyList<System.String> Errors { get; }
-  System.Threading.Tasks.Task ValidateAsync()
+  System.Threading.Tasks.Task<System.Nullable<System.Boolean>> ValidateAsync()
   System.Void AddError(System.String error)
   System.Void CaptureBaseline()
   System.Void ClearErrors()
@@ -534,9 +527,8 @@ class Quasar.Ui.Components.QuasarGridItem : Quasar.Ui.Components.QuasarStyledCom
 sealed class Quasar.Ui.Components.QuasarGridOptions
   System.Boolean FollowWindow { get; set; }
   new()
-class Quasar.Ui.Components.QuasarIcon : Microsoft.AspNetCore.Components.ComponentBase
+class Quasar.Ui.Components.QuasarIcon : Quasar.Ui.Components.QuasarStyledComponent
   [Parameter] System.Boolean TrustedMarkup { get; set; }
-  [Parameter] System.String Class { get; set; }
   [Parameter] [EditorRequired] System.String Icon { get; set; }
   new()
 class Quasar.Ui.Components.QuasarIconButton : Quasar.Ui.Components.QuasarStyledComponent
@@ -551,6 +543,7 @@ class Quasar.Ui.Components.QuasarIconButton : Quasar.Ui.Components.QuasarStyledC
   [Parameter] [EditorRequired] System.String Icon { get; set; }
   [Parameter] [EditorRequired] System.String Label { get; set; }
   new()
+  protected override System.Void OnParametersSet()
 static class Quasar.Ui.Components.QuasarIcons
   const System.String AccountCircle = "<g><rect fill=\"none\" height=\"24\" width=\"24\"/></g><g><path d=\"M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 4c1.93 0 3.5 1.57 3.5 3.5S13.93 13 12 13s-3.5-1.57-3.5-3.5S10.07 6 12 6zm0 14c-2.03 0-4.43-.82-6.14-2.88C7.55 15.8 9.68 15 12 15s4.45.8 6.14 2.12C16.43 19.18 14.03 20 12 20z\"/></g>"
   const System.String AccountTree = "<path d=\"M0 0h24v24H0z\" fill=\"none\"/><path d=\"M22 11V3h-7v3H9V3H2v8h7V8h2v10h4v3h7v-8h-7v3h-2V8h2v3z\"/>"
@@ -668,22 +661,21 @@ static class Quasar.Ui.Components.QuasarIcons
   const System.String VisibilityOff = "<path d=\"M0 0h24v24H0zm0 0h24v24H0zm0 0h24v24H0zm0 0h24v24H0z\" fill=\"none\"/><path d=\"M12 7c2.76 0 5 2.24 5 5 0 .65-.13 1.26-.36 1.83l2.92 2.92c1.51-1.26 2.7-2.89 3.43-4.75-1.73-4.39-6-7.5-11-7.5-1.4 0-2.74.25-3.98.7l2.16 2.16C10.74 7.13 11.35 7 12 7zM2 4.27l2.28 2.28.46.46C3.08 8.3 1.78 10.02 1 12c1.73 4.39 6 7.5 11 7.5 1.55 0 3.03-.3 4.38-.84l.42.42L19.73 22 21 20.73 3.27 3 2 4.27zM7.53 9.8l1.55 1.55c-.05.21-.08.43-.08.65 0 1.66 1.34 3 3 3 .22 0 .44-.03.65-.08l1.55 1.55c-.67.33-1.41.53-2.2.53-2.76 0-5-2.24-5-5 0-.79.2-1.53.53-2.2zm4.31-.78l3.15 3.15.02-.16c0-1.66-1.34-3-3-3l-.17.01z\"/>"
   const System.String Warning = "<path d=\"M0 0h24v24H0z\" fill=\"none\"/><path d=\"M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z\"/>"
   const System.String Whatshot = "<path d=\"M0 0h24v24H0z\" fill=\"none\"/><path d=\"M13.5.67s.74 2.65.74 4.8c0 2.06-1.35 3.73-3.41 3.73-2.07 0-3.63-1.67-3.63-3.73l.03-.36C5.21 7.51 4 10.62 4 14c0 4.42 3.58 8 8 8s8-3.58 8-8C20 8.61 17.41 3.8 13.5.67zM11.71 19c-1.78 0-3.22-1.4-3.22-3.14 0-1.62 1.05-2.76 2.81-3.12 1.77-.36 3.6-1.21 4.62-2.58.39 1.29.59 2.65.59 4.04 0 2.65-2.15 4.8-4.8 4.8z\"/>"
-class Quasar.Ui.Components.QuasarInlineNotice : Microsoft.AspNetCore.Components.ComponentBase
-  [Parameter CaptureUnmatchedValues] System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> AdditionalAttributes { get; set; }
+class Quasar.Ui.Components.QuasarInlineNotice : Quasar.Ui.Components.QuasarStyledComponent
   [Parameter] Microsoft.AspNetCore.Components.EventCallback OnClose { get; set; }
   [Parameter] Microsoft.AspNetCore.Components.RenderFragment ActionContent { get; set; }
   [Parameter] Microsoft.AspNetCore.Components.RenderFragment ChildContent { get; set; }
   [Parameter] Quasar.Ui.Components.QuasarInlineNoticeVariant Variant { get; set; }
   [Parameter] Quasar.Ui.QuasarSeverity Severity { get; set; }
   [Parameter] System.Boolean Dense { get; set; }
-  [Parameter] System.String Class { get; set; }
+  [Parameter] System.Boolean ShowSeverityIcon { get; set; }
   [Parameter] System.String CloseLabel { get; set; }
   [Parameter] System.String Icon { get; set; }
   [Parameter] System.String Role { get; set; }
   [Parameter] System.String Style { get; set; }
   new()
   protected override System.Void OnAfterRender(System.Boolean firstRender)
-  protected override System.Void OnInitialized()
+  protected override System.Void OnParametersSet()
 enum Quasar.Ui.Components.QuasarInlineNoticeVariant
   Outlined = 0
   Filled = 1
@@ -723,6 +715,7 @@ class Quasar.Ui.Components.QuasarListItem : Microsoft.AspNetCore.Components.Comp
   [Parameter] System.String IconLabel { get; set; }
   [Parameter] System.String Target { get; set; }
   new()
+  protected override System.Void OnParametersSet()
 enum Quasar.Ui.Components.QuasarListSelectionMode
   Single = 0
   Multiple = 1
@@ -768,7 +761,7 @@ class Quasar.Ui.Components.QuasarMenu : Microsoft.AspNetCore.Components.Componen
   [Parameter] Microsoft.AspNetCore.Components.RenderFragment ChildContent { get; set; }
   [Parameter] Microsoft.AspNetCore.Components.RenderFragment TriggerContent { get; set; }
   [Parameter] Quasar.Ui.Components.QuasarAlign Align { get; set; }
-  [Parameter] Quasar.Ui.Components.QuasarPlacement Placement { get; set; }
+  [Parameter] Quasar.Ui.QuasarPlacement Placement { get; set; }
   [Parameter] Quasar.Ui.QuasarSize Size { get; set; }
   [Parameter] Quasar.Ui.QuasarTone Tone { get; set; }
   [Parameter] Quasar.Ui.QuasarVariant Variant { get; set; }
@@ -790,6 +783,7 @@ class Quasar.Ui.Components.QuasarMenu : Microsoft.AspNetCore.Components.Componen
   protected override System.Void OnParametersSet()
 class Quasar.Ui.Components.QuasarMenuItem : Microsoft.AspNetCore.Components.ComponentBase
   [CascadingParameter QuasarMenuPopoverId] System.String PopoverId { get; set; }
+  [Parameter CaptureUnmatchedValues] System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> AdditionalAttributes { get; set; }
   [Parameter] Microsoft.AspNetCore.Components.EventCallback OnClick { get; set; }
   [Parameter] Microsoft.AspNetCore.Components.RenderFragment ChildContent { get; set; }
   [Parameter] System.Boolean Disabled { get; set; }
@@ -845,13 +839,15 @@ class Quasar.Ui.Components.QuasarNumberField`1<T> : Quasar.Ui.Components.QuasarI
   protected override System.Void OnInitialized()
   protected override System.Void OnParametersSet()
   protected override System.Void OnPendingEditDropped()
-class Quasar.Ui.Components.QuasarOperationLoader : Microsoft.AspNetCore.Components.ComponentBase, System.IDisposable
+class Quasar.Ui.Components.QuasarOperationLoader : Quasar.Ui.Components.QuasarStyledComponent, System.IDisposable
   System.Void Dispose()
   [Parameter] System.Nullable<System.Double> Percent { get; set; }
   [Parameter] [EditorRequired] System.String Message { get; set; }
   [Parameter] [EditorRequired] System.String Title { get; set; }
   new()
+  protected override System.Void OnAfterRender(System.Boolean firstRender)
   protected override System.Void OnInitialized()
+  protected override System.Void OnParametersSet()
 sealed class Quasar.Ui.Components.QuasarOption`1<T> : System.IEquatable<Quasar.Ui.Components.QuasarOption<T>>
   System.Boolean Disabled { get; init; }
   System.Boolean Equals(Quasar.Ui.Components.QuasarOption<T> other)
@@ -871,6 +867,7 @@ class Quasar.Ui.Components.QuasarOtpField : Quasar.Ui.Components.QuasarFieldBase
   new()
   protected override System.Boolean IsEmpty(System.String value)
   protected override System.Threading.Tasks.Task OnAfterRenderAsync(System.Boolean firstRender)
+  protected override System.Void OnParametersSet()
 class Quasar.Ui.Components.QuasarPagination : Microsoft.AspNetCore.Components.ComponentBase
   [Parameter CaptureUnmatchedValues] System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> AdditionalAttributes { get; set; }
   [Parameter] Microsoft.AspNetCore.Components.EventCallback<System.Int32> PageChanged { get; set; }
@@ -887,12 +884,8 @@ class Quasar.Ui.Components.QuasarPagination : Microsoft.AspNetCore.Components.Co
   [Parameter] System.String PageLabelFormat { get; set; }
   [Parameter] System.String PreviousLabel { get; set; }
   new()
+  protected override System.Threading.Tasks.Task OnAfterRenderAsync(System.Boolean firstRender)
   protected override System.Void OnParametersSet()
-enum Quasar.Ui.Components.QuasarPlacement
-  Bottom = 0
-  Top = 1
-  Start = 2
-  End = 3
 class Quasar.Ui.Components.QuasarPopover : Microsoft.AspNetCore.Components.ComponentBase, System.IAsyncDisposable
   System.Threading.Tasks.ValueTask DisposeAsync()
   [Parameter CaptureUnmatchedValues] System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> AdditionalAttributes { get; set; }
@@ -900,7 +893,7 @@ class Quasar.Ui.Components.QuasarPopover : Microsoft.AspNetCore.Components.Compo
   [Parameter] Microsoft.AspNetCore.Components.RenderFragment ChildContent { get; set; }
   [Parameter] Microsoft.AspNetCore.Components.RenderFragment TriggerContent { get; set; }
   [Parameter] Quasar.Ui.Components.QuasarAlign Align { get; set; }
-  [Parameter] Quasar.Ui.Components.QuasarPlacement Placement { get; set; }
+  [Parameter] Quasar.Ui.QuasarPlacement Placement { get; set; }
   [Parameter] System.Boolean Disabled { get; set; }
   [Parameter] System.Boolean MatchTriggerWidth { get; set; }
   [Parameter] System.Boolean Open { get; set; }
@@ -917,7 +910,7 @@ class Quasar.Ui.Components.QuasarPopover : Microsoft.AspNetCore.Components.Compo
 class Quasar.Ui.Components.QuasarProgress : Quasar.Ui.Components.QuasarStyledComponent
   [Parameter] System.Boolean Indeterminate { get; set; }
   [Parameter] System.Boolean ShowValueText { get; set; }
-  [Parameter] System.Collections.Generic.IReadOnlyList<Quasar.Ui.Components.QuasarProgressBand> Bands { get; set; }
+  [Parameter] System.Collections.Generic.IReadOnlyList<Quasar.Ui.QuasarProgressBand> Bands { get; set; }
   [Parameter] System.Double Max { get; set; }
   [Parameter] System.Double Min { get; set; }
   [Parameter] System.Double Value { get; set; }
@@ -926,17 +919,6 @@ class Quasar.Ui.Components.QuasarProgress : Quasar.Ui.Components.QuasarStyledCom
   [Parameter] [EditorRequired] System.String Label { get; set; }
   new()
   protected override System.Void OnParametersSet()
-readonly struct Quasar.Ui.Components.QuasarProgressBand : System.IEquatable<Quasar.Ui.Components.QuasarProgressBand>
-  Quasar.Ui.QuasarTone Tone { get; init; }
-  System.Boolean Equals(Quasar.Ui.Components.QuasarProgressBand other)
-  System.Double Limit { get; init; }
-  System.Void Deconstruct(out System.Double Limit, out Quasar.Ui.QuasarTone Tone)
-  new(System.Double Limit, Quasar.Ui.QuasarTone Tone)
-  override System.Boolean Equals(System.Object obj)
-  override System.Int32 GetHashCode()
-  override System.String ToString()
-  static System.Boolean op_Equality(Quasar.Ui.Components.QuasarProgressBand left, Quasar.Ui.Components.QuasarProgressBand right)
-  static System.Boolean op_Inequality(Quasar.Ui.Components.QuasarProgressBand left, Quasar.Ui.Components.QuasarProgressBand right)
 class Quasar.Ui.Components.QuasarRadioGroup`1<T> : Quasar.Ui.Components.QuasarFieldBase<T>
   [Parameter] Quasar.Ui.QuasarLabelPlacement LabelPlacement { get; set; }
   [Parameter] System.Boolean FullWidth { get; set; }
@@ -944,27 +926,18 @@ class Quasar.Ui.Components.QuasarRadioGroup`1<T> : Quasar.Ui.Components.QuasarFi
   [Parameter] System.Nullable<Quasar.Ui.QuasarTone> Tone { get; set; }
   new()
   protected override System.Void OnParametersSet()
-readonly struct Quasar.Ui.Components.QuasarRange : System.IEquatable<Quasar.Ui.Components.QuasarRange>
-  System.Boolean Equals(Quasar.Ui.Components.QuasarRange other)
-  System.Double High { get; init; }
-  System.Double Low { get; init; }
-  System.Void Deconstruct(out System.Double Low, out System.Double High)
-  new(System.Double Low, System.Double High)
-  override System.Boolean Equals(System.Object obj)
-  override System.Int32 GetHashCode()
-  override System.String ToString()
-  static System.Boolean op_Equality(Quasar.Ui.Components.QuasarRange left, Quasar.Ui.Components.QuasarRange right)
-  static System.Boolean op_Inequality(Quasar.Ui.Components.QuasarRange left, Quasar.Ui.Components.QuasarRange right)
-class Quasar.Ui.Components.QuasarRangeSlider : Quasar.Ui.Components.QuasarFieldBase<Quasar.Ui.Components.QuasarRange>
+class Quasar.Ui.Components.QuasarRangeSlider : Quasar.Ui.Components.QuasarFieldBase<Quasar.Ui.QuasarRange>
   [Parameter] System.Boolean ShowValue { get; set; }
   [Parameter] System.Double Max { get; set; }
   [Parameter] System.Double Min { get; set; }
   [Parameter] System.Double Step { get; set; }
   [Parameter] System.Int32 Ticks { get; set; }
+  [Parameter] System.Nullable<Quasar.Ui.QuasarRange> InvalidValue { get; set; }
   [Parameter] System.String MaximumLabel { get; set; }
   [Parameter] System.String MinimumLabel { get; set; }
   [Parameter] System.String Unit { get; set; }
   new()
+  protected override System.Boolean IsEmpty(Quasar.Ui.QuasarRange value)
   protected override System.Threading.Tasks.Task OnAfterRenderAsync(System.Boolean firstRender)
 class Quasar.Ui.Components.QuasarRating : Quasar.Ui.Components.QuasarFieldBase<System.Int32>
   [Parameter] System.Boolean AllowClear { get; set; }
@@ -972,6 +945,7 @@ class Quasar.Ui.Components.QuasarRating : Quasar.Ui.Components.QuasarFieldBase<S
   [Parameter] System.String ClearLabel { get; set; }
   new()
   protected override System.Boolean IsEmpty(System.Int32 value)
+  protected override System.Void OnParametersSet()
 readonly struct Quasar.Ui.Components.QuasarReorderEventArgs : System.IEquatable<Quasar.Ui.Components.QuasarReorderEventArgs>
   System.Boolean Equals(Quasar.Ui.Components.QuasarReorderEventArgs other)
   System.Int32 From { get; init; }
@@ -1006,24 +980,24 @@ class Quasar.Ui.Components.QuasarSelect`1<T> : Quasar.Ui.Components.QuasarFieldB
   [Parameter] System.String EmptyText { get; set; }
   new()
   protected override System.Void OnParametersSet()
-class Quasar.Ui.Components.QuasarSkeleton : Microsoft.AspNetCore.Components.ComponentBase
+class Quasar.Ui.Components.QuasarSkeleton : Quasar.Ui.Components.QuasarStyledComponent
   [Parameter] Quasar.Ui.Components.QuasarSkeletonShape Shape { get; set; }
   [Parameter] System.Int32 Lines { get; set; }
-  [Parameter] System.String Class { get; set; }
   [Parameter] System.String Height { get; set; }
+  [Parameter] System.String Label { get; set; }
   [Parameter] System.String Width { get; set; }
   new()
+  protected override System.Void OnAfterRender(System.Boolean firstRender)
 enum Quasar.Ui.Components.QuasarSkeletonShape
   Text = 0
   Rectangle = 1
   Circle = 2
-class Quasar.Ui.Components.QuasarSkeletonTable : Microsoft.AspNetCore.Components.ComponentBase
-  [Parameter CaptureUnmatchedValues] System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> AdditionalAttributes { get; set; }
+class Quasar.Ui.Components.QuasarSkeletonTable : Quasar.Ui.Components.QuasarStyledComponent
   [Parameter] System.Int32 Columns { get; set; }
   [Parameter] System.Int32 Rows { get; set; }
-  [Parameter] System.String Class { get; set; }
   [Parameter] System.String Label { get; set; }
   new()
+  protected override System.Void OnAfterRender(System.Boolean firstRender)
 class Quasar.Ui.Components.QuasarSlider : Quasar.Ui.Components.QuasarFieldBase<System.Double>
   [Parameter] System.Boolean Immediate { get; set; }
   [Parameter] System.Boolean ShowValue { get; set; }
@@ -1032,8 +1006,10 @@ class Quasar.Ui.Components.QuasarSlider : Quasar.Ui.Components.QuasarFieldBase<S
   [Parameter] System.Double Min { get; set; }
   [Parameter] System.Double Step { get; set; }
   [Parameter] System.Int32 Ticks { get; set; }
+  [Parameter] System.Nullable<System.Double> InvalidValue { get; set; }
   [Parameter] System.String Unit { get; set; }
   new()
+  protected override System.Boolean IsEmpty(System.Double value)
 readonly struct Quasar.Ui.Components.QuasarSortKey : System.IEquatable<Quasar.Ui.Components.QuasarSortKey>
   System.Boolean Descending { get; init; }
   System.Boolean Equals(Quasar.Ui.Components.QuasarSortKey other)
@@ -1045,13 +1021,13 @@ readonly struct Quasar.Ui.Components.QuasarSortKey : System.IEquatable<Quasar.Ui
   override System.String ToString()
   static System.Boolean op_Equality(Quasar.Ui.Components.QuasarSortKey left, Quasar.Ui.Components.QuasarSortKey right)
   static System.Boolean op_Inequality(Quasar.Ui.Components.QuasarSortKey left, Quasar.Ui.Components.QuasarSortKey right)
-class Quasar.Ui.Components.QuasarSpinner : Microsoft.AspNetCore.Components.ComponentBase
+class Quasar.Ui.Components.QuasarSpinner : Quasar.Ui.Components.QuasarStyledComponent
   [Parameter] Quasar.Ui.QuasarSize Size { get; set; }
   [Parameter] Quasar.Ui.QuasarTone Tone { get; set; }
   [Parameter] System.Nullable<System.Double> Value { get; set; }
-  [Parameter] System.String Class { get; set; }
   [Parameter] [EditorRequired] System.String Label { get; set; }
   new()
+  protected override System.Void OnParametersSet()
 sealed class Quasar.Ui.Components.QuasarStableRows`1<T> where T : class
   System.Collections.Generic.List<T> Reuse(System.Collections.Generic.IEnumerable<T> items)
   new(System.Func<T, System.String> key)
@@ -1095,6 +1071,7 @@ class Quasar.Ui.Components.QuasarStepper : Microsoft.AspNetCore.Components.Compo
   [Parameter] System.String StepAnnouncement { get; set; }
   [Parameter] System.String UpcomingLabel { get; set; }
   new()
+  protected override System.Threading.Tasks.Task OnAfterRenderAsync(System.Boolean firstRender)
   protected override System.Void OnParametersSet()
 abstract class Quasar.Ui.Components.QuasarStyledComponent : Microsoft.AspNetCore.Components.ComponentBase
   [Parameter CaptureUnmatchedValues] System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> AdditionalAttributes { get; set; }
@@ -1102,6 +1079,7 @@ abstract class Quasar.Ui.Components.QuasarStyledComponent : Microsoft.AspNetCore
   protected new()
   protected static System.String ToneClass(System.String control, System.Nullable<Quasar.Ui.QuasarTone> tone)
 class Quasar.Ui.Components.QuasarSubmenu : Microsoft.AspNetCore.Components.ComponentBase
+  [Parameter CaptureUnmatchedValues] System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> AdditionalAttributes { get; set; }
   [Parameter] Microsoft.AspNetCore.Components.RenderFragment ChildContent { get; set; }
   [Parameter] System.Boolean Disabled { get; set; }
   [Parameter] System.String Class { get; set; }
@@ -1159,6 +1137,7 @@ abstract class Quasar.Ui.Components.QuasarTableBase`1<T> : Microsoft.AspNetCore.
   [Parameter] System.Boolean Dense { get; set; }
   [Parameter] System.Boolean FixedHeader { get; set; }
   [Parameter] System.Boolean Hover { get; set; }
+  [Parameter] System.Boolean KeepHiddenSelection { get; set; }
   [Parameter] System.Boolean ShowFilters { get; set; }
   [Parameter] System.Boolean ShowPager { get; set; }
   [Parameter] System.Collections.Generic.IEnumerable<T> Items { get; set; }
@@ -1178,6 +1157,7 @@ abstract class Quasar.Ui.Components.QuasarTableBase`1<T> : Microsoft.AspNetCore.
   [Parameter] System.String FilterAllLabel { get; set; }
   [Parameter] System.String FilterAnnouncement { get; set; }
   [Parameter] System.String Height { get; set; }
+  [Parameter] System.String Label { get; set; }
   [Parameter] System.String PageAnnouncement { get; set; }
   [Parameter] System.String PageSizeLabel { get; set; }
   [Parameter] System.String SelectAllLabel { get; set; }
@@ -1198,6 +1178,7 @@ class Quasar.Ui.Components.QuasarTableCell : Microsoft.AspNetCore.Components.Com
   [Parameter] System.String Label { get; set; }
   new()
 class Quasar.Ui.Components.QuasarTableColumnGroup : Microsoft.AspNetCore.Components.ComponentBase
+  [Parameter CaptureUnmatchedValues] System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> AdditionalAttributes { get; set; }
   [Parameter] Microsoft.AspNetCore.Components.RenderFragment ChildContent { get; set; }
   [Parameter] [EditorRequired] System.String Title { get; set; }
   new()
@@ -1205,6 +1186,7 @@ class Quasar.Ui.Components.QuasarTableColumn`1<T> : Microsoft.AspNetCore.Compone
   System.Void Dispose()
   [CascadingParameter] Quasar.Ui.Components.QuasarTableBase<T> Table { get; set; }
   [CascadingParameter] Quasar.Ui.Components.QuasarTableColumnGroup Group { get; set; }
+  [Parameter CaptureUnmatchedValues] System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> AdditionalAttributes { get; set; }
   [Parameter] Microsoft.AspNetCore.Components.RenderFragment<T> CellTemplate { get; set; }
   [Parameter] Quasar.Ui.Components.QuasarAggregate Aggregate { get; set; }
   [Parameter] Quasar.Ui.Components.QuasarAlign Align { get; set; }
@@ -1213,7 +1195,9 @@ class Quasar.Ui.Components.QuasarTableColumn`1<T> : Microsoft.AspNetCore.Compone
   [Parameter] System.Boolean Hideable { get; set; }
   [Parameter] System.Boolean InitialDescending { get; set; }
   [Parameter] System.Boolean Sortable { get; set; }
+  [Parameter] System.Func<T, System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object>> CellAttributes { get; set; }
   [Parameter] System.Func<T, System.Object> SortBy { get; set; }
+  [Parameter] System.Func<T, System.String> CellClass { get; set; }
   [Parameter] System.Func<T, System.String> CellText { get; set; }
   [Parameter] System.Func<T, System.String> FilterBy { get; set; }
   [Parameter] System.Int32 Priority { get; set; }
@@ -1235,19 +1219,18 @@ sealed class Quasar.Ui.Components.QuasarTableData`1<T> : System.IEquatable<Quasa
   override System.String ToString()
   static System.Boolean op_Equality(Quasar.Ui.Components.QuasarTableData<T> left, Quasar.Ui.Components.QuasarTableData<T> right)
   static System.Boolean op_Inequality(Quasar.Ui.Components.QuasarTableData<T> left, Quasar.Ui.Components.QuasarTableData<T> right)
-class Quasar.Ui.Components.QuasarTableHeading : Microsoft.AspNetCore.Components.ComponentBase
-  [Parameter] Microsoft.AspNetCore.Components.RenderFragment Content { get; set; }
-  new()
 enum Quasar.Ui.Components.QuasarTableNarrowLayout
   Scroll = 0
   Stack = 1
 class Quasar.Ui.Components.QuasarTablePager : Microsoft.AspNetCore.Components.ComponentBase
+  [Parameter CaptureUnmatchedValues] System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> AdditionalAttributes { get; set; }
   [Parameter] Microsoft.AspNetCore.Components.EventCallback<System.Int32> PageChanged { get; set; }
   [Parameter] Microsoft.AspNetCore.Components.EventCallback<System.Int32> PageSizeChanged { get; set; }
   [Parameter] System.Collections.Generic.IReadOnlyList<System.Int32> PageSizeOptions { get; set; }
   [Parameter] System.Int32 Page { get; set; }
   [Parameter] System.Int32 PageSize { get; set; }
   [Parameter] System.Int32 TotalItems { get; set; }
+  [Parameter] System.String Caption { get; set; }
   [Parameter] System.String PageSizeLabel { get; set; }
   new()
   protected override System.Void OnParametersSet()
@@ -1265,13 +1248,13 @@ readonly struct Quasar.Ui.Components.QuasarTableState : System.IEquatable<Quasar
   System.String SortKey { get; init; }
   System.Void Deconstruct(out System.Int32 Page, out System.Int32 PageSize, out System.String SortKey, out System.Boolean Descending, out System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Filters, out System.Collections.Generic.IReadOnlyList<Quasar.Ui.Components.QuasarSortKey> AlsoSortBy)
   new(System.Int32 Page, System.Int32 PageSize, System.String SortKey, System.Boolean Descending, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Filters, System.Collections.Generic.IReadOnlyList<Quasar.Ui.Components.QuasarSortKey> AlsoSortBy)
-  new(System.Int32 page, System.Int32 pageSize, System.String sortKey, System.Boolean descending)
   override System.Boolean Equals(System.Object obj)
   override System.Int32 GetHashCode()
   override System.String ToString()
   static System.Boolean op_Equality(Quasar.Ui.Components.QuasarTableState left, Quasar.Ui.Components.QuasarTableState right)
   static System.Boolean op_Inequality(Quasar.Ui.Components.QuasarTableState left, Quasar.Ui.Components.QuasarTableState right)
 class Quasar.Ui.Components.QuasarTableToolbar`1<T> : Microsoft.AspNetCore.Components.ComponentBase
+  [Parameter CaptureUnmatchedValues] System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> AdditionalAttributes { get; set; }
   [Parameter] [EditorRequired] Quasar.Ui.Components.QuasarTableBase<T> Table { get; set; }
   new()
 class Quasar.Ui.Components.QuasarTable`1<T> : Quasar.Ui.Components.QuasarTableBase<T>
@@ -1282,7 +1265,7 @@ class Quasar.Ui.Components.QuasarTabs : Microsoft.AspNetCore.Components.Componen
   [Parameter] Microsoft.AspNetCore.Components.EventCallback<Quasar.Ui.Components.QuasarTabChangingEventArgs> OnTabChanging { get; set; }
   [Parameter] Microsoft.AspNetCore.Components.EventCallback<System.String> ActiveTabChanged { get; set; }
   [Parameter] Microsoft.AspNetCore.Components.EventCallback<System.String> OnClose { get; set; }
-  [Parameter] Quasar.Ui.Components.QuasarPlacement Position { get; set; }
+  [Parameter] Quasar.Ui.QuasarPlacement Position { get; set; }
   [Parameter] System.Boolean GuardDirty { get; set; }
   [Parameter] System.Boolean KeepAlive { get; set; }
   [Parameter] System.Collections.Generic.IReadOnlyList<Quasar.Ui.Components.QuasarTabItem> Tabs { get; set; }
@@ -1292,6 +1275,7 @@ class Quasar.Ui.Components.QuasarTabs : Microsoft.AspNetCore.Components.Componen
   [Parameter] System.String DiscardText { get; set; }
   [Parameter] System.String GuardMessage { get; set; }
   [Parameter] System.String GuardTitle { get; set; }
+  [Parameter] System.String Label { get; set; }
   [Parameter] System.String StayText { get; set; }
   new()
   protected override System.Threading.Tasks.Task OnAfterRenderAsync(System.Boolean firstRender)
@@ -1303,6 +1287,7 @@ class Quasar.Ui.Components.QuasarTemporalField`1<TValue> : Quasar.Ui.Components.
   new()
   protected override System.Threading.Tasks.Task ClearAsync()
   protected override System.Void OnInitialized()
+  protected override System.Void OnParametersSet()
   protected override System.Void OnPendingEditDropped()
 class Quasar.Ui.Components.QuasarTextField : Quasar.Ui.Components.QuasarInputFieldBase<System.String>
   [Parameter] Quasar.Ui.Components.QuasarTextInputType InputType { get; set; }
@@ -1349,7 +1334,7 @@ class Quasar.Ui.Components.QuasarToggleGroup`1<T> : Quasar.Ui.Components.QuasarF
   protected override System.Void OnParametersSet()
 class Quasar.Ui.Components.QuasarTooltip : Quasar.Ui.Components.QuasarStyledComponent
   [Parameter] Microsoft.AspNetCore.Components.RenderFragment ChildContent { get; set; }
-  [Parameter] Quasar.Ui.Components.QuasarPlacement Placement { get; set; }
+  [Parameter] Quasar.Ui.QuasarPlacement Placement { get; set; }
   [Parameter] System.Boolean Arrow { get; set; }
   [Parameter] System.Boolean ShowOnClick { get; set; }
   [Parameter] System.Int32 ShowDelay { get; set; }
@@ -1478,6 +1463,17 @@ readonly struct Quasar.Ui.QuasarColor : System.IEquatable<Quasar.Ui.QuasarColor>
   static System.Boolean TryParse(System.String text, out Quasar.Ui.QuasarColor color)
   static System.Boolean op_Equality(Quasar.Ui.QuasarColor left, Quasar.Ui.QuasarColor right)
   static System.Boolean op_Inequality(Quasar.Ui.QuasarColor left, Quasar.Ui.QuasarColor right)
+readonly struct Quasar.Ui.QuasarDateRange : System.IEquatable<Quasar.Ui.QuasarDateRange>
+  System.Boolean Equals(Quasar.Ui.QuasarDateRange other)
+  System.Nullable<System.DateOnly> End { get; init; }
+  System.Nullable<System.DateOnly> Start { get; init; }
+  System.Void Deconstruct(out System.Nullable<System.DateOnly> Start, out System.Nullable<System.DateOnly> End)
+  new(System.Nullable<System.DateOnly> Start, System.Nullable<System.DateOnly> End)
+  override System.Boolean Equals(System.Object obj)
+  override System.Int32 GetHashCode()
+  override System.String ToString()
+  static System.Boolean op_Equality(Quasar.Ui.QuasarDateRange left, Quasar.Ui.QuasarDateRange right)
+  static System.Boolean op_Inequality(Quasar.Ui.QuasarDateRange left, Quasar.Ui.QuasarDateRange right)
 enum Quasar.Ui.QuasarDialogFocus
   FirstFocusable = 0
   Dialog = 1
@@ -1549,6 +1545,33 @@ enum Quasar.Ui.QuasarLabelPlacement
 enum Quasar.Ui.QuasarOrientation
   Horizontal = 0
   Vertical = 1
+enum Quasar.Ui.QuasarPlacement
+  Bottom = 0
+  Top = 1
+  Start = 2
+  End = 3
+readonly struct Quasar.Ui.QuasarProgressBand : System.IEquatable<Quasar.Ui.QuasarProgressBand>
+  Quasar.Ui.QuasarTone Tone { get; init; }
+  System.Boolean Equals(Quasar.Ui.QuasarProgressBand other)
+  System.Double Limit { get; init; }
+  System.Void Deconstruct(out System.Double Limit, out Quasar.Ui.QuasarTone Tone)
+  new(System.Double Limit, Quasar.Ui.QuasarTone Tone)
+  override System.Boolean Equals(System.Object obj)
+  override System.Int32 GetHashCode()
+  override System.String ToString()
+  static System.Boolean op_Equality(Quasar.Ui.QuasarProgressBand left, Quasar.Ui.QuasarProgressBand right)
+  static System.Boolean op_Inequality(Quasar.Ui.QuasarProgressBand left, Quasar.Ui.QuasarProgressBand right)
+readonly struct Quasar.Ui.QuasarRange : System.IEquatable<Quasar.Ui.QuasarRange>
+  System.Boolean Equals(Quasar.Ui.QuasarRange other)
+  System.Double High { get; init; }
+  System.Double Low { get; init; }
+  System.Void Deconstruct(out System.Double Low, out System.Double High)
+  new(System.Double Low, System.Double High)
+  override System.Boolean Equals(System.Object obj)
+  override System.Int32 GetHashCode()
+  override System.String ToString()
+  static System.Boolean op_Equality(Quasar.Ui.QuasarRange left, Quasar.Ui.QuasarRange right)
+  static System.Boolean op_Inequality(Quasar.Ui.QuasarRange left, Quasar.Ui.QuasarRange right)
 enum Quasar.Ui.QuasarSeverity
   Normal = 0
   Info = 1

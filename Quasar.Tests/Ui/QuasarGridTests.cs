@@ -128,15 +128,11 @@ public sealed partial class QuasarGridTests
     }
 
     [Fact]
-    public async Task ThePlainGridClassFollowsTheThemeStepSizeAndResetsItsOwnValuesForNestedGrids()
+    public async Task TheStylesheetTextPinsThePlainGridClassStepSizeAndTheResetForNestedGrids()
     {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "Quasar.sln")))
-            directory = directory.Parent;
-
-        var root = directory?.FullName ?? throw new InvalidOperationException("Repository root not found.");
-        var css = QuasarSourceText.Code(await File.ReadAllTextAsync(Path.Combine(root, "Quasar", "wwwroot", "quasar-ui.css")));
+        var css = await QuasarSourceText.ReadCodeAsync("Quasar", "wwwroot", "quasar-ui.css");
         var start = css.IndexOf(".quasar-grid {", StringComparison.Ordinal);
+        Assert.True(start >= 0);
         var rule = css[start..css.IndexOf('}', start)];
 
         Assert.Contains("--quasar-grid-spacing: 3;", rule, StringComparison.Ordinal);

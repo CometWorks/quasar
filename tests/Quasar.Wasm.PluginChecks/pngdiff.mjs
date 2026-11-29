@@ -3,7 +3,8 @@
 //
 //   node pngdiff.mjs <current folder> <baseline folder> [--update] [--tolerance 0.005] [--since <ms>] [--engines chromium,firefox]
 //
-// --update copies the current pictures over the baseline, which is how a change is accepted.
+// --update copies the current pictures over the baseline, which is how a change is accepted and how a first baseline is
+// recorded. Without it a picture that has no baseline fails ("no baseline: <name>; record it with --update").
 // --since takes the time a run started, in milliseconds since 1970 (Date.now()). A picture in the current folder
 // written before then is left from an earlier run that used the same folder: it is named and ignored, so it neither
 // stands in for a picture this run did not take nor goes into the baseline. Without --since every picture in the
@@ -129,9 +130,17 @@ async function main() {
     const known = new Set(await readdir(baseline));
     let failures = 0;
     for (const name of pictures) {
-        if (update || !known.has(name)) {
+        if (update) {
             await copyFile(path.join(current, name), path.join(baseline, name));
-            console.log(`${update ? "updated" : "new baseline"}: ${name}`);
+            console.log(`updated: ${name}`);
+            continue;
+        }
+
+        // A picture with no baseline is never adopted silently: a wrong or empty baseline folder would otherwise pass
+        // every picture without comparing anything.
+        if (!known.has(name)) {
+            console.log(`NO BASELINE: no baseline: ${name}; record it with --update`);
+            failures++;
             continue;
         }
 

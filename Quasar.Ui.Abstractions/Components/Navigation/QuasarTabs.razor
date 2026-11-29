@@ -3,8 +3,8 @@
 @implements IDisposable
 @inject IServiceProvider Services
 
-<div class="quasar-tabs @PositionClass @Class" @attributes="AdditionalAttributes">
-    <div class="quasar-tablist" role="tablist" aria-orientation="@(Vertical ? "vertical" : "horizontal")" data-quasar-mirror-keys @onkeydown="OnKeyDownAsync">
+<div @attributes="AdditionalAttributes" class="quasar-tabs @PositionClass @Class">
+    <div class="quasar-tablist" role="tablist" aria-label="@(string.IsNullOrWhiteSpace(Label) ? null : Label)" aria-orientation="@(Vertical ? "vertical" : "horizontal")" data-quasar-mirror-keys @onkeydown="OnKeyDownAsync">
         @for (var index = 0; index < _views.Length; index++)
         {
             var view = _views[index];
@@ -49,7 +49,7 @@
         {
             var view = _views[index];
             var item = view.Item;
-            var active = IsActive(item);
+            var active = index == ActiveIndex;
             @if (active || _visited.Contains(item.Id))
             {
                 <div @key="PanelKey(item.Id, index)"
@@ -134,8 +134,20 @@
     public void Dispose()
     {
         _disposed = true;
-        _lifetime.Cancel();
-        _lifetime.Dispose();
+        try
+        {
+            // Cancel runs the callbacks the page registered on the token (a dialog's) here, and one that throws comes out as an
+            // AggregateException. Removing the tabs must not fail on it.
+            _lifetime.Cancel();
+        }
+        catch (AggregateException failure)
+        {
+            Warnings.Error("Quasar QuasarTabs: a cancellation callback of the unsaved-changes question threw while the tabs were removed.", failure);
+        }
+        finally
+        {
+            _lifetime.Dispose();
+        }
     }
 
     private Task CloseAsync(int position, string id)
@@ -244,11 +256,11 @@
                 id="@view.TabId"
                 class="@(view.Item.Disabled ? "quasar-tab is-disabled" : "quasar-tab")"
                 aria-keyshortcuts="@(OnClose.HasDelegate && !view.Item.Disabled ? "Delete" : null)"
-                aria-selected="@(IsActive(view.Item) ? "true" : "false")"
-                aria-controls="@(IsActive(view.Item) ? view.PanelId : null)"
+                aria-selected="@(position == ActiveIndex ? "true" : "false")"
+                aria-controls="@(position == ActiveIndex ? view.PanelId : null)"
                 aria-disabled="@(view.Item.Disabled ? "true" : null)"
                 aria-describedby="@(view.Tip is null ? null : view.TipId)"
-                tabindex="@(IsActive(view.Item) ? "0" : "-1")"
+                tabindex="@(position == ActiveIndex ? "0" : "-1")"
                 @ref="_buttons[position]"
                 @attributes="FocusAttributes(position)"
                 @onclick="view.Select">
@@ -311,6 +323,19 @@
         if (same)
             return;
 
+        // Tabs are found by their id: the active tab, the kept panels and the close mark all go by it, so a repeated id makes
+        // two tabs the same tab. Said once, when the list changes, not on every render.
+        var seenIds = new HashSet<string>(items.Count, StringComparer.Ordinal);
+        foreach (var item in items)
+        {
+            if (item.Id is null || !seenIds.Add(item.Id))
+            {
+                Warnings.Once("tab-id-repeat",
+                    "Quasar QuasarTabs: two tabs have the same Id (or none). The active tab, a closed tab and kept panels go by the Id, so give every tab its own.");
+                break;
+            }
+        }
+
         _viewsPosition = Position;
         _viewsClosable = closable;
         _viewsCloseFormat = CloseLabelFormat;
@@ -354,8 +379,14 @@
         }
     }
 
-    /// <summary>Tabs rendered in order. Only the active tab's content is rendered.</summary>
+    /// <summary>Tabs rendered in order. Only the active tab's content is rendered, unless <see cref="KeepAlive"/> is set.</summary>
     [Parameter] public IReadOnlyList<QuasarTabItem>? Tabs { get; set; }
+
+    /// <summary>
+    /// Optional accessible name of the tab list, such as "Server settings". It is drawn as <c language="html">aria-label</c>
+    /// on the element with <c language="html">role="tablist"</c>. Give it when the page has more than one set of tabs.
+    /// </summary>
+    [Parameter] public string? Label { get; set; }
 
     /// <summary>
     /// Controlled active tab id. The first tab is used when omitted. Setting it from the page switches the tab
@@ -444,12 +475,26 @@
     // that could not be set up (logged) is off, so it does not turn the arrow keys into focus-only keys either.
     private bool Manual => OnTabChanging.HasDelegate || (GuardDirty && _guardUsable);
 
+    // The place of the active tab, kept between calls: a render asks for it once per tab, so a scan of the list on every
+    // ask would cost the square of the number of tabs. The kept place is used only while the tab there still has the active
+    // id, so a list the page changed is searched again.
+    private int _activeAt = -1;
+
     private int ActiveIndex
     {
         get
         {
-            var found = IndexOfId(_activeId);
-            return found >= 0 ? found : Items.Count == 0 ? -1 : 0;
+            var items = Items;
+            var id = _activeId;
+            if (id is not null && (uint)_activeAt < (uint)items.Count
+                && string.Equals(items[_activeAt].Id, id, StringComparison.Ordinal))
+            {
+                return _activeAt;
+            }
+
+            var found = IndexOfId(id);
+            _activeAt = found;
+            return found >= 0 ? found : items.Count == 0 ? -1 : 0;
         }
     }
 
@@ -461,9 +506,6 @@
             return index < 0 ? null : Items[index];
         }
     }
-
-    private bool IsActive(QuasarTabItem item) =>
-        string.Equals(item.Id, ActiveItem?.Id, StringComparison.Ordinal);
 
     /// <inheritdoc />
     protected override void OnParametersSet()
@@ -541,7 +583,7 @@
     }
 
     // A guard that cannot ask its question is a mistake in the page. It is written to the log when the tabs are drawn and
-    // the guard stays off, so tab changes keep working: a throw would end a Blazor Server user's connection.
+    // the guard stays off, so tab changes keep working: a throw while drawing would fail the page region the tabs sit in.
     private void CheckGuardSetup()
     {
         _guardUsable = false;
@@ -759,6 +801,11 @@
     {
         var items = Items;
         if (items.Count == 0)
+            return;
+
+        // A chord with Ctrl, Alt or Meta belongs to the browser or the screen reader (Alt+Left is history back), and the page
+        // script leaves it alone, so the tab bar does not also act on it.
+        if (args.CtrlKey || args.AltKey || args.MetaKey)
             return;
 
         // The arrows start from the tab that has focus. It is not always the active one: focus can sit on a

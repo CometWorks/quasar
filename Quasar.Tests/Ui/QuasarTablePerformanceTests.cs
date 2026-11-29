@@ -89,20 +89,33 @@ public sealed class QuasarTablePerformanceTests(ITestOutputHelper output)
     {
         var clock = TimeProvider.System;
         var warmUp = await setUp();
-        await action(warmUp);
-        await cleanUp(warmUp);
+        try
+        {
+            await action(warmUp);
+        }
+        finally
+        {
+            await cleanUp(warmUp);
+        }
 
         var times = new List<double>();
         var bytes = new List<double>();
         for (var run = 0; run < runs; run++)
         {
             var state = await setUp();
-            var before = GC.GetTotalAllocatedBytes(precise: true);
-            var started = clock.GetTimestamp();
-            await action(state);
-            times.Add(clock.GetElapsedTime(started).TotalMilliseconds);
-            bytes.Add((GC.GetTotalAllocatedBytes(precise: true) - before) / 1024.0);
-            await cleanUp(state);
+            try
+            {
+                var before = GC.GetTotalAllocatedBytes(precise: true);
+                var started = clock.GetTimestamp();
+                await action(state);
+                times.Add(clock.GetElapsedTime(started).TotalMilliseconds);
+                bytes.Add((GC.GetTotalAllocatedBytes(precise: true) - before) / 1024.0);
+            }
+            finally
+            {
+                // Cleaned up even when the action throws, so a failed run leaves no host behind.
+                await cleanUp(state);
+            }
         }
 
         times.Sort();
@@ -129,7 +142,21 @@ public sealed class QuasarTablePerformanceTests(ITestOutputHelper output)
             await File.AppendAllTextAsync(path, text.ToString());
     }
 
-    [Fact]
+    // The measurement renders 200 x 8 tables many times and asserts no timing, so it runs only on request: set QUASAR_PERF
+    // (or QUASAR_PERF_OUT, which also names a file for the numbers). The suite's default run skips it and says so.
+    private sealed class PerformanceFactAttribute : FactAttribute
+    {
+        public PerformanceFactAttribute()
+        {
+            if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("QUASAR_PERF"))
+                && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("QUASAR_PERF_OUT")))
+            {
+                Skip = "A measurement, not a check: set QUASAR_PERF (or QUASAR_PERF_OUT) to run it.";
+            }
+        }
+    }
+
+    [PerformanceFact]
     public async Task TableCostOfDrawingAndRedrawing()
     {
         await using var context = new BunitContext();

@@ -68,9 +68,9 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
     // priority changes: each part carries its columns' priority class and goes with them. Of the parts of one group, the
     // first with the most important columns shows the title; the others hold it for screen readers only, so a wide screen
     // shows the title once and a narrow one still shows it.
-    internal List<(string? Title, int Count, int Priority, bool ShowsTitle)> GroupHeadings()
+    internal List<(string? Title, int Count, int Priority, bool ShowsTitle, IReadOnlyDictionary<string, object>? Attributes)> GroupHeadings()
     {
-        var runs = new List<(string? Title, int Count, int Priority, bool ShowsTitle)>();
+        var runs = new List<(string? Title, int Count, int Priority, bool ShowsTitle, IReadOnlyDictionary<string, object>? Attributes)>();
         foreach (var column in _ordered)
         {
             if (_hidden.Contains(column.ViewName))
@@ -78,9 +78,9 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
 
             var priority = PriorityClassOf(column);
             if (runs.Count > 0 && string.Equals(runs[^1].Title, column.Group, StringComparison.Ordinal) && runs[^1].Priority == priority)
-                runs[^1] = (runs[^1].Title, runs[^1].Count + 1, priority, false);
+                runs[^1] = (runs[^1].Title, runs[^1].Count + 1, priority, false, runs[^1].Attributes);
             else
-                runs.Add((column.Group, 1, priority, false));
+                runs.Add((column.Group, 1, priority, false, column.GroupAttributes));
         }
 
         // Each group's parts are neighbours: mark the first part with the lowest priority number as the one that shows it.
@@ -97,7 +97,7 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
                     best = index;
             }
 
-            runs[best] = (runs[best].Title, runs[best].Count, runs[best].Priority, true);
+            runs[best] = (runs[best].Title, runs[best].Count, runs[best].Priority, true, runs[best].Attributes);
             start = end + 1;
         }
 
@@ -268,6 +268,20 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
     /// <summary>Optional table caption.</summary>
     [Parameter] public string? Caption { get; set; }
 
+    /// <summary>
+    /// The accessible name of the table, for a table that has no visible caption (or whose caption is not the name you want).
+    /// It is written as <c language="text">aria-label</c> on the table and, with cell navigation, on the focusable wrapper, and
+    /// it names the pager's navigation too. Without it the <see cref="Caption"/> is the name. Leave it blank when neither is set
+    /// and the page names the table another way.
+    /// </summary>
+    [Parameter] public string? Label { get; set; }
+
+    // The name the wrapper and the pager use: the Label, else the Caption, else none.
+    internal string? AccessibleName => TableLabel ?? (string.IsNullOrWhiteSpace(Caption) ? null : Caption.Trim());
+
+    // The name written on the table element itself: only a Label (a Caption already names it through its caption element).
+    internal string? TableLabel => string.IsNullOrWhiteSpace(Label) ? null : Label.Trim();
+
     /// <summary>Uses tighter row spacing.</summary>
     [Parameter] public bool Dense { get; set; }
 
@@ -314,10 +328,21 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
 
     /// <summary>
     /// Adds a leading column of checkboxes (Multiple) or radio buttons (Single) so
-    /// rows can be selected. Selection survives paging and sorting, and is matched
+    /// rows can be selected. A sort goes back to the first page, so only the selected rows that are on that page stay selected after it; paging and filtering deselect the rows they hide too, unless <see cref="KeepHiddenSelection"/> is set. It is matched
     /// by <see cref="RowKey"/> when it is set, otherwise by the row object.
     /// </summary>
     [Parameter] public QuasarTableSelectionMode SelectionMode { get; set; }
+
+    /// <summary>
+    /// What happens to a selected row the table no longer shows (a filter or search hides it, the user goes to another page, a new sort
+    /// or load does not have it, or it was removed). By default such a row is deselected, quietly, and
+    /// <see cref="SelectedItemsChanged"/> reports the smaller selection, so a bulk action never touches rows the user cannot see.
+    /// Set it to true to keep those rows selected. A table that loads rows from a server with <see cref="LoadData"/> only knows the rows it
+    /// has loaded, so give it a <see cref="RowKey"/>: without one a row is matched by its object, and a row that comes back as
+    /// a new object counts as a different row. A scrolling grid that loads blocks from a server drops hidden rows when a sort,
+    /// filter or reload replaces its rows, not while the user scrolls.
+    /// </summary>
+    [Parameter] public bool KeepHiddenSelection { get; set; }
 
     /// <summary>
     /// The selected rows. It is applied when you pass a different collection, so pass a new
@@ -328,8 +353,9 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
 
 
     /// <summary>
-    /// Raised with every selected row when the user changes the selection. That includes rows on other
-    /// pages and rows a filter currently hides, so a bulk action may touch rows that are not on screen.
+    /// Raised with every selected row when the selection changes: the user ticks a row, or the table deselects rows it no longer
+    /// shows. With <see cref="KeepHiddenSelection"/> the list includes rows on other pages and rows a filter hides, so a bulk action may
+    /// touch rows that are not on screen.
     /// </summary>
     [Parameter] public EventCallback<IReadOnlyCollection<T>> SelectedItemsChanged { get; set; }
 
@@ -609,9 +635,15 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
             // totals and differences are worked out again, because they read values a row may have changed in place.
             var rows = LocalRows();
             if (LocalPassStillHolds(rows))
+            {
                 OnDataApplied();
+                if (_selectionApplied && PruneHiddenSelection())
+                    RaisePrunedSelection();
+            }
             else
+            {
                 ApplyLocal(rows);
+            }
         }
         else if (_initialized && EffectivePageSize != _loadedPageSize)
         {
@@ -643,6 +675,25 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
 
         _columns.Add(column);
         _columnsChanged = true;
+        WarnWhenKeyIsShared(column.Key);
+    }
+
+    // Sorting, filtering and the saved filters know a column by its key, so two columns with one key (the same title, with no
+    // Property or SortKey, in different groups) would sort and filter together. The page is told once, and gives one a SortKey.
+    private void WarnWhenKeyIsShared(string key)
+    {
+        var count = 0;
+        foreach (var other in _columns)
+        {
+            if (string.Equals(other.Key, key, StringComparison.Ordinal))
+                count++;
+        }
+
+        if (count > 1 && Warnings.Claim("column-key", key))
+        {
+            Warnings.Warning(
+                $"Quasar {Warnings.Category}: more than one column has the key '{QuasarWarnings.Clean(key)}', so they sort and filter together. Give each a Property or a SortKey of its own.");
+        }
     }
 
     internal void UnregisterColumn(QuasarTableColumnInfo<T> column)
@@ -870,7 +921,7 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
     internal IReadOnlyDictionary<string, object>? RowAttributesFor(T item)
     {
         var attributes = RowAttributes?.Invoke(item);
-        attributes = attributes is not null && attributes.Count > 0 ? DropRefusedRowAttributes(attributes) : null;
+        attributes = attributes is not null && attributes.Count > 0 ? DropRefusedAttributes(attributes, ref _keptRowAttributes, "RowAttributes", "RowClass") : null;
 
         if (!OnRowClick.HasDelegate)
             return attributes;
@@ -892,6 +943,21 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
     }
 
     private Dictionary<string, object>? _rowAttributeScratch;
+    private Dictionary<string, object>? _keptCellAttributes;
+
+    // The extra class of a body cell of a column that has a CellClass. The page's function is called for each cell as the table draws it.
+    internal string? CellClassFor(QuasarTableColumnInfo<T> column, T item) =>
+        column.CellClass is null ? null : column.CellClass(item)?.Trim();
+
+    // The extra attributes of a body cell of a column that has CellAttributes, checked as RowAttributes are. The cell's own class,
+    // data-label and hidden are drawn after them and win.
+    internal IReadOnlyDictionary<string, object>? CellAttributesFor(QuasarTableColumnInfo<T> column, T item)
+    {
+        var attributes = column.CellAttributes?.Invoke(item);
+        return attributes is not null && attributes.Count > 0
+            ? DropRefusedAttributes(attributes, ref _keptCellAttributes, "CellAttributes", "CellClass")
+            : null;
+    }
     private Dictionary<string, object>? _keptRowAttributes;
 
     private const string RowClickEventName = "onquasarrowclick";
@@ -899,12 +965,12 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
 
     // An attribute the table owns, or a name that is not an attribute name, is dropped and written to the log; the row draws
     // with the others. The rows of a page share their attribute names, so the common case, nothing to drop, allocates nothing.
-    private IReadOnlyDictionary<string, object>? DropRefusedRowAttributes(IReadOnlyDictionary<string, object> attributes)
+    private IReadOnlyDictionary<string, object>? DropRefusedAttributes(IReadOnlyDictionary<string, object> attributes, ref Dictionary<string, object>? scratch, string source, string classSource)
     {
         var refused = false;
         foreach (var name in attributes.Keys)
         {
-            if (RefusalOf(name) is not null)
+            if (RefusalOf(name, classSource) is not null)
             {
                 refused = true;
                 break;
@@ -916,39 +982,43 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
 
         // One reused dictionary: the renderer copies the attributes into the row while it draws it, before the next row asks,
         // so a mistake that lasts allocates nothing per row or per render (the same reason the row-click scratch is reused).
-        var kept = _keptRowAttributes ??= new Dictionary<string, object>(StringComparer.Ordinal);
+        var kept = scratch ??= new Dictionary<string, object>(StringComparer.Ordinal);
         kept.Clear();
         foreach (var (name, value) in attributes)
         {
-            var reason = RefusalOf(name);
+            var reason = RefusalOf(name, classSource);
             if (reason is null)
             {
                 kept[name] = value;
                 continue;
             }
 
-            if (Warnings.Claim("attribute", name))
+            if (Warnings.Claim(source == "RowAttributes" ? "attribute" : "cell-attribute", name))
             {
                 Warnings.Warning(
-                    $"Quasar {Warnings.Category}: RowAttributes cannot set '{QuasarWarnings.Clean(name)}' ({reason}). It is left out; the row keeps its other attributes.");
+                    $"Quasar {Warnings.Category}: {source} cannot set '{QuasarWarnings.Clean(name)}' ({reason}). It is left out; the {(source == "RowAttributes" ? "row" : "cell")} keeps its other attributes.");
             }
         }
 
         return kept.Count > 0 ? kept : null;
     }
 
-    private static string? RefusalOf(string name)
+    private static string? RefusalOf(string name, string classSource)
     {
         if (QuasarTableStatics.ReservedRowAttributes.Contains(name)
             || name.AsSpan().StartsWith("data-quasar-", StringComparison.OrdinalIgnoreCase)
-            || name.AsSpan().StartsWith("__internal_", StringComparison.OrdinalIgnoreCase)
-            || (name.Length > 2 && name.AsSpan().StartsWith("on", StringComparison.OrdinalIgnoreCase)))
+            || name.AsSpan().StartsWith("__internal_", StringComparison.OrdinalIgnoreCase))
         {
-            return "the table owns that attribute; use RowClass to add classes";
+            return $"the table owns that attribute; use {classSource} to add classes";
         }
 
+        // Every name that starts with "on" is refused, so no event handler can be written in as an attribute. That also
+        // covers a name that is no event, such as "online", and the message says so.
+        if (name.Length > 2 && name.AsSpan().StartsWith("on", StringComparison.OrdinalIgnoreCase))
+            return $"a name that starts with 'on' is refused, because it could be an event handler; use {classSource} to add classes";
+
         if (QuasarTableStatics.PresentationalRowAttributes.Contains(name))
-            return "the table owns the look of its rows; use RowClass and a CSS class";
+            return $"the table owns the look of its rows; use {classSource} and a CSS class";
 
         if (QuasarTableStatics.GridOnlyRowAttributes.Contains(name))
             return "it is not valid on a row of a table; the row's checkbox shows selection, and the button that opens a detail row carries aria-expanded";
@@ -1087,12 +1157,85 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
         return false;
     }
 
+    // Deselects the rows the table does not show now, unless the page asked to keep them. "Shown" is the rows the table holds after
+    // a filter, search, sort and page: _items (a local table keeps every filtered row of a scrolling grid there), and a server
+    // window's loaded blocks. A row that is still shown but is now a different object (same RowKey) is refreshed to it. Returns
+    // true when the selection got smaller; the caller then raises SelectedItemsChanged through RaisePrunedSelection.
+    internal bool PruneHiddenSelection()
+    {
+        if (KeepHiddenSelection || SelectionMode == QuasarTableSelectionMode.None || _selected.Count == 0)
+            return false;
+
+        // One pass over the rows shown, so a large selection and a large table do not cost one scan per selected row.
+        var shown = new Dictionary<object, T>();
+        foreach (var item in ShownRows())
+        {
+            if (SelectionKeyOf(item) is { } shownKey)
+                shown[shownKey] = item;
+        }
+
+        List<object>? gone = null;
+        List<(object Key, T Row)>? fresh = null;
+        foreach (var (key, selected) in _selected)
+        {
+            if (shown.TryGetValue(key, out var current))
+            {
+                if (!ReferenceEquals(current, selected))
+                    (fresh ??= []).Add((key, current));
+            }
+            else
+            {
+                (gone ??= []).Add(key);
+            }
+        }
+
+        if (fresh is not null)
+        {
+            foreach (var (key, row) in fresh)
+                _selected[key] = row;
+        }
+
+        if (gone is null)
+            return false;
+
+        foreach (var key in gone)
+            _selected.Remove(key);
+
+        return true;
+    }
+
+    // The rows the table shows now: the rows of this render (a paged table's page, or every filtered row of a local scrolling
+    // grid). A grid that loads blocks from a server adds the blocks it holds.
+    internal virtual IEnumerable<T> ShownRows() => _items;
+
+    // Tells the page the selection got smaller after PruneHiddenSelection. The table is drawing or loading when it prunes, so the
+    // callback runs after that, and a handler that throws is logged and does not end the connection.
+    internal void RaisePrunedSelection()
+    {
+        Announce(SelectionAnnouncement, "{0} selected", _selected.Count.ToString(System.Globalization.CultureInfo.CurrentCulture));
+        _ = InvokeAsync(async () =>
+        {
+            try
+            {
+                await SelectedItemsChanged.InvokeAsync(_selected.Values.ToList());
+            }
+            catch (Exception ex)
+            {
+                Warnings.Error($"Quasar {Warnings.Category}: the SelectedItemsChanged handler threw.", ex);
+            }
+        });
+    }
+
+    // Set when the page passed a new SelectedItems, so a local table prunes it against the rows it shows even when its rows did not change.
+    internal bool _selectionApplied;
+
     internal void SyncSelectionFromParameter()
     {
         if (SelectedItems is null || ReferenceEquals(SelectedItems, _appliedSelection))
             return;
 
         _appliedSelection = SelectedItems;
+        _selectionApplied = true;
         _selected.Clear();
         foreach (var item in SelectedItems)
         {
@@ -1143,10 +1286,12 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
             var state = PageSelectionState;
             if (!string.Equals(state, _syncedSelectAll, StringComparison.Ordinal))
             {
-                _syncedSelectAll = state;
                 try
                 {
                     await Js.InvokeVoidAsync("quasarUi.setIndeterminate", CancellationToken.None, _selectAllId, state == "mixed");
+
+                    // Recorded only once the script has taken it, so a failed call is tried again by the next render.
+                    _syncedSelectAll = state;
                 }
                 catch (Exception ex) when (ex is JSException or InvalidOperationException or JSDisconnectedException or OperationCanceledException)
                 {
@@ -1368,8 +1513,13 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
     /// Records that <paramref name="owner"/> can sort by <paramref name="key"/>. The selector sorts in-memory rows; it is
     /// null when <see cref="LoadData"/> sorts.
     /// </summary>
-    internal void RegisterSort(object owner, string key, Func<T, object?>? selector) =>
+    internal void RegisterSort(object owner, string key, Func<T, object?>? selector)
+    {
+        if (_sorters.TryGetValue(key, out var existing) && !ReferenceEquals(existing.Owner, owner))
+            WarnWhenKeyIsShared(key);
+
         _sorters[key] = new SortRegistration(owner, selector);
+    }
 
     /// <summary>
     /// Withdraws <paramref name="owner"/>'s registration of <paramref name="key"/>. When the active sort uses that key and
@@ -1510,7 +1660,15 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
         if (RowKey is null)
             return index;
 
-        var key = item is null ? null : RowKey(item);
+        return KeyFor(item is null ? null : RowKey(item), index);
+    }
+
+    // The same, for a key the caller already asked RowKey for, so a table that draws a row's key in several places asks once.
+    internal object KeyFor(string? key, int index)
+    {
+        if (RowKey is null)
+            return index;
+
         if (key is not null && _drawnKeys.Add(key))
             return key;
 
@@ -1543,6 +1701,9 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
     {
         ApplyLocalCore(rows);
         OnDataApplied();
+        _selectionApplied = false;
+        if (PruneHiddenSelection())
+            RaisePrunedSelection();
     }
 
     // The in-memory rows as a list, read once per pass: a list as it is, any other sequence copied.
@@ -1772,6 +1933,11 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
         if (_disposed)
             return;
 
+        // Only a window onto a server uses the keep-rows mark (it reads and clears it in LoadWindowAsync). A reload that no
+        // window reads must not leave it set, or a window turned on later would show the rows of the old sort.
+        if (LoadData is null || Rich is not { Windowed: true })
+            _keepRows = false;
+
         if (LoadData is null)
         {
             ApplyLocal();
@@ -1795,7 +1961,9 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
             return;
 
         _loading = true;
-        StateHasChanged();
+
+        // Said through the live region that is always in the page: one that is inserted together with its text is often not read out.
+        Announce(null, "Loading");
 
         try
         {
@@ -1816,6 +1984,9 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
             _items = data.Items;
             _totalItems = Math.Max(0, data.TotalItems);
             OnDataApplied();
+            _selectionApplied = false;
+            if (PruneHiddenSelection())
+                RaisePrunedSelection();
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {

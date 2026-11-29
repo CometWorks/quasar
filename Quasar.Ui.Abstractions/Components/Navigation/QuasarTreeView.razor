@@ -1,14 +1,15 @@
 @namespace Quasar.Ui.Components
 @typeparam T
+@using Microsoft.AspNetCore.Components.Rendering
 @inject IServiceProvider QuasarServices
 
-<ul class="quasar-tree @Class"
+<ul @attributes="AdditionalAttributes"
+    class="quasar-tree @Class"
     role="tree"
-    aria-label="@Label"
+    aria-label="@(string.IsNullOrWhiteSpace(Label) ? null : Label)"
     data-quasar-capture-keys="tree"
     data-quasar-mirror-keys
-    @onkeydown="OnKeyDownAsync"
-    @attributes="AdditionalAttributes">
+    @onkeydown="OnKeyDownAsync">
     @{
         var roots = RootList();
         _nodeCount = 0;
@@ -18,7 +19,7 @@
     }
     @for (var index = 0; index < roots.Count; index++)
     {
-        @Node(roots[index], 1, index + 1, roots.Count)
+        Node(__builder, roots[index], 1, index + 1, roots.Count);
     }
 </ul>
 
@@ -120,6 +121,12 @@
     /// <inheritdoc />
     protected override void OnParametersSet()
     {
+        if (string.IsNullOrWhiteSpace(Label))
+        {
+            Warnings.Once("label",
+                "Quasar QuasarTreeView: Label is blank. It is the accessible name of the tree, so screen readers cannot name it.");
+        }
+
         if (!_seeded)
         {
             _seeded = true;
@@ -140,11 +147,18 @@
 
         // The tab stop stays on a shown item. A test on the found item would never see "not found" when T is a value type
         // (its default is not null), so the test asks whether the key is shown.
-        var roots = RootList();
-        if (_focusKey is null || !IsShown(_focusKey))
-            _focusKey = SelectedKey is not null && IsShown(SelectedKey)
-                ? SelectedKey
-                : roots.Count > 0 ? Key(roots[0]) : null;
+        // One walk of the open items answers both questions; asking IsShown for each key would walk the whole tree, and call the
+        // page's Children, once per key.
+        var shown = new HashSet<string>(StringComparer.Ordinal);
+        string? firstRoot = null;
+        foreach (var entry in Visible())
+        {
+            shown.Add(entry.Key);
+            firstRoot ??= entry.Key;
+        }
+
+        if (_focusKey is null || !shown.Contains(_focusKey))
+            _focusKey = SelectedKey is not null && shown.Contains(SelectedKey) ? SelectedKey : firstRoot;
     }
 
     /// <inheritdoc />
@@ -225,12 +239,12 @@
             await OnExpand.InvokeAsync(item);
     }
 
-    private async Task CheckAsync(T item)
+    private async Task CheckAsync(T item, bool knownShown = false)
     {
         // A click on an earlier handler id or a forged event can name an item the tree no longer shows, or arrive after the
-        // checkboxes were turned off.
+        // checkboxes were turned off. The key handler has just walked the open items and passes what it found.
         var key = Key(item);
-        if (!ShowCheckboxes || !IsShown(key))
+        if (!ShowCheckboxes || (!knownShown && !IsShown(key)))
             return;
 
         if (!_checked.Remove(key))
@@ -273,7 +287,10 @@
         return new QuasarDrawnPosition(position);
     }
 
-    private RenderFragment Node(T item, int level, int position, int size) => builder =>
+    // Writes one row and its open children straight into the builder. A row drawn through AddContent(RenderFragment) would sit in
+    // a region frame of its own, and Blazor's diff would not match the rows' keys across a change of the siblings: every row
+    // after the first change would be drawn again, losing its focus and state.
+    private void Node(RenderTreeBuilder builder, T item, int level, int position, int size)
     {
         var key = Key(item);
         if (++_nodeCount > MaxNodes)
@@ -364,13 +381,13 @@
             _path.Add(key);
             SiblingKeys(level + 1).Clear();
             for (var index = 0; index < children.Count; index++)
-                builder.AddContent(39, Node(children[index], level + 1, index + 1, children.Count));
+                Node(builder, children[index], level + 1, index + 1, children.Count);
             _path.Remove(key);
             builder.CloseElement();
         }
 
         builder.CloseElement();
-    };
+    }
 
     // The items a keyboard user can reach, in order: every item whose parents are all open.
     private List<(T Item, string Key, string? Parent, int Level)> Visible()
@@ -469,6 +486,11 @@
 
     private async Task OnKeyDownAsync(KeyboardEventArgs args)
     {
+        // A chord with Ctrl, Alt or Meta belongs to the browser or the screen reader (Alt+Left is history back), and the page
+        // script leaves it alone, so the tree does not also act on it.
+        if (args.CtrlKey || args.AltKey || args.MetaKey)
+            return;
+
         var visible = Visible();
         var current = visible.FindIndex(entry => string.Equals(entry.Key, _focusKey, StringComparison.Ordinal));
         if (current < 0)
@@ -507,7 +529,7 @@
                     target = parent;
                 break;
             case " " when ShowCheckboxes:
-                await CheckAsync(item);
+                await CheckAsync(item, knownShown: true);
                 return;
             case "Enter":
             case " ":

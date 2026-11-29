@@ -65,7 +65,7 @@ public sealed class QuasarFieldBaseTests
         cut.Render(parameters => parameters
             .Add(p => p.Value, ["a"])
             .Add(p => p.Validation, validator));
-        await cut.InvokeAsync(() => Task.CompletedTask);
+        await QuasarFieldClock.DrainAsync(cut);
 
         Assert.Equal(1, runs);
         Assert.False(cut.Instance.IsDirty);

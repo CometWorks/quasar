@@ -16,6 +16,7 @@
     @if (Multiline)
     {
         <textarea
+                  @attributes="AttributesWithoutStyle"
                   id="@FieldId"
                   rows="@Lines"
                   placeholder="@Placeholder"
@@ -25,12 +26,12 @@
                   class="@(AutoGrow ? "quasar-input-autogrow" : null)"
                   style="@JoinStyle(AutoGrow && MaxLines > 0 ? "--quasar-input-max-lines:" + MaxLines.ToString(System.Globalization.CultureInfo.InvariantCulture) : null)"
                   aria-invalid="@(Errors.Count > 0 ? "true" : null)"
+                  aria-required="@AriaRequired"
                   aria-describedby="@DescribedBy"
                   value="@CurrentValue"
                   @oninput="InputHandler"
                   @onchange="OnChangeAsync"
-                  @onblur="OnBlurAsync"
-                  @attributes="AttributesWithoutStyle"></textarea>
+                  @onblur="OnBlurAsync"></textarea>
     }
     else
     {
@@ -102,6 +103,7 @@
 
     private RenderFragment SingleLineInput =>
         @<input
+                @attributes="AdditionalAttributes"
                 id="@FieldId"
                 type="@TypeAttribute"
                 placeholder="@Placeholder"
@@ -110,12 +112,12 @@
                 maxlength="@MaxLength"
                 autocomplete="@Autocomplete"
                 aria-invalid="@(Errors.Count > 0 ? "true" : null)"
+                aria-required="@AriaRequired"
                 aria-describedby="@DescribedBy"
                 value="@CurrentValue"
                 @oninput="InputHandler"
                 @onchange="OnChangeAsync"
-                @onblur="OnBlurAsync"
-                @attributes="AdditionalAttributes" />;
+                @onblur="OnBlurAsync" />;
 
     // An empty callback registers no event, so a field that is not Immediate sends
     // nothing to the server while the user types.

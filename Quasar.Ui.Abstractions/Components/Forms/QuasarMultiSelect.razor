@@ -12,12 +12,14 @@
             @if (Required)
             {
                 <span class="quasar-input-required" aria-hidden="true">*</span>
+                <span class="quasar-sr-only">@QuasarRequiredText.RequiredWord</span>
             }
         </label>
     }
 
     <QuasarPopover TriggerId="@FieldId"
                    Label="@ListName"
+                   TriggerLabel="@TriggerName"
                    Disabled="@(Disabled || ReadOnly)"
                    MatchTriggerWidth="true"
                    TriggerClass="quasar-multiselect-trigger"
@@ -90,6 +92,10 @@
     private const string SummaryClass = "quasar-multiselect-summary";
     private const string SummaryPlaceholderClass = "quasar-multiselect-summary is-placeholder";
     private const int CachedToggles = 4096;
+
+    // A radio group's legend, a rating, a toggle group and the multiple-choice button have a fallback name ("Options", "Rating",
+    // "Choices"), the date range names its two dates and the range slider names its thumbs, so none needs a Label to be named.
+    internal override bool NeedsAccessibleName => false;
 
     // The change handlers of the options are made once for a list of options, not on every render.
     private (T Value, EventCallback<ChangeEventArgs> Toggle)[] _toggles = [];
@@ -181,6 +187,29 @@
     [Parameter] public string CountText { get; set; } = "{0} selected";
 
     private string ListName => string.IsNullOrWhiteSpace(Label) ? (ChoicesLabel ?? "Choices") : Label;
+
+    // With a Label, the label element names the trigger button. Without one the button takes the list's name, so a screen reader
+    // does not hear only "None selected, button". The popover draws its own aria-label after the page's extra attributes, so
+    // the page's aria-label is handed to it here, and a page that names the field with aria-labelledby keeps that name.
+    private string? TriggerName
+    {
+        get
+        {
+            var named = false;
+            if (AdditionalAttributes is { } extra)
+            {
+                foreach (var (key, value) in extra)
+                {
+                    if (string.Equals(key, "aria-label", StringComparison.OrdinalIgnoreCase) && value is string text && !string.IsNullOrWhiteSpace(text))
+                        return text;
+
+                    named |= string.Equals(key, "aria-labelledby", StringComparison.OrdinalIgnoreCase);
+                }
+            }
+
+            return string.IsNullOrWhiteSpace(Label) && !named ? ListName : null;
+        }
+    }
 
     // The ids depend only on the field id, so they are made when it changes and not on every render.
     private string SummaryId
@@ -359,7 +388,7 @@
         _shownMixed = _allMixed;
         try
         {
-            await Js.InvokeVoidAsync("quasarUi.setIndeterminate", SelectAllId, _allMixed);
+            await Js.InvokeVoidAsync("quasarUi.setIndeterminate", CancellationToken.None, SelectAllId, _allMixed);
         }
         catch (Exception ex) when (ex is JSException or InvalidOperationException or JSDisconnectedException or OperationCanceledException)
         {

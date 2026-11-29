@@ -1,7 +1,9 @@
 @namespace Quasar.Ui.Components
 @using Quasar.Ui
+@inherits QuasarStyledComponent
 
-<span class="quasar-badge-host @Class" @attributes="AdditionalAttributes">
+@* The extra attributes come first, so the control's own class wins over a class passed with them. *@
+<span @attributes="AdditionalAttributes" class="quasar-badge-host @Class">
     @ChildContent
     @if (Visible && (Dot || !string.IsNullOrEmpty(DisplayText)))
     {
@@ -47,12 +49,17 @@
     /// <summary>Places the badge beside its content instead of over its corner.</summary>
     [Parameter] public bool Inline { get; set; }
 
-    /// <summary>Additional class applied to the wrapper.</summary>
-    [Parameter] public string? Class { get; set; }
-
-    /// <summary>Additional attributes forwarded to the wrapper.</summary>
-    [Parameter(CaptureUnmatchedValues = true)]
-    public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        base.OnParametersSet();
+        if (Count is < 0)
+            Warnings.Once("count", "Quasar QuasarBadge: Count is negative and is treated as 0.");
+        if (Max < 1)
+            Warnings.Once("max", "Quasar QuasarBadge: Max is less than 1 and is treated as 1.");
+        if (Visible && (Dot || !string.IsNullOrEmpty(DisplayText)) && string.IsNullOrWhiteSpace(Label))
+            Warnings.Once("label", "Quasar QuasarBadge: the badge is shown without a Label, so assistive technology does not read it. Give it a Label such as \"3 unread alerts\".");
+    }
 
     private string? DisplayText
     {
@@ -60,10 +67,13 @@
         {
             if (!string.IsNullOrEmpty(Text))
                 return Text;
-            if (Count is not { } count || (count == 0 && !ShowZero))
+            // A count under 0 is a mistake in the page, and reads as 0; a Max under 1 reads as 1.
+            if (Count is not { } count || (Math.Max(count, 0) == 0 && !ShowZero))
                 return null;
-            return count > Max
-                ? string.Create(System.Globalization.CultureInfo.CurrentCulture, $"{Max}+")
+            count = Math.Max(count, 0);
+            var max = Math.Max(Max, 1);
+            return count > max
+                ? string.Create(System.Globalization.CultureInfo.CurrentCulture, $"{max}+")
                 : count.ToString(System.Globalization.CultureInfo.CurrentCulture);
         }
     }

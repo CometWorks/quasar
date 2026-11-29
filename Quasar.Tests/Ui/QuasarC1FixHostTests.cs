@@ -97,7 +97,7 @@ public sealed class QuasarC1FixHostTests
     [Fact]
     public void ARecordingToastServiceMadeOnItsOwnUsesTheSystemClock()
     {
-        var service = new RecordingToastService();
+        var service = new QuasarRecordingToastService();
         var before = TimeProvider.System.GetUtcNow();
         service.Add("Now");
         var after = TimeProvider.System.GetUtcNow();

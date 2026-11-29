@@ -25,18 +25,26 @@ public sealed class QuasarFieldExtrasTests
     [Fact]
     public async Task CounterFollowsTheTextWhileTypingBeforeItIsCommitted()
     {
-        // On a fake clock the commit pause never passes, so the counter below can only come from the uncommitted text.
-        var committed = new List<string>();
-        await using var context = QuasarFieldClock.Context(out _);
+        // An Immediate field commits after a short pause. On a fake clock the pause does not pass until the test moves it, so the
+        // counter below can only come from the uncommitted text.
+        var committed = new QuasarSyncList<string>();
+        await using var context = QuasarFieldClock.Context(out var time);
         using var cut = context.Render<QuasarTextField>(p => p
+            .Add(x => x.Immediate, true)
             .Add(x => x.MaxLength, 10)
             .Add(x => x.ShowCounter, true)
             .Add(x => x.ValueChanged, EventCallback.Factory.Create<string>(this, committed.Add)));
 
         await cut.Find("input").InputAsync("abcd");
 
+        await QuasarFieldClock.DrainAsync(cut);
+
         Assert.Equal("4 / 10", cut.Find(".quasar-input-counter").TextContent);
-        Assert.Empty(committed);
+        Assert.Equal(0, committed.Count);
+
+        // The positive control: once the pause passes, the same text is committed, so the zero above was the pause.
+        time.Advance(TimeSpan.FromMinutes(1));
+        await cut.WaitForAssertionAsync(() => Assert.Equal(["abcd"], committed.Snapshot()));
     }
 
     [Fact]
@@ -102,7 +110,7 @@ public sealed class QuasarFieldExtrasTests
     [Fact]
     public async Task NumberInCultureModeReadsAndShowsThatCulture()
     {
-        var german = CultureInfo.GetCultureInfo("de-DE");
+        var german = QuasarTestCultures.Get("de-DE");
         double value = 0;
         await using var context = new BunitContext();
         using var cut = context.Render<QuasarNumberField<double>>(p => p
@@ -225,14 +233,18 @@ public sealed class QuasarFieldExtrasTests
             .Add(x => x.IndeterminateChanged, EventCallback.Factory.Create<bool>(this, _ => cleared++))
             .Add(x => x.ValueChanged, EventCallback.Factory.Create<bool>(this, next => value = next)));
 
-        Assert.Equal("mixed", cut.Find("input").GetAttribute("aria-checked"));
-        Assert.Contains(context.JSInterop.Invocations, call => call.Identifier == "quasarUi.setIndeterminate");
+        // The mixed state is the input's indeterminate property, set by the script; a native checkbox gets no aria-checked.
+        Assert.Contains(context.JSInterop.Invocations, call => call.Identifier == "quasarUi.setIndeterminate" && Equals(call.Arguments[1], true));
+        Assert.Null(cut.Find("input").GetAttribute("aria-checked"));
 
         await cut.Find("input").ChangeAsync(true);
 
         Assert.Equal(1, cleared);
         Assert.True(value);
         Assert.Null(cut.Find("input").GetAttribute("aria-checked"));
+        await cut.WaitForAssertionAsync(() => Assert.Contains(
+            context.JSInterop.Invocations,
+            call => call.Identifier == "quasarUi.setIndeterminate" && Equals(call.Arguments[1], false)));
     }
 
     [Fact]

@@ -87,7 +87,7 @@ export async function checkUiExtras(page, prefix) {
     await page.getByRole("heading", { name: "Native UI extras (test plugin)" }).waitFor({ timeout: 15000 });
     await shot("01-initial", { fullPage: true });
 
-    console.log("  extras tooltips ({engine})".replace("{engine}", engine));
+    console.log(`  extras tooltips (${engine})`);
     // Tooltip placement: below, and at the end, with a delay.
     const bottomButton = page.getByRole("button", { name: "Bottom tip" });
     await bottomButton.hover();
@@ -106,7 +106,7 @@ export async function checkUiExtras(page, prefix) {
         "An end tooltip must sit after its control");
     await page.mouse.move(0, 0);
 
-    console.log("  extras menu ({engine})".replace("{engine}", engine));
+    console.log(`  extras menu (${engine})`);
     // Menu opening upward, then a submenu by keyboard and a pick.
     const trigger = page.getByRole("button", { name: "Actions", exact: true });
     await trigger.click();
@@ -121,7 +121,7 @@ export async function checkUiExtras(page, prefix) {
     await deep.click();
     await waitForState("item=deep");
 
-    console.log("  extras context menu ({engine})".replace("{engine}", engine));
+    console.log(`  extras context menu (${engine})`);
     // Context menu at the pointer.
     const region = page.locator("#context-region");
     const regionBox = await region.boundingBox();
@@ -133,7 +133,7 @@ export async function checkUiExtras(page, prefix) {
     await contextItem.click();
     await waitForState("item=context");
 
-    console.log("  extras sheet ({engine})".replace("{engine}", engine));
+    console.log(`  extras sheet (${engine})`);
     // A bottom sheet dialog.
     await page.getByRole("button", { name: "Open sheet" }).click();
     const dialog = page.locator("dialog.quasar-dialog-bottom");
@@ -150,14 +150,14 @@ export async function checkUiExtras(page, prefix) {
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "hidden", timeout: 5000 });
 
-    console.log("  extras tabs ({engine})".replace("{engine}", engine));
+    console.log(`  extras tabs (${engine})`);
     // Tabs on the side with a close button, the accordion and the collapsed breadcrumbs.
     const tablist = page.getByRole("tablist");
     assert.equal(await tablist.getAttribute("aria-orientation"), "vertical");
     await page.getByRole("tab", { name: /One/ }).focus();
     await page.keyboard.press("ArrowDown");
     assert.equal(await page.getByRole("tab", { name: "Two" }).getAttribute("aria-selected"), "true");
-    await page.locator(".quasar-tab-close").nth(1).click();
+    await tablist.locator('.quasar-tab-close[title="Close Two"]').click();
     await waitForState("closed=two");
 
     await page.getByText("First", { exact: true }).click();
@@ -167,11 +167,12 @@ export async function checkUiExtras(page, prefix) {
     await page.locator(".quasar-breadcrumbs-more summary").click();
     await page.locator(".quasar-breadcrumbs-more").getByText("B", { exact: true }).waitFor({ state: "visible", timeout: 3000 });
 
-    console.log("  extras pagination and stepper ({engine})".replace("{engine}", engine));
+    console.log(`  extras pagination and stepper (${engine})`);
     // Pagination edges, the stepper and the pausable carousel.
-    // The tables lower on the page have pagers too; the standalone one is the first in the Navigation card.
-    await page.getByRole("button", { name: "Last page" }).first().click();
-    assert.equal((await page.locator(".quasar-pagination [aria-current=page]").first().textContent()).trim(), "9");
+    // The tables lower on the page have pagers too; the standalone one is in the Navigation card.
+    const navigation = page.getByRole("region", { name: "Navigation", exact: true });
+    await navigation.getByRole("button", { name: "Last page" }).click();
+    assert.equal((await navigation.locator(".quasar-pagination [aria-current=page]").textContent()).trim(), "9");
     await page.getByText("Choose panel").waitFor({ timeout: 3000 });
     await page.getByRole("button", { name: "Next", exact: true }).click();
     await page.getByText("Finish panel").waitFor({ timeout: 3000 });
@@ -180,7 +181,7 @@ export async function checkUiExtras(page, prefix) {
     await page.getByRole("button", { name: "Pause slideshow" }).click();
     await page.getByRole("button", { name: "Start slideshow" }).waitFor({ timeout: 3000 });
 
-    console.log("  extras tree ({engine})".replace("{engine}", engine));
+    console.log(`  extras tree (${engine})`);
     // The tree loads a level when opened and ticks items.
     await page.locator(".quasar-tree-item", { hasText: "root" }).first().locator(".quasar-tree-toggle").first().click();
     await waitForState("expanded=root");
@@ -188,7 +189,7 @@ export async function checkUiExtras(page, prefix) {
     await page.locator(".quasar-tree-check").first().check();
     await waitForState("checked=root");
 
-    console.log("  extras fields ({engine})".replace("{engine}", engine));
+    console.log(`  extras fields (${engine})`);
     // The notice closes and the colour picker, checkbox, and counters work.
     await page.getByRole("button", { name: "Dismiss" }).click();
     await waitForState("notice=closed");
@@ -217,25 +218,17 @@ export async function checkUiExtras(page, prefix) {
 
     const all = page.getByLabel("Select all");
     assert.equal(await all.evaluate(element => element.indeterminate), true, "The checkbox must show the mixed state");
-    const probe = await all.evaluate(element => {
-        window.__probe = [];
-        for (const name of ["click", "change", "input"])
-            element.addEventListener(name, () => window.__probe.push(name));
-        const box = element.getBoundingClientRect();
-        const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
-        return { box: [box.x, box.y, box.width, box.height], hit: hit ? hit.tagName + "." + hit.className : null, disabled: element.disabled };
-    });
     await all.click();
-    // Clearing the mixed look takes a round trip through Blazor: wait for it rather than a fixed time. A timeout is left to
-    // the assert below, which says what the checkbox holds.
+    // Clearing the mixed look takes a round trip through Blazor: wait for it rather than a fixed time. A timeout fails here.
     const allId = await all.evaluate(element => element.id);
-    await page.waitForFunction(id => document.getElementById(id)?.indeterminate === false, allId, { timeout: 5000 }).catch(() => {});
-    probe.events = await page.evaluate(() => window.__probe);
+    await page.waitForFunction(id => document.getElementById(id)?.indeterminate === false, allId, { timeout: 5000 });
     const mixedAfter = await all.evaluate(element => ({ indeterminate: element.indeterminate, checked: element.checked, aria: element.getAttribute("aria-checked"), id: element.id }));
-    assert.equal(mixedAfter.indeterminate, false, "A change must clear the mixed state: " + JSON.stringify(mixedAfter) + JSON.stringify(probe) + " state: " + await stateText());
+    assert.equal(mixedAfter.indeterminate, false, "A change must clear the mixed state: " + JSON.stringify(mixedAfter) + " state: " + await stateText());
 
     assert.equal(await page.locator("optgroup").count(), 3, "The select must group its options");
-    await page.getByLabel("Fruit").selectOption({ label: "None" });
+    const fruit = page.getByLabel("Fruit");
+    await fruit.selectOption({ label: "None" });
+    assert.equal(await fruit.inputValue(), "", "Choosing the empty option must clear the select");
 
     const pick = page.getByRole("combobox", { name: "Pick" });
     await pick.fill("ban");
@@ -270,7 +263,7 @@ export async function checkUiExtras(page, prefix) {
     await start.fill("2026-03-25");
     await page.waitForFunction(() => document.querySelectorAll(".quasar-date-range input[type=date]")[1].value === "2026-03-25", null, { timeout: 5000 });
 
-    console.log("  extras calendar ({engine})".replace("{engine}", engine));
+    console.log(`  extras calendar (${engine})`);
     // The calendar dims Sundays, picks a day and moves with the keyboard.
     const sunday = page.locator(".quasar-calendar-day.is-disabled").first();
     assert.equal(await sunday.getAttribute("aria-disabled"), "true");
@@ -281,7 +274,7 @@ export async function checkUiExtras(page, prefix) {
     await page.waitForFunction(old => document.activeElement?.classList.contains("quasar-calendar-day") && document.activeElement.textContent.trim() !== old, before, { timeout: 5000 });
     await shot("03-pickers", { fullPage: true });
 
-    console.log("  extras table ({engine})".replace("{engine}", engine));
+    console.log(`  extras table (${engine})`);
     // Table: filter operators, export, and the saved view surviving a reload.
     const filter = page.locator(".servers-table input.quasar-table-filter").nth(1);
     await filter.fill(">10");
@@ -309,7 +302,7 @@ export async function checkUiExtras(page, prefix) {
     await page.getByRole("heading", { name: "Native UI extras (test plugin)" }).waitFor({ timeout: 15000 });
     await page.waitForFunction(() => document.querySelectorAll(".servers-table input.quasar-table-filter")[1]?.value === ">10", null, { timeout: 10000 });
 
-    console.log("  extras audit ({engine})".replace("{engine}", engine));
+    console.log(`  extras audit (${engine})`);
     // Colour schemes and the audit. Forced colours are emulated in Chromium only.
     if (engine === "chromium") {
         await page.emulateMedia({ forcedColors: "active" });

@@ -179,7 +179,8 @@ internal sealed class QuasarWindowState
     {
         // Both come from the browser: a value that is not a number keeps the last known one.
         if (double.IsFinite(scrollOffset))
-            ScrollOffset = Math.Max(0, scrollOffset);
+            // Not past the end of the list: a forged or stale value would otherwise size the spacers by it.
+            ScrollOffset = Count > 0 ? Math.Clamp(scrollOffset, 0, OffsetOf(Count)) : Math.Max(0, scrollOffset);
 
         Viewport = double.IsFinite(viewport) ? Math.Clamp(viewport, 0, MaxViewport) : Viewport;
         _overscan = overscan;

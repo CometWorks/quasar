@@ -3,10 +3,11 @@
 @implements IDisposable
 @inject IServiceProvider Services
 
-<section class="quasar-carousel @Class"
+<section @attributes="AdditionalAttributes"
+         class="quasar-carousel @Class"
          role="region"
          aria-roledescription="carousel"
-         aria-label="@Label"
+         aria-label="@(string.IsNullOrWhiteSpace(Label) ? null : Label)"
          tabindex="0"
          data-quasar-capture-keys="horizontal"
          data-quasar-mirror-keys
@@ -14,8 +15,7 @@
          @onmouseenter="PointerHandler(true)"
          @onmouseleave="PointerHandler(false)"
          @onfocusin="FocusHandler(true)"
-         @onfocusout="FocusHandler(false)"
-         @attributes="AdditionalAttributes">
+         @onfocusout="FocusHandler(false)">
     <div class="quasar-carousel-viewport"
          aria-live="@(Playing ? "off" : "polite")"
          @onfocusin="SlideFocusHandler(true)"
@@ -134,6 +134,10 @@
     private bool _chosenPlay;
 
     private TimeProvider? _time;
+    private QuasarWarnings? _warnings;
+
+    // Reports mistakes in the page's parameters or data to the host's log, once per mistake; created on the first one.
+    private QuasarWarnings Warnings => _warnings ??= new QuasarWarnings(Services, GetType());
 
     // The clock comes from the app's services (AddQuasarUi registers TimeProvider.System, tests register a fake one); a host
     // that registers none uses the system clock.
@@ -259,6 +263,12 @@
     /// <inheritdoc />
     protected override void OnParametersSet()
     {
+        if (string.IsNullOrWhiteSpace(Label))
+        {
+            Warnings.Once("label",
+                "Quasar QuasarCarousel: Label is blank. It is the accessible name of the carousel, so screen readers cannot name it.");
+        }
+
         Entries = Items as IReadOnlyList<T> ?? Items?.ToList() ?? [];
         if (!_activeSeen || ActiveIndex != _lastActiveParameter)
         {
@@ -317,12 +327,20 @@
         await ActiveIndexChanged.InvokeAsync(index);
     }
 
-    private Task OnKeyDownAsync(KeyboardEventArgs args) => args.Key switch
+    private Task OnKeyDownAsync(KeyboardEventArgs args)
     {
-        "ArrowLeft" => GoAsync(_active- 1),
-        "ArrowRight" => GoAsync(_active+ 1),
-        "Home" => GoAsync(0),
-        "End" => GoAsync(Entries.Count - 1),
-        _ => Task.CompletedTask,
-    };
+        // A chord with Ctrl, Alt or Meta belongs to the browser or the screen reader (Alt+Left is history back), and the page
+        // script leaves it alone, so the carousel does not also act on it.
+        if (args.CtrlKey || args.AltKey || args.MetaKey)
+            return Task.CompletedTask;
+
+        return args.Key switch
+        {
+            "ArrowLeft" => GoAsync(_active - 1),
+            "ArrowRight" => GoAsync(_active + 1),
+            "Home" => GoAsync(0),
+            "End" => GoAsync(Entries.Count - 1),
+            _ => Task.CompletedTask,
+        };
+    }
 }

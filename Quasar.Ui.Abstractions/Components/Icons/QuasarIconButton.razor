@@ -1,22 +1,28 @@
 @namespace Quasar.Ui.Components
 @inherits QuasarStyledComponent
+@* The extra attributes come first, so the control's own type, class, name, state, href, target, rel and popover attributes win,
+   even when the control leaves one out (aria-expanded and popovertarget when unset): they are the control's. *@
 @if (Href is not null && QuasarUrlSafety.IsSafeHref(Href) && !Disabled)
 {
-    <a @attributes="LinkAttributes" class="quasar-icon-button @Class" href="@Href" target="@LinkTarget" rel="@LinkRel" title="@Label" aria-label="@Label"><QuasarIcon Icon="@Icon" TrustedMarkup="@TrustedMarkup" />@if (ShowLabel) { <span>@(Text ?? Label)</span> }</a>
+    <a @attributes="LinkAttributes" class="quasar-icon-button @Class" href="@Href" target="@LinkTarget" rel="@LinkRel" title="@Named(Label)" aria-label="@AriaLabel"><QuasarIcon Icon="@Icon" TrustedMarkup="@TrustedMarkup" />@if (ShowLabel) { <span>@(Text ?? Label)</span> }</a>
 }
 else if (Href is not null)
 {
     @* A disabled or unsafe link has no href, so it cannot be followed, and no handler, as QuasarButton does. *@
-    <a @attributes="LinkAttributes" class="quasar-icon-button @Class" role="link" aria-disabled="true" title="@Label" aria-label="@Label"><QuasarIcon Icon="@Icon" TrustedMarkup="@TrustedMarkup" />@if (ShowLabel) { <span>@(Text ?? Label)</span> }</a>
+    <a @attributes="LinkAttributes" class="quasar-icon-button @Class" role="link" aria-disabled="true" title="@Named(Label)" aria-label="@AriaLabel"><QuasarIcon Icon="@Icon" TrustedMarkup="@TrustedMarkup" />@if (ShowLabel) { <span>@(Text ?? Label)</span> }</a>
 }
 else
 {
-    <button @attributes="AdditionalAttributes" type="button" class="quasar-icon-button @Class" title="@Label" aria-label="@Label"
+    <button @attributes="AdditionalAttributes" type="button" class="quasar-icon-button @Class" title="@Named(Label)" aria-label="@AriaLabel"
             aria-expanded="@(Expanded?.ToString().ToLowerInvariant())" popovertarget="@ClosePopover" popovertargetaction="hide" disabled="@Disabled" @onclick="@(Disabled || !OnClick.HasDelegate ? default : GuardedClick)"><QuasarIcon Icon="@Icon" TrustedMarkup="@TrustedMarkup" />@if (ShowLabel) { <span>@(Text ?? Label)</span> }</button>
 }
 
 @code {
-    /// <summary>The accessible name of the button, also shown as its tooltip.</summary>
+    /// <summary>
+    /// The accessible name of the button, also shown as its tooltip. An empty name is written to the host's log once. With
+    /// <see cref="ShowLabel"/> and a <see cref="Text"/> that this label does not contain, the visible text is the name instead,
+    /// because the name must contain the text the user sees.
+    /// </summary>
     [Parameter, EditorRequired] public string Label { get; set; } = string.Empty;
 
     /// <summary>The icon: a <see cref="QuasarIcons"/> constant or a legacy icon name.</summary>
@@ -52,6 +58,23 @@ else
     /// automatically.
     /// </summary>
     [Parameter] public bool TrustedMarkup { get; set; }
+
+    // The name drawn as aria-label. A speech user says what they see, so the name must contain the visible text: when the shown
+    // Text is not part of Label, the visible text is the name and no aria-label is drawn over it. A Label that contains the text
+    // ("Start cluster" for "Start") stays the name, so the button keeps the context the short text leaves out.
+    private string? AriaLabel => ShowLabel && !string.IsNullOrWhiteSpace(Text) && !Label.Contains(Text.Trim(), StringComparison.CurrentCultureIgnoreCase)
+        ? null
+        : Named(Label);
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        base.OnParametersSet();
+        if (Href is not null && !QuasarUrlSafety.IsSafeHref(Href))
+            Warnings.Once("href", "Quasar QuasarIconButton: Href is not an address the kit follows (use a relative path, or an http, https, mailto or tel address), so it is drawn as a link that cannot be followed.");
+        if (string.IsNullOrWhiteSpace(Label))
+            Warnings.Once("label", "Quasar QuasarIconButton: Label is empty, so the button has no accessible name. Give every icon button a Label.");
+    }
 
     // The extra attributes of a link: without an address, so one passed there cannot replace the checked Href or give a
     // disabled link something to follow.

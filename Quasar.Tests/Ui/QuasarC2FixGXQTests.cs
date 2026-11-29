@@ -216,9 +216,55 @@ public sealed class QuasarC2FixGXQTests
 
     // ---- SY2 F2: a forged change on a locked field raises nothing ----
 
-    // Forges the events on the field's input the way a browser could, while the field is locked, and lets every pause that
-    // could still commit a recorded edit pass. A control without a handler for an event cannot be forged with it; at least
-    // one handler has to take the event, or the test would prove nothing.
+    // Forges the events on the field's input the way a browser could and lets every pause that could still commit a recorded
+    // edit pass. Every forged event is started, the fake clock is moved past the pauses, and only then is the event awaited
+    // (bounded), so a control that wrongly accepts the input fails the test instead of waiting on the clock for ever. A
+    // control without a handler for an event cannot be forged with it.
+    private static async Task<(int Raised, int Dispatched)> ForgeAsync<TComponent, TValue>(
+        bool locked,
+        Expression<Func<TComponent, bool>> lockParameter,
+        Action<ComponentParameterCollectionBuilder<TComponent>>? extra,
+        string selector,
+        EventArgs args,
+        string[] events)
+        where TComponent : QuasarFieldBase<TValue>
+    {
+        var raised = 0;
+        await using var context = QuasarFieldClock.Context(out var time);
+        using var cut = context.Render<TComponent>(p =>
+        {
+            p.Add(lockParameter, locked);
+            p.Add(x => x.ValueChanged, EventCallback.Factory.Create<TValue>(new object(), (Action<TValue>)(_ => Interlocked.Increment(ref raised))));
+            extra?.Invoke(p);
+        });
+
+        var dispatched = 0;
+        foreach (var eventName in events)
+        {
+            Task forged;
+            try
+            {
+                forged = QuasarServerGuardTests.ForgeAsync(context, cut, cut.Find(selector), eventName, args);
+                dispatched++;
+            }
+            catch (InvalidOperationException ex) when (ex.Message.Contains("has no " + eventName + " handler", StringComparison.Ordinal))
+            {
+                // This control does not listen to that event.
+                continue;
+            }
+
+            time.Advance(TimeSpan.FromSeconds(10));
+            await QuasarFieldClock.SettleAsync(cut);
+            await forged.WaitAsync(QuasarTestWait.Gate, CancellationToken.None);
+        }
+
+        time.Advance(TimeSpan.FromSeconds(10));
+        await QuasarFieldClock.SettleAsync(cut);
+        return (Volatile.Read(ref raised), dispatched);
+    }
+
+    // The same forged events are first sent to an unlocked field, which has to take them (the positive control: the payload
+    // is one the control accepts), and then to the locked field, which must raise nothing.
     private static async Task AssertLockedAsync<TComponent, TValue>(
         Expression<Func<TComponent, bool>> lockParameter,
         Action<ComponentParameterCollectionBuilder<TComponent>>? extra,
@@ -227,34 +273,13 @@ public sealed class QuasarC2FixGXQTests
         params string[] events)
         where TComponent : QuasarFieldBase<TValue>
     {
-        var raised = 0;
-        await using var context = QuasarFieldClock.Context(out var time);
-        using var cut = context.Render<TComponent>(p =>
-        {
-            p.Add(lockParameter, true);
-            p.Add(x => x.ValueChanged, EventCallback.Factory.Create<TValue>(new object(), (Action<TValue>)(_ => Interlocked.Increment(ref raised))));
-            extra?.Invoke(p);
-        });
+        var open = await ForgeAsync<TComponent, TValue>(false, lockParameter, extra, selector, args, events);
+        Assert.True(open.Dispatched > 0, "No handler took a forged event, so the test proved nothing.");
+        Assert.True(open.Raised > 0, "The same forged events raised nothing on an unlocked field, so the payload proves nothing.");
 
-        var dispatched = 0;
-        foreach (var eventName in events)
-        {
-            try
-            {
-                await QuasarServerGuardTests.ForgeAsync(context, cut, cut.Find(selector), eventName, args);
-                dispatched++;
-            }
-            catch (InvalidOperationException ex) when (ex.Message.Contains("has no " + eventName + " handler", StringComparison.Ordinal))
-            {
-                // This control does not listen to that event.
-            }
-        }
-
-        time.Advance(TimeSpan.FromSeconds(10));
-        await QuasarFieldClock.SettleAsync(cut);
-
-        Assert.True(dispatched > 0, "No handler took a forged event, so the test proved nothing.");
-        Assert.Equal(0, Volatile.Read(ref raised));
+        var locked = await ForgeAsync<TComponent, TValue>(true, lockParameter, extra, selector, args, events);
+        Assert.True(locked.Dispatched > 0, "No handler took a forged event, so the test proved nothing.");
+        Assert.Equal(0, locked.Raised);
     }
 
     [Theory]
@@ -282,7 +307,7 @@ public sealed class QuasarC2FixGXQTests
     [InlineData(true)]
     [InlineData(false)]
     public Task ALockedRangeSliderTakesNoForgedChange(bool disabled) =>
-        AssertLockedAsync<QuasarRangeSlider, QuasarRange>(disabled ? p => p.Disabled : p => p.ReadOnly, null,
+        AssertLockedAsync<QuasarRangeSlider, QuasarRange>(disabled ? p => p.Disabled : p => p.ReadOnly, p => p.Add(x => x.Value, new QuasarRange(10, 90)),
             "input[type=range]", new ChangeEventArgs { Value = "30" }, "onchange");
 
     [Theory]

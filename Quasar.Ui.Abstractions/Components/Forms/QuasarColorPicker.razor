@@ -25,6 +25,7 @@
                aria-label="@PickerLabel"
                @onchange="OnPickedAsync" />
         <input @key="_textKey"
+               @attributes="AdditionalAttributes"
                id="@FieldId"
                type="text"
                class="quasar-colorpick-text"
@@ -35,10 +36,10 @@
                disabled="@Disabled"
                readonly="@ReadOnly"
                aria-invalid="@(Errors.Count > 0 ? "true" : null)"
+               aria-required="@AriaRequired"
                aria-describedby="@DescribedBy"
                @onchange="OnTextAsync"
-               @onblur="OnBlurAsync"
-               @attributes="AdditionalAttributes" />
+               @onblur="OnBlurAsync" />
         <span class="quasar-colorpick-preview" style="background:@CurrentValue.ToCss()" aria-hidden="true"></span>
         @if (AllowAlpha)
         {

@@ -21,6 +21,7 @@
          aria-labelledby="@(string.IsNullOrWhiteSpace(Label) ? null : LabelId)"
          aria-label="@(string.IsNullOrWhiteSpace(Label) ? "Options" : null)"
          aria-invalid="@(Errors.Count > 0 ? "true" : null)"
+         aria-required="@AriaRequired"
          aria-describedby="@DescribedBy"
          data-quasar-capture-keys="both"
          data-quasar-mirror-keys
@@ -47,6 +48,10 @@
 @code {
     private IReadOnlyList<QuasarOption<T>> _options = [];
     private ElementReference[] _buttons = [];
+
+    // A radio group's legend, a rating, a toggle group and the multiple-choice button have a fallback name ("Options", "Rating",
+    // "Choices"), the date range names its two dates and the range slider names its thumbs, so none needs a Label to be named.
+    internal override bool NeedsAccessibleName => false;
 
     /// <summary>The choices shown as a row of connected buttons.</summary>
     [Parameter] public IEnumerable<QuasarOption<T>>? Items { get; set; }

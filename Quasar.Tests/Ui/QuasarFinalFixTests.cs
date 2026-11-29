@@ -55,7 +55,7 @@ public sealed class QuasarFinalFixTests
     [Fact]
     public async Task ReplacingTheModelBuildsTheContentAgainSoAValidatorDoesNotThrow()
     {
-        var seen = new List<EditContext?>();
+        var seen = new QuasarSyncList<EditContext?>();
         await using var context = new BunitContext();
         using var cut = context.Render<ModelHost>(parameters => parameters
             .Add(p => p.Model, new Person())

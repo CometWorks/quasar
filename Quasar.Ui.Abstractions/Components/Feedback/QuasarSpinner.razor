@@ -1,9 +1,12 @@
 @namespace Quasar.Ui.Components
 @using Quasar.Ui
+@inherits QuasarStyledComponent
 
-<span class="@CssClass"
+@* The extra attributes come first, so the control's own role, name and value attributes win. *@
+<span @attributes="AdditionalAttributes"
+      class="@CssClass"
       role="progressbar"
-      aria-label="@Label"
+      aria-label="@Named(Label)"
       aria-valuemin="0"
       aria-valuemax="100"
       aria-valuenow="@(Known is { } value ? Math.Round(Math.Clamp(value, 0, 100)).ToString(System.Globalization.CultureInfo.InvariantCulture) : null)">
@@ -18,7 +21,7 @@
 @code {
     private const string Circumference = "62.83";
 
-    /// <summary>Accessible name of the spinner.</summary>
+    /// <summary>Accessible name of the spinner. An empty name is written to the host's log once.</summary>
     [Parameter, EditorRequired] public string Label { get; set; } = string.Empty;
 
     /// <summary>Progress from 0 to 100. Leave it unset to spin with no known progress; a value that is not a number counts as unset.</summary>
@@ -30,8 +33,13 @@
     /// <summary>Semantic colour role.</summary>
     [Parameter] public QuasarTone Tone { get; set; }
 
-    /// <summary>Additional class applied to the spinner.</summary>
-    [Parameter] public string? Class { get; set; }
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        base.OnParametersSet();
+        if (string.IsNullOrWhiteSpace(Label))
+            Warnings.Once("label", "Quasar QuasarSpinner: Label is empty, so the spinner has no accessible name. Give every spinner a Label.");
+    }
 
     // A value that is not a number (NaN or an infinity) is no known progress: the spinner spins, and no NaN reaches the page.
     private double? Known => Value is { } value && double.IsFinite(value) ? value : null;

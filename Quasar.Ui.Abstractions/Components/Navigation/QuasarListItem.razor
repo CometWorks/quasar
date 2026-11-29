@@ -1,15 +1,17 @@
 @namespace Quasar.Ui.Components
+@inject IServiceProvider Services
 
 <li class="quasar-list-row">
     @if (Href is not null && QuasarUrlSafety.IsSafeHref(Href) && !Disabled)
     {
-        @* target and rel come after the extra attributes, so a target passed there also gets the rel that keeps the opened
-           page away from this one; a rel the page passed keeps its own words. *@
-        <a class="@CssClass"
+        @* The extra attributes come first, so the item's own attributes win over an extra with the same name. The target and
+           rel are worked out from the extra ones, so a target passed there also gets the rel that keeps the opened page away
+           from this one; a rel the page passed keeps its own words. *@
+        <a @attributes="LinkAttributes"
+           class="@CssClass"
            href="@Href"
            aria-current="@(Selected ? "page" : null)"
            @onclick="@(OnClick.HasDelegate ? GuardedClick : default)"
-           @attributes="LinkAttributes"
            target="@LinkTarget"
            rel="@LinkRel">
             @Inner
@@ -18,24 +20,24 @@
     else if (Href is not null && Disabled)
     {
         @* A disabled link item: no address to follow and no handler, as QuasarButton does for a disabled link. *@
-        <a class="@CssClass" role="link" aria-disabled="true" aria-current="@(Selected ? "page" : null)" @attributes="LinkAttributes">
+        <a @attributes="LinkAttributes" class="@CssClass" role="link" aria-disabled="true" aria-current="@(Selected ? "page" : null)">
             @Inner
         </a>
     }
     else if (OnClick.HasDelegate)
     {
-        <button type="button"
+        <button @attributes="AdditionalAttributes"
+                type="button"
                 class="@CssClass"
-                aria-current="@(Selected ? "page" : null)"
+                aria-current="@(Selected ? "true" : null)"
                 disabled="@Disabled"
-                @onclick="@(Disabled ? default : GuardedClick)"
-                @attributes="AdditionalAttributes">
+                @onclick="@(Disabled ? default : GuardedClick)">
             @Inner
         </button>
     }
     else
     {
-        <span class="@CssClass" aria-current="@(Selected ? "page" : null)" @attributes="AdditionalAttributes">
+        <span @attributes="AdditionalAttributes" class="@CssClass" aria-current="@(Selected ? "true" : null)">
             @Inner
         </span>
     }
@@ -46,6 +48,18 @@
 </li>
 
 @code {
+    private QuasarWarnings? _warnings;
+
+    // Reports mistakes in the page's parameters to the host's log, once per mistake; created on the first one.
+    private QuasarWarnings Warnings => _warnings ??= new QuasarWarnings(Services, GetType());
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        if (Href is not null && !QuasarUrlSafety.IsSafeHref(Href))
+            Warnings.Once("href", "Quasar QuasarListItem: Href is not an address the kit follows (use a relative path, or an http, https, mailto or tel address), so it is drawn as a link that cannot be followed.");
+    }
+
     // The item draws a handler of its own that checks Disabled when it runs: Blazor keeps an earlier handler id working until
     // the browser confirms the new render, so leaving the handler out of a disabled item's markup alone does not stop a click.
     private EventCallback? _guardedClick;
@@ -78,7 +92,10 @@
     /// <summary>Raised when the item is activated.</summary>
     [Parameter] public EventCallback OnClick { get; set; }
 
-    /// <summary>Marks the item as the current page or selection.</summary>
+    /// <summary>
+    /// Marks the item as the current page (a link, <c language="html">aria-current="page"</c>) or as the current selection (a
+    /// button or plain item, <c language="html">aria-current="true"</c>).
+    /// </summary>
     [Parameter] public bool Selected { get; set; }
 
     /// <summary>Disables the item action.</summary>

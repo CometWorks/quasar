@@ -43,14 +43,14 @@ async function checkUiKit(page, prefix) {
     await page.getByRole("heading", { name: "Native UI kit (test plugin)" }).waitFor({ timeout: 15000 });
     const formState = page.getByTestId("form-state");
     // A field validates the value it starts with, so the required name that starts empty makes the form invalid at once.
-    await page.getByText("invalid / clean").waitFor();
+    await page.getByText("invalid / clean", { exact: true }).waitFor();
     assert.equal((await formState.textContent()).trim(), "invalid / clean");
 
     // Fields commit on change, so a fill is followed by a blur.
     const name = page.getByLabel("Server name");
     await name.fill("Alpha");
     await name.blur();
-    await page.getByText("valid / dirty").waitFor();
+    await page.getByText("valid / dirty", { exact: true }).waitFor();
 
     await name.fill("not valid");
     await name.blur();
@@ -76,13 +76,13 @@ async function checkUiKit(page, prefix) {
     await page.waitForFunction(() => document.getElementById(
         [...document.querySelectorAll("label")].find(label => label.textContent.trim().startsWith("Port")).htmlFor).value === "7512");
 
-    await page.getByLabel("Region").first().selectOption({ label: "North America" });
+    await page.getByLabel("Region", { exact: true }).selectOption({ label: "North America" });
     await page.getByLabel("Balanced").check();
     await page.getByLabel("Auto restart").check();
     await page.getByRole("button", { name: "Validate and save" }).click();
     await page.getByText("Saved.", { exact: true }).waitFor();
-    await page.getByText("valid / clean").waitFor();
-    assert.equal(await page.getByLabel("Region").first().inputValue(), "1");
+    await page.getByText("valid / clean", { exact: true }).waitFor();
+    assert.equal(await page.getByLabel("Region", { exact: true }).inputValue(), "1");
 
     // A link with an unsafe address is a disabled link, not a followable one.
     const unsafe = page.locator("a", { hasText: "Unsafe link" });
@@ -269,7 +269,9 @@ async function checkUiControls(page, prefix) {
     const search = page.getByLabel("Search", { exact: true });
     await search.fill("alpha");
     await waitForState("search=alpha");
-    const clear = page.getByRole("button", { name: "Clear", exact: true }).first();
+    // The clear button of the search field itself, found through the control that wraps its input.
+    const clear = search.locator("xpath=ancestor::div[contains(@class,'quasar-input-control')]")
+        .getByRole("button", { name: "Clear", exact: true });
     await clear.click();
     await waitForState("search=;");
     assert.equal(await search.evaluate(element => element === document.activeElement), true,
@@ -425,7 +427,8 @@ async function checkUiControls(page, prefix) {
     // Let the slide-in finish: wait for the drawer's own transitions rather than a fixed time.
     await drawer.evaluate(element => Promise.all(element.getAnimations().map(animation => animation.finished.catch(() => undefined))));
     await shot("06-drawer-open-600");
-    assert.equal(await page.locator("section.quasar-panel").first().evaluate(element => element.inert === true), true,
+    assert.equal(await page.locator("section.quasar-panel")
+        .filter({ has: page.getByRole("heading", { name: "Native UI controls (test plugin)" }) }).evaluate(element => element.inert === true), true,
         "The page behind an open drawer must be inert");
     await page.keyboard.press("Escape");
     await page.waitForFunction(() => !document.getElementById("fixture-drawer").hasAttribute("data-overlay-open"));

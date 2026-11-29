@@ -77,7 +77,6 @@ public sealed class QuasarFullReviewFixNavigationTests
         Assert.Equal(2, buttons.Count);
         Assert.Equal("B", buttons[0].TextContent.Trim());
         Assert.Equal([first], FocusedReferences(context));
-        cut.Dispose();
     }
 
     // L9: moving focus between the carousel's own buttons sends focusout then focusin; a chosen Play survives it.
@@ -88,7 +87,7 @@ public sealed class QuasarFullReviewFixNavigationTests
         await using var context = new BunitContext();
         context.Services.AddSingleton<TimeProvider>(clock);
         context.JSInterop.Mode = JSRuntimeMode.Loose;
-        var seen = new List<int>();
+        var seen = new QuasarSyncList<int>();
         using var cut = context.Render<QuasarCarousel<string>>(p => p
             .Add(x => x.Label, "Gallery")
             .Add(x => x.AutoPlayMilliseconds, 2000)
@@ -111,13 +110,13 @@ public sealed class QuasarFullReviewFixNavigationTests
         await cut.WaitForAssertionAsync(() => Assert.True(clock.Timers > 0));
         var timers = clock.Timers;
         clock.Advance(TimeSpan.FromMilliseconds(2000));
-        await cut.WaitForAssertionAsync(() => Assert.Equal([1], seen));
+        await cut.WaitForAssertionAsync(() => Assert.Equal([1], seen.Snapshot()));
         await cut.WaitForAssertionAsync(() => Assert.True(clock.Timers > timers));
 
         // Focus leaves; the next step forgets the choice, so coming back with the pointer pauses again.
         await cut.Find(".quasar-carousel").TriggerEventAsync("onfocusout", new FocusEventArgs());
         clock.Advance(TimeSpan.FromMilliseconds(2000));
-        await cut.WaitForAssertionAsync(() => Assert.Equal([1, 2], seen));
+        await cut.WaitForAssertionAsync(() => Assert.Equal([1, 2], seen.Snapshot()));
         await cut.Find(".quasar-carousel").TriggerEventAsync("onmouseenter", new MouseEventArgs());
         Assert.Equal("polite", cut.Find(".quasar-carousel-viewport").GetAttribute("aria-live"));
     }
@@ -212,16 +211,23 @@ public sealed class QuasarFullReviewFixNavigationTests
             })));
 
         var click = cut.Find("button[aria-label='Move A down']").ClickAsync();
-        Assert.DoesNotContain(context.JSInterop.Invocations, call => call.Identifier == "quasarUi.focus");
+        try
+        {
+            Assert.DoesNotContain(context.JSInterop.Invocations, call => call.Identifier == "quasarUi.focus");
 
-        gate.SetResult();
-        await click.WaitAsync(QuasarTestWait.Gate);
+            gate.SetResult();
+            await click.WaitAsync(QuasarTestWait.Gate);
 
-        var focus = Assert.Single(context.JSInterop.Invocations, call => call.Identifier == "quasarUi.focus");
-        var row = cut.FindAll("li")[1];
-        Assert.Contains("A", row.TextContent, StringComparison.Ordinal);
-        Assert.Equal(row.QuerySelector("button[aria-label='Move A down']")!.Id, (string)focus.Arguments[0]!);
-        cut.Dispose();
+            var focus = Assert.Single(context.JSInterop.Invocations, call => call.Identifier == "quasarUi.focus");
+            var row = cut.FindAll("li")[1];
+            Assert.Contains("A", row.TextContent, StringComparison.Ordinal);
+            Assert.Equal(row.QuerySelector("button[aria-label='Move A down']")!.Id, (string)focus.Arguments[0]!);
+        }
+        finally
+        {
+            // A failed assertion above must not leave the handler waiting on the gate.
+            gate.TrySetResult();
+        }
     }
 
     private static RenderFragment EmptyForm() => builder =>
@@ -423,15 +429,7 @@ public sealed class QuasarFullReviewFixNavigationTests
         Assert.Equal(2, top[1].QuerySelectorAll("details li").Length);
     }
 
-    private static async Task<string> RepositoryTextAsync(params string[] parts)
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "Quasar.sln")))
-            directory = directory.Parent;
-
-        Assert.NotNull(directory);
-        return QuasarSourceText.Code(await File.ReadAllTextAsync(Path.Combine([directory.FullName, .. parts])));
-    }
+    private static Task<string> RepositoryTextAsync(params string[] parts) => QuasarSourceText.ReadCodeAsync(parts);
 
     // M10, M11, L27, L28, L29, L37: the stylesheet rules the browser harness checks (FC1 to FC5) are in the file. The
     // harness proves what they do; this catches one being removed without a browser.

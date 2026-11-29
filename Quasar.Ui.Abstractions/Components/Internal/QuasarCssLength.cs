@@ -12,7 +12,7 @@ internal static partial class QuasarCssLength
     [GeneratedRegex(@"^(?:0|(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:px|%|em|rem|ch|vw|vh|dvw|dvh|svw|svh|lvw|lvh|vmin|vmax)|calc\([0-9a-z%.+\-*/ ()]{1,60}\))$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
     private static partial Regex Pattern { get; }
 
-    [GeneratedRegex(@"(?<name>[a-z]+)\(", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 100)]
+    [GeneratedRegex(@"(?<name>[a-z0-9_\-]+)\(", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 100)]
     private static partial Regex FunctionName { get; }
 
     /// <summary>Returns the trimmed length, or <see langword="null"/> when it is empty or not a plain length.</summary>
@@ -21,6 +21,14 @@ internal static partial class QuasarCssLength
         var trimmed = value?.Trim();
         if (string.IsNullOrEmpty(trimmed))
             return null;
+
+        // Only plain ASCII: with ignored letter case some other characters count as letters (the Kelvin sign as k), and
+        // no CSS length uses one.
+        foreach (var character in trimmed)
+        {
+            if (character > 0x7E || character < 0x20)
+                return null;
+        }
 
         // This runs while a control draws, where a throw would break the page: a value that takes too long to check is
         // refused like any other value that is not a plain length.
@@ -33,11 +41,15 @@ internal static partial class QuasarCssLength
             if (trimmed.Contains("/*", StringComparison.Ordinal) || trimmed.Contains("*/", StringComparison.Ordinal))
                 return null;
 
-            // Only calc() may appear; a function such as url() or var() has no place in a size.
-            foreach (Match call in FunctionName.Matches(trimmed))
+            // Only calc() may appear; a function such as url(), var() or log2() has no place in a size. Without a bracket
+            // there is no function to look for.
+            if (trimmed.Contains('(', StringComparison.Ordinal))
             {
-                if (!string.Equals(call.Groups["name"].Value, "calc", StringComparison.OrdinalIgnoreCase))
-                    return null;
+                foreach (Match call in FunctionName.Matches(trimmed))
+                {
+                    if (!string.Equals(call.Groups["name"].Value, "calc", StringComparison.OrdinalIgnoreCase))
+                        return null;
+                }
             }
         }
         catch (RegexMatchTimeoutException)

@@ -1,16 +1,17 @@
 @namespace Quasar.Ui.Components
 @implements IDisposable
-@inject IServiceProvider Services
+@inherits QuasarStyledComponent
 
-<section class="quasar-operation-loader" aria-label="@Title">
+@* The extra attributes come first, so the control's own role and name win. The title names the group once, through the
+   visible heading; the group is not a landmark. *@
+<div @attributes="AdditionalAttributes" class="quasar-operation-loader @Class" role="group" aria-labelledby="@TitleId">
     <div class="quasar-row quasar-between">
-        <strong>@Title</strong>
+        <strong id="@TitleId">@Title</strong>
         <span class="quasar-muted quasar-caption">Elapsed @ElapsedText</span>
     </div>
-    <p role="status" aria-live="polite">@Message</p>
-    <div aria-busy="true">
-        <QuasarProgress Label="@Title" Value="@(KnownPercent ?? 0)" Indeterminate="@(!KnownPercent.HasValue)" />
-    </div>
+    @* The status paragraph is drawn empty first and filled on the next render, so a screen reader announces the message. *@
+    <p role="status" aria-live="polite">@(_messageReady ? Message : null)</p>
+    <QuasarProgress Label="@Title" Value="@(KnownPercent ?? 0)" Indeterminate="@(!KnownPercent.HasValue)" />
     @if (KnownPercent is { } percent)
     {
         <span class="quasar-muted quasar-caption">@Math.Clamp(percent, 0, 100).ToString("0", System.Globalization.CultureInfo.CurrentCulture)%</span>
@@ -19,10 +20,10 @@
     {
         <p class="quasar-muted quasar-caption">Still working. Some operations take several minutes.</p>
     }
-</section>
+</div>
 
 @code {
-    /// <summary>Name of the activity, shown as the heading and the accessible name.</summary>
+    /// <summary>Name of the activity, shown as the heading and the accessible name of the group.</summary>
     [Parameter, EditorRequired] public string Title { get; set; } = string.Empty;
     /// <summary>Live status text, announced politely when it changes.</summary>
     [Parameter, EditorRequired] public string Message { get; set; } = string.Empty;
@@ -31,9 +32,15 @@
     /// that is not a number (NaN or infinity) counts as unset.
     /// </summary>
     [Parameter] public double? Percent { get; set; }
+    private readonly string _id = Guid.NewGuid().ToString("n");
     private long _started;
     private ITimer? _timer;
     private bool _disposed;
+
+    // False until the first render has drawn the status paragraph empty, so the message that follows is announced.
+    private bool _messageReady;
+
+    private string TitleId => "quasar-loader-" + _id;
 
     // The clock comes from the app's services (AddQuasarUi registers TimeProvider.System, tests register a fake one); a host
     // that registers none still works with the system clock instead of failing to inject.
@@ -60,11 +67,31 @@
     /// </summary>
     protected override void OnInitialized()
     {
-        Time = Services.GetService(typeof(TimeProvider)) as TimeProvider ?? TimeProvider.System;
+        Time = QuasarServices?.GetService(typeof(TimeProvider)) as TimeProvider ?? TimeProvider.System;
         _started = Time.GetTimestamp();
         var second = TimeSpan.FromSeconds(1);
         _timer = Time.CreateTimer(_ => InvokeAsync(() => { if (!_disposed) StateHasChanged(); }), null, second, second);
     }
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        base.OnParametersSet();
+        if (string.IsNullOrWhiteSpace(Title))
+            Warnings.Once("title", "Quasar QuasarOperationLoader: Title is empty, so the loader and its progress bar have no accessible name. Give every loader a Title.");
+    }
+
+    /// <summary>After the first interactive render, which drew the status paragraph empty, adds the message.</summary>
+    /// <param name="firstRender"><see langword="true"/> on the component's first render.</param>
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender && !_messageReady && !_disposed)
+        {
+            _messageReady = true;
+            StateHasChanged();
+        }
+    }
+
     /// <summary>
     /// Stops the redraw timer. A tick already queued does not redraw a disposed loader.
     /// </summary>

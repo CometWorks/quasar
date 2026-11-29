@@ -145,6 +145,9 @@ public sealed class QuasarTableRowsAndPagingTests
     [InlineData("DATA-QUASAR-ROW-CLICK")]
     [InlineData("onclick")]
     [InlineData("OnKeyDown")]
+    [InlineData("onmouseover")]
+    [InlineData("online")]
+    [InlineData("onquasarrowclick")]
     public void RowAttributesLeaveOutWhatTheTableOwnsAndKeepTheRest(string name)
     {
         using var capture = new QuasarTraceCapture();
@@ -310,7 +313,7 @@ public sealed class QuasarTableRowsAndPagingTests
     [Fact]
     public async Task AServerTableIsAskedOnceForTheNewSize()
     {
-        var calls = new List<QuasarTableState>();
+        var calls = new QuasarSyncList<QuasarTableState>();
         await using var context = new BunitContext();
         var rows = Make(60);
         using var cut = context.Render<QuasarTable<Row>>(parameters => parameters
@@ -329,7 +332,7 @@ public sealed class QuasarTableRowsAndPagingTests
         await cut.Find("select.quasar-table-pagesize-select").ChangeAsync("50");
 
         await cut.WaitForAssertionAsync(() => Assert.Equal(50, cut.FindAll("tbody tr").Count));
-        await QuasarFieldClock.SettleAsync(cut);
+        await QuasarFieldClock.DrainAsync(cut);
         Assert.Equal(before + 1, calls.Count);
         Assert.Equal(50, calls[^1].PageSize);
         Assert.Equal(1, calls[^1].Page);

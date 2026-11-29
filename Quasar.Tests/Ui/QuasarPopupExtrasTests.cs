@@ -1,5 +1,6 @@
 using Bunit;
 using Microsoft.AspNetCore.Components;
+using Quasar.Ui;
 using Quasar.Ui.Components;
 using Xunit;
 

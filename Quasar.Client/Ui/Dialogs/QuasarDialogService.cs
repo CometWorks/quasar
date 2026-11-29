@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Components;
+using Microsoft.Extensions.Logging;
 using Quasar.Ui;
 
 namespace Quasar.Client.Ui.Dialogs;
@@ -28,8 +29,8 @@ namespace Quasar.Client.Ui.Dialogs;
 /// </para>
 /// <para>
 /// A cancellation token supplied by the caller is observed for the dialog's
-/// whole lifetime. Cancellation before the entry is queued returns a canceled
-/// reference without rendering. Cancellation afterwards requests a close through
+/// whole lifetime. Cancellation before the entry is queued, or no mounted dialog host, returns a canceled
+/// reference without rendering (a warning is logged when there is no host). Cancellation afterwards requests a close through
 /// the same two-phase path as <see cref="IQuasarDialogReference.Cancel"/>. If no
 /// dialog host is mounted, cancellation or a caller-requested close completes
 /// the entry immediately instead of leaving the caller waiting. The registration
@@ -39,6 +40,7 @@ namespace Quasar.Client.Ui.Dialogs;
 internal sealed class QuasarDialogService : IQuasarDialogService, IDisposable
 {
     private readonly TimeProvider _time;
+    private readonly ILogger<QuasarDialogService>? _logger;
     private readonly Lock _sync = new();
     private readonly List<QuasarDialogEntry> _entries = [];
     private int _hostCount;
@@ -46,7 +48,12 @@ internal sealed class QuasarDialogService : IQuasarDialogService, IDisposable
 
     /// <summary>Creates the service. Dialog ids are version 7 ids stamped from the app's clock.</summary>
     /// <param name="time">The app's clock. <see cref="TimeProvider.System"/> when none is given.</param>
-    public QuasarDialogService(TimeProvider? time = null) => _time = time ?? TimeProvider.System;
+    /// <param name="logger">Where the warning for a dialog or message box with no dialog host goes. Nothing is logged when none is given.</param>
+    public QuasarDialogService(TimeProvider? time = null, ILogger<QuasarDialogService>? logger = null)
+    {
+        _time = time ?? TimeProvider.System;
+        _logger = logger;
+    }
 
     /// <summary>
     /// Raised when the open dialog set changes. The host re-renders on the
@@ -115,12 +122,25 @@ internal sealed class QuasarDialogService : IQuasarDialogService, IDisposable
         entry.Instance = new QuasarDialogInstance(entry);
         reference.CloseRequested = result => RequestClose(entry, result);
 
+        bool hasHost;
         lock (_sync)
         {
             // Re-check under the lock: Dispose may have run between the first
             // check and here.
             ObjectDisposedException.ThrowIf(_disposed, this);
-            _entries.Add(entry);
+            // With no dialog host mounted nothing can show the dialog or take its result. The check and the add are one step,
+            // so a host that unmounts in between cannot leave an entry that nothing will close.
+            hasHost = _hostCount > 0;
+            if (hasHost)
+                _entries.Add(entry);
+        }
+
+        if (!hasHost)
+        {
+            // The dialog completes as Cancelled at once and says so, as the message box does.
+            _logger?.LogWarning("A dialog was asked for while no dialog host is mounted, so it was not shown and completed as Cancelled. Put a QuasarDialogHost in the layout.");
+            reference.Complete(QuasarDialogResult.Cancel());
+            return reference;
         }
 
         // Observe the token for the dialog's whole lifetime. Registration happens
@@ -187,6 +207,17 @@ internal sealed class QuasarDialogService : IQuasarDialogService, IDisposable
             { dialog => dialog.CancelText, string.IsNullOrWhiteSpace(cancelText) ? null : cancelText.Trim() },
         };
 
+        // With no dialog host mounted nothing can show the box or take an answer, so it completes as Cancelled (null) at once
+        // and says so, instead of leaving the caller waiting for ever.
+        bool hasHost;
+        lock (_sync)
+            hasHost = _hostCount > 0;
+        if (!hasHost)
+        {
+            _logger?.LogWarning("A message box was asked for while no dialog host is mounted, so it was not shown and completed as Cancelled. Put a QuasarDialogHost in the layout.");
+            return null;
+        }
+
         var reference = await ShowAsync<QuasarMessageBoxDialog>(title, parameters, options, cancellationToken);
 
         // ShowCore observes the cancellation token for the dialog's lifetime, so
@@ -213,12 +244,12 @@ internal sealed class QuasarDialogService : IQuasarDialogService, IDisposable
 
     /// <summary>
     /// Records a caller-requested close. The native close event is handled
-    /// later by <see cref="FinishClose"/>. With no mounted host, no native close
-    /// can arrive, so the entry is completed immediately.
+    /// later by <see cref="FinishClose"/>. An entry exists only while a host is
+    /// mounted (unmounting the last host completes and clears every entry), so
+    /// a native close event always follows.
     /// </summary>
     internal void RequestClose(QuasarDialogEntry entry, QuasarDialogResult? result)
     {
-        bool completeNow = false;
         lock (_sync)
         {
             // Ignore repeated requests from the close button, Escape, a backdrop
@@ -227,18 +258,8 @@ internal sealed class QuasarDialogService : IQuasarDialogService, IDisposable
                 return;
             entry.RequestedResult = result ?? QuasarDialogResult.Cancel();
             entry.CloseRequested = true;
-            if (_hostCount == 0)
-            {
-                _entries.Remove(entry);
-                completeNow = true;
-            }
         }
 
-        if (completeNow)
-        {
-            entry.Reference.Complete(entry.RequestedResult ?? QuasarDialogResult.Cancel());
-            entry.Cancellation.Dispose();
-        }
         RaiseChanged();
     }
 
@@ -307,43 +328,21 @@ internal sealed class QuasarDialogService : IQuasarDialogService, IDisposable
     }
 
     /// <summary>
-    /// Handles a cancellation token. A recorded choice wins; with no mounted
-    /// host the entry is completed immediately with that choice, or with a
-    /// cancel when no choice was recorded.
+    /// Handles a cancellation token. A recorded choice wins and a close already
+    /// in flight is left to the host to finish. An entry exists only while a
+    /// host is mounted, so the host's native close completes it.
     /// </summary>
     private void CancelEntry(QuasarDialogEntry entry)
     {
-        bool completeNow = false;
         lock (_sync)
         {
-            if (!_entries.Contains(entry))
+            if (!_entries.Contains(entry) || entry.CloseRequested)
                 return;
 
-            // With a host, a recorded close stays in flight and the host will
-            // finish it. With no host, no FinishClose can arrive, so complete
-            // the entry here even when a close was already recorded; otherwise
-            // the caller waits forever for a host that is not there.
-            if (entry.CloseRequested && _hostCount > 0)
-                return;
-
-            if (!entry.CloseRequested)
-            {
-                entry.RequestedResult = QuasarDialogResult.Cancel();
-                entry.CloseRequested = true;
-            }
-
-            if (_hostCount == 0)
-            {
-                _entries.Remove(entry);
-                completeNow = true;
-            }
+            entry.RequestedResult = QuasarDialogResult.Cancel();
+            entry.CloseRequested = true;
         }
 
-        if (completeNow)
-        {
-            entry.Reference.Complete(entry.RequestedResult ?? QuasarDialogResult.Cancel());
-            entry.Cancellation.Dispose();
-        }
         RaiseChanged();
     }
 

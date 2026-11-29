@@ -353,11 +353,7 @@ public sealed class QuasarTableWindowTests
         public async Task ReadyAsync()
         {
             await Cut.WaitForAssertionAsync(() => Assert.Contains(_context.JSInterop.Invocations, call => call.Identifier == "quasarUi.readLocal"));
-            for (var hop = 0; hop < 5; hop++)
-            {
-                await Task.Yield();
-                await Cut.InvokeAsync(() => Task.CompletedTask);
-            }
+            await QuasarFieldClock.DrainAsync(Cut);
         }
 
         public void Dispose()
@@ -433,7 +429,10 @@ public sealed class QuasarTableWindowTests
             p => p.Add(x => x.ShowFilters, true).Add(x => x.RememberFilters, true).Add(x => x.ColumnChooser, true));
         var cut = saved.Cut;
 
-        await cut.WaitForAssertionAsync(() => Assert.Equal(3, cut.FindAll("tbody tr").Count));
+        // The view was applied (the control: the column it names is hidden), and the filter of the hidden column was dropped
+        // with it, so every row still shows.
+        await cut.WaitForAssertionAsync(() => Assert.True(cut.Instance.IsHidden("Name")));
+        Assert.Equal(3, cut.FindAll("tbody tr").Count);
     }
 
     [Fact]
@@ -458,6 +457,13 @@ public sealed class QuasarTableWindowTests
         var cut = saved.Cut;
 
         await cut.WaitForAssertionAsync(() => Assert.Single(cut.FindAll("th[data-sort-rank='2']")));
+
+        // The restored tie-breaker keeps its direction (descending, as saved) and sits on the Load column; the unknown column is
+        // not kept as a third rank.
+        var tieBreaker = cut.Find("th[data-sort-rank='2']");
+        Assert.Contains("Load", tieBreaker.TextContent, StringComparison.Ordinal);
+        Assert.Equal("2▼", tieBreaker.QuerySelector(".quasar-table-rank")!.TextContent);
+        Assert.Empty(cut.FindAll("th[data-sort-rank='3']"));
     }
 
     // ---- Announcements, labels, columns ----

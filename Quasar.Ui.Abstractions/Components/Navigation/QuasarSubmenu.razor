@@ -1,6 +1,8 @@
 @namespace Quasar.Ui.Components
 
-<button type="button"
+@* The extra attributes come first, so the trigger's own attributes win over an extra with the same name. A style of theirs joins the anchor. *@
+<button @attributes="TriggerAttributes"
+        type="button"
         class="quasar-menu-item quasar-submenu-trigger @Class"
         role="menuitem"
         tabindex="-1"
@@ -10,7 +12,7 @@
         aria-controls="@PopoverId"
         disabled="@IsDisabled"
         data-quasar-submenu
-        style="anchor-name:@AnchorName">
+        style="@TriggerStyle">
     @if (!string.IsNullOrWhiteSpace(Icon))
     {
         <QuasarIcon Icon="@Icon" />
@@ -23,7 +25,7 @@
      popover
      class="quasar-menu quasar-submenu @MenuClass"
      role="menu"
-     aria-label="@Label"
+     aria-label="@(string.IsNullOrWhiteSpace(Label) ? null : Label)"
      data-quasar-menu
      style="position-anchor:@AnchorName;--quasar-pos-area:inline-end span-block-end">
     <CascadingValue Name="@QuasarMenuItem.PopoverCascadeName" Value="PopoverId" IsFixed="true">
@@ -59,6 +61,21 @@
 
     /// <summary>Additional class applied to the submenu surface.</summary>
     [Parameter] public string? MenuClass { get; set; }
+
+    /// <summary>
+    /// Additional attributes forwarded to the item that opens the submenu. The item's own attributes win; a <c>style</c> is
+    /// joined to the item's own.
+    /// </summary>
+    [Parameter(CaptureUnmatchedValues = true)]
+    public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+
+    // The caller's attributes without style, and the item's anchor joined with the caller's style. A caller's style never
+    // replaces the anchor the submenu is positioned against.
+    private IReadOnlyDictionary<string, object>? TriggerAttributes => QuasarAttributes.WithoutName(AdditionalAttributes, "style");
+
+    private string TriggerStyle => QuasarAttributes.Text(AdditionalAttributes, "style") is { Length: > 0 } style && !string.IsNullOrWhiteSpace(style)
+        ? $"anchor-name:{AnchorName};{style}"
+        : $"anchor-name:{AnchorName}";
 
     // A submenu inside a disabled submenu is disabled too, and passes that on, so items at any depth refuse their clicks.
     [CascadingParameter(Name = DisabledCascadeName)] internal bool InDisabledSubmenu { get; set; }

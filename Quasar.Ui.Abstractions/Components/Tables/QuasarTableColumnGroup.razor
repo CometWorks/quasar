@@ -7,6 +7,13 @@
     /// <summary>The heading shown above the columns of this group.</summary>
     [Parameter, EditorRequired] public string Title { get; set; } = string.Empty;
 
+    /// <summary>
+    /// Additional attributes drawn on the group's heading cell above its columns. The table's own attributes (<c language="text">scope</c>,
+    /// <c language="text">colspan</c>, the column count) win over an extra with the same name; <c language="text">class</c> is added to.
+    /// </summary>
+    [Parameter(CaptureUnmatchedValues = true)]
+    public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+
     /// <summary>The <see cref="QuasarTableColumn{T}"/> elements of the group, written next to each other.</summary>
     [Parameter] public RenderFragment? ChildContent { get; set; }
 }

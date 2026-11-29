@@ -456,7 +456,7 @@ public sealed class QuasarListboxTests
         var second = new[] { new Server(1, "Alpha"), new Server(2, "Beta renamed"), new Server(3, "Gamma") };
         using var context = new BunitContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
-        var cut = context.Render<QuasarListbox<Server>>(p => p
+        using var cut = context.Render<QuasarListbox<Server>>(p => p
             .Add(x => x.Label, "Servers")
             .Add(x => x.Items, first)
             .Add(x => x.ItemKey, server => server.Id)
@@ -474,7 +474,6 @@ public sealed class QuasarListboxTests
         Assert.Equal(3, options.Count);
         Assert.Equal("true", options[1].GetAttribute("aria-selected"));
         Assert.Equal("Beta renamed", options[1].TextContent.Trim());
-        cut.Dispose();
     }
 
     [Fact]

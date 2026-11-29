@@ -113,9 +113,11 @@ checksum. No neighboring Gateway checkout or private contract package is needed.
   cached path to the build through `DS64`. On a cache miss it downloads the
   Windows depot with SteamCMD and retries the install to work around transient
   missing-configuration failures.
-- Each platform build in the release workflow has three parallel legs:
+- Each platform build in the release workflow has up to three parallel legs:
   `package` builds the archives, `verify` runs the browser SDK, RTC and
   published-dashboard checks, and `test` runs the whole `Quasar.Tests` suite.
+  The Windows `verify` leg does not run on pull requests (the Windows matrix is
+  `package` and `test` there); the Linux build runs all three.
   The Linux `test` leg also runs the `scripts/test_*.py` checks. A change to
   `Quasar.Tests/**` alone starts the workflow, and nothing is published unless
   every leg passed. Each `test` leg uploads its TRX results as `tests-linux` or
@@ -620,6 +622,13 @@ and Firefox on Linux and Windows. Locally, `QUASAR_BROWSER` (default
 `Quasar.Tests/browser-rtc-data.test.mjs`. Run
 `dotnet test Quasar.Tests/Quasar.Tests.csproj --filter FullyQualifiedName~PublicEndpointSecurityTests`
 to check status-only public probes and the version endpoint's read permission.
+
+The plugin-check browser scripts in `tests/Quasar.Wasm.PluginChecks` read these variables:
+
+- `QUASAR_SHOTS` is a folder. When it is set, the checks write their screenshots there, overwriting files of the same name and deleting nothing.
+- `QUASAR_BASELINE` is the folder of recorded screenshots. With `QUASAR_SHOTS` also set, the run compares its screenshots with them (`pngdiff.mjs`) and a changed picture, or one with no recorded baseline, fails the run. Record a first baseline (or accept a change) with `QUASAR_UPDATE_BASELINE=1`, which passes `--update` to `pngdiff.mjs`.
+- `QUASAR_UPDATE_BASELINE=1` accepts the new screenshots as the baseline instead of failing.
+- `AXE_CORE` is the path of `axe.min.js` (for example from `npm install axe-core`). `ui-extras-check.mjs` runs the axe accessibility audit only when it is set.
 These checks do not start the Quasar web service.
 
 ## Native UI migration checks

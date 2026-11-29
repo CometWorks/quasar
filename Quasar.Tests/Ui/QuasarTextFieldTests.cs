@@ -112,7 +112,7 @@ public sealed class QuasarTextFieldTests
         time.Advance(TimeSpan.FromMilliseconds(299));
         await cut.Find("input").InputAsync("abc");
         time.Advance(TimeSpan.FromMilliseconds(299));
-        await QuasarFieldClock.SettleAsync(cut);
+        await QuasarFieldClock.DrainAsync(cut);
 
         Assert.Empty(values);
         Assert.True(cut.Instance.IsValid);
@@ -179,7 +179,7 @@ public sealed class QuasarTextFieldTests
         var runs = 0;
         QuasarValidator<string> validator = (_, _) =>
         {
-            runs++;
+            Interlocked.Increment(ref runs);
             return ValueTask.FromResult(QuasarValidationResult.Valid);
         };
 
@@ -188,16 +188,16 @@ public sealed class QuasarTextFieldTests
             .Add(p => p.Validation, validator));
 
         // The field validates its starting value once, when it appears.
-        await cut.WaitForAssertionAsync(() => Assert.Equal(1, runs));
+        await cut.WaitForAssertionAsync(() => Assert.Equal(1, Volatile.Read(ref runs)));
 
         await cut.Find("input").ChangeAsync("x");
         await cut.Find("input").TriggerEventAsync("onblur", new FocusEventArgs());
 
         // The change validates once more, and the blur that follows adds nothing: after the renderer has settled, there is
         // still no third run.
-        await cut.WaitForAssertionAsync(() => Assert.Equal(2, runs));
-        await cut.InvokeAsync(() => { });
-        Assert.Equal(2, runs);
+        await cut.WaitForAssertionAsync(() => Assert.Equal(2, Volatile.Read(ref runs)));
+        await QuasarFieldClock.DrainAsync(cut);
+        Assert.Equal(2, Volatile.Read(ref runs));
     }
 
     [Fact]

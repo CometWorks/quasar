@@ -15,7 +15,8 @@
 //   drawers (also used by quasar-sdk.js)
 //   focus, focusFirstInvalid, resetInputValue, setIndeterminate, copyText, downloadText,
 //   readLocal, writeLocal, syncListbox, listbox.reveal, menuObserve, menuFocusFirst,
-//   setPopoverOpen, sizeObserve, sizeStop, windows.attach, windows.detach, windows.measure
+//   setPopoverOpen, sizeObserve, sizeStop, windows.attach, windows.detach, windows.measure,
+//   isPopoverOpen, popoverOwner (small guarded helpers the blocks below share)
 // They are internal to the kit: plugins use the components, not these functions.
 //
 // The host component calls show once after its first render. A dialog is closed
@@ -34,6 +35,10 @@
     // counting keeps the page locked until the last such dialog closes, which
     // matters when dialogs are stacked.
     let scrollLocks = 0;
+
+    // The modal dialogs this script opened, the last one shown on top. Escape pressed while focus has fallen to the page body
+    // belongs to the top one.
+    const openModals = [];
 
     // Smallest size a modeless dialog may shrink to while resizing. The values
     // keep the header and footer usable; the actual limit is reduced on a
@@ -330,6 +335,9 @@
         state.dragCleanup = null;
         state.resizeCleanup?.();
         state.resizeCleanup = null;
+        const modalIndex = openModals.indexOf(state);
+        if (modalIndex >= 0)
+            openModals.splice(modalIndex, 1);
         state.descriptionObserver?.disconnect();
         state.descriptionObserver = null;
         if (state.locked) {
@@ -445,8 +453,24 @@
         // click-opened tooltip, a cell editor, a row edit) cancels it with preventDefault, and then the dialog stays.
         // Modal dialogs close through the native "cancel" event, which that preventDefault also stops. A locked dialog
         // cancels the key here, so the browser never closes it, while the controls inside it still get the key.
+        //
+        // The contract for a control inside the dialog that has a popup of its own and keeps focus outside it (a suggestion
+        // list whose input holds focus): it cancels Escape with preventDefault itself, as the combobox handler below does.
+        // This script cannot know about such a control.
         state.keydown = event => {
-            if (event.key !== "Escape" || state.notified || !(event.target instanceof Element) || !dialog.contains(event.target))
+            if (event.key !== "Escape" || state.notified)
+                return;
+            // Focus fell to the page body inside an open modal (the focused control was removed or disabled): everything
+            // outside the modal is inert, so the key is the top modal dialog's. A locked one cancels it here, because the
+            // browser's own cancel event is no longer cancelable after repeated close requests without a new user activation.
+            if (modal && options.closeOnEscapeKey === false
+                && (event.target === document.body || event.target === document.documentElement)
+                && openModals[openModals.length - 1] === state) {
+                event.preventDefault();
+                return;
+            }
+
+            if (!(event.target instanceof Element) || !dialog.contains(event.target))
                 return;
             // Escape that closes an open menu or popover inside the dialog belongs to that popup: the browser closes it
             // after this listener, so the key is neither cancelled (the popup would stay open) nor used to close the dialog.
@@ -506,6 +530,7 @@
                 state.locked = true;
                 lockScroll();
             }
+            openModals.push(state);
             dialog.showModal();
         } else {
             dialog.show();
@@ -532,6 +557,23 @@
     }
 
     window.quasarUi = window.quasarUi || {};
+
+    // The one place the script asks whether a popover is open. ":popover-open" is a syntax error for matches() in a browser
+    // without popovers (Safari before 17, Firefox before 125, Chrome before 114); there nothing is open, so the answer is
+    // false and no handler throws.
+    window.quasarUi.isPopoverOpen = (element) => {
+        try {
+            return element instanceof Element && element.matches(':popover-open');
+        } catch {
+            return false;
+        }
+    };
+
+    // The control that owns a menu or popover (its aria-controls names the panel). A panel without an id has no owner: an
+    // empty id would build [aria-controls=""], which matches any element with an empty aria-controls.
+    window.quasarUi.popoverOwner = (panel) => panel && panel.id
+        ? document.querySelector(`[aria-controls="${CSS.escape(panel.id)}"]`)
+        : null;
 
     // Moves focus to the element with the given id. Used by the fields after the
     // clear button removes itself.
@@ -664,6 +706,10 @@
         // A whole-number field cannot hold these. A native number input accepts them
         // as typed text and only drops the value later.
         const integerBlockedKeys = new Set(['.', ',', 'e', 'E', '+']);
+        const popoverOpen = window.quasarUi.isPopoverOpen;
+        // Alt, Ctrl and Meta with an arrow, Home or End are the browser's (history, page top and bottom) or the screen
+        // reader's: the controls below leave them alone, and so does the script.
+        const plainKey = (event) => !event.altKey && !event.ctrlKey && !event.metaKey;
 
         // Items of this menu only: a submenu keeps its own items.
         const menuItems = (menu) =>
@@ -708,7 +754,7 @@
                         target.setAttribute('data-quasar-expanded', 'false');
                         target.setAttribute('data-quasar-open', 'false');
                         const list = document.getElementById(target.getAttribute('aria-controls') || '');
-                        if (list && list.matches(':popover-open'))
+                        if (list && popoverOpen(list))
                             list.hidePopover();
                     }
 
@@ -720,13 +766,17 @@
             // browser from also scrolling the page for the same keys.
             const tablist = target.closest('.quasar-tablist');
             const upDown = event.key === 'ArrowUp' || event.key === 'ArrowDown';
-            if (tabKeys.has(event.key) && tablist && (!upDown || tablist.getAttribute('aria-orientation') === 'vertical')) {
+            if (tabKeys.has(event.key) && tablist && plainKey(event) && (!upDown || tablist.getAttribute('aria-orientation') === 'vertical')) {
                 event.preventDefault();
                 return;
             }
 
             const menu = target.closest('[data-quasar-menu]');
-            if (menu && menuKeys.has(event.key)) {
+            // A text field, a text area, a select or editable text inside the menu keeps its own keys (caret, line start and end,
+            // the options of a select); only the menu's items take the menu's keys.
+            const inField = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement
+                || target instanceof HTMLSelectElement || target.isContentEditable;
+            if (menu && menuKeys.has(event.key) && plainKey(event) && !inField) {
                 const items = menuItems(menu);
                 if (items.length === 0)
                     return;
@@ -741,16 +791,29 @@
                 else if (event.key === 'ArrowDown')
                     next = (current + 1) % items.length;
                 else
-                    next = (current - 1 + items.length) % items.length;
+                    // From a focus that is not an item (current is -1), ArrowUp goes to the last item.
+                    next = current < 0 ? items.length - 1 : (current - 1 + items.length) % items.length;
                 items[next].focus();
                 return;
             }
 
-            // Escape dismisses a shown tooltip until the pointer or focus leaves.
+            // Escape dismisses a shown tooltip until the pointer or focus leaves, and that press is the tooltip's: a dialog or
+            // drawer around it stays (a second Escape closes it), as it does for a tooltip a click opened. A tooltip that is
+            // not on screen (no text, switched off, still inside its show delay, already dismissed) takes nothing, and a
+            // click tooltip is closed by its own handler.
             if (event.key === 'Escape') {
+                let dismissed = false;
                 document
-                    .querySelectorAll('.quasar-tip:hover, .quasar-tip:focus-within')
-                    .forEach((tooltip) => tooltip.classList.add('is-dismissed'));
+                    .querySelectorAll('.quasar-tip:not([data-quasar-tip-click]):hover, .quasar-tip:not([data-quasar-tip-click]):focus-within')
+                    .forEach((tooltip) => {
+                        const text = tooltip.querySelector(':scope > .quasar-tip-text');
+                        if (text && !tooltip.classList.contains('is-dismissed') && !tooltip.classList.contains('is-off')
+                            && !tooltip.classList.contains('is-open') && Number.parseFloat(getComputedStyle(text).opacity) > 0)
+                            dismissed = true;
+                        tooltip.classList.add('is-dismissed');
+                    });
+                if (dismissed)
+                    event.preventDefault();
             }
         });
 
@@ -771,9 +834,20 @@
 
             // A menu closes when focus moves to something outside it. A null
             // target means a click on a non-focusable part of the menu itself.
-            const menu = target.closest('[data-quasar-menu], [data-quasar-popover]');
+            // A submenu sits inside its parent menu, so when focus leaves both, every menu in the chain that does not
+            // hold the next focus target closes, from the innermost out; it stops at the first one that holds it.
             const next = event.relatedTarget;
-            if (menu && menu.matches(':popover-open') && next instanceof Node && !menu.contains(next)) {
+            if (!(next instanceof Node))
+                return;
+
+            for (let menu = target.closest('[data-quasar-menu], [data-quasar-popover]'); menu;
+                menu = menu.parentElement ? menu.parentElement.closest('[data-quasar-menu], [data-quasar-popover]') : null) {
+                if (menu.contains(next))
+                    break;
+
+                if (!popoverOpen(menu))
+                    continue;
+
                 // A click on the button that owns the panel must toggle it. Hiding it
                 // here would let the same click open it again.
                 const invoker = next instanceof Element ? next.closest('[popovertarget]') : null;
@@ -806,7 +880,7 @@
             const open = event.newState === 'open';
             if (!open)
                 delete menu.dataset.quasarHoverOpen;
-            const trigger = document.querySelector(`[aria-controls="${CSS.escape(menu.id)}"]`);
+            const trigger = window.quasarUi.popoverOwner(menu);
             if (trigger)
                 trigger.setAttribute('aria-expanded', open ? 'true' : 'false');
 
@@ -866,6 +940,11 @@
             const target = event.target;
             if (!(target instanceof HTMLInputElement))
                 return;
+
+            // A slider with a unit says its value with the unit (aria-valuetext); the page draws it from the committed value, so
+            // the script keeps it in step with the thumb while it moves, for the slider and for each thumb of a range slider.
+            if (target.type === 'range' && target.dataset.unit)
+                target.setAttribute('aria-valuetext', target.value + target.dataset.unit);
 
             // Slider: the browser updates the output while the thumb moves.
             if (target.hasAttribute('data-quasar-slider')) {
@@ -946,10 +1025,19 @@
 
         // Firefox does not start a drag without data on the transfer object.
         document.addEventListener('dragstart', (event) => {
-            const item = event.target instanceof Element ? event.target.closest('[data-quasar-reorder-item]') : null;
+            const target = event.target instanceof Element ? event.target : null;
+            // Only the grip starts a reorder drag. A link or image dragged inside a row keeps the browser's own drag.
+            const fromGrip = !!target && !!target.closest('.quasar-table-grip, .quasar-reorder-handle');
+            const item = fromGrip ? target.closest('[data-quasar-reorder-item]') : null;
             if (item && event.dataTransfer) {
                 event.dataTransfer.effectAllowed = 'move';
                 try { event.dataTransfer.setData('text/plain', ''); } catch { /* the drag still works in other browsers */ }
+                // The grip starts the drag, so the browser would draw only the grip. The whole row is the drag image, held
+                // at the point the user grabbed it.
+                try {
+                    const box = item.getBoundingClientRect();
+                    event.dataTransfer.setDragImage(item, Math.max(0, event.clientX - box.left), Math.max(0, event.clientY - box.top));
+                } catch { /* the browser keeps its own drag image */ }
             }
         });
 
@@ -1144,15 +1232,22 @@
 
     window.quasarUi.dialogs = {
         /**
-         * Opens an already-rendered <dialog>. No-op when the element is gone or
-         * already open, which keeps repeated Blazor renders harmless.
+         * Opens an already-rendered <dialog>. A dialog this script already
+         * wired is a no-op, which keeps repeated Blazor renders harmless.
+         *
+         * An element that is gone, not in the page, or open without this script
+         * having wired it cannot be opened and nothing would ever report its
+         * close, so that throws: the host treats it as a close and finishes the
+         * dialog entry instead of leaving the caller's result waiting.
          *
          * If opening fails, listeners and scroll locks are rolled back before
          * the error is rethrown, so the host can finish the dialog entry.
          */
         show(element, options, dotNetRef) {
-            if (!element || !element.isConnected || element.open)
+            if (element && states.has(element))
                 return;
+            if (!element || !element.isConnected || element.open)
+                throw new Error("The dialog element is not in the page or is already open, so it cannot be shown.");
 
             // A navigation overlay makes the page inert, which would leave this dialog
             // unreachable, so it closes first.
@@ -1209,6 +1304,10 @@
 // document like the rest, so it needs no interop and works for controls that
 // render later or inside a native dialog.
 (function installPopupExtras() {
+    const popoverOpen = window.quasarUi.isPopoverOpen;
+    // A browser without popovers (see isPopoverOpen) has no submenu or context menu to open.
+    const hasPopovers = typeof HTMLElement.prototype.showPopover === 'function';
+
     // Submenus: the right arrow, a click or a mouse hover opens one; the left
     // arrow closes it and returns to the item that owns it.
     document.addEventListener('keydown', (event) => {
@@ -1224,7 +1323,7 @@
         if (event.key === openKey && target.matches('[data-quasar-submenu]')) {
             event.preventDefault();
             const panel = document.getElementById(target.getAttribute('aria-controls') || '');
-            if (target.getAttribute('aria-expanded') !== 'true' || !panel || !panel.matches(':popover-open')) {
+            if (target.getAttribute('aria-expanded') !== 'true' || !panel || !popoverOpen(panel)) {
                 target.click();
                 return;
             }
@@ -1238,13 +1337,14 @@
             return;
         }
 
-        if (event.key === closeKey) {
+        // In a text field the arrow keys move the caret (a submenu holds arbitrary content, a field among it).
+        if (event.key === closeKey && !target.closest('input, textarea, select, [contenteditable="true"]')) {
             const menu = target.closest('[data-quasar-menu]');
             const parent = menu && menu.parentElement ? menu.parentElement.closest('[data-quasar-menu]') : null;
             if (menu && parent) {
                 event.preventDefault();
                 menu.hidePopover();
-                const owner = document.querySelector(`[aria-controls="${CSS.escape(menu.id)}"]`);
+                const owner = window.quasarUi.popoverOwner(menu);
                 if (owner instanceof HTMLElement)
                     owner.focus();
             }
@@ -1264,17 +1364,17 @@
         if (menu) {
             menu.querySelectorAll('[data-quasar-submenu]').forEach((other) => {
                 const panel = other !== row ? document.getElementById(other.getAttribute('aria-controls') || '') : null;
-                if (panel && panel.dataset.quasarHoverOpen && panel.matches(':popover-open'))
+                if (panel && panel.dataset.quasarHoverOpen && popoverOpen(panel))
                     panel.hidePopover();
             });
         }
 
         // A disabled submenu item does not open its submenu by hovering either.
-        if (!row.matches('[data-quasar-submenu]') || row.matches(':disabled, [aria-disabled="true"]'))
+        if (!hasPopovers || !row.matches('[data-quasar-submenu]') || row.matches(':disabled, [aria-disabled="true"]'))
             return;
 
         const panel = document.getElementById(row.getAttribute('aria-controls') || '');
-        if (!panel || panel.matches(':popover-open'))
+        if (!panel || popoverOpen(panel))
             return;
 
         panel.dataset.quasarHoverOpen = '1';
@@ -1285,7 +1385,7 @@
     document.addEventListener('click', (event) => {
         const item = event.target instanceof Element ? event.target.closest('[data-quasar-submenu]') : null;
         const panel = item ? document.getElementById(item.getAttribute('aria-controls') || '') : null;
-        if (!panel || !panel.dataset.quasarHoverOpen || !panel.matches(':popover-open'))
+        if (!panel || !panel.dataset.quasarHoverOpen || !popoverOpen(panel))
             return;
 
         event.preventDefault();
@@ -1305,6 +1405,10 @@
     let pointerIsDown = false;
     for (const name of ['pointerdown', 'pointerup', 'pointercancel'])
         document.addEventListener(name, (event) => { pointerIsDown = event.type === 'pointerdown'; }, true);
+    // A release can be lost (the window lost focus during the press), and a keyboard-origin context menu (the menu key,
+    // Shift+F10) would then wait for a release that never comes. A key press or a lost focus means no press is in progress.
+    document.addEventListener('keydown', () => { pointerIsDown = false; }, true);
+    window.addEventListener('blur', () => { pointerIsDown = false; });
 
     document.addEventListener('contextmenu', (event) => {
         const target = event.target;
@@ -1312,7 +1416,8 @@
         if (!region || target.closest('input, textarea, select, [contenteditable="true"]'))
             return;
 
-        const menu = document.getElementById(region.getAttribute('data-quasar-context'));
+        // Without popovers there is no menu to show: the browser's own menu stays.
+        const menu = hasPopovers ? document.getElementById(region.getAttribute('data-quasar-context')) : null;
         if (!(menu instanceof HTMLElement))
             return;
 
@@ -1331,7 +1436,7 @@
         };
         const open = () => {
             place(x, y);
-            if (menu.matches(':popover-open'))
+            if (popoverOpen(menu))
                 menu.hidePopover();
             menu.showPopover();
 
@@ -1362,7 +1467,7 @@
             return;
 
         for (let menu = item.closest('[data-quasar-menu]'); menu; menu = menu.parentElement?.closest('[data-quasar-menu]')) {
-            if (menu.matches(':popover-open'))
+            if (popoverOpen(menu))
                 menu.hidePopover();
         }
     });
@@ -1439,6 +1544,26 @@
     let drag = null;
     const minimum = 48;
 
+    // The table's class attribute is written by Blazor, and a render that changes it (Dense, Hover, the narrow layout) writes it
+    // whole, which would drop the classes added here while the widths set below stay. The state is also kept in a data attribute,
+    // which Blazor never writes, and the classes are put back whenever the class attribute is rewritten.
+    const resizedTables = new WeakSet();
+    const keepResizedClasses = (table) => {
+        table.setAttribute('data-quasar-resized', 'true');
+        if (resizedTables.has(table))
+            return;
+
+        resizedTables.add(table);
+        new MutationObserver(() => {
+            if (!table.classList.contains('is-resized'))
+                table.classList.add('is-resized');
+
+            const grouped = table.querySelector('thead tr.quasar-table-groups') !== null;
+            if (table.classList.contains('is-resized-auto') !== grouped)
+                table.classList.toggle('is-resized-auto', grouped);
+        }).observe(table, { attributes: true, attributeFilter: ['class'] });
+    };
+
     // A fixed layout keeps the other columns where they are, so every heading gets its current width first.
     const freeze = (heading) => {
         const table = heading.closest('table');
@@ -1446,6 +1571,7 @@
             return;
 
         table.classList.add('is-resized');
+        keepResizedClasses(table);
         // A fixed layout takes the column widths from the first row only, and with a group heading row that row holds the
         // headings that span several columns, so a width set on a heading below them would do nothing. Such a table keeps
         // the automatic layout, where the widths pinned below hold in every row. The group row itself is not pinned: a width
@@ -1862,6 +1988,8 @@
         if (watcher.frame)
             cancelAnimationFrame(watcher.frame);
 
+        // A report still in flight must not schedule another frame for a table that is gone.
+        watcher.closed = true;
         watchers.delete(id);
     };
 
@@ -1928,7 +2056,7 @@
                     .catch(() => { /* the table is gone */ })
                     .finally(() => {
                         watcher.busy = false;
-                        if (watcher.pending) {
+                        if (watcher.pending && !watcher.closed) {
                             watcher.pending = false;
                             watcher.schedule();
                         }
@@ -1936,7 +2064,7 @@
             };
 
             watcher.schedule = () => {
-                if (!watcher.frame)
+                if (!watcher.frame && !watcher.closed)
                     watcher.frame = requestAnimationFrame(report);
             };
             watcher.onScroll = () => {
@@ -2005,6 +2133,28 @@
         // a right-to-left page themselves (cell movement, column resizing) read this mark and do not turn them again.
         copy.quasarMirrored = true;
         event.target.dispatchEvent(copy);
+    }, true);
+})();
+
+// Moving a column with the keyboard: Alt and the arrow on a heading that can be moved (data-quasar-move-keys). Alt and Left or
+// Right is also the browser's Back and Forward, so the key is taken from the browser here; the table's own handler still
+// moves the column. A key typed in a box inside the heading (the filter) is not a request to move the column and does not
+// reach the table's handler, and keeps its own meaning.
+(function installColumnMoveKeys() {
+    const arrows = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
+
+    document.addEventListener('keydown', (event) => {
+        if (!event.altKey || !arrows.has(event.key) || !(event.target instanceof Element))
+            return;
+
+        const heading = event.target.closest('[data-quasar-move-keys]');
+        if (!heading)
+            return;
+
+        if (event.target.closest('input, select, textarea'))
+            event.stopPropagation();
+        else
+            event.preventDefault();
     }, true);
 })();
 
@@ -2113,7 +2263,7 @@
 
         observers.set(id, reference);
         const panel = document.getElementById(id);
-        return panel instanceof HTMLElement && panel.matches(':popover-open');
+        return panel instanceof HTMLElement && window.quasarUi.isPopoverOpen(panel);
     };
 
     // Opens or closes a popover from code (Open="true" / Open="false"). Answers whether it is open afterwards, so the
@@ -2133,13 +2283,13 @@
             // A popover that is not connected, or whose trigger is disabled, cannot be shown: the answer below says so.
         }
 
-        return panel.matches(':popover-open');
+        return window.quasarUi.isPopoverOpen(panel);
     };
 
     // Items of a lazy menu arrive after it opened, so the first one gets focus here.
     window.quasarUi.menuFocusFirst = (id) => {
         const menu = document.getElementById(id);
-        if (!(menu instanceof HTMLElement) || !menu.matches(':popover-open') || menu.dataset.quasarHoverOpen)
+        if (!(menu instanceof HTMLElement) || !window.quasarUi.isPopoverOpen(menu) || menu.dataset.quasarHoverOpen)
             return;
 
         itemTexts.delete(menu);
@@ -2160,7 +2310,7 @@
 
         // A lazy menu drops its items when it closes. Focus inside it would fall to the page, so it goes back to the trigger.
         if (!open && panel.hasAttribute('data-quasar-lazy') && panel.contains(document.activeElement)) {
-            const trigger = document.querySelector(`[aria-controls="${CSS.escape(panel.id)}"]`);
+            const trigger = window.quasarUi.popoverOwner(panel);
             if (trigger instanceof HTMLElement)
                 trigger.focus();
         }
@@ -2828,7 +2978,7 @@ window.quasarUi.focusFirstInvalid = (id) => {
     const each = (action) => {
         for (const ref of Array.from(open)) {
             const menu = ref.deref();
-            if (!menu || !menu.isConnected || !menu.matches(':popover-open')) {
+            if (!menu || !menu.isConnected || !window.quasarUi.isPopoverOpen(menu)) {
                 open.delete(ref);
                 continue;
             }
@@ -2913,5 +3063,27 @@ window.quasarUi.focusFirstInvalid = (id) => {
 
             each(() => { });
         }
+    }, true);
+})();
+
+// Avatar picture fallback (QuasarAvatar): a picture that cannot be loaded marks its avatar with data-quasar-image-failed, and
+// the stylesheet then shows the initials that the avatar draws beside the picture. A picture that loads (a new address after
+// a failed one) takes the mark off again. Load and error events do not bubble, so both are heard in the capture phase.
+(function installAvatarFallback() {
+    const avatarOf = (event) => {
+        const image = event.target;
+        if (!(image instanceof HTMLImageElement))
+            return null;
+
+        const avatar = image.parentElement;
+        return avatar instanceof HTMLElement && avatar.classList.contains('quasar-avatar') ? avatar : null;
+    };
+
+    document.addEventListener('error', (event) => {
+        avatarOf(event)?.setAttribute('data-quasar-image-failed', '');
+    }, true);
+
+    document.addEventListener('load', (event) => {
+        avatarOf(event)?.removeAttribute('data-quasar-image-failed');
     }, true);
 })();

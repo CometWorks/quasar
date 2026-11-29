@@ -3,7 +3,8 @@
 @implements IDisposable
 @inject IServiceProvider QuasarServices
 
-@if (Table?.OwnsColumns != true && Table?.Sideways != true)
+@* A column outside a table draws nothing (OnInitialized logs it once). *@
+@if (Table is not null && !Table.OwnsColumns && !Table.Sideways)
 {
     @HeaderCell
 }
@@ -15,13 +16,13 @@
     private QuasarWarnings Warnings => _warnings ??= new QuasarWarnings(QuasarServices, GetType());
     // The heading is a fragment so a table whose columns own their cells can place it where the user
     // moved the column to. Otherwise the column draws it here, in the order of the markup.
-    private RenderFragment HeaderCell => @<th @key="_info" id="@(Table?.CanReorder == true ? _info.Id : null)" tabindex="@(Table?.CanReorder == true ? "-1" : null)"
-                                              scope="@(Table?.Sideways == true ? "row" : "col")" class="quasar-table-heading @AlignClass" aria-sort="@AriaSort" data-sort-rank="@SortRank"
-                                              hidden="@(Table?.IsHidden(_info.ViewName) == true)" data-quasar-mirror-keys="@(Table?.CanReorder == true && !Table.Sideways ? "true" : null)" @onkeydown="HeaderKeyHandler"
+    private RenderFragment HeaderCell => @<th @attributes="HeadingExtras" @key="_info" id="@(Table?.CanReorder == true ? _info.Id : null)" tabindex="@(Table?.CanReorder == true ? "-1" : null)"
+                                              scope="@(Table?.Sideways == true ? "row" : "col")" class="quasar-table-heading @AlignClass @ExtraClass" aria-sort="@AriaSort" data-sort-rank="@SortRank"
+                                              hidden="@(Table?.IsHidden(_info.ViewName) == true)" data-quasar-mirror-keys="@(Table?.CanReorder == true && !Table.Sideways ? "true" : null)" data-quasar-move-keys="@(Table?.CanReorder == true ? "true" : null)" data-quasar-reorder-item="@(Table?.CanReorder == true ? string.Empty : null)" @onkeydown="HeaderKeyHandler"
                                               @ondragover:preventDefault="@(Table?.CanReorder == true)" @ondrop="DropHandler">
     @if (Table?.CanReorder == true)
     {
-        <span class="quasar-table-grip" draggable="true" data-quasar-reorder-item aria-hidden="true" title="@MoveHint"
+        <span class="quasar-table-grip" draggable="true" aria-hidden="true" title="@MoveHint"
               @ondragstart="DragStartHandler" @ondragend="DragEndHandler"><QuasarIcon Icon="@QuasarIcons.DragIndicator" /></span>
     }
 
@@ -213,6 +214,38 @@
     /// </summary>
     [Parameter] public int Priority { get; set; } = 1;
 
+    /// <summary>
+    /// Extra CSS class of each body cell of this column, by row, in the same way as <see cref="QuasarTableBase{T}.RowClass"/>:
+    /// <c language="text">CellClass="@(row => row.Late ? "late" : null)"</c>. It is added to the table's own cell classes. It applies to columns
+    /// that give their own cell (not with a row template).
+    /// </summary>
+    [Parameter] public Func<T, string?>? CellClass { get; set; }
+
+    /// <summary>
+    /// Extra attributes of each body cell of this column, by row, in the same way as <see cref="QuasarTableBase{T}.RowAttributes"/>.
+    /// The cell keeps its own <c language="text">class</c>, <c language="text">data-label</c> and <c language="text">hidden</c>. Names the table owns, event
+    /// handler names (those starting with "on"), <c language="text">style</c> and names that are not attribute names are left out and
+    /// written to the host's log. Use <see cref="CellClass"/> for classes. It applies to columns that give their own cell.
+    /// </summary>
+    [Parameter] public Func<T, IReadOnlyDictionary<string, object>?>? CellAttributes { get; set; }
+
+    /// <summary>
+    /// Additional attributes drawn on the column's heading cell. The table's own attributes (<c language="text">id</c>,
+    /// <c language="text">tabindex</c>, <c language="text">scope</c>, <c language="text">aria-sort</c>, <c language="text">data-sort-rank</c>,
+    /// <c language="text">hidden</c>, the keys that move the column) win over an extra with the same name, in any letter case, and
+    /// the extra is not drawn; <c language="text">class</c> is added to.
+    /// </summary>
+    [Parameter(CaptureUnmatchedValues = true)]
+    public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+
+    private string? ExtraClass => QuasarAttributes.Text(AdditionalAttributes, "class");
+
+    // The names the heading draws itself; an extra with one of them (in any letter case) is not drawn.
+    private static readonly string[] HeadingOwnedNames =
+        ["id", "tabindex", "scope", "class", "aria-sort", "data-sort-rank", "hidden", "data-quasar-mirror-keys", "data-quasar-move-keys"];
+
+    private IReadOnlyDictionary<string, object>? HeadingExtras => QuasarAttributes.WithoutNames(AdditionalAttributes, HeadingOwnedNames);
+
     /// <summary>Lets the column be hidden from the table's column menu.</summary>
     [Parameter] public bool Hideable { get; set; } = true;
 
@@ -290,7 +323,9 @@
 
     private string EffectiveTitle => !string.IsNullOrEmpty(Title) ? Title : _member?.Title ?? string.Empty;
 
-    private string Key => SortKey ?? (_member is not null ? _member.Name : EffectiveTitle);
+    // A column in a group with no property of its own is keyed by the group's title and its own, so "CPU › Max" and "RAM › Max" do not
+    // share a key and sort and filter together.
+    private string Key => SortKey ?? (_member is not null ? _member.Name : Group is { Title.Length: > 0 } group ? group.Title + " › " + EffectiveTitle : EffectiveTitle);
 
     // Sortable false wins over a SortBy and a SortKey: the page said the column does not sort.
     private Func<T, object?>? EffectiveSortBy => Sortable ? SortBy ?? _member?.Get : null;
@@ -308,7 +343,11 @@
         _member = MemberOf(Property);
         Describe();
         if (Table is null)
+        {
+            // Written in the page outside a table: it draws nothing, and the log says so instead of leaving a stray heading.
+            Warnings.Once("no-table", "Quasar QuasarTableColumn: it is written outside a QuasarTable, QuasarDataGrid or QuasarCompareTable, so it draws nothing. Put it inside the table's HeaderContent.");
             return;
+        }
 
         Table.RegisterColumn(_info);
         Table.ViewChanged += OnViewChanged;
@@ -328,8 +367,10 @@
         // The priority places the footer's total label and splits the group headings; a column that stops offering a filter
         // box leaves its filter with nothing to clear it.
         var before = (_info.Key, _info.Title, _info.Hideable, _info.AlignClass, _info.Group, _info.Aggregate, _info.Format, _info.Value, _info.Priority, _info.Filterable);
+        var groupBefore = _info.GroupAttributes;
         Describe();
-        if (before != (_info.Key, _info.Title, _info.Hideable, _info.AlignClass, _info.Group, _info.Aggregate, _info.Format, _info.Value, _info.Priority, _info.Filterable))
+        if (before != (_info.Key, _info.Title, _info.Hideable, _info.AlignClass, _info.Group, _info.Aggregate, _info.Format, _info.Value, _info.Priority, _info.Filterable)
+            || !QuasarAttributes.Same(_info.GroupAttributes, groupBefore))
             Table?.ColumnChanged();
 
         // The selector or key can change between renders, for example when the selector captures state, so registration
@@ -351,6 +392,9 @@
         _info.Key = Key;
         _info.Title = EffectiveTitle;
         _info.Group = Group?.Title;
+        _info.GroupAttributes = Group?.AdditionalAttributes;
+        _info.CellClass = CellClass;
+        _info.CellAttributes = CellAttributes;
         _info.Priority = Priority;
         _info.ValueType = _member?.ValueType;
         _info.Aggregate = Aggregate;
@@ -376,7 +420,8 @@
 
     private Func<T, RenderFragment>? _emptyCell;
 
-    private string AriaSort => Table?.SortDirection(Key) ?? "none";
+    // A heading that cannot sort says nothing about a sort: "none" would announce a sort button that is not there.
+    private string? AriaSort => IsSortable ? Table?.SortDirection(Key) ?? "none" : null;
 
     // The alignment, the pin and the priority all travel as classes on the heading and on every cell.
     // Pin and priority apply to heading and cells together, so only to columns that draw their own cells, in a table

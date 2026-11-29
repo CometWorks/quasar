@@ -33,7 +33,7 @@ dialogs, accessible toasts, and the active palette without a MudBlazor or
 component; add `@using Quasar.Ui.Components` for the component and
 `@using Quasar.Ui` for `QuasarSeverity`, then use it for inline page notices in
 core pages or plugin pages. `AdditionalAttributes` forwards every attribute except
-`class`, `style`, `role`, and `aria-atomic`, which stay component-owned (use `Class`, `Style` and `Role`).
+`class`, `style`, `role`, and `aria-atomic`, which stay component-owned (use `Class`, `Style` and `Role`). The notice does not check what it forwards, so an attribute such as `onclick` would be drawn as given: pass only attribute names and values you wrote, never ones that came from untrusted input.
 `Role` overrides the severity default; use `Role="status"` for a static warning
 that should not interrupt. The component renders its live region before the
 content, so a dynamically inserted notice can be announced.
@@ -67,9 +67,10 @@ same native host and returns `bool?`: `true` for Yes, `false` for No, and
 `null` for Cancel, the header close button, or dismissal. The header close
 button is always shown. Line breaks in the message are preserved. A cancellation
 closes the dialog only while it is still open; a button pressed before the
-cancellation wins. A call made before a host is mounted is queued and completes
-when a host renders and closes it; if no host ever mounts, the task stays pending
-until the token is canceled, which completes it with `null`.
+cancellation wins. A call made while no dialog host is mounted is not shown: a
+message box returns `null` at once, the same as Cancel, and an ordinary dialog
+opened with `Show` or `ShowAsync` completes at once with a canceled result. Each
+writes a warning to the log. Put a `QuasarDialogHost` in the layout.
 
 A modeless panel with `CloseOnNavigation = false` stays open while the admin
 moves between pages. A plugin can feed it live data from its worker half through
@@ -329,6 +330,7 @@ The changes a plugin author makes are in the "UI migration and MudBlazor compati
 - `README.md`
 - `Dockerfile`
 - `Docs/QuasarPluginSystem.md`
+- `Docs/QuasarNativeControls.md`
 - `Docs/Configuration.md`
 - `Docs/Docker.md`
 - `Quasar/Program.cs`

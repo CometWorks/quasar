@@ -71,15 +71,20 @@ public sealed class QuasarAutocompleteTests
     }
 
     [Fact]
-    public void NothingIsSuggestedBelowTheMinimumLength()
+    public async Task NothingIsSuggestedBelowTheMinimumLength()
     {
         using var context = new BunitContext();
         using var cut = Render(context, p => p.Add(x => x.MinCharacters, 3));
 
-        cut.Find("input").Input("/s");
+        await cut.Find("input").InputAsync("/s");
+        await QuasarFieldClock.DrainAsync(cut);
 
         Assert.Empty(cut.FindAll("li[role=option]"));
         Assert.Equal("false", cut.Find("input").GetAttribute("aria-expanded"));
+
+        // The control: the same field, with the same drain, does search once the text reaches the minimum length.
+        await cut.Find("input").InputAsync("/sa");
+        await cut.WaitForAssertionAsync(() => Assert.Equal(2, cut.FindAll("li[role=option]").Count));
     }
 
     [Fact]
@@ -151,7 +156,7 @@ public sealed class QuasarAutocompleteTests
     }
 
     [Fact]
-    public void ClickingADisabledOptionDoesNothing()
+    public async Task ClickingADisabledOptionDoesNothing()
     {
         string? committed = null;
         using var context = new BunitContext();
@@ -159,11 +164,16 @@ public sealed class QuasarAutocompleteTests
             .Add(x => x.ItemDisabled, item => item == "/save")
             .Add(x => x.ValueChanged, EventCallback.Factory.Create<string>(this, value => committed = value)));
 
-        cut.Find("input").Input("/sa");
-        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll("li[role=option]").Count));
-        cut.FindAll("li[role=option]")[0].Click();
+        await cut.Find("input").InputAsync("/sa");
+        await cut.WaitForAssertionAsync(() => Assert.Equal(2, cut.FindAll("li[role=option]").Count));
+        await cut.FindAll("li[role=option]")[0].ClickAsync();
+        await QuasarFieldClock.DrainAsync(cut);
 
         Assert.Null(committed);
+
+        // The control: the other row of the same list is committed by the same click.
+        await cut.FindAll("li[role=option]")[1].ClickAsync();
+        await cut.WaitForAssertionAsync(() => Assert.Equal("/say hello", committed));
     }
 
     [Fact]

@@ -14,11 +14,16 @@
         role="status" (polite).
       - aria-atomic="true" makes the message and action announce as one unit.
       - The close button has an explicit label rather than an icon-only name.
+      - The icon is hidden from assistive technology, so Info, Success, Warning
+        and Error toasts start with a visually hidden severity word, as the field
+        messages do.
 
     Timing:
-      - mouseenter/focusin pause the dismiss timer; mouseleave/focusout
-        resume it with the remaining time. This lets a user read a long message
-        or reach the action button without racing the timer.
+      - pointerenter (mouse and pen) and focusin pause the dismiss timer;
+        pointerleave and focusout resume it with the remaining time. This lets a
+        user read a long message or reach the action button without racing the
+        timer. A touch pointer never pauses: its leave event arrives only when
+        the user touches elsewhere, so the toast would stay forever.
 
     Styling:
       - quasar-toast and quasar-toast-<severity> are public classes.
@@ -28,8 +33,8 @@
      style="order:@Order;@Toast.Options.Style"
      role="@Role"
      aria-atomic="true"
-     @onmouseenter="PointerEntered"
-     @onmouseleave="PointerLeft"
+     @onpointerenter="PointerEntered"
+     @onpointerleave="PointerLeft"
      @onfocusin="FocusEntered"
      @onfocusout="FocusLeft">
     @if (Toast.Options.ShowIcon)
@@ -37,7 +42,12 @@
         <QuasarIcon Icon="@Icon" TrustedMarkup="@TrustedIcon" Class="quasar-toast-icon" />
     }
     <div class="quasar-toast-content">
-        <div class="quasar-toast-message">@Toast.Message</div>
+        @* The live region is inserted empty and the text is added on the next render, so assistive technology announces it. *@
+        @if (_textReady && SeverityWord is not null)
+        {
+            <span class="quasar-sr-only">@SeverityWord</span>
+        }
+        <div class="quasar-toast-message">@(_textReady ? Toast.Message : null)</div>
         @if (ActionText is not null)
         {
             <button type="button" class="quasar-button quasar-toast-action" disabled="@_actionRunning" @onclick="RunActionAsync">@ActionText</button>
@@ -59,6 +69,17 @@
     private bool _pointerInside;
     private bool _focusInside;
     private bool _actionRunning;
+    private bool _textReady;
+
+    /// <summary>After the first render, which drew the live region empty, adds the text and renders again.</summary>
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender && !_textReady)
+        {
+            _textReady = true;
+            StateHasChanged();
+        }
+    }
 
     /// <summary>
     /// Urgent severities announce immediately. Everything else is polite so a
@@ -80,20 +101,38 @@
 
     /// <summary>
     /// The action button renders only when both the label and the callback are
-    /// set. A label without a callback is ignored rather than becoming a
-    /// dismiss-only button that looks like an action.
+    /// set and the label is not blank. A label without a callback is ignored rather
+    /// than becoming a dismiss-only button that looks like an action, and a callback
+    /// with a blank label is ignored rather than drawing a button with no name.
     /// </summary>
     private string? ActionText =>
-        Toast.Options.OnAction is not null ? Toast.Options.ActionText : null;
+        Toast.Options.OnAction is not null && !string.IsNullOrWhiteSpace(Toast.Options.ActionText)
+            ? Toast.Options.ActionText
+            : null;
 
-    private void PointerEntered()
+    /// <summary>Hidden severity text read before the message; none for a Normal toast.</summary>
+    private string? SeverityWord => Toast.Severity switch
     {
+        QuasarSeverity.Info => "Information: ",
+        QuasarSeverity.Success => "Success: ",
+        QuasarSeverity.Warning => "Warning: ",
+        QuasarSeverity.Error => "Error: ",
+        _ => null,
+    };
+
+    /// <summary>A touch pointer is ignored: its leave event arrives only when the user touches elsewhere.</summary>
+    private void PointerEntered(PointerEventArgs args)
+    {
+        if (args.PointerType == "touch")
+            return;
         _pointerInside = true;
         UpdatePause();
     }
 
-    private void PointerLeft()
+    private void PointerLeft(PointerEventArgs args)
     {
+        if (args.PointerType == "touch")
+            return;
         _pointerInside = false;
         UpdatePause();
     }

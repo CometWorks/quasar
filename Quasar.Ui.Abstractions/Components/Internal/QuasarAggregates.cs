@@ -23,13 +23,25 @@ internal static class QuasarAggregates
 
             case QuasarAggregate.Min:
             case QuasarAggregate.Max:
+                // The first comparable value decides the type; values of another type are skipped, so a column should hold
+                // one type. Text compares by the viewer's language and ignores case, the order the column sorts by, not by
+                // whatever string.CompareTo happens to use.
                 IComparable? best = null;
                 foreach (var row in rows)
                 {
                     if (value(row) is not IComparable candidate || (best is not null && candidate.GetType() != best.GetType()))
                         continue;
 
-                    if (best is null || (kind == QuasarAggregate.Min ? candidate.CompareTo(best) < 0 : candidate.CompareTo(best) > 0))
+                    if (best is null)
+                    {
+                        best = candidate;
+                        continue;
+                    }
+
+                    var order = candidate is string text
+                        ? StringComparer.CurrentCultureIgnoreCase.Compare(text, (string)best)
+                        : candidate.CompareTo(best);
+                    if (kind == QuasarAggregate.Min ? order < 0 : order > 0)
                         best = candidate;
                 }
 
@@ -85,7 +97,13 @@ internal static class QuasarAggregates
             return RoundToDoublePrecision(average ? approximate / count : approximate);
 
         if (floating)
+        {
+            // Below about 1e-28 decimal holds nothing but zero: a total that is not zero in a double must not show as 0.
+            if (exact == 0 && approximate != 0)
+                return RoundToDoublePrecision(average ? approximate / count : approximate);
+
             return (double)(average ? exact / count : exact);
+        }
 
         if (average)
             return exact / count;

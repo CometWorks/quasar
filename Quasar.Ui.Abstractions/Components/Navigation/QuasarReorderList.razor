@@ -3,23 +3,24 @@
 @inject IJSRuntime Js
 @inject IServiceProvider QuasarServices
 
-<div class="quasar-reorder @Class" @attributes="AdditionalAttributes">
-    <ul class="quasar-reorder-list" aria-label="@Label">
+<div @attributes="AdditionalAttributes" class="quasar-reorder @Class">
+    <ul class="quasar-reorder-list" aria-label="@(string.IsNullOrWhiteSpace(Label) ? null : Label)">
         @for (var index = 0; index < Entries.Count; index++)
         {
             var position = index;
             var item = Entries[index];
             <li @key="KeyOf(item, position)"
                 class="quasar-reorder-item @(position == _dragging ? "is-dragging" : null) @(position == _over && position != _dragging ? "is-over" : null)"
-                draggable="@(Disabled ? "false" : "true")"
                 data-quasar-reorder-item
-                @ondragstart="() => OnDragStart(position, item)"
                 @ondragenter="() => OnDragEnter(position)"
                 @ondragover:preventDefault="true"
                 @ondrop:preventDefault="true"
                 @ondrop="() => DropAsync(position)"
                 @ondragend="OnDragEnd">
-                <span class="quasar-reorder-handle" aria-hidden="true"><QuasarIcon Icon="@QuasarIcons.DragIndicator" /></span>
+                @* Only the handle starts a reorder: a drag of a link, an image or selected text inside the item raises dragstart too,
+                   but nothing is dragged for the list then, so dropping it on another row moves nothing. The other drag events
+                   bubble to the row, and the move buttons are the keyboard way. *@
+                <span class="quasar-reorder-handle" aria-hidden="true" draggable="@(Disabled ? "false" : "true")" @ondragstart="() => OnDragStart(position, item)"><QuasarIcon Icon="@QuasarIcons.DragIndicator" /></span>
                 <div class="quasar-reorder-content">@ItemTemplate?.Invoke(item)</div>
                 <span class="quasar-reorder-actions">
                     <button type="button"
@@ -132,11 +133,17 @@
     /// <inheritdoc />
     protected override void OnParametersSet()
     {
+        if (string.IsNullOrWhiteSpace(Label))
+        {
+            Warnings.Once("label",
+                "Quasar QuasarReorderList: Label is blank. It is the accessible name of the list, so screen readers cannot name it.");
+        }
+
         Entries = Items as IReadOnlyList<T> ?? Items?.ToList() ?? [];
 
         // Rows are matched by key, so two items with one key would swap or lose rows. Such keys are a mistake in the page's data:
-        // the rows are matched by position instead, and the log says so (a throw while drawing would end a Blazor Server user's
-        // connection).
+        // the rows are matched by position instead, and the log says so (a throw while drawing would fail the page region the
+        // list sits in).
         _keysUsable = true;
         if (ItemKey is not null)
         {
@@ -183,7 +190,7 @@
         var direction = atEnd ? (target.Direction == Up ? Down : Up) : target.Direction;
         try
         {
-            await Js.InvokeVoidAsync("quasarUi.focus", ButtonId(target.Position, direction));
+            await Js.InvokeVoidAsync("quasarUi.focus", CancellationToken.None, ButtonId(target.Position, direction));
         }
         catch (Exception ex) when (ex is JSException or InvalidOperationException or JSDisconnectedException or OperationCanceledException)
         {

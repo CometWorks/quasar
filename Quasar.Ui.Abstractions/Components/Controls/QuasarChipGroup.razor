@@ -14,18 +14,20 @@
         </span>
     }
 
+    @* The extra attributes come first, so the group's own id, role, name and description win. aria-invalid is not drawn: a group
+       does not support it, and the error is in the description. *@
     <div @attributes="AdditionalAttributes"
          id="@FieldId"
          class="quasar-chip-group-items"
          role="group"
          aria-labelledby="@(string.IsNullOrWhiteSpace(Label) ? null : LabelId)"
-         aria-describedby="@DescribedBy"
-         aria-invalid="@(Errors.Count > 0 ? "true" : null)">
+         aria-describedby="@DescribedBy">
         @foreach (var option in _options)
         {
             var item = option;
             <QuasarChip Selected="IsSelected(item.Value)"
-                        Disabled="@(item.Disabled || Disabled || ReadOnly)"
+                        Disabled="@(item.Disabled || Disabled)"
+                        ReadOnly="ReadOnly"
                         Tone="Tone"
                         OnClick="() => ToggleAsync(item.Value)">@item.Text</QuasarChip>
         }

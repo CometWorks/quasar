@@ -82,7 +82,9 @@ public sealed class QuasarCompositeControlTests
 
         var items = cut.FindAll("li.quasar-reorder-item");
         Assert.Equal(3, items.Count);
-        Assert.Equal("true", items[0].GetAttribute("draggable"));
+        // Only the handle starts a drag; the row itself is not draggable, so text inside it can be selected.
+        Assert.Null(items[0].GetAttribute("draggable"));
+        Assert.Equal("true", items[0].QuerySelector(".quasar-reorder-handle")!.GetAttribute("draggable"));
         var up = cut.FindAll("button[aria-label^='Move']");
         Assert.True(up[0].HasAttribute("disabled"));
         Assert.True(up[^1].HasAttribute("disabled"));
@@ -119,7 +121,7 @@ public sealed class QuasarCompositeControlTests
             .Add(x => x.OnReorder, EventCallback.Factory.Create<QuasarReorderEventArgs>(this, args => moved = args)));
 
         var items = cut.FindAll("li.quasar-reorder-item");
-        items[0].TriggerEvent("ondragstart", new DragEventArgs());
+        items[0].QuerySelector(".quasar-reorder-handle")!.TriggerEvent("ondragstart", new DragEventArgs());
         cut.FindAll("li.quasar-reorder-item")[2].TriggerEvent("ondrop", new DragEventArgs());
 
         Assert.Equal(new QuasarReorderEventArgs(0, 2), moved);
@@ -137,11 +139,11 @@ public sealed class QuasarCompositeControlTests
             .Add(x => x.ItemTemplate, item => builder => builder.AddContent(0, item))
             .Add(x => x.OnReorder, EventCallback.Factory.Create<QuasarReorderEventArgs>(this, args => moved = args)));
 
-        Assert.Equal("false", cut.FindAll("li.quasar-reorder-item")[0].GetAttribute("draggable"));
+        Assert.Equal("false", cut.FindAll("li.quasar-reorder-item")[0].QuerySelector(".quasar-reorder-handle")!.GetAttribute("draggable"));
 
         // The drag handlers stay attached while the list is disabled (a forged or late drop still arrives), so the move
         // itself must refuse it.
-        await cut.FindAll("li.quasar-reorder-item")[0].TriggerEventAsync("ondragstart", new DragEventArgs());
+        await cut.FindAll("li.quasar-reorder-item")[0].QuerySelector(".quasar-reorder-handle")!.TriggerEventAsync("ondragstart", new DragEventArgs());
         await cut.FindAll("li.quasar-reorder-item")[1].TriggerEventAsync("ondrop", new DragEventArgs());
 
         Assert.Null(moved);

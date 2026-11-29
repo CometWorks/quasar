@@ -2,13 +2,14 @@
 @typeparam T
 @inherits QuasarFieldBase<T>
 
-<fieldset id="@FieldId"
+<fieldset @attributes="AdditionalAttributes"
+          id="@FieldId"
           class="quasar-radio-group @FieldClass @_toneClass"
           role="radiogroup"
           aria-busy="@(IsValidating ? "true" : null)"
           aria-invalid="@(Errors.Count > 0 ? "true" : null)"
-          aria-describedby="@DescribedBy"
-          @attributes="AdditionalAttributes">
+          aria-required="@AriaRequired"
+          aria-describedby="@DescribedBy">
     <legend class="quasar-input-label">
         @if (!string.IsNullOrWhiteSpace(Label))
         {
@@ -43,6 +44,10 @@
     private IReadOnlyList<QuasarOption<T>> _options = [];
     private string _choiceClass = "quasar-choice quasar-radio";
     private string? _toneClass;
+
+    // A radio group's legend, a rating, a toggle group and the multiple-choice button have a fallback name ("Options", "Rating",
+    // "Choices"), the date range names its two dates and the range slider names its thumbs, so none needs a Label to be named.
+    internal override bool NeedsAccessibleName => false;
 
     /// <summary>
     /// The colour of the selected dot, from the palette. It sets only this control's own token,

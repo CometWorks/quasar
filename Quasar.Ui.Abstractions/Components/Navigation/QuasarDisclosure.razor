@@ -4,12 +4,12 @@
 @* The browser can open or close a details element itself (find in page opens the one that holds the match). The host
    script compares the element with data-quasar-open and raises quasardisclosureopen or quasardisclosureclose, so the
    component follows. *@
-<details class="quasar-disclosure @Class"
+<details @attributes="AdditionalAttributes"
+         class="quasar-disclosure @Class"
          open="@_open"
          data-quasar-open="@(_open ? "true" : "false")"
          onquasardisclosureopen="@BrowserOpened"
-         onquasardisclosureclose="@BrowserClosed"
-         @attributes="AdditionalAttributes">
+         onquasardisclosureclose="@BrowserClosed">
     <summary class="quasar-disclosure-summary"
              @onclick="ToggleAsync"
              @onclick:preventDefault="true">

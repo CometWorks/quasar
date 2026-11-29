@@ -119,30 +119,9 @@ public sealed class QuasarRebasedReviewFixTests
 
     // ----- QuasarWarnings (code L3, security N6) -----
 
-    private sealed class Capture : ILoggerProvider
+    private static (QuasarLogCapture Provider, FakeTimeProvider Time, ServiceProvider Services) Logging()
     {
-        public ConcurrentQueue<(LogLevel Level, string Message)> Entries { get; } = new();
-
-        public ILogger CreateLogger(string categoryName) => new Logger(this);
-
-        public void Dispose()
-        {
-        }
-
-        private sealed class Logger(Capture owner) : ILogger
-        {
-            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-
-            public bool IsEnabled(LogLevel logLevel) => true;
-
-            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
-                owner.Entries.Enqueue((logLevel, formatter(state, exception)));
-        }
-    }
-
-    private static (Capture Provider, FakeTimeProvider Time, ServiceProvider Services) Logging()
-    {
-        var provider = new Capture();
+        var provider = new QuasarLogCapture();
         var time = new FakeTimeProvider();
         var services = new ServiceCollection()
             .AddSingleton<ILoggerFactory>(_ => new LoggerFactory([provider]))
@@ -229,6 +208,7 @@ public sealed class QuasarRebasedReviewFixTests
 
         // Typed and committed (leaving the field commits it), but it matches no option, so the value stays 2.
         var typing = cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Al" });
+        await QuasarFieldClock.SettleAsync(cut);
         time.Advance(TimeSpan.FromMilliseconds(160));
         await typing.WaitAsync(QuasarTestWait.Gate, TimeProvider.System);
         await cut.Find("input").BlurAsync(new FocusEventArgs());
@@ -273,7 +253,7 @@ public sealed class QuasarRebasedReviewFixTests
         var message = cut.Find(".quasar-notice-content");
         Assert.Equal("alert", message.GetAttribute("role"));
         Assert.Equal("true", message.GetAttribute("aria-atomic"));
-        cut.WaitForAssertion(() => Assert.Equal("Backups are paused.", message.TextContent));
+        cut.WaitForAssertion(() => Assert.Equal("Warning: Backups are paused.", message.TextContent));
 
         // The buttons sit beside the live region, not in it.
         Assert.Null(cut.Find(".quasar-notice-close").Closest("[role=alert]"));
@@ -284,6 +264,7 @@ public sealed class QuasarRebasedReviewFixTests
     public async Task AnOperationLoaderWorksWithoutAClockInTheServices()
     {
         await using var context = new BunitContext();
+        context.Renderer.SetRendererInfo(new RendererInfo("WebAssembly", true));
         Assert.Null(context.Services.GetService<TimeProvider>());
 
         using var loader = context.Render<QuasarOperationLoader>(p => p.Add(c => c.Title, "Preparing runtime"));
@@ -423,8 +404,12 @@ public sealed class QuasarRebasedReviewFixTests
         builder.CloseComponent();
     };
 
-    [Fact]
-    public async Task AMenuClosedWhileThePagesOpenHandlerWaitsDoesNotStartItsLoad()
+    // With close the menu is closed while the page's open handler waits and the load never starts; without it the same flow
+    // does start the load, so the zero is the close and not a load that cannot run.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AMenuClosedWhileThePagesOpenHandlerWaitsDoesNotStartItsLoad(bool close)
     {
         var handler = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var loads = 0;
@@ -448,7 +433,8 @@ public sealed class QuasarRebasedReviewFixTests
         var opening = cut.InvokeAsync(async () => await observer.OnToggled(true));
         try
         {
-            await cut.InvokeAsync(() => observer.OnToggled(false));
+            if (close)
+                await cut.InvokeAsync(() => observer.OnToggled(false));
         }
         finally
         {
@@ -458,8 +444,11 @@ public sealed class QuasarRebasedReviewFixTests
 
         await opening.WaitAsync(QuasarTestWait.Gate, TimeProvider.System);
 
-        Assert.Equal(0, Volatile.Read(ref loads));
-        Assert.DoesNotContain("is-busy", cut.Markup, StringComparison.Ordinal);
+        await QuasarFieldClock.DrainAsync(cut);
+
+        Assert.Equal(close ? 0 : 1, Volatile.Read(ref loads));
+        if (close)
+            Assert.DoesNotContain("is-busy", cut.Markup, StringComparison.Ordinal);
     }
 
     private static readonly string[] Slides = ["one", "two", "three"];
@@ -571,16 +560,19 @@ public sealed class QuasarRebasedReviewFixTests
 
         await sentinel.WaitForAssertionAsync(() => Assert.Equal(1, Volatile.Read(ref sentinelLoads)));
 
-        // The apply step of a saved view may take more than one dispatcher hop, so the dispatcher is drained several times
-        // before the absence of a load is asserted.
-        for (var hop = 0; hop < 5; hop++)
-            await context.Renderer.Dispatcher.InvokeAsync(() => { });
+        // The apply step of a saved view may take more than one dispatcher hop, so the dispatcher is drained (the shared
+        // drain, the sentinel above having already shown the read continuations ran) before the absence of a load is asserted.
+        await QuasarFieldClock.DrainAsync(host);
 
         Assert.Equal(0, Volatile.Read(ref loads));
     }
 
-    [Fact]
-    public async Task AFormRemovedWhileAFieldValidatesDoesNotRunItsRule()
+    // With remove the page removes the form while its field validates and the form's own rule never runs; without it the same
+    // flow does run the rule after the field, so the unchanged count is the removal.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AFormRemovedWhileAFieldValidatesDoesNotRunItsRule(bool remove)
     {
         var rules = 0;
         var fieldRuns = 0;
@@ -619,7 +611,8 @@ public sealed class QuasarRebasedReviewFixTests
             await host.WaitForAssertionAsync(() => Assert.True(Volatile.Read(ref fieldRuns) > fieldBefore));
 
             // The page removes the form while its field still validates; the form's own rule would run next.
-            host.Render(p => p.Add(x => x.Show, false));
+            if (remove)
+                host.Render(p => p.Add(x => x.Show, false));
         }
         finally
         {
@@ -629,7 +622,7 @@ public sealed class QuasarRebasedReviewFixTests
 
         await validating.WaitAsync(QuasarTestWait.Gate, TimeProvider.System);
 
-        Assert.Equal(rulesBefore, Volatile.Read(ref rules));
+        Assert.Equal(remove ? rulesBefore : rulesBefore + 1, Volatile.Read(ref rules));
     }
 
     private static Task ValidateAsync(IRenderedComponent<Toggle> host, QuasarForm form) =>
@@ -815,7 +808,7 @@ public sealed class QuasarRebasedReviewFixTests
     [Fact]
     public async Task TheRecordingDialogServiceChecksItsArgumentsAndHonoursCancellation()
     {
-        var dialogs = new RecordingDialogService();
+        var dialogs = new QuasarRecordingDialogService();
         await Assert.ThrowsAsync<ArgumentException>(() => dialogs.ShowMessageBoxAsync(" ", "body"));
         await Assert.ThrowsAsync<ArgumentNullException>(() => dialogs.ShowMessageBoxAsync("Title", null!));
         await Assert.ThrowsAsync<ArgumentException>(() => dialogs.ShowAsync(typeof(string)));
@@ -836,7 +829,7 @@ public sealed class QuasarRebasedReviewFixTests
     [Fact]
     public void TheRecordingToastServiceCopiesTheOptionsAndHoldsTheDuration()
     {
-        var toasts = new RecordingToastService();
+        var toasts = new QuasarRecordingToastService();
         QuasarToastOptions? kept = null;
         toasts.Add("Saved", configure: options =>
         {

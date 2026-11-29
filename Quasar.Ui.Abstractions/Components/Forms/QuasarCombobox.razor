@@ -1,7 +1,12 @@
 @namespace Quasar.Ui.Components
 @typeparam T
+@using System.Linq.Expressions
+@using Microsoft.AspNetCore.Components.Forms
+@inject IServiceProvider Services
 
-<QuasarAutocomplete Value="@_text"
+<QuasarAutocomplete @ref="_field"
+                    @attributes="AdditionalAttributes"
+                    Value="@_text"
                     ValueChanged="OnTextChangedAsync"
                     SearchAsync="SearchAsync"
                     ItemDisabled="IsDisabled"
@@ -16,8 +21,7 @@
                     Required="NeedsValue"
                     Class="@Class"
                     Id="@Id"
-                    Validation="ValidateTextAsync"
-                    @attributes="AdditionalAttributes" />
+                    Validation="ValidateTextAsync" />
 
 @code {
     private IReadOnlyList<QuasarOption<T>> _options = [];
@@ -28,12 +32,27 @@
     private QuasarOption<T>? _currentOption;
     private bool _seen;
 
+    // Reports mistakes in the page's data to the host's log, once per mistake.
+    private QuasarWarnings? _warnings;
+
+    private QuasarWarnings Warnings => _warnings ??= new QuasarWarnings(Services, GetType());
+
     // True while the shown text is the chosen option's text, false once the user has typed. Only text that came from the
     // value follows the options when they change.
     private bool _textFromValue = true;
 
     /// <summary>The selected value.</summary>
     [Parameter] public T? Value { get; set; }
+
+    /// <summary>
+    /// Names the model property the combobox edits. <c language="text">@bind-Value</c> supplies it. Inside a form with a model or
+    /// an edit context, the model's attribute validation messages for that property, such as
+    /// <c language="text">[Required]</c>, are shown on the combobox, and the form counts them.
+    /// </summary>
+    [Parameter] public Expression<Func<T?>>? ValueExpression { get; set; }
+
+    private QuasarAutocomplete? _field;
+    private FieldIdentifier? _modelField;
 
     /// <summary>
     /// Raised when the user picks an option, or empties the field when it is not required. Emptying the field gives
@@ -43,7 +62,11 @@
     /// </summary>
     [Parameter] public EventCallback<T?> ValueChanged { get; set; }
 
-    /// <summary>The choices. Typing narrows the list to the options whose text contains what was typed.</summary>
+    /// <summary>
+    /// The choices. Typing narrows the list to the options whose text contains what was typed. The user picks an option by its
+    /// text, so every option needs its own <see cref="QuasarOption{T}.Text"/>: the second option with a text that is listed
+    /// twice can never be chosen, and the log says so.
+    /// </summary>
     [Parameter] public IEnumerable<QuasarOption<T>>? Items { get; set; }
 
     /// <summary>
@@ -92,7 +115,11 @@
 
     private const string DefaultNoMatchMessage = "Choose one of the options.";
 
-    /// <summary>Additional attributes forwarded to the input.</summary>
+    /// <summary>
+    /// Additional attributes forwarded to the input. An attribute whose name is not a parameter of the combobox is passed on to the
+    /// <see cref="QuasarAutocomplete"/> it draws, so the name of one of its parameters can reach it; that pass-through is not
+    /// part of the combobox's contract. Use the combobox's own parameters.
+    /// </summary>
     [Parameter(CaptureUnmatchedValues = true)]
     public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
 
@@ -104,15 +131,24 @@
         // Looked up by text once per parameter set, so drawing the list does not scan every option for each suggestion.
         var byText = new Dictionary<string, QuasarOption<T>>(_options.Count, StringComparer.Ordinal);
         var disabled = new HashSet<string>(StringComparer.Ordinal);
+        var duplicate = false;
         foreach (var option in _options)
         {
-            byText.TryAdd(option.Text, option);
+            duplicate |= !byText.TryAdd(option.Text, option);
             if (option.Disabled)
                 disabled.Add(option.Text);
         }
 
+        // The user picks an option by its text, so a second option with the same text can never be reached.
+        if (duplicate)
+        {
+            Warnings.Once("duplicate-text",
+                $"Quasar {Warnings.Category}: two options have the same Text, so the second can never be chosen. Give every option its own Text.");
+        }
+
         _byText = byText;
         _disabledTexts = disabled;
+        _modelField = ReadModelField();
         _currentOption = _options.FirstOrDefault(option => EqualityComparer<T?>.Default.Equals(option.Value, Value));
 
         // The text follows the value when the value changes, and also when the options change while the text still shows
@@ -124,6 +160,37 @@
             _lastValue = Value;
             _textFromValue = true;
             _text = _currentOption?.Text ?? string.Empty;
+        }
+    }
+
+    // The inner field is a text field; it is told which model property the combobox stands for after each draw (the reference
+    // to it exists only then), and does nothing when it is already told.
+    /// <inheritdoc />
+    protected override void OnAfterRender(bool firstRender) => _field?.BindModelField(_modelField);
+
+    private FieldIdentifier? ReadModelField()
+    {
+        if (ValueExpression is not { } expression)
+            return null;
+
+        // The usual shapes are read without compiling; the framework decides the rest.
+        if (QuasarFieldExpression.TryRead(expression, out var model, out var name) && model is not null && name is not null)
+        {
+            return _modelField is { } known && ReferenceEquals(known.Model, model) && known.FieldName == name
+                ? known
+                : new FieldIdentifier(model, name);
+        }
+
+        try
+        {
+            return FieldIdentifier.Create(expression);
+        }
+        catch (ArgumentException)
+        {
+            Warnings.Once("expression",
+                $"Quasar {Warnings.Category}: its bound expression is not a property or field of a model (for example a dictionary or array element), "
+                + "so model validation messages do not reach it. Bind it to a property of the model.");
+            return null;
         }
     }
 
@@ -143,8 +210,15 @@
 
     private bool IsDisabled(string text) => _disabledTexts.Contains(text);
 
-    private QuasarOption<T>? Find(string text) =>
-        _options.FirstOrDefault(option => !option.Disabled && string.Equals(option.Text, text, StringComparison.CurrentCultureIgnoreCase));
+    // The text of an option the user picked is exactly one option's text, so that option is found first; letter case is
+    // ignored only for text that matches none exactly (typed text). Options that differ only in case ("Ab", "ab") can both be picked.
+    private QuasarOption<T>? Find(string text)
+    {
+        if (_byText.TryGetValue(text, out var exact) && !exact.Disabled)
+            return exact;
+
+        return _options.FirstOrDefault(option => !option.Disabled && string.Equals(option.Text, text, StringComparison.CurrentCultureIgnoreCase));
+    }
 
     // The option the text names for validation: an option the user can choose, or the option of the current value even
     // when it is disabled (a stored value whose option was retired), so a value the page loaded is not an error the user

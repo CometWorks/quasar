@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
@@ -74,7 +73,7 @@ public sealed class QuasarRoundThreeFixTests
     [Fact]
     public void TheSameErrorAgainIsCountedAndSummarisedAtMostOnceAMinute()
     {
-        using var provider = new CaptureProvider();
+        using var provider = new QuasarLogCapture();
         var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
         using var services = new ServiceCollection()
             .AddSingleton<ILoggerFactory>(_ => new LoggerFactory([provider]))
@@ -178,31 +177,5 @@ public sealed class QuasarRoundThreeFixTests
         state.Update(double.NaN, double.NaN, 2);
         Assert.Equal(300, state.ScrollOffset);
         Assert.Equal(600, state.Viewport);
-    }
-
-    private sealed record Entry(string Category, LogLevel Level, string Message, Exception? Exception);
-
-    private sealed class CaptureProvider : ILoggerProvider
-    {
-        private readonly ConcurrentQueue<Entry> _entries = new();
-
-        public IReadOnlyCollection<Entry> Entries => _entries.ToArray();
-
-        public ILogger CreateLogger(string categoryName) => new CaptureLogger(categoryName, _entries);
-
-        public void Dispose()
-        {
-        }
-
-        private sealed class CaptureLogger(string category, ConcurrentQueue<Entry> entries) : ILogger
-        {
-            public IDisposable? BeginScope<TState>(TState state)
-                where TState : notnull => null;
-
-            public bool IsEnabled(LogLevel logLevel) => true;
-
-            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
-                entries.Enqueue(new Entry(category, logLevel, formatter(state, exception), exception));
-        }
     }
 }

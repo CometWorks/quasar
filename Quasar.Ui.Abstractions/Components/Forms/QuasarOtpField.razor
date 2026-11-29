@@ -14,7 +14,7 @@
         </label>
     }
 
-    <input @key="_resetKey"
+    <input @attributes="AttributesWithoutStyle"
            id="@FieldId"
            type="text"
            class="quasar-otp-input"
@@ -27,26 +27,49 @@
            disabled="@Disabled"
            readonly="@ReadOnly"
            aria-invalid="@(Errors.Count > 0 ? "true" : null)"
+           aria-required="@AriaRequired"
            aria-describedby="@DescribedBy"
            value="@CurrentValue"
            @oninput="OnInputAsync"
-           @onblur="OnBlurAsync"
-           @attributes="AttributesWithoutStyle" />
+           @onblur="OnBlurAsync" />
 
     <QuasarFieldMessages Hint="@Hint" HintId="@HintId" MessagesId="@MessagesId" Errors="@Errors" Messages="@Messages" ShowMessages="@ShowMessages" Reserve="@ReserveMessages" />
 </div>
 
 @code {
-    private int _resetKey;
-    private bool _refocus;
+    // The cleaned text to write into the input after the next render, when the browser holds something else (a rejected key).
+    private string? _correction;
 
-    /// <summary>The number of characters.</summary>
+    /// <summary>
+    /// The number of characters, from 1 to 12. A value outside that range is brought into it (20 gives 12 characters) and
+    /// written to the log.
+    /// </summary>
     [Parameter] public int Length { get; set; } = 6;
 
     /// <summary>Accepts digits only. Turn it off to accept letters and digits.</summary>
     [Parameter] public bool Numeric { get; set; } = true;
 
     private int EffectiveLength => Math.Clamp(Length, 1, 12);
+
+    private int _checkedLength = 6;
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        base.OnParametersSet();
+
+        // Checked when the value changes, not on every draw.
+        if (Length == _checkedLength)
+            return;
+
+        _checkedLength = Length;
+        if (Length is < 1 or > 12 && Warnings.Claim("length", Length.ToString(System.Globalization.CultureInfo.InvariantCulture)))
+        {
+            Warnings.Warning(
+                $"Quasar {Warnings.Category} '{QuasarWarnings.Clean(FieldId)}': Length {Length.ToString(System.Globalization.CultureInfo.InvariantCulture)} is outside 1 to 12, "
+                + $"so the code has {EffectiveLength.ToString(System.Globalization.CultureInfo.InvariantCulture)} characters.");
+        }
+    }
 
     // The input's width follows the length; a style the page passes joins it and never replaces it.
     private string LengthStyle
@@ -74,17 +97,17 @@
     /// <inheritdoc />
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!_refocus)
+        if (_correction is not { } text)
             return;
 
-        _refocus = false;
+        _correction = null;
         try
         {
-            await Js.InvokeVoidAsync("quasarUi.focus", FieldId);
+            await Js.InvokeVoidAsync("quasarUi.resetInputValue", CancellationToken.None, FieldId, text);
         }
         catch (Exception ex) when (ex is JSException or InvalidOperationException or JSDisconnectedException or OperationCanceledException)
         {
-            // Focus is a courtesy; the cleaned text is already in place.
+            // The correction is a courtesy; the field's value is already the cleaned text.
         }
     }
 
@@ -99,12 +122,10 @@
         var typed = args.Value?.ToString() ?? string.Empty;
         var clean = new string(typed.Where(Accepts).Select(char.ToUpperInvariant).Take(EffectiveLength).ToArray());
 
-        // The element keeps what was typed. Recreate it when the cleaned text differs.
+        // The element keeps what was typed. When the cleaned text differs, it is written into the same element after the render,
+        // so the element, its focus and the browser's composition are kept.
         if (!string.Equals(typed, clean, StringComparison.Ordinal))
-        {
-            _resetKey++;
-            _refocus = true;
-        }
+            _correction = clean;
 
         if (clean.Length == EffectiveLength)
         {

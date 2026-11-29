@@ -59,6 +59,7 @@ The cluster page is `/clusters/<Cluster ID>`. It opens on **Overview** and group
 | --- | --- |
 | Overview | Status, Capacity, Players, Crash recovery readiness and a live map of Gateway, game nodes, hot spares and World Authority. Service addresses and expandable world/configuration/runtime details, including the last failed Gateway output. |
 | Nodes | Slots, registered nodes and performance. The **Drain** action, plugin statistics and recent plugin logs. |
+| Partitions | Registry placement, offline Final holders, profile readiness and remote users; see [Offline partitions and compensation](#offline-partitions-and-compensation). Available when the Gateway responds. |
 | Events | Cluster Registry event history, with sequence, time, actor and target. |
 | Maintenance | Deployed/latest versions, **Mod and plugin updates** (with an active deployment), release staging, pending updates, **Backups**, **Recovery**, **Convert to a standalone server**, **Advanced deployment tools**. |
 | Settings | Server name, profile, hot spares, regular nodes, shutdown grace period, advanced controls and cluster removal. A link points to the cluster on the **Plugins** page for plugin configuration. Existing confirmations and permissions still apply. |

@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
@@ -57,7 +56,7 @@ public sealed class QuasarWarningsRouteTests
     [Fact]
     public void TheHostsLoggerGetsTheWarningWithTheControlAsItsCategory()
     {
-        using var provider = new CaptureProvider();
+        using var provider = new QuasarLogCapture();
         using var capture = new QuasarTraceCapture();
         using var context = new BunitContext();
         context.Services.GetRequiredService<ILoggerFactory>().AddProvider(provider);
@@ -85,7 +84,7 @@ public sealed class QuasarWarningsRouteTests
     [Fact]
     public void AnErrorGoesToTheHostsLoggerWithItsTypeOnlyAndTheMessageAndStackOnlyAtDebug()
     {
-        using var provider = new CaptureProvider();
+        using var provider = new QuasarLogCapture();
         using var services = new ServiceCollection().AddSingleton<ILoggerFactory>(_ => new LoggerFactory([provider])).BuildServiceProvider();
         var warnings = new QuasarWarnings(services, typeof(QuasarTable<Row>));
         var failure = new InvalidOperationException("fx3 load failure\r\nFORGED typed-secret");
@@ -153,30 +152,4 @@ public sealed class QuasarWarningsRouteTests
         builder.AddContent(1, row.Name);
         builder.CloseElement();
     };
-
-    private sealed record Entry(string Category, LogLevel Level, string Message, Exception? Exception);
-
-    private sealed class CaptureProvider : ILoggerProvider
-    {
-        private readonly ConcurrentQueue<Entry> _entries = new();
-
-        public IReadOnlyCollection<Entry> Entries => _entries.ToArray();
-
-        public ILogger CreateLogger(string categoryName) => new CaptureLogger(categoryName, _entries);
-
-        public void Dispose()
-        {
-        }
-
-        private sealed class CaptureLogger(string category, ConcurrentQueue<Entry> entries) : ILogger
-        {
-            public IDisposable? BeginScope<TState>(TState state)
-                where TState : notnull => null;
-
-            public bool IsEnabled(LogLevel logLevel) => true;
-
-            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
-                entries.Enqueue(new Entry(category, logLevel, formatter(state, exception), exception));
-        }
-    }
 }

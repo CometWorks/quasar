@@ -9,6 +9,10 @@
         }
     </span>
     <div class="quasar-timeline-content">
+        @if (ToneText is { } toneText)
+        {
+            <span class="quasar-sr-only">@toneText</span>
+        }
         <div class="quasar-timeline-header">
             @if (!string.IsNullOrWhiteSpace(Title))
             {
@@ -42,6 +46,17 @@
 
     /// <summary>Details of the event.</summary>
     [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    // The state a tone stands for, read out before the title (fixed English, like the kit's other fixed texts), so the
+    // marker's colour is not the only sign of it. Default, Primary and Secondary say nothing about a state.
+    private string? ToneText => Tone switch
+    {
+        QuasarTone.Info => "Info: ",
+        QuasarTone.Success => "Success: ",
+        QuasarTone.Warning => "Warning: ",
+        QuasarTone.Error => "Error: ",
+        _ => null,
+    };
 
     /// <summary>Additional class applied to the item.</summary>
     [Parameter] public string? Class { get; set; }

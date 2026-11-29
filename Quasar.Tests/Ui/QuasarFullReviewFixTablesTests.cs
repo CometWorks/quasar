@@ -209,6 +209,7 @@ public sealed class QuasarFullReviewFixTablesTests
             .Add(x => x.Items, Rows)
             .Add(x => x.RowKey, (Func<Row, string>)(row => row.Name))
             .Add(x => x.SelectionMode, QuasarTableSelectionMode.Multiple)
+            .Add(x => x.KeepHiddenSelection, true)
             .Add(x => x.ShowFilters, true)
             .Add(x => x.CopyRows, true)
             .Add(x => x.HeaderContent, (RenderFragment)(b => Column<Row>(b, ("Property", NameOf)))));
@@ -502,14 +503,14 @@ public sealed class QuasarFullReviewFixTablesTests
         var before = CultureInfo.CurrentCulture;
         try
         {
-            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("de-DE");
+            CultureInfo.CurrentCulture = QuasarTestCultures.Get("de-DE");
             Assert.Equal("\"-1,5\"", QuasarCsv.Cell("-1,5"));
             Assert.Equal("\"-1.234,50\"", QuasarCsv.Cell("-1.234,50"));
             Assert.Equal("-5%", QuasarCsv.Cell("-5%"));
             Assert.Equal("'-cmd", QuasarCsv.Cell("-cmd"));
             Assert.Equal("'-1+cmd|x", QuasarCsv.Cell("-1+cmd|x"));
 
-            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
+            CultureInfo.CurrentCulture = QuasarTestCultures.Get("en-US");
             Assert.Equal("\"-1,234.50\"", QuasarCsv.Cell("-1,234.50"));
             Assert.Equal("'-1+1", QuasarCsv.TsvCell("-1+1"));
         }

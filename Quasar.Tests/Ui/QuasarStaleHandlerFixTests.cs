@@ -31,25 +31,49 @@ public sealed class QuasarStaleHandlerFixTests
         return Assert.IsType<EventCallback>(property.GetValue(component));
     }
 
+    /// <summary>
+    /// A handler a control draws for itself, read by the name of its private member (a property or a field) while the control is
+    /// enabled; the same idea as <see cref="GuardedClickOf"/> for the controls that name theirs differently.
+    /// </summary>
+    internal static EventCallback GuardedHandlerOf(IComponent component, string name)
+    {
+        const BindingFlags Flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        for (var type = component.GetType(); type is not null; type = type.BaseType)
+        {
+            if (type.GetProperty(name, Flags) is { } property)
+                return Assert.IsType<EventCallback>(property.GetValue(component));
+            if (type.GetField(name, Flags) is { } field)
+                return Assert.IsType<EventCallback>(field.GetValue(component));
+        }
+
+        Assert.Fail(component.GetType().Name + " no longer has a " + name + " handler; update this test helper.");
+        return default;
+    }
+
+    // The handler the markup draws is read while the control is enabled and called after the control turned disabled, the way a
+    // late click on an earlier handler id arrives. Calling the guard method instead would stay green even if the markup bound
+    // another callback. The same handler raises the click while the control is enabled (the positive control).
     [Theory]
     [InlineData(true, false)]
     [InlineData(false, true)]
-    public async Task AButtonsOwnHandlerRaisesNothingWhileDisabledOrBusy(bool disabled, bool loading)
+    public async Task AButtonsDrawnHandlerRaisesNothingWhileDisabledOrBusy(bool disabled, bool loading)
     {
         var clicks = 0;
         await using var context = new BunitContext();
         using var cut = context.Render<QuasarButton>(parameters => parameters
-            .Add(p => p.OnClick, EventCallback.Factory.Create(this, () => clicks++))
-            .Add(p => p.Disabled, disabled)
-            .Add(p => p.Loading, loading));
+            .Add(p => p.OnClick, EventCallback.Factory.Create(this, () => clicks++)));
+        var earlier = GuardedClickOf(cut.Instance);
+        await cut.Find("button").ClickAsync(new MouseEventArgs());
+        Assert.Equal(1, clicks);
 
-        await cut.InvokeAsync(() => cut.Instance.ClickWhenAllowedAsync());
+        cut.Render(parameters => parameters.Add(p => p.Disabled, disabled).Add(p => p.Loading, loading));
+        await cut.InvokeAsync(() => earlier.InvokeAsync());
 
-        Assert.Equal(0, clicks);
+        Assert.Equal(1, clicks);
     }
 
     [Fact]
-    public async Task AButtonsOwnHandlerRaisesTheClickWhileEnabled()
+    public async Task AButtonsDrawnHandlerRaisesTheClickWhileEnabled()
     {
         var clicks = 0;
         await using var context = new BunitContext();
@@ -57,55 +81,74 @@ public sealed class QuasarStaleHandlerFixTests
             .Add(p => p.OnClick, EventCallback.Factory.Create(this, () => clicks++)));
 
         await cut.Find("button").ClickAsync(new MouseEventArgs());
-        await cut.InvokeAsync(() => cut.Instance.ClickWhenAllowedAsync());
+        await cut.InvokeAsync(() => GuardedClickOf(cut.Instance).InvokeAsync());
 
         Assert.Equal(2, clicks);
     }
 
     [Fact]
-    public async Task AChipsOwnHandlersRaiseNothingWhileDisabled()
+    public async Task AChipsDrawnHandlersRaiseNothingWhileDisabled()
     {
         int clicks = 0, closes = 0;
         await using var context = new BunitContext();
         using var cut = context.Render<QuasarChip>(parameters => parameters
             .Add(p => p.OnClick, EventCallback.Factory.Create(this, () => clicks++))
-            .Add(p => p.OnClose, EventCallback.Factory.Create(this, () => closes++))
-            .Add(p => p.Disabled, true));
+            .Add(p => p.OnClose, EventCallback.Factory.Create(this, () => closes++)));
+        var earlierClick = GuardedClickOf(cut.Instance);
+        var earlierClose = GuardedHandlerOf(cut.Instance, "GuardedClose");
 
-        await cut.InvokeAsync(() => cut.Instance.ClickWhenAllowedAsync());
-        await cut.InvokeAsync(() => cut.Instance.CloseWhenAllowedAsync());
+        // The positive control: both handlers raise while the chip is enabled.
+        await cut.InvokeAsync(() => earlierClick.InvokeAsync());
+        await cut.InvokeAsync(() => earlierClose.InvokeAsync());
+        Assert.Equal(1, clicks);
+        Assert.Equal(1, closes);
 
-        Assert.Equal(0, clicks);
-        Assert.Equal(0, closes);
+        cut.Render(parameters => parameters.Add(p => p.Disabled, true));
+        await cut.InvokeAsync(() => earlierClick.InvokeAsync());
+        await cut.InvokeAsync(() => earlierClose.InvokeAsync());
+
+        Assert.Equal(1, clicks);
+        Assert.Equal(1, closes);
     }
 
     [Fact]
-    public async Task AListItemsOwnHandlerRaisesNothingWhileDisabled()
+    public async Task AListItemsDrawnHandlerRaisesNothingWhileDisabled()
     {
         var clicks = 0;
         await using var context = new BunitContext();
         using var cut = context.Render<QuasarListItem>(parameters => parameters
-            .Add(p => p.OnClick, EventCallback.Factory.Create(this, () => clicks++))
-            .Add(p => p.Disabled, true));
+            .Add(p => p.OnClick, EventCallback.Factory.Create(this, () => clicks++)));
+        var earlier = GuardedClickOf(cut.Instance);
 
-        await cut.InvokeAsync(() => cut.Instance.ClickWhenAllowedAsync());
+        // The positive control: the drawn handler raises while the item is enabled.
+        await cut.InvokeAsync(() => earlier.InvokeAsync());
+        Assert.Equal(1, clicks);
 
-        Assert.Equal(0, clicks);
+        cut.Render(parameters => parameters.Add(p => p.Disabled, true));
+        await cut.InvokeAsync(() => earlier.InvokeAsync());
+
+        Assert.Equal(1, clicks);
     }
 
     [Fact]
-    public async Task TheEndIconsOwnHandlerRaisesNothingWhileTheFieldIsDisabled()
+    public async Task TheEndIconsDrawnHandlerRaisesNothingWhileTheFieldIsDisabled()
     {
         var clicks = 0;
         await using var context = new BunitContext();
+        context.JSInterop.Mode = JSRuntimeMode.Loose;
         using var cut = context.Render<QuasarTextField>(parameters => parameters
             .Add(p => p.EndIcon, QuasarIcons.Close)
-            .Add(p => p.OnEndIconClick, EventCallback.Factory.Create(this, () => clicks++))
-            .Add(p => p.Disabled, true));
+            .Add(p => p.OnEndIconClick, EventCallback.Factory.Create(this, () => clicks++)));
+        var earlier = GuardedHandlerOf(cut.Instance, "_endIconClick");
 
-        await cut.InvokeAsync(() => cut.Instance.EndIconClickWhenAllowedAsync());
+        // The positive control: the drawn handler raises while the field is enabled.
+        await cut.InvokeAsync(() => earlier.InvokeAsync());
+        Assert.Equal(1, clicks);
 
-        Assert.Equal(0, clicks);
+        cut.Render(parameters => parameters.Add(p => p.Disabled, true));
+        await cut.InvokeAsync(() => earlier.InvokeAsync());
+
+        Assert.Equal(1, clicks);
     }
 
     [Fact]

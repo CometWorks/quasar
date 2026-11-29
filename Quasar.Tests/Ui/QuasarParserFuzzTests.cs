@@ -46,6 +46,24 @@ public sealed partial class QuasarParserFuzzTests
         return text.ToString();
     }
 
+    // Pieces the random single characters almost never put together: a number with a unit, calc(, a scheme, a separator, a
+    // control character. Joined at random they reach the accepted lengths, the allowed addresses and the dangerous schemes.
+    private static readonly string[] Tokens =
+    [
+        "0", "5", "12", "1.5", ".5", "100", "px", "%", "em", "rem", "ch", "vw", "vh", "dvh", "vmin", " ", " + ", " - ", " * ", "/", "(", ")",
+        "calc(", "calc(100% - ", "url(", "var(--x", "/*", "*/", "javascript:", "JaVa\tScRiPt:", "vbscript:", "data:text/html,", "data:",
+        "http://", "https://", "//", "\\", "mailto:", "tel:", "ftp:", "file:", "blob:", "about:", "a", "x.test", "?", "#", "&", "=", "@", "\t", "\n", "\0",
+    ];
+
+    private static string FromTokens(Random random)
+    {
+        var count = random.Next(1, 7);
+        var text = new StringBuilder();
+        for (var index = 0; index < count; index++)
+            text.Append(Tokens[random.Next(Tokens.Length)]);
+        return text.ToString();
+    }
+
     private static IEnumerable<string> Inputs()
     {
         foreach (var text in Nasty)
@@ -57,6 +75,37 @@ public sealed partial class QuasarParserFuzzTests
         var random = new Random(20261127);
         for (var round = 0; round < Rounds; round++)
             yield return Random(random);
+
+        var tokens = new Random(20261129);
+        for (var round = 0; round < Rounds; round++)
+            yield return FromTokens(tokens);
+    }
+
+    [Fact]
+    public void TheRandomRoundsReachAcceptedLengthsAndAllowedAddressesAndDangerousSchemes()
+    {
+        // The positive control of the fuzz tests below: their random input does get past the length pattern, does produce
+        // addresses the product allows, and does start with the schemes it refuses. Without this a generator that never gets
+        // there would let every oracle pass for nothing.
+        var tokens = new Random(20261129);
+        int lengths = 0, allowed = 0, dangerous = 0;
+        for (var round = 0; round < Rounds; round++)
+        {
+            var input = FromTokens(tokens);
+            if (QuasarCssLength.Sanitize(input) is not null)
+                lengths++;
+            if (QuasarUrlSafety.IsSafeHref(input))
+                allowed++;
+            var collapsed = new string(input.Where(character => !char.IsWhiteSpace(character) && !char.IsControl(character)).ToArray());
+            if (collapsed.StartsWith("javascript:", StringComparison.OrdinalIgnoreCase)
+                || collapsed.StartsWith("vbscript:", StringComparison.OrdinalIgnoreCase)
+                || collapsed.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+                dangerous++;
+        }
+
+        Assert.True(lengths > 20, $"Only {lengths} accepted lengths");
+        Assert.True(allowed > 20, $"Only {allowed} allowed addresses");
+        Assert.True(dangerous > 20, $"Only {dangerous} dangerous schemes");
     }
 
     [Fact]
@@ -132,10 +181,20 @@ public sealed partial class QuasarParserFuzzTests
             }
             else
             {
-                _ = QuasarUrlSafety.IsSafeHref(input);
                 _ = QuasarUrlSafety.IsSafeImageSource(input);
             }
+
+            // The product is an allow-list, so the oracle is too: an address with a scheme is allowed only for the schemes
+            // Quasar uses, whatever else the text holds (the three schemes named above are only the likeliest attacks).
+            if (QuasarUrlSafety.IsSafeHref(input))
+                Assert.True(HasAllowedSchemeOrNone(trimmed), $"Href allowed with another scheme: {input}");
         }
+
+        // Schemes the allow-list does not name are refused too, whatever they look like; the ones it names pass in any case.
+        foreach (var other in new[] { "file:///c:/x", "blob:https://example.test/id", "ftp://example.test/x", "about:blank", "ws://example.test", "sms:123" })
+            Assert.False(QuasarUrlSafety.IsSafeHref(other), $"Href allowed: {other}");
+        foreach (var named in new[] { "TEL:+1", "Mailto:a@b.c", "HTTP://example.test" })
+            Assert.True(QuasarUrlSafety.IsSafeHref(named), $"Href refused: {named}");
 
         // The addresses Quasar uses still pass, so the refusals above are not a check that refuses everything.
         foreach (var safe in new[] { "https://ok.example/a", "/relative/path", "./x", "#frag", "mailto:a@b.c" })
@@ -143,6 +202,17 @@ public sealed partial class QuasarParserFuzzTests
         Assert.True(QuasarUrlSafety.IsSafeImageSource("https://ok.example/a"));
         Assert.True(QuasarUrlSafety.IsSafeImageSource("/relative/path"));
         Assert.False(QuasarUrlSafety.IsSafeImageSource("mailto:a@b.c"));
+    }
+
+    private static bool HasAllowedSchemeOrNone(string trimmed)
+    {
+        if (trimmed.Length == 0 || trimmed[0] is '/' or '#' or '?')
+            return true;
+
+        var end = trimmed.IndexOfAny(['/', '?', '#']);
+        var head = end < 0 ? trimmed : trimmed[..end];
+        var colon = head.IndexOf(':', StringComparison.Ordinal);
+        return colon < 0 || head[..colon].ToUpperInvariant() is "HTTP" or "HTTPS" or "MAILTO" or "TEL";
     }
 
     [Fact]
@@ -190,8 +260,8 @@ public sealed partial class QuasarParserFuzzTests
     public void CsvCellsThatLookLikeFormulasAreDefused()
     {
         // Every input with each formula start in front of it, also behind quotes, which a spreadsheet that splits at a
-        // semicolon reads past; plus the inputs that already start that way.
-        string[] starts = ["=", "@", "\"=", "\"@"];
+        // semicolon reads past, and after a tab or a carriage return; plus the inputs that already start that way.
+        string[] starts = ["=", "@", "\t", "\r", "\"=", "\"@"];
         var formulas = Inputs()
             .SelectMany(text => starts.Select(start => start + text))
             .Concat(Inputs().Where(text => text.Length > 0 && "=@".Contains(text[0], StringComparison.Ordinal)))
@@ -201,5 +271,72 @@ public sealed partial class QuasarParserFuzzTests
             var cell = QuasarCsv.Cell(input).TrimStart('"');
             Assert.StartsWith("'", cell, StringComparison.Ordinal);
         }
+    }
+
+    [Fact]
+    public void CsvCellsThatStartWithAPlusOrAMinusAreDefusedUnlessTheWholeTextIsANumber()
+    {
+        foreach (var input in Inputs().SelectMany(text => new[] { "+" + text, "-" + text }))
+        {
+            var cell = QuasarCsv.Cell(input).TrimStart('"');
+            if (cell.StartsWith('\''))
+                continue;
+
+            // Not defused: the whole text has to be a number (a trailing quote or percent sign aside), as the rule says.
+            var number = input.TrimEnd('"');
+            number = number.EndsWith('%') ? number[..^1] : number;
+            var style = System.Globalization.NumberStyles.Float | System.Globalization.NumberStyles.AllowThousands;
+            Assert.True(
+                decimal.TryParse(number, style, System.Globalization.CultureInfo.InvariantCulture, out _)
+                || decimal.TryParse(number, style, System.Globalization.CultureInfo.CurrentCulture, out _),
+                $"Not defused and not a number: {input}");
+        }
+    }
+
+    [Theory]
+    [InlineData("-5", "-5")]
+    [InlineData("+1.5", "+1.5")]
+    [InlineData("-5%", "-5%")]
+    [InlineData("-x", "'-x")]
+    [InlineData("+SUM(A1)", "'+SUM(A1)")]
+    [InlineData("-1+1", "'-1+1")]
+    public void APlusOrMinusCellIsLeftAloneOnlyWhenItIsAWholeNumber(string value, string expected)
+    {
+        Assert.Equal(expected, QuasarCsv.Cell(value));
+        Assert.Equal(expected, QuasarCsv.TsvCell(value));
+    }
+
+    [Fact]
+    public void ClipboardCellsThatLookLikeFormulasAreDefused()
+    {
+        string[] starts = ["=", "@", "\"=", "\"@"];
+        foreach (var input in Inputs().SelectMany(text => starts.Select(start => start + text)))
+        {
+            var cell = QuasarCsv.TsvCell(input).TrimStart('"');
+            Assert.StartsWith("'", cell, StringComparison.Ordinal);
+        }
+    }
+
+    // A table of lengths written down without the product's pattern, so loosening the pattern and its copy above together is
+    // still noticed.
+    [Theory]
+    [InlineData("0", "0")]
+    [InlineData("10px", "10px")]
+    [InlineData(" 50% ", "50%")]
+    [InlineData("1.5rem", "1.5rem")]
+    [InlineData(".5rem", ".5rem")]
+    [InlineData("calc(100% - 4px)", "calc(100% - 4px)")]
+    [InlineData("10", null)]
+    [InlineData("px", null)]
+    [InlineData("1e3px", null)]
+    [InlineData("10 px", null)]
+    [InlineData("-5px", null)]
+    [InlineData("10px;color:red", null)]
+    [InlineData("url(x)", null)]
+    [InlineData("var(--x)", null)]
+    [InlineData("", null)]
+    public void ALengthIsAcceptedOnlyWhenItIsAPlainCssLength(string value, string? expected)
+    {
+        Assert.Equal(expected, QuasarCssLength.Sanitize(value));
     }
 }

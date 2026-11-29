@@ -35,6 +35,7 @@
 
     private RenderFragment MaskedInput =>
         @<input @key="_resetKey"
+                @attributes="AdditionalAttributes"
                 id="@FieldId"
                 type="text"
                 data-quasar-mask="@Mask"
@@ -43,11 +44,11 @@
                 readonly="@ReadOnly"
                 autocomplete="off"
                 aria-invalid="@(Errors.Count > 0 ? "true" : null)"
+                aria-required="@AriaRequired"
                 aria-describedby="@DescribedBy"
                 value="@CurrentValue"
                 @onchange="OnChangeAsync"
-                @onblur="OnBlurAsync"
-                @attributes="AdditionalAttributes" />;
+                @onblur="OnBlurAsync" />;
 
     /// <inheritdoc />
     protected override Task ClearAsync()
@@ -65,9 +66,10 @@
         var formatted = QuasarMask.Apply(Mask, typed);
 
         // The browser script formats while typing; this is the same rule on the
-        // server, so a value that bypassed the script still ends up formatted.
+        // server, so a value that bypassed the script still ends up formatted. The element stays, so a focused field keeps its
+        // focus (Enter ends the edit in the field): the script puts the drawn text into the input after the render.
         if (!string.Equals(formatted, typed, StringComparison.Ordinal))
-            _resetKey++;
+            ResetInputInBrowser();
 
         await SetValueAsync(formatted);
     }

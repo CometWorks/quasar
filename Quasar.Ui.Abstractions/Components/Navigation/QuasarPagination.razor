@@ -1,6 +1,7 @@
 @namespace Quasar.Ui.Components
+@inject IJSRuntime Js
 
-<nav class="quasar-pagination @Class" aria-label="@Label" @attributes="AdditionalAttributes">
+<nav @attributes="AdditionalAttributes" class="quasar-pagination @Class" aria-label="@Label">
     <ul>
         @if (ShowEdges)
         {
@@ -9,7 +10,7 @@
                         class="quasar-pagination-button"
                         aria-label="@FirstLabel"
                         disabled="@(Disabled || _page <= 1)"
-                        @onclick="() => GoAsync(1)">
+                        @onclick="() => GoAsync(1, true)">
                     <QuasarIcon Icon="@QuasarIcons.FirstPage" />
                 </button>
             </li>
@@ -19,7 +20,7 @@
                     class="quasar-pagination-button"
                     aria-label="@PreviousLabel"
                     disabled="@(Disabled || _page <= 1)"
-                    @onclick="() => GoAsync(_page - 1)">
+                    @onclick="() => GoAsync(_page - 1, true)">
                 <QuasarIcon Icon="@QuasarIcons.ChevronLeft" />
             </button>
         </li>
@@ -34,6 +35,7 @@
                 var number = entry;
                 <li>
                     <button type="button"
+                            id="@PageButtonId(number)"
                             class="quasar-pagination-button @(number == _page ? "is-current" : null)"
                             aria-label="@PageLabel(number)"
                             aria-current="@(number == _page ? "page" : null)"
@@ -47,7 +49,7 @@
                     class="quasar-pagination-button"
                     aria-label="@NextLabel"
                     disabled="@(Disabled || _page >= PageCount)"
-                    @onclick="() => GoAsync(_page + 1)">
+                    @onclick="() => GoAsync(_page + 1, true)">
                 <QuasarIcon Icon="@QuasarIcons.ChevronRight" />
             </button>
         </li>
@@ -58,7 +60,7 @@
                         class="quasar-pagination-button"
                         aria-label="@LastLabel"
                         disabled="@(Disabled || _page >= PageCount)"
-                        @onclick="() => GoAsync(PageCount)">
+                        @onclick="() => GoAsync(PageCount, true)">
                     <QuasarIcon Icon="@QuasarIcons.LastPage" />
                 </button>
             </li>
@@ -172,7 +174,32 @@
             : PageLabelFormat.Replace("{0}", text, StringComparison.Ordinal);
     }
 
-    private async Task GoAsync(int page)
+    private readonly string _id = $"quasar-pagination-{Guid.NewGuid():n}";
+
+    // Set when a press of First, Previous, Next or Last takes the pager to the end that button leads away from: the button
+    // is disabled by the render that follows, and a disabled button cannot keep focus, so focus moves to the current page.
+    private bool _refocusCurrent;
+
+    private string PageButtonId(int number) => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{_id}-page-{number}");
+
+    /// <inheritdoc />
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_refocusCurrent)
+            return;
+
+        _refocusCurrent = false;
+        try
+        {
+            await Js.InvokeVoidAsync("quasarUi.focus", CancellationToken.None, PageButtonId(_page));
+        }
+        catch (Exception ex) when (ex is JSException or InvalidOperationException or JSDisconnectedException or OperationCanceledException)
+        {
+            // Focus is a courtesy; the page has already changed.
+        }
+    }
+
+    private async Task GoAsync(int page, bool fromEdgeButton = false)
     {
         // A disabled pager has no usable buttons, but a click on an earlier handler id or a forged event can still arrive.
         if (Disabled)
@@ -181,6 +208,10 @@
         page = Math.Clamp(page, 1, PageCount);
         if (page == _page)
             return;
+
+        // The button that was pressed is disabled once the pager is at the end it points away from.
+        if (fromEdgeButton && (page == 1 || page == PageCount))
+            _refocusCurrent = true;
 
         _page = page;
         _wanted = page;

@@ -10,18 +10,21 @@
     Rich?.SyncWindow();
 }
 
-<div class="quasar-table-wrap @Class" aria-busy="@(_loading ? "true" : null)"
-     data-quasar-cellnav="@CellNavAttr" data-quasar-capture-keys="@CellNavAttr" tabindex="@(CellNavAttr is null ? null : "0")" @attributes="AdditionalAttributes">
+@* The extra attributes come first, so an attribute of the same name that the table sets itself comes after and wins. *@
+<div class="quasar-table-wrap @Class" @attributes="AdditionalAttributes" aria-busy="@(_loading ? "true" : null)"
+     data-quasar-cellnav="@CellNavAttr" data-quasar-capture-keys="@CellNavAttr" tabindex="@(CellNavAttr is null ? null : "0")"
+     role="@(CellNavAttr is null ? null : "group")" aria-label="@(CellNavAttr is null ? null : AccessibleName)">
     <QuasarTableToolbar T="T" Table="this" />
     <div class="quasar-sr-only" role="status" aria-live="polite">@_announcement</div>
 
     @if (_loading)
     {
-        <div class="quasar-table-progress" role="status"><span class="quasar-sr-only">Loading</span></div>
+        @* The bar is only for the eye. "Loading" is said through the live region above, which is always in the page. *@
+        <div class="quasar-table-progress" aria-hidden="true"></div>
     }
 
     <div class="@ScrollClass" style="@HeightStyle" id="@(Rich is { Windowed: true } windowHost ? windowHost.WindowId : null)">
-        <table class="@TableClass" aria-rowcount="@AriaRowCount" data-quasar-win-count="@(Rich is { Windowed: true } windowed ? windowed.Window.Count : null)" data-quasar-win-axis="@(Rich is { Windowed: true } ? "y" : null)">
+        <table class="@TableClass" aria-label="@TableLabel" aria-rowcount="@AriaRowCount" data-quasar-win-count="@(Rich is { Windowed: true } windowed ? windowed.Window.Count : null)" data-quasar-win-axis="@(Rich is { Windowed: true } ? "y" : null)">
             @if (!string.IsNullOrWhiteSpace(Caption))
             {
                 <caption class="quasar-table-caption">@Caption</caption>
@@ -35,20 +38,21 @@
                         @if (OwnsColumns && _ordered.Exists(column => column.Group is not null))
                         {
                             <tr class="quasar-table-groups">
+                                @* Spacers over the selection and move columns: cells with no content, not headings with no name. *@
                                 @if (SelectionMode != QuasarTableSelectionMode.None)
                                 {
-                                    <th></th>
+                                    <td></td>
                                 }
 
                                 @if (Rich is { RowReorderShown: true })
                                 {
-                                    <th></th>
+                                    <td></td>
                                 }
 
                                 @foreach (var run in GroupHeadings())
                                 {
                                     @* A part of a group whose columns a narrow screen hides carries their class and goes with them. *@
-                                    <th scope="colgroup" colspan="@run.Count" class="@GroupHeadingClass(run.Priority)">@if (run.ShowsTitle) { @run.Title } else if (run.Title is not null) { <span class="quasar-sr-only">@run.Title</span> }</th>
+                                    <th @attributes="QuasarAttributes.WithoutNames(run.Attributes, GroupOwnedNames)" scope="colgroup" colspan="@run.Count" class="@GroupHeadingClass(run.Priority) @QuasarAttributes.Text(run.Attributes, "class")">@if (run.ShowsTitle) { @run.Title } else if (run.Title is not null) { <span class="quasar-sr-only">@run.Title</span> }</th>
                                 }
                             </tr>
                         }
@@ -80,10 +84,7 @@
                             @HeaderContent
                             @if (OwnsColumns)
                             {
-                                @foreach (var column in _ordered)
-                                {
-                                    <QuasarTableHeading @key="column" Content="column.Header" />
-                                }
+                                @Headings
                             }
                         </tr>
                     </thead>
@@ -157,6 +158,7 @@
                                     class="@RowClassFor(item, selected, expanded)"
                                     data-quasar-row-click="@RowClickMarker"
                                     data-quasar-editing="@EditingMarker(item)"
+                                    data-quasar-reorder-item="@(Rich is { RowReorderShown: true } ? string.Empty : null)"
                                     @onkeydown="EditKey(item)"
                                     @ondragover:preventDefault="@(Rich is { CanMoveRows: true })"
                                     @ondrop="RowDrop(index)"
@@ -172,6 +174,12 @@
                                 }
                             }
                         }
+                    }
+                    else if (_items.Count > 0)
+                    {
+                        // Rows with no way to draw their cells: no RowTemplate, and not every column has a cell.
+                        Warnings.Once("no-cells",
+                            "Quasar " + Warnings.Category + ": the table has rows but nothing draws their cells, so its body is empty. Give the table a RowTemplate, or give every column a Property, CellText or CellTemplate.");
                     }
                 </tbody>
 
@@ -238,6 +246,7 @@
                           TotalItems="_totalItems"
                           PageChanged="SetPageAsync"
                           PageSizeOptions="PageSizeChoicesShown"
+                          Caption="@AccessibleName"
                           PageSizeLabel="@PageSizeLabel"
                           PageSizeChanged="SetPageSizeAsync" />
     }
@@ -263,7 +272,7 @@
             var position = grid.RowPosition(index);
             var name = RowLabel?.Invoke(item) ?? "row";
             <td class="quasar-table-handle">
-                <span class="quasar-table-grip" draggable="@(grid.CanMoveRows ? "true" : "false")" data-quasar-reorder-item aria-hidden="true"
+                <span class="quasar-table-grip" draggable="@(grid.CanMoveRows ? "true" : "false")" aria-hidden="true"
                       title="@(grid.CanMoveRows ? RowMoveHint : grid.RowReorderBlockedLabel)"
                       @ondragstart="grid.RowDragStartHandler(index, item)" @ondragend="grid.RowDragEndHandler"><QuasarIcon Icon="@QuasarIcons.DragIndicator" /></span>
                 <button type="button" id="@grid.RowButtonId(position, "up")" class="quasar-icon-button quasar-table-move"
@@ -301,6 +310,20 @@
         }
     </text>;
 
+    // The headings of columns that the table places itself. QuasarTableHeading is internal and the Razor compiler does not find an
+    // internal component by its tag, so it is built here; the sequence numbers are this fragment's own, and each heading is keyed by its
+    // column so a moved column keeps its heading (and the width a drag gave it).
+    private RenderFragment Headings => builder =>
+    {
+        foreach (var column in _ordered)
+        {
+            builder.OpenComponent<QuasarTableHeading>(0);
+            builder.SetKey(column);
+            builder.AddComponentParameter(1, nameof(QuasarTableHeading.Content), column.Header);
+            builder.CloseComponent();
+        }
+    };
+
     // A plain table has no edit form and no row drop target; the grid supplies both.
     private EventCallback<KeyboardEventArgs> EditKey(T item) => Rich is { } grid ? grid.EditKeyHandler(item) : default;
 
@@ -309,6 +332,9 @@
     private string? EditingMarker(T item) => Rich is { EditTemplate: not null } grid && grid.IsEditing(item) ? "true" : null;
 
     // A group heading's class, with the priority class of its columns so a narrow screen hides it with them.
+    // The names a group heading draws itself; an extra with one of them (in any letter case) is not drawn.
+    private static readonly string[] GroupOwnedNames = ["scope", "colspan", "class"];
+
     private static string GroupHeadingClass(int priority) => priority switch
     {
         2 => "quasar-table-groupheading quasar-table-p2",
@@ -322,7 +348,7 @@
     private RenderFragment OwnedCells(T item) => @<text>
         @foreach (var column in _ordered)
         {
-            <td @key="column" class="@column.AlignClass @(Rich?.ChangedClass(item, column))" data-label="@column.Title" hidden="@_hiddenView.Contains(column.ViewName)">@column.Cell!(item)</td>
+            <td @attributes="CellAttributesFor(column, item)" @key="column" class="@column.AlignClass @(Rich?.ChangedClass(item, column)) @CellClassFor(column, item)" data-label="@column.Title" hidden="@_hiddenView.Contains(column.ViewName)">@column.Cell!(item)</td>
         }
     </text>;
 }

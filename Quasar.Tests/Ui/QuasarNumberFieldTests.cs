@@ -24,7 +24,7 @@ public sealed class QuasarNumberFieldTests
         // separator, a culture-sensitive parse would read "1.5" as 15; the field must read 1.5.
         var value = 0d;
         var before = CultureInfo.CurrentCulture;
-        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("de-DE");
+        CultureInfo.CurrentCulture = QuasarTestCultures.Get("de-DE");
         try
         {
             using var context = Loose();
@@ -107,7 +107,8 @@ public sealed class QuasarNumberFieldTests
 
         using var cut = context.Render<QuasarNumberField<double>>();
         var input = cut.Find("input");
-        Assert.Null(input.GetAttribute("step"));
+        // A decimal field steps from where it is: with no step attribute a browser would use 1 and snap 1.5 to a whole number.
+        Assert.Equal("any", input.GetAttribute("step"));
         Assert.Equal("decimal", input.GetAttribute("inputmode"));
     }
 
@@ -210,7 +211,7 @@ public sealed class QuasarNumberFieldTests
         // rewrite the input: the drawn value stays as it was.
         await cut.Find("input").InputAsync(string.Empty);
         time.Advance(TimeSpan.FromSeconds(1));
-        await QuasarFieldClock.SettleAsync(cut);
+        await QuasarFieldClock.DrainAsync(cut);
         Assert.Equal(5, value);
         Assert.Equal("5", cut.Find("input").GetAttribute("value"));
 
@@ -218,12 +219,12 @@ public sealed class QuasarNumberFieldTests
         // value inside them commits after the pause.
         await cut.Find("input").InputAsync("1");
         time.Advance(TimeSpan.FromSeconds(1));
-        await QuasarFieldClock.SettleAsync(cut);
+        await QuasarFieldClock.DrainAsync(cut);
         Assert.Equal(5, value);
 
         await cut.Find("input").InputAsync("15");
         time.Advance(TimeSpan.FromMilliseconds(299));
-        await QuasarFieldClock.SettleAsync(cut);
+        await QuasarFieldClock.DrainAsync(cut);
         Assert.Equal(5, value);
         time.Advance(TimeSpan.FromMilliseconds(1));
         await QuasarFieldClock.SettleAsync(cut);
@@ -274,16 +275,26 @@ public sealed class QuasarNumberFieldTests
     }
 
     [Fact]
-    public void RequiredNeverFailsForANonNullableType()
+    public async Task RequiredNeverFailsForANonNullableType()
     {
-        using var context = Loose();
+        await using var context = Loose();
         using var cut = context.Render<QuasarNumberField<int>>(parameters => parameters
             .Add(p => p.Value, 0)
             .Add(p => p.Required, true));
 
-        cut.Find("input").TriggerEvent("onblur", new Microsoft.AspNetCore.Components.Web.FocusEventArgs());
+        await cut.Find("input").BlurAsync(new Microsoft.AspNetCore.Components.Web.FocusEventArgs());
+        await QuasarFieldClock.DrainAsync(cut);
 
         Assert.Empty(cut.FindAll(".quasar-input-error"));
+
+        // The control: the nullable twin with no value, blurred the same way, does show the required message, so the blur is
+        // wired and "no message" above is not "blur did nothing".
+        using var twin = context.Render<QuasarNumberField<int?>>(parameters => parameters
+            .Add(p => p.Value, null)
+            .Add(p => p.Required, true));
+
+        await twin.Find("input").BlurAsync(new Microsoft.AspNetCore.Components.Web.FocusEventArgs());
+        await twin.WaitForAssertionAsync(() => Assert.NotEmpty(twin.FindAll(".quasar-input-error")));
     }
 
     private static bool IsMarkedWholeNumber<T>(BunitContext context)

@@ -5,7 +5,7 @@
 @inject IJSRuntime Js
 @inject IServiceProvider Services
 
-<div class="quasar-calendar @(ShowWeekNumbers ? "has-week-numbers" : null) @Class" role="group" aria-label="@Label" @attributes="AdditionalAttributes">
+<div @attributes="AdditionalAttributes" class="quasar-calendar @(ShowWeekNumbers ? "has-week-numbers" : null) @Class" role="group" aria-label="@Label">
     <div class="quasar-calendar-head">
         <button type="button" class="quasar-icon-button" aria-label="@PreviousMonthLabel" @onclick="() => MoveMonthAsync(-1)">
             <QuasarIcon Icon="@QuasarIcons.ChevronLeft" />
@@ -51,7 +51,7 @@
                         }
                         else
                         {
-                            var disabled = IsDisabled(day);
+                            var disabled = IsDisabledShown(day);
                             var selected = Value == day;
                             <td role="gridcell" aria-selected="@(selected ? "true" : "false")">
                                 <button type="button"
@@ -95,7 +95,8 @@
     /// <summary>
     /// Says which dates cannot be picked, for example weekends or days that are fully booked. They
     /// are shown dimmed and are still reachable with the keyboard, so a screen reader can say they
-    /// are unavailable.
+    /// are unavailable. It is asked once for each day of the month shown, when the month is drawn and again when the page sets
+    /// the calendar's parameters, not on every draw, and once more when a day is picked, so it should depend only on the date.
     /// </summary>
     [Parameter] public Func<DateOnly, bool>? DisabledDate { get; set; }
 
@@ -197,6 +198,8 @@
     /// <inheritdoc />
     protected override void OnParametersSet()
     {
+        // The page may have changed what DisabledDate answers.
+        _disabledAnswers.Clear();
         if (!_ready || Value != _lastValue)
         {
             _ready = true;
@@ -216,7 +219,7 @@
         _refocus = false;
         try
         {
-            await Js.InvokeVoidAsync("quasarUi.focus", DayId(_focus));
+            await Js.InvokeVoidAsync("quasarUi.focus", CancellationToken.None, DayId(_focus));
         }
         catch (Exception ex) when (ex is JSException or InvalidOperationException or JSDisconnectedException or OperationCanceledException)
         {
@@ -233,6 +236,24 @@
 
     private bool IsDisabled(DateOnly day) =>
         (Min is { } min && day < min) || (Max is { } max && day > max) || (DisabledDate?.Invoke(day) ?? false);
+
+    // What DisabledDate said for the days of the shown month, kept until the page sets parameters again or the month changes,
+    // so a draw (a key press that moves the focus, a click on a day) does not ask for every day again.
+    private readonly Dictionary<DateOnly, bool> _disabledAnswers = [];
+
+    private bool IsDisabledShown(DateOnly day)
+    {
+        if ((Min is { } min && day < min) || (Max is { } max && day > max))
+            return true;
+
+        if (DisabledDate is not { } rule)
+            return false;
+
+        if (!_disabledAnswers.TryGetValue(day, out var answer))
+            _disabledAnswers[day] = answer = rule(day);
+
+        return answer;
+    }
 
     // The weeks of the shown month and their numbers, built when the month, the first day of the week, the culture or
     // the week column changes, and reused by every other draw.
@@ -262,6 +283,8 @@
             return grid;
         }
 
+        // Another month: the answers kept for the one before are not needed again.
+        _disabledAnswers.Clear();
         var weeks = Weeks();
         var numbers = new int[ShowWeekNumbers ? weeks.Count : 0];
         var labels = new string[numbers.Length];

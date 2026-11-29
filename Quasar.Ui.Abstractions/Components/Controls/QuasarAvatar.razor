@@ -1,14 +1,16 @@
 @namespace Quasar.Ui.Components
 @using Quasar.Ui
-@inject IServiceProvider Services
+@inherits QuasarStyledComponent
 
+@* The extra attributes come first, so the control's own class, role and name win. With a picture the initials are drawn too,
+   hidden by the stylesheet; the page script shows them when the picture fails to load. *@
 @if (HasImage)
 {
-    <span class="@CssClass" role="img" aria-label="@Name" @attributes="AdditionalAttributes"><img src="@ImageUrl" alt="" loading="lazy" referrerpolicy="no-referrer" /></span>
+    <span @attributes="AdditionalAttributes" class="@_cssClass has-image" role="img" aria-label="@Named(Name)"><span class="quasar-avatar-initials" aria-hidden="true">@_initials</span><img src="@ImageUrl" alt="" loading="lazy" referrerpolicy="no-referrer" /></span>
 }
 else
 {
-    <span class="@CssClass" role="img" aria-label="@Name" @attributes="AdditionalAttributes"><span aria-hidden="true">@Initials</span></span>
+    <span @attributes="AdditionalAttributes" class="@_cssClass" role="img" aria-label="@Named(Name)"><span aria-hidden="true">@_initials</span></span>
 }
 
 @code {
@@ -17,7 +19,8 @@ else
 
     /// <summary>
     /// Optional picture. A relative path is rendered. An http(s) address on another site is rendered only when
-    /// <see cref="AllowRemoteImage"/> is on; until then the initials are shown.
+    /// <see cref="AllowRemoteImage"/> is on; until then the initials are shown. The initials are shown too when the picture
+    /// cannot be loaded.
     /// </summary>
     [Parameter] public string? ImageUrl { get; set; }
 
@@ -34,61 +37,87 @@ else
     /// <summary>Semantic colour role of the initials background.</summary>
     [Parameter] public QuasarTone Tone { get; set; }
 
-    /// <summary>Additional class applied to the avatar.</summary>
-    [Parameter] public string? Class { get; set; }
-
-    /// <summary>Additional attributes forwarded to the avatar.</summary>
-    [Parameter(CaptureUnmatchedValues = true)]
-    public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
-
-    private QuasarWarnings? _warnings;
-
-    // Reports mistakes in the page's parameters or data to the host's log, once per mistake; created on the first one.
-    private QuasarWarnings Warnings => _warnings ??= new QuasarWarnings(Services, GetType());
+    private string _initials = "?";
+    private string? _initialsFor;
+    private bool _initialsBuilt;
+    private string _cssClass = "quasar-avatar";
+    private (QuasarTone, QuasarSize, string?) _cssClassFor;
+    private bool _cssClassBuilt;
 
     /// <inheritdoc />
     protected override void OnParametersSet()
     {
+        base.OnParametersSet();
+
         // A name bound to data that has none is a mistake in the page, not a reason to stop drawing it.
         if (string.IsNullOrWhiteSpace(Name))
             Warnings.Once("name", "Quasar QuasarAvatar: Name is empty, so the avatar has no accessible name and shows \"?\". Give every avatar a Name.");
-    }
 
-    private bool HasImage => !string.IsNullOrWhiteSpace(ImageUrl) && QuasarUrlSafety.IsSafeImageSource(ImageUrl)
-        && (AllowRemoteImage || !QuasarUrlSafety.IsRemote(ImageUrl));
+        if (!string.IsNullOrWhiteSpace(ImageUrl) && !QuasarUrlSafety.IsSafeImageSource(ImageUrl))
+            Warnings.Once("image", "Quasar QuasarAvatar: ImageUrl is not an address the kit draws (use a relative path, or an http or https address), so the initials are shown.");
 
-    private string Initials
-    {
-        get
+        // The initials and the class are built again only when their inputs change, not on every render.
+        if (!_initialsBuilt || !string.Equals(Name, _initialsFor, StringComparison.Ordinal))
         {
-            var words = (Name ?? string.Empty).Split([' ', '\t', '-', '_', '.'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            return words.Length switch
-            {
-                0 => "?",
-                1 => FirstLetter(words[0]),
-                _ => FirstLetter(words[0]) + FirstLetter(words[^1]),
-            };
+            _initialsFor = Name;
+            _initialsBuilt = true;
+            _initials = InitialsOf(Name);
         }
-    }
 
-    private static string FirstLetter(string word)
-    {
-        var info = new System.Globalization.StringInfo(word);
-        return info.LengthInTextElements == 0
-            ? string.Empty
-            : info.SubstringByTextElements(0, 1).ToUpperInvariant();
-    }
-
-    private string CssClass
-    {
-        get
+        var inputs = (Tone, Size, Class);
+        if (!_cssClassBuilt || !_cssClassFor.Equals(inputs))
         {
             var classes = "quasar-avatar";
             if (QuasarClasses.Tone(Tone) is { } tone)
                 classes += " " + tone;
             if (QuasarClasses.Size(Size) is { } size)
                 classes += " " + size;
-            return string.IsNullOrWhiteSpace(Class) ? classes : classes + " " + Class;
+            _cssClassFor = inputs;
+            _cssClassBuilt = true;
+            _cssClass = string.IsNullOrWhiteSpace(Class) ? classes : classes + " " + Class;
         }
+    }
+
+    private bool HasImage => !string.IsNullOrWhiteSpace(ImageUrl) && QuasarUrlSafety.IsSafeImageSource(ImageUrl)
+        && (AllowRemoteImage || !QuasarUrlSafety.IsRemote(ImageUrl));
+
+    // The first and the last word that has a letter or a digit in it: "(Admin) Ann" is "AA", not "(A". A name of punctuation only is "?".
+    private static string InitialsOf(string? name)
+    {
+        var words = (name ?? string.Empty).Split([' ', '\t', '-', '_', '.'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        string? first = null;
+        string? last = null;
+        var found = 0;
+        foreach (var word in words)
+        {
+            if (FirstLetter(word) is not { } letter)
+                continue;
+
+            first ??= letter;
+            last = letter;
+            found++;
+        }
+
+        return found switch
+        {
+            0 => "?",
+            1 => first!,
+            _ => first + last,
+        };
+    }
+
+    // The first letter or digit of a word as one text element (a letter with its accents, an emoji letter is not one), in
+    // upper case, or null when the word has none.
+    private static string? FirstLetter(string word)
+    {
+        var elements = System.Globalization.StringInfo.GetTextElementEnumerator(word);
+        while (elements.MoveNext())
+        {
+            var element = (string)elements.Current;
+            if (char.IsLetterOrDigit(element, 0))
+                return element.ToUpperInvariant();
+        }
+
+        return null;
     }
 }

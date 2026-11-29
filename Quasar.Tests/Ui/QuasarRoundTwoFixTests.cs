@@ -339,7 +339,13 @@ public sealed class QuasarRoundTwoFixTests
         await cut.Find("select.quasar-table-pagesize-select").ChangeAsync(new ChangeEventArgs { Value = "25" });
 
         var table = cut.FindComponent<QuasarTable<Row>>().Instance;
+
+        // What the page sees: the echo carries the pick, 25 rows are drawn, and the size select shows 25.
         Assert.Equal(25, cut.Instance.Size);
+        Assert.Equal(25, cut.FindAll("tbody tr").Count);
+        Assert.Equal("25", cut.Find("select.quasar-table-pagesize-select").GetAttribute("value"));
+
+        // The two fields behind that (the user's pick and the page's own value) are kept as implementation pins.
         Assert.Equal(25, table._userPageSize);
         Assert.Equal(10, table._pageRowsPerPage);
     }

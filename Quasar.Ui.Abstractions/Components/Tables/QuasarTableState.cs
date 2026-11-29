@@ -22,10 +22,77 @@ public readonly record struct QuasarTableState(
     IReadOnlyDictionary<string, string>? Filters,
     IReadOnlyList<QuasarSortKey>? AlsoSortBy)
 {
-    /// <summary>Creates the state without filters or tie-breaking columns. It keeps the original four-value shape.</summary>
-    public QuasarTableState(int page, int pageSize, string? sortKey, bool descending)
-        : this(page, pageSize, sortKey, descending, null, null)
+    /// <summary>
+    /// True when both states ask for the same page, size and sort, with the same filter texts (by column key) and the same
+    /// tie-breaking columns in the same order. A missing filter list equals an empty one.
+    /// </summary>
+    /// <param name="other">The state to compare with.</param>
+    public bool Equals(QuasarTableState other) =>
+        Page == other.Page
+        && PageSize == other.PageSize
+        && string.Equals(SortKey, other.SortKey, StringComparison.Ordinal)
+        && Descending == other.Descending
+        && SameFilters(Filters, other.Filters)
+        && SameSort(AlsoSortBy, other.AlsoSortBy);
+
+    /// <summary>A hash code that agrees with <see cref="Equals(QuasarTableState)"/>.</summary>
+    public override int GetHashCode()
     {
+        var hash = new HashCode();
+        hash.Add(Page);
+        hash.Add(PageSize);
+        hash.Add(SortKey, StringComparer.Ordinal);
+        hash.Add(Descending);
+
+        // The filters are added in an order that does not depend on the dictionary, so equal filters hash alike.
+        var filterHash = 0;
+        if (Filters is not null)
+        {
+            foreach (var pair in Filters)
+                filterHash ^= HashCode.Combine(StringComparer.Ordinal.GetHashCode(pair.Key), StringComparer.Ordinal.GetHashCode(pair.Value ?? string.Empty));
+        }
+
+        hash.Add(filterHash);
+        if (AlsoSortBy is not null)
+        {
+            foreach (var sort in AlsoSortBy)
+                hash.Add(sort);
+        }
+
+        return hash.ToHashCode();
+    }
+
+    private static bool SameFilters(IReadOnlyDictionary<string, string>? left, IReadOnlyDictionary<string, string>? right)
+    {
+        var leftCount = left?.Count ?? 0;
+        if (leftCount != (right?.Count ?? 0))
+            return false;
+
+        if (leftCount == 0)
+            return true;
+
+        foreach (var pair in left!)
+        {
+            if (!right!.TryGetValue(pair.Key, out var other) || !string.Equals(pair.Value, other, StringComparison.Ordinal))
+                return false;
+        }
+
+        return true;
+    }
+
+    private static bool SameSort(IReadOnlyList<QuasarSortKey>? left, IReadOnlyList<QuasarSortKey>? right)
+    {
+        var leftCount = left?.Count ?? 0;
+        if (leftCount != (right?.Count ?? 0))
+            return false;
+
+        for (var index = 0; index < leftCount; index++)
+        {
+            if (!left![index].Equals(right![index]))
+                return false;
+        }
+
+        return true;
     }
 }
 

@@ -280,7 +280,7 @@ public sealed class QuasarTableTests
     [Fact]
     public void ServerSortedColumnNeedsOnlyASortKey()
     {
-        var states = new List<QuasarTableState>();
+        var states = new QuasarSyncList<QuasarTableState>();
 
         using var context = new BunitContext();
         using var cut = context.Render<QuasarTable<Row>>(parameters => parameters
@@ -299,7 +299,7 @@ public sealed class QuasarTableTests
             })
             .Add(p => p.RowTemplate, RowTemplate()));
 
-        cut.WaitForAssertion(() => Assert.Single(states));
+        cut.WaitForAssertion(() => Assert.Single(states.Snapshot()));
 
         cut.Find("th .quasar-table-sort").Click();
 
@@ -364,7 +364,8 @@ public sealed class QuasarTableTests
         cut.WaitForAssertion(() =>
         {
             Assert.StartsWith("b", cut.FindAll("tbody tr")[0].TextContent, StringComparison.Ordinal);
-            Assert.Equal("none", cut.Find("th").GetAttribute("aria-sort"));
+            // The column cannot sort any more, so its heading says nothing about a sort.
+            Assert.Null(cut.Find("th").GetAttribute("aria-sort"));
         });
     }
 
@@ -413,7 +414,7 @@ public sealed class QuasarTableTests
     [Fact]
     public void LoadDataIsNotAskedToSortByAColumnThatStoppedBeingSortable()
     {
-        var states = new List<QuasarTableState>();
+        var states = new QuasarSyncList<QuasarTableState>();
 
         static RenderFragment Header(string? sortKey) => builder =>
         {
@@ -436,7 +437,7 @@ public sealed class QuasarTableTests
             .Add(p => p.HeaderContent, Header("name"))
             .Add(p => p.RowTemplate, RowTemplate()));
 
-        cut.WaitForAssertion(() => Assert.Single(states));
+        cut.WaitForAssertion(() => Assert.Single(states.Snapshot()));
         cut.Find("th .quasar-table-sort").Click();
         cut.WaitForAssertion(() => Assert.Equal("name", states[^1].SortKey));
 
@@ -537,13 +538,9 @@ public sealed class QuasarTableTests
                 .Add(p => p.HeaderContent, Header(true, newTitle))
                 .Add(p => p.RowTemplate, RowTemplate()));
 
-            // The table decides whether to drop the sort two dispatcher hops after the render that removed the old column (a
-            // yield, then a dispatch). The dispatcher is drained several times, so the assertions below cover that step too.
-            for (var hop = 0; hop < 5; hop++)
-            {
-                await Task.Yield();
-                await table.InvokeAsync(() => Task.CompletedTask);
-            }
+            // The table decides whether to drop the sort a few dispatcher hops after the render that removed the old column
+            // (a yield, then a dispatch). The shared drain covers that step, and the positive control below is drained the same.
+            await QuasarFieldClock.DrainAsync(table);
 
             return table;
         }
@@ -586,7 +583,7 @@ public sealed class QuasarTableTests
     [Fact]
     public async Task LoadDataShowsALoadingStateInsteadOfTheEmptyMessage()
     {
-        var pending = new TaskCompletionSource<QuasarTableData<Row>>();
+        var pending = new TaskCompletionSource<QuasarTableData<Row>>(TaskCreationOptions.RunContinuationsAsynchronously);
 
         await using var context = new BunitContext();
         using var cut = context.Render<QuasarTable<Row>>(parameters => parameters
@@ -625,7 +622,7 @@ public sealed class QuasarTableTests
     [Fact]
     public async Task StaleLoadIsDiscarded()
     {
-        var first = new TaskCompletionSource<QuasarTableData<Row>>();
+        var first = new TaskCompletionSource<QuasarTableData<Row>>(TaskCreationOptions.RunContinuationsAsynchronously);
         var calls = 0;
 
         await using var context = new BunitContext();
@@ -642,17 +639,16 @@ public sealed class QuasarTableTests
 
         first.SetResult(new QuasarTableData<Row>([Rows[0]], Rows.Count));
 
-        await cut.WaitForAssertionAsync(() =>
-        {
-            Assert.Contains("Charlie", cut.Markup, StringComparison.Ordinal);
-            Assert.DoesNotContain("Alpha", cut.Markup, StringComparison.Ordinal);
-        });
+        // The stale load finishes within the drain, so a table that took it would show Alpha by now.
+        await QuasarFieldClock.DrainAsync(cut);
+        Assert.Contains("Charlie", cut.Markup, StringComparison.Ordinal);
+        Assert.DoesNotContain("Alpha", cut.Markup, StringComparison.Ordinal);
     }
 
     [Fact]
     public void ChangingRowsPerPageReloadsFromTheFirstPage()
     {
-        var states = new List<QuasarTableState>();
+        var states = new QuasarSyncList<QuasarTableState>();
 
         using var context = new BunitContext();
         using var cut = context.Render<QuasarTable<Row>>(parameters => parameters
@@ -664,7 +660,7 @@ public sealed class QuasarTableTests
                 return Task.FromResult(new QuasarTableData<Row>(Rows, Rows.Count));
             }));
 
-        cut.WaitForAssertion(() => Assert.Single(states));
+        cut.WaitForAssertion(() => Assert.Single(states.Snapshot()));
 
         cut.Render(parameters => parameters
             .Add(p => p.RowsPerPage, 3)
@@ -707,7 +703,7 @@ public sealed class QuasarTableTests
                 calls++;
                 return Task.FromResult(new QuasarTableData<Row>(Rows, Rows.Count));
             }));
-        await QuasarFieldClock.SettleAsync(cut);
+        await QuasarFieldClock.DrainAsync(cut);
 
         Assert.Equal(1, calls);
     }

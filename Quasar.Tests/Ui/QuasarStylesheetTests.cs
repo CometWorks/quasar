@@ -6,26 +6,19 @@ namespace Quasar.Tests.Ui;
 
 /// <summary>
 /// Reads the real <c>quasar-ui.css</c>. A stray character outside a comment makes a browser drop the rule that follows it,
-/// and nothing else notices: no component test renders the stylesheet.
+/// and nothing else notices: no component test renders the stylesheet. The tests that pin a selector or a rule prove the text
+/// is present, not that the rule wins in a browser; only a browser run proves that, not these tests.
 /// </summary>
 public sealed partial class QuasarStylesheetTests
 {
-    [GeneratedRegex(@"/\*.*?\*/", RegexOptions.Singleline, matchTimeoutMilliseconds: 5000)]
-    private static partial Regex Comment { get; }
-
     [GeneratedRegex("\"[^\"\\n]*\"|'[^'\\n]*'", RegexOptions.None, matchTimeoutMilliseconds: 5000)]
     private static partial Regex StringLiteral { get; }
 
-    private static async Task<string> WithoutCommentsAsync()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "Quasar.sln")))
-            directory = directory.Parent;
+    // The stylesheet without its comments and with its lines kept, for the checks that read it line by line.
+    private static Task<string> WithoutCommentsAsync() => QuasarSourceText.ReadStrippedAsync("Quasar", "wwwroot", "quasar-ui.css");
 
-        var root = directory?.FullName ?? throw new InvalidOperationException("Repository root not found.");
-        var css = (await File.ReadAllTextAsync(Path.Combine(root, "Quasar", "wwwroot", "quasar-ui.css"))).ReplaceLineEndings("\n");
-        return Comment.Replace(css, string.Empty);
-    }
+    // The stylesheet without its comments and with white space collapsed, so a pin does not break on a reformat.
+    private static Task<string> CodeAsync() => QuasarSourceText.ReadCodeAsync("Quasar", "wwwroot", "quasar-ui.css");
 
     [Fact]
     public async Task BracesBalanceOutsideCommentsAndStrings()
@@ -78,7 +71,7 @@ public sealed partial class QuasarStylesheetTests
     [Fact]
     public async Task TheClickOnlyTooltipSelectorsStillExist()
     {
-        var css = await WithoutCommentsAsync();
+        var css = await CodeAsync();
         Assert.Contains(".quasar-tip[data-quasar-tip-click]:not([data-quasar-tip-open])", css, StringComparison.Ordinal);
         Assert.Contains(".quasar-tip[data-quasar-tip-click][data-quasar-tip-open] > .quasar-tip-text", css, StringComparison.Ordinal);
     }
@@ -86,7 +79,7 @@ public sealed partial class QuasarStylesheetTests
     [Fact]
     public async Task TheGridIsANamedContainerAndItsBreakpointsQueryItByName()
     {
-        var css = await WithoutCommentsAsync();
+        var css = await CodeAsync();
 
         Assert.Contains("container: quasar-grid / inline-size;", css, StringComparison.Ordinal);
         foreach (var width in new[] { "600px", "960px", "1280px", "1920px", "2560px" })
@@ -96,7 +89,7 @@ public sealed partial class QuasarStylesheetTests
     [Fact]
     public async Task NoContainerQueryOfTheKitIsUnnamedSoTheGridContainerNeverAnswersIt()
     {
-        var css = await WithoutCommentsAsync();
+        var css = await CodeAsync();
 
         Assert.DoesNotContain("@container (", css, StringComparison.Ordinal);
         Assert.Contains("container: quasar-activity / inline-size", css, StringComparison.Ordinal);
@@ -106,7 +99,7 @@ public sealed partial class QuasarStylesheetTests
     [Fact]
     public async Task BreakpointColumnsApplyOnlyToTheGridsOwnItemsSoANestedGridUsesItsOwnWidth()
     {
-        var css = await WithoutCommentsAsync();
+        var css = await CodeAsync();
 
         // A grid that follows its own box inside a grid that follows the window must not take the outer grid's window
         // breakpoints, so both rule sets reach only the grid's direct children (grid items are direct children anyway).
@@ -119,7 +112,7 @@ public sealed partial class QuasarStylesheetTests
     [Fact]
     public async Task TheMessageIconForcedColoursRuleStillExists()
     {
-        var css = await WithoutCommentsAsync();
+        var css = await CodeAsync();
 
         Assert.Contains(".quasar-message-icon { forced-color-adjust: none; background-color: CanvasText; }", css, StringComparison.Ordinal);
     }

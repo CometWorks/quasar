@@ -34,7 +34,7 @@ public sealed class QuasarPublicApiTests
     public async Task PublicSurfaceMatchesTheApprovedSnapshot()
     {
         var actual = Describe(typeof(QuasarButton).Assembly);
-        var path = Path.Combine(FindRepositoryRoot(), "Quasar.Tests", "Ui", "PublicApi.approved.txt");
+        var path = QuasarSourceText.RepositoryPath("Quasar.Tests", "Ui", "PublicApi.approved.txt");
 
         if (Environment.GetEnvironmentVariable("QUASAR_API_OUT") is { Length: > 0 } outPath)
             await WriteAtomicallyAsync(outPath, actual);
@@ -122,7 +122,7 @@ public sealed class QuasarPublicApiTests
         }
     }
 
-    private static string Describe(Assembly assembly)
+    internal static string Describe(Assembly assembly)
     {
         var text = new StringBuilder();
         var types = assembly.GetExportedTypes()
@@ -453,14 +453,5 @@ public sealed class QuasarPublicApiTests
         // A nested type of a generic holder repeats the holder's arguments; only its own are listed.
         var own = type.GetGenericArguments().Skip(type.DeclaringType?.GetGenericArguments().Length ?? 0);
         return $"{qualified}<{string.Join(", ", own.Select(TypeName))}>";
-    }
-
-    private static string FindRepositoryRoot()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "Quasar.sln")))
-            directory = directory.Parent;
-
-        return directory?.FullName ?? throw new InvalidOperationException("Repository root not found.");
     }
 }

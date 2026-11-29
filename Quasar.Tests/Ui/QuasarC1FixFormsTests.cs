@@ -187,8 +187,16 @@ public sealed class QuasarC1FixFormsTests
     {
         var gate = new TaskCompletionSource<QuasarValidationResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var reported = new List<QuasarFieldValidation>();
-        QuasarValidator<bool> rule = async (value, _) => value ? await gate.Task.WaitAsync(QuasarTestWait.Gate, TimeProvider.System, CancellationToken.None) : QuasarValidationResult.Valid;
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reported = new QuasarSyncList<QuasarFieldValidation>();
+        QuasarValidator<bool> rule = async (value, _) =>
+        {
+            if (!value)
+                return QuasarValidationResult.Valid;
+
+            entered.TrySetResult();
+            return await gate.Task.WaitAsync(QuasarTestWait.Gate, TimeProvider.System, CancellationToken.None);
+        };
         await using var context = QuasarFieldClock.Context(out _);
         using var cut = context.Render<QuasarCheckbox>(p => p
             .Add(x => x.Label, "Agree")
@@ -204,11 +212,14 @@ public sealed class QuasarC1FixFormsTests
         var first = cut.Find("input").ChangeAsync(new ChangeEventArgs { Value = true });
         var second = cut.Find("input").ChangeAsync(new ChangeEventArgs { Value = false });
 
+        // The positive control: the rule for the first value really was entered before it is released, so the check that its
+        // result is dropped is about a result that existed.
+        await entered.Task.WaitAsync(QuasarTestWait.Gate);
         gate.SetResult("Checked is not allowed.");
-        await QuasarFieldClock.SettleAsync(cut);
+        await QuasarFieldClock.DrainAsync(cut);
 
         Assert.Empty(cut.Instance.Errors);
-        Assert.DoesNotContain(reported, validation => !validation.IsValid);
+        Assert.DoesNotContain(reported.Snapshot(), validation => !validation.IsValid);
 
         hold.SetResult();
         await first;
@@ -297,6 +308,7 @@ public sealed class QuasarC1FixFormsTests
         await using var context = new BunitContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         context.Services.AddSingleton<TimeProvider>(clock);
+        context.Renderer.SetRendererInfo(new RendererInfo("WebAssembly", true));
         using var cut = context.Render<QuasarOperationLoader>(p => p
             .Add(x => x.Title, "Backup")
             .Add(x => x.Message, "Working"));
@@ -316,6 +328,7 @@ public sealed class QuasarC1FixFormsTests
         await using var context = new BunitContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         context.Services.AddSingleton<TimeProvider>(new SetClock());
+        context.Renderer.SetRendererInfo(new RendererInfo("WebAssembly", true));
         using var cut = context.Render<QuasarOperationLoader>(p => p
             .Add(x => x.Title, "Backup")
             .Add(x => x.Message, "Working")
@@ -329,7 +342,9 @@ public sealed class QuasarC1FixFormsTests
         using var unset = context.Render<QuasarOperationLoader>(p => p
             .Add(x => x.Title, "Backup")
             .Add(x => x.Message, "Working"));
-        Assert.Equal(unset.Markup, cut.Markup);
+        // Each loader draws its own id for its title; the rest of the markup is the same.
+        static string WithoutIds(string markup) => System.Text.RegularExpressions.Regex.Replace(markup, "quasar-loader-[0-9a-f]{32}", "quasar-loader-id");
+        Assert.Equal(WithoutIds(unset.Markup), WithoutIds(cut.Markup));
     }
 
     // A2-F1: text the smaller integer types cannot hold restores the last value instead of throwing.
@@ -345,16 +360,41 @@ public sealed class QuasarC1FixFormsTests
         await AssertRefusedAsync<ulong>("-1");
     }
 
-    private async Task AssertRefusedAsync<T>(string text)
+    // The positive controls of the refusal test above: every type it refuses text for also commits a value it can hold, so a
+    // field that refuses everything for one of those types does not pass.
+    [Fact]
+    public async Task EveryIntegerTypeTheRefusalTestCoversCommitsAValueItCanHold()
     {
-        var raised = new List<T>();
+        await AssertCommittedAsync<byte>("5", 5);
+        await AssertCommittedAsync<sbyte>("-5", -5);
+        await AssertCommittedAsync<ushort>("8080", 8080);
+        await AssertCommittedAsync<ushort?>("8080", 8080);
+        await AssertCommittedAsync<uint>("4000000000", 4000000000u);
+        await AssertCommittedAsync<ulong>("5", 5UL);
+    }
+
+    private async Task AssertCommittedAsync<T>(string text, T expected)
+    {
+        var raised = new QuasarSyncList<T>();
         await using var context = QuasarFieldClock.Context(out _);
         using var cut = context.Render<QuasarNumberField<T>>(p => p
             .Add(x => x.ValueChanged, EventCallback.Factory.Create<T>(this, raised.Add)));
 
         await cut.Find("input").ChangeAsync(new ChangeEventArgs { Value = text });
 
-        Assert.Empty(raised);
+        Assert.Equal(new[] { expected }, raised.Snapshot());
+    }
+
+    private async Task AssertRefusedAsync<T>(string text)
+    {
+        var raised = new QuasarSyncList<T>();
+        await using var context = QuasarFieldClock.Context(out _);
+        using var cut = context.Render<QuasarNumberField<T>>(p => p
+            .Add(x => x.ValueChanged, EventCallback.Factory.Create<T>(this, raised.Add)));
+
+        await cut.Find("input").ChangeAsync(new ChangeEventArgs { Value = text });
+
+        Assert.Equal(0, raised.Count);
 
         // The refused text did not become the value: the field still holds its last value, which is the type's default here.
         Assert.Equal(default(T), cut.Instance.Value);

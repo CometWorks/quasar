@@ -52,8 +52,8 @@ public sealed class QuasarUiTestContext : BunitContext
         // Services first: bUnit refuses new ones once anything has been asked for, and JSInterop and the renderer ask.
         // The recording services read the test's TimeProvider from these services when they record, as the host's
         // services read the app's.
-        Toasts = new RecordingToastService(() => QuasarUiTestClock.Find(Services));
-        Dialogs = new RecordingDialogService(() => QuasarUiTestClock.Find(Services));
+        Toasts = new QuasarRecordingToastService(() => QuasarUiTestClock.Find(Services));
+        Dialogs = new QuasarRecordingDialogService(() => QuasarUiTestClock.Find(Services));
         Services.AddSingleton<IQuasarToastService>(Toasts);
         Services.AddSingleton<IQuasarDialogService>(Dialogs);
 
@@ -62,8 +62,8 @@ public sealed class QuasarUiTestContext : BunitContext
     }
 
     /// <summary>The toasts the component under test raised.</summary>
-    public RecordingToastService Toasts { get; }
+    public QuasarRecordingToastService Toasts { get; }
 
     /// <summary>The dialogs the component under test opened.</summary>
-    public RecordingDialogService Dialogs { get; }
+    public QuasarRecordingDialogService Dialogs { get; }
 }

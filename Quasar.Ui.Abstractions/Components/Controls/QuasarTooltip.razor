@@ -1,6 +1,8 @@
 @namespace Quasar.Ui.Components
 @inherits QuasarStyledComponent
 
+@* The extra attributes come first, so the control's own class, style, role, tabindex and aria-describedby, aria-expanded and
+   data-quasar-tip-click win, even when the control leaves one out: they are the control's. *@
 <span @attributes="AttributesWithoutStyle"
       class="@_wrapperClass"
       style="@JoinStyle(TipStyle)"
@@ -12,8 +14,11 @@
     @ChildContent
     @if (HasText)
     {
+        @* On a wrapper that is a button the text is hidden from its name (the button would read it as its own label and then read
+           it again as the description) and stays its description through aria-describedby. *@
         <span id="@TextId"
               role="tooltip"
+              aria-hidden="@(ClickTarget ? "true" : null)"
               class="quasar-tip-text"
               style="position-anchor:@AnchorName">@Text</span>
     }

@@ -44,6 +44,10 @@ public sealed class QuasarTableExtrasTests
     [InlineData("-cmd", "'-cmd")]
     [InlineData("-5", "-5")]
     [InlineData("+7.5", "+7.5")]
+    [InlineData("+cmd", "'+cmd")]
+    [InlineData("a;=cmd", "\"a;'=cmd\"")]
+    [InlineData("a\n@x", "\"a\n'@x\"")]
+    [InlineData("1;2", "\"1;2\"")]
     [InlineData("", "")]
     public void CsvCellsAreQuotedAndCannotRunAsFormulas(string value, string expected) =>
         Assert.Equal(expected, QuasarCsv.Cell(value));
@@ -143,11 +147,7 @@ public sealed class QuasarTableExtrasTests
 
         // The view is read after the first draw; once it was asked for and the dispatcher has been drained, it was applied.
         await cut.WaitForAssertionAsync(() => Assert.Contains(context.JSInterop.Invocations, call => call.Identifier == "quasarUi.readLocal"));
-        for (var hop = 0; hop < 5; hop++)
-        {
-            await Task.Yield();
-            await cut.InvokeAsync(() => Task.CompletedTask);
-        }
+        await QuasarFieldClock.DrainAsync(cut);
 
         Assert.Equal(3, cut.FindAll("tbody tr").Count);
         Assert.DoesNotContain("aria-sort=\"ascending\"", cut.Markup, StringComparison.Ordinal);
@@ -163,11 +163,7 @@ public sealed class QuasarTableExtrasTests
             .Add(x => x.HeaderContent, Header)
             .Add(x => x.RowTemplate, RowTemplate));
         await control.WaitForAssertionAsync(() => Assert.Contains(context.JSInterop.Invocations, call => call.Identifier == "quasarUi.readLocal" && Equals(call.Arguments[0], "quasar-table:control")));
-        for (var hop = 0; hop < 5; hop++)
-        {
-            await Task.Yield();
-            await control.InvokeAsync(() => Task.CompletedTask);
-        }
+        await QuasarFieldClock.DrainAsync(control);
 
         Assert.Contains("aria-sort=\"descending\"", control.Markup, StringComparison.Ordinal);
     }

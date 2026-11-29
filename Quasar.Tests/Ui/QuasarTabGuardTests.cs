@@ -357,8 +357,17 @@ public sealed class QuasarTabGuardTests
             })));
 
         var first = cut.FindAll("[role=tab]")[1].ClickAsync();
-        var second = cut.FindAll("[role=tab]")[1].ClickAsync();
-        gate.SetResult();
+        Task second;
+        try
+        {
+            second = cut.FindAll("[role=tab]")[1].ClickAsync();
+        }
+        finally
+        {
+            // Released even when the line above throws, so the held handler never outlives the test.
+            gate.TrySetResult();
+        }
+
         await Task.WhenAll(first, second).WaitAsync(QuasarTestWait.Gate);
 
         await cut.WaitForAssertionAsync(() => Assert.Equal(["plain"], changes));
@@ -378,8 +387,15 @@ public sealed class QuasarTabGuardTests
             .Add(x => x.OnTabChanging, EventCallback.Factory.Create<QuasarTabChangingEventArgs>(this, async _ => await gate.Task.WaitAsync(QuasarTestWait.Gate))));
 
         var click = cut.FindAll("[role=tab]")[1].ClickAsync();
-        cut.Render(p => p.Add(x => x.Tabs, [tabs[0]]));
-        gate.SetResult();
+        try
+        {
+            cut.Render(p => p.Add(x => x.Tabs, [tabs[0]]));
+        }
+        finally
+        {
+            gate.TrySetResult();
+        }
+
         await click;
 
         Assert.Empty(changes);
@@ -398,8 +414,15 @@ public sealed class QuasarTabGuardTests
             .Add(x => x.OnTabChanging, EventCallback.Factory.Create<QuasarTabChangingEventArgs>(this, async _ => await gate.Task.WaitAsync(QuasarTestWait.Gate))));
 
         var click = cut.FindAll("[role=tab]")[1].ClickAsync();
-        await context.Renderer.DisposeComponents();
-        gate.SetResult();
+        try
+        {
+            await context.Renderer.DisposeComponents();
+        }
+        finally
+        {
+            gate.TrySetResult();
+        }
+
         // The click ends quietly: no timeout and no other exception from the removed tab bar.
         var settled = await Record.ExceptionAsync(async () => await click.WaitAsync(QuasarTestWait.Gate));
         Assert.Null(settled);
@@ -421,8 +444,15 @@ public sealed class QuasarTabGuardTests
             .Add(x => x.OnTabChanging, EventCallback.Factory.Create<QuasarTabChangingEventArgs>(this, async _ => await gate.Task.WaitAsync(QuasarTestWait.Gate))));
 
         var click = cut.FindAll("[role=tab]")[1].ClickAsync();
-        cut.Render(p => p.Add(x => x.ActiveTab, "c"));
-        gate.SetResult();
+        try
+        {
+            cut.Render(p => p.Add(x => x.ActiveTab, "c"));
+        }
+        finally
+        {
+            gate.TrySetResult();
+        }
+
         await click;
 
         Assert.Empty(changes);

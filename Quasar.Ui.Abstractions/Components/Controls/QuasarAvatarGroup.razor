@@ -1,6 +1,8 @@
 @namespace Quasar.Ui.Components
+@inherits QuasarStyledComponent
 
-<div class="quasar-avatar-group @Class" role="group" aria-label="@Label" @attributes="AdditionalAttributes">
+@* The extra attributes come first, so the control's own class, role and name win. *@
+<div @attributes="AdditionalAttributes" class="quasar-avatar-group @Class" role="group" aria-label="@Named(Label)">
     @ChildContent
     @if (Extra > 0)
     {
@@ -14,7 +16,7 @@
     /// <summary>The avatars. They overlap, so give each its own name.</summary>
     [Parameter] public RenderFragment? ChildContent { get; set; }
 
-    /// <summary>Accessible name of the group, for example "Members".</summary>
+    /// <summary>Accessible name of the group, for example "Members". An empty name is written to the host's log once.</summary>
     [Parameter, EditorRequired] public string Label { get; set; } = string.Empty;
 
     /// <summary>How many more people there are than avatars shown. Shown as "+3" after the last avatar.</summary>
@@ -23,10 +25,11 @@
     /// <summary>Accessible name of the "+N" badge. {0} is replaced by the number.</summary>
     [Parameter] public string ExtraLabel { get; set; } = "{0} more";
 
-    /// <summary>Additional class applied to the group.</summary>
-    [Parameter] public string? Class { get; set; }
-
-    /// <summary>Additional attributes forwarded to the group.</summary>
-    [Parameter(CaptureUnmatchedValues = true)]
-    public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        base.OnParametersSet();
+        if (string.IsNullOrWhiteSpace(Label))
+            Warnings.Once("label", "Quasar QuasarAvatarGroup: Label is empty, so the group has no accessible name. Give every group a Label.");
+    }
 }

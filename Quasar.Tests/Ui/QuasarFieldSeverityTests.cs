@@ -136,7 +136,7 @@ public sealed class QuasarFieldSeverityTests
     [Fact]
     public async Task OnValidatedFiresOnlyWhenTheMessagesChange()
     {
-        var seen = new List<QuasarFieldValidation>();
+        var seen = new QuasarSyncList<QuasarFieldValidation>();
         await using var context = new BunitContext();
         using var cut = context.Render<QuasarTextField>(parameters => parameters
             .Add(p => p.OnValidated, EventCallback.Factory.Create<QuasarFieldValidation>(this, seen.Add)));
@@ -144,13 +144,13 @@ public sealed class QuasarFieldSeverityTests
         // A render with nothing new is silent.
         cut.Render(parameters => parameters
             .Add(p => p.OnValidated, EventCallback.Factory.Create<QuasarFieldValidation>(this, seen.Add)));
-        await QuasarFieldClock.SettleAsync(cut);
-        Assert.Empty(seen);
+        await QuasarFieldClock.DrainAsync(cut);
+        Assert.Equal(0, seen.Count);
 
         cut.Render(parameters => parameters
             .Add(p => p.OnValidated, EventCallback.Factory.Create<QuasarFieldValidation>(this, seen.Add))
             .Add(p => p.ErrorText, "Rejected."));
-        await cut.WaitForAssertionAsync(() => Assert.Single(seen));
+        await cut.WaitForAssertionAsync(() => Assert.Equal(1, seen.Count));
         Assert.False(seen[0].IsValid);
         Assert.Equal(QuasarSeverity.Error, seen[0].Worst);
         Assert.Equal("Rejected.", Assert.Single(seen[0].Messages).Text);
@@ -159,8 +159,8 @@ public sealed class QuasarFieldSeverityTests
         cut.Render(parameters => parameters
             .Add(p => p.OnValidated, EventCallback.Factory.Create<QuasarFieldValidation>(this, seen.Add))
             .Add(p => p.ErrorText, "Rejected."));
-        await QuasarFieldClock.SettleAsync(cut);
-        Assert.Single(seen);
+        await QuasarFieldClock.DrainAsync(cut);
+        Assert.Equal(1, seen.Count);
 
         cut.Render(parameters => parameters
             .Add(p => p.OnValidated, EventCallback.Factory.Create<QuasarFieldValidation>(this, seen.Add))

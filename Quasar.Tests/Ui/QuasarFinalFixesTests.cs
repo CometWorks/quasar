@@ -52,7 +52,7 @@ public sealed class QuasarFinalFixesTests
         // invalid too, validity does not change and nothing is raised.
         cut.Render(p => p.Add(x => x.ChildContent, TwoFields(false, firstRequired)));
         await cut.WaitForAssertionAsync(() => Assert.Single(cut.FindAll("input")));
-        await cut.InvokeAsync(() => { });
+        await QuasarFieldClock.DrainAsync(cut);
         Assert.Equal(!firstRequired, cut.Instance.IsValid);
         Assert.Equal(firstRequired ? OnlyFalse : FalseThenTrue, validChanges.Snapshot());
     }
@@ -60,7 +60,7 @@ public sealed class QuasarFinalFixesTests
     [Fact]
     public async Task TheCarouselTellsTheBoundIndexWhenTheSlidesShrink()
     {
-        var seen = new List<int>();
+        var seen = new QuasarSyncList<int>();
         await using var context = new BunitContext();
         using var cut = context.Render<QuasarCarousel<string>>(p => p
             .Add(x => x.Items, ["a", "b", "c"])
@@ -70,13 +70,13 @@ public sealed class QuasarFinalFixesTests
 
         cut.Render(p => p.Add(x => x.Items, ["a"]));
 
-        await cut.WaitForAssertionAsync(() => Assert.Equal([0], seen));
+        await cut.WaitForAssertionAsync(() => Assert.Equal([0], seen.Snapshot()));
     }
 
     [Fact]
     public async Task PaginationTellsTheBoundPageWhenThePageCountShrinks()
     {
-        var seen = new List<int>();
+        var seen = new QuasarSyncList<int>();
         await using var context = new BunitContext();
         using var cut = context.Render<QuasarPagination>(p => p
             .Add(x => x.PageCount, 5)
@@ -85,7 +85,7 @@ public sealed class QuasarFinalFixesTests
 
         cut.Render(p => p.Add(x => x.PageCount, 2));
 
-        await cut.WaitForAssertionAsync(() => Assert.Equal([2], seen));
+        await cut.WaitForAssertionAsync(() => Assert.Equal([2], seen.Snapshot()));
     }
 
     [Fact]
@@ -103,7 +103,7 @@ public sealed class QuasarFinalFixesTests
         using var calendar = context.Render<QuasarCalendar>();
         Assert.True(calendar.Find("table[role=grid]").HasAttribute("data-quasar-mirror-keys"));
 
-        // The keys are the same in every culture: the script decides from the page, not from the language.
+        // The mirror mark is only a hint for the script, which decides from the page; the key itself moves the slide as before.
         await carousel.Find("section").KeyDownAsync(new KeyboardEventArgs { Key = "ArrowRight" });
         Assert.Contains("is-active", carousel.FindAll(".quasar-carousel-dot")[1].ClassName, StringComparison.Ordinal);
     }
@@ -152,9 +152,9 @@ public sealed class QuasarFinalFixesTests
     }
 
     [Fact]
-    public void TheOriginalFourValueTableStateStillExists()
+    public void ATableStateWithNoFiltersOrTieBreakersHasNullsForThem()
     {
-        var state = new QuasarTableState(2, 25, "name", true);
+        var state = new QuasarTableState(2, 25, "name", true, null, null);
 
         Assert.Equal(2, state.Page);
         Assert.Null(state.Filters);

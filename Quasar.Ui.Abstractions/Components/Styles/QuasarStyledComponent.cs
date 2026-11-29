@@ -74,6 +74,9 @@ public abstract class QuasarStyledComponent : ComponentBase
         return _joinedStyle;
     }
 
+    // The text of a name parameter (Label, Name), or null when it is empty or blank, so a control never draws aria-label="".
+    internal static string? Named(string? name) => string.IsNullOrWhiteSpace(name) ? null : name;
+
     private string? _joinedOwn;
     private string? _joinedCaller;
     private string? _joinedStyle;
@@ -98,7 +101,8 @@ public abstract class QuasarStyledComponent : ComponentBase
         {
             if (string.Equals(name, "style", StringComparison.OrdinalIgnoreCase))
             {
-                _callerStyle = value as string;
+                // A style that is not text (a value the page built itself) is drawn as its text, as every other attribute is.
+                _callerStyle = value?.ToString();
                 hasStyle = true;
                 break;
             }

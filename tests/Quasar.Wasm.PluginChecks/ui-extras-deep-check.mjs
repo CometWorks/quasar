@@ -220,17 +220,24 @@ export async function checkUiExtrasDeep(page, prefix) {
         console.log("  extras deep: touch (" + engine + ")");
         await open();
         const client = await page.context().newCDPSession(page);
-        await client.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
-        const button = page.getByRole("button", { name: "Bottom tip" });
-        const box = await button.boundingBox();
-        const point = { x: box.x + box.width / 2, y: box.y + box.height / 2, id: 1 };
-        await client.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
-        // The finger stays down while waitShown polls (up to 3 s); the script shows the tooltip once the press
-        // has lasted 450 ms, so no fixed wait is needed.
-        await waitShown(page.getByRole("tooltip").filter({ hasText: "Opens below" }), "A long press must show the tooltip");
-        await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-        await client.send("Emulation.setTouchEmulationEnabled", { enabled: false });
-        await client.detach();
+        try {
+            await client.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+            const button = page.getByRole("button", { name: "Bottom tip" });
+            const box = await button.boundingBox();
+            const point = { x: box.x + box.width / 2, y: box.y + box.height / 2, id: 1 };
+            await client.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+            try {
+                // The finger stays down while waitShown polls (up to 3 s); the script shows the tooltip once the press
+                // has lasted 450 ms, so no fixed wait is needed.
+                await waitShown(page.getByRole("tooltip").filter({ hasText: "Opens below" }), "A long press must show the tooltip");
+            } finally {
+                // The finger is lifted and touch emulation is turned off also when the check fails.
+                await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+            }
+        } finally {
+            await client.send("Emulation.setTouchEmulationEnabled", { enabled: false }).catch(() => undefined);
+            await client.detach().catch(() => undefined);
+        }
     }
 
     // The controls still work when the kit script does not load. They only lose its refinements.

@@ -280,6 +280,31 @@ public sealed class QuasarAutocompleteStatesTests
         Assert.Equal(0, Volatile.Read(ref reads));
     }
 
+    // The positive control of the test above: the same search on a field that stays mounted does read the suggestions, so the
+    // zero in that test means the late result was dropped and not that the counter never counts.
+    [Fact]
+    public async Task ASearchThatFinishesOnAMountedFieldReadsItsResult()
+    {
+        var release = new TaskCompletionSource<IEnumerable<string>>();
+        var started = new TaskCompletionSource();
+        var reads = 0;
+        await using var context = new BunitContext();
+        using var cut = Render(context, p => p.Add(x => x.SearchingDelay, -1), async (text, token) =>
+        {
+            started.TrySetResult();
+            var found = await release.Task.WaitAsync(QuasarTestWait.Gate, CancellationToken.None);
+            return CountedRead(found, () => Interlocked.Increment(ref reads));
+        });
+
+        var typing = cut.Find("input").InputAsync("/s");
+        await started.Task.WaitAsync(QuasarTestWait.Gate, TimeProvider.System);
+
+        release.SetResult(Commands);
+        await typing.WaitAsync(QuasarTestWait.Gate, TimeProvider.System);
+
+        Assert.True(Volatile.Read(ref reads) > 0);
+    }
+
     // Runs onRead when the caller starts to read the items, not when the sequence is handed over.
     private static IEnumerable<string> CountedRead(IEnumerable<string> items, Action onRead)
     {
@@ -357,11 +382,16 @@ public sealed class QuasarAutocompleteStatesTests
     {
         var searches = 0;
         await using var context = new BunitContext();
-        using var cut = Render(context, p => p.Add(x => x.MinCharacters, 0), async (text, token) => { searches++; return await Search(text, token); });
+        using var cut = Render(context, p => p.Add(x => x.MinCharacters, 0), async (text, token) => { Interlocked.Increment(ref searches); return await Search(text, token); });
 
         await cut.Find("input").TriggerEventAsync("onfocus", new FocusEventArgs());
+        await QuasarFieldClock.DrainAsync(cut);
 
-        Assert.Equal(0, searches);
+        Assert.Equal(0, Volatile.Read(ref searches));
+
+        // The control: typing in the same field does search, so the search function is wired.
+        await cut.Find("input").InputAsync("/s");
+        await cut.WaitForAssertionAsync(() => Assert.True(Volatile.Read(ref searches) > 0));
     }
 
     [Fact]

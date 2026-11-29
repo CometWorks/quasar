@@ -1,9 +1,10 @@
 @namespace Quasar.Ui.Components
+@inject IServiceProvider Services
 
 @{
     TrackTrail();
 }
-<nav class="quasar-breadcrumbs @Class" aria-label="@Label" @attributes="AdditionalAttributes">
+<nav @attributes="AdditionalAttributes" class="quasar-breadcrumbs @Class" aria-label="@Label">
     <ol>
         @for (var index = 0; index < Items.Count; index++)
         {
@@ -67,6 +68,11 @@
     private int _trailVersion;
     private QuasarBreadcrumbItem[] _seenTrail = [];
 
+    private QuasarWarnings? _warnings;
+
+    // Reports mistakes in the page's parameters to the host's log, once per mistake; created on the first one.
+    private QuasarWarnings Warnings => _warnings ??= new QuasarWarnings(Services, GetType());
+
     private void TrackTrail()
     {
         var items = Items;
@@ -75,6 +81,16 @@
 
         _seenTrail = [.. items];
         _trailVersion++;
+
+        // Counted with the trail, so it is written when the trail changes, not on every draw.
+        for (var index = 0; index < items.Count - 1; index++)
+        {
+            if (!string.IsNullOrWhiteSpace(items[index].Href) && !QuasarUrlSafety.IsSafeHref(items[index].Href))
+            {
+                Warnings.Once("href", "Quasar QuasarBreadcrumbs: an item's Href is not an address the kit follows (use a relative path, or an http, https, mailto or tel address), so that item is drawn as plain text.");
+                break;
+            }
+        }
     }
 
     // The most items shown: 0 for all, otherwise at least the first item and the current page.

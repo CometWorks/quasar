@@ -1,10 +1,13 @@
 @namespace Quasar.Ui.Components
+@inherits QuasarStyledComponent
 
-<div class="quasar-skeleton-table @Class"
-     role="status"
-     style="@Style"
-     @attributes="OtherAttributes">
-    <span class="quasar-sr-only">@Label</span>
+@* The extra attributes come first, so the control's own role wins; a style passed as an extra attribute is joined to the
+   column count. The status text is drawn empty first and filled on the next render, so a screen reader announces it. *@
+<div @attributes="AttributesWithoutStyle"
+     class="quasar-skeleton-table @Class"
+     style="@JoinStyle(OwnStyle)"
+     role="status">
+    <span class="quasar-sr-only">@(_labelReady ? Label : null)</span>
     @for (var row = 0; row < RowCount; row++)
     {
         <div class="quasar-skeleton-table-row @(row == 0 ? "is-head" : null)" aria-hidden="true">
@@ -17,6 +20,8 @@
 </div>
 
 @code {
+    private bool _labelReady;
+
     /// <summary>Rows drawn, including the header row. From 1 to 50.</summary>
     [Parameter] public int Rows { get; set; } = 6;
 
@@ -26,26 +31,19 @@
     /// <summary>Text read out to assistive technology while the table loads.</summary>
     [Parameter] public string Label { get; set; } = "Loading";
 
-    /// <summary>Additional class applied to the placeholder.</summary>
-    [Parameter] public string? Class { get; set; }
-
-    /// <summary>Additional attributes forwarded to the placeholder.</summary>
-    [Parameter(CaptureUnmatchedValues = true)]
-    public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
-
-    // The column count first, then a style passed as an extra attribute, so the caller's style adds to it and never
-    // replaces it.
-    private string Style
+    /// <inheritdoc />
+    protected override void OnAfterRender(bool firstRender)
     {
-        get
+        if (firstRender && !_labelReady)
         {
-            var own = "--quasar-skeleton-columns:" + ColumnCount.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            var caller = QuasarAttributes.Text(AdditionalAttributes, "style");
-            return string.IsNullOrWhiteSpace(caller) ? own : own + ";" + caller;
+            _labelReady = true;
+            StateHasChanged();
         }
     }
 
-    private IReadOnlyDictionary<string, object>? OtherAttributes => QuasarAttributes.WithoutName(AdditionalAttributes, "style");
+    // The column count first, then a style passed as an extra attribute, so the caller's style adds to it and never
+    // replaces it.
+    private string OwnStyle => "--quasar-skeleton-columns:" + ColumnCount.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     private int RowCount => Math.Clamp(Rows, 1, 50);
 

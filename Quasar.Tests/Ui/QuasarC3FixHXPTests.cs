@@ -42,15 +42,7 @@ public sealed class QuasarC3FixHXPTests
             _inner.CreateTimer(callback, state, dueTime, period);
     }
 
-    private static async Task<string> RepositoryTextAsync(params string[] parts)
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "Quasar.sln")))
-            directory = directory.Parent;
-
-        Assert.NotNull(directory);
-        return (await File.ReadAllTextAsync(Path.Combine([directory.FullName, .. parts]))).ReplaceLineEndings("\n");
-    }
+    private static Task<string> RepositoryTextAsync(params string[] parts) => QuasarSourceText.ReadCodeAsync(parts);
 
     // ---- 1: the icon button link ----
 
@@ -103,6 +95,7 @@ public sealed class QuasarC3FixHXPTests
     public void ASkeletonTableKeepsItsColumnCountWhenTheCallerGivesAStyle()
     {
         using var context = new BunitContext();
+        context.Renderer.SetRendererInfo(new RendererInfo("WebAssembly", true));
         using var cut = context.Render<QuasarSkeletonTable>(p => p
             .Add(x => x.Columns, 7)
             .AddUnmatched("style", "width:50%")
@@ -117,6 +110,7 @@ public sealed class QuasarC3FixHXPTests
     public void ASkeletonTableWithoutAStyleDrawsOnlyTheColumnCount()
     {
         using var context = new BunitContext();
+        context.Renderer.SetRendererInfo(new RendererInfo("WebAssembly", true));
         using var cut = context.Render<QuasarSkeletonTable>(p => p.Add(x => x.Columns, 3));
 
         Assert.Equal("--quasar-skeleton-columns:3", cut.Find("div.quasar-skeleton-table").GetAttribute("style"));
@@ -260,8 +254,9 @@ public sealed class QuasarC3FixHXPTests
             .Add(x => x.ItemTemplate, item => builder => builder.AddContent(0, item))
             .Add(x => x.OnReorder, EventCallback.Factory.Create<QuasarReorderEventArgs>(this, _ => throw new InvalidOperationException("refused"))));
 
-        await Assert.ThrowsAnyAsync<Exception>(() => cut.Find("button[aria-label='Move B down']").ClickAsync());
+        var refused = await Assert.ThrowsAnyAsync<InvalidOperationException>(() => cut.Find("button[aria-label='Move B down']").ClickAsync());
 
+        Assert.Equal("refused", refused.Message);
         Assert.Equal(string.Empty, cut.Find("[role=status]").TextContent.Trim());
     }
 
@@ -306,7 +301,7 @@ public sealed class QuasarC3FixHXPTests
     // ---- 14: key handlers without a key ----
 
     [Fact]
-    public async Task TheScriptDoesNotReadAKeyThatIsNotThere()
+    public async Task TheScriptTextPinsTheGuardsThatKeepItFromReadingAKeyThatIsNotThere()
     {
         var script = await RepositoryTextAsync("Quasar", "wwwroot", "quasar-ui.js");
 
@@ -383,7 +378,7 @@ public sealed class QuasarC3FixHXPTests
     // ---- 5, 6, 7: the table script (no browser here; the plugin-check browser run proves the behaviour) ----
 
     [Fact]
-    public async Task TheResizeScriptPinsOnlyDrawnHeadingsAndKeepsAutomaticLayoutUnderGroupHeadings()
+    public async Task TheResizeScriptAndStylesheetTextPinTheDrawnHeadingsAndTheAutomaticLayoutUnderGroupHeadings()
     {
         var script = await RepositoryTextAsync("Quasar", "wwwroot", "quasar-ui.js");
         var css = await RepositoryTextAsync("Quasar", "wwwroot", "quasar-ui.css");
@@ -395,7 +390,7 @@ public sealed class QuasarC3FixHXPTests
     }
 
     [Fact]
-    public async Task TheSavedTableViewUsesTheSamePerPanelPrefixAsTheHostsOwnKeys()
+    public async Task TheSavedTableViewScriptTextPinsTheSamePerPanelPrefixAsTheHostsOwnKeys()
     {
         var script = await RepositoryTextAsync("Quasar", "wwwroot", "quasar-ui.js");
         var configs = await RepositoryTextAsync("Quasar", "wwwroot", "quasar-configs.js");
@@ -411,8 +406,13 @@ public sealed class QuasarC3FixHXPTests
 
     private sealed record Server(string Name, int Load);
 
-    [Fact]
-    public async Task CopyDoesNotCopyASelectedRowThePageHasTakenOutOfItems()
+    // With the default (decision 14) the table deselects Bravo itself when the page takes it out of Items. With
+    // KeepHiddenSelection Bravo stays selected, so only the copy's own filter by Items keeps it out of the clipboard: the
+    // second case is the one that tests that filter.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CopyDoesNotCopyASelectedRowThePageHasTakenOutOfItems(bool keepHiddenSelection)
     {
         await using var context = new BunitContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
@@ -424,6 +424,7 @@ public sealed class QuasarC3FixHXPTests
             .Add(x => x.RowKey, (Func<Server, string>)(s => s.Name))
             .Add(x => x.SelectionMode, QuasarTableSelectionMode.Multiple)
             .Add(x => x.CopyRows, true)
+            .Add(x => x.KeepHiddenSelection, keepHiddenSelection)
             .Add(x => x.HeaderContent, (RenderFragment)(builder =>
             {
                 builder.OpenComponent<QuasarTableColumn<Server>>(0);
@@ -434,7 +435,10 @@ public sealed class QuasarC3FixHXPTests
         await cut.FindAll("tbody input[type=checkbox]")[0].ChangeAsync(new ChangeEventArgs { Value = true });
         await cut.FindAll("tbody input[type=checkbox]")[1].ChangeAsync(new ChangeEventArgs { Value = true });
 
-        // The page takes Bravo out of the list; it is still in the table's selection.
+        // The positive control: both rows really are selected before the page takes Bravo out.
+        await cut.WaitForAssertionAsync(() => Assert.Equal(2, cut.FindAll("tbody tr.is-selected").Count));
+
+        // The page takes Bravo out of the list; with KeepHiddenSelection it is still in the table's selection.
         cut.Render(p => p.Add(x => x.Items, all.Where(server => server.Name != "Bravo").ToArray()));
         await cut.WaitForAssertionAsync(() => Assert.Equal(2, cut.FindAll("tbody tr").Count));
         await cut.FindAll("button").First(button => button.TextContent.Contains("Copy", StringComparison.Ordinal)).ClickAsync();

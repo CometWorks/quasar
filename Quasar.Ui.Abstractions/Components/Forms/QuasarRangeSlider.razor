@@ -10,6 +10,11 @@
             @if (Required)
             {
                 <span class="quasar-input-required" aria-hidden="true">*</span>
+                @if (InvalidValue is not null)
+                {
+                    @* aria-required is not allowed on role slider, so the label says it. *@
+                    <span class="quasar-sr-only">@QuasarRequiredText.RequiredWord</span>
+                }
             }
         </span>
     }
@@ -17,6 +22,7 @@
     <div class="quasar-slider-row">
         <div class="quasar-range-track @(Ticks > 0 ? "has-ticks" : null)" style="@TrackStyle" role="group" aria-labelledby="@(string.IsNullOrWhiteSpace(Label) ? null : FieldId + "-label")">
             <input @key="(_lowKey, 0)"
+                   @attributes="AdditionalAttributes"
                    @ref="_lowInput"
                    id="@FieldId"
                    type="range"
@@ -27,10 +33,11 @@
                    disabled="@(Disabled || ReadOnly)"
                    aria-label="@MinimumLabel"
                    aria-invalid="@(Errors.Count > 0 ? "true" : null)"
+                   aria-valuetext="@ValueText(Current.Low)"
                    aria-describedby="@DescribedBy"
+                   data-unit="@Unit"
                    @onchange="OnLowChangedAsync"
-                   @onblur="OnBlurAsync"
-                   @attributes="AdditionalAttributes" />
+                   @onblur="OnBlurAsync" />
             <input @key="(_highKey, 1)"
                    @ref="_highInput"
                    type="range"
@@ -41,7 +48,9 @@
                    disabled="@(Disabled || ReadOnly)"
                    aria-label="@MaximumLabel"
                    aria-invalid="@(Errors.Count > 0 ? "true" : null)"
+                   aria-valuetext="@ValueText(Current.High)"
                    aria-describedby="@DescribedBy"
+                   data-unit="@Unit"
                    @onchange="OnHighChangedAsync"
                    @onblur="OnBlurAsync" />
         </div>
@@ -55,6 +64,33 @@
 </div>
 
 @code {
+    /// <summary>
+    /// A range the page counts as not chosen yet, for example the range the slider starts at. A range slider always has a
+    /// value, so <see cref="QuasarFieldBase{T}.Required"/> does not look for a missing one: with this set, a required slider is
+    /// invalid only while both thumbs stand on this range (each within half a <see cref="Step"/>), and the user must move a thumb. <see langword="null"/>, the default,
+    /// means no range is invalid and <c>Required</c> checks nothing.
+    /// </summary>
+    [Parameter] public QuasarRange? InvalidValue { get; set; }
+
+    /// <inheritdoc />
+    protected override bool IsEmpty(QuasarRange value)
+    {
+        if (InvalidValue is not { } invalid)
+            return false;
+
+        var current = Normalize(value);
+        var unchosen = Normalize(invalid);
+        return QuasarSlider.OnSameStep(current.Low, unchosen.Low, Step) && QuasarSlider.OnSameStep(current.High, unchosen.High, Step);
+    }
+
+    // Inside the slider's limits and ordered, the way the thumbs show it.
+    private QuasarRange Normalize(QuasarRange range)
+    {
+        var low = Math.Clamp(range.Low, Lowest, Highest);
+        var high = Math.Clamp(range.High, Lowest, Highest);
+        return low <= high ? new QuasarRange(low, high) : new QuasarRange(high, low);
+    }
+
     /// <summary>The smallest value either thumb can take.</summary>
     [Parameter] public double Min { get; set; }
 
@@ -87,6 +123,10 @@
     private ElementReference _highInput;
     private bool _refocusLow;
     private bool _refocusHigh;
+
+    // A radio group's legend, a rating, a toggle group and the multiple-choice button have a fallback name ("Options", "Rating",
+    // "Choices"), the date range names its two dates and the range slider names its thumbs, so none needs a Label to be named.
+    internal override bool NeedsAccessibleName => false;
 
     // Putting a thumb back replaces its element, which drops the focus. It goes back to the new element.
     /// <inheritdoc />
@@ -143,6 +183,10 @@
     }
 
     private static string Percent(double value) => value.ToString("0.##", CultureInfo.InvariantCulture) + "%";
+
+    // What a screen reader says for a thumb: the number and its unit. Without a unit the browser's own number is right, so none
+    // is drawn. The page's script keeps it in step with the thumb while it moves.
+    private string? ValueText(double value) => string.IsNullOrEmpty(Unit) ? null : Number(value) + Unit;
 
     private static string Number(double value) => (value == 0 ? 0 : value).ToString("R", CultureInfo.InvariantCulture);
 

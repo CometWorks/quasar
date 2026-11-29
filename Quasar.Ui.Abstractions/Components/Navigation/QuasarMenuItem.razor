@@ -1,6 +1,8 @@
 @namespace Quasar.Ui.Components
 
-<button type="button"
+@* The extra attributes come first, so the item's own attributes win over an extra with the same name. *@
+<button @attributes="AdditionalAttributes"
+        type="button"
         class="quasar-menu-item @Class"
         role="menuitem"
         tabindex="-1"
@@ -45,6 +47,10 @@
 
     /// <summary>Item content.</summary>
     [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>Additional attributes forwarded to the item. The item's own <c>role</c>, <c>tabindex</c> and popover attributes win.</summary>
+    [Parameter(CaptureUnmatchedValues = true)]
+    public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
 
     // The item draws a handler of its own that checks the state when it runs: Blazor keeps an earlier handler id working
     // until the browser confirms the new render, so leaving the handler out of a disabled item's markup alone is not enough.

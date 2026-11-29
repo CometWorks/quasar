@@ -82,9 +82,12 @@ public sealed class QuasarTableReviewFixTests
         using var cut = Render<QuasarTable<Row>>(context, Make(1), p => p
             .Add(x => x.OnRowClick, EventCallback.Factory.Create<Row>(this, _ => { })));
 
-        var html = cut.Find("tbody tr").OuterHtml;
+        // The marker bUnit draws for the stop-propagation attribute that Blazor's browser script reads to end this row's click
+        // event there (what @onclick:stopPropagation writes for this event). The markup is what a test here can check; a click in a nested table in a browser is not exercised.
+        var row = cut.Find("tbody tr");
 
-        Assert.Contains("stopPropagation", html, StringComparison.OrdinalIgnoreCase);
+        Assert.True(row.HasAttribute("blazor:onquasarrowclick:stoppropagation"), row.OuterHtml);
+        Assert.True(row.HasAttribute("blazor:onquasarrowclick"));
     }
 
     [Theory]
@@ -118,7 +121,7 @@ public sealed class QuasarTableReviewFixTests
     [Fact]
     public void AGridWithASavedViewAsksTheServerOnceAtStartUp()
     {
-        var requests = new List<QuasarTableState>();
+        var requests = new QuasarSyncList<QuasarTableState>();
         using var context = new BunitContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
 
@@ -145,10 +148,10 @@ public sealed class QuasarTableReviewFixTests
         cut.WaitForAssertion(() =>
         {
             Assert.Equal(3, cut.FindAll("tbody tr").Count);
-            Assert.Contains(requests, request => request.SortKey == "name");
+            Assert.Contains(requests.Snapshot(), request => request.SortKey == "name");
         });
 
-        var only = Assert.Single(requests);
+        var only = Assert.Single(requests.Snapshot());
         Assert.Equal("name", only.SortKey);
         Assert.True(only.Descending);
     }

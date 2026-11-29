@@ -75,15 +75,18 @@ public sealed class QuasarFullReviewFixHostTests
     [Fact]
     public async Task ARecordedDialogClosedWithNoResultIsCancelledLikeTheHostsDialog()
     {
-        var recording = new RecordingDialogService();
+        var recording = new QuasarRecordingDialogService();
         var recorded = await recording.ShowAsync<QuasarInlineNotice>("fd recorded");
 
-        // The host's service with no dialog host drawn completes a close at once, with the same result rules.
+        // The host's service with a dialog host mounted: the close is recorded and the host finishes it, with the same result rules.
         using var host = new QuasarDialogService();
+        host.HostMounted();
         var real = await host.ShowAsync<QuasarInlineNotice>("fd real");
+        var entry = Assert.Single(host.Entries);
 
         recorded.Close();
         real.Close();
+        host.FinishClose(entry.Id);
 
         var recordedResult = await recorded.Result.WaitAsync(QuasarUiTestDefaults.WaitTimeout, CancellationToken.None);
         var realResult = await real.Result.WaitAsync(QuasarUiTestDefaults.WaitTimeout, CancellationToken.None);
@@ -94,7 +97,7 @@ public sealed class QuasarFullReviewFixHostTests
     [Fact]
     public async Task ARecordedDialogClosedWithAnOkResultIsNotCancelled()
     {
-        var recording = new RecordingDialogService();
+        var recording = new QuasarRecordingDialogService();
         var reference = await recording.ShowAsync<QuasarInlineNotice>("fd ok");
 
         reference.Close(QuasarDialogResult.Ok());
@@ -111,7 +114,7 @@ public sealed class QuasarFullReviewFixHostTests
     {
         var message = new string('x', before) + "\U0001F600" + new string('y', 50);
         using var service = new QuasarToastService(new FakeTimeProvider(), new QuasarToastHostOptions());
-        var recording = new RecordingToastService();
+        var recording = new QuasarRecordingToastService();
 
         service.Add(message);
         recording.Add(message);

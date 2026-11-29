@@ -50,13 +50,24 @@
     private string? _editText;
     private int _resetKey;
 
-    /// <summary>Optional native minimum, for example <c language="text">1</c>. A change commit clamps to it.</summary>
+    /// <summary>
+    /// Optional native minimum, for example <c language="text">1</c>. A change commit clamps to it. Write it with a decimal point
+    /// and no grouping: text that is not a number sets no limit, and a comma is a thousands separator (<c language="text">1,5</c> is
+    /// fifteen). Both are written to the log.
+    /// </summary>
     [Parameter] public string? Min { get; set; }
 
-    /// <summary>Optional native maximum, for example <c language="text">65535</c>. A change commit clamps to it.</summary>
+    /// <summary>
+    /// Optional native maximum, for example <c language="text">65535</c>. A change commit clamps to it. Write it with a decimal
+    /// point and no grouping: text that is not a number sets no limit, and a comma is a thousands separator (<c language="text">1,5</c> is
+    /// fifteen). Both are written to the log.
+    /// </summary>
     [Parameter] public string? Max { get; set; }
 
-    /// <summary>Native step value, for example <c language="text">1</c> or <c language="text">any</c>.</summary>
+    /// <summary>
+    /// Native step value, for example <c language="text">1</c> or <c language="text">any</c>. The default is 1 for a whole-number
+    /// type and <c language="text">any</c> for a decimal type, so a decimal value is never off the step grid.
+    /// </summary>
     [Parameter] public string? Step { get; set; }
 
     /// <summary>
@@ -78,7 +89,8 @@
 
     /// <summary>
     /// Standard .NET numeric format used to show the value in <see cref="Culture"/> mode, for
-    /// example <c language="text">N2</c>. The default is the general format.
+    /// example <c language="text">N2</c>. The default is the general format. A format .NET does not accept is written to the log
+    /// and the general format is used.
     /// </summary>
     [Parameter] public string? Format { get; set; }
 
@@ -92,6 +104,7 @@
 
     private RenderFragment NumberInput =>
         @<input @key="_resetKey"
+                @attributes="AdditionalAttributes"
                 id="@FieldId"
                 type="@(Culture is null ? "number" : "text")"
                 placeholder="@Placeholder"
@@ -104,12 +117,12 @@
                 data-quasar-integer="@(IsInteger && Culture is null ? string.Empty : null)"
                 data-quasar-unsigned="@(IsInteger && Culture is null && IsUnsigned ? string.Empty : null)"
                 aria-invalid="@(Errors.Count > 0 ? "true" : null)"
+                aria-required="@AriaRequired"
                 aria-describedby="@DescribedBy"
                 value="@DisplayText"
                 @oninput="InputHandler"
                 @onchange="OnChangeAsync"
-                @onblur="OnNumberBlurAsync"
-                @attributes="AdditionalAttributes" />;
+                @onblur="OnNumberBlurAsync" />;
 
     /// <summary>Only a nullable number can be emptied, so a non-nullable field never offers the clear button.</summary>
     protected override bool HasClearableValue => IsNullable && (CurrentValue is not null || !string.IsNullOrEmpty(_editText));
@@ -122,8 +135,10 @@
         return SetValueAsync(default!);
     }
 
-    // A whole-number field steps by one unless the caller says otherwise.
-    private string? EffectiveStep => Step ?? (IsInteger ? "1" : null);
+    // A whole-number field steps by one unless the caller says otherwise. A browser's number input with no step attribute
+    // has a step of 1, so a decimal value such as 1.5 would be off its grid and the arrow keys would snap it to a whole
+    // number; "any" lets a decimal field take any value and step by one from where it is.
+    private string? EffectiveStep => Step ?? (IsInteger ? "1" : "any");
 
     // A minimum of zero or more means the field never needs a minus sign.
     private bool IsUnsigned => IsUnsignedType
@@ -146,6 +161,7 @@
     protected override void OnParametersSet()
     {
         base.OnParametersSet();
+        CheckLimits();
 
         // A value the page sets while typed text is held replaces the held text.
         if (_holdingText && !EqualityComparer<T>.Default.Equals(Value, _valueWhenHeld))
@@ -154,6 +170,49 @@
         // The model changed without the user typing, for example a form reset.
         if (_editText is not null && !HasPendingEdit && !_holdingText && TextConflictsWith(_editText, CurrentValue))
             _editText = null;
+    }
+
+    private string? _checkedMin;
+    private string? _checkedMax;
+
+    // Min and Max are text so that the page can pass "1" or "0.5", and text that is not a number gives no limit at all: the
+    // browser drops the attribute and the clamp finds nothing to hold to. The log says so, once for each bad value, when the
+    // value changes and not on every draw.
+    private void CheckLimits()
+    {
+        CheckLimit("Min", Min, ref _checkedMin);
+        CheckLimit("Max", Max, ref _checkedMax);
+    }
+
+    private void CheckLimit(string parameter, string? text, ref string? last)
+    {
+        if (string.Equals(text, last, StringComparison.Ordinal))
+            return;
+
+        last = text;
+        if (string.IsNullOrWhiteSpace(text))
+            return;
+
+        if (!TryParse(text, out var parsed))
+        {
+            if (Warnings.Claim("limit", parameter + ":" + text))
+            {
+                Warnings.Warning(
+                    $"Quasar {Warnings.Category} '{QuasarWarnings.Clean(FieldId)}': {parameter} \"{QuasarWarnings.Clean(text)}\" is not a number this field can hold "
+                    + "(write it with a decimal point and no grouping, for example 1.5, and inside the range of the type), so it sets no limit.");
+            }
+
+            return;
+        }
+
+        // The text is read in the invariant culture, where a comma is a thousands separator: "1,5" is fifteen, not one and a half.
+        if (text.Contains(',', StringComparison.Ordinal) && Warnings.Claim("limit", parameter + ":" + text))
+        {
+            Warnings.Warning(
+                $"Quasar {Warnings.Category} '{QuasarWarnings.Clean(FieldId)}': {parameter} \"{QuasarWarnings.Clean(text)}\" is read as "
+                + $"{QuasarWarnings.Clean(Convert.ToString(parsed, CultureInfo.InvariantCulture))}, because a comma is a thousands separator here. "
+                + "Write a decimal point and no grouping, for example 1.5.");
+        }
     }
 
     // The typed text is outside Min and Max: it stays on screen until the change that ends the edit clamps it, and a parent
@@ -336,9 +395,37 @@
     private string? ToText(T value) => value switch
     {
         null => null,
-        IFormattable formattable when Culture is not null => formattable.ToString(Format, Culture),
+        IFormattable formattable when Culture is { } culture => FormatNumber(formattable, culture),
         _ => Convert.ToString(value, CultureInfo.InvariantCulture),
     };
+
+    // The format the framework refused, so it is tried and logged once and not on every draw.
+    private string? _refusedFormat;
+
+    // A Format that .NET does not know (for example "Q") must not take the page down: the value is shown in the general
+    // format and the log names the problem once.
+    private string FormatNumber(IFormattable number, CultureInfo culture)
+    {
+        if (_refusedFormat is not null && string.Equals(Format, _refusedFormat, StringComparison.Ordinal))
+            return number.ToString(null, culture);
+
+        try
+        {
+            return number.ToString(Format, culture);
+        }
+        catch (FormatException)
+        {
+            _refusedFormat = Format;
+            if (Warnings.Claim("format", Format ?? string.Empty))
+            {
+                Warnings.Warning(
+                    $"Quasar {Warnings.Category} '{QuasarWarnings.Clean(FieldId)}': Format \"{QuasarWarnings.Clean(Format)}\" is not a numeric "
+                    + "format string .NET accepts (for example N2, F1 or 0.00), so the value is shown in the general format.");
+            }
+
+            return number.ToString(null, culture);
+        }
+    }
 
     // What the user typed, read in the field's culture when it has one.
     private bool TryParseInput(string? text, out T value)

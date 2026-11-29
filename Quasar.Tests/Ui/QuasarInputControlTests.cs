@@ -292,16 +292,17 @@ public sealed class QuasarInputControlTests
     }
 
     [Fact]
-    public void OtpReturnsFocusAfterCleaningTheText()
+    public void OtpWritesTheCleanedTextIntoTheSameInputWithoutRecreatingIt()
     {
         using var context = new BunitContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         using var cut = context.Render<QuasarOtpField>(p => p.Add(x => x.Id, "code").Add(x => x.Length, 4));
-
         cut.Find("input").Input("1x");
 
         cut.WaitForAssertion(() => Assert.Contains(context.JSInterop.Invocations,
-            call => call.Identifier == "quasarUi.focus" && Equals(call.Arguments[0], "code")));
+            call => call.Identifier == "quasarUi.resetInputValue" && Equals(call.Arguments[0], "code") && Equals(call.Arguments[1], "1")));
+        // The text is written into the existing input (no new element is drawn), and focus is not moved by a script call.
+        Assert.DoesNotContain(context.JSInterop.Invocations, call => call.Identifier == "quasarUi.focus");
     }
 
     [Fact]
@@ -355,6 +356,9 @@ public sealed class QuasarInputControlTests
     {
         string? committed = null;
         using var context = new BunitContext();
+
+        // The field puts its formatted text back into the input through a script call.
+        context.JSInterop.Mode = JSRuntimeMode.Loose;
         using var cut = context.Render<QuasarMaskedField>(p => p
             .Add(x => x.Label, "Phone")
             .Add(x => x.Mask, "(000) 000-0000")
@@ -410,8 +414,9 @@ public sealed class QuasarInputControlTests
 
         await cut.Find("input").InputAsync("1234");
 
-        await cut.WaitForAssertionAsync(() => Assert.Contains(context.JSInterop.Invocations, call => call.Identifier == "quasarUi.focus"));
-        await QuasarFieldClock.SettleAsync(cut);
+        await cut.WaitForAssertionAsync(() => Assert.Contains(context.JSInterop.Invocations,
+            call => call.Identifier == "quasarUi.resetInputValue" && Equals(call.Arguments[1], "123")));
+        await QuasarFieldClock.DrainAsync(cut);
         Assert.Equal("123", Assert.Single(commits));
     }
 

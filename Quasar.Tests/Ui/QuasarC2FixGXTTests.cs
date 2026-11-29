@@ -14,15 +14,7 @@ public sealed partial class QuasarC2FixGXTTests
 {
     private sealed class TestDialog : Microsoft.AspNetCore.Components.ComponentBase;
 
-    private static async Task<string> RepositoryTextAsync(params string[] parts)
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "Quasar.sln")))
-            directory = directory.Parent;
-
-        Assert.NotNull(directory);
-        return (await File.ReadAllTextAsync(Path.Combine([directory.FullName, .. parts]))).ReplaceLineEndings("\n");
-    }
+    private static Task<string> RepositoryTextAsync(params string[] parts) => QuasarSourceText.ReadStrippedAsync(parts);
 
     // The 48-bit millisecond stamp at the front of a version 7 id.
     private static long StampOf(Guid id) => Convert.ToInt64(id.ToString("N")[..12], 16);
@@ -85,15 +77,11 @@ public sealed partial class QuasarC2FixGXTTests
         Assert.Contains("color: var(--quasar-palette-hover-contrast-text)", rule, StringComparison.Ordinal);
     }
 
-    [GeneratedRegex(@"^@media[^\n]*\{ \.quasar-table-p[23] \{ display: none; \} \}", RegexOptions.Multiline, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"\{ \.quasar-table-p[23] \{ display: none; \} \}", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex HidingInsideAMediaQuery { get; }
 
-    [GeneratedRegex(@"/\*.*?\*/", RegexOptions.Singleline, matchTimeoutMilliseconds: 1000)]
-    private static partial Regex CssComment { get; }
-
-    // The stylesheet without its comments, so a rule named only in a comment does not satisfy a pin.
-    private static async Task<string> StylesheetAsync() =>
-        CssComment.Replace(await RepositoryTextAsync("Quasar", "wwwroot", "quasar-ui.css"), string.Empty);
+    // The stylesheet without its comments (the shared reader), so a rule named only in a comment does not satisfy a pin.
+    private static Task<string> StylesheetAsync() => RepositoryTextAsync("Quasar", "wwwroot", "quasar-ui.css");
 
     [Fact]
     public async Task APriorityClassHidesItsCellsEvenInAStackedTable()
@@ -103,7 +91,12 @@ public sealed partial class QuasarC2FixGXTTests
         // The stacked layout sets display on td with (0,1,1); the hiding rule must be stronger than that.
         Assert.Contains(".quasar-table :is(th, td).quasar-table-p3 { display: none; }", css, StringComparison.Ordinal);
         Assert.Contains(".quasar-table :is(th, td).quasar-table-p2 { display: none; }", css, StringComparison.Ordinal);
+        Assert.Contains("@media (max-width: 1000px) { .quasar-table :is(th, td).quasar-table-p3 { display: none; } }", css, StringComparison.Ordinal);
+        Assert.Contains("@media (max-width: 700px) { .quasar-table :is(th, td).quasar-table-p2 { display: none; } }", css, StringComparison.Ordinal);
         Assert.DoesNotMatch(HidingInsideAMediaQuery, css);
+
+        // The check can fail: the weak shape (a bare priority class inside a media query) is what the pattern finds.
+        Assert.Matches(HidingInsideAMediaQuery, "@media (max-width: 1000px) { .quasar-table-p3 { display: none; } }");
     }
 
     [Fact]
@@ -111,7 +104,7 @@ public sealed partial class QuasarC2FixGXTTests
     {
         var css = await StylesheetAsync();
 
-        var rule = Assert.Single(RulesWith(css, "tr.is-selected > :is(.quasar-table-pin-start, .quasar-table-pin-end)"));
+        var rule = Assert.Single(RulesWith(css, "table.quasar-table tr.is-selected > :is(.quasar-table-pin-start, .quasar-table-pin-end)"));
         Assert.Contains("color-mix(in srgb, var(--quasar-palette-primary) 10%, var(--quasar-palette-surface))", rule, StringComparison.Ordinal);
     }
 

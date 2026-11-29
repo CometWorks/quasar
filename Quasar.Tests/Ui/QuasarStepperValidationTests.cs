@@ -85,10 +85,13 @@ public sealed class QuasarStepperValidationTests
 
         var button = cut.Find("button.quasar-step-button");
         Assert.Equal("true", button.GetAttribute("aria-disabled"));
-        Assert.Equal("Connect a host first", button.GetAttribute("title"));
 
-        // A button carries the reason as its title (its description) once: it is not also part of the name.
-        Assert.Null(button.GetAttribute("aria-describedby"));
+        // The reason is a tooltip that shows on keyboard focus too, and the button points at it as its description: it is
+        // said once, and it is not part of the name. A title would show on hover only.
+        Assert.Null(button.GetAttribute("title"));
+        var tip = Assert.Single(cut.FindAll("[role=tooltip]"));
+        Assert.Equal("Connect a host first", tip.TextContent);
+        Assert.Equal(tip.Id, button.GetAttribute("aria-describedby"));
         Assert.DoesNotContain(button.QuerySelectorAll(".quasar-sr-only"), span => span.TextContent == "Connect a host first");
 
         await button.ClickAsync();
@@ -263,8 +266,17 @@ public sealed class QuasarStepperValidationTests
 
         var before = checks;
         var first = cut.FindAll("button.quasar-step-button")[0].ClickAsync();
-        var second = cut.FindAll("button.quasar-step-button")[1].ClickAsync();
-        gate.SetResult();
+        Task second;
+        try
+        {
+            second = cut.FindAll("button.quasar-step-button")[1].ClickAsync();
+        }
+        finally
+        {
+            // Released even when the line above throws, so the held check never outlives the test.
+            gate.TrySetResult();
+        }
+
         await Task.WhenAll(first, second).WaitAsync(QuasarTestWait.Gate);
 
         await cut.WaitForAssertionAsync(() => Assert.Equal([1], changes));
@@ -318,8 +330,16 @@ public sealed class QuasarStepperValidationTests
             .Add(x => x.ActiveIndexChanged, EventCallback.Factory.Create<int>(this, changes.Add)));
 
         var first = cut.FindAll(".quasar-step-actions button")[1].ClickAsync();
-        cut.Render(p => p.Add(x => x.ActiveIndex, 2));
-        gate.SetResult();
+        try
+        {
+            cut.Render(p => p.Add(x => x.ActiveIndex, 2));
+        }
+        finally
+        {
+            // Released even when the render above throws, so the held check never outlives the test.
+            gate.TrySetResult();
+        }
+
         await first;
 
         Assert.Empty(changes);

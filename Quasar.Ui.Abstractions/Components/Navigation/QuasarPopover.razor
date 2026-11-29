@@ -1,8 +1,11 @@
 @namespace Quasar.Ui.Components
 @implements IAsyncDisposable
 @inject IJSRuntime Js
+@inject IServiceProvider QuasarServices
 
-<button type="button"
+@* The extra attributes come first, so the trigger's own attributes win over an extra with the same name. *@
+<button @attributes="TriggerAttributes"
+        type="button"
         id="@TriggerId"
         class="quasar-popover-trigger @TriggerClass"
         popovertarget="@PopoverId"
@@ -13,8 +16,7 @@
         aria-describedby="@TriggerDescribedBy"
         aria-invalid="@(TriggerInvalid ? "true" : null)"
         disabled="@Disabled"
-        style="@TriggerStyle"
-        @attributes="TriggerAttributes">
+        style="@TriggerStyle">
     @TriggerContent
 </button>
 
@@ -22,7 +24,7 @@
      popover
      class="quasar-popover @(MatchTriggerWidth ? "is-anchor-width" : null) @Class"
      role="dialog"
-     aria-label="@Label"
+     aria-label="@(string.IsNullOrWhiteSpace(Label) ? null : Label)"
      data-quasar-popover
      style="@PanelStyle">
     @ChildContent
@@ -30,6 +32,10 @@
 
 @code {
     private readonly string _id = Guid.NewGuid().ToString("n");
+    private QuasarWarnings? _warnings;
+
+    // Reports mistakes in the page's parameters or data to the host's log, once per mistake; created on the first one.
+    private QuasarWarnings Warnings => _warnings ??= new QuasarWarnings(QuasarServices, GetType());
     private QuasarOpenObserver? _observer;
     private bool _parametersSeen;
     private bool _lastOpenParameter;
@@ -138,6 +144,12 @@
     /// <inheritdoc />
     protected override void OnParametersSet()
     {
+        if (string.IsNullOrWhiteSpace(Label))
+        {
+            Warnings.Once("label",
+                "Quasar QuasarPopover: Label is blank. It is the accessible name of the panel, so screen readers cannot name it.");
+        }
+
         SplitTriggerAttributes();
 
         // Whether the script is needed changed, so a failed attempt to start it is worth another try.
@@ -174,6 +186,13 @@
                 // Opened before the script started listening: no report of that open will come, so catch up with it.
                 if (await _observer.ObserveAsync() && !_open && !_disposed)
                     await InvokeAsync(() => ToggledAsync(true));
+
+                // Without the script the page never hears of the browser's own opening and closing, and says nothing about it.
+                if (_observer.HasFailed)
+                {
+                    Warnings.Once("observe",
+                        "Quasar QuasarPopover: the page script could not start listening to the panel, so OpenChanged is never raised and the browser's own opening and closing is not reported.");
+                }
             }
             else if (_observer is not null)
             {

@@ -1,9 +1,11 @@
 @namespace Quasar.Ui.Components
-@inject IServiceProvider QuasarServices
+@inherits QuasarStyledComponent
 
+@* The extra attributes come first, so the control's own aria-hidden wins; a style passed as an extra attribute is joined to the
+   control's own width and height. *@
 @if (Shape == QuasarSkeletonShape.Text && LineCount > 1)
 {
-    <span class="quasar-skeleton-lines @Class" style="@InlineStyle" aria-hidden="true">
+    <span @attributes="AttributesWithoutStyle" class="quasar-skeleton-lines @Class" style="@JoinStyle(InlineStyle)" aria-hidden="true">
         @for (var line = 0; line < LineCount; line++)
         {
             <span class="quasar-skeleton is-text @(line == LineCount - 1 ? "is-last" : null)"></span>
@@ -12,15 +14,21 @@
 }
 else
 {
-    <span class="quasar-skeleton @ShapeClass @Class" style="@InlineStyle" aria-hidden="true"></span>
+    <span @attributes="AttributesWithoutStyle" class="quasar-skeleton @ShapeClass @Class" style="@JoinStyle(InlineStyle)" aria-hidden="true"></span>
+}
+@if (!string.IsNullOrWhiteSpace(Label))
+{
+    @* A visually hidden loading status beside the placeholder. It is drawn empty first and filled on the next render, so a
+       screen reader announces it. *@
+    <span class="quasar-sr-only" role="status">@(_announced == Label ? Label : null)</span>
 }
 
 @code {
-    private QuasarWarnings? _warnings;
-
-    // Reports mistakes in the page's parameters or data to the host's log, once per mistake; created on the first one.
-    private QuasarWarnings Warnings => _warnings ??= new QuasarWarnings(QuasarServices, GetType());
-    /// <summary>The outline of the placeholder.</summary>
+    /// <summary>
+    /// The outline of the placeholder. A skeleton is hidden from assistive technology and gives it no loading signal unless
+    /// <see cref="Label"/> is set: otherwise the page says that content is loading itself (for a table,
+    /// <see cref="QuasarSkeletonTable"/> does).
+    /// </summary>
     [Parameter] public QuasarSkeletonShape Shape { get; set; }
 
     /// <summary>A plain CSS length such as <c language="text">12rem</c> or <c language="text">60%</c>. Other values are ignored and written to the host's log as a warning.</summary>
@@ -29,11 +37,35 @@ else
     /// <summary>A plain CSS length such as <c language="text">3rem</c>. Other values are ignored and written to the host's log as a warning.</summary>
     [Parameter] public string? Height { get; set; }
 
+    /// <summary>
+    /// Optional text read out to assistive technology while the content loads, such as "Loading players". It is drawn as a
+    /// visually hidden status beside the placeholder, which stays hidden itself. When it is not set no status is drawn. Several
+    /// skeletons that stand for one loading area need the label on one of them only.
+    /// </summary>
+    [Parameter] public string? Label { get; set; }
+
+    // The label text that has been drawn in the status element. A status element is drawn empty first, and its text is added on
+    // the next render, so a screen reader announces it, also for a label that is set or changed after the first render.
+    private string? _announced;
+
+    /// <inheritdoc />
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (string.IsNullOrWhiteSpace(Label))
+        {
+            _announced = null;
+            return;
+        }
+
+        if (_announced != Label)
+        {
+            _announced = Label;
+            StateHasChanged();
+        }
+    }
+
     /// <summary>The number of lines for a text placeholder. The last line is shorter.</summary>
     [Parameter] public int Lines { get; set; } = 1;
-
-    /// <summary>Additional class applied to the placeholder.</summary>
-    [Parameter] public string? Class { get; set; }
 
     private int LineCount => Math.Clamp(Lines, 1, 50);
 

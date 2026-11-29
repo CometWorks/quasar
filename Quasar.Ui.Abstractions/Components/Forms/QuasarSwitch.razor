@@ -3,15 +3,16 @@
 
 <div class="@FieldClass" aria-busy="@(IsValidating ? "true" : null)">
     <label class="@_choiceClass">
-        <input type="checkbox"
+        <input @attributes="AdditionalAttributes"
+               type="checkbox"
                role="switch"
                id="@FieldId"
                checked="@CurrentValue"
                disabled="@(Disabled || ReadOnly)"
                aria-invalid="@(Errors.Count > 0 ? "true" : null)"
+               aria-required="@AriaRequired"
                aria-describedby="@DescribedBy"
-               @onchange="OnChangeAsync"
-               @attributes="AdditionalAttributes" />
+               @onchange="OnChangeAsync" />
         <span class="quasar-switch-track" aria-hidden="true"></span>
         <span class="quasar-choice-label">@Label</span>
         @if (Required)

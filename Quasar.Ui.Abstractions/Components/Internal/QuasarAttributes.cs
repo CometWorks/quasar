@@ -57,6 +57,38 @@ internal static class QuasarAttributes
         return rest;
     }
 
+    /// <summary>
+    /// The attributes without the ones with these names (any letter case), for a part that draws those itself: a name written in
+    /// another letter case would otherwise be drawn next to the part's own, and the browser keeps the first.
+    /// </summary>
+    public static IReadOnlyDictionary<string, object>? WithoutNames(IReadOnlyDictionary<string, object>? attributes, IReadOnlyCollection<string> names)
+    {
+        if (attributes is null)
+            return null;
+
+        var found = false;
+        foreach (var key in attributes.Keys)
+        {
+            if (names.Contains(key, StringComparer.OrdinalIgnoreCase))
+            {
+                found = true;
+                break;
+            }
+        }
+
+        if (!found)
+            return attributes;
+
+        var rest = new Dictionary<string, object>(attributes.Count, StringComparer.Ordinal);
+        foreach (var (key, value) in attributes)
+        {
+            if (!names.Contains(key, StringComparer.OrdinalIgnoreCase))
+                rest[key] = value;
+        }
+
+        return rest;
+    }
+
     /// <summary>The attributes without the one with this name (any letter case), for a control that draws that one itself.</summary>
     public static IReadOnlyDictionary<string, object>? WithoutName(IReadOnlyDictionary<string, object>? attributes, string name)
     {

@@ -1,18 +1,21 @@
 @namespace Quasar.Ui.Components
+@inherits QuasarStyledComponent
 
-<div class="quasar-button-group @Class" role="group" aria-label="@Label" @attributes="AdditionalAttributes">@ChildContent</div>
+@* The extra attributes come first, so the control's own class, role and name win. *@
+<div @attributes="AdditionalAttributes" class="quasar-button-group @Class" role="group" aria-label="@Named(Label)">@ChildContent</div>
 
 @code {
-    /// <summary>Accessible name of the group.</summary>
+    /// <summary>Accessible name of the group. An empty name is written to the host's log once.</summary>
     [Parameter, EditorRequired] public string Label { get; set; } = string.Empty;
 
     /// <summary>The buttons, usually <see cref="QuasarButton"/> elements.</summary>
     [Parameter] public RenderFragment? ChildContent { get; set; }
 
-    /// <summary>Additional class applied to the group.</summary>
-    [Parameter] public string? Class { get; set; }
-
-    /// <summary>Additional attributes forwarded to the group.</summary>
-    [Parameter(CaptureUnmatchedValues = true)]
-    public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        base.OnParametersSet();
+        if (string.IsNullOrWhiteSpace(Label))
+            Warnings.Once("label", "Quasar QuasarButtonGroup: Label is empty, so the group has no accessible name. Give every group a Label.");
+    }
 }

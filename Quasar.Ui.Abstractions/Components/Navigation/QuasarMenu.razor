@@ -4,17 +4,18 @@
 @inject IJSRuntime Js
 @inject IServiceProvider QuasarServices
 
-<button type="button"
+@* The extra attributes come first, so the trigger's own attributes win over an extra with the same name. *@
+<button @attributes="_triggerAttributes"
+        type="button"
         class="@_triggerCss"
         popovertarget="@PopoverId"
         aria-haspopup="menu"
         aria-expanded="@(_open ? "true" : "false")"
         aria-controls="@PopoverId"
-        aria-label="@(_nameFromText ? null : Label)"
+        aria-label="@(_nameFromText || string.IsNullOrWhiteSpace(Label) ? null : Label)"
         aria-busy="@(IsBusy ? "true" : null)"
         style="@_triggerStyle"
-        aria-describedby="@(_describeByLabel ? LabelId : null)"
-        @attributes="_triggerAttributes">
+        aria-describedby="@(_describeByLabel ? LabelId : null)">
     @if (IsBusy)
     {
         <span class="quasar-button-spinner" aria-hidden="true"></span>
@@ -45,7 +46,7 @@
      popover
      class="quasar-menu @Class"
      role="menu"
-     aria-label="@Label"
+     aria-label="@(string.IsNullOrWhiteSpace(Label) ? null : Label)"
      aria-busy="@(_busy ? "true" : null)"
      data-quasar-menu
      data-quasar-lazy="@(Lazy ? "true" : null)"
@@ -205,6 +206,12 @@
     /// <inheritdoc />
     protected override void OnParametersSet()
     {
+        if (string.IsNullOrWhiteSpace(Label))
+        {
+            Warnings.Once("label",
+                "Quasar QuasarMenu: Label is blank. It is the accessible name of the menu, so screen readers cannot name it.");
+        }
+
         _buttonStyle = !string.IsNullOrWhiteSpace(Text) || !string.IsNullOrWhiteSpace(StartIcon) || !string.IsNullOrWhiteSpace(EndIcon);
         _nameFromText = _buttonStyle && TriggerContent is null && !string.IsNullOrWhiteSpace(Text);
         _describeByLabel = _nameFromText && !string.IsNullOrWhiteSpace(Label)
@@ -355,6 +362,13 @@
     // its message comes from the browser, so only a fixed line and the failure's type are written.
     private Task ObserveFailedAsync(Exception? failure)
     {
+        // A page that binds Open or OpenChanged would otherwise wait for a report that can never come.
+        if (OpenChanged.HasDelegate)
+        {
+            Warnings.Once("observe-open",
+                "Quasar QuasarMenu: the page script could not start listening to the menu, so OpenChanged is never raised and the browser's own opening and closing is not reported.");
+        }
+
         if (!Lazy)
             return Task.CompletedTask;
 

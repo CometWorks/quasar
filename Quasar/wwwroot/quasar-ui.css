@@ -205,9 +205,9 @@ body { font-family: "DM Sans", system-ui, sans-serif; }
 .quasar-notice-warning { --quasar-notice-severity: var(--quasar-palette-warning); }
 .quasar-notice-success { --quasar-notice-severity: var(--quasar-palette-success); }
 .quasar-notice-filled { border-top-color: color-mix(in srgb, var(--quasar-notice-accent, var(--quasar-notice-severity)) 35%, var(--quasar-palette-lines-default)); border-right-color: color-mix(in srgb, var(--quasar-notice-accent, var(--quasar-notice-severity)) 35%, var(--quasar-palette-lines-default)); border-bottom-color: color-mix(in srgb, var(--quasar-notice-accent, var(--quasar-notice-severity)) 35%, var(--quasar-palette-lines-default)); background: color-mix(in srgb, var(--quasar-notice-accent, var(--quasar-notice-severity)) 12%, var(--quasar-palette-surface)); }
-.quasar-notice-text { padding: 0; margin-bottom: 8px; border: 0; background: transparent; }
+.quasar-notice-text { padding: 0 0 0 10px; margin-bottom: 8px; border: 0; border-left: 3px solid var(--quasar-notice-accent, var(--quasar-notice-severity)); background: transparent; }
 .quasar-notice-dense { padding: 8px 11px; margin-bottom: 10px; }
-.quasar-notice-text.quasar-notice-dense { padding: 0; margin-bottom: 6px; }
+.quasar-notice-text.quasar-notice-dense { padding: 0 0 0 8px; margin-bottom: 6px; }
 .quasar-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 20px; border: 1px solid var(--quasar-palette-lines-default); border-radius: 6px; background: var(--quasar-palette-surface); overflow: hidden; }
 .quasar-metric { padding: 14px 18px; border-right: 1px solid var(--quasar-palette-divider); }
 .quasar-metric:last-child { border: 0; }
@@ -1112,6 +1112,7 @@ html.quasar-dialog-open {
 }
 
 .quasar-toast-message {
+    white-space: pre-line;
     overflow-wrap: anywhere;
     font-size: 12px;
     line-height: 1.5;
@@ -1275,9 +1276,9 @@ label.quasar-input-label {
     min-width: 0;
 }
 
-.quasar-input-control.has-start input:not([type="checkbox"], [type="radio"]) { padding-left: 32px; }
-.quasar-input-control.has-end input:not([type="checkbox"], [type="radio"]) { padding-right: 32px; }
-.quasar-input-control.has-end-pair input:not([type="checkbox"], [type="radio"]) { padding-right: 58px; }
+.quasar-input-control.has-start input:not([type="checkbox"], [type="radio"]) { padding-inline-start: 32px; }
+.quasar-input-control.has-end input:not([type="checkbox"], [type="radio"]) { padding-inline-end: 32px; }
+.quasar-input-control.has-end-pair input:not([type="checkbox"], [type="radio"]) { padding-inline-end: 58px; }
 
 .quasar-input-adornment,
 .quasar-input-action {
@@ -1295,12 +1296,12 @@ label.quasar-input-label {
 .quasar-input-adornment .quasar-icon,
 .quasar-input-action .quasar-icon { width: 16px; height: 16px; }
 
-.quasar-input-adornment.is-start { left: 6px; pointer-events: none; }
+.quasar-input-adornment.is-start { inset-inline-start: 6px; pointer-events: none; }
 .quasar-input-adornment.is-end,
-.quasar-input-action.is-end { right: 6px; }
+.quasar-input-action.is-end { inset-inline-end: 6px; }
 .quasar-input-adornment.is-end { pointer-events: none; }
-.quasar-input-action.is-clear { right: 6px; }
-.quasar-input-control.has-end-pair .quasar-input-action.is-clear { right: 32px; }
+.quasar-input-action.is-clear { inset-inline-end: 6px; }
+.quasar-input-control.has-end-pair .quasar-input-action.is-clear { inset-inline-end: 32px; }
 
 .quasar-input-action {
     padding: 0;
@@ -1427,7 +1428,11 @@ label.quasar-input-label {
     cursor: pointer;
 }
 
-.quasar-chip-action[aria-pressed="true"] { color: var(--quasar-palette-primary); }
+/* A pressed chip is not told by colour alone: it is bold and starts with a check mark (empty alternative text, so a reader
+   hears aria-pressed once). A filled chip already has the primary colour as its fill, so its text keeps the contrast colour. */
+.quasar-chip:not(.quasar-variant-filled) > .quasar-chip-action[aria-pressed="true"] { color: var(--quasar-palette-primary); }
+.quasar-chip-action[aria-pressed="true"] { font-weight: 700; }
+.quasar-chip-action[aria-pressed="true"]::before { content: "\2713"; content: "\2713" / ""; }
 
 .quasar-chip-close {
     flex: 0 0 auto;
@@ -1512,8 +1517,8 @@ label.quasar-input-label {
 /* Without anchor positioning the tooltip is placed against its wrapper. */
 @supports not (position-area: top) {
     .quasar-tip-bottom > .quasar-tip-text { top: calc(100% + 6px); bottom: auto; }
-    .quasar-tip-start > .quasar-tip-text { top: 50%; bottom: auto; left: auto; right: calc(100% + 6px); transform: translateY(-50%); }
-    .quasar-tip-end > .quasar-tip-text { top: 50%; bottom: auto; left: calc(100% + 6px); transform: translateY(-50%); }
+    .quasar-tip-start > .quasar-tip-text { top: 50%; bottom: auto; inset-inline-start: auto; inset-inline-end: calc(100% + 6px); transform: translateY(-50%); }
+    .quasar-tip-end > .quasar-tip-text { top: 50%; bottom: auto; inset-inline-start: calc(100% + 6px); inset-inline-end: auto; transform: translateY(-50%); }
 }
 
 /* Checkbox and switch */
@@ -1594,18 +1599,23 @@ label.quasar-choice input {
     color: var(--quasar-palette-text-primary);
     font: inherit;
     font-size: 12px;
-    text-align: left;
+    text-align: start;
     text-decoration: none;
-    cursor: pointer;
 }
 
-.quasar-list-item:hover { background: var(--quasar-palette-hover-background); color: var(--quasar-palette-hover-contrast-text); }
+/* Only a link or a button is clickable: a plain item (no Href, no OnClick) keeps the arrow and does not light up. The :where()
+   keeps the weight of the rules at one class. */
+.quasar-list-item:where(a, button) { cursor: pointer; }
+.quasar-list-item:where(a, button):hover { background: var(--quasar-palette-hover-background); color: var(--quasar-palette-hover-contrast-text); }
 .quasar-list-item[aria-current="page"] { color: var(--quasar-palette-primary); background: color-mix(in srgb, var(--quasar-palette-primary) 10%, transparent); }
 .quasar-list-item .quasar-icon { width: 16px; height: 16px; }
 /* A disabled item (a disabled link or button) looks inactive and does not light up under the pointer. */
 .quasar-list-item[aria-disabled="true"], .quasar-list-item:disabled {
     opacity: var(--quasar-list-item-disabled-opacity, .5);
     cursor: default;
+}
+/* ...except that the current page keeps its tint and colour when it is also disabled. */
+.quasar-list-item:is([aria-disabled="true"], :disabled):not([aria-current="page"]) {
     background: none;
     color: inherit;
 }
@@ -1717,7 +1727,7 @@ label.quasar-choice input {
 }
 
 .quasar-multiselect-trigger .quasar-icon { flex: 0 0 auto; width: 16px; height: 16px; }
-.quasar-multiselect-summary { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.quasar-multiselect-summary { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: start; }
 .quasar-multiselect-summary.is-placeholder { color: var(--quasar-palette-text-secondary); }
 .quasar-input.is-invalid .quasar-multiselect-trigger { border-color: var(--quasar-palette-error); }
 .quasar-multiselect-options { display: grid; gap: 2px; }
@@ -1744,7 +1754,7 @@ label.quasar-multiselect-option:hover { background: var(--quasar-palette-hover-b
     color: inherit;
     font: inherit;
     font-size: 12px;
-    text-align: left;
+    text-align: start;
     cursor: pointer;
 }
 
@@ -1963,9 +1973,9 @@ label.quasar-multiselect-option:hover { background: var(--quasar-palette-hover-b
     cursor: pointer;
 }
 
-.quasar-page-button:hover:not(:disabled) { background: var(--quasar-palette-hover-background); color: var(--quasar-palette-hover-contrast-text); }
+.quasar-page-button:hover:not(:disabled):not([aria-disabled="true"]) { background: var(--quasar-palette-hover-background); color: var(--quasar-palette-hover-contrast-text); }
 .quasar-page-button[aria-current="page"] { border-color: var(--quasar-palette-primary); color: var(--quasar-palette-primary); font-weight: 600; }
-.quasar-page-button:disabled { opacity: .4; cursor: default; }
+.quasar-page-button:disabled, .quasar-page-button[aria-disabled="true"] { opacity: .4; cursor: default; }
 
 .quasar-sr-only {
     position: absolute !important;
@@ -2250,6 +2260,11 @@ label.quasar-multiselect-option:hover { background: var(--quasar-palette-hover-b
     user-select: none;
 }
 .quasar-avatar img { width: 100%; height: 100%; object-fit: cover; }
+/* With a picture the initials are in the markup but hidden; the page script marks the avatar when the picture fails to load,
+   and the initials show in its place. */
+.quasar-avatar.has-image > .quasar-avatar-initials { display: none; }
+.quasar-avatar.has-image[data-quasar-image-failed] > .quasar-avatar-initials { display: inline; }
+.quasar-avatar[data-quasar-image-failed] > img { display: none; }
 .quasar-avatar.quasar-size-small { width: 28px; height: 28px; padding: 0; font-size: 11px; }
 .quasar-avatar.quasar-size-large { width: 48px; height: 48px; padding: 0; font-size: 16px; }
 
@@ -2391,7 +2406,7 @@ label.quasar-multiselect-option:hover { background: var(--quasar-palette-hover-b
 
 /* Breadcrumbs */
 .quasar-breadcrumbs ol { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 0; margin: 0; padding: 0; list-style: none; font-size: 12px; }
-.quasar-breadcrumbs li + li::before { content: "/"; margin: 0 8px; color: var(--quasar-palette-text-secondary); }
+.quasar-breadcrumbs li + li::before { content: "/"; content: "/" / ""; margin: 0 8px; color: var(--quasar-palette-text-secondary); }
 .quasar-breadcrumbs a { color: var(--quasar-palette-primary); text-decoration: none; }
 .quasar-breadcrumbs a:hover { text-decoration: underline; }
 .quasar-breadcrumbs [aria-current="page"] { font-weight: 600; color: var(--quasar-palette-text-primary); }
@@ -2424,7 +2439,7 @@ label.quasar-multiselect-option:hover { background: var(--quasar-palette-hover-b
 .quasar-stepper { display: flex; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .quasar-stepper.is-vertical { flex-direction: column; }
 .quasar-step { flex: 1 1 0; min-width: 0; position: relative; }
-.quasar-step-body, .quasar-step-button { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 6px 8px; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
+.quasar-step-body, .quasar-step-button { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 6px 8px; border: 0; background: none; color: inherit; font: inherit; text-align: start; }
 .quasar-step-button { cursor: pointer; border-radius: 4px; }
 .quasar-step-button:hover { background: var(--quasar-palette-hover-background); color: var(--quasar-palette-hover-contrast-text); }
 .quasar-step-button:focus-visible { outline: 2px solid var(--quasar-palette-primary); outline-offset: 1px; }
@@ -2531,7 +2546,7 @@ label.quasar-multiselect-option:hover { background: var(--quasar-palette-hover-b
     border-radius: 4px;
     background: var(--quasar-palette-surface);
 }
-.quasar-reorder-item[draggable="true"] { cursor: grab; }
+.quasar-reorder-handle[draggable="true"] { cursor: grab; }
 .quasar-reorder-item.is-dragging { opacity: .5; }
 .quasar-reorder-item.is-over { border-color: var(--quasar-palette-primary); box-shadow: 0 -2px 0 var(--quasar-palette-primary) inset; }
 .quasar-reorder-handle { display: inline-flex; color: var(--quasar-palette-text-secondary); }
@@ -2543,15 +2558,17 @@ label.quasar-multiselect-option:hover { background: var(--quasar-palette-hover-b
 .quasar-carousel { display: grid; gap: 8px; min-width: 0; }
 .quasar-carousel:focus-visible { outline: 2px solid var(--quasar-palette-primary); outline-offset: 2px; border-radius: 4px; }
 .quasar-carousel-controls { display: flex; align-items: center; justify-content: center; gap: 12px; }
-.quasar-carousel-dots { display: inline-flex; gap: 6px; }
-.quasar-carousel-dot { width: 10px; height: 10px; padding: 0; border: 1px solid var(--quasar-palette-lines-inputs); border-radius: 50%; background: transparent; cursor: pointer; }
-.quasar-carousel-dot.is-active { background: var(--quasar-palette-primary); border-color: var(--quasar-palette-primary); }
+.quasar-carousel-dots { display: inline-flex; gap: 0; }
+/* The button is 24px square (the WCAG 2.2 target size); the 10px dot is drawn inside it. */
+.quasar-carousel-dot { position: relative; width: 24px; height: 24px; padding: 0; border: 0; background: transparent; cursor: pointer; }
+.quasar-carousel-dot::before { content: ""; position: absolute; inset: 7px; box-sizing: border-box; border: 1px solid var(--quasar-palette-lines-inputs); border-radius: 50%; background: transparent; }
+.quasar-carousel-dot.is-active::before { background: var(--quasar-palette-primary); border-color: var(--quasar-palette-primary); }
 .quasar-carousel-dot:focus-visible { outline: 2px solid var(--quasar-palette-primary); outline-offset: 2px; }
 
 /* Timeline */
 .quasar-timeline { margin: 0; padding: 0; list-style: none; }
 .quasar-timeline-item { position: relative; display: flex; gap: 12px; padding-bottom: 16px; }
-.quasar-timeline-item:not(:last-child)::before { content: ""; position: absolute; top: 20px; bottom: 0; left: 9px; width: 2px; background: var(--quasar-palette-lines-default); }
+.quasar-timeline-item:not(:last-child)::before { content: ""; position: absolute; top: 20px; bottom: 0; inset-inline-start: 9px; width: 2px; background: var(--quasar-palette-lines-default); }
 .quasar-timeline-marker {
     flex: 0 0 auto;
     display: inline-flex;
@@ -2587,8 +2604,8 @@ label.quasar-multiselect-option:hover { background: var(--quasar-palette-hover-b
 .quasar-table-columns-trigger { border-color: var(--quasar-palette-lines-inputs); font-size: 12px; }
 .quasar-table-columns-trigger .quasar-icon { width: 16px; height: 16px; }
 th.quasar-table-select, td.quasar-table-select { width: 36px; text-align: center; }
-tr.is-selected { background: color-mix(in srgb, var(--quasar-palette-primary) 10%, transparent); }
-tr.is-selected > :is(.quasar-table-pin-start, .quasar-table-pin-end) { background: color-mix(in srgb, var(--quasar-palette-primary) 10%, var(--quasar-palette-surface)); }
+table.quasar-table tr.is-selected { background: color-mix(in srgb, var(--quasar-palette-primary) 10%, transparent); }
+table.quasar-table tr.is-selected > :is(.quasar-table-pin-start, .quasar-table-pin-end) { background: color-mix(in srgb, var(--quasar-palette-primary) 10%, var(--quasar-palette-surface)); }
 .quasar-table-filter {
     display: block;
     width: 100%;
@@ -2652,7 +2669,11 @@ tr.is-selected > :is(.quasar-table-pin-start, .quasar-table-pin-end) { backgroun
 
 /* Text field extras */
 .quasar-input-counter { display: block; margin-top: 4px; text-align: end; font-size: 11px; color: var(--quasar-palette-text-secondary, inherit); font-variant-numeric: tabular-nums; }
-textarea.quasar-input-autogrow { field-sizing: content; min-height: 3lh; max-height: calc(var(--quasar-input-max-lines, 1000) * 1lh + 1.5em); resize: none; }
+textarea.quasar-input-autogrow { min-height: 3lh; }
+/* A browser that sizes the box to its text (field-sizing) needs no resize handle; one that does not keeps the handle. */
+@supports (field-sizing: content) {
+    textarea.quasar-input-autogrow { field-sizing: content; max-height: calc(var(--quasar-input-max-lines, 1000) * 1lh + 1.5em); resize: none; }
+}
 
 /* Dialog corner close button: for a dialog whose content has no frame with a close button of its own */
 .quasar-dialog-corner-close { position: absolute; top: 6px; inset-inline-end: 6px; z-index: 2; }
@@ -2782,11 +2803,27 @@ textarea.quasar-input-autogrow { field-sizing: content; min-height: 3lh; max-hei
     .quasar-tab[aria-selected="true"], .quasar-pagination-button.is-current, .quasar-calendar-day.is-selected,
     .quasar-colorpick-swatch.is-current, .quasar-step.is-current .quasar-step-marker, .quasar-tree-item.is-selected > .quasar-tree-row { outline: 2px solid Highlight; outline-offset: -2px; forced-color-adjust: none; background: Highlight; color: HighlightText; }
     .quasar-menu, .quasar-popover, .quasar-tip-text, .quasar-calendar, .quasar-dialog, .quasar-notice, .quasar-form-summary { border: 1px solid CanvasText; box-shadow: none; }
+    /* The shorthand above resets the severity bar to 1px: it stays 3px, and a text notice keeps only the bar. */
+    .quasar-notice, .quasar-form-summary { border-left-width: 3px; }
+    .quasar-notice-text { border-width: 0 0 0 3px; }
     .quasar-calendar-day.is-disabled { color: GrayText; }
-    .quasar-carousel-dot.is-active { background: Highlight; }
+    .quasar-carousel-dot.is-active::before { background: Highlight; }
     .quasar-slider input[type="range"], .quasar-range-track > input[type="range"] { forced-color-adjust: auto; }
     .quasar-range-track::before { background: ButtonText; }
     .quasar-notice-icon, .quasar-input-error { forced-color-adjust: auto; }
+    /* A switch is drawn with fills and a shadow only: give the track a border, and show on and off with Highlight and the thumb. */
+    .quasar-switch-track { forced-color-adjust: none; border: 1px solid ButtonText; background: Canvas; }
+    .quasar-switch-track::after { background: ButtonText; box-shadow: none; }
+    .quasar-switch input:checked + .quasar-switch-track { background: Highlight; border-color: Highlight; }
+    .quasar-switch input:checked + .quasar-switch-track::after { background: HighlightText; }
+    .quasar-switch input:focus-visible + .quasar-switch-track { outline-color: Highlight; }
+    /* A toggle group's selected option, a selected table row and a completed step were told apart by a fill or a colour only. */
+    .quasar-toggle-option { border: 1px solid ButtonText; }
+    .quasar-toggle-option.is-selected { forced-color-adjust: none; background: Highlight; border-color: Highlight; color: HighlightText; }
+    table.quasar-table tr.is-selected, table.quasar-table tr.is-selected > :is(td, th) { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+    table.quasar-table tr.is-selected a, table.quasar-table tr.is-selected button { color: HighlightText; }
+    .quasar-step.is-complete .quasar-step-marker { forced-color-adjust: none; border: 3px double Highlight; color: Highlight; }
+    .quasar-step.is-current.is-done .quasar-step-marker { box-shadow: none; border: 3px double HighlightText; }
 }
 
 /* Printing: the page content only, without navigation, floating panels or controls. */
@@ -2816,6 +2853,8 @@ textarea.quasar-input-autogrow { field-sizing: content; min-height: 3lh; max-hei
 .quasar-table-heading { position: relative; }
 .quasar-table-resize { padding: 0; border: 0; background: none; position: absolute; top: 0; inset-inline-end: -3px; z-index: 1; width: 7px; height: 100%; cursor: col-resize; touch-action: none; }
 .quasar-table-resize:hover, .quasar-table-resize:focus-visible { background: var(--quasar-palette-primary); opacity: .55; outline: none; }
+/* A finger needs a larger target than the 7px edge: 24px, centred a little towards the heading. */
+@media (pointer: coarse) { .quasar-table-resize { width: 24px; inset-inline-end: -8px; } }
 .quasar-table-rank { margin-inline-start: 2px; font-size: 9px; color: var(--quasar-palette-text-secondary); }
 @media (forced-colors: active) { .quasar-table-resize:hover, .quasar-table-resize:focus-visible { background: Highlight; opacity: 1; } }
 
@@ -2836,7 +2875,7 @@ textarea.quasar-input-autogrow { field-sizing: content; min-height: 3lh; max-hei
 .quasar-table-pin-start, .quasar-table-pin-end { position: sticky; z-index: 2; background: var(--quasar-palette-surface); }
 .quasar-table-pin-start { inset-inline-start: 0; }
 .quasar-table-pin-end { inset-inline-end: 0; }
-thead .quasar-table-pin-start, thead .quasar-table-pin-end { z-index: 3; }
+.quasar-table thead .quasar-table-pin-start, .quasar-table thead .quasar-table-pin-end { z-index: 3; }
 /* The heading rules set position and z-index with more weight than the pin classes, so a pinned heading restates both:
    it stays in place while the row scrolls sideways, and stays above the pinned body cells under a fixed header. */
 .quasar-table th:is(.quasar-table-pin-start, .quasar-table-pin-end) { position: sticky; }
@@ -2853,6 +2892,10 @@ thead .quasar-table-pin-start, thead .quasar-table-pin-end { z-index: 3; }
 select.quasar-table-filter { width: 100%; box-sizing: border-box; }
 @media (prefers-reduced-motion: no-preference) {
     .quasar-table-changed { animation: quasar-cell-flash 1.4s ease-out; }
+    /* A pinned cell is opaque (it covers the cells scrolling under it), so its flash runs from a tint over the surface back to
+       the surface, never to transparent. */
+    .quasar-table-pin-start.quasar-table-changed, .quasar-table-pin-end.quasar-table-changed { animation-name: quasar-cell-flash-pinned; }
+    .quasar-table-pin-start.quasar-table-changed-b, .quasar-table-pin-end.quasar-table-changed-b { animation-name: quasar-cell-flash-pinned-b; }
 }
 @media (prefers-reduced-motion: reduce) {
     .quasar-table-changed { box-shadow: inset 0 0 0 2px var(--quasar-palette-primary); }
@@ -2860,6 +2903,14 @@ select.quasar-table-filter { width: 100%; box-sizing: border-box; }
 @keyframes quasar-cell-flash {
     from { background: color-mix(in srgb, var(--quasar-palette-primary) 30%, transparent); }
     to { background: transparent; }
+}
+@keyframes quasar-cell-flash-pinned {
+    from { background: color-mix(in srgb, var(--quasar-palette-primary) 30%, var(--quasar-palette-surface)); }
+    to { background: var(--quasar-palette-surface); }
+}
+@keyframes quasar-cell-flash-pinned-b {
+    from { background: color-mix(in srgb, var(--quasar-palette-primary) 30%, var(--quasar-palette-surface)); }
+    to { background: var(--quasar-palette-surface); }
 }
 [data-quasar-cellnav] [data-quasar-cell-active]:focus-visible { outline: 2px solid var(--quasar-palette-primary); outline-offset: -2px; }
 .quasar-window-spacer > td, .quasar-window-spacer > th { padding: 0; border: 0; }
@@ -3276,7 +3327,9 @@ label.quasar-choice.quasar-switch.is-label-top > .quasar-switch-track { order: 1
 .quasar-listbox-option.is-active { outline: 2px solid var(--quasar-palette-primary); outline-offset: -2px; }
 .quasar-listbox-option.is-selected { background: color-mix(in srgb, var(--quasar-palette-primary) 14%, transparent); font-weight: 600; }
 .quasar-listbox-option.is-selected::after { content: "\2713"; content: "\2713" / ""; margin-inline-start: auto; color: var(--quasar-palette-primary); }
-.quasar-listbox-option.is-disabled { opacity: var(--quasar-listbox-disabled-opacity, .5); cursor: default; background: none; color: inherit; }
+.quasar-listbox-option.is-disabled { opacity: var(--quasar-listbox-disabled-opacity, .5); cursor: default; color: inherit; }
+/* A disabled option does not light up under the pointer, but a selected one keeps its tint. */
+.quasar-listbox-option.is-disabled:not(.is-selected) { background: none; }
 .quasar-listbox-spacer { margin: 0; padding: 0; list-style: none; }
 .quasar-listbox-empty { margin: 0; padding: var(--quasar-listbox-empty-padding, 6px 8px); font-size: var(--quasar-listbox-font-size, 12px); color: var(--quasar-palette-text-secondary); }
 .quasar-listbox.is-disabled .quasar-listbox-list { opacity: var(--quasar-listbox-disabled-opacity, .5); }

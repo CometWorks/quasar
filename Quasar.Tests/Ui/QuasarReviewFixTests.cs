@@ -16,6 +16,12 @@ public sealed class QuasarReviewFixTests
 
     private sealed record GridRow(string Name);
 
+    // A row without value equality, so only its key (and not an equal copy) can find it again.
+    private sealed class KeyedRow(string name)
+    {
+        public string Name { get; } = name;
+    }
+
     private sealed class Identity : ComponentBase
     {
         public static int Created;
@@ -68,7 +74,7 @@ public sealed class QuasarReviewFixTests
         QuasarOption<int?>[] items = [new(1, "Alpha"), new(2, "Beta")];
 
         // The pause runs on a fake clock, moved past it, so the commit has really happened before the check.
-        var committed = new List<int?>();
+        var committed = new QuasarSyncList<int?>();
         await using var context = QuasarFieldClock.Context(out var time);
         using var cut = context.Render<QuasarCombobox<int?>>(p => p
             .Add(x => x.Items, items)
@@ -77,12 +83,13 @@ public sealed class QuasarReviewFixTests
         // The input event waits for the list's search pause, which is on the same fake clock, so its task is kept while the
         // clock moves past both pauses.
         var typing = cut.Find("input").InputAsync("Al");
+        await QuasarFieldClock.SettleAsync(cut);
         time.Advance(TimeSpan.FromSeconds(1));
         await typing.WaitAsync(QuasarTestWait.Gate, TimeProvider.System);
-        await QuasarFieldClock.SettleAsync(cut);
+        await QuasarFieldClock.DrainAsync(cut);
 
         // "Al" matches no option, so no value is raised, and the text being typed stays.
-        Assert.Empty(committed);
+        Assert.Equal(0, committed.Count);
         Assert.Equal("Al", cut.Find("input").GetAttribute("value"));
         Assert.Contains("Choose one of the options.", cut.Markup, StringComparison.Ordinal);
     }
@@ -90,8 +97,8 @@ public sealed class QuasarReviewFixTests
     [Fact]
     public async Task PlayResumesTheSlideshowEvenWhileThePointerIsStillOnTheButton()
     {
-        // The slideshow's clock is a fake one that never moves, so no real timer is waiting.
-        await using var context = QuasarFieldClock.Context(out _);
+        // The slideshow's clock is a fake one that moves only when the test moves it.
+        await using var context = QuasarFieldClock.Context(out var time);
         using var cut = context.Render<QuasarCarousel<string>>(p => p
             .Add(x => x.Label, "Gallery")
             .Add(x => x.AutoPlayMilliseconds, 600_000)
@@ -101,9 +108,18 @@ public sealed class QuasarReviewFixTests
         Assert.Equal("polite", cut.Find(".quasar-carousel-viewport").GetAttribute("aria-live"));
 
         await cut.Find("[aria-label='Pause slideshow']").ClickAsync();
-        await cut.Find("[aria-label='Start slideshow']").ClickAsync();
 
+        // Paused: a whole pause of the clock changes no slide (the control for the step below).
+        time.Advance(TimeSpan.FromMilliseconds(600_000));
+        await QuasarFieldClock.DrainAsync(cut);
+        Assert.Contains("is-active", cut.FindAll(".quasar-carousel-dot")[0].ClassName, StringComparison.Ordinal);
+
+        await cut.Find("[aria-label='Start slideshow']").ClickAsync();
         Assert.Equal("off", cut.Find(".quasar-carousel-viewport").GetAttribute("aria-live"));
+
+        // Playing again with the pointer still on the carousel: the next pause of the clock moves to the next slide.
+        time.Advance(TimeSpan.FromMilliseconds(600_000));
+        await cut.WaitForAssertionAsync(() => Assert.Contains("is-active", cut.FindAll(".quasar-carousel-dot")[1].ClassName, StringComparison.Ordinal));
     }
 
     [Fact]
@@ -138,7 +154,7 @@ public sealed class QuasarReviewFixTests
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         using var cut = context.Render<QuasarNumberField<int>>(p => p
             .Add(x => x.Value, value)
-            .Add(x => x.Culture, CultureInfo.GetCultureInfo("de-DE"))
+            .Add(x => x.Culture, QuasarTestCultures.Get("de-DE"))
             .Add(x => x.ValueChanged, EventCallback.Factory.Create<int>(this, next => value = next)));
 
         await cut.Find("input").ChangeAsync("1,5");
@@ -177,7 +193,7 @@ public sealed class QuasarReviewFixTests
     }
 
     [Fact]
-    public async Task CalendarStopsAtTheLastDateInsteadOfThrowing()
+    public async Task CalendarStopsAtTheFirstDateInsteadOfThrowing()
     {
         await using var context = new BunitContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
@@ -186,6 +202,20 @@ public sealed class QuasarReviewFixTests
         await cut.Find("button[aria-label='Previous month']").ClickAsync();
         await cut.Find("table").KeyDownAsync(new KeyboardEventArgs { Key = "ArrowLeft" });
         await cut.Find("table").KeyDownAsync(new KeyboardEventArgs { Key = "PageUp", ShiftKey = true });
+
+        Assert.NotEmpty(cut.FindAll(".quasar-calendar-day"));
+    }
+
+    [Fact]
+    public async Task CalendarStopsAtTheLastDateInsteadOfThrowing()
+    {
+        await using var context = new BunitContext();
+        context.JSInterop.Mode = JSRuntimeMode.Loose;
+        using var cut = context.Render<QuasarCalendar>(p => p.Add(x => x.Value, DateOnly.MaxValue));
+
+        await cut.Find("button[aria-label='Next month']").ClickAsync();
+        await cut.Find("table").KeyDownAsync(new KeyboardEventArgs { Key = "ArrowRight" });
+        await cut.Find("table").KeyDownAsync(new KeyboardEventArgs { Key = "PageDown", ShiftKey = true });
 
         Assert.NotEmpty(cut.FindAll(".quasar-calendar-day"));
     }
@@ -303,9 +333,9 @@ public sealed class QuasarReviewFixTests
     [Fact]
     public async Task AnEditedRowIsFoundByItsKeyEvenWhenAReloadReturnsNewObjects()
     {
-        var rows = new List<GridRow> { new("Alpha"), new("Bravo") };
+        var rows = new List<KeyedRow> { new("Alpha"), new("Bravo") };
         await using var context = new BunitContext();
-        using var cut = context.Render<QuasarDataGrid<GridRow>>(p => p
+        using var cut = context.Render<QuasarDataGrid<KeyedRow>>(p => p
             .Add(x => x.Items, rows)
             .Add(x => x.RowKey, row => row.Name)
             .Add(x => x.RowTemplate, row => builder =>
@@ -321,7 +351,7 @@ public sealed class QuasarReviewFixTests
                 builder.CloseElement();
             }));
 
-        await cut.InvokeAsync(() => cut.Instance.BeginEditAsync(new GridRow("Bravo")));
+        await cut.InvokeAsync(() => cut.Instance.BeginEditAsync(new KeyedRow("Bravo")));
 
         Assert.Contains("Editing Bravo", cut.Markup, StringComparison.Ordinal);
         Assert.DoesNotContain("Editing Alpha", cut.Markup, StringComparison.Ordinal);

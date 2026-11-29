@@ -1,13 +1,18 @@
 @namespace Quasar.Ui.Components
+@inherits QuasarStyledComponent
 @using Quasar.Ui
+@using Microsoft.JSInterop
 @inject IJSRuntime JS
 @inject IQuasarToastService Toasts
 
+@* The extra attributes come first on the wrapper, so its own class wins over a class passed as an attribute. *@
 @if (!string.IsNullOrWhiteSpace(Value))
 {
-    <span class="@RootClass">
+    <span @attributes="AdditionalAttributes" class="@RootClass">
         <span class="@TextClassName" title="@(ShowValueTooltip ? ResolvedValueTooltip : null)">@ResolvedDisplayValue</span>
         <QuasarIconButton Label="@Label" Icon="@QuasarIcons.ContentCopy" Class="quasar-copyable-path-button" OnClick="CopyAsync" />
+        @* Read out beside the toast, which a modal dialog hides from assistive technology. *@
+        <span class="quasar-sr-only" role="status">@_status</span>
     </span>
 }
 
@@ -36,9 +41,6 @@
     /// <summary>Toast shown when the browser refuses the copy.</summary>
     [Parameter] public string FailureMessage { get; set; } = "Copy failed - select and copy the path manually.";
 
-    /// <summary>Additional class applied to the wrapper.</summary>
-    [Parameter] public string? Class { get; set; }
-
     /// <summary>Additional class applied to the path text.</summary>
     [Parameter] public string? TextClass { get; set; }
 
@@ -50,10 +52,33 @@
 
     private string ResolvedValueTooltip => string.IsNullOrWhiteSpace(ValueTooltip) ? Value : ValueTooltip;
 
+    private string? _status;
+
     private async Task CopyAsync()
     {
-        var copied = await JS.InvokeAsync<bool>("quasarUi.copyText", Value);
-        Toasts.Add(copied ? SuccessMessage : FailureMessage, copied ? QuasarSeverity.Info : QuasarSeverity.Warning);
+        var copied = false;
+        try
+        {
+            copied = await JS.InvokeAsync<bool>("quasarUi.copyText", CancellationToken.None, Value);
+        }
+        catch (Exception ex) when (ex is JSException or InvalidOperationException or JSDisconnectedException or OperationCanceledException)
+        {
+            // A missing script, a disconnected circuit or a browser refusal is a failed copy, not a crash.
+            Warnings.Once("copy", "Quasar QuasarCopyablePath: the browser copy call failed (" + ex.GetType().Name + ").");
+        }
+
+        var status = copied ? SuccessMessage : FailureMessage;
+        if (string.Equals(_status, status, StringComparison.Ordinal))
+        {
+            // The same text again changes nothing in the page, so a screen reader would say nothing: the status is drawn empty
+            // first, and filled by the render that follows.
+            _status = null;
+            StateHasChanged();
+            await Task.Yield();
+        }
+
+        _status = status;
+        Toasts.Add(status, copied ? QuasarSeverity.Info : QuasarSeverity.Warning);
     }
 
     private static string Join(string first, string? second) =>

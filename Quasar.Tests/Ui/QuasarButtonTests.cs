@@ -71,14 +71,15 @@ public sealed class QuasarButtonTests
     }
 
     [Fact]
-    public void LoadingShowsASpinnerAndDisablesTheButton()
+    public void LoadingShowsASpinnerAndMakesTheButtonAriaDisabledWithoutTakingItsFocus()
     {
         using var context = new BunitContext();
         using var cut = context.Render<QuasarButton>(parameters => parameters
             .Add(p => p.Loading, true));
 
         var button = cut.Find("button");
-        Assert.True(button.HasAttribute("disabled"));
+        Assert.False(button.HasAttribute("disabled"));
+        Assert.Equal("true", button.GetAttribute("aria-disabled"));
         Assert.Equal("true", button.GetAttribute("aria-busy"));
         Assert.NotNull(cut.Find(".quasar-button-spinner"));
     }

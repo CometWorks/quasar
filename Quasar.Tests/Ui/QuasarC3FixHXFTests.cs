@@ -58,11 +58,7 @@ public sealed class QuasarC3FixHXFTests
         await cut.WaitForAssertionAsync(() => Assert.Contains(
             context.JSInterop.Invocations,
             call => call.Identifier == "quasarUi.readLocal" && Equals(call.Arguments[0], "quasar-table:" + key)));
-        for (var hop = 0; hop < 5; hop++)
-        {
-            await Task.Yield();
-            await cut.InvokeAsync(() => Task.CompletedTask);
-        }
+        await QuasarFieldClock.DrainAsync(cut);
 
         return cut;
     }
@@ -70,8 +66,14 @@ public sealed class QuasarC3FixHXFTests
     // What the grid writes back after the user sorts: only what it took from the saved view.
     private static async Task<JsonElement> NextSaveAsync(BunitContext context, IRenderedComponent<QuasarDataGrid<Server>> cut, string key)
     {
+        static bool IsSave(JSRuntimeInvocation call, string key) => call.Identifier == "quasarUi.writeLocal" && Equals(call.Arguments[0], "quasar-table:" + key);
+
+        var before = context.JSInterop.Invocations.Count(call => IsSave(call, key));
         await cut.Find("th button.quasar-table-sort").ClickAsync();
-        var write = context.JSInterop.Invocations.Last(call => call.Identifier == "quasarUi.writeLocal" && Equals(call.Arguments[0], "quasar-table:" + key));
+
+        // The save the click caused: wait until a write after the click exists, then take the last one.
+        await cut.WaitForAssertionAsync(() => Assert.True(context.JSInterop.Invocations.Count(call => IsSave(call, key)) > before));
+        var write = context.JSInterop.Invocations.Last(call => IsSave(call, key));
         using var document = JsonDocument.Parse((string)write.Arguments[1]!);
         return document.RootElement.Clone();
     }

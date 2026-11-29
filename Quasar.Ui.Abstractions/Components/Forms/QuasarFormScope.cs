@@ -34,19 +34,36 @@ public sealed class QuasarFormScope
     /// <summary>
     /// Validates every registered form, one after the other, and returns the first form that is not valid,
     /// or <see langword="null"/> when all of them are. Every form is validated even after one fails, so each shows its
-    /// errors (and its summary, when it has one) after the same press.
+    /// errors (and its summary, when it has one) after the same press. A form inside another registered form is checked as
+    /// part of that form, once, so its rule runs once; when it is not valid the form around it is the one returned.
     /// </summary>
     public async ValueTask<QuasarForm?> ValidateAsync()
     {
         QuasarForm? firstInvalid = null;
-        foreach (var form in _forms.ToArray())
+        var forms = _forms.ToArray();
+        foreach (var form in forms)
         {
+            // The outer form validates the forms inside it as part of its own pass: they stand in its list of fields.
+            if (IsInsideOneOf(form, forms))
+                continue;
+
             // A form whose values kept changing while it was checked is not known to be valid.
             if (await form.ValidateSettledAsync() != true)
                 firstInvalid ??= form;
         }
 
         return firstInvalid;
+    }
+
+    private static bool IsInsideOneOf(QuasarForm form, QuasarForm[] forms)
+    {
+        for (var outer = form.ParentForm; outer is not null; outer = outer.ParentForm)
+        {
+            if (Array.IndexOf(forms, outer) >= 0)
+                return true;
+        }
+
+        return false;
     }
 
     internal void Register(QuasarForm form)

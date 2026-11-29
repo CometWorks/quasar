@@ -5,8 +5,7 @@
           id="@FieldId"
           class="@FieldClass quasar-fieldset quasar-date-range"
           aria-busy="@(IsValidating ? "true" : null)"
-          aria-describedby="@DescribedBy"
-          aria-invalid="@(Errors.Count > 0 ? "true" : null)">
+          aria-describedby="@DescribedBy">
     @if (!string.IsNullOrWhiteSpace(Label))
     {
         <legend class="quasar-input-label">
@@ -14,6 +13,7 @@
             @if (Required)
             {
                 <span class="quasar-input-required" aria-hidden="true">*</span>
+                <span class="quasar-sr-only">@QuasarRequiredText.RequiredWord</span>
             }
         </legend>
     }
@@ -47,6 +47,20 @@
     private QuasarValidator<QuasarDateRange>? _custom;
     private QuasarTemporalField<DateOnly>? _startField;
     private QuasarTemporalField<DateOnly>? _endField;
+
+    // The two date inputs are marked invalid while the range is, so a screen reader that lands on one hears it. Done after
+    // the draw because the inputs are children, and a change draws them once more.
+    /// <inheritdoc />
+    protected override void OnAfterRender(bool firstRender)
+    {
+        var invalid = Errors.Count > 0;
+        _startField?.SetOuterInvalid(invalid);
+        _endField?.SetOuterInvalid(invalid);
+    }
+
+    // A radio group's legend, a rating, a toggle group and the multiple-choice button have a fallback name ("Options", "Rating",
+    // "Choices"), the date range names its two dates and the range slider names its thumbs, so none needs a Label to be named.
+    internal override bool NeedsAccessibleName => false;
 
     // The two dates do not report to the form, so a validation (the form's submit) first commits a date the user emptied
     // and has not left yet: the range is then checked, and submitted, without it.

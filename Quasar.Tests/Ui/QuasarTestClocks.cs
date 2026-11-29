@@ -21,8 +21,29 @@ internal static class QuasarFieldClock
         return context;
     }
 
-    /// <summary>Lets the renderer run what a timer queued before this call.</summary>
+    /// <summary>
+    /// One dispatcher turn: the renderer runs the work already queued on it, and nothing more. It is enough for a handler that
+    /// finishes inside one turn; it does not wait for work that needs a second turn, so a check that something did not
+    /// happen uses <see cref="DrainAsync{T}"/> or waits for a signal the test owns.
+    /// </summary>
     public static Task SettleAsync<T>(IRenderedComponent<T> cut) where T : IComponent => cut.InvokeAsync(() => { });
+
+    /// <summary>
+    /// A fixed number of yields and dispatcher turns, long enough for any chain of continuations the kit's handlers make
+    /// today. It is the one place that decides the number, for a negative check ("nothing was raised", "no second load"). A
+    /// negative check also needs a positive control that finishes through the same drain, so a chain longer than the number
+    /// is noticed.
+    /// </summary>
+    public static async Task DrainAsync<T>(IRenderedComponent<T> cut) where T : IComponent
+    {
+        for (var turn = 0; turn < DrainTurns; turn++)
+        {
+            await Task.Yield();
+            await cut.InvokeAsync(() => { });
+        }
+    }
+
+    private const int DrainTurns = 20;
 }
 
 /// <summary>A fake clock that counts the timers made on it, so a test moves it only once the code under test waits on it.</summary>

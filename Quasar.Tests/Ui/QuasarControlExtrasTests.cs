@@ -251,6 +251,7 @@ public sealed class QuasarControlExtrasTests
     public void SkeletonTableDrawsTheRequestedGridAndIsAnnounced()
     {
         using var context = new BunitContext();
+        context.Renderer.SetRendererInfo(new RendererInfo("WebAssembly", true));
         using var cut = context.Render<QuasarSkeletonTable>(p => p
             .Add(x => x.Rows, 3)
             .Add(x => x.Columns, 5));
@@ -264,6 +265,7 @@ public sealed class QuasarControlExtrasTests
     public void SkeletonTableClampsAbsurdSizes()
     {
         using var context = new BunitContext();
+        context.Renderer.SetRendererInfo(new RendererInfo("WebAssembly", true));
         using var cut = context.Render<QuasarSkeletonTable>(p => p
             .Add(x => x.Rows, 100_000)
             .Add(x => x.Columns, 100_000));

@@ -10,12 +10,18 @@
             @if (Required)
             {
                 <span class="quasar-input-required" aria-hidden="true">*</span>
+                @if (InvalidValue is not null)
+                {
+                    @* aria-required is not allowed on role slider, so the label says it. *@
+                    <span class="quasar-sr-only">@QuasarRequiredText.RequiredWord</span>
+                }
             }
         </label>
     }
 
     <div class="quasar-slider-row @(Ticks > 0 ? "has-ticks" : null) @(Vertical ? "is-vertical" : null)" style="@TickStyle">
-        <input id="@FieldId"
+        <input @attributes="AdditionalAttributes"
+               id="@FieldId"
                type="range"
                aria-orientation="@(Vertical ? "vertical" : null)"
                min="@Number(Min)"
@@ -24,13 +30,13 @@
                value="@Number(DisplayValue)"
                disabled="@(Disabled || ReadOnly)"
                aria-invalid="@(Errors.Count > 0 ? "true" : null)"
+               aria-valuetext="@ValueText"
                aria-describedby="@DescribedBy"
                data-quasar-slider
                data-unit="@Unit"
                @oninput="InputHandler"
                @onchange="OnChangeAsync"
-               @onblur="OnBlurAsync"
-               @attributes="AdditionalAttributes" />
+               @onblur="OnBlurAsync" />
         @if (ShowValue)
         {
             <output @key="DisplayValue" class="quasar-slider-value" for="@FieldId">@Number(DisplayValue)@Unit</output>
@@ -41,6 +47,27 @@
 </div>
 
 @code {
+    /// <summary>
+    /// A value the page counts as not chosen yet, for example the position the slider starts at. A slider always has a value, so
+    /// <see cref="QuasarFieldBase{T}.Required"/> does not look for a missing one: with this set, a required slider is
+    /// invalid only while it stands on this value (within half a <see cref="Step"/>, so a value that floating-point arithmetic
+    /// moved by a hair still counts), and the user must move it. <see langword="null"/>, the default, means no
+    /// value is invalid and <c>Required</c> checks nothing. The required message is shown once the user has changed or left the slider, or the form has validated; until then the slider is invalid but shows no message.
+    /// </summary>
+    [Parameter] public double? InvalidValue { get; set; }
+
+    /// <inheritdoc />
+    protected override bool IsEmpty(double value) =>
+        InvalidValue is { } invalid
+        && OnSameStep(Math.Clamp(value, Math.Min(Min, Max), Math.Max(Min, Max)), Math.Clamp(invalid, Math.Min(Min, Max), Math.Max(Min, Max)), Step);
+
+    // Whether two slider positions are the same stop: closer than half a step, or, without a usable step, equal up to rounding.
+    internal static bool OnSameStep(double first, double second, double step)
+    {
+        var tolerance = step > 0 && double.IsFinite(step) ? step / 2 : 1e-9 * Math.Max(1, Math.Max(Math.Abs(first), Math.Abs(second)));
+        return Math.Abs(first - second) < tolerance;
+    }
+
     /// <summary>The smallest value.</summary>
     [Parameter] public double Min { get; set; }
 
@@ -83,6 +110,10 @@
 
     // A browser keeps the thumb inside the range, so the text shows the same value.
     private double DisplayValue => Math.Clamp(CurrentValue, Math.Min(Min, Max), Math.Max(Min, Max));
+
+    // What a screen reader says for the value: the number and its unit. Without a unit the browser's own number is right, so
+    // none is drawn. The page's script keeps it in step with the thumb while it moves.
+    private string? ValueText => string.IsNullOrEmpty(Unit) ? null : Number(DisplayValue) + Unit;
 
     private static string Number(double value) => (value == 0 ? 0 : value).ToString("R", CultureInfo.InvariantCulture);
 

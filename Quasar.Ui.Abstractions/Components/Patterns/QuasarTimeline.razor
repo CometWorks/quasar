@@ -1,6 +1,6 @@
 @namespace Quasar.Ui.Components
 
-<ol class="quasar-timeline @Class" aria-label="@Label" @attributes="AdditionalAttributes">@ChildContent</ol>
+<ol class="quasar-timeline @Class" role="list" aria-label="@Label" @attributes="OwnedAttributes">@ChildContent</ol>
 
 @code {
     /// <summary>The events, as <see cref="QuasarTimelineItem"/> elements in order.</summary>
@@ -15,4 +15,14 @@
     /// <summary>Additional attributes forwarded to the list.</summary>
     [Parameter(CaptureUnmatchedValues = true)]
     public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+
+    // The list's own role and name win over extra attributes of the same name; a name is the page's own only when Label is not set.
+    private IReadOnlyDictionary<string, object>? OwnedAttributes
+    {
+        get
+        {
+            var attributes = QuasarAttributes.WithoutName(AdditionalAttributes, "role");
+            return Label is null ? attributes : QuasarAttributes.WithoutName(attributes, "aria-label");
+        }
+    }
 }

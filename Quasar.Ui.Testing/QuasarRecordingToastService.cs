@@ -6,7 +6,7 @@ namespace Quasar.Ui.Testing;
 /// the <see cref="TimeProvider"/> registered in the context's services (for example a fake clock), otherwise
 /// <see cref="TimeProvider.System"/>.
 /// </summary>
-public sealed class RecordingToastService : IQuasarToastService
+public sealed class QuasarRecordingToastService : IQuasarToastService
 {
     private const int MaxMessageLength = 1_000;
 
@@ -17,13 +17,13 @@ public sealed class RecordingToastService : IQuasarToastService
     private readonly Func<TimeProvider> _clock;
 
     /// <summary>Creates the service. Toast creation times come from <see cref="TimeProvider.System"/>.</summary>
-    public RecordingToastService()
+    public QuasarRecordingToastService()
         : this(static () => TimeProvider.System)
     {
     }
 
     // QuasarUiTestContext passes its services' clock, read when a toast is added.
-    internal RecordingToastService(Func<TimeProvider> clock) => _clock = clock;
+    internal QuasarRecordingToastService(Func<TimeProvider> clock) => _clock = clock;
 
     /// <inheritdoc />
     public event Action? Changed;
