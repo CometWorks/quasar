@@ -102,7 +102,7 @@
                             </div>
                         </details>
                 }
-                <ClusterPluginConfigurationPanel @key="(Cluster.UniqueName, Cluster.PreparationRevision)" UniqueName="@Cluster.UniqueName" />
+                <p>Plugin configuration for all nodes is on the <a href="@($"plugins?cluster={Uri.EscapeDataString(Cluster.UniqueName)}")">Plugins</a> page.</p>
                 <details class="quasar-details"><summary>Advanced cluster controls</summary>
                 <div class="quasar-stack">
                 @if (Cluster.GoalOn && Cluster.HasGateway)

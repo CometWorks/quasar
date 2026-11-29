@@ -113,7 +113,7 @@ aligned control heights. Multiline inputs retain their own sizing.
 - Cluster overview/configuration links and administration controls, including
   settings, staged profiles, diagnostics, exports, handover, and capacity edits.
   The embedded PluginSdk configuration renderer still uses legacy controls.
-- Cluster detail navigation groups Overview, Nodes & players, Mods & plugins,
+- Cluster detail navigation groups Overview, Nodes & players, Partitions, Events,
   Maintenance and Settings. The native live health map uses SVG connections,
   resource bars, coverage-aware totals and service addresses. Existing lifecycle
   commands, confirmations and permissions are retained. See

@@ -1,12 +1,13 @@
 @using MudBlazor
 @using Microsoft.JSInterop
 @using Quasar.Client.Fleet
+@using Quasar.Client.Clusters
 @implements IDisposable
 @inject DashboardSdk Sdk
 
 <DashboardPageHeading Section="Operations">
     <Title>Plugin configuration</Title>
-    <Description>Live configuration for plugins that expose a Quasar config provider.</Description>
+    <Description>Live configuration for plugins that expose a Quasar config provider. A cluster is configured once for all its nodes.</Description>
 </DashboardPageHeading>
 
 @if (_error is not null) { <MudAlert Severity="Severity.Error">@_error</MudAlert> }
@@ -14,19 +15,20 @@
 {
     @if (_error is null) { <MudProgressLinear Indeterminate="true" aria-label="Loading plugins" /> }
 }
-else if (_state.Agents.Length == 0)
+else if (_state.Agents.Length == 0 && _state.Clusters.Length == 0)
 {
     <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
-        No connected server is exposing editable plugin configuration.
+        No connected server or deployed cluster is exposing editable plugin configuration.
     </MudAlert>
 }
 else
 {
     var selectedAgent = SelectedAgent;
+    var selectedCluster = SelectedCluster;
 
     <MudSelect T="string"
                Label="Server"
-               Value="@selectedAgent?.Id"
+               Value="@SelectedKey"
                ValueChanged="HandleConfigAgentChanged"
                Variant="Variant.Outlined"
                Dense="true"
@@ -34,7 +36,11 @@ else
                Style="max-width: 24rem;">
         @foreach (var agent in _state!.Agents)
         {
-            <MudSelectItem T="string" Value="@agent.Id">@agent.Name</MudSelectItem>
+            <MudSelectItem T="string" Value="@AgentKey(agent)">@agent.Name</MudSelectItem>
+        }
+        @foreach (var cluster in _state.Clusters)
+        {
+            <MudSelectItem T="string" Value="@ClusterKey(cluster)">@cluster.Name (cluster)</MudSelectItem>
         }
     </MudSelect>
 
@@ -56,22 +62,8 @@ else
                             // plugin's editor mounted at once is too many DOM nodes.
                             @if (_state.CanEdit)
                             {
-                            @if (selectedAgent.ClusterId is not null)
-                            {
-                                <MudAlert Severity="Severity.Info">
-                                    Plugin configuration is managed for the whole cluster.
-                                    Open the cluster's plugin settings to use the configuration editor and stage changes for all nodes.
-                                </MudAlert>
-                                <MudButton Href="@($"clusters/{Uri.EscapeDataString(selectedAgent.ClusterId)}#cluster-settings")"
-                                           Variant="Variant.Outlined" Color="Color.Primary" Class="mt-3">
-                                    Open cluster plugin settings
-                                </MudButton>
-                            }
-                            else
-                            {
                                 <LivePluginEditor @key="(selectedAgent.Id, selectedAgent.ConnectionId, plugin.Id)"
                                     Selection="@(new(selectedAgent.Id, selectedAgent.ConnectionId, plugin.Id))" DisplayName="@plugin.Name" Revision="_state.ConfigRevision" />
-                            }
                             }
                             else
                             {
@@ -81,6 +73,44 @@ else
                     </MudExpansionPanel>
                 }
             </MudExpansionPanels>
+        </section>
+    }
+    else if (selectedCluster is not null)
+    {
+        var clusterLink = $"clusters/{Uri.EscapeDataString(selectedCluster.UniqueName)}";
+        <section class="quasar-panel quasar-card-content quasar-stack server-card">
+            <div>
+                <h2 class="quasar-text quasar-type-h6">@selectedCluster.Name</h2>
+                <p class="quasar-muted quasar-caption">Cluster · @selectedCluster.ConnectedNodes @(selectedCluster.ConnectedNodes == 1 ? "node" : "nodes") connected</p>
+            </div>
+            <p class="quasar-muted">
+                Every node in the cluster runs the same plugin configuration. Saving stages a pending update for all nodes;
+                apply it from <a href="@($"{clusterLink}#cluster-configuration")">Maintenance</a> during full downtime.
+            </p>
+            @if (selectedCluster.Plugins.Length == 0)
+            {
+                <p>No editable plugin configurations are available in the saved preparation. Complete guided setup or prepare an imported deployment first.</p>
+            }
+            @foreach (var plugin in selectedCluster.Plugins)
+            {
+                var pluginId = plugin.PluginId + "/" + plugin.ConfigType;
+                <QuasarDisclosure @key="pluginId" Summary="@plugin.Name"
+                                  Open="@(_expandedConfigPluginId == pluginId)"
+                                  OpenChanged="expanded => HandleConfigPanelToggled(pluginId, expanded)">
+                    @if (_expandedConfigPluginId == pluginId)
+                    {
+                        @if (selectedCluster.CanEdit)
+                        {
+                            <ClusterPluginEditor @key="(selectedCluster.UniqueName, pluginId)"
+                                UniqueName="@selectedCluster.UniqueName" Plugin="plugin" Revision="@selectedCluster.Revision" />
+                        }
+                        else
+                        {
+                            <p class="quasar-muted">Cluster plugin configuration requires cluster management access because it may contain credentials.</p>
+                        }
+                    }
+                </QuasarDisclosure>
+            }
         </section>
     }
 }
@@ -94,13 +124,25 @@ else
 
 
 @code {
+    /// <summary>Unique name of a cluster to select first, for links from the cluster page.</summary>
+    [Parameter] public string? Cluster { get; set; }
+
     private readonly CancellationTokenSource _stop = new();
     private LivePlugins? _state;
     private string? _selected, _expandedConfigPluginId, _error;
-    private ConfigAgent? SelectedAgent => _state?.Agents.FirstOrDefault(a => a.Id == _selected) ?? _state?.Agents.FirstOrDefault();
+
+    private static string AgentKey(ConfigAgent agent) => "agent:" + agent.Id;
+    private static string ClusterKey(ConfigCluster cluster) => "cluster:" + cluster.UniqueName;
+    private string? SelectedKey => _state is null ? null
+        : _state.Agents.Select(AgentKey).Concat(_state.Clusters.Select(ClusterKey))
+            .FirstOrDefault(key => string.Equals(key, _selected, StringComparison.OrdinalIgnoreCase))
+          ?? _state.Agents.Select(AgentKey).Concat(_state.Clusters.Select(ClusterKey)).FirstOrDefault();
+    private ConfigAgent? SelectedAgent => _state?.Agents.FirstOrDefault(a => AgentKey(a) == SelectedKey);
+    private ConfigCluster? SelectedCluster => _state?.Clusters.FirstOrDefault(c => ClusterKey(c) == SelectedKey);
 
     protected override async Task OnInitializedAsync()
     {
+        if (!string.IsNullOrWhiteSpace(Cluster)) _selected = "cluster:" + Cluster;
         await RefreshAsync();
         if (!_stop.IsCancellationRequested) _ = PollAsync(_stop.Token);
     }
@@ -123,9 +165,9 @@ else
     {
         try
         {
-            var previous = SelectedAgent;
+            var previous = (SelectedKey, SelectedAgent?.ConnectionId);
             _state = await Sdk.RequestAsync<LivePlugins>("liveplugins.list", token: _stop.Token);
-            if (previous?.ConnectionId != SelectedAgent?.ConnectionId) _expandedConfigPluginId = null;
+            if (previous != (SelectedKey, SelectedAgent?.ConnectionId)) _expandedConfigPluginId = null;
             _error = null;
         }
         catch (JSException error) { _state = null; _error = error.Message; }

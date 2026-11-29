@@ -3,7 +3,7 @@
 @inject ViewerTimeZone ViewerTime
 
 <MudExpansionPanels Class="server-card">
-    <MudExpansionPanel Text="Mods and plugins" @bind-Expanded="_expanded">
+    <MudExpansionPanel Text="Mod and plugin updates" @bind-Expanded="_expanded">
         <div class="quasar-layout quasar-gap-2 pt-3">
             <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-justify-spacebetween quasar-gap-3">
                 @if (CanManage) {
@@ -16,7 +16,7 @@
             <span class="quasar-text quasar-type-caption">Last check: @ViewerTime.Format(Snapshot.CheckedAt, "Not checked") · Scheduled checks @(Snapshot.Scheduled ? "enabled" : "disabled")</span>
             @if (Snapshot.Queued)
             {
-                <MudAlert Severity="Severity.Info">Observed versions queued. Select Stage queued content updates under Maintenance to pin the profile content and prepare every host machine, then apply the pending update.</MudAlert>
+                <MudAlert Severity="Severity.Info">Observed versions queued. Select Stage queued content updates below to pin the profile content and prepare every host machine, then apply the pending update.</MudAlert>
             }
             <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
                 Mod timestamps track changes since the first successful check; they do not identify the running mod bytes.
@@ -61,7 +61,7 @@
                 </RowTemplate>
                 <NoRecordsContent><p class="quasar-text quasar-type-body1">No content observations yet.</p></NoRecordsContent>
             </MudTable>
-            <p class="quasar-text quasar-type-body2">Stage queued content updates in Maintenance, then apply the prepared update during full cluster downtime. Checks and staging do not interrupt running servers or block players from joining.</p>
+            <p class="quasar-text quasar-type-body2">Stage queued content updates below, then apply the prepared update during full cluster downtime. Checks and staging do not interrupt running servers or block players from joining.</p>
         </div>
     </MudExpansionPanel>
 </MudExpansionPanels>

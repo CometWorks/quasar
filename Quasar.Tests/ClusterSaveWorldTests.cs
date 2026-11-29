@@ -20,7 +20,6 @@ public sealed class ClusterSaveWorldTests
         context.Services.AddMudServices();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         context.Services.AddScoped<Quasar.Client.DashboardSdk>();
-        context.ComponentFactories.AddStub<ClusterPluginConfigurationPanel>();
         var cluster = BrowserClusterFixture.Dashboard(new() { UniqueName = "test", GoalState = DedicatedServerGoalState.On });
         var capabilities = new Admin.AdminCapabilities("gateway", Admin.AdminScope.Manage, ["POST /admin/v1/save-all"], new Dictionary<string, string>());
         var page = context.Render<ClusterAdminPanel>(p => p

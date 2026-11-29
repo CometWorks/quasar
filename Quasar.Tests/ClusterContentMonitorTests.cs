@@ -146,7 +146,7 @@ public sealed class ClusterContentMonitorTests
             new Claim(QuasarClaimTypes.Cluster, "alpha")], "service"));
         var notices = UpdateNotices.All(web, new(null, null, null), [fixture.Cluster], user, monitor.GetSnapshot).ToArray();
         Assert.Equal(2, notices.Length);
-        Assert.Equal("/clusters/alpha#cluster-content", notices[1].Url);
+        Assert.Equal("/clusters/alpha#cluster-configuration", notices[1].Url);
         var denied = new ClaimsPrincipal(new ClaimsIdentity([
             new Claim(QuasarClaimTypes.Provider, QuasarAuthSchemes.ServicePrincipal),
             new Claim(QuasarClaimTypes.Cluster, "beta")], "service"));
