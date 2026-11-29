@@ -1,6 +1,7 @@
 @namespace Quasar.Ui.Components
 @typeparam T
 @inherits QuasarFieldBase<T>
+@attribute [CascadingTypeParameter(nameof(T))]
 
 <div class="@FieldClass" aria-busy="@(IsValidating ? "true" : null)">
     @if (!string.IsNullOrWhiteSpace(Label))
@@ -26,6 +27,7 @@
             var option = _options[index];
             <option value="@index" disabled="@option.Disabled">@option.Text</option>
         }
+        <CascadingValue Value="this" IsFixed="true">@ChildContent</CascadingValue>
     </select>
 
     <QuasarFieldMessages Hint="@Hint" HintId="@HintId" MessagesId="@MessagesId" Errors="@Errors" />
@@ -33,9 +35,30 @@
 
 @code {
     private IReadOnlyList<QuasarOption<T>> _options = [];
+    private readonly Dictionary<string, QuasarSelectItem<T>> _children = new(StringComparer.Ordinal);
+    private int _nextChildKey;
 
     /// <summary>Options rendered as native option elements.</summary>
     [Parameter] public IEnumerable<QuasarOption<T>>? Items { get; set; }
+
+    /// <summary>
+    /// <see cref="QuasarSelectItem{T}"/> options declared in markup. They are listed after
+    /// <see cref="Items"/>, in markup order.
+    /// </summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    internal string RegisterItem(QuasarSelectItem<T> item)
+    {
+        var key = "c" + (_nextChildKey++).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        _children[key] = item;
+        return key;
+    }
+
+    internal void UnregisterItem(string key) => _children.Remove(key);
+
+    // The select's value is rendered before its declared items register, so it renders
+    // again once they have, to show the matching choice.
+    internal void ItemChanged() => _ = InvokeAsync(StateHasChanged);
 
     // Binding through the select's value keeps the displayed choice in step with
     // the model, including after the user has picked something by hand.
@@ -47,6 +70,12 @@
             {
                 if (EqualityComparer<T>.Default.Equals(_options[index].Value, CurrentValue))
                     return index.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
+
+            foreach (var (key, item) in _children)
+            {
+                if (EqualityComparer<T>.Default.Equals(item.Value, CurrentValue))
+                    return key;
             }
 
             return string.Empty;
@@ -62,6 +91,10 @@
 
     private Task OnChangeAsync(ChangeEventArgs args)
     {
+        var raw = args.Value?.ToString();
+        if (raw is not null && _children.TryGetValue(raw, out var child))
+            return child.Disabled ? Task.CompletedTask : SetValueAsync(child.Value);
+
         if (!int.TryParse(
                 args.Value?.ToString(),
                 System.Globalization.NumberStyles.None,

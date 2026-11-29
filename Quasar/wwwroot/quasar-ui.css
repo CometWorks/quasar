@@ -1898,3 +1898,23 @@ label.quasar-choice input {
     .quasar-button-spinner { animation-duration: 2.4s; }
     .quasar-table-progress::after { animation: none; width: 100%; opacity: .5; }
 }
+
+/* QuasarTextField StartIcon: a decorative glyph inside the start of the input. */
+.quasar-input-adorned { position: relative; display: flex; min-width: 0; }
+.quasar-input-adorned > .quasar-input-adornment { position: absolute; left: 9px; top: 50%; width: 16px; height: 16px; transform: translateY(-50%); color: var(--quasar-palette-text-secondary); pointer-events: none; }
+.quasar-input .quasar-input-adorned > input { padding-left: 31px; }
+
+/* A flexible gap that pushes the following items to the end of a row. */
+.quasar-spacer { flex: 1 1 auto; }
+
+/* Grid gaps: .quasar-grid sets its own gap, so the gap utilities need the extra class. */
+.quasar-grid.quasar-gap-0 { gap: 0; }
+.quasar-grid.quasar-gap-1 { gap: 4px; }
+.quasar-grid.quasar-gap-2 { gap: 8px; }
+.quasar-grid.quasar-gap-3 { gap: 12px; }
+.quasar-grid.quasar-gap-4 { gap: 16px; }
+.quasar-grid.quasar-gap-5 { gap: 20px; }
+.quasar-grid.quasar-gap-6 { gap: 24px; }
+
+/* A stack of QuasarDisclosure panels. */
+.quasar-disclosures { display: flex; flex-direction: column; gap: 8px; min-width: 0; }

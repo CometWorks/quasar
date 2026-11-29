@@ -1,5 +1,6 @@
 @namespace Quasar.Ui.Components
 @typeparam T
+@attribute [CascadingTypeParameter(nameof(T))]
 @implements IDisposable
 @using Microsoft.AspNetCore.Components.Web
 
@@ -149,7 +150,10 @@
     /// <summary>Rows per page.</summary>
     [Parameter] public int RowsPerPage { get; set; } = 10;
 
-    /// <summary>Shows the built-in pager.</summary>
+    /// <summary>
+    /// Shows the built-in pager. Without it, a table with <see cref="Items"/> shows every
+    /// row; <see cref="LoadData"/> still receives <see cref="RowsPerPage"/>.
+    /// </summary>
     [Parameter] public bool ShowPager { get; set; } = true;
 
     /// <summary>
@@ -335,6 +339,7 @@
     // Using the row object itself would throw when two rows compare equal.
     private object KeyOf(T item, int index) => RowKey is null ? index : RowKey(item);
 
+    // Without a pager there is no way to reach a second page, so every row shows.
     private void ApplyLocal()
     {
         IEnumerable<T> source = Items ?? [];
@@ -351,14 +356,14 @@
             // Unsorted rows are paged in place, without copying the whole list.
             _totalItems = list.Count;
             _page = ClampPage(_page);
-            _items = Slice(list);
+            _items = ShowPager ? Slice(list) : list;
             return;
         }
 
         var all = source.ToList();
         _totalItems = all.Count;
         _page = ClampPage(_page);
-        _items = Slice(all);
+        _items = ShowPager ? Slice(all) : all;
     }
 
     private int ClampPage(int page)

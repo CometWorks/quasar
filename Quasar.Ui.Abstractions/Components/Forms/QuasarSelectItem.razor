@@ -1,0 +1,54 @@
+@namespace Quasar.Ui.Components
+@typeparam T
+@implements IDisposable
+
+@if (Select is not null)
+{
+    <option value="@_key" disabled="@Disabled">@(ChildContent ?? (RenderFragment)(builder => builder.AddContent(0, Text ?? Value?.ToString())))</option>
+}
+
+@code {
+    private string? _key;
+    private T _registeredValue = default!;
+
+    /// <summary>The select that lists this option.</summary>
+    [CascadingParameter] public QuasarSelect<T>? Select { get; set; }
+
+    /// <summary>The value selected by this option.</summary>
+    [Parameter, EditorRequired] public T Value { get; set; } = default!;
+
+    /// <summary>The option text. <see cref="ChildContent"/> takes precedence; without either the value's text is shown.</summary>
+    [Parameter] public string? Text { get; set; }
+
+    /// <summary>Whether the option cannot be chosen.</summary>
+    [Parameter] public bool Disabled { get; set; }
+
+    /// <summary>The option text. Native options only display text, so keep it to plain text.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        if (Select is null)
+            return;
+
+        if (_key is null)
+        {
+            _key = Select.RegisterItem(this);
+            _registeredValue = Value;
+            Select.ItemChanged();
+        }
+        else if (!EqualityComparer<T>.Default.Equals(_registeredValue, Value))
+        {
+            _registeredValue = Value;
+            Select.ItemChanged();
+        }
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        if (_key is not null)
+            Select?.UnregisterItem(_key);
+    }
+}

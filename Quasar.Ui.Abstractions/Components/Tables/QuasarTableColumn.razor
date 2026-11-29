@@ -2,10 +2,14 @@
 @typeparam T
 @implements IDisposable
 
-<th scope="col" class="quasar-table-heading @AlignClass" aria-sort="@AriaSort">
+<th scope="col" class="quasar-table-heading @AlignClass @Class" aria-sort="@AriaSort">
     @if (IsSortable)
     {
-        <button type="button" class="quasar-table-sort" @onclick="SortAsync">@Title</button>
+        <button type="button" class="quasar-table-sort" @onclick="SortAsync">@(ChildContent ?? (RenderFragment)(b => b.AddContent(0, Title)))</button>
+    }
+    else if (ChildContent is not null)
+    {
+        @ChildContent
     }
     else
     {
@@ -40,6 +44,15 @@
 
     /// <summary>Horizontal alignment.</summary>
     [Parameter] public QuasarAlign Align { get; set; }
+
+    /// <summary>
+    /// Custom heading content, such as a select-all checkbox, shown instead of
+    /// <see cref="Title"/>. <see cref="Title"/> still names the column for sorting.
+    /// </summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>Extra CSS classes for the heading cell.</summary>
+    [Parameter] public string? Class { get; set; }
 
     private string Key => SortKey ?? Title;
 
