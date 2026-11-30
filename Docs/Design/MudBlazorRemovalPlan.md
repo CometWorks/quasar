@@ -25,7 +25,15 @@ differs from it.
 | 3 Dialogs | All 23 dialogs use `QuasarDialogFrame` on the native host, and all callers use `IQuasarDialogService`. Dialogs show a header close button, except `DashboardSetupDialog` and `ImportExistingServerDialog`, which close only through their own buttons. The dialogs were moved one for one; the merges into shared dialogs were not done. |
 | 4 Pages and views | All pages use native controls. A converter mapped tags, parameters and Mud enums, followed by hand conversion of the special cases: the cluster setup stepper became an `<ol>` stepper, the mod load order uses native drag and drop with Move up and Move down buttons, chat command suggestions use a `<datalist>` on a single-line input, the Discord presence picker is a list of checkboxes, and the date and time pickers are native inputs. **Not done:** the page skeleton, `StatusTones`, `ActionRunner`, `PollingRefresh` and the feature-folder moves. |
 | 5 Theme bridge | Done. `QuasarColor` parses stored colors; `QuasarTheme.Create/Default/ToMudPalette*` and `ThemePalette.ToMudPalette*` are deleted; `QuasarThemeProvider` renders only the native hosts, and the Mud theme hooks in `quasar-sdk.js` and `dashboard.js` are gone. |
-| 6 Cutover | Done in code: package references, `App.razor` links, release layout and packaging script entries, `AddMudServices()`, `.mud-*` and `--mud-*` rules, test helpers and selectors are removed. Mud's global reset now lives in `app.css`. Mud utility classes became `quasar-`-prefixed utilities on the same 4 px scale in `quasar-ui.css`, so pages keep their spacing. The `.quasar-layout` aliases and `DashboardPageHeading` stay, because the page skeleton that replaces them was not built. **Still to do before release:** the catalog plugin recheck (step 1), screenshot comparison (step 3) and the acceptance pass. |
+| 6 Cutover | Done in code: package references, `App.razor` links, `AddMudServices()`, `.mud-*` and `--mud-*` rules, test helpers and selectors are removed. Mud's global reset now lives in `app.css`. Mud utility classes became `quasar-`-prefixed utilities on the same 4 px scale in `quasar-ui.css`, so pages keep their spacing. The `.quasar-layout` aliases and `DashboardPageHeading` stay, because the page skeleton that replaces them was not built. **Still to do before release:** the catalog plugin recheck (step 1), screenshot comparison (step 3) and the acceptance pass. |
+
+**Release layout compatibility.** v1.7.1.32 also removed the two MudBlazor files from
+`QuasarWebReleaseLayout.RequiredWebAssetFiles` and from the packages. Installed versions
+check update packages against their own copy of that list, so every install refused
+the update. The release was withdrawn. Packages now ship empty placeholders at
+`Quasar/wwwroot/_content/MudBlazor/MudBlazor.min.css` and `.min.js`, the list and the
+packaging scripts require them again, and `QuasarWebReleaseLayoutCompatibilityTests`
+fails if an entry installed versions check is removed or its file stops shipping.
 
 ## Where things stand
 

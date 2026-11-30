@@ -18,10 +18,15 @@ public static class QuasarWebReleaseLayout
 
     // Historical baseline: files every complete package has carried since before
     // the native dialog/toast release. Keep this list stable so older complete
-    // archives remain valid rollback targets.
+    // archives remain valid rollback targets. Installed Quasar versions check update
+    // packages against their own copy of this list, so never remove an entry: a
+    // package without it cannot be installed by those versions. The MudBlazor files
+    // are empty placeholders since MudBlazor was removed (Quasar/wwwroot/_content).
     public static readonly string[] RequiredWebAssetFiles =
     [
         "wwwroot/_framework/blazor.web.js",
+        "wwwroot/_content/MudBlazor/MudBlazor.min.css",
+        "wwwroot/_content/MudBlazor/MudBlazor.min.js",
         "wwwroot/app.css",
         "wwwroot/quasar-configs.js",
         "wwwroot/quasar-charts.js",

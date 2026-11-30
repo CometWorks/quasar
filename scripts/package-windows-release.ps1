@@ -266,7 +266,10 @@ $requiredApplicationFiles = @(
     'wwwroot',
     'wwwroot/_framework/blazor.web.js',
     'wwwroot/_quasar/sdk/v1/client.js',
-    'wwwroot/quasar-sdk.js'
+    'wwwroot/quasar-sdk.js',
+    # Empty placeholders that installed versions still require. See QuasarWebReleaseLayout.
+    'wwwroot/_content/MudBlazor/MudBlazor.min.css',
+    'wwwroot/_content/MudBlazor/MudBlazor.min.js'
 )
 foreach ($requiredFile in $requiredApplicationFiles) {
     if (-not (Test-Path -LiteralPath (Join-Path $PublishDir $requiredFile))) {
