@@ -1,3 +1,6 @@
+using Quasar.Ui;
+using Quasar.Components.Shared;
+using Quasar.Client.Ui;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
@@ -7,8 +10,6 @@ using CometWorks.ClusterGateway.AdminContract.V1;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
-using MudBlazor;
-using MudBlazor.Services;
 using Quasar.Client.Clusters;
 using Quasar.Services;
 using Quasar.Services.Auth;
@@ -25,7 +26,7 @@ public sealed class ClusterConsoleDialogTests
     public async Task ConsoleEnforcesClusterScopeAndKeepsEventsDuringOutage(bool excluded)
     {
         await using var context = new OperationsBrowserContext();
-        context.Services.AddMudServices();
+        context.Services.AddQuasarUi();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         var auth = new PrincipalState(excluded);
         context.Services.AddSingleton<AuthenticationStateProvider>(auth);
@@ -39,9 +40,9 @@ public sealed class ClusterConsoleDialogTests
         context.Services.AddSingleton(gateway);
         context.Services.AddSingleton(logs);
         context.Services.AddSingleton(new ClusterFleetService(gateway, new AgentRegistry(null!, null!, null!, null!), logs));
-        var dialog = context.Render<MudDialogProvider>();
-        await dialog.InvokeAsync(async () => await context.Services.GetRequiredService<IDialogService>()
-            .ShowAsync<ClusterConsoleDialog>("Console", new DialogParameters<ClusterConsoleDialog>
+        var dialog = context.Render<QuasarDialogHost>();
+        await dialog.InvokeAsync(async () => await context.Services.GetRequiredService<IQuasarDialogService>()
+            .ShowAsync<ClusterConsoleDialog>("Console", new QuasarDialogParameters<ClusterConsoleDialog>
             { { c => c.UniqueName, "test" } }));
         if (excluded)
         {

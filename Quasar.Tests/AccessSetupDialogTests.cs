@@ -1,3 +1,5 @@
+using Quasar.Client.Ui;
+using Quasar.Ui;
 using System.Reflection;
 using System.Security.Claims;
 using System.Net;
@@ -12,8 +14,6 @@ using Bunit.TestDoubles;
 using Magnetar.Protocol.Runtime;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using MudBlazor;
-using MudBlazor.Services;
 using Quasar.Components.Shared;
 using Quasar.Hosting;
 using Quasar.Services;
@@ -41,7 +41,7 @@ public sealed class AccessSetupDialogTests : IDisposable
     private BunitContext Context(ProfileLookupHandler? profiles = null)
     {
         var context = new QuasarBunitContext();
-        context.Services.AddMudServices();
+        context.Services.AddQuasarUi();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         var auth = context.AddAuthorization();
         auth.SetAuthorized("Trusted network");
@@ -65,10 +65,10 @@ public sealed class AccessSetupDialogTests : IDisposable
         return context;
     }
 
-    private static async Task<IRenderedComponent<MudDialogProvider>> OpenAsync(BunitContext context)
+    private static async Task<IRenderedComponent<QuasarDialogHost>> OpenAsync(BunitContext context)
     {
-        var provider = context.Render<MudDialogProvider>();
-        await provider.InvokeAsync(() => context.Services.GetRequiredService<IDialogService>()
+        var provider = context.Render<QuasarDialogHost>();
+        await provider.InvokeAsync(() => context.Services.GetRequiredService<IQuasarDialogService>()
             .ShowAsync<Quasar.Client.Administration.DashboardSetupDialog>("Set up administrator access"));
         return provider;
     }
@@ -85,7 +85,7 @@ public sealed class AccessSetupDialogTests : IDisposable
         });
         var provider = await OpenAsync(context);
         Assert.DoesNotContain("Use hosted panel", provider.Markup);
-        provider.Find("input").Input(" " + SteamId + " ");
+        provider.Find("input").Change(" " + SteamId + " ");
         await provider.FindAll("button").Single(b => b.TextContent.Contains("Save administrator")).ClickAsync();
         Assert.DoesNotContain("Set the first Quasar administrator", provider.Markup);
         using var reloaded = new RbacConfigCatalog(NullLogger<RbacConfigCatalog>.Instance);
@@ -118,7 +118,7 @@ public sealed class AccessSetupDialogTests : IDisposable
     {
         await using var context = Context();
         var provider = await OpenAsync(context);
-        provider.Find("input").Input(steamId);
+        provider.Find("input").Change(steamId);
         Assert.True(provider.FindAll("button").Single(b => b.TextContent.Contains("Save administrator")).HasAttribute("disabled"));
         var rbac = context.Services.GetRequiredService<RbacConfigCatalog>();
         await Assert.ThrowsAsync<ArgumentException>(() => rbac.AddFirstSteamAdminAsync(steamId));
@@ -130,7 +130,7 @@ public sealed class AccessSetupDialogTests : IDisposable
     {
         await using var context = Context();
         var provider = await OpenAsync(context);
-        provider.Find("input").Input(SteamId);
+        provider.Find("input").Change(SteamId);
         context.Services.GetRequiredService<BunitAuthorizationContext>().SetPolicies();
         await provider.FindAll("button").Single(b => b.TextContent.Contains("Save administrator")).ClickAsync();
         Assert.False(RbacConfigCatalog.HasAdminMapping(context.Services.GetRequiredService<RbacConfigCatalog>().GetConfig()));
@@ -158,7 +158,7 @@ public sealed class AccessSetupDialogTests : IDisposable
         if (revokePermission)
             profiles.OnRequest = () => context.Services.GetRequiredService<BunitAuthorizationContext>().SetPolicies();
         var provider = await OpenAsync(context);
-        provider.Find("input").Input("https://steamcommunity.com/id/rex00991/");
+        provider.Find("input").Change("https://steamcommunity.com/id/rex00991/");
         await provider.FindAll("button").Single(b => b.TextContent.Contains("Save administrator")).ClickAsync();
 
         var mappings = context.Services.GetRequiredService<RbacConfigCatalog>().GetConfig().SubjectRoleMappings;
@@ -183,13 +183,12 @@ public sealed class AccessSetupDialogTests : IDisposable
         context.Services.AddSingleton<QuasarAuthSettingsService>();
         context.Services.AddSingleton(new DataHandlingConsentCatalog(NullLogger<DataHandlingConsentCatalog>.Instance));
         context.ComponentFactories.AddStub<Quasar.Client.UiPlugins.BrowserSdkAuthorization>();
-        context.Render<MudPopoverProvider>();
         var page = context.Render<Quasar.Client.Administration.SecurityPage>();
-        var input = page.FindComponents<MudTextField<string>>()
+        var input = page.FindComponents<QuasarTextField>()
             .Single(field => field.Instance.Label == "SteamID64 or profile URL").Find("input");
-        input.Input("arbitrary data");
+        input.Change("arbitrary data");
         Assert.True(page.Find("button[aria-label='Add role mapping']").HasAttribute("disabled"));
-        input.Input("https://steamcommunity.com/id/rex00991/");
+        input.Change("https://steamcommunity.com/id/rex00991/");
         await page.Find("button[aria-label='Add role mapping']").ClickAsync();
 
         var mappings = context.Services.GetRequiredService<RbacConfigCatalog>().GetConfig().SubjectRoleMappings;
@@ -197,7 +196,7 @@ public sealed class AccessSetupDialogTests : IDisposable
         {
             Assert.Empty(mappings);
             Assert.Equal("https://steamcommunity.com/id/rex00991/", input.GetAttribute("value"));
-            Assert.Contains(context.Services.GetRequiredService<ISnackbar>().ShownSnackbars,
+            Assert.Contains(context.Services.GetRequiredService<IQuasarToastService>().Snapshot,
                 snackbar => snackbar.Message.Contains(lookupFails ? "Could not resolve the Steam profile" : "Access denied"));
         }
         else
@@ -231,7 +230,7 @@ public sealed class AccessSetupDialogTests : IDisposable
     {
         var (fixture, login) = await PanelLinkContextAsync();
         await using var context = fixture;
-        var provider = context.Render<MudDialogProvider>();
+        var provider = context.Render<QuasarDialogHost>();
         var refreshed = false;
         var button = context.Render<DiscordLinkButton>(p => p.Add(c => c.SteamId, selectedSteamId).Add(c => c.OnLinked, () => refreshed = true));
         // The click handler waits for the dialog result.
@@ -316,7 +315,7 @@ public sealed class AccessSetupDialogTests : IDisposable
     {
         const string linkedId = "9007199254740993";
         await using var context = new QuasarBunitContext();
-        context.Services.AddMudServices();
+        context.Services.AddQuasarUi();
         context.Services.AddScoped<Quasar.Client.DashboardSdk>();
         context.JSInterop.Setup<MappingNames>("quasarSdk.request", _ => true)
             .SetResult(new MappingNames("Steam pilot", lookupId, "pilot.discord"));
@@ -335,11 +334,10 @@ public sealed class AccessSetupDialogTests : IDisposable
         context.Services.AddSingleton(consent);
         context.ComponentFactories.AddStub<Quasar.Client.UiPlugins.BrowserSdkAuthorization>();
         await consent.SaveAsync(true, false, false);
-        context.Render<MudPopoverProvider>();
         var page = context.Render<SecurityPage>();
         var section = page.FindAll("section").Single(s => s.QuerySelector("h2")?.TextContent == "Data Handling Consent");
         Assert.DoesNotContain("listing", section.TextContent, StringComparison.OrdinalIgnoreCase);
-        var switches = page.FindComponents<MudSwitch<bool>>();
+        var switches = page.FindComponents<QuasarSwitch>();
         var reports = switches.Single(s => s.Instance.Label == "Send diagnostic reports");
         var dumps = switches.Single(s => s.Instance.Label == "Include crash dumps");
         Assert.True(dumps.Instance.Disabled);
@@ -373,7 +371,6 @@ public sealed class AccessSetupDialogTests : IDisposable
             config.SubjectRoleMappings.Add(new() { Provider = "Oidc", Subject = SteamId, Roles = [QuasarRoles.Viewer] });
             return Task.CompletedTask;
         });
-        context.Render<MudPopoverProvider>();
         var page = context.Render<SecurityPage>();
         var row = page.FindAll("tr").Single(r => r.TextContent.Contains("Signed-in engineer"));
         Assert.Contains(discordId, row.TextContent);
@@ -455,14 +452,14 @@ public sealed class AccessSetupDialogTests : IDisposable
         }
     }
 
-    private async Task<IRenderedComponent<MudDialogProvider>> HostedDialogAsync(BunitContext context, EnrollmentHandler handler)
+    private async Task<IRenderedComponent<QuasarDialogHost>> HostedDialogAsync(BunitContext context, EnrollmentHandler handler)
     {
         context.Services.AddHttpClient("Nebula").ConfigurePrimaryHttpMessageHandler(() => handler);
         await context.Services.GetRequiredService<RbacConfigCatalog>().SaveAsync(RbacConfigCatalog.CreateInitialAdminConfig(SteamId)!);
         var provider = await OpenAsync(context);
         await provider.FindAll("button").Single(b => b.TextContent.Contains("Use hosted panel")).ClickAsync();
         await provider.FindAll("button").Single(b => b.TextContent.Contains("Next")).ClickAsync();
-        provider.Find("input").Input("test-panel");
+        provider.Find("input").Change("test-panel");
         return provider;
     }
 
@@ -475,14 +472,16 @@ public sealed class AccessSetupDialogTests : IDisposable
         Assert.Contains("Step 1 of 4", provider.Markup);
         Assert.True(provider.FindAll("button").Single(b => b.TextContent.Contains("Next")).HasAttribute("disabled"));
         var hosted = provider.FindAll("button").Single(b => b.TextContent.Contains("Use hosted panel"));
-        Assert.Contains("mud-button-outlined", hosted.ClassList);
+        Assert.DoesNotContain("quasar-variant-filled", hosted.ClassList);
         await hosted.ClickAsync();
-        Assert.Equal("true", provider.FindAll("button").Single(b => b.TextContent.Contains("Use hosted panel")).GetAttribute("aria-pressed"));
+        var chosen = provider.FindAll("button").Single(b => b.TextContent.Contains("Use hosted panel"));
+        Assert.Equal("true", chosen.GetAttribute("aria-pressed"));
+        Assert.Contains("quasar-variant-filled", chosen.ClassList);
         Assert.False(File.Exists(HostedPanelState.StatePath));
         await provider.FindAll("button").Single(b => b.TextContent.Contains("Next")).ClickAsync();
         Assert.Contains("Step 2 of 4", provider.Markup);
         Assert.DoesNotContain("Self-deploy", provider.Markup);
-        provider.Find("input").Input("my-panel");
+        provider.Find("input").Change("my-panel");
         await provider.FindAll("button").Single(b => b.TextContent.Contains("Back")).ClickAsync();
         await provider.FindAll("button").Single(b => b.TextContent.Contains("Next")).ClickAsync();
         Assert.Equal("my-panel", provider.Find("input").GetAttribute("value"));
@@ -576,7 +575,7 @@ public sealed class AccessSetupDialogTests : IDisposable
         var dashboard = provider.FindAll("a").Single(a => a.TextContent.Contains("Open Quasar dashboard"));
         Assert.Equal("https://dash.se-servers.net/test-panel/", dashboard.GetAttribute("href"));
         Assert.Null(dashboard.GetAttribute("target"));
-        Assert.Contains("mud-button-root", dashboard.ClassList);
+        Assert.Contains("quasar-button", dashboard.ClassList);
         Assert.Equal("1", provider.Find("progress").GetAttribute("value"));
         Assert.True(HostedPanelState.Read()!.IsSetupComplete);
         Assert.True(new HostedPanelService(context.Services.GetRequiredService<IHttpClientFactory>(), NullLogger<HostedPanelService>.Instance).State.IsSetupComplete);
@@ -618,7 +617,7 @@ public sealed class AccessSetupDialogTests : IDisposable
         await using var context = Context();
         await context.Services.GetRequiredService<RbacConfigCatalog>().SaveAsync(RbacConfigCatalog.CreateInitialAdminConfig(SteamId)!);
         Assert.True(Quasar.Services.Plugins.QuasarDirectPortService.Pending);
-        var provider = context.Render<MudDialogProvider>();
+        var provider = context.Render<QuasarDialogHost>();
         context.Render<Quasar.Client.Administration.DashboardSetupPrompt>();
         await provider.InvokeAsync(() => Task.CompletedTask);
         Assert.DoesNotContain("access-setup-header", provider.Markup);
@@ -634,7 +633,7 @@ public sealed class AccessSetupDialogTests : IDisposable
         context.Services.AddHttpClient("Nebula").ConfigurePrimaryHttpMessageHandler(() => new EnrollmentHandler { Active = true });
         await context.Services.GetRequiredService<RbacConfigCatalog>().SaveAsync(RbacConfigCatalog.CreateInitialAdminConfig(SteamId)!);
         await context.Services.GetRequiredService<HostedPanelService>().RefreshAsync();
-        var provider = context.Render<MudDialogProvider>();
+        var provider = context.Render<QuasarDialogHost>();
         context.Render<Quasar.Client.Administration.DashboardSetupPrompt>();
         await provider.WaitForAssertionAsync(() => Assert.Contains("Speed up your panel with a direct connection", provider.Markup), TimeSpan.FromSeconds(6));
         Assert.Contains("sudo ufw allow 3479/udp", provider.Markup);
@@ -646,10 +645,13 @@ public sealed class AccessSetupDialogTests : IDisposable
         await provider.FindAll("button").Single(b => b.TextContent.Trim() == "Continue").ClickAsync();
         await provider.WaitForAssertionAsync(() => Assert.Contains("Your hosted panel is ready", provider.Markup), TimeSpan.FromSeconds(6));
         Assert.Contains("Direct connections: UDP 3479, not reachable at the last check", provider.Markup);
+        // Native dialogs live in the dialog service, not the host, so close it as the user would.
+        await provider.FindAll("button").Single(b => b.TextContent.Trim() == "Done").ClickAsync();
+        provider.WaitForAssertion(() => Assert.Empty(provider.FindAll("dialog")));
         provider.Dispose();
 
         // The answered step no longer prompts, but stays reachable from the ready screen.
-        provider = context.Render<MudDialogProvider>();
+        provider = context.Render<QuasarDialogHost>();
         context.Render<Quasar.Client.Administration.DashboardSetupPrompt>();
         await provider.InvokeAsync(() => Task.CompletedTask);
         Assert.DoesNotContain("access-setup-header", provider.Markup);
@@ -705,7 +707,7 @@ public sealed class AccessSetupDialogTests : IDisposable
         await HostedPanelState.SaveAsync(new() { Choice = choice, PanelId = "test-panel", SetupCompleted = true });
         await using var context = Context();
         await context.Services.GetRequiredService<RbacConfigCatalog>().SaveAsync(RbacConfigCatalog.CreateInitialAdminConfig(SteamId)!);
-        var provider = context.Render<MudDialogProvider>();
+        var provider = context.Render<QuasarDialogHost>();
         context.Render<Quasar.Client.Administration.DashboardSetupPrompt>();
         await provider.InvokeAsync(() => Task.CompletedTask);
         Assert.DoesNotContain("access-setup-header", provider.Markup);
@@ -722,7 +724,7 @@ public sealed class AccessSetupDialogTests : IDisposable
         await HostedPanelState.SaveAsync(new() { Choice = choice, PanelId = "test-panel", SetupCompleted = false });
         await using var context = Context();
         await context.Services.GetRequiredService<RbacConfigCatalog>().SaveAsync(RbacConfigCatalog.CreateInitialAdminConfig(SteamId)!);
-        var provider = context.Render<MudDialogProvider>();
+        var provider = context.Render<QuasarDialogHost>();
         context.Render<Quasar.Client.Administration.DashboardSetupPrompt>();
         await provider.WaitForAssertionAsync(() => Assert.Contains("access-setup-header", provider.Markup));
         Assert.False(HostedPanelState.Read()!.IsSetupComplete);

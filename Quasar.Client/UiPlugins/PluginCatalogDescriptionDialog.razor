@@ -1,11 +1,11 @@
 @namespace Quasar.Components.Pages
-<MudDialog>
+<QuasarDialogFrame ShowClose="true">
     <TitleContent>
         <div class="quasar-layout quasar-gap-0">
             <h2 class="quasar-text quasar-type-h6">@DisplayName</h2>
         </div>
     </TitleContent>
-    <DialogContent>
+    <ChildContent>
         <p class="quasar-text quasar-type-body2" style="white-space: normal; overflow-wrap: anywhere;">@Description</p>
         @if (!string.IsNullOrWhiteSpace(PluginId) || !string.IsNullOrWhiteSpace(RepoId) || !string.IsNullOrWhiteSpace(Commit))
         {
@@ -36,16 +36,16 @@
                 }
             </dl>
         }
-    </DialogContent>
-    <DialogActions>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Close">Close</MudButton>
-    </DialogActions>
-</MudDialog>
+    </ChildContent>
+    <Actions>
+        <QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary" OnClick="Close">Close</QuasarButton>
+    </Actions>
+</QuasarDialogFrame>
 
 @code
 {
     [CascadingParameter]
-    private IMudDialogInstance MudDialog { get; set; } = default!;
+    private IQuasarDialogInstance Dialog { get; set; } = default!;
 
     [Parameter]
     public string DisplayName { get; set; } = string.Empty;
@@ -65,5 +65,5 @@
     [Parameter]
     public string Commit { get; set; } = string.Empty;
 
-    private void Close() => MudDialog.Close();
+    private void Close() => Dialog.Close();
 }

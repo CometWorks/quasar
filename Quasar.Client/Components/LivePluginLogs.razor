@@ -1,97 +1,93 @@
-@using MudBlazor
 @using Microsoft.JSInterop
 @using Quasar.Client.Fleet
 @using Quasar.Services
 @inject IJSRuntime JS
 @inject ViewerTimeZone ViewerTime
 
-<section class="quasar-panel server-card pa-4">
-    <div class="d-flex align-center justify-space-between mb-2">
+<section class="quasar-panel server-card quasar-pa-4">
+    <div class="quasar-d-flex quasar-align-center quasar-justify-space-between quasar-mb-2">
         <h2 class="quasar-text quasar-type-h6">Recent plugin logs</h2>
         <span class="quasar-text quasar-type-caption quasar-text-secondary">@_count shown</span>
     </div>
 
-    <MudGrid Class="mb-3">
-        <MudItem xs="12" sm="6" lg="2">
-            <MudSelect T="string" Label="Server" Value="_uniqueNameFilter" ValueChanged="HandleUniqueNameChanged" Variant="Variant.Outlined">
-                <MudSelectItem T="string" Value="@string.Empty">All</MudSelectItem>
+    <div class="quasar-grid quasar-mb-3">
+        <div class="quasar-col-12 quasar-col-sm-6 quasar-col-lg-2">
+            <QuasarSelect T="string" Label="Server" Value="_uniqueNameFilter" ValueChanged="HandleUniqueNameChanged">
+                <QuasarSelectItem T="string" Value="@string.Empty">All</QuasarSelectItem>
                 @foreach (var uniqueName in _servers)
                 {
-                    <MudSelectItem T="string" Value="@uniqueName.Id">@uniqueName.Name</MudSelectItem>
+                    <QuasarSelectItem T="string" Value="@uniqueName.Id">@uniqueName.Name</QuasarSelectItem>
                 }
-            </MudSelect>
-        </MudItem>
-        <MudItem xs="12" sm="6" lg="2">
-            <MudSelect T="string" Label="Plugin" Value="_pluginFilter" ValueChanged="HandlePluginChanged" Variant="Variant.Outlined">
-                <MudSelectItem T="string" Value="@string.Empty">All</MudSelectItem>
+            </QuasarSelect>
+        </div>
+        <div class="quasar-col-12 quasar-col-sm-6 quasar-col-lg-2">
+            <QuasarSelect T="string" Label="Plugin" Value="_pluginFilter" ValueChanged="HandlePluginChanged">
+                <QuasarSelectItem T="string" Value="@string.Empty">All</QuasarSelectItem>
                 @foreach (var plugin in _plugins)
                 {
-                    <MudSelectItem T="string" Value="@plugin">@plugin</MudSelectItem>
+                    <QuasarSelectItem T="string" Value="@plugin">@plugin</QuasarSelectItem>
                 }
-            </MudSelect>
-        </MudItem>
-        <MudItem xs="12" sm="6" lg="2">
-            <MudSelect T="string" Label="Level" Value="_levelFilter" ValueChanged="HandleLevelChanged" Variant="Variant.Outlined">
-                <MudSelectItem T="string" Value="@string.Empty">All</MudSelectItem>
+            </QuasarSelect>
+        </div>
+        <div class="quasar-col-12 quasar-col-sm-6 quasar-col-lg-2">
+            <QuasarSelect T="string" Label="Level" Value="_levelFilter" ValueChanged="HandleLevelChanged">
+                <QuasarSelectItem T="string" Value="@string.Empty">All</QuasarSelectItem>
                 @foreach (var level in Levels)
                 {
-                    <MudSelectItem T="string" Value="@level">@level</MudSelectItem>
+                    <QuasarSelectItem T="string" Value="@level">@level</QuasarSelectItem>
                 }
-            </MudSelect>
-        </MudItem>
-        <MudItem xs="12" sm="6" lg="2">
-            <MudSelect T="string" Label="Range" Value="_rangeKey" ValueChanged="HandleRangeChanged" Variant="Variant.Outlined">
-                <MudSelectItem T="string" Value="@("1h")">Last 1h</MudSelectItem>
-                <MudSelectItem T="string" Value="@("24h")">Last 24h</MudSelectItem>
-                <MudSelectItem T="string" Value="@("7d")">Last 7d</MudSelectItem>
-                <MudSelectItem T="string" Value="@("all")">All</MudSelectItem>
-            </MudSelect>
-        </MudItem>
-        <MudItem xs="12" sm="6" lg="2">
-            <MudNumericField T="int" Label="Limit" Value="_limit" ValueChanged="HandleLimitChanged" Variant="Variant.Outlined" Min="1" Max="10000" />
-        </MudItem>
-        <MudItem xs="12" sm="6" lg="2">
-            <MudTextField T="string" Value="_textFilter" ValueChanged="HandleTextChanged" Label="Filter text" Variant="Variant.Outlined" Immediate="true" />
-        </MudItem>
-    </MudGrid>
+            </QuasarSelect>
+        </div>
+        <div class="quasar-col-12 quasar-col-sm-6 quasar-col-lg-2">
+            <QuasarSelect T="string" Label="Range" Value="_rangeKey" ValueChanged="HandleRangeChanged">
+                <QuasarSelectItem T="string" Value="@("1h")">Last 1h</QuasarSelectItem>
+                <QuasarSelectItem T="string" Value="@("24h")">Last 24h</QuasarSelectItem>
+                <QuasarSelectItem T="string" Value="@("7d")">Last 7d</QuasarSelectItem>
+                <QuasarSelectItem T="string" Value="@("all")">All</QuasarSelectItem>
+            </QuasarSelect>
+        </div>
+        <div class="quasar-col-12 quasar-col-sm-6 quasar-col-lg-2">
+            <QuasarNumberField T="int" Min="1" Max="10000" Label="Limit" Value="_limit" ValueChanged="HandleLimitChanged" />
+        </div>
+        <div class="quasar-col-12 quasar-col-sm-6 quasar-col-lg-2">
+            <QuasarTextField Value="@(_textFilter)" ValueChanged="HandleTextChanged" Label="Filter text" Immediate="true" />
+        </div>
+    </div>
 
-        <MudTable T="PluginLogLine" Dense="true" Hover="true" FixedHeader="true" Height="420px"
-                  @ref="_table" ServerData="LoadPageAsync" Breakpoint="Breakpoint.Sm" RowsPerPage="100">
+        <QuasarTable T="PluginLogLine" Dense="true" Hover="true" FixedHeader="true" Height="420px"
+                  @ref="_table" NarrowLayout="QuasarTableNarrowLayout.Stack" Breakpoint="QuasarBreakpoint.Small" RowsPerPage="100" LoadData="LoadPageAsync" InitialSortKey="time" InitialSortDescending>
             <HeaderContent>
-                <MudTh><MudTableSortLabel InitialDirection="SortDirection.Descending" T="PluginLogLine" SortLabel="time">Time</MudTableSortLabel></MudTh>
-                <MudTh><MudTableSortLabel T="PluginLogLine" SortLabel="level">Level</MudTableSortLabel></MudTh>
-                <MudTh><MudTableSortLabel T="PluginLogLine" SortLabel="server">Server</MudTableSortLabel></MudTh>
-                <MudTh><MudTableSortLabel T="PluginLogLine" SortLabel="plugin">Plugin</MudTableSortLabel></MudTh>
-                <MudTh>Message</MudTh>
+                <QuasarTableColumn Title="Time" SortKey="time" InitialDescending />
+                <QuasarTableColumn Title="Level" SortKey="level" />
+                <QuasarTableColumn Title="Server" SortKey="server" />
+                <QuasarTableColumn Title="Plugin" SortKey="plugin" />
+                <QuasarTableColumn Title="Message" />
             </HeaderContent>
             <RowTemplate>
-                <MudTd DataLabel="Time"><span style="white-space:pre-line">@ViewerTime.FormatStacked(context.TimestampUtc)</span></MudTd>
-                <MudTd DataLabel="Level">
+                <QuasarTableCell Label="Time"><span style="white-space:pre-line">@ViewerTime.FormatStacked(context.TimestampUtc)</span></QuasarTableCell>
+                <QuasarTableCell Label="Level">
                     <p class="quasar-text quasar-type-body2 quasar-tone-@((LevelColor(context.Level)).ToString().ToLowerInvariant())">@context.Level</p>
-                </MudTd>
-                <MudTd DataLabel="Server">@context.Server</MudTd>
-                <MudTd DataLabel="Plugin">@context.Plugin</MudTd>
-                <MudTd DataLabel="Message">
+                </QuasarTableCell>
+                <QuasarTableCell Label="Server">@context.Server</QuasarTableCell>
+                <QuasarTableCell Label="Plugin">@context.Plugin</QuasarTableCell>
+                <QuasarTableCell Label="Message">
                     <div>@context.Message</div>
                     @if (!string.IsNullOrEmpty(context.Exception))
                     {
-                        <span class="quasar-text quasar-type-caption quasar-tone-@((Color.Error).ToString().ToLowerInvariant()) d-block" style="white-space: pre-wrap;">@context.Exception</span>
+                        <span class="quasar-text quasar-type-caption quasar-tone-@((QuasarTone.Error).ToString().ToLowerInvariant()) quasar-d-block" style="white-space: pre-wrap;">@context.Exception</span>
                     }
-                </MudTd>
+                </QuasarTableCell>
             </RowTemplate>
-            <PagerContent>
-                <MudTablePager PageSizeOptions="new[] { 25, 50, 100 }" />
-            </PagerContent>
-            <NoRecordsContent><p class="pa-4">No plugin logs match these filters.</p></NoRecordsContent>
-        </MudTable>
-        @if (_error is not null) { <MudAlert Severity="Severity.Error">@_error</MudAlert> }
+            <EmptyContent><p class="quasar-pa-4">No plugin logs match these filters.</p></EmptyContent>
+        </QuasarTable>
+        @if (_error is not null) { <QuasarInlineNotice Severity="QuasarSeverity.Error" Variant="QuasarInlineNoticeVariant.Text">@_error</QuasarInlineNotice> }
 </section>
 
 
 @code {
     [Parameter] public long Revision { get; set; }
     private long _previous = -1;
-    private MudTable<PluginLogLine>? _table;
+    private QuasarTable<PluginLogLine>? _table;
     private ConversionDestination[] _servers = [];
     private string[] _plugins = [];
     private static readonly string[] Levels = ["Debug", "Info", "Warning", "Error", "Critical"];
@@ -103,35 +99,32 @@
     {
         if (_previous == Revision) return;
         _previous = Revision;
-        if (_table is not null) await _table.ReloadServerData();
+        if (_table is not null) await _table.ReloadAsync();
     }
 
-    private async Task<TableData<PluginLogLine>> LoadPageAsync(TableState state, CancellationToken token)
+    private async Task<QuasarTableData<PluginLogLine>> LoadPageAsync(QuasarTableState state, CancellationToken token)
     {
         try
         {
             var query = new PluginLogRequest(_uniqueNameFilter, _pluginFilter, _levelFilter, _textFilter, _rangeKey, _limit,
-                state.Page, state.PageSize, state.SortLabel, state.SortDirection != SortDirection.Ascending);
+                state.Page - 1, state.PageSize, state.SortKey, state.Descending);
             var result = await JS.InvokeAsync<PluginLogResult>("quasarSdk.readJson", token, "quasar.core", "liveplugins.logs", query);
             token.ThrowIfCancellationRequested();
             _count = result.Total; _servers = result.Servers; _plugins = result.Plugins; _error = null;
             await InvokeAsync(StateHasChanged);
-            return new() { TotalItems = _count, Items = result.Lines };
+            return new(result.Lines, _count);
         }
         catch (JSException error)
         {
             _error = error.Message; _count = 0; _servers = []; _plugins = [];
             await InvokeAsync(StateHasChanged);
-            return new() { TotalItems = 0, Items = [] };
+            return new([], 0);
         }
     }
 
     private Task RefreshAsync()
     {
-        if (_table is null) return Task.CompletedTask;
-        if (_table.CurrentPage == 0) return _table.ReloadServerData();
-        _table.NavigateTo(0);
-        return Task.CompletedTask;
+        return _table is null ? Task.CompletedTask : _table.ReloadAsync(resetPage: true);
     }
 
     private Task HandleUniqueNameChanged(string value)
@@ -170,12 +163,12 @@
         return RefreshAsync();
     }
 
-    private static Color LevelColor(string level) => level switch
+    private static QuasarTone LevelColor(string level) => level switch
     {
-        "Critical" => Color.Error,
-        "Error" => Color.Error,
-        "Warning" => Color.Warning,
-        "Info" => Color.Info,
-        _ => Color.Default,
+        "Critical" => QuasarTone.Error,
+        "Error" => QuasarTone.Error,
+        "Warning" => QuasarTone.Warning,
+        "Info" => QuasarTone.Info,
+        _ => QuasarTone.Default,
     };
 }

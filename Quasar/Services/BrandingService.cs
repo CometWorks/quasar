@@ -1,7 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Magnetar.Protocol.Runtime;
-using MudBlazor;
 using Quasar.Models;
 
 namespace Quasar.Services;
@@ -61,17 +60,6 @@ public sealed class BrandingService : IDisposable
         {
             return _settings.Clone();
         }
-    }
-
-    public MudTheme BuildMudTheme()
-    {
-        BrandingSettings snapshot;
-        lock (_sync)
-        {
-            snapshot = _settings;
-        }
-
-        return QuasarTheme.Create(snapshot);
     }
 
     public async Task SaveAsync(BrandingSettings settings, CancellationToken cancellationToken = default)

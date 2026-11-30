@@ -8,6 +8,25 @@ That commit includes the native dialog and toast host
 [#454](https://github.com/CometWorks/quasar/pull/454) adds the native message box
 and `QuasarNotice`.
 
+## Status: MudBlazor removed
+
+MudBlazor is gone from Quasar: no package reference, provider, `@using`, component,
+service, enum, icon constant, CSS rule or script remains. `MudBlazorRemovedTests`
+replaced the ratchet and fails on any new reference in code, stylesheets, scripts,
+project files or release scripts. The full test suite passes. The sections below
+are the original plan; this section records what was done and where the work
+differs from it.
+
+| Phase | Result |
+| --- | --- |
+| 0 Groundwork | Done. See its status notes. |
+| 1 Controls and patterns | The controls were completed and extended where the migration needed them: `QuasarSelectItem<T>`, `QuasarTabPanel` (with `ActiveIndex`, `KeepAlive`, disabled tabs), `QuasarDateField`, `QuasarTimeField`, `QuasarValidators.From`, field `ErrorText` and `OnBlur`, text field `OnKeyDown` and `StartIcon`, table `RowClass`, `OnRowMouseClick`, `SortedItems`, `InitialSortKey`, column headings and classes, every row shown without a pager, icon button `Target`. **Not built:** the patterns (`QuasarPage`, `QuasarSection`, `QuasarToolbar`, `QuasarEmptyState`, `QuasarConfirmDialog`, `QuasarFileBrowserDialog`, `QuasarLogView`) and the feature components (1e–1i). |
+| 2 Service sweeps | Done. See its status note. |
+| 3 Dialogs | All 23 dialogs use `QuasarDialogFrame` on the native host, and all callers use `IQuasarDialogService`. Dialogs show a header close button, except `DashboardSetupDialog` and `ImportExistingServerDialog`, which close only through their own buttons. The dialogs were moved one for one; the merges into shared dialogs were not done. |
+| 4 Pages and views | All pages use native controls. A converter mapped tags, parameters and Mud enums, followed by hand conversion of the special cases: the cluster setup stepper became an `<ol>` stepper, the mod load order uses native drag and drop with Move up and Move down buttons, chat command suggestions use a `<datalist>` on a single-line input, the Discord presence picker is a list of checkboxes, and the date and time pickers are native inputs. **Not done:** the page skeleton, `StatusTones`, `ActionRunner`, `PollingRefresh` and the feature-folder moves. |
+| 5 Theme bridge | Done. `QuasarColor` parses stored colors; `QuasarTheme.Create/Default/ToMudPalette*` and `ThemePalette.ToMudPalette*` are deleted; `QuasarThemeProvider` renders only the native hosts, and the Mud theme hooks in `quasar-sdk.js` and `dashboard.js` are gone. |
+| 6 Cutover | Done in code: package references, `App.razor` links, release layout and packaging script entries, `AddMudServices()`, `.mud-*` and `--mud-*` rules, test helpers and selectors are removed. Mud's global reset now lives in `app.css`. Mud utility classes became `quasar-`-prefixed utilities on the same 4 px scale in `quasar-ui.css`, so pages keep their spacing. The `.quasar-layout` aliases and `DashboardPageHeading` stay, because the page skeleton that replaces them was not built. **Still to do before release:** the catalog plugin recheck (step 1), screenshot comparison (step 3) and the acceptance pass. |
+
 ## Where things stand
 
 | Measure | Baseline (11 Oct) | Now |
@@ -376,23 +395,50 @@ phase 2.
 
 ### Phase 0: groundwork (1–2 days)
 
-1. Merge #454.
-2. Add a **Mud usage ratchet test**. It compares a checked-in baseline of
+1. **Done.** Merge #454.
+2. **Done.** Add a **Mud usage ratchet test**. It compares a checked-in baseline of
    per-file counts against the source: Mud tags, `using MudBlazor`, Mud utility
    classes and inline `style` attributes. It fails when any file's count
    increases or a new file starts using Mud. Each migration PR lowers the
    baseline, so new code cannot reintroduce Mud during the migration.
-3. Delete the unused `BrandingService.BuildMudTheme()`.
-4. Add the 48 missing icon paths to `QuasarIcons`, copied from MudBlazor 9.4.0
+3. **Done.** Delete the unused `BrandingService.BuildMudTheme()`.
+4. **Done in #457.** Add the 48 missing icon paths to `QuasarIcons`, copied from MudBlazor 9.4.0
    under the existing Apache license notice.
-5. Switch `Quasar.Ui.Abstractions` to the Razor SDK and move the existing
+5. **Partly done in #457.** Switch `Quasar.Ui.Abstractions` to the Razor SDK and move the existing
    generic controls into it: icons, icon button, progress, operation loader,
    `CopyablePath`, `StableRows` and `QuasarNotice` from #454. Move the dialog and
    toast hosts into `Quasar.Client/Ui`. Apart from the new namespace and public
    visibility, these are moves only.
-6. Deduplicate the layout CSS. Make `.quasar-stack` the canonical class and keep
+6. **Done.** Deduplicate the layout CSS. Make `.quasar-stack` the canonical class and keep
    `.quasar-layout` as an alias, settle on `.quasar-row`, and merge the identical
    type classes. Aliases stay until phase 6 so no page changes appearance.
+
+Phase 0 status:
+
+- **Ratchet.** The ratchet is `Quasar.Tests/Ui/MudUsageRatchetTests.cs`, and its
+  baseline is `Quasar.Tests/Ui/MudUsageBaseline.json`. Besides the four counts
+  above, it also counts Mud API references (`Mud*` types, `ISnackbar`,
+  `IDialogService`, `IMudDialogInstance`, `Dialog*` types, `Snackbar.Add`,
+  `Icons.Material.*`) and `.mud-*`/`--mud-*` rules in stylesheets and scripts.
+  Comments are not counted. A count below the baseline also fails, so every
+  migration PR has to commit the lower numbers. To regenerate the baseline, run
+  `QUASAR_UPDATE_MUD_BASELINE=1 dotnet test Quasar.Tests --filter MudUsageRatchetTests`.
+  A second test keeps `Quasar.Ui.Abstractions` free of Mud. At the start, the
+  baseline covers 104 files: 1,741 tags, 687 API references, 261 utility
+  classes, 77 inline styles, 46 usings and 384 stylesheet rules.
+- **Moves (item 5).** #457 moved the icons, the icon button and the inline
+  notice, and the dialog and toast hosts are already in `Quasar.Client/Ui`.
+  `QuasarProgress` and `QuasarOperationLoader` contain no Mud, but `Quasar.dll`
+  forwards them as `Quasar.Components.Shared` types for UI plugins, and
+  `QuasarOperationLoader` depends on the client's `NumberText`. Moving them is
+  therefore an API change, so it happens with their first migration slice.
+  `CopyablePath` is replaced by `QuasarCopyablePath` (1f), and `StableRows` still
+  uses Mud.
+- **CSS (item 6).** `.quasar-stack` and `.quasar-layout` now share one rule.
+  The rules that target only `.quasar-layout` (heading margins and page-heading
+  placement) stay as they are, so no page changes appearance.
+  `.quasar-layout-row` is not an alias of `.quasar-row`, because it doesn't wrap
+  or center and uses a 12 px gap. New markup uses `.quasar-row`.
 
 ### Phase 1: controls and patterns (11–16 days)
 
@@ -444,6 +490,14 @@ parallel with it.
    `Severity` to `QuasarSeverity`.
 2. `ShowMessageBoxAsync` → native message box (29 calls). This needs #454.
 3. Update test assertions for toasts and confirmations.
+
+Phase 2 status: **done.** Every `ISnackbar` injection is now `IQuasarToastService Toasts`,
+and every message box goes through `IQuasarDialogService`. A file that still opens Mud
+dialogs with `ShowAsync` (phase 3) injects the native service as `QuasarDialogs` next to its
+Mud `IDialogService`. bUnit tests render `QuasarDialogHost` instead of `MudDialogProvider`
+for message boxes and read toasts from `IQuasarToastService.Snapshot`.
+`OperationsBrowserContext` keeps the native dialog close emulation from
+`QuasarBunitContext`.
 
 ### Phase 3: dialogs (3–5 days)
 

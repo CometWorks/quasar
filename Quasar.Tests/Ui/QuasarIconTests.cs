@@ -1,5 +1,4 @@
 using Bunit;
-using MudBlazor;
 using Xunit;
 
 namespace Quasar.Tests.Ui;
@@ -29,22 +28,22 @@ public sealed class QuasarIconTests
     }
 
     [Fact]
-    public void MudBlazorIconRequiresExplicitTrust()
+    public void RawSvgMarkupRequiresExplicitTrust()
     {
         using var context = new QuasarBunitContext();
         using var cut = context.Render<QuasarIcon>(parameters => parameters
-            .Add(p => p.Icon, Icons.Material.Filled.AccessAlarm));
+            .Add(p => p.Icon, RawSvgPath));
 
         Assert.DoesNotContain("<svg", cut.Markup, StringComparison.Ordinal);
         Assert.Contains("&lt;path", cut.Markup, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void TrustedMudBlazorIconRendersMarkup()
+    public void TrustedRawSvgMarkupRenders()
     {
         using var context = new QuasarBunitContext();
         using var cut = context.Render<QuasarIcon>(parameters => parameters
-            .Add(p => p.Icon, Icons.Material.Filled.AccessAlarm)
+            .Add(p => p.Icon, RawSvgPath)
             .Add(p => p.TrustedMarkup, true));
 
         Assert.Contains("<svg", cut.Markup, StringComparison.Ordinal);
@@ -62,4 +61,7 @@ public sealed class QuasarIconTests
         Assert.Contains("<svg", cut.Markup, StringComparison.Ordinal);
         Assert.Contains("<path", cut.Markup, StringComparison.Ordinal);
     }
+
+    // Raw SVG content that is not one of the QuasarIcons constants.
+    private const string RawSvgPath = "<path d=\"M0 0h24v24H0z\" fill=\"none\"/><path d=\"M12 2a10 10 0 1 0 0 20\"/>";
 }

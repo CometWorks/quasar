@@ -1,3 +1,5 @@
+using Quasar.Client.Ui;
+using Quasar.Ui;
 using System.Net.WebSockets;
 using System.Reflection;
 using System.Security.Claims;
@@ -13,9 +15,6 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using MudBlazor;
-using MudBlazor.Extensions;
-using MudBlazor.Services;
 using Quasar.Components.Pages;
 using Quasar.Components.Shared;
 using Quasar.Models;
@@ -53,11 +52,11 @@ public sealed class ClusterCreateTests : IDisposable
     {
         await using var context = CreateContext();
         var page = context.Render<SetupCluster>();
-        Assert.Equal(0, page.FindComponent<MudStepper>().Instance.GetState(c => c.ActiveIndex));
+        Assert.Equal(0, ActiveStep(page));
         Assert.True(Button(page, "Continue to cluster configuration").Instance.Disabled);
-        Assert.True(page.FindComponents<MudStep>()[1].Instance.GetState(c => c.Disabled));
+        Assert.True(page.FindAll(".quasar-step-header")[1].HasAttribute("disabled"));
         var enrollment = page.FindComponent<HostEnrollmentForm>();
-        var methods = enrollment.FindComponents<MudSelect<string>>().Single(c => c.Instance.Label == "Installation method");
+        var methods = enrollment.FindComponents<QuasarSelect<string>>().Single(c => c.Instance.Label == "Installation method");
         await page.InvokeAsync(() => methods.Instance.ValueChanged.InvokeAsync("command"));
         await Button(page, "Generate enrollment command").Find("button").ClickAsync();
         var host = Assert.Single(context.Services.GetRequiredService<ClusterHostCatalog>().GetAll());
@@ -80,16 +79,16 @@ public sealed class ClusterCreateTests : IDisposable
         control.Options.SetRequestHeader("Authorization", "Bearer " + context.Services.GetRequiredService<ClusterCredentialStore>().Resolve(host.CredentialReference));
         await control.ConnectAsync(new UriBuilder(new Uri(new Uri(app.Urls.Single()), $"/api/v1/hosts/{host.Id}/connect")) { Scheme = "ws" }.Uri, default);
         await page.WaitForAssertionAsync(() => Assert.False(Button(page, "Continue to cluster configuration").Instance.Disabled), TimeSpan.FromSeconds(6));
-        Assert.True(page.FindComponents<MudExpansionPanel>().Single(c => c.Instance.Text == "Add host machine").Instance.GetState(c => c.Expanded));
+        Assert.True(page.FindComponents<QuasarDisclosure>().Single(c => c.Instance.Summary == "Add host machine").Instance.Open);
         await Button(page, "Continue to cluster configuration").Find("button").ClickAsync();
-        Assert.Equal(1, page.FindComponent<MudStepper>().Instance.GetState(c => c.ActiveIndex));
+        Assert.Equal(1, ActiveStep(page));
         Assert.True(Button(page, "Create and deploy cluster").Instance.Disabled);
-        var id = page.FindComponents<MudTextField<string>>().Single(c => c.Instance.Label == "Cluster ID" && c.Instance.HelperText?.Contains("Removed IDs") == true);
+        var id = page.FindComponents<QuasarTextField>().Single(c => c.Instance.Label == "Cluster ID" && c.Instance.Hint?.Contains("Removed IDs") == true);
         await page.InvokeAsync(() => id.Instance.ValueChanged.InvokeAsync("my-cluster"));
         await Button(page, "Back to host enrollment").Find("button").ClickAsync();
         Assert.Same(enrollment.Instance, page.FindComponent<HostEnrollmentForm>().Instance);
         await Button(page, "Continue to cluster configuration").Find("button").ClickAsync();
-        Assert.Equal("my-cluster", page.FindComponents<MudTextField<string>>().Single(c => c.Instance.Label == "Cluster ID" && c.Instance.HelperText?.Contains("Removed IDs") == true).Instance.GetState(c => c.Value));
+        Assert.Equal("my-cluster", page.FindComponents<QuasarTextField>().Single(c => c.Instance.Label == "Cluster ID" && c.Instance.Hint?.Contains("Removed IDs") == true).Instance.Value);
         Assert.Equal("http://localhost/clusters/new", context.Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>().Uri);
         await control.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "done", default);
         await app.StopAsync().WaitAsync(TimeSpan.FromSeconds(5));
@@ -99,43 +98,43 @@ public sealed class ClusterCreateTests : IDisposable
     public async Task DefaultPluginsAreOnForANewClusterAndNameWhatTheProfileLacks()
     {
         await using var context = CreateContext();
-        var dialogs = context.Render<MudDialogProvider>();
+        var dialogs = context.Render<QuasarDialogHost>();
         await context.Services.GetRequiredService<QuasarConfigProfileCatalog>().UpsertAsync(new() { ConfigProfileId = "half", Name = "Half",
             Plugins = [new() { PluginId = QuasarDefaultPlugins.BugfixesPluginId, DisplayName = "Bugfixes" }] });
         var page = context.Render<SetupCluster>();
-        var option = page.FindComponents<MudCheckBox<bool>>().Single(c => c.Instance.Label?.Contains("Bugfixes and Performance") == true);
-        Assert.True(option.Instance.GetState(c => c.Value));
-        await page.InvokeAsync(() => page.FindComponents<MudSelect<string>>().Single(c => c.Instance.Label == "Configuration profile").Instance.ValueChanged.InvokeAsync("half"));
+        var option = page.FindComponents<QuasarCheckbox>().Single(c => c.Instance.Label?.Contains("Bugfixes and Performance") == true);
+        Assert.True(option.Instance.Value);
+        await page.InvokeAsync(() => page.FindComponents<QuasarSelect<string>>().Single(c => c.Instance.Label == "Configuration profile").Instance.ValueChanged.InvokeAsync("half"));
         var disabling = option.Find("input").ChangeAsync(new ChangeEventArgs { Value = false });
         await dialogs.WaitForAssertionAsync(() => Assert.Contains("Skip recommended server plugins?", dialogs.Markup));
         await dialogs.FindAll("button").Single(b => b.TextContent.Trim() == "Keep enabled").ClickAsync();
         await disabling;
-        Assert.True(option.Instance.GetState(c => c.Value));
+        Assert.True(option.Instance.Value);
         Assert.True(option.Find("input").HasAttribute("checked"));
 
         disabling = option.Find("input").ChangeAsync(new ChangeEventArgs { Value = false });
         await dialogs.WaitForAssertionAsync(() => Assert.Contains("Skip recommended server plugins?", dialogs.Markup));
         await dialogs.FindAll("button").Single(b => b.TextContent.Trim() == "Skip recommended plugins").ClickAsync();
         await disabling;
-        Assert.False(option.Instance.GetState(c => c.Value));
+        Assert.False(option.Instance.Value);
         Assert.Single(context.Services.GetRequiredService<QuasarConfigProfileCatalog>().GetProfile("half")!.Plugins);
         await option.Find("input").ChangeAsync(new ChangeEventArgs { Value = true });
-        Assert.True(option.Instance.GetState(c => c.Value));
+        Assert.True(option.Instance.Value);
     }
 
     [Fact]
     public async Task SkippingDefaultAdditionsDoesNotWarnWhenBothPluginsAreAlreadySelected()
     {
         await using var context = CreateContext();
-        var dialogs = context.Render<MudDialogProvider>();
+        var dialogs = context.Render<QuasarDialogHost>();
         var profile = new QuasarConfigProfile { ConfigProfileId = "full", Name = "Full" };
         QuasarDefaultPlugins.Apply(profile, true);
         await context.Services.GetRequiredService<QuasarConfigProfileCatalog>().UpsertAsync(profile);
         var page = context.Render<SetupCluster>();
-        await page.InvokeAsync(() => page.FindComponents<MudSelect<string>>().Single(c => c.Instance.Label == "Configuration profile").Instance.ValueChanged.InvokeAsync("full"));
-        var option = page.FindComponents<MudCheckBox<bool>>().Single(c => c.Instance.Label?.Contains("Bugfixes and Performance") == true);
+        await page.InvokeAsync(() => page.FindComponents<QuasarSelect<string>>().Single(c => c.Instance.Label == "Configuration profile").Instance.ValueChanged.InvokeAsync("full"));
+        var option = page.FindComponents<QuasarCheckbox>().Single(c => c.Instance.Label?.Contains("Bugfixes and Performance") == true);
         await option.Find("input").ChangeAsync(new ChangeEventArgs { Value = false });
-        Assert.False(option.Instance.GetState(c => c.Value));
+        Assert.False(option.Instance.Value);
         Assert.DoesNotContain("Skip recommended server plugins?", dialogs.Markup);
         Assert.Equal(2, context.Services.GetRequiredService<QuasarConfigProfileCatalog>().GetProfile("full")!.Plugins.Count);
     }
@@ -149,7 +148,7 @@ public sealed class ClusterCreateTests : IDisposable
 
         context.Services.GetRequiredService<BunitAuthorizationContext>().SetPolicies(QuasarPolicyNames.ClusterManage, QuasarPolicyNames.CanManageSecurity);
         var standalone = context.Render<HostEnrollmentForm>();
-        await standalone.FindComponents<MudButton>().Single(b => b.Markup.Contains("Generate enrollment command")).Find("button").ClickAsync();
+        await standalone.FindComponents<QuasarButton>().Single(b => b.Markup.Contains("Generate enrollment command")).Find("button").ClickAsync();
         Assert.Single(context.Services.GetRequiredService<ClusterHostCatalog>().GetAll());
     }
 
@@ -167,11 +166,11 @@ public sealed class ClusterCreateTests : IDisposable
             "Verifying the pinned deployment installation"), new JsonSerializerOptions(JsonSerializerDefaults.Web)));
         context.Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>().NavigateTo("/clusters/new?resume=resume");
         var page = context.Render<SetupCluster>(p => p.Add(c => c.Resume, "resume"));
-        Assert.Equal(1, page.FindComponent<MudStepper>().Instance.GetState(c => c.ActiveIndex));
+        Assert.Equal(1, ActiveStep(page));
         Assert.True(Button(page, "Resume setup").Instance.Disabled);
         Assert.Contains("Changed: Package/cli/cluster.py", page.Markup);
         Assert.Contains("Expected: SHA-256 approved", page.Markup);
-        Assert.True(page.FindComponents<MudTextField<string>>().Single(c => c.Instance.Label == "Cluster ID" && c.Instance.HelperText?.Contains("Removed IDs") == true).Instance.Disabled);
+        Assert.True(page.FindComponents<QuasarTextField>().Single(c => c.Instance.Label == "Cluster ID" && c.Instance.Hint?.Contains("Removed IDs") == true).Instance.Disabled);
         await Button(page, "Back to host enrollment").Find("button").ClickAsync();
         Assert.Single(page.FindComponents<HostEnrollmentForm>());
     }
@@ -182,21 +181,20 @@ public sealed class ClusterCreateTests : IDisposable
         await using var context = CreateContext();
         context.Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>().NavigateTo("/clusters/new?register=true");
         var page = context.Render<SetupCluster>(p => p.Add(c => c.Register, true));
-        Assert.Equal(1, page.FindComponent<MudTabs>().Instance.GetState(c => c.ActivePanelIndex));
-        var registration = page.FindComponents<MudTabPanel>().Single(c => c.Instance.Text == "Register existing cluster (advanced)");
-        var name = registration.FindComponents<MudTextField<string>>().Single(c => c.Instance.Label == "Server name");
-        Assert.Matches("^cluster-[a-f0-9]{12}$", name.Instance.GetState(c => c.Value));
-        var tabs = page.FindComponent<MudTabs>();
-        await page.InvokeAsync(() => tabs.Instance.ActivatePanelAsync(0));
-        await page.InvokeAsync(() => registration.FindComponents<MudTextField<string>>().Single(c => c.Instance.Label == "Cluster ID").Instance.ValueChanged.InvokeAsync("chosen-id"));
-        Assert.Equal(0, tabs.Instance.GetState(c => c.ActivePanelIndex));
-        await page.InvokeAsync(() => tabs.Instance.ActivatePanelAsync(1));
+        Assert.Equal(1, ActiveTab(page));
+        var registration = page.FindComponents<QuasarTabPanel>().Single(c => c.Instance.Title == "Register existing cluster (advanced)");
+        var name = registration.FindComponents<QuasarTextField>().Single(c => c.Instance.Label == "Server name");
+        Assert.Matches("^cluster-[a-f0-9]{12}$", name.Instance.Value);
+        await page.FindAll("[role=tab]")[0].ClickAsync();
+        await page.InvokeAsync(() => registration.FindComponents<QuasarTextField>().Single(c => c.Instance.Label == "Cluster ID").Instance.ValueChanged.InvokeAsync("chosen-id"));
+        Assert.Equal(0, ActiveTab(page));
+        await page.FindAll("[role=tab]")[1].ClickAsync();
         await page.InvokeAsync(() => name.Instance.ValueChanged.InvokeAsync(""));
         await page.InvokeAsync(() => name.Instance.OnBlur.InvokeAsync(new()));
-        string suggested = name.Instance.GetState(c => c.Value)!;
+        string suggested = name.Instance.Value!;
         Assert.Matches("^cluster-[a-f0-9]{12}$", suggested);
-        await page.InvokeAsync(() => registration.FindComponents<MudTextField<string>>().Single(c => c.Instance.Label == "Cluster Registry admin URL").Instance.ValueChanged.InvokeAsync("http://10.1.0.1:28016"));
-        await page.InvokeAsync(() => registration.FindComponents<MudTextField<string>>().Single(c => c.Instance.Label == "Admin token environment variable name").Instance.ValueChanged.InvokeAsync("ADMIN"));
+        await page.InvokeAsync(() => registration.FindComponents<QuasarTextField>().Single(c => c.Instance.Label == "Cluster Registry admin URL").Instance.ValueChanged.InvokeAsync("http://10.1.0.1:28016"));
+        await page.InvokeAsync(() => registration.FindComponents<QuasarTextField>().Single(c => c.Instance.Label == "Admin token environment variable name").Instance.ValueChanged.InvokeAsync("ADMIN"));
         await Button(page, "Register existing cluster").Find("button").ClickAsync();
         Assert.Equal(suggested, context.Services.GetRequiredService<ClusterCatalog>().GetCluster("chosen-id")!.DisplayName);
     }
@@ -207,14 +205,14 @@ public sealed class ClusterCreateTests : IDisposable
         await using var context = CreateContext();
         var page = context.Render<SetupCluster>();
         var enrollment = page.FindComponent<HostEnrollmentForm>();
-        var fields = enrollment.FindComponents<MudTextField<string>>();
+        var fields = enrollment.FindComponents<QuasarTextField>();
         var name = fields.Single(c => c.Instance.Label == "Host machine name");
         await page.InvokeAsync(() => fields.Single(c => c.Instance.Label == "Host machine ID").Instance.ValueChanged.InvokeAsync("chosen-host"));
         await page.InvokeAsync(() => name.Instance.ValueChanged.InvokeAsync(""));
         await page.InvokeAsync(() => name.Instance.OnBlur.InvokeAsync(new()));
-        string suggested = name.Instance.GetState(c => c.Value)!;
+        string suggested = name.Instance.Value!;
         Assert.Matches("^host-machine-[a-f0-9]{12}$", suggested);
-        await page.InvokeAsync(() => enrollment.FindComponents<MudSelect<string>>().Single(c => c.Instance.Label == "Installation method").Instance.ValueChanged.InvokeAsync("command"));
+        await page.InvokeAsync(() => enrollment.FindComponents<QuasarSelect<string>>().Single(c => c.Instance.Label == "Installation method").Instance.ValueChanged.InvokeAsync("command"));
         await Button(page, "Generate enrollment command").Find("button").ClickAsync();
         Assert.Equal(suggested, context.Services.GetRequiredService<ClusterHostCatalog>().Get("chosen-host")!.Name);
     }
@@ -228,15 +226,15 @@ public sealed class ClusterCreateTests : IDisposable
         await clusters.CreateAsync(new("busy", "Busy", "http://10.1.0.2:28016", "ADMIN"), default);
         await clusters.SetGoalStateAsync("busy", DedicatedServerGoalState.On);
         var page = context.Render<ConvertCluster>(p => p.Add(c => c.ServerName, "source"));
-        Assert.Equal("Destination cluster", Assert.Single(page.FindComponents<MudSelect<string>>()).Instance.Label);
-        var destinations = page.FindComponents<MudSelectItem<string>>();
+        Assert.Equal("Destination cluster", Assert.Single(page.FindComponents<QuasarSelect<string>>()).Instance.Label);
+        var destinations = page.FindComponents<QuasarSelectItem<string>>();
         Assert.Contains(destinations, d => d.Instance.Value == "");
         Assert.Contains(destinations, d => d.Instance.Value == "empty");
         Assert.DoesNotContain(destinations, d => d.Instance.Value == "busy");
-        Assert.Empty(page.FindComponents<MudTextField<string>>());
-        Assert.Empty(page.FindComponents<MudNumericField<int>>());
-        Assert.Empty(page.FindComponents<MudCheckBox<bool>>());
-        Assert.Equal("Convert to cluster", Assert.Single(page.FindComponents<MudButton>()).Find("button").TextContent.Trim());
+        Assert.Empty(page.FindComponents<QuasarTextField>());
+        Assert.Empty(page.FindComponents<QuasarNumberField<int>>());
+        Assert.Empty(page.FindComponents<QuasarCheckbox>());
+        Assert.Equal("Convert to cluster", Assert.Single(page.FindComponents<QuasarButton>()).Find("button").TextContent.Trim());
     }
 
     [Fact]
@@ -245,14 +243,14 @@ public sealed class ClusterCreateTests : IDisposable
         await using var context = CreateContext();
         await context.Services.GetRequiredService<ClusterCatalog>().CreateAsync(new("source", "Source server", "http://10.1.0.1:28016", "ADMIN"), default);
         var page = context.Render<ConvertCluster>(p => p.Add(c => c.ClusterName, "source"));
-        var name = page.FindComponents<MudTextField<string>>().Single(c => c.Instance.Label == "Server name");
-        var id = page.FindComponents<MudTextField<string>>().Single(c => c.Instance.Label == "Server ID");
-        Assert.Equal("Source server", name.Instance.GetState(c => c.Value));
-        Assert.Equal("source-standalone", id.Instance.GetState(c => c.Value));
+        var name = page.FindComponents<QuasarTextField>().Single(c => c.Instance.Label == "Server name");
+        var id = page.FindComponents<QuasarTextField>().Single(c => c.Instance.Label == "Server ID");
+        Assert.Equal("Source server", name.Instance.Value);
+        Assert.Equal("source-standalone", id.Instance.Value);
         await page.InvokeAsync(() => name.Instance.ValueChanged.InvokeAsync(""));
         await page.InvokeAsync(() => name.Instance.OnBlur.InvokeAsync(new()));
-        Assert.Matches("^server-[a-f0-9]{12}$", name.Instance.GetState(c => c.Value));
-        Assert.Equal("source-standalone", id.Instance.GetState(c => c.Value));
+        Assert.Matches("^server-[a-f0-9]{12}$", name.Instance.Value);
+        Assert.Equal("source-standalone", id.Instance.Value);
     }
 
     [Theory]
@@ -297,7 +295,7 @@ public sealed class ClusterCreateTests : IDisposable
         Assert.DoesNotContain("TOKENS", projected);
         Assert.DoesNotContain("lifecycle", projected);
         Assert.Contains(phase, page.Markup);
-        var buttons = page.FindComponents<MudButton>();
+        var buttons = page.FindComponents<QuasarButton>();
         Assert.Equal(destination is null, buttons.Any(b => b.Markup.Contains("Resume conversion")));
         Assert.DoesNotContain(buttons, b => b.Markup.Contains("Back up and convert"));
         Assert.Contains(buttons, b => b.Markup.Contains("Edit as a new conversion"));
@@ -312,16 +310,16 @@ public sealed class ClusterCreateTests : IDisposable
         var authorization = new DelayedConversionAuthorization();
         await using var context = CreateContext(conversionAuthorization: authorization);
         var page = context.Render<ConvertCluster>(p => p.Add(c => c.ServerName, "source"));
-        Assert.Empty(page.FindComponents<MudCheckBox<bool>>());
-        var button = page.FindComponents<MudButton>().Single(c => c.Markup.Contains("Convert to cluster"));
+        Assert.Empty(page.FindComponents<QuasarCheckbox>());
+        var button = page.FindComponents<QuasarButton>().Single(c => c.Markup.Contains("Convert to cluster"));
         authorization.Delay = true;
         var queuedClick = button.Instance.OnClick;
         var clicking = button.Find("button").ClickAsync();
 
         await page.WaitForAssertionAsync(() => Assert.Single(page.FindAll("section[aria-busy]")));
         Assert.Equal("true", page.Find("[aria-busy]").GetAttribute("aria-busy"));
-        Assert.DoesNotContain(page.FindComponents<MudButton>(), b => b.Markup.Contains("Convert to cluster"));
-        Assert.DoesNotContain(page.FindComponents<MudAlert>(), a => a.Instance.Severity == Severity.Warning);
+        Assert.DoesNotContain(page.FindComponents<QuasarButton>(), b => b.Markup.Contains("Convert to cluster"));
+        Assert.DoesNotContain(page.FindComponents<QuasarInlineNotice>(), a => a.Instance.Severity == QuasarSeverity.Warning);
         Assert.False(clicking.IsCompleted);
 
         // A queued second click must not enter authorization or start another attempt.
@@ -333,7 +331,7 @@ public sealed class ClusterCreateTests : IDisposable
         Assert.Empty(page.FindAll("section[aria-busy]"));
         Assert.Contains(permitted ? "Source server was not found" : "You do not have permission",
             page.Find("[role=alert]").TextContent);
-        Assert.False(page.FindComponents<MudButton>().Single(b => b.Markup.Contains("Resume conversion")).Instance.Disabled);
+        Assert.False(page.FindComponents<QuasarButton>().Single(b => b.Markup.Contains("Resume conversion")).Instance.Disabled);
         string work = Path.Combine(_root, "backups", "Conversions");
         Assert.Equal(permitted, Directory.Exists(work));
         if (permitted)
@@ -388,7 +386,7 @@ public sealed class ClusterCreateTests : IDisposable
     private BunitContext CreateContext(bool securityAdmin = true, IAuthorizationService? conversionAuthorization = null, bool hostPage = false)
     {
         var context = new QuasarBunitContext();
-        context.Services.AddMudServices();
+        context.Services.AddQuasarUi();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         var auth = context.AddAuthorization();
         auth.SetAuthorized("admin");
@@ -435,7 +433,6 @@ public sealed class ClusterCreateTests : IDisposable
         context.Services.AddSingleton(new QuasarRoleMapper(new QuasarAuthOptions(), null!));
         context.ComponentFactories.AddStub<BrowserClusterNotice>();
         context.Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>().NavigateTo("/clusters/new");
-        context.Render<MudPopoverProvider>();
         return context;
     }
 
@@ -443,7 +440,7 @@ public sealed class ClusterCreateTests : IDisposable
     public async Task UnfinishedEnrollmentCanBeCancelledInTheWizard()
     {
         await using var context = CreateContext();
-        var dialogs = context.Render<MudDialogProvider>();
+        var dialogs = context.Render<QuasarDialogHost>();
         var page = context.Render<SetupCluster>();
         await Button(page, "Generate enrollment command").Find("button").ClickAsync();
         var hosts = context.Services.GetRequiredService<ClusterHostCatalog>();
@@ -451,13 +448,13 @@ public sealed class ClusterCreateTests : IDisposable
 
         var removal = Button(page, "Remove enrollment").Find("button").ClickAsync();
         dialogs.WaitForAssertion(() => Assert.Contains("Installed Host files and remote data remain", dialogs.Markup));
-        await dialogs.FindComponents<MudButton>().Single(c => c.Markup.Contains("Cancel")).Find("button").ClickAsync();
+        await dialogs.FindAll("button").Single(b => b.TextContent.Trim() == "Cancel").ClickAsync();
         await removal;
         Assert.Equal(host, Assert.Single(hosts.GetAll()));
 
         removal = Button(page, "Remove enrollment").Find("button").ClickAsync();
         dialogs.WaitForAssertion(() => Assert.Contains("Remove enrollment", dialogs.Markup));
-        await dialogs.FindComponents<MudButton>().Single(c => c.Markup.Contains("Remove enrollment")).Find("button").ClickAsync();
+        await dialogs.FindAll("button").Single(b => b.TextContent.Trim() == "Remove enrollment").ClickAsync();
         await removal;
         page.WaitForAssertion(() => Assert.Empty(hosts.GetAll()));
         Assert.DoesNotContain("Enrollment command", page.Markup);
@@ -474,28 +471,35 @@ public sealed class ClusterCreateTests : IDisposable
         var hosts = context.Services.GetRequiredService<ClusterHostCatalog>();
         var remote = await hosts.RegisterAsync("remote", "Abandoned machine", "10.1.0.1", 18400, default);
         await hosts.RegisterAsync("local", "Local machine", "127.0.0.1", 18401, default);
-        var dialogs = context.Render<MudDialogProvider>();
+        var dialogs = context.Render<QuasarDialogHost>();
         var page = context.Render<HostMachines>();
         page.WaitForAssertion(() => Assert.Contains("Abandoned machine", page.Markup));
-        var removals = page.FindComponents<MudButton>().Where(c => c.Markup.Contains("Remove enrollment")).ToArray();
+        var removals = page.FindComponents<QuasarButton>().Where(c => c.Markup.Contains("Remove enrollment")).ToArray();
         Assert.Equal(securityAdmin ? 1 : 0, removals.Length);
         if (!securityAdmin) return;
 
         var removal = removals[0].Find("button").ClickAsync();
         dialogs.WaitForAssertion(() => Assert.Contains("Abandoned machine", dialogs.Markup));
-        await dialogs.FindComponents<MudButton>().Single(c => c.Markup.Contains("Remove enrollment")).Find("button").ClickAsync();
+        await dialogs.FindAll("button").Single(b => b.TextContent.Trim() == "Remove enrollment").ClickAsync();
         await removal;
         page.WaitForAssertion(() => Assert.DoesNotContain("Abandoned machine", page.Markup));
         Assert.Null(hosts.Get(remote.Id));
         Assert.Equal("local", Assert.Single(hosts.GetAll()).Id);
     }
 
-    private static IRenderedComponent<MudButton> Button(IRenderedComponent<SetupCluster> page, string text) =>
-        page.FindComponents<MudButton>().Single(c => c.Markup.Contains(text, StringComparison.Ordinal));
+    private static IRenderedComponent<QuasarButton> Button(IRenderedComponent<SetupCluster> page, string text) =>
+        page.FindComponents<QuasarButton>().Single(c => c.Markup.Contains(text, StringComparison.Ordinal));
 
     public void Dispose()
     {
         _cache.SetValue(null, _previousRoot);
         if (Directory.Exists(_root)) Directory.Delete(_root, true);
     }
+
+    // The setup stepper and tabs expose their state through ARIA, as the browser does.
+    private static int ActiveStep(IRenderedComponent<SetupCluster> page) =>
+        page.FindAll(".quasar-step-header").ToList().FindIndex(header => header.GetAttribute("aria-current") == "step");
+
+    private static int ActiveTab(IRenderedComponent<SetupCluster> page) =>
+        page.FindAll("[role=tab]").ToList().FindIndex(tab => tab.GetAttribute("aria-selected") == "true");
 }

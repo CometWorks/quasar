@@ -4,15 +4,7 @@
     padding-right: 0.25rem;
 }
 
-.server-editor-controlled-checkbox ::deep .mud-checkbox.mud-readonly {
-    cursor: pointer;
-}
-
-.server-editor-controlled-checkbox ::deep .mud-checkbox.mud-readonly .mud-button-root,
-.server-editor-controlled-checkbox ::deep .mud-checkbox.mud-readonly .mud-icon-root {
-    color: var(--server-editor-controlled-checkbox-color) !important;
-}
-
-.server-editor-controlled-checkbox ::deep .mud-checkbox.mud-readonly .mud-checkbox-input {
+.server-editor-controlled-checkbox input {
+    accent-color: var(--quasar-palette-warning);
     cursor: pointer;
 }

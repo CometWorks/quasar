@@ -1,15 +1,14 @@
 @using Microsoft.JSInterop
-@using MudBlazor
 @using System.Text.Json
 @using Quasar.Services.Discord
 @using Quasar.Client.Administration
 @implements IDisposable
 @inject IJSRuntime JS
 @inject DashboardSdk Sdk
-@inject IDialogService DialogService
-@inject ISnackbar Snackbar
+@inject IQuasarDialogService DialogService
+@inject IQuasarToastService Toasts
 
-<div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-justify-spacebetween quasar-gap-2 mb-2">
+<div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-justify-spacebetween quasar-gap-2 quasar-mb-2">
     <div>
         <DashboardPageHeading Section="Operations">
     <Title>Discord</Title>
@@ -23,336 +22,311 @@
         }
         @if (_canManage)
         {
-            <MudTooltip Text="Show Discord integration log">
-                <MudButton StartIcon="@Icons.Material.Filled.Terminal" Color="Color.Primary" Variant="Variant.Filled"
-                           OnClick="OpenDiscordConsoleDialogAsync">Console Logs</MudButton>
-            </MudTooltip>
+            <QuasarTooltip Text="Show Discord integration log">
+                <QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary" StartIcon="@QuasarIcons.Terminal"
+                           OnClick="OpenDiscordConsoleDialogAsync">Console Logs</QuasarButton>
+            </QuasarTooltip>
         }
     </div>
 </div>
 
-@if (_error is not null) { <MudAlert Severity="Severity.Error">@_error</MudAlert> }
+@if (_error is not null) { <QuasarInlineNotice Severity="QuasarSeverity.Error" Variant="QuasarInlineNoticeVariant.Text">@_error</QuasarInlineNotice> }
 @if (_canManage)
 {
-<MudGrid>
-    <MudItem xs="12" xl="4">
-        <section class="quasar-panel pa-4 summary-card">
+<div class="quasar-grid">
+    <div class="quasar-col-12 quasar-col-lg-4">
+        <section class="quasar-panel quasar-pa-4 summary-card">
             <div class="quasar-layout quasar-gap-2">
                 <div class="quasar-layout quasar-layout-row quasar-align-center quasar-justify-spacebetween quasar-gap-3">
                     <h2 class="quasar-text quasar-type-h6">Bot Settings</h2>
-                    <MudChip T="string" Color="@GetStatusColor()" Variant="Variant.Outlined">
+                    <QuasarChip Tone="@GetStatusColor()">
                         @GetStatusLabel()
-                    </MudChip>
+                    </QuasarChip>
                 </div>
 
                 @if (!string.IsNullOrWhiteSpace(BotStatus.LastError))
                 {
-                    <MudAlert Severity="Severity.Error" Variant="Variant.Outlined">
+                    <QuasarInlineNotice Severity="QuasarSeverity.Error">
                         @BotStatus.LastError
-                    </MudAlert>
+                    </QuasarInlineNotice>
                 }
 
-                <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
+                <QuasarInlineNotice Severity="QuasarSeverity.Info" Dense="true">
                     Create a Discord app and bot in the Developer Portal, copy the bot token here, enable Message Content Intent if using text commands, then invite the bot with <code>bot</code> and <code>applications.commands</code> scopes. Required permissions: View Channel, Send Messages, Read Message History, Attach Files, Embed Links, and Manage Channels (for <code>/faction-channel</code>).
-                    <MudLink Href="https://docs.discord.com/developers/docs/getting-started" Target="_blank">Bot setup</MudLink>
+                    <a href="https://docs.discord.com/developers/docs/getting-started" target="_blank">Bot setup</a>
                     ·
-                    <MudLink Href="https://docs.discord.com/developers/platform/oauth2-and-permissions" Target="_blank">OAuth2 permissions</MudLink>
-                </MudAlert>
+                    <a href="https://docs.discord.com/developers/platform/oauth2-and-permissions" target="_blank">OAuth2 permissions</a>
+                </QuasarInlineNotice>
 
-                <MudCheckBox T="bool" @bind-Value="_options.Enabled" Label="Enabled" />
-                <MudTextField @bind-Value="_newToken"
+                <QuasarCheckbox @bind-Value="_options.Enabled" Label="Enabled" />
+                <QuasarTextField
+                              InputType="QuasarTextInputType.Password" @bind-Value="_newToken"
                               Label="Bot token"
-                              HelperText="Leave empty to keep the saved token."
-                              Variant="Variant.Outlined"
-                              InputType="InputType.Password" />
-                @if (BotStatus.TokenConfigured) { <MudCheckBox T="bool" @bind-Value="_clearToken" Label="Clear saved bot token" /> }
-                <MudNumericField T="ulong"
+                              Hint="Leave empty to keep the saved token." />
+                @if (BotStatus.TokenConfigured) { <QuasarCheckbox @bind-Value="_clearToken" Label="Clear saved bot token" /> }
+                <QuasarNumberField T="ulong"
+                                 Min="0"
                                  Value="_options.GuildId"
                                  ValueChanged="HandleGuildIdChanged"
-                                 Label="Guild ID"
-                                 Variant="Variant.Outlined"
-                                 Min="0" />
+                                 Label="Guild ID" />
 
-                <MudCheckBox T="bool" @bind-Value="_options.UseProxy" Label="Use system/environment proxy" />
-                <MudCheckBox T="bool" @bind-Value="_options.TrackMembers" Label="Track member and role changes for player authentication" />
+                <QuasarCheckbox @bind-Value="_options.UseProxy" Label="Use system/environment proxy" />
+                <QuasarCheckbox @bind-Value="_options.TrackMembers" Label="Track member and role changes for player authentication" />
                 <p class="quasar-muted">Member tracking requires the Server Members privileged intent in the Discord Developer Portal. Player authentication also checks membership periodically through the bot.</p>
                 <span class="quasar-text quasar-type-caption">Applies to Discord API requests and the gateway connection. Uses the proxy settings available to the Quasar process, including HTTPS_PROXY, HTTP_PROXY, ALL_PROXY, and NO_PROXY. Clear to connect directly. Saving reconnects the bot.</span>
 
                 <hr class="quasar-divider" />
                 <h2 class="quasar-text quasar-type-h6">Bot presence</h2>
                 <span class="quasar-text quasar-type-caption">Choose which servers contribute to the bot's status and activity. Each cluster counts as one server. Relay and notification settings are independent.</span>
-                <MudCheckBox T="bool" @bind-Value="_options.Presence.AllServers" Label="Include all servers" />
+                <QuasarCheckbox @bind-Value="_options.Presence.AllServers" Label="Include all servers" />
                 @if (!_options.Presence.AllServers)
                 {
-                    <MudSelect T="string" Label="Servers shown in presence" Variant="Variant.Outlined" MultiSelection="true"
-                               SelectedValues="_options.Presence.SelectedTargets"
-                               SelectedValuesChanged="values => _options.Presence.SelectedTargets = values.ToList()">
+                    <fieldset class="quasar-fieldset quasar-stack quasar-gap-1">
+                        <legend class="quasar-input-label">Servers shown in presence</legend>
                         @foreach (var definition in ServerDefinitions)
                         {
-                            <MudSelectItem T="string" Value="@definition.UniqueName">@GetServerName(definition.UniqueName)</MudSelectItem>
+                            var uniqueName = definition.UniqueName;
+                            <QuasarCheckbox @key="uniqueName" Label="@GetServerName(uniqueName)"
+                                            Value="@_options.Presence.SelectedTargets.Contains(uniqueName)"
+                                            ValueChanged="@(selected => SetPresenceTarget(uniqueName, selected))" />
                         }
-                    </MudSelect>
+                    </fieldset>
                     <span class="quasar-text quasar-type-caption">Only selected servers contribute. New servers are not added automatically. Selecting none clears the activity.</span>
                 }
-                <MudSelect T="DiscordPresenceStatus" @bind-Value="_options.Presence.Status" Label="Status indicator" Variant="Variant.Outlined">
-                    <MudSelectItem Value="DiscordPresenceStatus.Automatic">Automatic (selected servers)</MudSelectItem>
-                    <MudSelectItem Value="DiscordPresenceStatus.Online">Online</MudSelectItem>
-                    <MudSelectItem Value="DiscordPresenceStatus.Idle">Idle</MudSelectItem>
-                    <MudSelectItem Value="DiscordPresenceStatus.DoNotDisturb">Do not disturb</MudSelectItem>
-                    <MudSelectItem Value="DiscordPresenceStatus.Invisible">Invisible</MudSelectItem>
-                </MudSelect>
-                <MudCheckBox T="bool" @bind-Value="_options.Presence.ShowActivity" Label="Show activity text" />
-                <MudSelect T="DiscordPresenceActivity" @bind-Value="_options.Presence.ActivityType" Label="Activity type" Variant="Variant.Outlined" Disabled="@(!_options.Presence.ShowActivity)">
-                    <MudSelectItem Value="DiscordPresenceActivity.Watching">Watching</MudSelectItem>
-                    <MudSelectItem Value="DiscordPresenceActivity.Playing">Playing</MudSelectItem>
-                    <MudSelectItem Value="DiscordPresenceActivity.Listening">Listening to</MudSelectItem>
-                    <MudSelectItem Value="DiscordPresenceActivity.Competing">Competing in</MudSelectItem>
-                </MudSelect>
-                <MudCheckBox T="bool" @bind-Value="_options.Presence.ShowServerCount" Label="Online server count" Disabled="@(!_options.Presence.ShowActivity)" />
-                <MudCheckBox T="bool" @bind-Value="_options.Presence.ShowPlayerCount" Label="Player count" Disabled="@(!_options.Presence.ShowActivity)" />
-                <MudCheckBox T="bool" @bind-Value="_options.Presence.ShowHealth" Label="Issues and warnings" Disabled="@(!_options.Presence.ShowActivity)" />
-                <MudCheckBox T="bool" @bind-Value="_options.Presence.ShowServerNames" Label="Server names" Disabled="@(!_options.Presence.ShowActivity || _options.Presence.ShowServerStates)" />
-                <MudCheckBox T="bool" @bind-Value="_options.Presence.ShowServerStates" Label="Server names and states" Disabled="@(!_options.Presence.ShowActivity)" />
+                <QuasarSelect T="DiscordPresenceStatus" @bind-Value="_options.Presence.Status" Label="Status indicator">
+                    <QuasarSelectItem Value="DiscordPresenceStatus.Automatic">Automatic (selected servers)</QuasarSelectItem>
+                    <QuasarSelectItem Value="DiscordPresenceStatus.Online">Online</QuasarSelectItem>
+                    <QuasarSelectItem Value="DiscordPresenceStatus.Idle">Idle</QuasarSelectItem>
+                    <QuasarSelectItem Value="DiscordPresenceStatus.DoNotDisturb">Do not disturb</QuasarSelectItem>
+                    <QuasarSelectItem Value="DiscordPresenceStatus.Invisible">Invisible</QuasarSelectItem>
+                </QuasarSelect>
+                <QuasarCheckbox @bind-Value="_options.Presence.ShowActivity" Label="Show activity text" />
+                <QuasarSelect T="DiscordPresenceActivity" @bind-Value="_options.Presence.ActivityType" Label="Activity type" Disabled="@(!_options.Presence.ShowActivity)">
+                    <QuasarSelectItem Value="DiscordPresenceActivity.Watching">Watching</QuasarSelectItem>
+                    <QuasarSelectItem Value="DiscordPresenceActivity.Playing">Playing</QuasarSelectItem>
+                    <QuasarSelectItem Value="DiscordPresenceActivity.Listening">Listening to</QuasarSelectItem>
+                    <QuasarSelectItem Value="DiscordPresenceActivity.Competing">Competing in</QuasarSelectItem>
+                </QuasarSelect>
+                <QuasarCheckbox @bind-Value="_options.Presence.ShowServerCount" Label="Online server count" Disabled="@(!_options.Presence.ShowActivity)" />
+                <QuasarCheckbox @bind-Value="_options.Presence.ShowPlayerCount" Label="Player count" Disabled="@(!_options.Presence.ShowActivity)" />
+                <QuasarCheckbox @bind-Value="_options.Presence.ShowHealth" Label="Issues and warnings" Disabled="@(!_options.Presence.ShowActivity)" />
+                <QuasarCheckbox @bind-Value="_options.Presence.ShowServerNames" Label="Server names" Disabled="@(!_options.Presence.ShowActivity || _options.Presence.ShowServerStates)" />
+                <QuasarCheckbox @bind-Value="_options.Presence.ShowServerStates" Label="Server names and states" Disabled="@(!_options.Presence.ShowActivity)" />
                 @{ var presencePreview = _preview; }
                 <span class="quasar-text quasar-type-caption">Preview: @presencePreview.Status · @(presencePreview.Activity is null ? "Activity hidden" : $"{presencePreview.ActivityType}: {presencePreview.Activity}")</span>
                 <span class="quasar-text quasar-type-caption">Discord limits activity text to 128 characters. Save Bot Settings to apply.</span>
 
-                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveBotSettingsAsync">
+                <QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary" OnClick="SaveBotSettingsAsync">
                     Save Bot Settings
-                </MudButton>
+                </QuasarButton>
             </div>
         </section>
-    </MudItem>
+    </div>
 
-    <MudItem xs="12" xl="8">
-        <section class="quasar-panel pa-4 server-card">
-            <div class="quasar-layout quasar-layout-row quasar-align-center quasar-justify-spacebetween quasar-gap-3 mb-2">
+    <div class="quasar-col-12 quasar-col-lg-8">
+        <section class="quasar-panel quasar-pa-4 server-card">
+            <div class="quasar-layout quasar-layout-row quasar-align-center quasar-justify-spacebetween quasar-gap-3 quasar-mb-2">
                 <h2 class="quasar-text quasar-type-h6">Per-Server Bindings</h2>
                 <span class="quasar-text quasar-type-caption">@($"{ServerDefinitions.Count} server(s)")</span>
             </div>
 
             @if (ServerDefinitions.Count == 0)
             {
-                <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+                <QuasarInlineNotice Severity="QuasarSeverity.Info">
                     No Quasar servers or clusters defined yet.
-                </MudAlert>
+                </QuasarInlineNotice>
             }
             else
             {
-                <MudExpansionPanels MultiExpansion="true" Elevation="0" Outlined="true" Dense="true">
+                <div class="quasar-disclosures">
                     @foreach (var definition in ServerDefinitions)
                     {
-                        <MudExpansionPanel Text="@GetServerName(definition.UniqueName)"
-                                           Expanded="@IsServerPanelExpanded(definition.UniqueName)"
-                                           ExpandedChanged="@(expanded => SetServerPanelExpanded(definition.UniqueName, expanded))"
-                                           KeepContentAlive="false"
+                        <QuasarDisclosure Summary="@GetServerName(definition.UniqueName)"
+                                           Open="@IsServerPanelExpanded(definition.UniqueName)"
+                                           OpenChanged="@(expanded => SetServerPanelExpanded(definition.UniqueName, expanded))"
                                            @key="definition.UniqueName">
                             @if (IsServerPanelExpanded(definition.UniqueName))
                             {
                                 var serverOptions = GetServerOptions(definition.UniqueName);
 
-                                <div class="quasar-layout quasar-gap-2 pt-2">
+                                <div class="quasar-layout quasar-gap-2 quasar-pt-2">
                                     <span class="quasar-text quasar-type-caption mono">@definition.UniqueName</span>
                                     @if (definition.IsCluster)
                                     {
-                                        <MudAlert Severity="Severity.Info" Dense="true">Applies to the whole cluster across all Hosts. Chat requires the current Quasar Agent on every node, including the World Authority. Log export includes Agent plugin logs.</MudAlert>
+                                        <QuasarInlineNotice Severity="QuasarSeverity.Info" Variant="QuasarInlineNoticeVariant.Text" Dense="true">Applies to the whole cluster across all Hosts. Chat requires the current Quasar Agent on every node, including the World Authority. Log export includes Agent plugin logs.</QuasarInlineNotice>
                                     }
 
-                                    <MudTextField @bind-Value="serverOptions.CommandPrefix"
-                                                  Label="Command prefix"
-                                                  Variant="Variant.Outlined" />
-                                    <MudNumericField T="ulong?"
+                                    <QuasarTextField @bind-Value="serverOptions.CommandPrefix"
+                                                  Label="Command prefix" />
+                                    <QuasarNumberField T="ulong?"
+                                                     Min="0"
                                                      @bind-Value="serverOptions.CommandChannelId"
-                                                     Label="Command channel ID"
-                                                     Variant="Variant.Outlined"
-                                                     Min="0" />
-                                    <MudNumericField T="ulong?"
+                                                     Label="Command channel ID" />
+                                    <QuasarNumberField T="ulong?"
+                                                     Min="0"
                                                      @bind-Value="serverOptions.ChatRelayChannelId"
-                                                     Label="Chat relay channel ID"
-                                                     Variant="Variant.Outlined"
-                                                     Min="0" />
-                                    <MudNumericField T="ulong?"
+                                                     Label="Chat relay channel ID" />
+                                    <QuasarNumberField T="ulong?"
+                                                     Min="0"
                                                      @bind-Value="serverOptions.AdminChannelId"
                                                      Label="Admin whisper channel ID"
-                                                     HelperText="Must deny View Channel to the Everyone role. Private game whispers are dropped unless this channel is admin-only."
-                                                     Variant="Variant.Outlined"
-                                                     Min="0" />
+                                                     Hint="Must deny View Channel to the Everyone role. Private game whispers are dropped unless this channel is admin-only." />
                                     @if (serverOptions.FactionChannels.Count > 0)
                                     {
                                         <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-gap-1">
                                             @foreach (var factionChannel in serverOptions.FactionChannels)
                                             {
-                                                <MudChip T="string" Variant="Variant.Outlined">
+                                                <QuasarChip>
                                                     @($"{factionChannel.FactionTag}: {factionChannel.ChannelId}")
-                                                </MudChip>
+                                                </QuasarChip>
                                             }
                                         </div>
                                     }
                                     <span class="quasar-text quasar-type-caption">
                                         Discord administrators can run <code>/faction-channel</code> to create and bind an admin-only channel. Game faction chat is relayed into it; administrator messages posted there are delivered privately to every online member of that in-game faction.
                                     </span>
-                                    <MudNumericField T="ulong?"
+                                    <QuasarNumberField T="ulong?"
+                                                     Min="0"
                                                      @bind-Value="serverOptions.LogChannelId"
-                                                     Label="Log channel ID"
-                                                     Variant="Variant.Outlined"
-                                                     Min="0" />
-                                    <MudNumericField T="ulong?"
+                                                     Label="Log channel ID" />
+                                    <QuasarNumberField T="ulong?"
+                                                     Min="0"
                                                      @bind-Value="serverOptions.AnalyticsChannelId"
-                                                     Label="Analytics channel ID"
-                                                     Variant="Variant.Outlined"
-                                                     Min="0" />
-                                    <MudNumericField T="ulong?"
+                                                     Label="Analytics channel ID" />
+                                    <QuasarNumberField T="ulong?"
+                                                     Min="0"
                                                      @bind-Value="serverOptions.DeathChannelId"
-                                                     Label="Death messages channel ID"
-                                                     Variant="Variant.Outlined"
-                                                     Min="0" />
-                                    <MudNumericField T="ulong?"
+                                                     Label="Death messages channel ID" />
+                                    <QuasarNumberField T="ulong?"
+                                                     Min="0"
                                                      @bind-Value="serverOptions.SimSpeedAlertChannelId"
-                                                     Label="SimSpeed alert channel ID"
-                                                     Variant="Variant.Outlined"
-                                                     Min="0" />
-                                    <MudNumericField T="int"
+                                                     Label="SimSpeed alert channel ID" />
+                                    <QuasarNumberField T="int"
+                                                     Min="1"
                                                      @bind-Value="serverOptions.LogExportIntervalMinutes"
-                                                     Label="Log export interval (minutes)"
-                                                     Variant="Variant.Outlined"
-                                                     Min="1" />
-                                    <MudNumericField T="int"
+                                                     Label="Log export interval (minutes)" />
+                                    <QuasarNumberField T="int"
+                                                     Min="1"
                                                      @bind-Value="serverOptions.AnalyticsExportIntervalMinutes"
-                                                     Label="Analytics export interval (minutes)"
-                                                     Variant="Variant.Outlined"
-                                                     Min="1" />
+                                                     Label="Analytics export interval (minutes)" />
 
-                                    <MudNumericField T="ulong?"
+                                    <QuasarNumberField T="ulong?"
+                                                     Min="0"
                                                      @bind-Value="serverOptions.StatusChannelId"
                                                      Label="Status channel ID"
-                                                     HelperText="Player and server notifications. Uses the chat relay channel when empty."
-                                                     Variant="Variant.Outlined"
-                                                     Min="0" />
-                                    <MudCheckBox T="bool" @bind-Value="serverOptions.EnablePlayerNotifications" Label="Enable player connection notifications" />
-                                    <MudCheckBox T="bool" @bind-Value="serverOptions.EnableServerNotifications" Label="Enable server lifecycle notifications" />
-                                    <MudCheckBox T="bool" @bind-Value="serverOptions.EnableChatRelay" Label="Enable chat relay" />
-                                    <MudCheckBox T="bool" @bind-Value="serverOptions.EnableLogExport" Label="Enable log export" />
-                                    <MudCheckBox T="bool" @bind-Value="serverOptions.EnableAnalyticsExport" Label="Enable analytics export" />
-                                    <MudCheckBox T="bool" @bind-Value="serverOptions.EnableDeathMessages" Label="Enable death messages" />
-                                    <MudTextField @bind-Value="serverOptions.DeathMessageEmotes"
-                                                  Label="Death emotes (comma-separated)"
-                                                  Variant="Variant.Outlined" />
+                                                     Hint="Player and server notifications. Uses the chat relay channel when empty." />
+                                    <QuasarCheckbox @bind-Value="serverOptions.EnablePlayerNotifications" Label="Enable player connection notifications" />
+                                    <QuasarCheckbox @bind-Value="serverOptions.EnableServerNotifications" Label="Enable server lifecycle notifications" />
+                                    <QuasarCheckbox @bind-Value="serverOptions.EnableChatRelay" Label="Enable chat relay" />
+                                    <QuasarCheckbox @bind-Value="serverOptions.EnableLogExport" Label="Enable log export" />
+                                    <QuasarCheckbox @bind-Value="serverOptions.EnableAnalyticsExport" Label="Enable analytics export" />
+                                    <QuasarCheckbox @bind-Value="serverOptions.EnableDeathMessages" Label="Enable death messages" />
+                                    <QuasarTextField @bind-Value="serverOptions.DeathMessageEmotes"
+                                                  Label="Death emotes (comma-separated)" />
 
-                                    <hr class="quasar-divider my-1" />
+                                    <hr class="quasar-divider quasar-my-1" />
                                     <h3 class="quasar-text quasar-type-subtitle1">SimSpeed Rules</h3>
-                                    <MudGrid>
-                                        <MudItem xs="12" md="4">
-                                            <MudCheckBox T="bool" @bind-Value="serverOptions.EnableSimSpeedAlerts" Label="Enable simspeed alerts" />
-                                        </MudItem>
-                                        <MudItem xs="12" md="4">
-                                            <MudCheckBox T="bool" @bind-Value="serverOptions.EnableSimSpeedSharpDropAlerts" Label="Sharp drop rule" Disabled="@(!serverOptions.EnableSimSpeedAlerts)" />
-                                        </MudItem>
-                                        <MudItem xs="12" md="4">
-                                            <MudCheckBox T="bool" @bind-Value="serverOptions.EnableSimSpeedSustainedAlerts" Label="Sustained loss rule" Disabled="@(!serverOptions.EnableSimSpeedAlerts)" />
-                                        </MudItem>
-                                        <MudItem xs="12" sm="6" lg="4">
-                                            <MudNumericField T="float"
+                                    <div class="quasar-grid">
+                                        <div class="quasar-col-12 quasar-col-md-4">
+                                            <QuasarCheckbox @bind-Value="serverOptions.EnableSimSpeedAlerts" Label="Enable simspeed alerts" />
+                                        </div>
+                                        <div class="quasar-col-12 quasar-col-md-4">
+                                            <QuasarCheckbox @bind-Value="serverOptions.EnableSimSpeedSharpDropAlerts" Label="Sharp drop rule" Disabled="@(!serverOptions.EnableSimSpeedAlerts)" />
+                                        </div>
+                                        <div class="quasar-col-12 quasar-col-md-4">
+                                            <QuasarCheckbox @bind-Value="serverOptions.EnableSimSpeedSustainedAlerts" Label="Sustained loss rule" Disabled="@(!serverOptions.EnableSimSpeedAlerts)" />
+                                        </div>
+                                        <div class="quasar-col-12 quasar-col-sm-6 quasar-col-lg-4">
+                                            <QuasarNumberField T="float"
+                                                             Min="@(System.FormattableString.Invariant($"{SimSpeedMin}"))"
+                                                             Max="@(System.FormattableString.Invariant($"{SimSpeedMax}"))"
+                                                             Step="@(System.FormattableString.Invariant($"{SimSpeedStep}"))"
                                                              @bind-Value="serverOptions.SimSpeedSharpDropPreviousMinimum"
                                                              Label="Sharp previous minimum"
-                                                             Variant="Variant.Outlined"
-                                                             Min="@SimSpeedMin"
-                                                             Max="@SimSpeedMax"
-                                                             Step="@SimSpeedStep"
-                                                             Format="0.###"
                                                              Disabled="@(!serverOptions.EnableSimSpeedAlerts || !serverOptions.EnableSimSpeedSharpDropAlerts)" />
-                                        </MudItem>
-                                        <MudItem xs="12" sm="6" lg="4">
-                                            <MudNumericField T="float"
+                                        </div>
+                                        <div class="quasar-col-12 quasar-col-sm-6 quasar-col-lg-4">
+                                            <QuasarNumberField T="float"
+                                                             Min="@(System.FormattableString.Invariant($"{SimSpeedMin}"))"
+                                                             Max="@(System.FormattableString.Invariant($"{SimSpeedMax}"))"
+                                                             Step="@(System.FormattableString.Invariant($"{SimSpeedStep}"))"
                                                              @bind-Value="serverOptions.SimSpeedSharpDropThreshold"
                                                              Label="Sharp current threshold"
-                                                             Variant="Variant.Outlined"
-                                                             Min="@SimSpeedMin"
-                                                             Max="@SimSpeedMax"
-                                                             Step="@SimSpeedStep"
-                                                             Format="0.###"
                                                              Disabled="@(!serverOptions.EnableSimSpeedAlerts || !serverOptions.EnableSimSpeedSharpDropAlerts)" />
-                                        </MudItem>
-                                        <MudItem xs="12" sm="6" lg="4">
-                                            <MudNumericField T="float"
+                                        </div>
+                                        <div class="quasar-col-12 quasar-col-sm-6 quasar-col-lg-4">
+                                            <QuasarNumberField T="float"
+                                                             Min="@(System.FormattableString.Invariant($"{SimSpeedMin}"))"
+                                                             Max="@(System.FormattableString.Invariant($"{SimSpeedMax}"))"
+                                                             Step="@(System.FormattableString.Invariant($"{SimSpeedStep}"))"
                                                              @bind-Value="serverOptions.SimSpeedSharpDropDelta"
                                                              Label="Sharp drop delta"
-                                                             Variant="Variant.Outlined"
-                                                             Min="@SimSpeedMin"
-                                                             Max="@SimSpeedMax"
-                                                             Step="@SimSpeedStep"
-                                                             Format="0.###"
                                                              Disabled="@(!serverOptions.EnableSimSpeedAlerts || !serverOptions.EnableSimSpeedSharpDropAlerts)" />
-                                        </MudItem>
-                                        <MudItem xs="12" sm="6" lg="4">
-                                            <MudNumericField T="int"
+                                        </div>
+                                        <div class="quasar-col-12 quasar-col-sm-6 quasar-col-lg-4">
+                                            <QuasarNumberField T="int"
+                                                             Min="0"
                                                              @bind-Value="serverOptions.SimSpeedSharpDropCooldownSeconds"
-                                                             Label="Sharp cooldown (seconds)"
-                                                             Variant="Variant.Outlined"
-                                                             Min="0" />
-                                        </MudItem>
-                                        <MudItem xs="12" sm="6" lg="4">
-                                            <MudNumericField T="float"
+                                                             Label="Sharp cooldown (seconds)" />
+                                        </div>
+                                        <div class="quasar-col-12 quasar-col-sm-6 quasar-col-lg-4">
+                                            <QuasarNumberField T="float"
+                                                             Min="@(System.FormattableString.Invariant($"{SimSpeedMin}"))"
+                                                             Max="@(System.FormattableString.Invariant($"{SimSpeedMax}"))"
+                                                             Step="@(System.FormattableString.Invariant($"{SimSpeedStep}"))"
                                                              @bind-Value="serverOptions.SimSpeedSustainedThreshold"
                                                              Label="Sustained threshold"
-                                                             Variant="Variant.Outlined"
-                                                             Min="@SimSpeedMin"
-                                                             Max="@SimSpeedMax"
-                                                             Step="@SimSpeedStep"
-                                                             Format="0.###"
                                                              Disabled="@(!serverOptions.EnableSimSpeedAlerts || !serverOptions.EnableSimSpeedSustainedAlerts)" />
-                                        </MudItem>
-                                        <MudItem xs="12" sm="6" lg="4">
-                                            <MudNumericField T="int"
+                                        </div>
+                                        <div class="quasar-col-12 quasar-col-sm-6 quasar-col-lg-4">
+                                            <QuasarNumberField T="int"
+                                                             Min="5"
                                                              @bind-Value="serverOptions.SimSpeedSustainedSeconds"
-                                                             Label="Sustained window (seconds)"
-                                                             Variant="Variant.Outlined"
-                                                             Min="5" />
-                                        </MudItem>
-                                        <MudItem xs="12" sm="6" lg="4">
-                                            <MudNumericField T="int"
+                                                             Label="Sustained window (seconds)" />
+                                        </div>
+                                        <div class="quasar-col-12 quasar-col-sm-6 quasar-col-lg-4">
+                                            <QuasarNumberField T="int"
+                                                             Min="0"
                                                              @bind-Value="serverOptions.SimSpeedSustainedCooldownSeconds"
-                                                             Label="Sustained cooldown (seconds)"
-                                                             Variant="Variant.Outlined"
-                                                             Min="0" />
-                                        </MudItem>
-                                    </MudGrid>
+                                                             Label="Sustained cooldown (seconds)" />
+                                        </div>
+                                    </div>
 
-                                    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="@(() => SaveServerAsync(definition.UniqueName))">
+                                    <QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary" OnClick="@(() => SaveServerAsync(definition.UniqueName))">
                                         Save settings
-                                    </MudButton>
+                                    </QuasarButton>
                                 </div>
                             }
-                        </MudExpansionPanel>
+                        </QuasarDisclosure>
                     }
-                </MudExpansionPanels>
+                </div>
             }
         </section>
-    </MudItem>
-</MudGrid>
+    </div>
+</div>
 
-<section class="quasar-panel pa-4 mt-4">
+<section class="quasar-panel quasar-pa-4 quasar-mt-4">
     <div class="quasar-layout quasar-gap-2">
         <h2 class="quasar-text quasar-type-h6">Death Message Templates</h2>
         <p class="quasar-text quasar-type-body2">
-            Edit <span>@_templatePath</span> <MudButton Size="Size.Small" OnClick="CopyPathAsync">Copy path</MudButton> for custom per-death-type templates using <code>{victim}</code>, <code>{killer}</code>, and <code>{weapon}</code>.
+            Edit <span>@_templatePath</span> <QuasarButton Variant="QuasarVariant.Text" OnClick="CopyPathAsync" Size="QuasarSize.Small">Copy path</QuasarButton> for custom per-death-type templates using <code>{victim}</code>, <code>{killer}</code>, and <code>{weapon}</code>.
         </p>
         <span class="quasar-text quasar-type-caption">
             Current Quasar categories and full template lines shown below.
         </span>
         <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-gap-1">
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveDeathTemplatesAsync">
+            <QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary" OnClick="SaveDeathTemplatesAsync">
                 Save Death Templates
-            </MudButton>
-            <MudButton Variant="Variant.Outlined" Color="Color.Default" OnClick="ResetDeathTemplatesAsync">
+            </QuasarButton>
+            <QuasarButton OnClick="ResetDeathTemplatesAsync">
                 Reset to Defaults
-            </MudButton>
+            </QuasarButton>
         </div>
 
-        <MudExpansionPanels MultiExpansion="true" Elevation="0" Outlined="true" Dense="true">
-            <MudExpansionPanel Expanded="@_deathTemplatesExpanded"
-                               ExpandedChanged="SetDeathTemplatesExpanded"
-                               KeepContentAlive="false">
-                <TitleContent>
+        <div class="quasar-disclosures">
+            <QuasarDisclosure Open="@_deathTemplatesExpanded"
+                               OpenChanged="SetDeathTemplatesExpanded">
+                <SummaryContent>
                     <div class="quasar-layout quasar-layout-row quasar-align-center quasar-justify-spacebetween quasar-gap-3 w-100">
                         <div class="quasar-layout quasar-gap-0">
                             <h3 class="quasar-text quasar-type-subtitle1">Quasar Defaults</h3>
@@ -361,49 +335,47 @@
                             </span>
                         </div>
                         <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-gap-1">
-                            <MudChip T="string" Variant="Variant.Outlined" Size="Size.Small">@DeathTemplateCategoryCount categories</MudChip>
-                            <MudChip T="string" Variant="Variant.Outlined" Size="Size.Small">@DeathTemplateLineCount lines</MudChip>
+                            <QuasarChip Size="QuasarSize.Small">@DeathTemplateCategoryCount categories</QuasarChip>
+                            <QuasarChip Size="QuasarSize.Small">@DeathTemplateLineCount lines</QuasarChip>
                         </div>
                     </div>
-                </TitleContent>
+                </SummaryContent>
                 <ChildContent>
                     @if (_deathTemplatesExpanded)
                     {
                         var deathTemplateCategories = GetDeathMessageCategories();
 
-                        <MudGrid Class="mt-2">
+                        <div class="quasar-grid quasar-mt-2">
                             @foreach (var category in deathTemplateCategories)
                             {
-                                <MudItem xs="12" md="6">
-                                    <section class="quasar-panel pa-3" @key="category.Key">
+                                <div class="quasar-col-12 quasar-col-md-6">
+                                    <section class="quasar-panel quasar-pa-3" @key="category.Key">
                                         <div class="quasar-layout quasar-gap-2">
                                             <div class="quasar-layout quasar-layout-row quasar-align-start quasar-justify-spacebetween quasar-gap-3">
                                                 <div class="quasar-layout quasar-gap-0">
                                                     <h3 class="quasar-text quasar-type-subtitle1">@category.Title</h3>
                                                     <span class="quasar-text quasar-type-caption">@category.Description</span>
                                                 </div>
-                                                <MudChip T="string" Variant="Variant.Outlined" Size="Size.Small">@CountDeathMessageLines(category.EditorText)</MudChip>
+                                                <QuasarChip Size="QuasarSize.Small">@CountDeathMessageLines(category.EditorText)</QuasarChip>
                                             </div>
 
-                                            <MudTextField T="string"
+                                            <QuasarTextField Multiline
+                                                          Lines="6"
                                                           Value="@category.EditorText"
                                                           ValueChanged="@(value => SetDeathMessageEditorText(category.Key, value ?? string.Empty))"
                                                           Label="@($"{category.Title} templates")"
-                                                          Variant="Variant.Outlined"
-                                                          Lines="6"
-                                                          Sizing="InputSizing.Auto"
-                                                          MaxLines="10000"
                                                           Immediate="true"
-                                                          HelperText="One non-empty line per message template." />
+                                                          Hint="One non-empty line per message template."
+ />
                                         </div>
                                     </section>
-                                </MudItem>
+                                </div>
                             }
-                        </MudGrid>
+                        </div>
                     }
                 </ChildContent>
-            </MudExpansionPanel>
-        </MudExpansionPanels>
+            </QuasarDisclosure>
+        </div>
     </div>
 </section>
 
@@ -518,14 +490,14 @@ else if (_loaded)
     private async Task OpenDiscordConsoleDialogAsync()
     {
         if (!_canManage) return;
-        var options = new DialogOptions
+        var options = new QuasarDialogOptions
         {
             CloseOnEscapeKey = true,
             FullWidth = true,
-            MaxWidth = MaxWidth.Large,
+            MaxWidth = QuasarDialogWidth.Large,
         };
 
-        await DialogService.ShowAsync<DiscordConsoleDialog>("Discord Log", options);
+        await DialogService.ShowAsync<DiscordConsoleDialog>("Discord Log", options: options);
     }
 
     private async Task SaveServerAsync(string uniqueName)
@@ -563,11 +535,11 @@ else if (_loaded)
             SyncServerOptions();
             await Sdk.RequestAsync<bool>("discord.settings.save", new DiscordSettingsSave(JsonSerializer.Serialize(_options), _newToken, _clearToken));
             await ReloadAsync(true);
-            Snackbar.Add(successMessage, Severity.Success);
+            Toasts.Add(successMessage, QuasarSeverity.Success);
         }
         catch (Exception exception)
         {
-            Snackbar.Add(exception.Message, Severity.Error);
+            Toasts.Add(exception.Message, QuasarSeverity.Error);
         }
     }
 
@@ -577,11 +549,11 @@ else if (_loaded)
         try
         {
             _deathMessageConfig = await Sdk.RequestAsync<DeathMessagesConfig>("discord.templates.reset");
-            Snackbar.Add("Death message templates reset.", Severity.Success);
+            Toasts.Add("Death message templates reset.", QuasarSeverity.Success);
         }
         catch (Exception exception)
         {
-            Snackbar.Add(exception.Message, Severity.Error);
+            Toasts.Add(exception.Message, QuasarSeverity.Error);
         }
     }
 
@@ -591,11 +563,11 @@ else if (_loaded)
         try
         {
             await Sdk.RequestAsync<bool>("discord.templates.save", _deathMessageConfig);
-            Snackbar.Add("Death message templates saved.", Severity.Success);
+            Toasts.Add("Death message templates saved.", QuasarSeverity.Success);
         }
         catch (Exception exception)
         {
-            Snackbar.Add(exception.Message, Severity.Error);
+            Toasts.Add(exception.Message, QuasarSeverity.Error);
         }
     }
 
@@ -706,18 +678,18 @@ else if (_loaded)
         _options = DiscordOptions.Normalize(_options);
     }
 
-    private Color GetStatusColor()
+    private QuasarTone GetStatusColor()
     {
         if (!string.IsNullOrWhiteSpace(BotStatus.LastError))
-            return Color.Error;
+            return QuasarTone.Error;
 
         if (BotStatus.Enabled && BotStatus.IsRunning)
-            return Color.Success;
+            return QuasarTone.Success;
 
         if (!BotStatus.Enabled)
-            return Color.Default;
+            return QuasarTone.Default;
 
-        return Color.Warning;
+        return QuasarTone.Warning;
     }
 
     private string GetStatusLabel()
@@ -729,4 +701,12 @@ else if (_loaded)
     }
 
     private sealed record DeathMessageCategoryView(string Key, string Title, string Description, string EditorText);
+
+    private void SetPresenceTarget(string uniqueName, bool selected)
+    {
+        var targets = _options.Presence.SelectedTargets.Where(target => target != uniqueName).ToList();
+        if (selected)
+            targets.Add(uniqueName);
+        _options.Presence.SelectedTargets = targets;
+    }
 }

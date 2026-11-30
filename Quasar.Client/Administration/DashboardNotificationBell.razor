@@ -5,7 +5,7 @@
 @inject NavigationManager PanelNavigation
 <a class="quasar-icon-button quasar-update-bell @Tone" href="@PanelNavigation.PanelUrl(Notice is { IsAnnouncement: false } notice ? notice.Url : "/notifications")"
    title="@Tooltip" aria-label="Open current notification">
-    <MudIcon Icon="@(Push.Enabled ? Icons.Material.Filled.Notifications : Icons.Material.Outlined.Notifications)" />
+    <QuasarIcon Icon="@(Push.Enabled ? QuasarIcons.Notifications : QuasarIcons.NotificationsOutlined)" />
     @if (Notice is not null) { <span class="quasar-notification-dot" aria-hidden="true"></span> }
 </a>
 

@@ -17,55 +17,55 @@
 }
 else if (Cluster is null)
 {
-    <MudAlert Severity="Severity.Error" Variant="Variant.Outlined">
+    <QuasarInlineNotice Severity="QuasarSeverity.Error">
         @_error <button type="button" class="quasar-button" @onclick="RefreshAsync">Retry</button>
-    </MudAlert>
+    </QuasarInlineNotice>
 }
 else
 {
     <BrowserClusterNotice />
-    <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-justify-spacebetween quasar-gap-2 mb-3">
+    <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-justify-spacebetween quasar-gap-2 quasar-mb-3">
         <div>
             <DashboardPageHeading Section="Infrastructure"><Title>@Cluster.DisplayName</Title></DashboardPageHeading>
             <div class="quasar-layout quasar-layout-row quasar-align-center quasar-gap-1">
-                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary">Cluster</MudChip>
+                <QuasarChip Tone="QuasarTone.Primary" Size="QuasarSize.Small">Cluster</QuasarChip>
                 <p class="quasar-text quasar-type-body2 mono">@Cluster.UniqueName</p>
             </div>
         </div>
         <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-gap-1">
         <ClusterConsoleButton UniqueName="@Cluster.UniqueName" DisplayName="@Cluster.DisplayName" />
-        <MudButton Href="./" Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.ArrowBack">
+        <QuasarButton Href="./" StartIcon="@QuasarIcons.ArrowBack">
             Servers
-        </MudButton>
+        </QuasarButton>
         </div>
     </div>
 
     <div class="quasar-layout quasar-gap-4 cluster-control-page" @key="Cluster.UniqueName">
         @if (Cluster.UpdateAvailable)
         {
-            <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+            <QuasarInlineNotice Severity="QuasarSeverity.Info">
                 The latest published cluster package (@Cluster.LatestVersion) differs from the selected package.
                 @if (Cluster.CanManage) {
                     <button class="quasar-button quasar-tone-primary" type="button" disabled="@(!CanSelectView("configuration"))" @onclick='() => SelectView("configuration")'>Open cluster update</button>
                 }
-            </MudAlert>
+            </QuasarInlineNotice>
         }
         @if (!Cluster.Deployed)
         {
-            <MudAlert Severity="Severity.Info">
+            <QuasarInlineNotice Severity="QuasarSeverity.Info" Variant="QuasarInlineNoticeVariant.Text">
                 @if (Cluster.SetupPhase is { } phase)
                 {
                     <p class="quasar-text quasar-type-body1">@phase @Cluster.SetupError</p>
                     @if (Cluster.CanManage) {
-                        <MudButton Href="@($"clusters/new?resume={Uri.EscapeDataString(Cluster.UniqueName)}")" Variant="Variant.Outlined" Color="Color.Primary">Resume guided setup</MudButton>
+                        <QuasarButton Href="@($"clusters/new?resume={Uri.EscapeDataString(Cluster.UniqueName)}")" Tone="QuasarTone.Primary">Resume guided setup</QuasarButton>
                     }
                 }
                 else
                 {
                     <p class="quasar-text quasar-type-body1">This cluster has no active deployment. Use guided setup to create a managed cluster, or remove this registration if it is no longer needed.</p>
-                    @if (Cluster.CanManage) {<MudButton Href="clusters/new" Variant="Variant.Outlined" Color="Color.Primary">Set up a new cluster</MudButton>}
+                    @if (Cluster.CanManage) {<QuasarButton Href="clusters/new" Tone="QuasarTone.Primary">Set up a new cluster</QuasarButton>}
                 }
-            </MudAlert>
+            </QuasarInlineNotice>
         }
         <nav class="quasar-console-tabs cluster-view-tabs" aria-label="Cluster views">
             @foreach (var view in Views)

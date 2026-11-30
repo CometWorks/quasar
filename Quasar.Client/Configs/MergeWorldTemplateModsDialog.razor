@@ -4,67 +4,65 @@
 @using Quasar.Services
 @inject IJSRuntime JS
 
-<MudDialog>
-    <DialogContent>
+<QuasarDialogFrame ShowClose="true">
+    <ChildContent>
         <div class="quasar-layout quasar-gap-3">
             <p class="quasar-text quasar-type-body2">
                 Pick a world template to merge its mods into this config profile. Only mods that aren't already in the profile will be added.
             </p>
 
-            <MudSelect T="string"
+            <QuasarSelect T="string"
                        Value="@_selectedTemplateId"
                        ValueChanged="OnTemplateChanged"
                        Label="World template"
-                       Variant="Variant.Outlined"
-                       Required="true"
-                       RequiredError="World template required.">
+                       Required="true">
                 @foreach (var template in _templates)
                 {
-                    <MudSelectItem T="string" Value="@template.WorldTemplateId">@template.Name</MudSelectItem>
+                    <QuasarSelectItem T="string" Value="@template.WorldTemplateId">@template.Name</QuasarSelectItem>
                 }
-            </MudSelect>
+            </QuasarSelect>
 
             @if (!string.IsNullOrWhiteSpace(_loadError))
             {
-                <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined">@_loadError</MudAlert>
+                <QuasarInlineNotice Severity="QuasarSeverity.Warning">@_loadError</QuasarInlineNotice>
             }
             else if (!string.IsNullOrWhiteSpace(_selectedTemplateId))
             {
-                <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+                <QuasarInlineNotice Severity="QuasarSeverity.Info">
                     @_newMods.Count new mod(s) will be added. @_duplicateCount already in profile.
-                </MudAlert>
+                </QuasarInlineNotice>
 
                 @if (_newMods.Count > 0)
                 {
-                    <MudTable T="QuasarModSelection" Items="_newMods" Dense="true" Hover="true" Breakpoint="Breakpoint.Sm">
+                    <QuasarTable T="QuasarModSelection" Items="_newMods" Dense="true" Hover="true" NarrowLayout="QuasarTableNarrowLayout.Stack" Breakpoint="QuasarBreakpoint.Small" ShowPager="false">
                         <HeaderContent>
-                            <MudTh>Name</MudTh>
-                            <MudTh>Workshop ID</MudTh>
+                            <QuasarTableColumn Title="Name" />
+                            <QuasarTableColumn Title="Workshop ID" />
                         </HeaderContent>
                         <RowTemplate>
-                            <MudTd DataLabel="Name">@context.DisplayName</MudTd>
-                            <MudTd DataLabel="Workshop ID" Class="mono">@context.WorkshopId</MudTd>
+                            <QuasarTableCell Label="Name">@context.DisplayName</QuasarTableCell>
+                            <QuasarTableCell Label="Workshop ID" Class="mono">@context.WorkshopId</QuasarTableCell>
                         </RowTemplate>
-                    </MudTable>
+                    </QuasarTable>
                 }
             }
         </div>
-    </DialogContent>
-    <DialogActions>
-        <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="Cancel">Cancel</MudButton>
-        <MudButton Variant="Variant.Filled"
-                   Color="Color.Primary"
+    </ChildContent>
+    <Actions>
+        <QuasarButton Variant="QuasarVariant.Text" OnClick="Cancel">Cancel</QuasarButton>
+        <QuasarButton Variant="QuasarVariant.Filled"
+                   Tone="QuasarTone.Primary"
                    OnClick="Confirm"
                    Disabled="@(_newMods.Count == 0 || !string.IsNullOrWhiteSpace(_loadError))">
             Merge @_newMods.Count mod(s)
-        </MudButton>
-    </DialogActions>
-</MudDialog>
+        </QuasarButton>
+    </Actions>
+</QuasarDialogFrame>
 
 @code
 {
     [CascadingParameter]
-    private IMudDialogInstance MudDialog { get; set; } = default!;
+    private IQuasarDialogInstance Dialog { get; set; } = default!;
 
     [Parameter]
     public IReadOnlyCollection<long> ExistingWorkshopIds { get; set; } = Array.Empty<long>();
@@ -119,10 +117,10 @@
         }
     }
 
-    private void Cancel() => MudDialog.Cancel();
+    private void Cancel() => Dialog.Cancel();
 
     private void Confirm()
     {
-        MudDialog.Close(DialogResult.Ok(_newMods));
+        Dialog.Close(QuasarDialogResult.Ok(_newMods));
     }
 }

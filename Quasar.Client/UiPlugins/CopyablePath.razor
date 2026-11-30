@@ -1,6 +1,6 @@
 @namespace Quasar.Components.Shared
 @inject IJSRuntime JS
-@inject ISnackbar Snackbar
+@inject IQuasarToastService Toasts
 
 @if (!string.IsNullOrWhiteSpace(Value))
 {
@@ -17,9 +17,6 @@
 
     [Parameter]
     public string? DisplayValue { get; set; }
-
-    [Parameter]
-    public Typo Typo { get; set; } = Typo.caption;
 
     [Parameter]
     public string Class { get; set; } = string.Empty;
@@ -58,7 +55,7 @@
     private async Task CopyAsync()
     {
         var ok = await JS.InvokeAsync<bool>("quasarConfigs.copyText", Value);
-        Snackbar.Add(ok ? SuccessMessage : FailureMessage, ok ? Severity.Info : Severity.Warning);
+        Toasts.Add(ok ? SuccessMessage : FailureMessage, ok ? QuasarSeverity.Info : QuasarSeverity.Warning);
     }
 
     private static string JoinCss(params string?[] values) =>

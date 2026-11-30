@@ -1,4 +1,3 @@
-@using MudBlazor
 @using Microsoft.JSInterop
 @using Quasar.Client.Fleet
 @using Quasar.Services
@@ -10,50 +9,50 @@
 
 <div class="quasar-layout quasar-gap-3">
     <p class="quasar-text quasar-type-body1">Add another Linux x64 machine to run your cluster. It connects securely to Quasar and keeps your cluster running during Quasar restarts.</p>
-    <MudSelect T="string" Label="Registration" Value="@_existing" ValueChanged="SelectExistingAsync" Disabled="_busy">
-        <MudSelectItem Value="@(string.Empty)">New host machine</MudSelectItem>
-        @foreach (var host in _hosts) { <MudSelectItem Value="@host.Id">@host.Name — resume or update Host executor</MudSelectItem> }
-    </MudSelect>
-    <MudTextField T="string" Label="Host machine ID" @bind-Value="_id" Disabled="@(_host is not null)" HelperText="A unique lowercase ID, such as game-host-1. Letters, numbers and hyphens only." />
-    <MudTextField T="string" Label="Host machine name" @bind-Value="_name" OnBlur="@(_ => EnsureName())" Disabled="@(_host is not null)" HelperText="The name shown in placement and monitoring. A blank name receives an editable generated suggestion." />
-    <MudTextField T="string" Label="Cluster network IP address" @bind-Value="_address" Disabled="@(_host is not null)" HelperText="The private LAN or VPN address reachable by the other host machines in the cluster and Quasar. Use 127.0.0.1 only for a cluster entirely on this PC." />
-    <MudTextField T="string" Label="Quasar address reachable by this host machine" @bind-Value="_origin" HelperText="Your Quasar HTTPS URL, for example https://quasar.example.com. Remote machines cannot use localhost." />
-    <MudSelect T="string" Label="Installation method" Value="@_method" ValueChanged="SetMethod" Disabled="_busy">
-        <MudSelectItem Value="@("command")">Run an enrollment command on the host machine</MudSelectItem>
-        <MudSelectItem Value="@("ssh")">Install over SSH</MudSelectItem>
-        <MudSelectItem Value="@("manual")">Download package for manual installation</MudSelectItem>
-    </MudSelect>
+    <QuasarSelect T="string" Label="Registration" Value="@_existing" ValueChanged="SelectExistingAsync" Disabled="_busy">
+        <QuasarSelectItem Value="@(string.Empty)">New host machine</QuasarSelectItem>
+        @foreach (var host in _hosts) { <QuasarSelectItem Value="@host.Id">@host.Name — resume or update Host executor</QuasarSelectItem> }
+    </QuasarSelect>
+    <QuasarTextField Label="Host machine ID" @bind-Value="_id" Disabled="@(_host is not null)" Hint="A unique lowercase ID, such as game-host-1. Letters, numbers and hyphens only." />
+    <QuasarTextField Label="Host machine name" @bind-Value="_name" Disabled="@(_host is not null)" Hint="The name shown in placement and monitoring. A blank name receives an editable generated suggestion." OnBlur="@(_ => EnsureName())" />
+    <QuasarTextField Label="Cluster network IP address" @bind-Value="_address" Disabled="@(_host is not null)" Hint="The private LAN or VPN address reachable by the other host machines in the cluster and Quasar. Use 127.0.0.1 only for a cluster entirely on this PC." />
+    <QuasarTextField Label="Quasar address reachable by this host machine" @bind-Value="_origin" Hint="Your Quasar HTTPS URL, for example https://quasar.example.com. Remote machines cannot use localhost." />
+    <QuasarSelect T="string" Label="Installation method" Value="@_method" ValueChanged="SetMethod" Disabled="_busy">
+        <QuasarSelectItem Value="@("command")">Run an enrollment command on the host machine</QuasarSelectItem>
+        <QuasarSelectItem Value="@("ssh")">Install over SSH</QuasarSelectItem>
+        <QuasarSelectItem Value="@("manual")">Download package for manual installation</QuasarSelectItem>
+    </QuasarSelect>
     @if (_method == "ssh")
     {
-        <MudTextField T="string" Label="SSH address" @bind-Value="_sshAddress" HelperText="DNS name or IP used to log in to the remote host machine." />
-        <MudTextField T="string" Label="SSH username" @bind-Value="_sshUser" HelperText="The account that will own the cluster processes and data." />
-        <MudNumericField T="int" Label="SSH port" @bind-Value="_sshPort" Min="1" Max="65535" />
-        <MudTextField T="string" Label="SSH private key file (optional)" @bind-Value="_sshKey" HelperText="An existing key path on the Quasar host machine. Leave empty to use its SSH agent/default keys. The remote host key must already be trusted in known_hosts; Quasar never disables host-key checking." />
+        <QuasarTextField Label="SSH address" @bind-Value="_sshAddress" Hint="DNS name or IP used to log in to the remote host machine." />
+        <QuasarTextField Label="SSH username" @bind-Value="_sshUser" Hint="The account that will own the cluster processes and data." />
+        <QuasarNumberField T="int" Min="1" Max="65535" Label="SSH port" @bind-Value="_sshPort" />
+        <QuasarTextField Label="SSH private key file (optional)" @bind-Value="_sshKey" Hint="An existing key path on the Quasar host machine. Leave empty to use its SSH agent/default keys. The remote host key must already be trusted in known_hosts; Quasar never disables host-key checking." />
     }
     <p class="quasar-text quasar-type-body2">Automatic installation uses your account and generates credentials. Missing Python 3 and util-linux are installed when root or passwordless sudo is available. Automatic service installation needs a working systemd user session; choose manual installation to use another service manager. Remote host machines need .NET 10. Enrolled Host executors check for binary updates every 15 minutes and preserve configuration, credentials and cluster processes. Installation enables user lingering when the account or passwordless sudo allows it, so the Host keeps running after logout. At logout or machine shutdown the Host shuts its clusters down with a save.</p>
-    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="InstallAsync" Disabled="_busy">@(_method == "command" ? "Generate enrollment command" : _method == "manual" ? "Prepare manual enrollment" : "Install Host executor")</MudButton>
+    <QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary" OnClick="InstallAsync" Disabled="_busy">@(_method == "command" ? "Generate enrollment command" : _method == "manual" ? "Prepare manual enrollment" : "Install Host executor")</QuasarButton>
     @if (_host is not null && _method == "manual")
     {
         <p class="quasar-text quasar-type-body2">Download and extract this package on the host machine, then follow its README to start Quasar.Host with your preferred service manager. The package contains this host machine's credentials; keep it private.</p>
-        <MudButton OnClick="DownloadAsync" Disabled="_busy" Variant="Variant.Outlined">Download manual host package</MudButton>
+        <QuasarButton OnClick="DownloadAsync" Disabled="_busy">Download manual host package</QuasarButton>
     }
     @if (_busy)
     {
-        <MudProgressLinear Indeterminate="true" aria-label="Preparing Host executor" />
+        <QuasarProgress Label="Preparing Host executor" Indeterminate="true" />
     }
-    @if (_error is not null) { <MudAlert Severity="Severity.Warning">@_error</MudAlert> }
+    @if (_error is not null) { <QuasarInlineNotice Severity="QuasarSeverity.Warning" Variant="QuasarInlineNoticeVariant.Text">@_error</QuasarInlineNotice> }
     @if (_ticket is not null)
     {
         <p class="quasar-text quasar-type-body1">Run this command as the account that will own the cluster processes. It expires at @ViewerTime.Format(_ticket.ExpiresAt) and can be downloaded once. Treat it as a password.</p>
-        <MudTextField T="string" Label="Enrollment command" Value="_ticket.Command" ReadOnly="true" Lines="5" />
+        <QuasarTextField Multiline Lines="5" Label="Enrollment command" Value="@(_ticket.Command)" ReadOnly="true" />
     }
     @if (_host is not null)
     {
-        <MudButton OnClick="RefreshAsync" Disabled="_busy">Check connection</MudButton>
+        <QuasarButton Variant="QuasarVariant.Text" OnClick="RefreshAsync" Disabled="_busy">Check connection</QuasarButton>
         <RemoveHostEnrollment @key="_host.Id" Host="_host" Disabled="_busy" OnRemoved="OnRemovedAsync" />
-        @if (_connected) { <MudAlert Severity="Severity.Success">Host executor connected. It is ready for cluster placement.</MudAlert> }
+        @if (_connected) { <QuasarInlineNotice Severity="QuasarSeverity.Success" Variant="QuasarInlineNoticeVariant.Text">Host executor connected. It is ready for cluster placement.</QuasarInlineNotice> }
         else { <p class="quasar-text quasar-type-body1">Waiting for this Host executor to connect. Check its service log if installation has finished.</p> }
-        @foreach (var warning in _warnings) { <MudAlert Severity="Severity.Warning">@warning</MudAlert> }
+        @foreach (var warning in _warnings) { <QuasarInlineNotice Severity="QuasarSeverity.Warning" Variant="QuasarInlineNoticeVariant.Text">@warning</QuasarInlineNotice> }
     }
 </div>
 

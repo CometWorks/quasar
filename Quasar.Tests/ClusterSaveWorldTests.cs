@@ -1,7 +1,7 @@
+using Quasar.Client.Ui;
 using System.Reflection;
 using Bunit;
 using Microsoft.Extensions.DependencyInjection;
-using MudBlazor.Services;
 using Quasar.Client.Clusters;
 using Quasar.Models;
 using Admin = CometWorks.ClusterGateway.AdminContract.V1;
@@ -17,7 +17,7 @@ public sealed class ClusterSaveWorldTests
     public async Task SaveDisablesImmediatelyOnPageOutageAndCannotSubmitWithCachedCapabilities(bool compact)
     {
         await using var context = new QuasarBunitContext();
-        context.Services.AddMudServices();
+        context.Services.AddQuasarUi();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         context.Services.AddScoped<Quasar.Client.DashboardSdk>();
         var cluster = BrowserClusterFixture.Dashboard(new() { UniqueName = "test", GoalState = DedicatedServerGoalState.On });

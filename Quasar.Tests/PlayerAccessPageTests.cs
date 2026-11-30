@@ -1,3 +1,4 @@
+using Quasar.Client.Ui;
 using System.Reflection;
 using Bunit;
 using Bunit.TestDoubles;
@@ -6,8 +7,6 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using MudBlazor;
-using MudBlazor.Services;
 using Quasar.Client.Components;
 using Quasar.Models;
 using Quasar.Services;
@@ -30,7 +29,7 @@ public sealed class PlayerAccessPageTests : IDisposable
     private BunitContext Context(bool admin)
     {
         var context = new OperationsBrowserContext();
-        context.Services.AddMudServices(); context.JSInterop.Mode = JSRuntimeMode.Loose;
+        context.Services.AddQuasarUi(); context.JSInterop.Mode = JSRuntimeMode.Loose;
         var auth = context.AddAuthorization(); auth.SetAuthorized(admin ? "admin" : "viewer");
         auth.SetPolicies(admin ? [QuasarPolicyNames.CanView, QuasarPolicyNames.CanManageSecurity] : [QuasarPolicyNames.CanView]);
         context.Services.AddSingleton(auth);
@@ -44,10 +43,9 @@ public sealed class PlayerAccessPageTests : IDisposable
     {
         await using var context = Context(false);
         context.Services.AddSingleton<PlayerAccessCatalog>(_ => throw new Exception("Viewers must not load private access settings."));
-        context.Render<MudPopoverProvider>();
         var page = context.Render<Quasar.Client.Components.AccessView>();
         Assert.DoesNotContain("Save access settings", page.Markup);
-        page.FindAll(".mud-tab").Single(tab => tab.TextContent.Trim() == "Linked accounts").Click();
+        page.FindAll("[role=tab]").Single(tab => tab.TextContent.Trim() == "Linked accounts").Click();
     }
 
     [Fact]
@@ -109,7 +107,6 @@ public sealed class PlayerAccessPageTests : IDisposable
         context.Services.AddSingleton(access);
         context.Services.AddSingleton(new AgentRegistry(null!, null!, null!, null!));
         context.Services.AddSingleton(new PlayerAccessWorker(access, catalog, null!, clusters, null!, null!, NullLogger<PlayerAccessWorker>.Instance));
-        context.Render<MudPopoverProvider>();
         var page = context.Render<Quasar.Client.Components.AccessView>();
         Assert.Contains("auth.se-servers.net", page.Markup);
         Assert.DoesNotContain("Self-hosted public website", page.Markup);

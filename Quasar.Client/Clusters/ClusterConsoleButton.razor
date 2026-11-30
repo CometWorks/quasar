@@ -1,4 +1,4 @@
-@inject IDialogService Dialogs
+@inject IQuasarDialogService Dialogs
 
 <QuasarIconButton ShowLabel="ShowLabel" Text="Console" Label="Open cluster console" Icon="@QuasarIcons.Terminal" OnClick="OpenAsync" />
 
@@ -7,6 +7,6 @@
     [Parameter, EditorRequired] public string DisplayName { get; set; } = "";
     [Parameter] public bool ShowLabel { get; set; }
     private Task OpenAsync() => Dialogs.ShowAsync<ClusterConsoleDialog>($"Console — {DisplayName}",
-        new DialogParameters<ClusterConsoleDialog> { { p => p.UniqueName, UniqueName } },
-        new DialogOptions { CloseOnEscapeKey = true, FullWidth = true, MaxWidth = MaxWidth.Large });
+        new QuasarDialogParameters<ClusterConsoleDialog> { { p => p.UniqueName, UniqueName } },
+        new QuasarDialogOptions { CloseOnEscapeKey = true, FullWidth = true, MaxWidth = QuasarDialogWidth.Large });
 }

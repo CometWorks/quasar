@@ -1,11 +1,12 @@
+using Quasar.Ui;
+using Quasar.Components.Shared;
+using Quasar.Client.Ui;
 using System.Reflection;
 using System.Security.Claims;
 using Bunit;
 using Magnetar.Protocol.Runtime;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using MudBlazor;
-using MudBlazor.Services;
 using Quasar.Client.Components;
 using Quasar.Client.Fleet;
 using Quasar.Services.Auth;
@@ -35,13 +36,13 @@ public sealed class SingleServerDefaultPluginsTests : IDisposable
     public async Task ProfileCreatedFromTheServerEditorSelectsBothDefaults()
     {
         await using var context = CreateContext();
-        var provider = context.Render<MudDialogProvider>();
-        var dialogs = context.Services.GetRequiredService<IDialogService>();
+        var provider = context.Render<QuasarDialogHost>();
+        var dialogs = context.Services.GetRequiredService<IQuasarDialogService>();
         await provider.InvokeAsync(() => dialogs.ShowAsync<FleetQuickProfile>("Create Config Profile"));
         var dialog = provider.FindComponent<FleetQuickProfile>();
-        var name = dialog.FindComponents<MudTextField<string>>().Single(c => c.Instance.Label == "Profile name");
+        var name = dialog.FindComponents<QuasarTextField>().Single(c => c.Instance.Label == "Profile name");
         await dialog.InvokeAsync(() => name.Instance.ValueChanged.InvokeAsync("Survival"));
-        await dialog.FindComponents<MudButton>().Single(c => c.Markup.Contains("Create Profile")).Find("button").ClickAsync();
+        await dialog.FindComponents<QuasarButton>().Single(c => c.Markup.Contains("Create Profile")).Find("button").ClickAsync();
 
         AssertDefaults(Assert.Single(context.Services.GetRequiredService<QuasarConfigProfileCatalog>().GetProfiles()));
     }
@@ -140,7 +141,7 @@ public sealed class SingleServerDefaultPluginsTests : IDisposable
     private static BunitContext CreateContext()
     {
         var context = new OperationsBrowserContext();
-        context.Services.AddMudServices();
+        context.Services.AddQuasarUi();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         context.Services.AddSingleton(new QuasarConfigProfileCatalog(NullLogger<QuasarConfigProfileCatalog>.Instance));
         var auth = context.AddAuthorization(); auth.SetAuthorized("operator");
@@ -148,7 +149,6 @@ public sealed class SingleServerDefaultPluginsTests : IDisposable
         auth.SetPolicies(QuasarPolicyNames.CanEditConfigs, QuasarPolicyNames.CanEditServers, QuasarPolicyNames.CanView);
         context.Services.AddSingleton(new QuasarWorldTemplateCatalog(NullLogger<QuasarWorldTemplateCatalog>.Instance));
         context.Services.AddSingleton(new ServerWorldImportService(null!, null!, null!, null!, NullLogger<ServerWorldImportService>.Instance));
-        context.Render<MudPopoverProvider>();
         return context;
     }
 

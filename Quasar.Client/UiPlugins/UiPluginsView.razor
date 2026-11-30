@@ -4,8 +4,8 @@
 @using Quasar.Client.Components
 @inject NavigationManager Navigation
 @inject DashboardSdk Sdk
-@inject ISnackbar Snackbar
-@inject IDialogService DialogService
+@inject IQuasarToastService Toasts
+@inject IQuasarDialogService DialogService
 @inject IJSRuntime JS
 @inject ViewerTimeZone ViewerTime
 @inject Quasar.Client.Administration.DashboardPushState Notifications
@@ -27,33 +27,31 @@ else
 </DashboardPageHeading>
         </div>
         <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-gap-1 ui-plugin-header-actions">
-            <MudChip T="string"
-                     Color="@(State.SafeMode ? Color.Warning : Color.Success)"
-                     Variant="Variant.Outlined">
+            <QuasarChip
+                     Tone="@(State.SafeMode ? QuasarTone.Warning : QuasarTone.Success)">
                 @(State.SafeMode ? "Safe boot active" : "Dynamic plugins enabled")
-            </MudChip>
-            <MudChip T="string"
-                     Color="@GetDotNetSdkChipColor()"
-                     Variant="Variant.Outlined">
+            </QuasarChip>
+            <QuasarChip
+                     Tone="@GetDotNetSdkChipColor()">
                 @GetDotNetSdkChipText()
-            </MudChip>
+            </QuasarChip>
         </div>
     </div>
 
     @if (!CanBuildUiPlugins)
     {
-        <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined">
+        <QuasarInlineNotice Severity="QuasarSeverity.Warning">
             <div class="quasar-layout quasar-gap-2">
                 <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-justify-spacebetween quasar-gap-2">
                     <span><strong>.NET SDK not currently available.</strong> Starting a UI plugin install will offer a pinned private download, manual package-manager instructions, or cancellation without changes.</span>
-                    <MudButton Variant="Variant.Outlined"
-                               Color="Color.Warning"
-                               Size="Size.Small"
-                               StartIcon="@Icons.Material.Filled.Refresh"
+                    <QuasarButton
+                               StartIcon="@QuasarIcons.Refresh"
+                               Tone="QuasarTone.Warning"
                                Disabled="@DotNetSdkInstallerBusy"
-                               OnClick="RefreshDotNetSdkStatus">
+                               OnClick="RefreshDotNetSdkStatus"
+                               Size="QuasarSize.Small">
                         Refresh SDK check
-                    </MudButton>
+                    </QuasarButton>
                 </div>
                 @if (DotNetSdkInstallerBusy)
                 {
@@ -61,88 +59,87 @@ else
                 }
                 @if (_lastDotNetSdkInstallResult is not null)
                 {
-                    <MudAlert Severity="@(_lastDotNetSdkInstallResult.Succeeded ? Severity.Success : Severity.Error)" Variant="Variant.Outlined" Dense="true">
+                    <QuasarInlineNotice Severity="@(_lastDotNetSdkInstallResult.Succeeded ? QuasarSeverity.Success : QuasarSeverity.Error)" Dense="true">
                         <div class="quasar-layout quasar-gap-1">
                             <p class="quasar-text quasar-type-body2">@_lastDotNetSdkInstallResult.Message</p>
                             @if (!string.IsNullOrWhiteSpace(_lastDotNetSdkInstallResult.Output))
                             {
-                                <MudExpansionPanels MultiExpansion="false" Elevation="0" Dense="true">
-                                    <MudExpansionPanel Text="Installer output">
+                                <div class="quasar-disclosures">
+                                    <QuasarDisclosure Summary="Installer output">
                                         <span class="quasar-text quasar-type-caption mono" style="white-space: pre-wrap; max-height: 18rem; overflow: auto; display: block;">@TrimInstallerOutput(_lastDotNetSdkInstallResult.Output)</span>
-                                    </MudExpansionPanel>
-                                </MudExpansionPanels>
+                                    </QuasarDisclosure>
+                                </div>
                             }
                         </div>
-                    </MudAlert>
+                    </QuasarInlineNotice>
                 }
             </div>
-        </MudAlert>
+        </QuasarInlineNotice>
     }
 
-    <MudGrid>
-        <MudItem xs="12" md="3">
-            <section class="quasar-panel pa-4" style="height:100%">
+    <div class="quasar-grid">
+        <div class="quasar-col-12 quasar-col-md-3">
+            <section class="quasar-panel quasar-pa-4" style="height:100%">
                 <div class="quasar-layout quasar-gap-1">
                     <h3 class="quasar-text quasar-type-subtitle2">Loaded</h3>
                     <h2 class="quasar-text quasar-type-h4">@State.LoadedPlugins.Count</h2>
                     <span class="quasar-text quasar-type-caption quasar-text-secondary">UI plugin packages</span>
                 </div>
             </section>
-        </MudItem>
-        <MudItem xs="12" md="3">
-            <section class="quasar-panel pa-4" style="height:100%">
+        </div>
+        <div class="quasar-col-12 quasar-col-md-3">
+            <section class="quasar-panel quasar-pa-4" style="height:100%">
                 <div class="quasar-layout quasar-gap-1">
                     <h3 class="quasar-text quasar-type-subtitle2">Load Errors</h3>
                     <h2 class="quasar-text quasar-type-h4">@State.LoadErrors.Count</h2>
                     <span class="quasar-text quasar-type-caption quasar-text-secondary">Startup failures</span>
                 </div>
             </section>
-        </MudItem>
-        <MudItem xs="12" md="3">
-            <section class="quasar-panel pa-4" style="height:100%">
+        </div>
+        <div class="quasar-col-12 quasar-col-md-3">
+            <section class="quasar-panel quasar-pa-4" style="height:100%">
                 <div class="quasar-layout quasar-gap-1">
                     <h3 class="quasar-text quasar-type-subtitle2">Extensions</h3>
                     <h2 class="quasar-text quasar-type-h4">@State.Extensions.Count</h2>
                     <span class="quasar-text quasar-type-caption quasar-text-secondary">Patch contributions</span>
                 </div>
             </section>
-        </MudItem>
-        <MudItem xs="12" md="3">
-            <section class="quasar-panel pa-4" style="height:100%">
+        </div>
+        <div class="quasar-col-12 quasar-col-md-3">
+            <section class="quasar-panel quasar-pa-4" style="height:100%">
                 <div class="quasar-layout quasar-gap-1">
                     <h3 class="quasar-text quasar-type-subtitle2">Nav Items</h3>
                     <h2 class="quasar-text quasar-type-h4">@State.NavItems.Count</h2>
                     <span class="quasar-text quasar-type-caption quasar-text-secondary">Plugin links</span>
                 </div>
             </section>
-        </MudItem>
-    </MudGrid>
+        </div>
+    </div>
 
-    <section class="quasar-panel pa-4">
+    <section class="quasar-panel quasar-pa-4">
         <div class="quasar-layout quasar-gap-3">
             <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-justify-spacebetween quasar-gap-3">
                 <h2 class="quasar-text quasar-type-h6">Safe Boot</h2>
                 <div class="quasar-layout quasar-layout-row quasar-gap-1">
-                    <MudButton Variant="Variant.Outlined"
-                               Color="Color.Warning"
-                               StartIcon="@Icons.Material.Filled.Shield"
+                    <QuasarButton
+                               StartIcon="@QuasarIcons.Shield"
+                               Tone="QuasarTone.Warning"
                                Disabled="@SafeModeMarkerExists"
                                OnClick="EnableSafeModeMarkerAsync">
                         Enable marker
-                    </MudButton>
-                    <MudButton Variant="Variant.Outlined"
-                               Color="Color.Default"
-                               StartIcon="@Icons.Material.Filled.DeleteOutline"
+                    </QuasarButton>
+                    <QuasarButton
+                               StartIcon="@QuasarIcons.DeleteOutline"
                                Disabled="@(!SafeModeMarkerExists)"
                                OnClick="ClearSafeModeMarker">
                         Clear marker
-                    </MudButton>
+                    </QuasarButton>
                 </div>
             </div>
 
-            <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+            <QuasarInlineNotice Severity="QuasarSeverity.Info">
                 Safe boot disables dynamic UI plugin assembly loading on the next Quasar worker start. Configuration and environment safe-mode flags must be changed outside this page.
-            </MudAlert>
+            </QuasarInlineNotice>
 
             <span class="quasar-text quasar-type-caption">
                 Marker file: <CopyablePath Value="@SafeModeMarkerPath" Inline="true" TextClass="" />
@@ -154,14 +151,14 @@ else
                     <h3 class="quasar-text quasar-type-subtitle2">Active reasons</h3>
                     @foreach (var reason in State.SafeModeReasons)
                     {
-                        <MudChip T="string" Variant="Variant.Outlined" Color="Color.Warning">@reason</MudChip>
+                        <QuasarChip Tone="QuasarTone.Warning">@reason</QuasarChip>
                     }
                 </div>
             }
         </div>
     </section>
 
-    <section class="quasar-panel pa-4">
+    <section class="quasar-panel quasar-pa-4">
         <div class="quasar-layout quasar-gap-3">
             <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-justify-spacebetween quasar-gap-3">
                 <div class="quasar-layout quasar-gap-1">
@@ -171,28 +168,27 @@ else
                     </p>
                 </div>
                 <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-gap-1">
-                    <MudChip T="string" Variant="Variant.Outlined">@HubEntries.Count entries</MudChip>
-                    <MudChip T="string" Variant="Variant.Outlined">Updated @FormatRefreshTime(State.LastRefreshUtc)</MudChip>
+                    <QuasarChip>@HubEntries.Count entries</QuasarChip>
+                    <QuasarChip>Updated @FormatRefreshTime(State.LastRefreshUtc)</QuasarChip>
                     @if (!string.IsNullOrWhiteSpace(State.LastError))
                     {
-                        <MudChip T="string" Color="Color.Warning" Variant="Variant.Outlined">Refresh failed</MudChip>
+                        <QuasarChip Tone="QuasarTone.Warning">Refresh failed</QuasarChip>
                     }
-                    <MudButton Variant="Variant.Outlined"
-                               Color="Color.Default"
-                               StartIcon="@Icons.Material.Filled.Refresh"
+                    <QuasarButton
+                               StartIcon="@QuasarIcons.Refresh"
                                Disabled="@(_hubRefreshing || HubOperationInProgress)"
                                OnClick="RefreshHubCatalogAsync">
                         @(_hubRefreshing ? "Refreshing..." : "Refresh Hub")
-                    </MudButton>
-                    <MudButton Variant="Variant.Outlined"
-                               Color="Color.Warning"
-                               StartIcon="@Icons.Material.Filled.RestartAlt"
+                    </QuasarButton>
+                    <QuasarButton
+                               StartIcon="@QuasarIcons.RestartAlt"
+                               Tone="QuasarTone.Warning"
                                Class="@(CanRestart ? "ui-plugin-restart-pending" : null)"
-                               aria-label="@(CanRestart ? "Restart Quasar to apply UI plugin changes" : "Restart Quasar")"
                                Disabled="@(!CanRestart)"
-                               OnClick="RestartQuasarAsync">
+                               OnClick="RestartQuasarAsync"
+                               aria-label="@(CanRestart ? "Restart Quasar to apply UI plugin changes" : "Restart Quasar")">
                         Restart Quasar
-                    </MudButton>
+                    </QuasarButton>
                 </div>
             </div>
 
@@ -203,21 +199,21 @@ else
 
             @foreach (var notice in State.CompanionRestartNotices ?? [])
             {
-                <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" @key="notice.Key">
+                <QuasarInlineNotice Severity="QuasarSeverity.Warning" @key="notice.Key">
                     @notice.Body
-                </MudAlert>
+                </QuasarInlineNotice>
             }
 
             @if (!string.IsNullOrWhiteSpace(State.LastError))
             {
-                <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined">
+                <QuasarInlineNotice Severity="QuasarSeverity.Warning">
                     @State.LastError
-                </MudAlert>
+                </QuasarInlineNotice>
             }
 
             @if (State.LastInstall is { Result: { Succeeded: false } failed } last)
             {
-                <MudAlert Severity="Severity.Error">@last.Target: @failed.Message</MudAlert>
+                <QuasarInlineNotice Severity="QuasarSeverity.Error" Variant="QuasarInlineNoticeVariant.Text">@last.Target: @failed.Message</QuasarInlineNotice>
             }
             @if (HubOperationInProgress)
             {
@@ -234,39 +230,39 @@ else
 
             @if (HubEntries.Count == 0)
             {
-                <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+                <QuasarInlineNotice Severity="QuasarSeverity.Info">
                     QuasarHub catalog empty. Refresh to download QuasarHub.
-                </MudAlert>
+                </QuasarInlineNotice>
             }
             else
             {
-                <MudTable T="QuasarUiPluginHubEntry" Items="@FilteredHubEntries" Dense="true" Hover="true" Breakpoint="Breakpoint.Md" Class="ui-plugin-hub-table">
+                <QuasarTable T="QuasarUiPluginHubEntry" Items="@FilteredHubEntries" Dense="true" Hover="true" NarrowLayout="QuasarTableNarrowLayout.Stack" Breakpoint="QuasarBreakpoint.Medium" Class="ui-plugin-hub-table" ShowPager="false">
                     <HeaderContent>
-                        <MudTh Class="ui-plugin-catalog-status">Status</MudTh>
-                        <MudTh Class="ui-plugin-catalog-compact">Author</MudTh>
-                        <MudTh Class="ui-plugin-catalog-name">Name</MudTh>
-                        <MudTh>Description</MudTh>
-                        <MudTh Class="ui-plugin-catalog-compact">Version</MudTh>
-                        <MudTh Class="quasar-actions-column"><span class="quasar-visually-hidden">Actions</span></MudTh>
+                        <QuasarTableColumn Title="Status" Class="ui-plugin-catalog-status" />
+                        <QuasarTableColumn Title="Author" Class="ui-plugin-catalog-compact" />
+                        <QuasarTableColumn Title="Name" Class="ui-plugin-catalog-name" />
+                        <QuasarTableColumn Title="Description" />
+                        <QuasarTableColumn Title="Version" Class="ui-plugin-catalog-compact" />
+                        <QuasarTableColumn Title="Actions" Class="quasar-actions-column"><span class="quasar-visually-hidden">Actions</span></QuasarTableColumn>
                     </HeaderContent>
                     <RowTemplate>
                         @{
                             var installState = State.InstallStates[context.CatalogId];
                             var installDisabledReason = GetHubInstallDisabledReason(context);
                         }
-                        <MudTd DataLabel="Status" Class="ui-plugin-catalog-status">
+                        <QuasarTableCell Label="Status" Class="ui-plugin-catalog-status">
                             <div class="quasar-layout quasar-gap-0">
-                                <MudChip T="string" Color="@GetHubStatusColor(context, installState)" Variant="Variant.Outlined" Size="Size.Small">
+                                <QuasarChip Tone="@GetHubStatusColor(context, installState)" Size="QuasarSize.Small">
                                     @GetHubStatusText(context, installState)
-                                </MudChip>
+                                </QuasarChip>
                                 @if (!string.IsNullOrWhiteSpace(installState.Error))
                                 {
-                                    <span class="quasar-text quasar-type-caption quasar-tone-@((Color.Error).ToString().ToLowerInvariant())">@installState.Error</span>
+                                    <span class="quasar-text quasar-type-caption quasar-tone-@((QuasarTone.Error).ToString().ToLowerInvariant())">@installState.Error</span>
                                 }
                             </div>
-                        </MudTd>
-                        <MudTd DataLabel="Author" Class="ui-plugin-catalog-compact">@FormatOptional(context.Author)</MudTd>
-                        <MudTd DataLabel="Name" Class="ui-plugin-catalog-name">
+                        </QuasarTableCell>
+                        <QuasarTableCell Label="Author" Class="ui-plugin-catalog-compact">@FormatOptional(context.Author)</QuasarTableCell>
+                        <QuasarTableCell Label="Name" Class="ui-plugin-catalog-name">
                             <div class="quasar-layout quasar-gap-0">
                                 <h3 class="quasar-text quasar-type-subtitle2">@GetHubDisplayName(context)</h3>
                                 @if (context.Hidden)
@@ -275,9 +271,9 @@ else
                                 }
                                 @if (context.Recommended)
                                 {
-                                    <MudChip T="string" Color="Color.Info" Variant="Variant.Outlined" Size="Size.Small">
+                                    <QuasarChip Tone="QuasarTone.Info" Size="QuasarSize.Small">
                                         Recommended
-                                    </MudChip>
+                                    </QuasarChip>
                                 }
                                 @if (context.ImplicitLoading)
                                 {
@@ -286,108 +282,100 @@ else
                                     </span>
                                 }
                             </div>
-                        </MudTd>
-                        <MudTd DataLabel="Description">
+                        </QuasarTableCell>
+                        <QuasarTableCell Label="Description">
                             <p class="quasar-text quasar-type-body2 ui-plugin-description-line">@GetHubTooltipText(context)</p>
-                        </MudTd>
-                        <MudTd DataLabel="Version" Class="ui-plugin-catalog-compact">
+                        </QuasarTableCell>
+                        <QuasarTableCell Label="Version" Class="ui-plugin-catalog-compact">
                             <p class="quasar-text quasar-type-body2">@FormatOptional(context.QuasarVersion)</p>
-                        </MudTd>
-                        <MudTd DataLabel="" Class="quasar-actions-column">
+                        </QuasarTableCell>
+                        <QuasarTableCell Label="" Class="quasar-actions-column">
                             <div class="ui-plugin-actions">
-                                <MudTooltip Text="@installDisabledReason" Disabled="@string.IsNullOrWhiteSpace(installDisabledReason)">
+                                <QuasarTooltip Text="@installDisabledReason" Disabled="@string.IsNullOrWhiteSpace(installDisabledReason)">
                                     <span>
-                                        <MudButton Variant="Variant.Outlined"
-                                                   Color="Color.Primary"
-                                                   Size="Size.Small"
+                                        <QuasarButton
                                                    StartIcon="@GetHubInstallButtonIcon(context, installState)"
+                                                   Tone="QuasarTone.Primary"
                                                    Disabled="@IsHubInstallDisabled(context)"
-                                                   OnClick="@(() => InstallOrUpdateHubPluginAsync(context))">
+                                                   OnClick="@(() => InstallOrUpdateHubPluginAsync(context))"
+                                                   Size="QuasarSize.Small">
                                             @GetHubInstallButtonText(context, installState)
-                                        </MudButton>
+                                        </QuasarButton>
                                     </span>
-                                </MudTooltip>
+                                </QuasarTooltip>
                                 @if (installState.Installed)
                                 {
-                                    <MudButton Variant="Variant.Outlined"
-                                               Color="@GetHubEnableButtonColor(installState)"
-                                               Size="Size.Small"
+                                    <QuasarButton
                                                StartIcon="@GetHubEnableButtonIcon(installState)"
+                                               Tone="@GetHubEnableButtonColor(installState)"
                                                Disabled="@(HubOperationInProgress || string.IsNullOrWhiteSpace(installState.RuntimePluginId))"
-                                               OnClick="@(() => ToggleHubPluginEnabledAsync(context, installState))">
+                                               OnClick="@(() => ToggleHubPluginEnabledAsync(context, installState))"
+                                               Size="QuasarSize.Small">
                                         @(installState.Enabled ? "Disable" : "Enable")
-                                    </MudButton>
-                                    <MudTooltip Text="Remove local package">
-                                        <MudIconButton Icon="@Icons.Material.Filled.DeleteOutline"
-                                                       Color="Color.Default"
-                                                       Size="Size.Small"
+                                    </QuasarButton>
+                                    <QuasarIconButton Label="Remove local package" Icon="@QuasarIcons.DeleteOutline"
                                                        Disabled="@HubOperationInProgress"
                                                        OnClick="@(() => RemoveHubPluginAsync(context))" />
-                                    </MudTooltip>
                                 }
-                                <MudTooltip Text="Show full description">
-                                    <MudIconButton Icon="@Icons.Material.Filled.MoreHoriz"
-                                                   Color="Color.Default"
-                                                   Size="Size.Small"
+                                <QuasarIconButton Label="Show full description" Icon="@QuasarIcons.MoreHoriz"
                                                    OnClick="@(() => ShowHubPluginDescriptionAsync(context))" />
-                                </MudTooltip>
                             </div>
-                        </MudTd>
+                        </QuasarTableCell>
                     </RowTemplate>
-                    <NoRecordsContent>
-                        <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Class="ma-4">
+                    <EmptyContent>
+                        <QuasarInlineNotice Severity="QuasarSeverity.Info" Class="quasar-ma-4">
                             No QuasarHub entries match current search.
-                        </MudAlert>
-                    </NoRecordsContent>
-                </MudTable>
+                        </QuasarInlineNotice>
+                    </EmptyContent>
+                </QuasarTable>
             }
         </div>
     </section>
 
     @if (State.LoadErrors.Count > 0)
     {
-        <section class="quasar-panel pa-4">
+        <section class="quasar-panel quasar-pa-4">
             <div class="quasar-layout quasar-gap-2">
                 <h2 class="quasar-text quasar-type-h6">Load Errors</h2>
                 @foreach (var error in State.LoadErrors)
                 {
-                    <MudAlert Severity="Severity.Error" Variant="Variant.Outlined">
+                    <QuasarInlineNotice Severity="QuasarSeverity.Error">
                         @error
-                    </MudAlert>
+                    </QuasarInlineNotice>
                 }
             </div>
         </section>
     }
 
-    <section class="quasar-panel pa-4">
+    <section class="quasar-panel quasar-pa-4">
         <div class="quasar-layout quasar-gap-2">
             <h2 class="quasar-text quasar-type-h6">Loaded Plugins</h2>
             @if (State.LoadedPlugins.Count == 0)
             {
-                <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+                <QuasarInlineNotice Severity="QuasarSeverity.Info">
                     No Quasar UI plugins are loaded.
-                </MudAlert>
+                </QuasarInlineNotice>
             }
             else
             {
-                <MudTable T="PluginDetails" Items="@State.LoadedPlugins" Dense="true" Hover="true" Breakpoint="Breakpoint.Md" Class="ui-plugin-loaded-table">
+                <QuasarTable T="PluginDetails" Items="@State.LoadedPlugins" Dense="true" Hover="true" NarrowLayout="QuasarTableNarrowLayout.Stack" Breakpoint="QuasarBreakpoint.Medium" Class="ui-plugin-loaded-table" ShowPager="false">
                     <HeaderContent>
-                        <MudTh>Name</MudTh>
-                        <MudTh>ID</MudTh>
-                        <MudTh>Version</MudTh>
-                        <MudTh>Entry</MudTh>
-                        <MudTh>Static Assets</MudTh>
-                        <MudTh>Stylesheets</MudTh>
-                        <MudTh Class="quasar-actions-column"><span class="quasar-visually-hidden">Actions</span></MudTh>
+                        <QuasarTableColumn Title="Name" />
+                        <QuasarTableColumn Title="ID" />
+                        <QuasarTableColumn Title="Version" />
+                        <QuasarTableColumn Title="Entry" />
+                        <QuasarTableColumn Title="Static Assets" />
+                        <QuasarTableColumn Title="Stylesheets" />
+                        <QuasarTableColumn Title="Actions" Class="quasar-actions-column"><span class="quasar-visually-hidden">Actions</span></QuasarTableColumn>
                     </HeaderContent>
                     <RowTemplate>
                         @{
                             var buildOutputDirectory = context.BuildOutput;
                         }
-                        <MudTd DataLabel="Name">@context.DisplayName</MudTd>
-                        <MudTd DataLabel="ID"><p class="quasar-text quasar-type-body2 mono ui-plugin-truncate-line">@context.Id</p></MudTd>
-                        <MudTd DataLabel="Version">@context.Version</MudTd>
-                        <MudTd DataLabel="Entry">
+                        <QuasarTableCell Label="Name">@context.DisplayName</QuasarTableCell>
+                        <QuasarTableCell Label="ID"><p class="quasar-text quasar-type-body2 mono ui-plugin-truncate-line">@context.Id</p></QuasarTableCell>
+                        <QuasarTableCell Label="Version">@context.Version</QuasarTableCell>
+                        <QuasarTableCell Label="Entry">
                             <div class="quasar-layout quasar-gap-1 ui-plugin-cell-stack">
                                 <div class="quasar-layout quasar-gap-0">
                                     <p class="quasar-text quasar-type-body2 mono ui-plugin-truncate-line">@context.EntryAssembly</p>
@@ -397,10 +385,10 @@ else
                             </div>
                             @if (context.BuildChanged)
                             {
-                                <span class="quasar-text quasar-type-caption quasar-tone-@((Color.Warning).ToString().ToLowerInvariant())">Source build output changed after this plugin was loaded. Restart Quasar to apply it.</span>
+                                <span class="quasar-text quasar-type-caption quasar-tone-@((QuasarTone.Warning).ToString().ToLowerInvariant())">Source build output changed after this plugin was loaded. Restart Quasar to apply it.</span>
                             }
-                        </MudTd>
-                        <MudTd DataLabel="Static Assets">
+                        </QuasarTableCell>
+                        <QuasarTableCell Label="Static Assets">
                             @if (!string.IsNullOrWhiteSpace(context.StaticAssetsDirectory))
                             {
                                 <div class="quasar-layout quasar-gap-1 ui-plugin-cell-stack">
@@ -409,15 +397,15 @@ else
                                 </div>
                                 @if (context.AssetsChanged)
                                 {
-                                    <span class="quasar-text quasar-type-caption quasar-tone-@((Color.Warning).ToString().ToLowerInvariant())">Source static assets changed after this plugin was loaded. Restart Quasar to serve them.</span>
+                                    <span class="quasar-text quasar-type-caption quasar-tone-@((QuasarTone.Warning).ToString().ToLowerInvariant())">Source static assets changed after this plugin was loaded. Restart Quasar to serve them.</span>
                                 }
                             }
                             else
                             {
                                 <p class="quasar-text quasar-type-body2 quasar-text-secondary">None</p>
                             }
-                        </MudTd>
-                        <MudTd DataLabel="Stylesheets">
+                        </QuasarTableCell>
+                        <QuasarTableCell Label="Stylesheets">
                             @if (context.Stylesheets.Count > 0)
                             {
                                 <div class="quasar-layout quasar-gap-0">
@@ -431,15 +419,10 @@ else
                             {
                                 <p class="quasar-text quasar-type-body2 quasar-text-secondary">None</p>
                             }
-                        </MudTd>
-                        <MudTd DataLabel="" Class="quasar-actions-column ui-plugin-loaded-actions-column">
+                        </QuasarTableCell>
+                        <QuasarTableCell Label="" Class="quasar-actions-column ui-plugin-loaded-actions-column">
                             <div class="ui-plugin-actions ui-plugin-loaded-actions">
-                                <MudMenu Icon="@Icons.Material.Filled.FolderOpen"
-                                         Dense="true"
-                                         Size="Size.Small"
-                                         Color="Color.Default"
-                                         AnchorOrigin="Origin.BottomRight"
-                                         TransformOrigin="Origin.TopRight">
+                                <QuasarMenu Label="Actions" TriggerClass="quasar-icon-button"><TriggerContent><QuasarIcon Icon="@QuasarIcons.FolderOpen" /></TriggerContent><ChildContent>
                                     <div class="ui-plugin-path-menu">
                                         <h3 class="quasar-text quasar-type-subtitle2">Plugin paths</h3>
                                         <div class="ui-plugin-path-menu-section">
@@ -466,23 +449,23 @@ else
                                             @RenderPathMenuRow("Shadow cache", context.ShadowCopyDirectory, FormatDirectoryInfo(context.Paths[context.ShadowCopyDirectory]), "Copy shadow cache path")
                                         </div>
                                     </div>
-                                </MudMenu>
-                                <MudButton Variant="Variant.Outlined"
-                                           Color="Color.Warning"
-                                           Size="Size.Small"
-                                           StartIcon="@Icons.Material.Filled.VisibilityOff"
-                                           OnClick="@(() => SetLoadedPluginEnabledAsync(context, enabled: false))">
+                                </ChildContent></QuasarMenu>
+                                <QuasarButton
+                                           StartIcon="@QuasarIcons.VisibilityOff"
+                                           Tone="QuasarTone.Warning"
+                                           OnClick="@(() => SetLoadedPluginEnabledAsync(context, enabled: false))"
+                                           Size="QuasarSize.Small">
                                     Disable
-                                </MudButton>
+                                </QuasarButton>
                             </div>
-                        </MudTd>
+                        </QuasarTableCell>
                     </RowTemplate>
-                </MudTable>
+                </QuasarTable>
             }
         </div>
     </section>
 
-    <section class="quasar-panel pa-4">
+    <section class="quasar-panel quasar-pa-4">
         <div class="quasar-layout quasar-gap-2">
             <h2 class="quasar-text quasar-type-h6">Plugin Nav Items</h2>
             @if (State.NavItems.Count == 0)
@@ -491,27 +474,27 @@ else
             }
             else
             {
-                <MudTable T="NavDetails" Items="@State.NavItems" Dense="true" Hover="true">
+                <QuasarTable T="NavDetails" Items="@State.NavItems" Dense="true" Hover="true" ShowPager="false">
                     <HeaderContent>
-                        <MudTh>Text</MudTh>
-                        <MudTh>Href</MudTh>
-                        <MudTh>Zone</MudTh>
-                        <MudTh>Order</MudTh>
-                        <MudTh>Policy</MudTh>
+                        <QuasarTableColumn Title="Text" />
+                        <QuasarTableColumn Title="Href" />
+                        <QuasarTableColumn Title="Zone" />
+                        <QuasarTableColumn Title="Order" />
+                        <QuasarTableColumn Title="Policy" />
                     </HeaderContent>
                     <RowTemplate>
-                        <MudTd DataLabel="Text">@context.Text</MudTd>
-                        <MudTd DataLabel="Href"><p class="quasar-text quasar-type-body2 mono">@context.Href</p></MudTd>
-                        <MudTd DataLabel="Zone">@context.Zone</MudTd>
-                        <MudTd DataLabel="Order">@context.Order</MudTd>
-                        <MudTd DataLabel="Policy">@FormatOptional(context.Policy)</MudTd>
+                        <QuasarTableCell Label="Text">@context.Text</QuasarTableCell>
+                        <QuasarTableCell Label="Href"><p class="quasar-text quasar-type-body2 mono">@context.Href</p></QuasarTableCell>
+                        <QuasarTableCell Label="Zone">@context.Zone</QuasarTableCell>
+                        <QuasarTableCell Label="Order">@context.Order</QuasarTableCell>
+                        <QuasarTableCell Label="Policy">@FormatOptional(context.Policy)</QuasarTableCell>
                     </RowTemplate>
-                </MudTable>
+                </QuasarTable>
             }
         </div>
     </section>
 
-    <section class="quasar-panel pa-4">
+    <section class="quasar-panel quasar-pa-4">
         <div class="quasar-layout quasar-gap-2">
             <h2 class="quasar-text quasar-type-h6">Extension Contributions</h2>
             @if (State.Extensions.Count == 0)
@@ -520,29 +503,29 @@ else
             }
             else
             {
-                <MudTable T="ExtensionDetails" Items="@State.Extensions" Dense="true" Hover="true" Breakpoint="Breakpoint.Md">
+                <QuasarTable T="ExtensionDetails" Items="@State.Extensions" Dense="true" Hover="true" NarrowLayout="QuasarTableNarrowLayout.Stack" Breakpoint="QuasarBreakpoint.Medium" ShowPager="false">
                     <HeaderContent>
-                        <MudTh>Target</MudTh>
-                        <MudTh>Mode</MudTh>
-                        <MudTh>Component</MudTh>
-                        <MudTh>Priority</MudTh>
-                        <MudTh>Plugin</MudTh>
-                        <MudTh>Policy</MudTh>
+                        <QuasarTableColumn Title="Target" />
+                        <QuasarTableColumn Title="Mode" />
+                        <QuasarTableColumn Title="Component" />
+                        <QuasarTableColumn Title="Priority" />
+                        <QuasarTableColumn Title="Plugin" />
+                        <QuasarTableColumn Title="Policy" />
                     </HeaderContent>
                     <RowTemplate>
-                        <MudTd DataLabel="Target"><p class="quasar-text quasar-type-body2 mono">@context.TargetKey</p></MudTd>
-                        <MudTd DataLabel="Mode">@context.Mode</MudTd>
-                        <MudTd DataLabel="Component"><p class="quasar-text quasar-type-body2 mono">@context.Component</p></MudTd>
-                        <MudTd DataLabel="Priority">@context.Priority</MudTd>
-                        <MudTd DataLabel="Plugin"><p class="quasar-text quasar-type-body2 mono">@context.PluginId</p></MudTd>
-                        <MudTd DataLabel="Policy">@FormatOptional(context.Policy)</MudTd>
+                        <QuasarTableCell Label="Target"><p class="quasar-text quasar-type-body2 mono">@context.TargetKey</p></QuasarTableCell>
+                        <QuasarTableCell Label="Mode">@context.Mode</QuasarTableCell>
+                        <QuasarTableCell Label="Component"><p class="quasar-text quasar-type-body2 mono">@context.Component</p></QuasarTableCell>
+                        <QuasarTableCell Label="Priority">@context.Priority</QuasarTableCell>
+                        <QuasarTableCell Label="Plugin"><p class="quasar-text quasar-type-body2 mono">@context.PluginId</p></QuasarTableCell>
+                        <QuasarTableCell Label="Policy">@FormatOptional(context.Policy)</QuasarTableCell>
                     </RowTemplate>
-                </MudTable>
+                </QuasarTable>
             }
         </div>
     </section>
 
-    <section class="quasar-panel pa-4">
+    <section class="quasar-panel quasar-pa-4">
         <div class="quasar-layout quasar-gap-2">
             <h2 class="quasar-text quasar-type-h6">Razor Assemblies</h2>
             @if (State.RazorAssemblies.Count == 0)
@@ -551,18 +534,18 @@ else
             }
             else
             {
-                <MudTable T="AssemblyDetails" Items="@State.RazorAssemblies" Dense="true" Hover="true">
+                <QuasarTable T="AssemblyDetails" Items="@State.RazorAssemblies" Dense="true" Hover="true" ShowPager="false">
                     <HeaderContent>
-                        <MudTh>Name</MudTh>
-                        <MudTh>Location</MudTh>
+                        <QuasarTableColumn Title="Name" />
+                        <QuasarTableColumn Title="Location" />
                     </HeaderContent>
                     <RowTemplate>
-                        <MudTd DataLabel="Name">@context.Name</MudTd>
-                        <MudTd DataLabel="Location">
+                        <QuasarTableCell Label="Name">@context.Name</QuasarTableCell>
+                        <QuasarTableCell Label="Location">
                             <CopyablePath Value="@context.Location" Inline="true" TextClass="quasar-text-secondary mono" />
-                        </MudTd>
+                        </QuasarTableCell>
                     </RowTemplate>
-                </MudTable>
+                </QuasarTable>
             }
         </div>
     </section>
@@ -593,7 +576,7 @@ else
     {
         await ReloadAsync();
         try { _extensions = await BrowserExtensions.LoadAsync(Sdk, Navigation, ["quasar.page.plugins"], _lifetime.Token); }
-        catch (Exception error) when (!_lifetime.IsCancellationRequested) { Snackbar.Add(error.Message, Severity.Error); }
+        catch (Exception error) when (!_lifetime.IsCancellationRequested) { Toasts.Add(error.Message, QuasarSeverity.Error); }
         if (State?.LastInstall is { Result: null } active)
         {
             try { await WaitForInstallAsync(active); await ReloadAsync(); }
@@ -613,7 +596,7 @@ else
                 Notifications.RefreshNotices();
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
-        catch (JSException error) { Snackbar.Add(error.Message, Severity.Error); }
+        catch (JSException error) { Toasts.Add(error.Message, QuasarSeverity.Error); }
     }
 
     private async Task<QuasarDotNetSdkInstallResult> WaitForInstallAsync(UiPluginInstallJob job)
@@ -640,7 +623,7 @@ else
             _dotNetSdkStatus = State.Sdk;
             _error = null;
         }
-        catch (JSException error) { _error = error.Message; Snackbar.Add(error.Message, Severity.Error); }
+        catch (JSException error) { _error = error.Message; Toasts.Add(error.Message, QuasarSeverity.Error); }
     }
     private async Task ChangeAsync(string operation, object? input = null)
     {
@@ -652,7 +635,7 @@ else
     {
         _savingUpdatePolicy = true;
         try { await ChangeAsync("automatic-updates", new { enabled = args.Value is true }); }
-        catch (Exception error) { Snackbar.Add($"Could not save automatic updates: {error.Message}", Severity.Error); }
+        catch (Exception error) { Toasts.Add($"Could not save automatic updates: {error.Message}", QuasarSeverity.Error); }
         finally { _savingUpdatePolicy = false; }
     }
 
@@ -711,15 +694,15 @@ else
     private Task ClearSafeModeMarker() => SetMarkerAsync(false);
     private async Task SetMarkerAsync(bool enabled)
     {
-        try { await ChangeAsync("safe-mode", new { enabled }); Snackbar.Add("Safe boot marker updated. Restart Quasar to apply it.", Severity.Info); }
-        catch (JSException error) { Snackbar.Add(error.Message, Severity.Error); }
+        try { await ChangeAsync("safe-mode", new { enabled }); Toasts.Add("Safe boot marker updated. Restart Quasar to apply it.", QuasarSeverity.Info); }
+        catch (JSException error) { Toasts.Add(error.Message, QuasarSeverity.Error); }
     }
 
     private async Task RestartQuasarAsync()
     {
         if (!IsRestartAvailable)
         {
-            Snackbar.Add(State.RestartReason, Severity.Warning);
+            Toasts.Add(State.RestartReason, QuasarSeverity.Warning);
             return;
         }
         if (!CanRestart) return;
@@ -750,7 +733,7 @@ else
                 successMessage = "Quasar is healthy. Reloading UI Plugins.",
                 timeoutMessage = "Still waiting for Quasar. Reloading UI Plugins now.",
             });
-            Snackbar.Add("Restarting Quasar. The page will reconnect when it is back.", Severity.Info);
+            Toasts.Add("Restarting Quasar. The page will reconnect when it is back.", QuasarSeverity.Info);
             await Sdk.RequestAsync<bool>("ui-plugins.restart", new { updateId = pendingUpdate });
         }
         catch (Exception exception)
@@ -758,7 +741,7 @@ else
             _restartRequested = false;
             try { await JS.InvokeVoidAsync("quasarConfigs.clearRestartFeedback"); }
             catch (JSException) { }
-            Snackbar.Add($"Failed restarting Quasar: {exception.Message}", Severity.Error);
+            Toasts.Add($"Failed restarting Quasar: {exception.Message}", QuasarSeverity.Error);
         }
     }
 
@@ -771,11 +754,11 @@ else
         try
         {
             await ChangeAsync("refresh");
-            Snackbar.Add("QuasarHub catalog refreshed.", Severity.Success);
+            Toasts.Add("QuasarHub catalog refreshed.", QuasarSeverity.Success);
         }
         catch (Exception exception)
         {
-            Snackbar.Add(exception.Message, Severity.Error);
+            Toasts.Add(exception.Message, QuasarSeverity.Error);
         }
         finally
         {
@@ -798,12 +781,12 @@ else
             var job = await Sdk.RequestAsync<UiPluginInstallJob>("ui-plugins.install", new { id = entry.CatalogId, entry.Commit });
             var result = await WaitForInstallAsync(job);
             await ReloadAsync();
-            if (!result.Succeeded) { Snackbar.Add(result.Message, Severity.Error); return; }
-            Snackbar.Add($"{GetHubDisplayName(entry)} installed. Restart Quasar to load it.", Severity.Success);
+            if (!result.Succeeded) { Toasts.Add(result.Message, QuasarSeverity.Error); return; }
+            Toasts.Add($"{GetHubDisplayName(entry)} installed. Restart Quasar to load it.", QuasarSeverity.Success);
         }
         catch (Exception exception)
         {
-            Snackbar.Add(exception.Message, Severity.Error);
+            Toasts.Add(exception.Message, QuasarSeverity.Error);
         }
         finally
         {
@@ -821,7 +804,7 @@ else
         var availability = State.Availability;
         if (!availability.CanInstall)
         {
-            Snackbar.Add(availability.Message, Severity.Warning);
+            Toasts.Add(availability.Message, QuasarSeverity.Warning);
             return false;
         }
 
@@ -836,7 +819,7 @@ else
         if (choice != true)
         {
             if (choice == false)
-                Snackbar.Add(GetManualSdkInstallMessage(), Severity.Info);
+                Toasts.Add(GetManualSdkInstallMessage(), QuasarSeverity.Info);
             return false;
         }
 
@@ -848,7 +831,7 @@ else
             var result = await WaitForInstallAsync(job);
             _lastDotNetSdkInstallResult = result;
             await ReloadAsync();
-            Snackbar.Add(result.Message, result.Succeeded ? Severity.Success : Severity.Error);
+            Toasts.Add(result.Message, result.Succeeded ? QuasarSeverity.Success : QuasarSeverity.Error);
             return result.Succeeded;
         }
         catch (Exception exception)
@@ -857,7 +840,7 @@ else
                 Succeeded: false,
                 exception.Message,
                 string.Empty);
-            Snackbar.Add(exception.Message, Severity.Error);
+            Toasts.Add(exception.Message, QuasarSeverity.Error);
             return false;
         }
         finally
@@ -885,11 +868,11 @@ else
         try
         {
             await ChangeAsync("remove", new { id = entry.CatalogId, entry.Commit });
-            Snackbar.Add($"{GetHubDisplayName(entry)} removed. Restart Quasar to unload it.", Severity.Info);
+            Toasts.Add($"{GetHubDisplayName(entry)} removed. Restart Quasar to unload it.", QuasarSeverity.Info);
         }
         catch (Exception exception)
         {
-            Snackbar.Add(exception.Message, Severity.Error);
+            Toasts.Add(exception.Message, QuasarSeverity.Error);
         }
         finally
         {
@@ -908,13 +891,13 @@ else
         try
         {
             await ChangeAsync("enable", new { id = installState.RuntimePluginId, enabled });
-            Snackbar.Add(
+            Toasts.Add(
                 $"{GetHubDisplayName(entry)} {(enabled ? "enabled" : "disabled")}. Restart Quasar to apply it.",
-                enabled ? Severity.Success : Severity.Warning);
+                enabled ? QuasarSeverity.Success : QuasarSeverity.Warning);
         }
         catch (Exception exception)
         {
-            Snackbar.Add(exception.Message, Severity.Error);
+            Toasts.Add(exception.Message, QuasarSeverity.Error);
         }
         finally
         {
@@ -928,19 +911,19 @@ else
         try
         {
             await ChangeAsync("enable", new { plugin.Id, enabled });
-            Snackbar.Add(
+            Toasts.Add(
                 $"{plugin.DisplayName} {(enabled ? "enabled" : "disabled")}. Restart Quasar to apply it.",
-                enabled ? Severity.Success : Severity.Warning);
+                enabled ? QuasarSeverity.Success : QuasarSeverity.Warning);
         }
         catch (Exception exception)
         {
-            Snackbar.Add(exception.Message, Severity.Error);
+            Toasts.Add(exception.Message, QuasarSeverity.Error);
         }
     }
 
     private async Task ShowHubPluginDescriptionAsync(QuasarUiPluginHubEntry entry)
     {
-        var parameters = new DialogParameters
+        var parameters = new QuasarDialogParameters
         {
             [nameof(PluginCatalogDescriptionDialog.DisplayName)] = GetHubDisplayName(entry),
             [nameof(PluginCatalogDescriptionDialog.PluginId)] = entry.CatalogId,
@@ -953,7 +936,7 @@ else
         await DialogService.ShowAsync<PluginCatalogDescriptionDialog>(
             "Plugin description",
             parameters,
-            new DialogOptions { CloseOnEscapeKey = true, MaxWidth = MaxWidth.Small, FullWidth = true });
+            new QuasarDialogOptions { CloseOnEscapeKey = true, MaxWidth = QuasarDialogWidth.Small, FullWidth = true });
     }
 
     private static string FormatCacheHash(string? hash) =>
@@ -1048,38 +1031,38 @@ else
     private static string GetHubInstallButtonIcon(QuasarUiPluginHubEntry entry, QuasarUiPluginInstallState installState)
     {
         if (!installState.Installed)
-            return Icons.Material.Filled.Download;
+            return QuasarIcons.Download;
 
         return string.Equals(installState.InstalledCommit, entry.Commit, StringComparison.OrdinalIgnoreCase)
-            ? Icons.Material.Filled.RestartAlt
-            : Icons.Material.Filled.Update;
+            ? QuasarIcons.RestartAlt
+            : QuasarIcons.Update;
     }
 
-    private static Color GetHubStatusColor(QuasarUiPluginHubEntry entry, QuasarUiPluginInstallState installState)
+    private static QuasarTone GetHubStatusColor(QuasarUiPluginHubEntry entry, QuasarUiPluginInstallState installState)
     {
         if (!string.IsNullOrWhiteSpace(installState.Error))
-            return Color.Error;
+            return QuasarTone.Error;
 
         if (!installState.Installed)
         {
             if (installState.ImplicitInstallSuppressed)
-                return Color.Default;
+                return QuasarTone.Default;
 
             if (entry.ImplicitLoading)
-                return Color.Info;
+                return QuasarTone.Info;
 
             if (entry.Recommended)
-                return Color.Info;
+                return QuasarTone.Info;
 
-            return entry.Hidden ? Color.Secondary : Color.Default;
+            return entry.Hidden ? QuasarTone.Secondary : QuasarTone.Default;
         }
 
         if (!installState.Enabled)
-            return Color.Warning;
+            return QuasarTone.Warning;
 
         return string.Equals(installState.InstalledCommit, entry.Commit, StringComparison.OrdinalIgnoreCase)
-            ? Color.Success
-            : Color.Warning;
+            ? QuasarTone.Success
+            : QuasarTone.Warning;
     }
 
     private static string GetHubStatusText(QuasarUiPluginHubEntry entry, QuasarUiPluginInstallState installState)
@@ -1109,14 +1092,14 @@ else
             : "Update available";
     }
 
-    private static Color GetHubEnableButtonColor(QuasarUiPluginInstallState installState) =>
-        installState.Enabled ? Color.Warning : Color.Success;
+    private static QuasarTone GetHubEnableButtonColor(QuasarUiPluginInstallState installState) =>
+        installState.Enabled ? QuasarTone.Warning : QuasarTone.Success;
 
     private static string GetHubEnableButtonIcon(QuasarUiPluginInstallState installState) =>
-        installState.Enabled ? Icons.Material.Filled.VisibilityOff : Icons.Material.Filled.Visibility;
+        installState.Enabled ? QuasarIcons.VisibilityOff : QuasarIcons.Visibility;
 
-    private Color GetDotNetSdkChipColor() =>
-        CanBuildUiPlugins ? Color.Success : Color.Warning;
+    private QuasarTone GetDotNetSdkChipColor() =>
+        CanBuildUiPlugins ? QuasarTone.Success : QuasarTone.Warning;
 
     private string GetDotNetSdkChipText() =>
         _dotNetSdkStatus.Source switch
@@ -1129,7 +1112,7 @@ else
     private async Task RefreshDotNetSdkStatus()
     {
         _dotNetSdkStatus = await Sdk.RequestAsync<QuasarDotNetSdkStatus>("ui-plugins.sdk.check");
-        Snackbar.Add(_dotNetSdkStatus.Message, CanBuildUiPlugins ? Severity.Success : Severity.Warning);
+        Toasts.Add(_dotNetSdkStatus.Message, CanBuildUiPlugins ? QuasarSeverity.Success : QuasarSeverity.Warning);
     }
 
     private string GetManualSdkInstallMessage() => State.Windows

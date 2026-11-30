@@ -34,7 +34,7 @@
     gap: 0.65rem;
     padding: 1.25rem;
     border: 1px solid var(--quasar-palette-lines-default);
-    border-radius: var(--mud-default-borderradius);
+    border-radius: 4px;
     background: var(--quasar-palette-background-gray);
 }
 
@@ -85,7 +85,5 @@
         padding: 1rem;
     }
 
-    .access-setup-actions ::deep .mud-button-root {
-        flex: 1 1 100%;
-    }
+    
 }

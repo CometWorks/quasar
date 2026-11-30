@@ -1,12 +1,10 @@
+using Quasar.Ui;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Bunit;
 using Bunit.TestDoubles;
 using Microsoft.Extensions.Configuration;
-using MudBlazor;
-using MudBlazor.Extensions;
-using MudBlazor.Services;
 using Quasar.Services.Auth;
 using Magnetar.Protocol.Runtime;
 using Magnetar.Protocol.Model;
@@ -29,7 +27,7 @@ namespace Quasar.Tests;
 public sealed class NativeUiThemeTests
 {
     [Fact]
-    public void ExistingBrandingRoundTripsEveryColorIntoNativeAndLegacyThemes()
+    public void ExistingBrandingRoundTripsEveryColorIntoTheNativeTheme()
     {
         var settings = BrandingSettings.Normalize(null);
         settings.PresetId = null;
@@ -43,34 +41,54 @@ public sealed class NativeUiThemeTests
         foreach (var property in typeof(ThemePalette).GetProperties())
         {
             var token = Regex.Replace(property.Name, "([a-z])([A-Z])", "$1-$2").ToLowerInvariant();
-            var color = QuasarTheme.NormalizeColor((string)property.GetValue(reloaded.DarkPalette)!, "#000000");
+            var stored = (string)property.GetValue(reloaded.DarkPalette)!;
+            var color = QuasarTheme.NormalizeColor(stored, "#000000");
             Assert.Contains($"--quasar-palette-{token}:{color};", css);
-            if (property.Name.StartsWith("Hover")) continue;
-            var mudProperty = typeof(MudBlazor.PaletteDark).GetProperty(property.Name)!;
-            Assert.Equal(color, ((MudBlazor.Utilities.MudColor)mudProperty.GetValue(reloaded.DarkPalette.ToMudPaletteDark())!).ToString(MudBlazor.Utilities.MudColorOutputFormats.HexA));
+            // Every stored color parses, so none falls back to the default.
+            Assert.True(QuasarColor.TryParse(stored, out var parsed), property.Name);
+            Assert.Equal(parsed.ToHexA(), color);
         }
+        Assert.Equal("#1e283233", QuasarTheme.NormalizeColor(reloaded.DarkPalette.HoverBackground, "#000000"));
         Assert.Equal(29, typeof(ThemePalette).GetProperties().Length);
     }
 
+    [Theory]
+    [InlineData("#abc", "#aabbccff")]
+    [InlineData("abc", "#aabbccff")]
+    [InlineData("#abcd", "#aabbccdd")]
+    [InlineData("#00C0FD", "#00c0fdff")]
+    [InlineData("#00c0fd33", "#00c0fd33")]
+    [InlineData("rgb(0, 192, 253)", "#00c0fdff")]
+    [InlineData("rgba(30, 40, 50, 0.2)", "#1e283233")]
+    [InlineData(" rgba(30,40,50,1) ", "#1e2832ff")]
+    public void ColorParserAcceptsTheStoredFormatsAndKeepsAlpha(string text, string hexA)
+    {
+        Assert.True(QuasarColor.TryParse(text, out var color));
+        Assert.Equal(hexA, color.ToHexA());
+        Assert.Equal(hexA[..7], color.ToHex());
+        Assert.Equal(color.A == 255 ? hexA[..7] : hexA, color.ToShortestHex());
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("#ab")]
+    [InlineData("#abcde")]
+    [InlineData("#gggggg")]
+    [InlineData("rgb(256, 0, 0)")]
+    [InlineData("rgba(0, 0, 0, 2)")]
+    [InlineData("rgb(0, 0)")]
+    [InlineData("red;position:fixed")]
+    public void ColorParserRejectsOtherText(string text) => Assert.False(QuasarColor.TryParse(text, out _));
+
     [Fact]
-    public async Task DashboardPopoversUseTheSelectedBrandingAndThemeMode()
+    public async Task ThemeProviderRendersTheNativeHostsAndSignalsReady()
     {
         await using var context = new QuasarBunitContext();
-        context.Services.AddMudServices();
-        context.Services.AddQuasarUi();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
-        var branding = BrandingSettings.Normalize(null);
-        branding.LightPalette.Surface = "#faf0d4";
-        var providers = context.Render<QuasarThemeProvider>(p => p.Add(x => x.Branding, branding));
-        var theme = providers.FindComponent<MudThemeProvider>();
-        Assert.True(theme.Instance.GetState(x => x.IsDarkMode));
-        await providers.InvokeAsync(() => providers.Instance.ApplyTheme(false, null));
-        Assert.False(theme.Instance.GetState(x => x.IsDarkMode));
-        Assert.Equal("#faf0d4ff", theme.Instance.Theme!.PaletteLight.Surface.ToString(MudBlazor.Utilities.MudColorOutputFormats.HexA));
-        var updated = branding.Clone();
-        updated.DarkPalette.Surface = "#302640";
-        await providers.InvokeAsync(() => providers.Instance.ApplyTheme(true, updated));
-        Assert.Equal("#302640ff", theme.Instance.Theme!.PaletteDark.Surface.ToString(MudBlazor.Utilities.MudColorOutputFormats.HexA));
+        var providers = context.Render<QuasarThemeProvider>(p => p.Add(x => x.Branding, BrandingSettings.Normalize(null)));
+        Assert.NotNull(providers.FindComponent<QuasarDialogHost>());
+        Assert.NotNull(providers.FindComponent<QuasarToastHost>());
+        providers.WaitForAssertion(() => Assert.Contains(context.JSInterop.Invocations, call => call.Identifier == "quasarSdk.dashboardReady"));
     }
 
     [Fact]
@@ -223,7 +241,7 @@ public sealed class NativeAppearanceTests : IDisposable
     public async Task ServerTableSortsMixedRowsKeepsControlsAndExpandsDetails()
     {
         await using var context = new OperationsBrowserContext();
-        context.Services.AddMudServices();
+        context.Services.AddQuasarUi();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         context.ComponentFactories.AddStub<FleetLiveDetails>();
         context.ComponentFactories.AddStub<FleetClusterOverview>();
@@ -277,7 +295,7 @@ public sealed class NativeAppearanceTests : IDisposable
     public async Task FleetActionsUseLifecycleColorsInBothLayouts(bool isList)
     {
         await using var context = new QuasarBunitContext();
-        context.Services.AddMudServices();
+        context.Services.AddQuasarUi();
         context.Services.AddScoped<Quasar.Client.DashboardSdk>();
         context.JSInterop.Setup<bool>("quasarSdk.allowed", "ClusterManage").SetResult(true);
         context.ComponentFactories.AddStub<FleetClusterOverview>();
@@ -305,7 +323,7 @@ public sealed class NativeAppearanceTests : IDisposable
     public async Task AnalyticsSelectsWholeClustersAndIncludesEverySlot(bool migrateLegacySelection)
     {
         await using var context = new OperationsBrowserContext();
-        context.Services.AddMudServices();
+        context.Services.AddQuasarUi();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         var auth = context.AddAuthorization();
         auth.SetAuthorized("operator");
@@ -342,9 +360,8 @@ public sealed class NativeAppearanceTests : IDisposable
         context.Services.AddSingleton(new PluginStatsHistoryService(new(), NullLogger<PluginStatsHistoryService>.Instance));
         context.Services.AddSingleton(registry);
         context.Services.AddSingleton(new QuasarRoleMapper(new QuasarAuthOptions(), null!));
-        context.Render<MudPopoverProvider>();
         var page = context.Render<Quasar.Client.Components.AnalyticsView>();
-        var labels = page.FindComponents<MudCheckBox<bool>>().Select(box => box.Instance.Label).ToList();
+        var labels = page.FindComponents<QuasarCheckbox>().Select(box => box.Instance.Label).ToList();
         Assert.Equal(["Survival cluster"], labels);
         Assert.Contains("other-slot", page.Find(".analytics-node-legend").TextContent);
         Assert.Contains("slot", page.Find(".analytics-node-legend").TextContent);
@@ -370,7 +387,7 @@ public sealed class NativeAppearanceTests : IDisposable
         await page.FindAll("button").Single(button => button.TextContent.Trim() == "Select none").ClickAsync();
         request = JsonSerializer.Serialize(context.JSInterop.Invocations["quasarCharts.sync"].Last().Arguments[0]);
         Assert.Empty(JsonDocument.Parse(request).RootElement.GetProperty("servers").EnumerateArray());
-        await page.FindComponent<MudCheckBox<bool>>().InvokeAsync(() => page.FindComponent<MudCheckBox<bool>>().Instance.ValueChanged.InvokeAsync(true));
+        await page.FindComponent<QuasarCheckbox>().InvokeAsync(() => page.FindComponent<QuasarCheckbox>().Instance.ValueChanged.InvokeAsync(true));
         request = JsonSerializer.Serialize(context.JSInterop.Invocations["quasarCharts.sync"].Last().Arguments[0]);
         Assert.Equal(2, JsonDocument.Parse(request).RootElement.GetProperty("servers").GetArrayLength());
 
@@ -387,7 +404,7 @@ public sealed class NativeAppearanceTests : IDisposable
     public async Task ChatRoutesNodeViewsByIncarnationAndKeepsLifecycleControlsDisabled()
     {
         await using var context = new OperationsBrowserContext();
-        context.Services.AddMudServices();
+        context.Services.AddQuasarUi();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         var auth = context.AddAuthorization();
         auth.SetAuthorized("editor");
@@ -405,9 +422,8 @@ public sealed class NativeAppearanceTests : IDisposable
         context.Services.AddSingleton(catalog);
         context.Services.AddSingleton(registry);
         context.Services.AddSingleton(supervisor);
-        context.Render<MudPopoverProvider>();
         var page = context.Render<Quasar.Client.Components.ChatView>();
-        var selector = page.FindComponent<MudSelect<string>>();
+        var selector = page.FindComponent<QuasarSelect<string>>();
         foreach (var agent in registry.GetAgents())
         {
             await page.InvokeAsync(() => selector.Instance.ValueChanged.InvokeAsync(agent.TelemetryKey));
@@ -425,7 +441,7 @@ public sealed class NativeAppearanceTests : IDisposable
     {
         using var data = new TemporaryQuasarDirectory();
         await using var context = new OperationsBrowserContext();
-        context.Services.AddMudServices();
+        context.Services.AddQuasarUi();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         var auth = context.AddAuthorization();
         auth.SetAuthorized("operator");
@@ -444,7 +460,7 @@ public sealed class NativeAppearanceTests : IDisposable
         registry.UpdateSnapshot(snapshot,"connection");
         context.Services.AddSingleton(registry);
         context.Services.AddSingleton(known);
-        var dialogs = context.Render<MudDialogProvider>();
+        var dialogs = context.Render<QuasarDialogHost>();
         var panel = context.Render<FleetLiveDetails>(p => p.Add(x => x.UniqueName, "alpha").Add(x => x.AgentId, "agent")
             .Add(x => x.CanControl, true).Add(x => x.Running, true).Add(x => x.Connected, true));
         panel.Find("input").Input(" hello fleet ");
@@ -481,7 +497,7 @@ public sealed class NativeAppearanceTests : IDisposable
     public async Task FleetOverviewUsesLiveMetricsAndPreservesViews()
     {
         await using var context = new OperationsBrowserContext();
-        context.Services.AddMudServices();
+        context.Services.AddQuasarUi();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         var auth = context.AddAuthorization();
         auth.SetAuthorized("operator");
@@ -568,7 +584,7 @@ public sealed class NativeAppearanceTests : IDisposable
     {
         await using var context = new OperationsBrowserContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
-        context.Services.AddMudServices();
+        context.Services.AddQuasarUi();
         var authorization = context.AddAuthorization();
         authorization.SetAuthorized("viewer");
         authorization.SetPolicies(QuasarPolicyNames.CanView);
@@ -583,8 +599,8 @@ public sealed class NativeAppearanceTests : IDisposable
         await File.WriteAllTextAsync(Path.Combine(ds, "SpaceEngineersDedicated.log"), "Live server output\nException: sample failure\n");
         File.SetLastWriteTimeUtc(Path.Combine(ds, "SpaceEngineersDedicated-old.log"), DateTime.UtcNow.AddDays(-1));
         await File.WriteAllTextAsync(Path.Combine(magnetar, "info.log"), "Magnetar plugin output\n");
-        var page = context.Render<MudDialogProvider>();
-        await page.InvokeAsync(() => context.Services.GetRequiredService<IDialogService>().ShowAsync<ServerConsoleDialog>("Server console", new DialogParameters { [nameof(ServerConsoleDialog.UniqueName)] = "console-test" }));
+        var page = context.Render<QuasarDialogHost>();
+        await page.InvokeAsync(() => context.Services.GetRequiredService<IQuasarDialogService>().ShowAsync<ServerConsoleDialog>("Server console", new QuasarDialogParameters { [nameof(ServerConsoleDialog.UniqueName)] = "console-test" }));
         page.WaitForAssertion(() => Assert.Contains("Live server output", page.Markup));
         page.WaitForAssertion(() => Assert.NotEmpty(context.JSInterop.Invocations["quasarConfigs.attachRolloverLog"]));
         page.Find("select").Change("SpaceEngineersDedicated-old.log");
@@ -623,7 +639,7 @@ public sealed class NativeAppearanceTests : IDisposable
     public async Task PluginStatsHistoryChartsOneLabelOfAWholeCluster()
     {
         await using var context = new OperationsBrowserContext();
-        context.Services.AddMudServices();
+        context.Services.AddQuasarUi();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         var auth = context.AddAuthorization();
         auth.SetAuthorized("operator");
@@ -644,7 +660,6 @@ public sealed class NativeAppearanceTests : IDisposable
         context.Services.AddSingleton(catalog);
         context.Services.AddSingleton(clusters);
         context.Services.AddSingleton(history);
-        context.Render<MudPopoverProvider>();
 
         var page = context.Render<Quasar.Client.Components.PluginStatsHistoryView>();
 

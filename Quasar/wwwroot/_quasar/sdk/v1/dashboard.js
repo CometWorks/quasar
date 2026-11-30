@@ -30,7 +30,6 @@ function bindShell(shell) {
         shell.style.cssText = dark ? shell.dataset.darkPalette : shell.dataset.lightPalette;
         shell.dataset.theme = dark ? "dark" : "light";
         logo.src = dark ? logo.dataset.darkLogo : logo.dataset.lightLogo;
-        quasarSdk.themeModeChanged();
     }
     theme.addEventListener("change", () => { quasarConfigs.setLocalStorage("quasar.theme.mode", theme.value); apply(); });
     system.addEventListener("change", apply);

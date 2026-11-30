@@ -1,6 +1,9 @@
 extern alias Bootstrap;
 extern alias Updater;
 
+using Quasar.Client.Ui;
+using Quasar.Ui;
+using Quasar.Components.Shared;
 using System.Formats.Tar;
 using System.IO.Compression;
 using System.Net;
@@ -17,8 +20,6 @@ using Microsoft.Extensions.Configuration;
 using Quasar.Services.Auth;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.DependencyInjection;
-using MudBlazor;
-using MudBlazor.Services;
 using Quasar.Services;
 using Quasar.Services.Updates;
 using Quasar.Updates;
@@ -183,17 +184,17 @@ public sealed class ReliableUpdateTests : IDisposable
             ResolvedSettings = "resolution-for-the-old-release" });
         var failed = QuasarUpdateJournal.Read();
         await using var context = new QuasarBunitContext();
-        context.Services.AddMudServices();
+        context.Services.AddQuasarUi();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         context.AddAuthorization().SetAuthorized("admin");
         context.Services.AddSingleton(updater).AddDirectCoreOperations();
-        var provider = context.Render<MudDialogProvider>();
+        var provider = context.Render<QuasarDialogHost>();
         var page = new UpdatesPage();
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
         typeof(UpdatesPage).GetProperty("Sdk", flags)!.SetValue(page, new Quasar.Client.DashboardSdk(
             new DashboardTestTransport(context.Services, operation => operation == "updates.dashboard" ? UpdatePageSnapshot(updater.GetSnapshot()) : null)));
-        typeof(UpdatesPage).GetProperty("DialogService", flags)!.SetValue(page, context.Services.GetRequiredService<IDialogService>());
-        typeof(UpdatesPage).GetProperty("Snackbar", flags)!.SetValue(page, context.Services.GetRequiredService<ISnackbar>());
+        typeof(UpdatesPage).GetProperty("DialogService", flags)!.SetValue(page, context.Services.GetRequiredService<IQuasarDialogService>());
+        typeof(UpdatesPage).GetProperty("Toasts", flags)!.SetValue(page, context.Services.GetRequiredService<IQuasarToastService>());
         typeof(UpdatesPage).GetField("_snapshot", flags)!.SetValue(page, UpdatePageSnapshot(updater.GetSnapshot()));
         typeof(UpdatesPage).GetField("_selectedWebVersion", flags)!.SetValue(page, "1.4.1");
         Task submission = null!;

@@ -1,4 +1,3 @@
-@using MudBlazor
 @using Microsoft.AspNetCore.Components.Web
 @using Microsoft.JSInterop
 @using Quasar.Client.Operations
@@ -6,69 +5,68 @@
 @implements IDisposable
 @inject IJSRuntime JS
 @inject DashboardSdk Sdk
-@inject ISnackbar Snackbar
+@inject IQuasarToastService Toasts
 @inject ViewerTimeZone ViewerTime
 
-<div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-justify-spacebetween quasar-gap-2 mb-2">
+<div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-justify-spacebetween quasar-gap-2 quasar-mb-2">
     <div>
         <DashboardPageHeading Section="Operations">
     <Title>Chat</Title>
     <Description>Select a server or cluster node, watch its recent chat, and send messages through the agent. Cluster saves and restarts are managed from <a href="servers">cluster details</a>.</Description>
 </DashboardPageHeading>
     </div>
-    <MudChip T="string" Variant="Variant.Outlined">@($"{_table?.ConnectedCount ?? 0} connected")</MudChip>
+    <QuasarChip>@($"{_table?.ConnectedCount ?? 0} connected")</QuasarChip>
 </div>
 
-@if (_error is not null) { <MudAlert Severity="Severity.Error">@_error</MudAlert> }
-<section class="quasar-panel pa-4 server-card chat-console-card">
+@if (_error is not null) { <QuasarInlineNotice Severity="QuasarSeverity.Error" Variant="QuasarInlineNoticeVariant.Text">@_error</QuasarInlineNotice> }
+<section class="quasar-panel quasar-pa-4 server-card chat-console-card">
     <div class="quasar-layout quasar-gap-3">
         <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-start quasar-gap-2">
-            <MudSelect T="string"
+            <QuasarSelect T="string"
                        Label="Server"
                        Value="_selectedUniqueName"
                        ValueChanged="HandleServerChanged"
-                       Variant="Variant.Outlined"
                        Class="chat-server-select">
                 @foreach (var server in ServerOptions)
                 {
-                    <MudSelectItem T="string" Value="@server.UniqueName">@server.DisplayName</MudSelectItem>
+                    <QuasarSelectItem T="string" Value="@server.UniqueName">@server.DisplayName</QuasarSelectItem>
                 }
-            </MudSelect>
+            </QuasarSelect>
 
-            <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-gap-1 mt-3">
-                <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Refresh" OnClick="RefreshNodeAsync" Disabled="@(_table?.Connected != true)">
+            <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-gap-1 quasar-mt-3">
+                <QuasarButton StartIcon="@QuasarIcons.Refresh" Tone="QuasarTone.Primary" OnClick="RefreshNodeAsync" Disabled="@(_table?.Connected != true)">
                     Refresh
-                </MudButton>
+                </QuasarButton>
                 @if (_table?.CanControl == true)
         {
-                <MudButton Variant="Variant.Outlined" Color="Color.Info" StartIcon="@Icons.Material.Filled.Save" OnClick="SaveSelectedAsync" Disabled="@(!CanSaveSelected)">
+                <QuasarButton StartIcon="@QuasarIcons.Save" Tone="QuasarTone.Info" OnClick="SaveSelectedAsync" Disabled="@(!CanSaveSelected)">
                     Save
-                </MudButton>
-                <MudButton Variant="Variant.Outlined" Color="Color.Warning" StartIcon="@Icons.Material.Filled.RestartAlt" OnClick="RestartSelectedServerAsync" Disabled="@(!CanRestartSelected)">
+                </QuasarButton>
+                <QuasarButton StartIcon="@QuasarIcons.RestartAlt" Tone="QuasarTone.Warning" OnClick="RestartSelectedServerAsync" Disabled="@(!CanRestartSelected)">
                     Restart
-                </MudButton>
+                </QuasarButton>
                 }
             </div>
         </div>
 
         @if (ServerOptions.Count == 0)
         {
-            <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+            <QuasarInlineNotice Severity="QuasarSeverity.Info">
                 No servers defined yet.
-            </MudAlert>
+            </QuasarInlineNotice>
         }
         else if (_table?.HasSnapshot != true)
         {
-            <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+            <QuasarInlineNotice Severity="QuasarSeverity.Info">
                 Selected server has no connected agent snapshot yet.
-            </MudAlert>
+            </QuasarInlineNotice>
         }
         else
         {
             <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-gap-1">
-                <MudChip T="string" Variant="Variant.Outlined">Players @_table.PlayersOnline/@_table.MaxPlayers</MudChip>
-                <MudChip T="string" Variant="Variant.Outlined">World @_table.World</MudChip>
-                <MudChip T="string" Variant="Variant.Outlined">Agent connected</MudChip>
+                <QuasarChip>Players @_table.PlayersOnline/@_table.MaxPlayers</QuasarChip>
+                <QuasarChip>World @_table.World</QuasarChip>
+                <QuasarChip>Agent connected</QuasarChip>
             </div>
         }
 
@@ -95,33 +93,30 @@
         @if (_table?.CanControl == true)
         {
         <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-start quasar-gap-2">
-            <MudAutocomplete T="string"
-                             @ref="_input"
-                             @bind-Value="_inputText"
-                             SearchFunc="SearchCommandSuggestionsAsync"
+            <QuasarTextField @bind-Value="_inputText"
                              Label="@InputLabel"
-                             Variant="Variant.Outlined"
-                             FullWidth="true"
                              Immediate="true"
-                             Lines="2"
-                             CoerceText="false"
-                             CoerceValue="true"
-                             ResetValueOnEmptyText="false"
-                             MinCharacters="1"
-                             MaxItems="@MaximumCommandSuggestionItems"
-                             ItemDisabledFunc="@IsCommandOverflowSuggestion"
-                             HelperText="@InputHelperText"
+                             Hint="@InputHelperText"
                              OnKeyDown="HandleInputKeyDownAsync"
-                             Disabled="@(!CanSendAgentCommand)" />
-            <MudButton Variant="Variant.Filled"
-                       Color="@(IsCommandInput ? Color.Warning : Color.Success)"
-                       StartIcon="@(IsCommandInput ? Icons.Material.Filled.Terminal : Icons.Material.Filled.Send)"
-                       Class="mt-3"
-                       Style="height: 40px;"
+                             Disabled="@(!CanSendAgentCommand)"
+                             Class="quasar-grow"
+                             list="@CommandListId"
+                             autocomplete="off" />
+            <datalist id="@CommandListId">
+                @foreach (var suggestion in CommandSuggestions(_inputText))
+                {
+                    <option value="@suggestion"></option>
+                }
+            </datalist>
+            <QuasarButton Variant="QuasarVariant.Filled"
+                       Tone="@(IsCommandInput ? QuasarTone.Warning : QuasarTone.Success)"
+                       StartIcon="@(IsCommandInput ? QuasarIcons.Terminal : QuasarIcons.Send)"
+                       Class="quasar-mt-3"
                        OnClick="SendInputAsync"
-                       Disabled="@(!CanSendAgentCommand || string.IsNullOrWhiteSpace(_inputText))">
+                       Disabled="@(!CanSendAgentCommand || string.IsNullOrWhiteSpace(_inputText))"
+                       style="height: 40px;">
                 @(IsCommandInput ? "Run" : "Send")
-            </MudButton>
+            </QuasarButton>
         </div>
         }
 
@@ -131,9 +126,9 @@
             <h3 class="quasar-text quasar-type-subtitle2">Recent Command Results</h3>
             @foreach (var result in _table.Results)
             {
-                <MudAlert Dense="true" Severity="@(result.Success ? Severity.Success : Severity.Error)" Variant="Variant.Outlined">
+                <QuasarInlineNotice Severity="@(result.Success ? QuasarSeverity.Success : QuasarSeverity.Error)" Dense="true">
                     @result.Message
-                </MudAlert>
+                </QuasarInlineNotice>
             }
         }
     </div>
@@ -142,12 +137,11 @@
 @code
 {
     private const int MaximumCommandSuggestionItems = 30;
-    private const string CommandSuggestionOverflowText = "...";
 
     private readonly string _chatScrollContainerId = $"admin-chat-{Guid.NewGuid():N}";
     private string _selectedUniqueName = string.Empty;
     private string _inputText = string.Empty;
-    private MudAutocomplete<string>? _input;
+    private readonly string CommandListId = "quasar-chat-commands-" + Guid.NewGuid().ToString("N");
     private long _lastRenderedLatestMessageTicks;
     private bool _scrollPending;
 
@@ -235,34 +229,22 @@
         if (args.Key != "Enter" || args.ShiftKey)
             return;
 
-        // The autocomplete takes the highlighted suggestion on key-up, after this send,
-        // and would leave a command in the box that the user never typed.
-        if (_input is not null)
-            await _input.CloseMenuAsync();
         await SendInputAsync();
     }
 
-    private Task<IEnumerable<string>> SearchCommandSuggestionsAsync(string? value, CancellationToken cancellationToken)
+    // Suggestions for the native datalist, which the browser filters further as the user types.
+    private IEnumerable<string> CommandSuggestions(string? value)
     {
         if (!IsCommandText(value))
-            return Task.FromResult(Enumerable.Empty<string>());
+            return [];
 
         var query = NormalizeCommandQuery(value);
-        var suggestions = SelectedCommandSuggestions
+        return SelectedCommandSuggestions
             .Where(command => MatchesCommandSuggestion(command, query))
             .OrderBy(command => command.Text, StringComparer.OrdinalIgnoreCase)
             .Select(command => command.Text)
             .Distinct(StringComparer.OrdinalIgnoreCase)
-            .Take(MaximumCommandSuggestionItems + 1)
-            .ToList();
-
-        if (suggestions.Count > MaximumCommandSuggestionItems)
-        {
-            suggestions.RemoveRange(MaximumCommandSuggestionItems - 1, suggestions.Count - (MaximumCommandSuggestionItems - 1));
-            suggestions.Add(CommandSuggestionOverflowText);
-        }
-
-        return Task.FromResult<IEnumerable<string>>(suggestions);
+            .Take(MaximumCommandSuggestionItems);
     }
 
     private async Task SendInputAsync()
@@ -286,11 +268,11 @@
         try
         {
             await Sdk.RequestAsync<System.Text.Json.JsonElement>(operation, new { UniqueName = _selectedUniqueName, Text = text }, _lifetime.Token);
-            Snackbar.Add(notification, Severity.Info);
+            Toasts.Add(notification, QuasarSeverity.Info);
             await LoadAsync();
             return true;
         }
-        catch (JSException ex) { Snackbar.Add(ex.Message, Severity.Error); return false; }
+        catch (JSException ex) { Toasts.Add(ex.Message, QuasarSeverity.Error); return false; }
     }
 
     private static string NormalizeCommandQuery(string? value)
@@ -302,11 +284,6 @@
     private static bool IsCommandText(string? value)
     {
         return value?.TrimStart().StartsWith('!') == true;
-    }
-
-    private static bool IsCommandOverflowSuggestion(string suggestion)
-    {
-        return string.Equals(suggestion, CommandSuggestionOverflowText, StringComparison.Ordinal);
     }
 
     private static bool MatchesCommandSuggestion(ChatSuggestion command, string query)

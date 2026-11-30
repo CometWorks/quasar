@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
 
 namespace Quasar.Ui.Components;
 
@@ -81,6 +82,16 @@ public abstract class QuasarFieldBase<T> : ComponentBase, IQuasarField, IDisposa
     /// <summary>Helper text shown below the control.</summary>
     [Parameter] public string? Hint { get; set; }
 
+    /// <summary>
+    /// An error reported by the owner, for example a server-side rejection. When set it is
+    /// shown before any validation messages, whether or not the field was touched, and the
+    /// field is not valid.
+    /// </summary>
+    [Parameter] public string? ErrorText { get; set; }
+
+    /// <summary>Raised when the field loses focus, after any pending value is committed.</summary>
+    [Parameter] public EventCallback<FocusEventArgs> OnBlur { get; set; }
+
     /// <summary>Placeholder text for the native input.</summary>
     [Parameter] public string? Placeholder { get; set; }
 
@@ -110,7 +121,9 @@ public abstract class QuasarFieldBase<T> : ComponentBase, IQuasarField, IDisposa
     /// configuration. A field that is empty and has not been touched shows none,
     /// so a new form does not open full of errors, although it is not valid.
     /// </summary>
-    public IReadOnlyList<string> Errors => ShowsErrors ? _errors : Array.Empty<string>();
+    public IReadOnlyList<string> Errors => string.IsNullOrWhiteSpace(ErrorText)
+        ? ShowsErrors ? _errors : Array.Empty<string>()
+        : [ErrorText, .. ShowsErrors ? _errors : Array.Empty<string>()];
 
     /// <summary>The first message to show, if any.</summary>
     public string? Error => Errors.Count == 0 ? null : Errors[0];
@@ -120,7 +133,7 @@ public abstract class QuasarFieldBase<T> : ComponentBase, IQuasarField, IDisposa
     /// Reflects the validation result from the first render, whether or not its
     /// messages are shown yet.
     /// </remarks>
-    public bool IsValid => !IsValidating && _errors.Count == 0;
+    public bool IsValid => !IsValidating && _errors.Count == 0 && string.IsNullOrWhiteSpace(ErrorText);
 
     // An empty field the user has not touched is not shown as an error yet. A value
     // the field holds, such as one loaded from a stored configuration, is.
@@ -280,6 +293,18 @@ public abstract class QuasarFieldBase<T> : ComponentBase, IQuasarField, IDisposa
         {
             StateHasChanged();
         }
+
+        await OnBlur.InvokeAsync(new FocusEventArgs { Type = "blur" });
+    }
+
+    /// <summary>Commits a value typed into an <c>Immediate</c> field before its pause has elapsed.</summary>
+    protected async Task FlushPendingAsync()
+    {
+        if (!_pending)
+            return;
+
+        CancelCommitTimer();
+        await CommitAsync();
     }
 
     /// <inheritdoc />

@@ -166,7 +166,7 @@ Save the profile and restart an assigned standalone server. For a cluster, [stag
 
 The Mods tab has these panels:
 
-- **Mod list**: the profile's mods in load order. Drag to reorder. **Filter selected mods**, **Merge from World Template**, **Auto Sort Dependencies** and **Remove Dead Mods** are above the list.
+- **Mod list**: the profile's mods in load order. Drag a row to reorder, or use its **Move up** and **Move down** buttons. **Filter selected mods**, **Merge from World Template**, **Auto Sort Dependencies** and **Remove Dead Mods** are above the list.
 - **Steam Workshop**: **Search Workshop** and **Popular Mods** (both need the Steam Web API key), **Add API Key** / **Update API Key**, and **Add SteamCMD account**. See [Servers](Servers.md#steam-web-api-key-and-steamcmd-account).
 - **Advanced/manual mod setup**: paste Workshop URLs, IDs or a collection URL/ID into **Workshop URLs, IDs, or collection** (collections expand into their items), or add one mod with **Mod name** and **Workshop ID**.
 

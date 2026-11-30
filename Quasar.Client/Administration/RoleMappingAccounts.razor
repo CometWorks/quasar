@@ -1,10 +1,10 @@
 @implements IDisposable
 @inject DashboardSdk Sdk
 
-<MudTd DataLabel="Steam name">
+<QuasarTableCell Label="Steam name">
     @(IsSteam ? _names?.SteamName ?? Status : "—")
-</MudTd>
-<MudTd DataLabel="Discord account">
+</QuasarTableCell>
+<QuasarTableCell Label="Discord account">
     @if (!IsSteam) { <span>—</span> }
     else if (Mapping.DiscordUserId is null)
     {
@@ -19,7 +19,7 @@
         <div>@(_names?.DiscordUserId == Mapping.DiscordUserId && _names.DiscordUsername is { } name ? "@" + name : Status)</div>
         <span class="mono">@Mapping.DiscordUserId</span>
     }
-</MudTd>
+</QuasarTableCell>
 
 @code {
     [Parameter, EditorRequired] public RoleMapping Mapping { get; set; } = null!;

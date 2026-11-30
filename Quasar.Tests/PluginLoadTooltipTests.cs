@@ -1,8 +1,8 @@
+using Quasar.Client.Ui;
 using Bunit;
 using Magnetar.Protocol.Model;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using MudBlazor.Services;
 using Quasar.Client.Components;
 using Quasar.Services.Plugins;
 using Quasar.Models;
@@ -20,7 +20,7 @@ public sealed class PluginLoadTooltipTests
     {
         using var data = new TemporaryQuasarDirectory();
         await using var context = new QuasarBunitContext();
-        context.Services.AddMudServices();
+        context.Services.AddQuasarUi();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         context.AddAuthorization().SetAuthorized("viewer");
         using var profiles = new QuasarConfigProfileCatalog(NullLogger<QuasarConfigProfileCatalog>.Instance);

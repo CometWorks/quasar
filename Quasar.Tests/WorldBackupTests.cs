@@ -1,3 +1,6 @@
+using Quasar.Client.Ui;
+using Quasar.Ui;
+using Quasar.Components.Shared;
 using System.Collections;
 using System.Diagnostics;
 using System.IO.Compression;
@@ -9,8 +12,6 @@ using Magnetar.Protocol.Runtime;
 using Magnetar.Protocol.Transport;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using MudBlazor;
-using MudBlazor.Services;
 using Quasar.Components.Pages;
 using Quasar.Models;
 using Quasar.Services;
@@ -301,20 +302,19 @@ public sealed class WorldBackupTests : IDisposable
         await CreateWorld(running: state != DedicatedServerProcessState.Stopped);
         SetProcessState(state);
         await using var context = new QuasarBunitContext();
-        context.Services.AddMudServices();
+        context.Services.AddQuasarUi();
         context.AddAuthorization().SetAuthorized("admin");
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         context.Services.AddSingleton(servers).AddSingleton(supervisor).AddSingleton(queue)
             .AddSingleton(backups).AddSingleton(settings).AddSingleton(options).AddDirectCoreOperations();
         context.Services.AddSingleton(provider => new Quasar.Client.DashboardSdk(new DashboardTestTransport(provider)));
-        var provider = context.Render<MudDialogProvider>();
-        context.Render<MudPopoverProvider>();
+        var provider = context.Render<QuasarDialogHost>();
         var page = context.Render<Quasar.Client.Administration.Backups>();
         var action = page.Find("button[aria-label='Back up world']").ClickAsync();
         if (state == DedicatedServerProcessState.Running)
         {
             await provider.WaitForAssertionAsync(() => Assert.Contains("Back up world now?", provider.Markup));
-            var labels = provider.FindAll("button").Select(b => b.TextContent.Trim()).ToArray();
+            var labels = provider.FindAll("button.quasar-button").Select(b => b.TextContent.Trim()).ToArray();
             Assert.Equal(new[] { "Cancel", "Stop and back up", "Save and back up" }, labels);
             await provider.FindAll("button").Single(b => b.TextContent.Trim() == choice).ClickAsync();
         }
@@ -325,7 +325,7 @@ public sealed class WorldBackupTests : IDisposable
         Assert.Equal(expected.HasValue, (bool)reader.GetType().GetMethod("TryRead")!.Invoke(reader, arguments)!);
         if (expected.HasValue)
             Assert.Equal(expected.Value, arguments[0]!.GetType().GetProperty("WorldAction")!.GetValue(arguments[0]));
-        Assert.Empty(provider.FindAll(".mud-dialog"));
+        Assert.Empty(provider.FindAll("dialog"));
         Assert.False(commands.Reader.TryRead(out _));
     }
 

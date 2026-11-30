@@ -27,7 +27,7 @@ async function checkPopupSurfaces(page) {
         const reference = document.createElement("div");
         reference.style.backgroundColor = "var(--quasar-palette-surface)";
         const menu = document.createElement("div");
-        menu.className = "mud-popover mud-popover-open mud-paper";
+        menu.className = "quasar-menu";
         shell.append(reference, menu);
         quasarConfigs.showRestartFeedback();
         const colors = {
@@ -41,7 +41,7 @@ async function checkPopupSurfaces(page) {
         return colors;
     });
     assert.notEqual(surface, "rgba(0, 0, 0, 0)");
-    assert.equal(menu, surface, "Mud menu surface");
+    assert.equal(menu, surface, "Native menu surface");
     assert.equal(restart, surface, "Restart feedback surface");
 }
 

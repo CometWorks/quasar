@@ -1,0 +1,76 @@
+@namespace Quasar.Ui.Components
+@implements IDisposable
+
+@* A tab of the enclosing QuasarTabs. The panel renders its own content, so the content
+   is always current; an inactive panel renders nothing unless KeepAlive is set. *@
+@if (Tabs is not null)
+{
+    var active = Tabs.IsActive(this);
+    @if (active || KeepAlive)
+    {
+        <div class="quasar-tabpanel @Class"
+             role="tabpanel"
+             id="@Tabs.PanelElementId(this)"
+             aria-labelledby="@Tabs.TabElementId(this)"
+             hidden="@(!active)"
+             tabindex="0">
+            @ChildContent
+        </div>
+    }
+}
+
+@code {
+    private (string Title, string? Icon, bool Disabled, string? Tooltip, string? Id) _registered;
+
+    /// <summary>The enclosing tabs.</summary>
+    [CascadingParameter] public QuasarTabs? Tabs { get; set; }
+
+    /// <summary>The tab label.</summary>
+    [Parameter, EditorRequired] public string Title { get; set; } = string.Empty;
+
+    /// <summary>Stable identifier for <see cref="QuasarTabs.ActiveTab"/>. Generated when omitted.</summary>
+    [Parameter] public string? Id { get; set; }
+
+    /// <summary>Optional icon shown before the label.</summary>
+    [Parameter] public string? Icon { get; set; }
+
+    /// <summary>Whether the tab cannot be selected.</summary>
+    [Parameter] public bool Disabled { get; set; }
+
+    /// <summary>Optional tooltip for the tab button, for example why it is disabled.</summary>
+    [Parameter] public string? Tooltip { get; set; }
+
+    /// <summary>Keeps the content rendered, hidden, while another tab is active, so its state survives.</summary>
+    [Parameter] public bool KeepAlive { get; set; }
+
+    /// <summary>Extra CSS classes for the panel.</summary>
+    [Parameter] public string? Class { get; set; }
+
+    /// <summary>The panel content.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    internal string? GeneratedId { get; set; }
+
+    internal string EffectiveId => Id ?? GeneratedId ?? string.Empty;
+
+    /// <inheritdoc />
+    protected override void OnInitialized()
+    {
+        _registered = (Title, Icon, Disabled, Tooltip, Id);
+        Tabs?.RegisterPanel(this);
+    }
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        var current = (Title, Icon, Disabled, Tooltip, Id);
+        if (current != _registered)
+        {
+            _registered = current;
+            Tabs?.PanelChanged();
+        }
+    }
+
+    /// <inheritdoc />
+    public void Dispose() => Tabs?.UnregisterPanel(this);
+}

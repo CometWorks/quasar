@@ -1,15 +1,14 @@
 @using Quasar.Components.Shared
 @using Quasar.Client.Fleet
 @using Quasar.Services
-@using MudBlazor
 @using Microsoft.JSInterop
 @using Microsoft.AspNetCore.Components.Web
 @using System.Text.Json
 @inject DashboardSdk Sdk
 @inject IJSRuntime JS
 @inject ViewerTimeZone ViewerTime
-@inject IDialogService Dialogs
-@inject ISnackbar Snackbar
+@inject IQuasarDialogService Dialogs
+@inject IQuasarToastService Toasts
 @implements IDisposable
 
 @if (_error is not null){<p class="quasar-notice quasar-notice-error" role="alert">@_error</p>}
@@ -117,7 +116,7 @@
         if(_busy)return false;
         _busy=true;
         try{await Sdk.RequestAsync<JsonElement>(operation,target);await Refresh();return true;}
-        catch(Exception e){Snackbar.Add(e.Message,Severity.Error);return false;}
+        catch(Exception e){Toasts.Add(e.Message,QuasarSeverity.Error);return false;}
         finally{_busy=false;}
     }
     private async Task Broadcast()

@@ -50,11 +50,17 @@ the public `.quasar-dialog`/`.quasar-toast`/`.quasar-notice` classes cover
 plugin-specific styling. Plugins that do not use the shared hosts keep the
 native HTML/CSS path and need no new reference.
 
-A native modal makes the page behind it inert. MudBlazor selects, menus,
-autocomplete lists, tooltips and date pickers render their popovers at shell
-level, so they cannot appear above a native modal. Keep those Mud controls in a
-modeless dialog or a legacy Mud dialog until Quasar provides a dialog-local
-popover provider. Native controls work inside either dialog mode.
+A native modal makes the page behind it inert. The native controls render their
+popups inside their own subtree or the top layer, so they work inside either
+dialog mode.
+
+Quasar no longer ships MudBlazor. A UI plugin that references MudBlazor, uses
+`<Mud*>` components, `ISnackbar` or `IDialogService`, or relies on `.mud-*`
+classes no longer loads or renders correctly after updating Quasar. Catalog
+plugins were checked before the change; a plugin installed from outside the
+catalog needs an update from its author that uses the native controls. The
+"Native UI only" section of `Docs/QuasarPluginSystem.md` maps each MudBlazor
+component and service to its replacement.
 
 For simple confirmations, `IQuasarDialogService.ShowMessageBoxAsync` uses the
 same native host and returns `bool?`: `true` for Yes, `false` for No, and

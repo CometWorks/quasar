@@ -1,35 +1,35 @@
 @inject DashboardSdk Sdk
 
-<MudDialog>
+<QuasarDialogFrame ShowClose="true">
     <TitleContent><h2>Pick backup folder</h2></TitleContent>
-    <DialogContent>
+    <ChildContent>
         <label class="quasar-field"><span>Path</span><input @bind="_path" /></label>
-        <MudButton OnClick="@(() => NavigateAsync(_path))">Go</MudButton>
-        <MudCheckBox T="bool" Value="_hidden" ValueChanged="HiddenAsync" Label="Show hidden folders" />
-        @if (_error is not null) { <MudAlert Severity="Severity.Error">@_error</MudAlert> }
+        <QuasarButton Variant="QuasarVariant.Text" OnClick="@(() => NavigateAsync(_path))">Go</QuasarButton>
+        <QuasarCheckbox Value="_hidden" ValueChanged="HiddenAsync" Label="Show hidden folders" />
+        @if (_error is not null) { <QuasarInlineNotice Severity="QuasarSeverity.Error" Variant="QuasarInlineNoticeVariant.Text">@_error</QuasarInlineNotice> }
         @if (_folder is not null)
         {
             @foreach (var item in _folder.Shortcuts)
-            { <MudButton OnClick="@(() => NavigateAsync(item.Path))">@item.Name</MudButton> }
+            { <QuasarButton Variant="QuasarVariant.Text" OnClick="@(() => NavigateAsync(item.Path))">@item.Name</QuasarButton> }
             <nav aria-label="Folder path">
                 @foreach (var item in _folder.Breadcrumbs)
-                { <MudButton Disabled="@(item.Path == _folder.Path)" OnClick="@(() => NavigateAsync(item.Path))">@item.Name</MudButton> }
+                { <QuasarButton Variant="QuasarVariant.Text" Disabled="@(item.Path == _folder.Path)" OnClick="@(() => NavigateAsync(item.Path))">@item.Name</QuasarButton> }
             </nav>
             <label class="quasar-field"><span>Filter current folder</span><input @bind="_search" @bind:event="oninput" /></label>
             <div style="max-height:320px;overflow-y:auto">
                 @foreach (var item in _folder.Folders.Where(i => i.Name.Contains(_search, StringComparison.OrdinalIgnoreCase)))
-                { <div><MudButton StartIcon="@Icons.Material.Filled.Folder" OnClick="@(() => NavigateAsync(item.Path))">@item.Name</MudButton></div> }
+                { <div><QuasarButton Variant="QuasarVariant.Text" StartIcon="@QuasarIcons.Folder" OnClick="@(() => NavigateAsync(item.Path))">@item.Name</QuasarButton></div> }
             </div>
         }
-    </DialogContent>
-    <DialogActions>
-        <MudButton OnClick="@(() => Dialog.Cancel())">Cancel</MudButton>
-        <MudButton Color="Color.Primary" Disabled="@(_folder is null || _folder.Path != _path)" OnClick="@(() => Dialog.Close(DialogResult.Ok(_folder!.Path)))">Use this folder</MudButton>
-    </DialogActions>
-</MudDialog>
+    </ChildContent>
+    <Actions>
+        <QuasarButton Variant="QuasarVariant.Text" OnClick="@(() => Dialog.Cancel())">Cancel</QuasarButton>
+        <QuasarButton Variant="QuasarVariant.Text" Tone="QuasarTone.Primary" Disabled="@(_folder is null || _folder.Path != _path)" OnClick="@(() => Dialog.Close(QuasarDialogResult.Ok(_folder!.Path)))">Use this folder</QuasarButton>
+    </Actions>
+</QuasarDialogFrame>
 @code {
     [Parameter] public string InitialPath { get; set; } = "";
-    [CascadingParameter] private IMudDialogInstance Dialog { get; set; } = default!;
+    [CascadingParameter] private IQuasarDialogInstance Dialog { get; set; } = default!;
     private string _path = "", _search = "";
     private bool _hidden;
     private int _generation;

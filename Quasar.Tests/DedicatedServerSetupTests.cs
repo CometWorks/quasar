@@ -1,11 +1,10 @@
+using Quasar.Client.Ui;
 using System.Reflection;
 using Bunit;
 using Bunit.TestDoubles;
 using Magnetar.Protocol.Runtime;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using MudBlazor;
-using MudBlazor.Services;
 using Quasar.Client.Components;
 using Quasar.Client.Fleet;
 using Quasar.Components.Shared;
@@ -127,7 +126,6 @@ public sealed class DedicatedServerSetupTests : IDisposable
     public async Task WorldChooserExplainsPreparationThenRescansWhenServerFilesAreReady()
     {
         await using var context = Context();
-        context.Render<MudPopoverProvider>();
         var chooser = context.Render<WorldImportForm>(p => p.Add(c => c.Inventory, new WorldInventory([], [], [], false, true)).Add(c => c.TemplateOnly, true));
         World(Path.Combine("install", "Content", "CustomWorlds", "Earth"));
         Report(context.Services.GetRequiredService<ManagedRuntimeWarmupService>(), ManagedRuntimeInstallPhase.Ready);
@@ -152,7 +150,7 @@ public sealed class DedicatedServerSetupTests : IDisposable
     private BunitContext Context()
     {
         var context = new OperationsBrowserContext();
-        context.Services.AddMudServices();
+        context.Services.AddQuasarUi();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         var auth = context.AddAuthorization();
         auth.SetAuthorized("admin");

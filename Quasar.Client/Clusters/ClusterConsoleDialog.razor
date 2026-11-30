@@ -2,17 +2,17 @@
 @inject DashboardSdk Sdk
 @inject ViewerTimeZone ViewerTime
 
-<MudDialog>
-    <DialogContent>
+<QuasarDialogFrame ShowClose="true">
+    <ChildContent>
         <div class="quasar-layout quasar-gap-3">
             <p class="quasar-text quasar-type-body2">Recent Cluster Registry events and node plugin logs. Full process logs remain on each host machine.</p>
-            @if (_error is not null) { <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined">@_error</MudAlert> }
+            @if (_error is not null) { <QuasarInlineNotice Severity="QuasarSeverity.Warning">@_error</QuasarInlineNotice> }
             <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-justify-spacebetween quasar-gap-3">
                 <span class="quasar-text quasar-type-caption">@(_observed is { } at ? $"Updated {ViewerTime.Format(at)} · refreshes every 5 seconds" : "Waiting for observations")</span>
-                <MudButton StartIcon="@Icons.Material.Filled.Refresh" Disabled="_loading" OnClick="RefreshAsync">Refresh</MudButton>
+                <QuasarButton Variant="QuasarVariant.Text" StartIcon="@QuasarIcons.Refresh" Disabled="_loading" OnClick="RefreshAsync">Refresh</QuasarButton>
             </div>
-            <MudTabs TabPanelsClass="pt-3">
-                <MudTabPanel Text="Cluster Registry events" Icon="@Icons.Material.Filled.Terminal">
+            <QuasarTabs>
+                <QuasarTabPanel Title="Cluster Registry events" Icon="@QuasarIcons.Terminal" Class="quasar-pt-3">
                     @if (_gap) { <span class="quasar-text quasar-type-caption">Earlier events were truncated or the Cluster Registry event stream restarted.</span> }
                     <div class="cluster-console-output" role="region" aria-label="Cluster Registry events" tabindex="0">
                         @if (_events.Length == 0) { <p class="quasar-text quasar-type-body1">No Cluster Registry events available.</p> }
@@ -24,8 +24,8 @@
                             </div>
                         }
                     </div>
-                </MudTabPanel>
-                <MudTabPanel Text="Node plugin logs" Icon="@Icons.Material.Filled.Description">
+                </QuasarTabPanel>
+                <QuasarTabPanel Title="Node plugin logs" Icon="@QuasarIcons.Description" Class="quasar-pt-3">
                     <div class="cluster-console-output" role="region" aria-label="Node plugin logs" tabindex="0">
                         @if (_logs.Length == 0) { <p class="quasar-text quasar-type-body1">No node plugin logs received.</p> }
                         @foreach (var item in _logs)
@@ -36,15 +36,15 @@
                             </div>
                         }
                     </div>
-                </MudTabPanel>
-            </MudTabs>
+                </QuasarTabPanel>
+            </QuasarTabs>
         </div>
-    </DialogContent>
-    <DialogActions><MudButton OnClick="Close">Close</MudButton></DialogActions>
-</MudDialog>
+    </ChildContent>
+    <Actions><QuasarButton Variant="QuasarVariant.Text" OnClick="Close">Close</QuasarButton></Actions>
+</QuasarDialogFrame>
 
 @code {
-    [CascadingParameter] private IMudDialogInstance Dialog { get; set; } = default!;
+    [CascadingParameter] private IQuasarDialogInstance Dialog { get; set; } = default!;
     [Parameter, EditorRequired] public string UniqueName { get; set; } = "";
     private readonly CancellationTokenSource _shutdown = new();
     private ClusterEvent[] _events = [];

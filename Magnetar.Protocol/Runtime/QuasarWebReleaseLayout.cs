@@ -22,8 +22,6 @@ public static class QuasarWebReleaseLayout
     public static readonly string[] RequiredWebAssetFiles =
     [
         "wwwroot/_framework/blazor.web.js",
-        "wwwroot/_content/MudBlazor/MudBlazor.min.css",
-        "wwwroot/_content/MudBlazor/MudBlazor.min.js",
         "wwwroot/app.css",
         "wwwroot/quasar-configs.js",
         "wwwroot/quasar-charts.js",

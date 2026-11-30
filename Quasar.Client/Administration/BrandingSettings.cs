@@ -327,10 +327,6 @@ public sealed class ThemePalette
         };
     }
 
-    // Keep binary compatibility for existing UI plugins during the staged migration.
-    public MudBlazor.PaletteLight ToMudPaletteLight() => QuasarTheme.ToMudPaletteLight(this);
-    public MudBlazor.PaletteDark ToMudPaletteDark() => QuasarTheme.ToMudPaletteDark(this);
-
     private static string Pick(string? value, string fallback)
     {
         return string.IsNullOrWhiteSpace(value) ? fallback : value.Trim();

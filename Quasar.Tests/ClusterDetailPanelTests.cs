@@ -1,3 +1,4 @@
+using Quasar.Client.Ui;
 using Quasar.Client;
 using Quasar.Services.Auth;
 using System.Text.Json;
@@ -7,7 +8,6 @@ using Bunit;
 using CometWorks.ClusterGateway.AdminContract.V1;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using MudBlazor.Services;
 using Quasar.Host.Contract.V1;
 using Quasar.Client.Clusters;
 using Quasar.Models;
@@ -29,7 +29,7 @@ public sealed class ClusterDetailPanelTests
         try
         {
             await using var context = new OperationsBrowserContext();
-            context.Services.AddMudServices();
+            context.Services.AddQuasarUi();
             context.JSInterop.Mode = JSRuntimeMode.Loose;
             var fixture = ClusterHealthOverviewTests.Sample();
             fixture.Cluster.GoalState = goal;
@@ -52,7 +52,6 @@ public sealed class ClusterDetailPanelTests
             context.Services.AddSingleton(cluster.Catalog);
             var auth = context.AddAuthorization();
             auth.SetAuthorized("observer"); auth.SetPolicies(QuasarPolicyNames.ClusterQuery);
-            context.Render<MudBlazor.MudPopoverProvider>();
             var runtime = await RuntimeAsync(context, fixture.Cluster.UniqueName);
             var panel = context.Render<ClusterDetailPanel>(p => p.Add(c => c.Cluster, BrowserClusterFixture.Dashboard(fixture.Cluster))
                 .Add(c => c.ShowTopology, true).Add(c => c.Runtime, runtime));
@@ -123,7 +122,7 @@ public sealed class ClusterDetailPanelTests
     public async Task GatewayConnectionWarningDependsOnGoalState(DedicatedServerGoalState goal, bool managed, bool shouldWarn, bool collapseDetails)
     {
         await using var context = new OperationsBrowserContext();
-        context.Services.AddMudServices();
+        context.Services.AddQuasarUi();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         using var http = new HttpClient(new OfflineGateway());
         var gateway = new ClusterGatewayClient(http);
@@ -141,14 +140,13 @@ public sealed class ClusterDetailPanelTests
         context.Services.AddSingleton(cluster.Catalog);
         var auth = context.AddAuthorization();
         auth.SetAuthorized("observer"); auth.SetPolicies(QuasarPolicyNames.ClusterQuery);
-        context.Render<MudBlazor.MudPopoverProvider>();
         var runtime = await RuntimeAsync(context, "test");
         var panel = context.Render<ClusterDetailPanel>(parameters => parameters
             .Add(p => p.Cluster, BrowserClusterFixture.Dashboard(definition)).Add(p => p.Runtime, runtime)
             .Add(p => p.CollapseDetails, collapseDetails));
         Assert.Null(runtime.Capabilities);
         Assert.Equal(shouldWarn, panel.Markup.Contains("Cannot reach the Cluster Registry", StringComparison.Ordinal));
-        var labels = panel.FindAll("th").Select(cell => cell.TextContent).ToArray();
+        var labels = panel.FindAll("th").Select(cell => cell.TextWithoutTooltips().Trim()).ToArray();
         Assert.Contains("Automatic cluster control", labels);
         Assert.Contains("Host management service", labels);
         Assert.Contains("Saved coordination state", labels);

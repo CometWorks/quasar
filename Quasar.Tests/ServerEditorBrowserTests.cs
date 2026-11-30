@@ -1,3 +1,6 @@
+using Quasar.Ui;
+using Quasar.Components.Shared;
+using Quasar.Client.Ui;
 using System.Reflection;
 using System.Security.Claims;
 using System.Text.Json;
@@ -5,9 +8,6 @@ using Bunit;
 using Magnetar.Protocol.Runtime;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using MudBlazor;
-using MudBlazor.Extensions;
-using MudBlazor.Services;
 using Quasar.Client.Components;
 using Quasar.Client.Fleet;
 using Quasar.Models;
@@ -31,37 +31,35 @@ public sealed class ServerEditorBrowserTests : IDisposable
     public async Task StandaloneServerNamesAreSuggestedAndExplicitIdsStayFixed()
     {
         await using var context = await ContextAsync();
-        context.Render<MudPopoverProvider>();
-        var provider = context.Render<MudDialogProvider>();
-        var dialogs = context.Services.GetRequiredService<IDialogService>();
+        var provider = context.Render<QuasarDialogHost>();
+        var dialogs = context.Services.GetRequiredService<IQuasarDialogService>();
         await provider.InvokeAsync(() => dialogs.ShowAsync<FleetServerEditor>("Create Server"));
         var page = provider.FindComponent<FleetServerEditor>();
-        var name = page.FindComponents<MudTextField<string>>().Single(c => c.Instance.Label == "Server name");
-        var id = page.FindComponents<MudTextField<string>>().Single(c => c.Instance.Label == "Server ID");
-        Assert.Matches("^server-[a-f0-9]{12}$", name.Instance.GetState(c => c.Value));
-        Assert.Equal(name.Instance.GetState(c => c.Value), id.Instance.GetState(c => c.Value));
+        var name = page.FindComponents<QuasarTextField>().Single(c => c.Instance.Label == "Server name");
+        var id = page.FindComponents<QuasarTextField>().Single(c => c.Instance.Label == "Server ID");
+        Assert.Matches("^server-[a-f0-9]{12}$", name.Instance.Value);
+        Assert.Equal(name.Instance.Value, id.Instance.Value);
         await page.InvokeAsync(() => id.Instance.ValueChanged.InvokeAsync("chosen-server"));
         await page.InvokeAsync(() => name.Instance.ValueChanged.InvokeAsync(""));
         await page.InvokeAsync(() => name.Instance.OnBlur.InvokeAsync(new()));
-        Assert.Matches("^server-[a-f0-9]{12}$", name.Instance.GetState(c => c.Value));
-        Assert.Equal("chosen-server", id.Instance.GetState(c => c.Value));
-        await provider.InvokeAsync(() => dialogs.ShowAsync<FleetServerEditor>("Edit Server", new DialogParameters
+        Assert.Matches("^server-[a-f0-9]{12}$", name.Instance.Value);
+        Assert.Equal("chosen-server", id.Instance.Value);
+        await provider.InvokeAsync(() => dialogs.ShowAsync<FleetServerEditor>("Edit Server", new QuasarDialogParameters
         {
             [nameof(FleetServerEditor.UniqueName)] = "source",
         }));
         var edit = provider.FindComponents<FleetServerEditor>().Single(c => c.Instance.UniqueName == "source");
-        Assert.Equal("Original server", edit.FindComponents<MudTextField<string>>().Single(c => c.Instance.Label == "Server name").Instance.GetState(c => c.Value));
-        Assert.Equal("source", edit.FindComponents<MudTextField<string>>().Single(c => c.Instance.Label == "Server ID").Instance.GetState(c => c.Value));
+        Assert.Equal("Original server", edit.FindComponents<QuasarTextField>().Single(c => c.Instance.Label == "Server name").Instance.Value);
+        Assert.Equal("source", edit.FindComponents<QuasarTextField>().Single(c => c.Instance.Label == "Server ID").Instance.Value);
     }
 
     [Fact]
     public async Task BrowserEditorLoadsHostSettingsAndCurrentSave()
     {
         await using var context = await ContextAsync();
-        context.Render<MudPopoverProvider>();
-        var dialogs = context.Render<MudDialogProvider>();
-        await dialogs.InvokeAsync(() => context.Services.GetRequiredService<IDialogService>().ShowAsync<FleetServerEditor>("Edit server",
-            new DialogParameters<FleetServerEditor> { { p => p.UniqueName, "source" } }));
+        var dialogs = context.Render<QuasarDialogHost>();
+        await dialogs.InvokeAsync(() => context.Services.GetRequiredService<IQuasarDialogService>().ShowAsync<FleetServerEditor>("Edit server",
+            new QuasarDialogParameters<FleetServerEditor> { { p => p.UniqueName, "source" } }));
         await dialogs.WaitForAssertionAsync(() => Assert.Contains("Edit Server", dialogs.Markup));
         Assert.Contains("Main", dialogs.Markup);
     }
@@ -138,7 +136,7 @@ public sealed class ServerEditorBrowserTests : IDisposable
     {
         var context = new OperationsBrowserContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
-        context.Services.AddMudServices();
+        context.Services.AddQuasarUi();
         var auth = context.AddAuthorization();
         auth.SetAuthorized("editor"); auth.SetPolicies(QuasarPolicyNames.CanEditServers, QuasarPolicyNames.CanEditConfigs);
         var maintenance = new ServerRestoreCoordinator();

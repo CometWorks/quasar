@@ -1,11 +1,10 @@
-@using MudBlazor
 @using Quasar.Client.Fleet
 @using Microsoft.JSInterop
 @using Quasar.Services
 @inject DashboardSdk Sdk
 @inject ViewerTimeZone ViewerTime
-@inject IDialogService Dialogs
-@inject ISnackbar Snackbar
+@inject IQuasarDialogService Dialogs
+@inject IQuasarToastService Toasts
 @inject NavigationManager Navigation
 
 <DashboardPageHeading Section="Configuration">
@@ -13,90 +12,90 @@
     <Description>Import a save into an existing server or manage reusable starting worlds.</Description>
     <Actions>
         @if (_data?.EditServers == true)
-        { <button type="button" class="quasar-button quasar-button-primary" @onclick="ChooseServer"><MudIcon Icon="@Icons.Material.Filled.Public" />Import World to Server...</button> }
+        { <button type="button" class="quasar-button quasar-button-primary" @onclick="ChooseServer"><QuasarIcon Icon="@QuasarIcons.Public" />Import World to Server...</button> }
         <button type="button" class="quasar-button" @onclick="RefreshAsync" disabled="@_loading">Refresh</button>
     </Actions>
 </DashboardPageHeading>
-@if (_error is not null) { <MudAlert Severity="Severity.Error">@_error</MudAlert> }
-@if (_loading) { <MudProgressLinear Indeterminate="true" aria-label="Loading worlds" /> }
+@if (_error is not null) { <QuasarInlineNotice Severity="QuasarSeverity.Error" Variant="QuasarInlineNoticeVariant.Text">@_error</QuasarInlineNotice> }
+@if (_loading) { <QuasarProgress Label="Loading worlds" Indeterminate="true" /> }
 @if (_data is { } data)
 {
     @if (_chooseServer && data.EditServers)
     {
-        <MudSelect Label="Target server" T="string" ValueChanged="SelectServer">
+        <QuasarSelect T="string" Label="Target server" ValueChanged="SelectServer">
             @foreach (var s in data.Servers)
-            { <MudSelectItem Value="@s.Id" Disabled="@(!s.Importable)">@s.Name (@s.State)</MudSelectItem> }
-        </MudSelect>
+            { <QuasarSelectItem Value="@s.Id" Disabled="@(!s.Importable)">@s.Name (@s.State)</QuasarSelectItem> }
+        </QuasarSelect>
     }
     @if (_form)
     {
         <WorldImportForm @key="_formKey" Inventory="data" Server="_server" Existing="_template" ProfileOnly="_profileOnly"
                          TemplateOnly="@(_template is not null && !_profileOnly)" Saved="OnSavedAsync" Closed="Close" />
     }
-    <MudTabs @bind-ActivePanelIndex="_tab" Elevation="0" Outlined="true" ApplyEffectsToContainer="true" TabPanelsClass="worlds-tab-content">
-        <MudTabPanel Text="Server worlds" Icon="@Icons.Material.Filled.Dns">
-            <section class="quasar-panel pa-4">
+    <QuasarTabs @bind-ActiveIndex="_tab">
+        <QuasarTabPanel Title="Server worlds" Icon="@QuasarIcons.Dns" Class="worlds-tab-content">
+            <section class="quasar-panel quasar-pa-4">
                 <h2 class="quasar-text quasar-type-h6">Server worlds</h2>
                 <p>Each standalone server selects its own save. Importing selects a new save and keeps the previous save on disk. Cluster worlds use the cluster deployment flow.</p>
-                <MudTable T="WorldServer" Items="data.Servers" Dense="true" Hover="true" Breakpoint="Breakpoint.Sm">
-                    <HeaderContent><MudTh>Server</MudTh><MudTh>Selected save</MudTh><MudTh>Configuration profile</MudTh><MudTh>Status / goal</MudTh><MudTh>Actions</MudTh></HeaderContent>
+                <QuasarTable T="WorldServer" Items="data.Servers" Dense="true" Hover="true" NarrowLayout="QuasarTableNarrowLayout.Stack" Breakpoint="QuasarBreakpoint.Small" ShowPager="false">
+                    <HeaderContent><QuasarTableColumn Title="Server" /><QuasarTableColumn Title="Selected save" /><QuasarTableColumn Title="Configuration profile" /><QuasarTableColumn Title="Status / goal" /><QuasarTableColumn Title="Actions" /></HeaderContent>
                     <RowTemplate>
-                        <MudTd DataLabel="Server">@context.Name<br /><small class="mono">@context.Id</small></MudTd>
-                        <MudTd DataLabel="Selected save">@context.Save</MudTd>
-                        <MudTd DataLabel="Configuration profile">@context.Profile</MudTd>
-                        <MudTd DataLabel="Status / goal">@context.State / @context.Goal</MudTd>
-                        <MudTd DataLabel="Actions">
+                        <QuasarTableCell Label="Server">@context.Name<br /><small class="mono">@context.Id</small></QuasarTableCell>
+                        <QuasarTableCell Label="Selected save">@context.Save</QuasarTableCell>
+                        <QuasarTableCell Label="Configuration profile">@context.Profile</QuasarTableCell>
+                        <QuasarTableCell Label="Status / goal">@context.State / @context.Goal</QuasarTableCell>
+                        <QuasarTableCell Label="Actions">
                             @if (data.EditServers)
                             {
                                 <span title="@(context.Importable ? "Import a save folder or ZIP" : "Stop the server and set its goal Off; wait for any backup, restore or import")">
                                     <button type="button" class="quasar-button" disabled="@(!context.Importable)" @onclick="@(() => Open(context, null, false))">Import World...</button>
                                 </span>
                             }
-                        </MudTd>
+                        </QuasarTableCell>
                     </RowTemplate>
-                    <NoRecordsContent><p class="pa-4">Create a standalone server from Dashboard before importing a world into it.</p></NoRecordsContent>
-                </MudTable>
+                    <EmptyContent><p class="quasar-pa-4">Create a standalone server from Dashboard before importing a world into it.</p></EmptyContent>
+                </QuasarTable>
             </section>
-        </MudTabPanel>
-        <MudTabPanel Text="Templates" Icon="@Icons.Material.Filled.Public">
-            <section class="quasar-panel pa-4">
+        </QuasarTabPanel>
+        <QuasarTabPanel Title="Templates" Icon="@QuasarIcons.Public" Class="worlds-tab-content">
+            <section class="quasar-panel quasar-pa-4">
                 <div class="quasar-panel-heading">
                     <h2 class="quasar-text quasar-type-h6">Reusable templates</h2>
                     @if (data.EditConfigs) { <button type="button" class="quasar-button quasar-button-primary" @onclick="@(() => Open(null, null, false))">Add Template...</button> }
                 </div>
-                <p class="quasar-text quasar-type-body2 mb-4">Use a predefined world, a completed save folder or a ZIP to create a reusable starting world.</p>
-                <MudTable T="WorldTemplate" Items="data.Templates" Dense="true" Hover="true">
+                <p class="quasar-text quasar-type-body2 quasar-mb-4">Use a predefined world, a completed save folder or a ZIP to create a reusable starting world.</p>
+                <QuasarTable T="WorldTemplate" Items="data.Templates" Dense="true" Hover="true" ShowPager="false">
                     <HeaderContent>
-                        <MudTh><MudTableSortLabel SortBy="new Func<WorldTemplate, object>(x => x.SizeMb)">Size</MudTableSortLabel></MudTh>
-                        <MudTh><MudTableSortLabel SortBy="new Func<WorldTemplate, object>(x => x.Updated)">Updated</MudTableSortLabel></MudTh>
-                        <MudTh><MudTableSortLabel SortBy="new Func<WorldTemplate, object>(x => x.Name)">Name</MudTableSortLabel></MudTh>
-                        <MudTh><MudTableSortLabel SortBy="new Func<WorldTemplate, object>(x => x.Description)">Description</MudTableSortLabel></MudTh>
-                        <MudTh Class="quasar-actions-column"><span class="quasar-visually-hidden">Actions</span></MudTh>
+                        <QuasarTableColumn Title="Size" SortBy="new Func<WorldTemplate, object>(x => x.SizeMb)" />
+                        <QuasarTableColumn Title="Updated" SortBy="new Func<WorldTemplate, object>(x => x.Updated)" />
+                        <QuasarTableColumn Title="Name" SortBy="new Func<WorldTemplate, object>(x => x.Name)" />
+                        <QuasarTableColumn Title="Description" SortBy="new Func<WorldTemplate, object>(x => x.Description)" />
+                        <QuasarTableColumn Title="Actions" Class="quasar-actions-column"><span class="quasar-visually-hidden">Actions</span></QuasarTableColumn>
                     </HeaderContent>
                     <RowTemplate>
-                        <MudTd DataLabel="Size">
+                        <QuasarTableCell Label="Size">
                             @if (context.Exists) { <span class="quasar-text quasar-type-caption">@context.SizeMb MiB</span> }
-                            else { <MudChip T="string" Color="Color.Warning" Variant="Variant.Outlined" Size="Size.Small">Missing</MudChip> }
-                        </MudTd>
-                        <MudTd DataLabel="Updated"><time class="quasar-stacked-timestamp" datetime="@context.Updated.ToString("O")">@ViewerTime.FormatStacked(context.Updated)</time></MudTd>
-                        <MudTd DataLabel="Name">@context.Name</MudTd>
-                        <MudTd DataLabel="Description">@context.Description</MudTd>
-                        <MudTd DataLabel="Actions" Class="quasar-actions-column">
+                            else { <QuasarChip Tone="QuasarTone.Warning" Size="QuasarSize.Small">Missing</QuasarChip> }
+                        </QuasarTableCell>
+                        <QuasarTableCell Label="Updated"><time class="quasar-stacked-timestamp" datetime="@context.Updated.ToString("O")">@ViewerTime.FormatStacked(context.Updated)</time></QuasarTableCell>
+                        <QuasarTableCell Label="Name">@context.Name</QuasarTableCell>
+                        <QuasarTableCell Label="Description">@context.Description</QuasarTableCell>
+                        <QuasarTableCell Label="Actions" Class="quasar-actions-column">
                             @if (data.EditConfigs)
                             {
                                 <div class="quasar-layout quasar-layout-row quasar-align-center quasar-gap-0">
-                                    <MudIconButton Size="Size.Small" Icon="@Icons.Material.Filled.SettingsApplications" title="Create config profile from world settings" Disabled="@(!context.Exists)" OnClick="@(() => Open(null, context, true))" />
-                                    <MudIconButton Size="Size.Small" Icon="@Icons.Material.Filled.ContentCopy" title="Clone template" Disabled="@(!context.Exists)" OnClick="@(() => Open(null, context, false))" />
-                                    <MudIconButton Size="Size.Small" Icon="@Icons.Material.Filled.Delete" title="Delete template" Color="Color.Error" OnClick="@(() => DeleteAsync(context))" />
+                                    <QuasarIconButton Label="Create config profile from world settings" Icon="@QuasarIcons.SettingsApplications" Disabled="@(!context.Exists)" OnClick="@(() => Open(null, context, true))" />
+                                    <QuasarIconButton Label="Clone template" Icon="@QuasarIcons.ContentCopy" Disabled="@(!context.Exists)" OnClick="@(() => Open(null, context, false))" />
+                                    <QuasarIconButton Label="Delete template" Icon="@QuasarIcons.Delete" Class="quasar-tone-error" OnClick="@(() => DeleteAsync(context))" />
                                 </div>
                             }
-                        </MudTd>
+                        </QuasarTableCell>
                     </RowTemplate>
-                    <NoRecordsContent><p class="pa-4">No world templates yet.</p></NoRecordsContent>
-                </MudTable>
+                    <EmptyContent><p class="quasar-pa-4">No world templates yet.</p></EmptyContent>
+                </QuasarTable>
             </section>
-        </MudTabPanel>
-    </MudTabs>
+        </QuasarTabPanel>
+    </QuasarTabs>
 }
 
 @code {
@@ -145,7 +144,7 @@
     private async Task OnSavedAsync(WorldSaved saved)
     {
         Close();
-        foreach (var message in saved.Messages) Snackbar.Add(message, Severity.Info);
+        foreach (var message in saved.Messages) Toasts.Add(message, QuasarSeverity.Info);
         if (saved.Profile is not null && saved.Server is null)
             Navigation.NavigateTo("configs?profileId=" + Uri.EscapeDataString(saved.Profile));
         else await RefreshAsync();

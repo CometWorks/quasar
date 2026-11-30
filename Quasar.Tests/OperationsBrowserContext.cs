@@ -19,7 +19,9 @@ internal sealed class OperationsBrowserContext : QuasarBunitContext
     {
         Services.AddQuasarCoreOperations();
         Services.AddScoped<DashboardSdk>();
-        Services.AddScoped<IJSRuntime>(provider => new BrowserInterop(JSInterop.JSRuntime, provider, storage, () => SelectedZip, openFile));
+        // Keep the native dialog close emulation that QuasarBunitContext installs.
+        Services.AddScoped<IJSRuntime>(provider => new QuasarDialogJsRuntime(
+            new BrowserInterop(JSInterop.JSRuntime, provider, storage, () => SelectedZip, openFile)));
     }
 
     private sealed class BrowserInterop(IJSRuntime javascript, IServiceProvider services, IJSRuntime? storage, Func<byte[]?> selectedZip, Func<string, Stream>? openFile) : IJSRuntime

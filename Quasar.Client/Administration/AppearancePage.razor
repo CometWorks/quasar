@@ -45,15 +45,15 @@
                         </label>
                     </div>
                     <div class="quasar-segmented" role="group" aria-label="Palette to edit">
-                        <button type="button" aria-pressed="@(!_editDark ? "true" : "false")" @onclick="@(() => _editDark = false)"><MudIcon Icon="@Icons.Material.Filled.LightMode" />Light palette</button>
-                        <button type="button" aria-pressed="@(_editDark ? "true" : "false")" @onclick="@(() => _editDark = true)"><MudIcon Icon="@Icons.Material.Filled.DarkMode" />Dark palette</button>
+                        <button type="button" aria-pressed="@(!_editDark ? "true" : "false")" @onclick="@(() => _editDark = false)"><QuasarIcon Icon="@QuasarIcons.LightMode" />Light palette</button>
+                        <button type="button" aria-pressed="@(_editDark ? "true" : "false")" @onclick="@(() => _editDark = true)"><QuasarIcon Icon="@QuasarIcons.DarkMode" />Dark palette</button>
                     </div>
                     <div hidden="@_editDark">@RenderPaletteEditor(_draft.LightPalette, false)</div>
                     <div hidden="@(!_editDark)">@RenderPaletteEditor(_draft.DarkPalette, true)</div>
                 </section>
                 <div class="quasar-form-actions">
-                    <button type="submit" class="quasar-button quasar-button-primary" disabled="@(_busy || _invalidColors.Count > 0)"><MudIcon Icon="@Icons.Material.Filled.Save" />@(_busy ? "Saving…" : "Save changes")</button>
-                    <button type="button" class="quasar-button" @onclick="ResetAsync"><MudIcon Icon="@Icons.Material.Filled.RestartAlt" />Reset to Quasar default</button>
+                    <button type="submit" class="quasar-button quasar-button-primary" disabled="@(_busy || _invalidColors.Count > 0)"><QuasarIcon Icon="@QuasarIcons.Save" />@(_busy ? "Saving…" : "Save changes")</button>
+                    <button type="button" class="quasar-button" @onclick="ResetAsync"><QuasarIcon Icon="@QuasarIcons.RestartAlt" />Reset to Quasar default</button>
                     @if (_invalidColors.Count > 0)
                     {
                         <span class="quasar-field-error" role="status">Correct invalid colors before saving.</span>
@@ -69,8 +69,8 @@
                             <p>@_draft.AppSubtitle</p>
                             <div class="quasar-preview-status"><span>Server status</span><span class="quasar-text-success">Running</span></div>
                             <div class="quasar-form-actions">
-                                <span class="quasar-button quasar-button-primary"><MudIcon Icon="@Icons.Material.Filled.Save" />Save world</span>
-                                <span class="quasar-button"><MudIcon Icon="@Icons.Material.Filled.Tune" />Configure</span>
+                                <span class="quasar-button quasar-button-primary"><QuasarIcon Icon="@QuasarIcons.Save" />Save world</span>
+                                <span class="quasar-button"><QuasarIcon Icon="@QuasarIcons.Tune" />Configure</span>
                             </div>
                         </div>
                     </div>

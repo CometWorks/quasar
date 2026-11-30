@@ -4,8 +4,8 @@ namespace Quasar.Components.Shared;
 
 /// <summary>
 /// Keeps table row objects the same instances across rebuilds while their content is unchanged.
-/// MudTable keys each row by its item, so a list rebuilt from fresh copies recreates every row and
-/// its tooltip, menu and select popovers on each render. Firefox freezes under that churn (QSR-16).
+/// A list rebuilt from fresh copies on every render can recreate every row with its tooltip, menu
+/// and select popovers. Firefox froze under that churn with the old Mud table (QSR-16).
 /// A changed row still gets its fresh instance, so rows that change on most updates need key-based
 /// equality on the row type instead, like the Players page's KnownPlayerView.
 /// </summary>

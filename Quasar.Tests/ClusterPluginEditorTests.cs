@@ -1,3 +1,4 @@
+using Quasar.Client.Ui;
 using Bunit;
 using Bunit.TestDoubles;
 using Microsoft.Extensions.Configuration;
@@ -8,7 +9,6 @@ using Microsoft.JSInterop;
 using Quasar.Client.Clusters;
 using Quasar.Services;
 using Quasar.Services.Auth;
-using MudBlazor.Services;
 using Xunit;
 
 namespace Quasar.Tests;
@@ -26,7 +26,7 @@ public sealed class ClusterPluginEditorTests
                 { ["Quasar:ClusterCatalogPath"] = root }).Build());
             var cluster = await catalog.CreateAsync(new("test", "Test", "http://gateway.test", "TEST_TOKEN"), default);
             await using var context = new OperationsBrowserContext();
-            context.Services.AddMudServices();
+            context.Services.AddQuasarUi();
             context.JSInterop.Mode = JSRuntimeMode.Loose;
             var auth = context.AddAuthorization();
             auth.SetAuthorized("viewer");

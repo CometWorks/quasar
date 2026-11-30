@@ -1,5 +1,5 @@
 @inject DashboardSdk Sdk
-@inject ISnackbar Snackbar
+@inject IQuasarToastService Toasts
 @inject ViewerTimeZone ViewerTime
 
 <PageTitle>Audit log</PageTitle>
@@ -9,12 +9,12 @@
     <Description>Changes made through Quasar's operation registry by people, the assistant, the player agent and the monitor. Entries are retained for @_retentionDays days.</Description>
 </DashboardPageHeading>
 
-<MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Class="mb-4">
+<QuasarInlineNotice Severity="QuasarSeverity.Info" Class="quasar-mb-4">
     <p>Recorded, whether made on these pages, through the browser SDK or by the assistant: starting, stopping, restarting and saving standalone servers; server definition edits; config profile saves, settings, plugins and mods; kicking, banning, unbanning and promoting players on standalone servers; world and server backups.</p>
     <p>Not recorded: Discord commands, cluster changes, creating, renaming, cloning and deleting servers or profiles, killing a server, stop and back up, restores, and the other areas of Quasar.</p>
-</MudAlert>
+</QuasarInlineNotice>
 
-<section class="quasar-panel pa-4 mb-4">
+<section class="quasar-panel quasar-pa-4 quasar-mb-4">
     <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-end quasar-gap-3">
         <label class="quasar-field"><span>From</span><input type="datetime-local" @bind="_from" /></label>
         <label class="quasar-field"><span>To</span><input type="datetime-local" @bind="_to" /></label>
@@ -42,11 +42,11 @@
                 }
             </select>
         </label>
-        <MudButton OnClick="SearchAsync" Variant="Variant.Outlined" Disabled="@_busy">Search</MudButton>
+        <QuasarButton OnClick="SearchAsync" Disabled="@_busy">Search</QuasarButton>
     </div>
 </section>
 
-<section class="quasar-panel pa-4">
+<section class="quasar-panel quasar-pa-4">
     @if (_entries.Length == 0)
     {
         <p>No audit entries match.</p>
@@ -81,17 +81,17 @@
                         <td class="audit-wrap">@Mode(entry)</td>
                         <td>@entry.Result</td>
                         <td>
-                            <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@(() => Toggle(entry.Id))">
+                            <QuasarButton Variant="QuasarVariant.Text" OnClick="@(() => Toggle(entry.Id))" Size="QuasarSize.Small">
                                 @(_expanded.Contains(entry.Id) ? "Hide" : "Details")
-                            </MudButton>
+                            </QuasarButton>
                             @if (undone)
                             {
                                 <span class="quasar-text-secondary">Undone</span>
                             }
                             else if (entry.Reversal == "Undo" && blocker is null)
                             {
-                                <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Warning" Disabled="@_busy"
-                                           OnClick="@(() => UndoAsync(entry, force: false))">Undo</MudButton>
+                                <QuasarButton Disabled="@_busy" Tone="QuasarTone.Warning"
+                                           OnClick="@(() => UndoAsync(entry, force: false))" Size="QuasarSize.Small">Undo</QuasarButton>
                             }
                         </td>
                     </tr>
@@ -99,11 +99,11 @@
                     {
                         <tr class="quasar-server-detail-row">
                             <td colspan="8">
-                                <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined">
+                                <QuasarInlineNotice Severity="QuasarSeverity.Warning">
                                     The current state is no longer what this change left: @_conflict.Difference
-                                </MudAlert>
-                                <MudButton Variant="Variant.Outlined" Color="Color.Error" Disabled="@_busy" OnClick="@(() => UndoAsync(entry, force: true))">Undo anyway</MudButton>
-                                <MudButton Variant="Variant.Text" OnClick="@(() => _conflict = null)">Leave it</MudButton>
+                                </QuasarInlineNotice>
+                                <QuasarButton Disabled="@_busy" Tone="QuasarTone.Error" OnClick="@(() => UndoAsync(entry, force: true))">Undo anyway</QuasarButton>
+                                <QuasarButton Variant="QuasarVariant.Text" OnClick="@(() => _conflict = null)">Leave it</QuasarButton>
                             </td>
                         </tr>
                     }
@@ -153,7 +153,7 @@
         </div>
         @if (_entries.Length == _take && _take < 1000)
         {
-            <MudButton OnClick="MoreAsync" Variant="Variant.Text" Disabled="@_busy">Show more</MudButton>
+            <QuasarButton Variant="QuasarVariant.Text" OnClick="MoreAsync" Disabled="@_busy">Show more</QuasarButton>
         }
     }
 </section>
@@ -200,7 +200,7 @@
             _retentionDays = page.RetentionDays;
             _entries = page.Entries;
         }
-        catch (JSException error) { Snackbar.Add(error.Message, Severity.Error); }
+        catch (JSException error) { Toasts.Add(error.Message, QuasarSeverity.Error); }
         finally { _busy = false; }
     }
 
@@ -218,12 +218,12 @@
             var outcome = await Sdk.RequestAsync<AuditOutcome>("audit.undo", new AuditUndo(entry.Id, force));
             _conflict = outcome.Status == "Conflict" ? new(entry.Id, outcome.Detail ?? "") : null;
             if (outcome.Status == "Done")
-                Snackbar.Add("The change was undone.", Severity.Success);
+                Toasts.Add("The change was undone.", QuasarSeverity.Success);
             else if (outcome.Status == "Refused")
-                Snackbar.Add(outcome.Detail ?? "Undo was refused.", Severity.Error);
+                Toasts.Add(outcome.Detail ?? "Undo was refused.", QuasarSeverity.Error);
             await LoadAsync();
         }
-        catch (JSException error) { Snackbar.Add(error.Message, Severity.Error); }
+        catch (JSException error) { Toasts.Add(error.Message, QuasarSeverity.Error); }
         finally { _busy = false; }
     }
 

@@ -1,45 +1,39 @@
 @inject IJSRuntime JS
 
-<MudDialog>
+<QuasarDialogFrame ShowClose="true">
     <TitleContent>
         <div class="quasar-layout quasar-layout-row quasar-align-center quasar-gap-1">
-            <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default" OnClick="Cancel" title="Cancel" />
+            <QuasarIconButton Label="Cancel" Icon="@QuasarIcons.Close" OnClick="Cancel" />
             <h2 class="quasar-text quasar-type-h6">@DialogTitle</h2>
         </div>
     </TitleContent>
-    <DialogContent>
+    <ChildContent>
         <div class="quasar-layout quasar-gap-2" style="min-width: 480px;">
             <div class="quasar-layout quasar-layout-row quasar-align-center quasar-gap-1">
-                <MudTextField @bind-Value="_currentPath"
-                              Variant="Variant.Outlined"
+                <QuasarTextField @bind-Value="_currentPath"
                               Immediate="false"
                               Label="Path"
-                              Class="mono flex-grow-1"
-                              OnKeyDown="HandlePathKeyDownAsync"
-                              OnAdornmentClick="Navigate"
-                              Adornment="Adornment.End"
-                              AdornmentIcon="@Icons.Material.Filled.Refresh" />
-                <MudButton Variant="Variant.Outlined" OnClick="Navigate">Go</MudButton>
-                <MudIconButton Icon="@Icons.Material.Filled.ArrowUpward" title="Up" OnClick="GoUp" />
+                              Class="mono quasar-flex-grow-1"
+                              OnKeyDown="HandlePathKeyDownAsync" />
+                <QuasarButton OnClick="Navigate">Go</QuasarButton>
+                <QuasarIconButton Label="Up" Icon="@QuasarIcons.ArrowUpward" OnClick="GoUp" />
             </div>
 
-            <MudCheckBox T="bool" Value="_showHidden" ValueChanged="HandleShowHiddenChanged" Label="Show hidden folders" Dense="true" />
+            <QuasarCheckbox Value="_showHidden" ValueChanged="HandleShowHiddenChanged" Label="Show hidden folders" />
 
-            <MudTextField @bind-Value="_entrySearch"
+            <QuasarTextField
+                          StartIcon="@QuasarIcons.Search" @bind-Value="_entrySearch"
                           Label="Filter current folder"
-                          Variant="Variant.Outlined"
-                          Immediate="true"
-                          Adornment="Adornment.Start"
-                          AdornmentIcon="@Icons.Material.Filled.Search" />
+                          Immediate="true" />
 
             @if (_shortcuts.Count > 0)
             {
                 <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-gap-1">
                     @foreach (var shortcut in _shortcuts)
                     {
-                        <MudChip T="string" Variant="Variant.Outlined" Size="Size.Small" OnClick="@(() => NavigateTo(shortcut.FullPath))">
+                        <QuasarChip Size="QuasarSize.Small" OnClick="@(() => NavigateTo(shortcut.FullPath))">
                             @shortcut.Label
-                        </MudChip>
+                        </QuasarChip>
                     }
                 </div>
             }
@@ -48,59 +42,59 @@
                 @foreach (var crumb in _breadcrumbs)
                 {
                     var isCurrent = string.Equals(crumb.FullPath, _currentPath, StringComparison.OrdinalIgnoreCase);
-                    <MudButton Variant="Variant.Text"
-                               Size="Size.Small"
+                    <QuasarButton Variant="QuasarVariant.Text"
                                Disabled="@isCurrent"
                                Class="folder-picker-breadcrumb"
-                               OnClick="@(() => NavigateTo(crumb.FullPath))">
+                               OnClick="@(() => NavigateTo(crumb.FullPath))"
+                               Size="QuasarSize.Small">
                         @crumb.Label
-                    </MudButton>
+                    </QuasarButton>
                 }
             </div>
 
             @if (!string.IsNullOrWhiteSpace(_error))
             {
-                <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true">@_error</MudAlert>
+                <QuasarInlineNotice Severity="QuasarSeverity.Warning" Dense="true">@_error</QuasarInlineNotice>
             }
             else if (RequireWorldFolder && _directory?.IsWorld == true)
             {
-                <MudAlert Severity="Severity.Success" Variant="Variant.Outlined" Dense="true">
+                <QuasarInlineNotice Severity="QuasarSeverity.Success" Dense="true">
                     Sandbox.sbc found. Click "Use this folder" to select it.
-                </MudAlert>
+                </QuasarInlineNotice>
             }
 
-            <MudList T="FileBrowserEntry" Dense="true" Style="max-height: 320px; overflow-y: auto;">
+            <QuasarList style="max-height: 320px; overflow-y: auto;">
                 @foreach (var entry in FilteredEntries)
                 {
-                    <MudListItem T="FileBrowserEntry" OnClick="@(() => NavigateTo(entry.FullPath))">
+                    <QuasarListItem OnClick="@(() => NavigateTo(entry.FullPath))">
                         <div class="quasar-layout quasar-layout-row quasar-align-center quasar-gap-1">
-                            <QuasarIcon Icon="@(entry.IsWorldFolder ? Icons.Material.Filled.Public : Icons.Material.Filled.Folder)" TrustedMarkup="true" Class="@("quasar-tone-" + (entry.IsWorldFolder ? Color.Success : Color.Default).ToString().ToLowerInvariant())" />
+                            <QuasarIcon Icon="@(entry.IsWorldFolder ? QuasarIcons.Public : QuasarIcons.Folder)" TrustedMarkup="true" Class="@("quasar-tone-" + (entry.IsWorldFolder ? QuasarTone.Success : QuasarTone.Default).ToString().ToLowerInvariant())" />
                             <p class="quasar-text quasar-type-body2">@entry.Name</p>
                             @if (entry.IsWorldFolder)
                             {
-                                <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Outlined">world</MudChip>
+                                <QuasarChip Tone="QuasarTone.Success" Size="QuasarSize.Small">world</QuasarChip>
                             }
                         </div>
-                    </MudListItem>
+                    </QuasarListItem>
                 }
-            </MudList>
+            </QuasarList>
         </div>
-    </DialogContent>
-    <DialogActions>
-        <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="Cancel">Cancel</MudButton>
-        <MudButton Variant="Variant.Filled"
-                   Color="Color.Primary"
+    </ChildContent>
+    <Actions>
+        <QuasarButton Variant="QuasarVariant.Text" OnClick="Cancel">Cancel</QuasarButton>
+        <QuasarButton Variant="QuasarVariant.Filled"
+                   Tone="QuasarTone.Primary"
                    Disabled="@(!CanUseCurrentFolder)"
                    OnClick="UseCurrent">
             Use this folder
-        </MudButton>
-    </DialogActions>
-</MudDialog>
+        </QuasarButton>
+    </Actions>
+</QuasarDialogFrame>
 
 @code
 {
     [CascadingParameter]
-    private IMudDialogInstance MudDialog { get; set; } = default!;
+    private IQuasarDialogInstance Dialog { get; set; } = default!;
 
     [Parameter]
     public string? InitialPath { get; set; }
@@ -172,7 +166,7 @@
     private Task HandleShowHiddenChanged(bool value) { _showHidden = value; return Navigate(); }
     private Task GoUp() => _breadcrumbs.Count > 1 ? NavigateTo(_breadcrumbs[^2].FullPath) : Task.CompletedTask;
 
-    private void Cancel() => MudDialog.Cancel();
+    private void Cancel() => Dialog.Cancel();
 
-    private void UseCurrent() => MudDialog.Close(DialogResult.Ok(_currentPath));
+    private void UseCurrent() => Dialog.Close(QuasarDialogResult.Ok(_currentPath));
 }

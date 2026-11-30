@@ -33,8 +33,8 @@
             <div>
                 <p class="quasar-eyebrow">Status</p>
                 <h2 class="quasar-tone-@(PhaseColor.ToString().ToLowerInvariant())">@PhaseText</h2>
-                <p class="d-block quasar-muted quasar-caption">Cluster Registry · @GatewayText</p>
-                <p class="d-block quasar-muted quasar-caption">World Authority · @WorldAuthorityText</p>
+                <p class="quasar-d-block quasar-muted quasar-caption">Cluster Registry · @GatewayText</p>
+                <p class="quasar-d-block quasar-muted quasar-caption">World Authority · @WorldAuthorityText</p>
             </div>
         </div>
         @if (Cluster.GoalOn)
@@ -105,14 +105,14 @@
     <table class="cluster-details-table quasar-server-table quasar-runtime-table">
         <tbody>
             <tr><th>Desired state</th><td>@(Cluster.GoalOn ? "On" : "Off")</td></tr>
-            <tr><th><MudTooltip Text="Quasar checks whether the cluster is running or stopped as requested and starts or stops its services when needed."><span tabindex="0">Automatic cluster control</span></MudTooltip></th><td>@ReconcileText</td></tr>
+            <tr><th><QuasarTooltip Text="Quasar checks whether the cluster is running or stopped as requested and starts or stops its services when needed."><span tabindex="0">Automatic cluster control</span></QuasarTooltip></th><td>@ReconcileText</td></tr>
             @if (GatewayOutput is { Length: > 0 } output)
             {
                 <tr><th>Last Cluster Registry process output</th><td><pre class="cluster-gateway-output">@string.Join('\n', output)</pre></td></tr>
             }
-            <tr><th><MudTooltip Text="Quasar.Host is the management service on the host machine. It starts, stops and monitors the cluster's processes."><span tabindex="0">Host management service</span></MudTooltip></th><td>@HostText</td></tr>
+            <tr><th><QuasarTooltip Text="Quasar.Host is the management service on the host machine. It starts, stops and monitors the cluster's processes."><span tabindex="0">Host management service</span></QuasarTooltip></th><td>@HostText</td></tr>
             <tr><th>Cluster Registry process</th><td>@GatewayExecutorText</td></tr>
-            <tr><th><MudTooltip Text="The Cluster Registry saves its coordination data as a snapshot and a log of later updates. This is separate from a world backup."><span tabindex="0">Saved coordination state</span></MudTooltip></th><td>@RegistryText</td></tr>
+            <tr><th><QuasarTooltip Text="The Cluster Registry saves its coordination data as a snapshot and a log of later updates. This is separate from a world backup."><span tabindex="0">Saved coordination state</span></QuasarTooltip></th><td>@RegistryText</td></tr>
         </tbody>
     </table>    </div>;
 
@@ -134,12 +134,12 @@
     private bool IsCleanlyStopped => Runtime?.Stopped == true;
     private bool RecoveryRequired => !Cluster.GoalOn && Runtime?.ReconcileState == "ConfigurationRequired";
     private string PhaseText => RecoveryRequired ? "Recovery required" : IsCleanlyStopped ? "Stopped" : _stale ? "Unavailable" : _status?.Phase.ToString() ?? "Unavailable";
-    private Color PhaseColor => RecoveryRequired ? Color.Error : _stale ? Color.Default : _status?.Health switch
+    private QuasarTone PhaseColor => RecoveryRequired ? QuasarTone.Error : _stale ? QuasarTone.Default : _status?.Health switch
     {
-        Admin.AdminHealth.Healthy => Color.Success,
-        Admin.AdminHealth.Warning => Color.Warning,
-        Admin.AdminHealth.Unhealthy => Color.Error,
-        _ => Color.Default,
+        Admin.AdminHealth.Healthy => QuasarTone.Success,
+        Admin.AdminHealth.Warning => QuasarTone.Warning,
+        Admin.AdminHealth.Unhealthy => QuasarTone.Error,
+        _ => QuasarTone.Default,
     };
     private string GatewayText => IsCleanlyStopped ? "Stopped" : _stale || _status is null ? "Unavailable" : "Online";
     private string PlayerText => _stale || _status is null ? "-" : $"{_status.Counts.ConnectedClients} connected";
@@ -159,12 +159,12 @@
         Admin.RecoveryReadinessState.NotReconstructible => "Complete recovery unavailable",
         _ => "Recovery status unavailable",
     };
-    private Color RecoveryColor => _recovery?.State switch
+    private QuasarTone RecoveryColor => _recovery?.State switch
     {
-        Admin.RecoveryReadinessState.Ready => Color.Success,
-        Admin.RecoveryReadinessState.AtRisk => Color.Warning,
-        Admin.RecoveryReadinessState.NotReconstructible => Color.Error,
-        _ => Color.Default,
+        Admin.RecoveryReadinessState.Ready => QuasarTone.Success,
+        Admin.RecoveryReadinessState.AtRisk => QuasarTone.Warning,
+        Admin.RecoveryReadinessState.NotReconstructible => QuasarTone.Error,
+        _ => QuasarTone.Default,
     };
     private string RecoveryDetail => _recovery switch
     {

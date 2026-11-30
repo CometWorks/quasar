@@ -1,5 +1,5 @@
 @namespace Quasar.Components.Shared
-@using MudBlazor.Utilities
+@using Quasar.Services
 
 <div class="quasar-color-field">
     <label for="@_inputId">@Label</label>
@@ -26,8 +26,8 @@
     private string? _lastValue;
     private string? _error;
 
-    private string PickerColor => MudColor.TryParse(Value, out var color)
-        ? color.ToString(MudColorOutputFormats.Hex)
+    private string PickerColor => QuasarColor.TryParse(Value, out var color)
+        ? color.ToHex()
         : "#000000";
 
     protected override void OnParametersSet()
@@ -41,16 +41,16 @@
 
     private async Task PickColorAsync(ChangeEventArgs args)
     {
-        var picked = new MudColor(args.Value?.ToString() ?? "#000000");
+        var picked = QuasarColor.ParseOr(args.Value?.ToString(), new QuasarColor(0, 0, 0));
         // The native picker edits RGB only. Keep an existing transparent hover's alpha.
-        var alpha = MudColor.TryParse(Value, out var current) ? current.A : 255;
-        await ApplyColorAsync(new MudColor(picked.R, picked.G, picked.B, alpha));
+        var alpha = QuasarColor.TryParse(Value, out var current) ? current.A : (byte)255;
+        await ApplyColorAsync(picked with { A = alpha });
     }
 
     private async Task EditColorAsync(ChangeEventArgs args)
     {
         _text = args.Value?.ToString() ?? string.Empty;
-        if (!MudColor.TryParse(_text, out var color))
+        if (!QuasarColor.TryParse(_text, out var color))
         {
             _error = "Enter a valid color, for example #00c0fd or #00c0fd33.";
             await ValidityChanged.InvokeAsync(false);
@@ -59,10 +59,10 @@
         await ApplyColorAsync(color);
     }
 
-    private async Task ApplyColorAsync(MudColor color)
+    private async Task ApplyColorAsync(QuasarColor color)
     {
         _error = null;
-        _text = color.ToString(color.A == 255 ? MudColorOutputFormats.Hex : MudColorOutputFormats.HexA);
+        _text = color.ToShortestHex();
         await ValidityChanged.InvokeAsync(true);
         await ValueChanged.InvokeAsync(_text);
     }

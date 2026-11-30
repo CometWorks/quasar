@@ -1,3 +1,6 @@
+using Quasar.Ui;
+using Quasar.Components.Shared;
+using Quasar.Client.Ui;
 using System.Reflection;
 using Bunit;
 using Bunit.TestDoubles;
@@ -5,8 +8,6 @@ using Magnetar.Protocol.Runtime;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using MudBlazor;
-using MudBlazor.Services;
 using Quasar.Components.Pages;
 using Quasar.Client.Components;
 using Quasar.Services;
@@ -37,11 +38,10 @@ public sealed class NewServerDialogTests : IDisposable
     {
         await using var context = CreateContext();
         using var catalog = new DedicatedServerCatalog(NullLogger<DedicatedServerCatalog>.Instance);
-        var dialogs = context.Services.GetRequiredService<IDialogService>();
-        var references = new List<IDialogReference>();
-        dialogs.DialogInstanceAddedAsync += reference => { references.Add(reference); return Task.CompletedTask; };
-        var provider = context.Render<MudDialogProvider>();
-        await provider.InvokeAsync(() => dialogs.ShowAsync<NewServerDialog>("New server", new DialogParameters<NewServerDialog>
+        var dialogs = context.Services.GetRequiredService<IQuasarDialogService>();
+        IQuasarDialogReference reference = null!;
+        var provider = context.Render<QuasarDialogHost>();
+        await provider.InvokeAsync(async () => reference = await dialogs.ShowAsync<NewServerDialog>("New server", new QuasarDialogParameters<NewServerDialog>
         {
             { p => p.CanCreate, true }, { p => p.CanManageCluster, true }, { p => p.WorkerLinux, OperatingSystem.IsLinux() }
         }));
@@ -50,14 +50,14 @@ public sealed class NewServerDialogTests : IDisposable
         Assert.Equal(unavailableCluster, selected.HasAttribute("disabled"));
         if (unavailableCluster)
         {
-            var clusterButton = provider.FindComponents<MudButton>().Single(b => b.Find("button").TextContent.Trim() == "Cluster");
+            var clusterButton = provider.FindComponents<QuasarButton>().Single(b => b.Find("button").TextContent.Trim() == "Cluster");
             await provider.InvokeAsync(() => clusterButton.Instance.OnClick.InvokeAsync(new()));
             Assert.Single(provider.FindComponents<NewServerDialog>());
             await provider.FindAll("button").Single(b => b.TextContent.Trim() == "Cancel").ClickAsync();
         }
         else await selected.ClickAsync();
 
-        var result = await Assert.Single(references).Result;
+        var result = await reference.Result;
         if (unavailableCluster || choice == "Cancel")
             Assert.True(result!.Canceled);
         else
@@ -71,8 +71,8 @@ public sealed class NewServerDialogTests : IDisposable
     public async Task ChoicesRespectTheirOwnPermissions(string policy, string visible, string hidden)
     {
         await using var context = CreateContext(policy);
-        var provider = context.Render<MudDialogProvider>();
-        await provider.InvokeAsync(() => context.Services.GetRequiredService<IDialogService>().ShowAsync<NewServerDialog>("New server", new DialogParameters<NewServerDialog> {
+        var provider = context.Render<QuasarDialogHost>();
+        await provider.InvokeAsync(() => context.Services.GetRequiredService<IQuasarDialogService>().ShowAsync<NewServerDialog>("New server", new QuasarDialogParameters<NewServerDialog> {
             { p => p.CanCreate, policy == QuasarPolicyNames.CanEditServers },
             { p => p.CanManageCluster, policy == QuasarPolicyNames.ClusterManage },
             { p => p.WorkerLinux, OperatingSystem.IsLinux() }
@@ -87,7 +87,7 @@ public sealed class NewServerDialogTests : IDisposable
     private static BunitContext CreateContext(params string[] policies)
     {
         var context = new QuasarBunitContext();
-        context.Services.AddMudServices();
+        context.Services.AddQuasarUi();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         var auth = context.AddAuthorization();
         auth.SetAuthorized("operator");

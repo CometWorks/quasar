@@ -12,16 +12,16 @@
 @inject IJSRuntime JS
 @inject ViewerTimeZone ViewerTime
 @inject NavigationManager Navigation
-@inject IDialogService DialogService
-@inject ISnackbar Snackbar
+@inject IQuasarDialogService DialogService
+@inject IQuasarToastService Toasts
 <PageTitle>Fleet overview</PageTitle>
-@if (_error is not null) { <MudAlert Severity="Severity.Error">@_error <button class="quasar-button" @onclick="Refresh">Retry</button></MudAlert> }
-@if (_data is null && _error is null) { <MudProgressLinear Indeterminate="true" aria-label="Loading fleet" /> }
+@if (_error is not null) { <QuasarInlineNotice Severity="QuasarSeverity.Error" Variant="QuasarInlineNoticeVariant.Text">@_error <button class="quasar-button" @onclick="Refresh">Retry</button></QuasarInlineNotice> }
+@if (_data is null && _error is null) { <QuasarProgress Label="Loading fleet" Indeterminate="true" /> }
 @if (_data is {} data)
 {
 @if (ShowDataHandlingConsentPrompt)
 {
-    <section class=" mb-4 quasar-panel quasar-section">
+    <section class=" quasar-mb-4 quasar-panel quasar-section">
         <div class="quasar-stack">
             <div class="quasar-row quasar-between">
                 <div class="setup-wizard-copy quasar-stack">
@@ -63,7 +63,7 @@
 
 @if (data.HealthDisabled)
 {
-    <div class="mb-4 quasar-notice quasar-notice-info" role="status">
+    <div class="quasar-mb-4 quasar-notice quasar-notice-info" role="status">
         Health monitoring disabled for this Quasar instance (development mode or configuration).
     </div>
 }
@@ -74,7 +74,7 @@
     var deployed = cluster?.Deployed == true;
     var destination = deployed ? $"clusters/{Uri.EscapeDataString(cluster!.UniqueName)}"
         : cluster is not null ? $"clusters/new?resume={Uri.EscapeDataString(cluster.UniqueName)}" : "clusters/new";
-    <section class="quasar-panel quasar-section mb-6">
+    <section class="quasar-panel quasar-section quasar-mb-6">
         <div class="quasar-stack">
             <h2>First Setup · Cluster</h2>
             <p>@(deployed ? "Your cluster is deployed. Open its controls to review and start it, then close setup when you are finished." : "Continue guided cluster setup to configure and deploy your cluster.")</p>
@@ -88,7 +88,7 @@
 
 @if (ShowSetupWizard)
 {
-    <section class=" mb-6 quasar-panel quasar-section">
+    <section class=" quasar-mb-6 quasar-panel quasar-section">
         <div class="quasar-stack">
             <div class="quasar-row quasar-between">
                 <div>
@@ -116,7 +116,7 @@
                             <div class="setup-wizard-copy quasar-stack">
                                 <div class="quasar-row">
                                     <h3>Create world template</h3>
-                                    <span class="quasar-status quasar-tone-@((SetupWorldTemplate is not null ? Color.Success : Color.Warning).ToString().ToLowerInvariant())">
+                                    <span class="quasar-status quasar-tone-@((SetupWorldTemplate is not null ? QuasarTone.Success : QuasarTone.Warning).ToString().ToLowerInvariant())">
                                         @(SetupWorldTemplate is not null ? "Done" : "Required")
                                     </span>
                                 </div>
@@ -133,7 +133,7 @@
                             </div>
 
                             <div class="setup-wizard-actions quasar-row">
-                                <button class="quasar-button quasar-tone-@((SetupWorldTemplate is not null ? Color.Default : Color.Primary).ToString().ToLowerInvariant())" type="button" disabled="@(!IsDedicatedServerAvailable)" @onclick="OpenSetupWorldTemplateDialogAsync"><QuasarIcon Icon="@QuasarIcons.Public" />
+                                <button class="quasar-button quasar-tone-@((SetupWorldTemplate is not null ? QuasarTone.Default : QuasarTone.Primary).ToString().ToLowerInvariant())" type="button" disabled="@(!IsDedicatedServerAvailable)" @onclick="OpenSetupWorldTemplateDialogAsync"><QuasarIcon Icon="@QuasarIcons.Public" />
                                     @(SetupWorldTemplate is not null ? "Choose Another World" : "Choose DS World")
                                 </button>
                             </div>
@@ -162,7 +162,7 @@
                             <div class="setup-wizard-copy quasar-stack">
                                 <div class="quasar-row">
                                     <h3>Create matching config profile</h3>
-                                    <span class="quasar-status quasar-tone-@((SetupConfigProfile is not null ? Color.Success : Color.Warning).ToString().ToLowerInvariant())">
+                                    <span class="quasar-status quasar-tone-@((SetupConfigProfile is not null ? QuasarTone.Success : QuasarTone.Warning).ToString().ToLowerInvariant())">
                                         @(SetupConfigProfile is not null ? "Done" : "Required")
                                     </span>
                                 </div>
@@ -179,7 +179,7 @@
                             </div>
 
                             <div class="setup-wizard-actions quasar-row">
-                                <button class="quasar-button quasar-tone-@((SetupConfigProfile is not null ? Color.Default : Color.Primary).ToString().ToLowerInvariant())" type="button" @onclick="OpenSetupConfigProfileDialogAsync"><QuasarIcon Icon="@QuasarIcons.Tune" />
+                                <button class="quasar-button quasar-tone-@((SetupConfigProfile is not null ? QuasarTone.Default : QuasarTone.Primary).ToString().ToLowerInvariant())" type="button" @onclick="OpenSetupConfigProfileDialogAsync"><QuasarIcon Icon="@QuasarIcons.Tune" />
                                     @(SetupConfigProfile is not null ? "Review Config Profile" : "Create From World")
                                 </button>
                             </div>
@@ -203,7 +203,7 @@
                             <div class="setup-wizard-copy quasar-stack">
                                 <div class="quasar-row">
                                     <h3>Create server</h3>
-                                    <span class="quasar-status quasar-tone-@((ConfiguredServerCount > 0 ? Color.Success : Color.Warning).ToString().ToLowerInvariant())">
+                                    <span class="quasar-status quasar-tone-@((ConfiguredServerCount > 0 ? QuasarTone.Success : QuasarTone.Warning).ToString().ToLowerInvariant())">
                                         @(ConfiguredServerCount > 0 ? "Done" : "Required")
                                     </span>
                                 </div>
@@ -220,7 +220,7 @@
                             </div>
 
                             <div class="setup-wizard-actions quasar-row">
-                                <button class="quasar-button quasar-tone-@((ConfiguredServerCount > 0 ? Color.Default : Color.Primary).ToString().ToLowerInvariant())" type="button" @onclick="OpenSetupCreateServerDialogAsync"><QuasarIcon Icon="@QuasarIcons.Storage" />
+                                <button class="quasar-button quasar-tone-@((ConfiguredServerCount > 0 ? QuasarTone.Default : QuasarTone.Primary).ToString().ToLowerInvariant())" type="button" @onclick="OpenSetupCreateServerDialogAsync"><QuasarIcon Icon="@QuasarIcons.Storage" />
                                     @(ConfiguredServerCount > 0 ? "Add Server" : "Create Server")
                                 </button>
                             </div>
@@ -257,7 +257,7 @@
                             <div class="setup-wizard-copy quasar-stack">
                                 <div class="quasar-row">
                                     <h3>Start server</h3>
-                                    <span class="quasar-status quasar-tone-@((RunningServerCount > 0 ? Color.Success : Color.Warning).ToString().ToLowerInvariant())">
+                                    <span class="quasar-status quasar-tone-@((RunningServerCount > 0 ? QuasarTone.Success : QuasarTone.Warning).ToString().ToLowerInvariant())">
                                         @(RunningServerCount > 0 ? "Done" : "Required")
                                     </span>
                                 </div>
@@ -307,7 +307,7 @@
                             <div class="setup-wizard-copy quasar-stack">
                                 <div class="quasar-row">
                                     <h3>Wait for Quasar.Agent</h3>
-                                    <span class="quasar-status quasar-tone-@((ConnectedAgentCount > 0 ? Color.Success : Color.Warning).ToString().ToLowerInvariant())">
+                                    <span class="quasar-status quasar-tone-@((ConnectedAgentCount > 0 ? QuasarTone.Success : QuasarTone.Warning).ToString().ToLowerInvariant())">
                                         @(ConnectedAgentCount > 0 ? "Done" : "Waiting")
                                     </span>
                                 </div>
@@ -366,14 +366,14 @@
 
                 @if (CurrentSetupStep > 0 || IsSetupStepComplete(CurrentSetupStep))
                 {
-                    <div class="mt-1 quasar-row">
+                    <div class="quasar-mt-1 quasar-row">
                         @if (CurrentSetupStep > 0)
                         {
                             <button class="quasar-button quasar-tone-default" type="button" @onclick="GoToPreviousSetupStep"><QuasarIcon Icon="@QuasarIcons.ArrowBack" />Back</button>
                         }
                         @if (CurrentSetupStep < 4 && IsSetupStepComplete(CurrentSetupStep))
                         {
-                            <button class="quasar-button quasar-button-primary" type="button" @onclick="GoToNextSetupStep"><QuasarIcon Icon="@Icons.Material.Filled.ArrowForward" TrustedMarkup="true" />Next</button>
+                            <button class="quasar-button quasar-button-primary" type="button" @onclick="GoToNextSetupStep"><QuasarIcon Icon="@QuasarIcons.ArrowForward" TrustedMarkup="true" />Next</button>
                         }
                     </div>
                 }
@@ -384,7 +384,7 @@
 
 @if (ProblemBanner is { } problemBanner)
 {
-    <div class="mb-4 quasar-notice quasar-notice-@(problemBanner.Severity.ToString().ToLowerInvariant())" role="status">
+    <div class="quasar-mb-4 quasar-notice quasar-notice-@(problemBanner.Severity.ToString().ToLowerInvariant())" role="status">
         <div class="quasar-row quasar-between">
             <p>@problemBanner.Message</p>
             @if (data.Control && !string.IsNullOrWhiteSpace(problemBanner.ClearErrorUniqueName))
@@ -399,7 +399,7 @@
 
 @if (ShouldShowRuntimeWarmup() && !(ShowSetupWizard && CurrentSetupStep == 0 && SetupWorldTemplate is null))
 {
-    <section class=" runtime-status mb-4 quasar-panel quasar-section">
+    <section class=" runtime-status quasar-mb-4 quasar-panel quasar-section">
         <div class="quasar-stack">
             <div class="quasar-row quasar-between">
                 <div class="runtime-status-copy quasar-stack">
@@ -797,18 +797,18 @@
         return false;
     }
 
-    private Color GetRuntimeWarmupColor()
+    private QuasarTone GetRuntimeWarmupColor()
     {
         var snapshot = RuntimeWarmupSnapshot;
         if (snapshot.Components.Any(IsRuntimeComponentActive))
-            return Color.Info;
+            return QuasarTone.Info;
 
         return snapshot.State switch
         {
-            ManagedRuntimeWarmupState.Complete => Color.Success,
-            ManagedRuntimeWarmupState.Failed => Color.Error,
-            ManagedRuntimeWarmupState.Running => Color.Info,
-            _ => Color.Default,
+            ManagedRuntimeWarmupState.Complete => QuasarTone.Success,
+            ManagedRuntimeWarmupState.Failed => QuasarTone.Error,
+            ManagedRuntimeWarmupState.Running => QuasarTone.Info,
+            _ => QuasarTone.Default,
         };
     }
 
@@ -842,14 +842,14 @@
             or ManagedRuntimeComponentState.Downloading
             or ManagedRuntimeComponentState.Installing;
 
-    private static Color GetRuntimeComponentColor(ManagedRuntimeComponentSnapshot component) => component.State switch
+    private static QuasarTone GetRuntimeComponentColor(ManagedRuntimeComponentSnapshot component) => component.State switch
     {
-        ManagedRuntimeComponentState.Ready => Color.Success,
-        ManagedRuntimeComponentState.Failed => Color.Error,
-        ManagedRuntimeComponentState.Downloading => Color.Info,
-        ManagedRuntimeComponentState.Installing => Color.Info,
-        ManagedRuntimeComponentState.Checking => Color.Info,
-        _ => Color.Default,
+        ManagedRuntimeComponentState.Ready => QuasarTone.Success,
+        ManagedRuntimeComponentState.Failed => QuasarTone.Error,
+        ManagedRuntimeComponentState.Downloading => QuasarTone.Info,
+        ManagedRuntimeComponentState.Installing => QuasarTone.Info,
+        ManagedRuntimeComponentState.Checking => QuasarTone.Info,
+        _ => QuasarTone.Default,
     };
 
     private static string GetRuntimeComponentLabel(ManagedRuntimeComponentSnapshot component) => component.State switch
@@ -893,15 +893,15 @@
     private FleetRow Row(string id) => Servers.First(r=>r.UniqueName == id);
     private string GetSetupRuntimeSummary(string id) => Row(id).Message;
     private string GetSetupStateText(string id) => Row(id).State.ToLowerInvariant();
-    private Color GetSetupStateColor(string id) => Row(id).Active ? Color.Success : Color.Default;
+    private QuasarTone GetSetupStateColor(string id) => Row(id).Active ? QuasarTone.Success : QuasarTone.Default;
     private string GetSetupAgentText(string id) => Row(id).Connected ? "attached" : "waiting";
-    private Color GetSetupAgentColor(string id) => Row(id).Connected ? Color.Success : Color.Warning;
-    private (Severity Severity,string Message,string? ClearErrorUniqueName)? ProblemBanner
+    private QuasarTone GetSetupAgentColor(string id) => Row(id).Connected ? QuasarTone.Success : QuasarTone.Warning;
+    private (QuasarSeverity Severity,string Message,string? ClearErrorUniqueName)? ProblemBanner
     {
         get
         {
             var row=Servers.FirstOrDefault(r=>r.State is "Crashed" or "Faulted") ?? Servers.FirstOrDefault(r=>r.Health == "Unhealthy") ?? Servers.FirstOrDefault(r=>r.Health == "Warning");
-            return row is null ? null : (row.Health == "Warning" ? Severity.Warning : Severity.Error,$"{row.DisplayName}: {row.Message}",row.State is "Crashed" or "Faulted" ? row.UniqueName : null);
+            return row is null ? null : (row.Health == "Warning" ? QuasarSeverity.Warning : QuasarSeverity.Error,$"{row.DisplayName}: {row.Message}",row.State is "Crashed" or "Faulted" ? row.UniqueName : null);
         }
     }
     protected override async Task OnInitializedAsync()
@@ -936,7 +936,7 @@
     private async Task Run(string operation,object input)
     {
         try { await Sdk.RequestAsync<JsonElement>(operation,input); await Refresh(); }
-        catch (Exception e) { Snackbar.Add(e.Message,Severity.Error); }
+        catch (Exception e) { Toasts.Add(e.Message,QuasarSeverity.Error); }
     }
     private Task StartAsync(string id) => Run("servers.start",new {uniqueName=id});
     private Task ClearErrorStatusAsync(string id) => Run("fleet.clear",new {uniqueName=id});
@@ -951,7 +951,7 @@
     private async Task OpenWorld(bool profile)
     {
         try { _worlds=await Sdk.RequestAsync<WorldInventory>("worlds.inventory"); _profileForm=profile; _worldForm=true; }
-        catch(Exception e) { Snackbar.Add(e.Message,Severity.Error); }
+        catch(Exception e) { Toasts.Add(e.Message,QuasarSeverity.Error); }
     }
     private void CloseWorld() => _worldForm=false;
     private async Task WorldSavedAsync(WorldSaved result)
@@ -968,7 +968,7 @@
         try
         {
             await SetFirstSetupFlowAsync(startInImport ? FirstSetupFlow.Import : FirstSetupFlow.Choice);
-            var parameters=new DialogParameters<ImportExistingServerDialog>
+            var parameters=new QuasarDialogParameters<ImportExistingServerDialog>
             {
                 {d=>d.OfferCreateNew,offerCreateNew}, {d=>d.StartInImport,startInImport},
                 {d=>d.OfferCluster,_data.Linux && _data.ClusterManage},
@@ -976,14 +976,14 @@
                 {d=>d.ImportCompleted, EventCallback.Factory.Create<string>(this,async id=>{_setupWorldTemplateId=id; _setupStepOverride=null;await SetFirstSetupFlowAsync(FirstSetupFlow.SingleMagnetar);})},
             };
             var dialog=await DialogService.ShowAsync<ImportExistingServerDialog>(offerCreateNew ? "Set Up First Server" : "Import Existing Server",parameters,
-                new DialogOptions{CloseOnEscapeKey=false,BackdropClick=false,FullWidth=true,MaxWidth=MaxWidth.Large});
+                new QuasarDialogOptions{CloseOnEscapeKey=false,BackdropClick=false,FullWidth=true,MaxWidth=QuasarDialogWidth.Large});
             var result=await dialog.Result;
             if (_disposed) return;
             if(result?.Data is ImportExistingServerDialog.DialogOutcome outcome && !result.Canceled)
             {
                 if(outcome.StartClusterSetup) { await SetFirstSetupFlowAsync(FirstSetupFlow.Cluster); Navigation.NavigateTo("clusters/new");return; }
                 if(outcome.StartNewSetup) { _setupStepOverride=null;await SetFirstSetupFlowAsync(FirstSetupFlow.SingleMagnetar);StateHasChanged();return; }
-                if(outcome.ImportedServerName is {} name) Snackbar.Add($"Imported server '{name}'. Review it before starting.",Severity.Success);
+                if(outcome.ImportedServerName is {} name) Toasts.Add($"Imported server '{name}'. Review it before starting.",QuasarSeverity.Success);
             }
             await HideSetupWizard(); await Refresh(); StateHasChanged();
         }
@@ -993,8 +993,8 @@
     {
         if (_data is null) return;
         var selection = await DialogService.ShowAsync<NewServerDialog>("New server",
-            new DialogParameters<NewServerDialog> { { p => p.WorkerLinux, _data.Linux }, { p => p.CanCreate, _data.EditServers }, { p => p.CanManageCluster, _data.ClusterManage } },
-            new DialogOptions { FullWidth = true, MaxWidth = MaxWidth.Medium, CloseOnEscapeKey = true });
+            new QuasarDialogParameters<NewServerDialog> { { p => p.WorkerLinux, _data.Linux }, { p => p.CanCreate, _data.EditServers }, { p => p.CanManageCluster, _data.ClusterManage } },
+            new QuasarDialogOptions { FullWidth = true, MaxWidth = QuasarDialogWidth.Medium, CloseOnEscapeKey = true });
         var result = await selection.Result;
         if (result is not { Canceled: false, Data: NewServerDialog.ServerKind kind }) return;
         if (kind == NewServerDialog.ServerKind.Cluster && _data.ClusterManage && _data.Linux)
@@ -1005,8 +1005,8 @@
     private Task OpenSetupCreateServerDialogAsync() => OpenEditor(SetupConfigProfile?.Id ?? "",SetupWorldTemplate?.Id ?? "");
     private async Task OpenEditor(string profile,string template)
     {
-        var dialog=await DialogService.ShowAsync<FleetServerEditor>("Create Server",new DialogParameters<FleetServerEditor> { { d=>d.InitialProfile,profile },{ d=>d.InitialTemplate,template } },
-            new DialogOptions { FullWidth=true,MaxWidth=MaxWidth.Large, CloseOnEscapeKey=true });
+        var dialog=await DialogService.ShowAsync<FleetServerEditor>("Create Server",new QuasarDialogParameters<FleetServerEditor> { { d=>d.InitialProfile,profile },{ d=>d.InitialTemplate,template } },
+            new QuasarDialogOptions { FullWidth=true,MaxWidth=QuasarDialogWidth.Large, CloseOnEscapeKey=true });
         if(await dialog.Result is {Canceled:false}) await Refresh();
     }
 }

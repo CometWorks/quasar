@@ -582,11 +582,13 @@ prefix. With the variable unset, the fixture exercises the HTTPS fallback.
 
 ### Table row identity regression tests
 
-MudTable keys each row by its item. A table fed fresh copies on every render
-recreates every row and its tooltip and menu popovers, and Firefox froze under
-that churn (QSR-16). Feed tables stable instances: `StableRows<T>` for catalog
-copies that rarely change, or key-based equality on a page's own row type when
-rows change on most updates, like the Players page's `KnownPlayerView`.
+A table fed fresh copies on every render must not recreate every row and its
+tooltip and menu popovers; Firefox froze under that churn with the old Mud table
+(QSR-16). `QuasarTable<T>` matches rows by position unless `RowKey` is set, so set
+`RowKey` when rows can reorder. Keep feeding tables stable instances:
+`StableRows<T>` for catalog copies that rarely change, or key-based equality on a
+page's own row type when rows change on most updates, like the Players page's
+`KnownPlayerView`.
 
 Run `dotnet test Quasar.Tests/Quasar.Tests.csproj --filter 'FullyQualifiedName~StableRowsTests|FullyQualifiedName~WorldTemplateRowsSurviveRerenders|FullyQualifiedName~LiveUpdatesKeepPlayerRowsAndTheirPopovers'`
 to check that unchanged rows keep their components across re-renders and live

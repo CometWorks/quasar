@@ -1,3 +1,6 @@
+using Quasar.Ui;
+using Quasar.Components.Shared;
+using Quasar.Client.Ui;
 using Quasar.Client.Components;
 using System.Reflection;
 using Microsoft.AspNetCore.Components.Forms;
@@ -8,8 +11,6 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.JSInterop;
-using MudBlazor;
-using MudBlazor.Services;
 using Quasar.Components.Pages;
 using Quasar.Client.Formatting;
 using Quasar.Models;
@@ -36,12 +37,16 @@ public sealed class FirstSetupTests : IDisposable
     {
         await using (var context = Context(clusterPermission))
         {
-            var provider = context.Render<MudDialogProvider>();
+            var provider = context.Render<QuasarDialogHost>();
             var page = context.Render<Home>();
             await provider.WaitForAssertionAsync(() => Assert.Contains("Set Up First Server", provider.Markup));
             Assert.Equal(OperatingSystem.IsLinux() && clusterPermission,
                 provider.FindAll("button").Any(b => b.TextContent.Trim() == "Cluster"));
-            await provider.Find(".mud-overlay").ClickAsync();
+            // The browser ignores backdrop clicks and Escape when the host shows the dialog with them off.
+            var show = context.JSInterop.Invocations.Last(call => call.Identifier == "quasarUi.dialogs.show");
+            var behavior = System.Text.Json.JsonSerializer.SerializeToElement(show.Arguments[1]);
+            Assert.False(behavior.GetProperty("backdropClick").GetBoolean());
+            Assert.False(behavior.GetProperty("closeOnEscapeKey").GetBoolean());
             Assert.Single(provider.FindComponents<ImportExistingServerDialog>());
 
             // Circuit/page teardown can cancel a modal; that is not a user dismissal.
@@ -51,14 +56,14 @@ public sealed class FirstSetupTests : IDisposable
         }
         await using (var context = Context(clusterPermission))
         {
-            var provider = context.Render<MudDialogProvider>();
+            var provider = context.Render<QuasarDialogHost>();
             context.Render<Home>();
             await provider.WaitForAssertionAsync(() => Assert.Contains("Set Up First Server", provider.Markup));
             await provider.FindAll("button").Single(b => b.TextContent.Trim() == "Skip setup").ClickAsync();
         }
         await using (var context = Context(clusterPermission))
         {
-            var provider = context.Render<MudDialogProvider>();
+            var provider = context.Render<QuasarDialogHost>();
             var page = context.Render<Home>();
             Assert.Empty(provider.FindComponents<ImportExistingServerDialog>());
             var reopening = page.FindAll("button").Single(b => b.TextContent.Trim() == "Setup guide").ClickAsync();
@@ -73,7 +78,7 @@ public sealed class FirstSetupTests : IDisposable
     {
         await using (var context = Context())
         {
-            var provider = context.Render<MudDialogProvider>();
+            var provider = context.Render<QuasarDialogHost>();
             var page = context.Render<Home>();
             await provider.WaitForAssertionAsync(() => Assert.Contains("Single Magnetar", provider.Markup));
             await provider.FindAll("button").Single(b => b.TextContent.Trim() == "Single Magnetar").ClickAsync();
@@ -83,7 +88,7 @@ public sealed class FirstSetupTests : IDisposable
         }
         await using (var context = Context())
         {
-            var provider = context.Render<MudDialogProvider>();
+            var provider = context.Render<QuasarDialogHost>();
             var page = context.Render<Home>();
             await page.WaitForAssertionAsync(() => Assert.Contains("First Setup", page.Markup));
             Assert.Empty(provider.FindComponents<ImportExistingServerDialog>());
@@ -92,7 +97,7 @@ public sealed class FirstSetupTests : IDisposable
         }
         await using (var context = Context())
         {
-            var provider = context.Render<MudDialogProvider>();
+            var provider = context.Render<QuasarDialogHost>();
             var page = context.Render<Home>();
             Assert.DoesNotContain("<h2>First Setup</h2>", page.Markup);
             Assert.Empty(provider.FindComponents<ImportExistingServerDialog>());
@@ -104,7 +109,7 @@ public sealed class FirstSetupTests : IDisposable
     {
         await using (var context = Context())
         {
-            var provider = context.Render<MudDialogProvider>();
+            var provider = context.Render<QuasarDialogHost>();
             var page = context.Render<Home>();
             await provider.WaitForAssertionAsync(() => Assert.Contains("Import Existing Server", provider.Markup));
             await provider.FindAll("button").Single(b => b.TextContent.Trim() == "Import Existing Server").ClickAsync();
@@ -114,7 +119,7 @@ public sealed class FirstSetupTests : IDisposable
         }
         await using (var context = Context())
         {
-            var provider = context.Render<MudDialogProvider>();
+            var provider = context.Render<QuasarDialogHost>();
             context.Render<Home>();
             await provider.WaitForAssertionAsync(() => Assert.Contains("What currently runs this server?", provider.Markup));
             await provider.FindAll("button").Single(b => b.TextContent.Trim() == "Cancel").ClickAsync();
@@ -127,7 +132,7 @@ public sealed class FirstSetupTests : IDisposable
         if (!OperatingSystem.IsLinux()) return;
         await using (var context = Context())
         {
-            var provider = context.Render<MudDialogProvider>();
+            var provider = context.Render<QuasarDialogHost>();
             context.Render<Home>();
             await provider.WaitForAssertionAsync(() => Assert.Contains("Single Magnetar", provider.Markup));
             await provider.FindAll("button").Single(b => b.TextContent.Trim() == "Cluster").ClickAsync();
@@ -135,7 +140,7 @@ public sealed class FirstSetupTests : IDisposable
         }
         await using (var context = Context())
         {
-            var provider = context.Render<MudDialogProvider>();
+            var provider = context.Render<QuasarDialogHost>();
             var page = context.Render<Home>();
             await page.WaitForAssertionAsync(() => Assert.Contains("First Setup · Cluster", page.Markup));
             Assert.Equal("clusters/new", page.Find("a.quasar-button-primary").GetAttribute("href"));
@@ -149,7 +154,7 @@ public sealed class FirstSetupTests : IDisposable
     {
         await using (var context = Context())
         {
-            var provider = context.Render<MudDialogProvider>();
+            var provider = context.Render<QuasarDialogHost>();
             var page = context.Render<Home>();
             await provider.WaitForAssertionAsync(() => Assert.Contains("Import Existing Server", provider.Markup));
             await provider.FindAll("button").Single(b => b.TextContent.Trim() == "Import Existing Server").ClickAsync();
@@ -164,7 +169,7 @@ public sealed class FirstSetupTests : IDisposable
         }
         await using (var context = Context())
         {
-            var provider = context.Render<MudDialogProvider>();
+            var provider = context.Render<QuasarDialogHost>();
             var page = context.Render<Home>();
             await page.WaitForAssertionAsync(() => Assert.Contains("First Setup", page.Markup));
             Assert.Empty(provider.FindComponents<ImportExistingServerDialog>());
@@ -176,7 +181,7 @@ public sealed class FirstSetupTests : IDisposable
     {
         await using (var context = Context())
         {
-            var provider = context.Render<MudDialogProvider>();
+            var provider = context.Render<QuasarDialogHost>();
             context.Render<Home>();
             await provider.WaitForAssertionAsync(() => Assert.Contains("Single Magnetar", provider.Markup));
             await provider.FindAll("button").Single(b => b.TextContent.Trim() == "Single Magnetar").ClickAsync();
@@ -184,14 +189,14 @@ public sealed class FirstSetupTests : IDisposable
         await using (var context = Context())
         {
             context.Services.GetRequiredService<BunitAuthorizationContext>().SetPolicies(QuasarPolicyNames.CanView);
-            var provider = context.Render<MudDialogProvider>();
+            var provider = context.Render<QuasarDialogHost>();
             var page = context.Render<Home>();
             Assert.DoesNotContain("<h2>First Setup</h2>", page.Markup);
             Assert.Empty(provider.FindComponents<ImportExistingServerDialog>());
         }
         await using (var context = Context())
         {
-            context.Render<MudDialogProvider>();
+            context.Render<QuasarDialogHost>();
             var page = context.Render<Home>();
             await page.WaitForAssertionAsync(() => Assert.Contains("First Setup", page.Markup));
         }
@@ -208,7 +213,7 @@ public sealed class FirstSetupTests : IDisposable
             var world = await context.Services.GetRequiredService<QuasarWorldTemplateCatalog>().ImportAsync("Setup world", "", source);
             await context.Services.GetRequiredService<QuasarConfigProfileCatalog>().UpsertAsync(new()
                 { ConfigProfileId = "setup", Name = "Setup", SourceWorldTemplateId = world.WorldTemplateId });
-            var provider = context.Render<MudDialogProvider>();
+            var provider = context.Render<QuasarDialogHost>();
             var page = context.Render<Home>();
             await provider.WaitForAssertionAsync(() => Assert.Contains("Single Magnetar", provider.Markup));
             await provider.FindAll("button").Single(b => b.TextContent.Trim() == "Single Magnetar").ClickAsync();
@@ -218,7 +223,7 @@ public sealed class FirstSetupTests : IDisposable
         }
         await using (var context = Context())
         {
-            context.Render<MudDialogProvider>();
+            context.Render<QuasarDialogHost>();
             var page = context.Render<Home>();
             await page.WaitForAssertionAsync(() => Assert.Contains("Step 2 of 5", page.Markup));
             await page.FindAll("button").Single(b => b.TextContent.Trim() == "Next").ClickAsync();
@@ -378,10 +383,9 @@ public sealed class FirstSetupTests : IDisposable
     public async Task ExistingServerZipWorksFromFirstSetupAndStandaloneImport(bool firstSetup, ExistingServerKind kind)
     {
         await using var context = Context();
-        context.Render<MudPopoverProvider>();
-        var dialogs = context.Render<MudDialogProvider>();
-        await dialogs.InvokeAsync(() => context.Services.GetRequiredService<IDialogService>().ShowAsync<ImportExistingServerDialog>("Import",
-            new DialogParameters { [nameof(ImportExistingServerDialog.OfferCreateNew)] = firstSetup }));
+        var dialogs = context.Render<QuasarDialogHost>();
+        await dialogs.InvokeAsync(() => context.Services.GetRequiredService<IQuasarDialogService>().ShowAsync<ImportExistingServerDialog>("Import",
+            new QuasarDialogParameters { [nameof(ImportExistingServerDialog.OfferCreateNew)] = firstSetup }));
         if (firstSetup)
             await dialogs.FindAll("button").Single(button => button.TextContent.Trim() == "Import Existing Server").ClickAsync(new());
         await dialogs.FindAll("button").Single(button => button.TextContent.Trim() == (kind == ExistingServerKind.Torch ? "Torch" : "Vanilla Dedicated Server")).ClickAsync(new());
@@ -417,9 +421,8 @@ public sealed class FirstSetupTests : IDisposable
     public async Task ExistingServerFolderStillRequiresStoppedConfirmation()
     {
         await using var context = Context();
-        context.Render<MudPopoverProvider>();
-        var dialogs = context.Render<MudDialogProvider>();
-        await dialogs.InvokeAsync(() => context.Services.GetRequiredService<IDialogService>().ShowAsync<ImportExistingServerDialog>("Import"));
+        var dialogs = context.Render<QuasarDialogHost>();
+        await dialogs.InvokeAsync(() => context.Services.GetRequiredService<IQuasarDialogService>().ShowAsync<ImportExistingServerDialog>("Import"));
         await dialogs.FindAll("button").Single(button => button.TextContent.Trim() == "Vanilla Dedicated Server").ClickAsync(new());
         await dialogs.FindAll("button").Single(button => button.TextContent.Trim() == "Next").ClickAsync(new());
         string source = Path.Combine(_root, "source-server");
@@ -446,8 +449,8 @@ public sealed class FirstSetupTests : IDisposable
     public async Task CancelingOrSwitchingServerZipSourceRemovesUploadedFiles(bool switchSource)
     {
         await using var context = Context();
-        var dialogs = context.Render<MudDialogProvider>();
-        await dialogs.InvokeAsync(() => context.Services.GetRequiredService<IDialogService>().ShowAsync<ImportExistingServerDialog>("Import"));
+        var dialogs = context.Render<QuasarDialogHost>();
+        await dialogs.InvokeAsync(() => context.Services.GetRequiredService<IQuasarDialogService>().ShowAsync<ImportExistingServerDialog>("Import"));
         await dialogs.FindAll("button").Single(button => button.TextContent.Trim() == "Vanilla Dedicated Server").ClickAsync(new());
         await dialogs.FindAll("button").Single(button => button.TextContent.Trim() == "Next").ClickAsync(new());
         await dialogs.FindAll("button").Single(button => button.TextContent.Trim() == "Upload ZIP").ClickAsync(new());
@@ -522,7 +525,7 @@ public sealed class FirstSetupTests : IDisposable
     private OperationsBrowserContext Context(bool clusterPermission = true, ClusterGatewayClient? playerGateway = null)
     {
         var context = new OperationsBrowserContext(new StorageRuntime(_storage));
-        context.Services.AddMudServices();
+        context.Services.AddQuasarUi();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         var auth = context.AddAuthorization();
         context.Services.AddSingleton(auth);

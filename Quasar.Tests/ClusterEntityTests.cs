@@ -1,3 +1,6 @@
+using Quasar.Client.Ui;
+using Quasar.Ui;
+using Quasar.Components.Shared;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
@@ -13,8 +16,6 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting.Internal;
 using Microsoft.Extensions.Logging.Abstractions;
-using MudBlazor;
-using MudBlazor.Services;
 using Quasar.Components.Pages;
 using Quasar.Models;
 using Quasar.Services;
@@ -122,7 +123,7 @@ public sealed class ClusterEntityTests
             .AddInMemoryCollection(new Dictionary<string, string?> { ["Quasar:ClusterCatalogPath"] = root }).Build());
         await clusters.CreateAsync(new("cluster", "Unified cluster", "http://gateway.test", ""), default);
         await using var context = new OperationsBrowserContext();
-        context.Services.AddMudServices();
+        context.Services.AddQuasarUi();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         var auth = context.AddAuthorization();
         auth.SetAuthorized("viewer");
@@ -137,7 +138,6 @@ public sealed class ClusterEntityTests
         context.Services.AddSingleton(new QuasarRoleMapper(new QuasarAuthOptions(), null!));
         context.Services.AddSingleton(QuasarUiPluginCatalog.Create(new ConfigurationBuilder().Build(),
             new HostingEnvironment { ContentRootPath = root }, loadPluginAssemblies: false));
-        context.Render<MudPopoverProvider>();
         var page = context.Render<Quasar.Client.Components.EntitiesView>();
         if (excluded)
         {
@@ -146,7 +146,7 @@ public sealed class ClusterEntityTests
             return;
         }
         await page.WaitForAssertionAsync(() => Assert.Equal(2, page.FindAll("tbody tr").Count));
-        var targets = page.FindComponents<MudSelectItem<string>>().Select(option => option.Instance.Value!).Where(value => value.StartsWith("cluster:") || value.StartsWith("agent:")).ToArray();
+        var targets = page.FindComponents<QuasarSelectItem<string>>().Select(option => option.Instance.Value!).Where(value => value.StartsWith("cluster:") || value.StartsWith("agent:")).ToArray();
         Assert.Equal(["cluster:cluster"], targets);
         Assert.DoesNotContain("epoch", page.Markup);
         Assert.DoesNotContain("Delete entity", page.Markup);
@@ -198,32 +198,40 @@ public sealed class ClusterEntityTests
         var auth = context.AddAuthorization();
         auth.SetAuthorized("editor");
         auth.SetPolicies(QuasarPolicyNames.CanView, QuasarPolicyNames.ClusterQuery, QuasarPolicyNames.CanControlServers, QuasarPolicyNames.ClusterManage);
-        var popovers = context.Render<MudPopoverProvider>();
-        var dialogs = context.Render<MudDialogProvider>();
+        var dialogs = context.Render<QuasarDialogHost>();
         var page = context.Render<Quasar.Client.Components.EntitiesView>();
         await page.WaitForAssertionAsync(() => Assert.Equal(2, page.FindAll("tbody tr").Count));
         IReadOnlyList<ServerCommandEnvelope> Actions() => fixture.Commands.Where(command => command.CommandType == ServerCommandType.EntityAction).ToArray();
-        AngleSharp.Dom.IElement Item(string label) => popovers.FindAll(".mud-popover-open .mud-menu-item").Single(item => item.TextContent.Trim() == label);
+        // Every native menu is in the DOM; the browser shows the one whose trigger was clicked.
+        string? openMenu = null;
+        AngleSharp.Dom.IElement Item(string label) =>
+            page.FindAll($"[id='{openMenu}'] .quasar-menu-item").Single(item => item.TextContent.Trim() == label);
         // Find and click in one renderer turn: the table re-renders after async handlers, and an
         // element found before that render points at a removed event handler.
         Task Click(Func<AngleSharp.Dom.IElement> find, Microsoft.AspNetCore.Components.Web.MouseEventArgs? args = null) =>
-            page.InvokeAsync(() => find().Click(args ?? new()));
-        static bool Disabled(AngleSharp.Dom.IElement item) => item.ClassList.Contains("mud-disabled") || item.HasAttribute("disabled");
+            page.InvokeAsync(() =>
+            {
+                var element = find();
+                if (element.ClassList.Contains("quasar-menu-trigger"))
+                    openMenu = element.OpenMenu().Id;
+                else
+                    element.Click(args ?? new());
+            });
+        static bool Disabled(AngleSharp.Dom.IElement item) => item.HasAttribute("disabled");
 
         // Power and ownership are grid actions; a character can only be stopped.
-        await Click(() => page.FindAll("tbody tr")[1].QuerySelector(".mud-menu button")!);
-        popovers.WaitForAssertion(() => Assert.True(Disabled(Item("Depower"))));
+        await Click(() => page.FindAll("tbody tr")[1].QuerySelector(".quasar-menu-trigger")!);
+        page.WaitForAssertion(() => Assert.True(Disabled(Item("Depower"))));
         Assert.True(Disabled(Item("Remove owner")));
         Assert.False(Disabled(Item("Stop")));
-        await page.FindComponents<MudMenu>()[^1].InvokeAsync(() => page.FindComponents<MudMenu>()[^1].Instance.CloseMenuAsync());
 
         // Stop runs at once; Depower asks first.
-        await Click(() => page.FindAll("tbody tr")[0].QuerySelector(".mud-menu button")!);
-        popovers.WaitForAssertion(() => Item("Stop"));
+        await Click(() => page.FindAll("tbody tr")[0].QuerySelector(".quasar-menu-trigger")!);
+        page.WaitForAssertion(() => Item("Stop"));
         await Click(() => Item("Stop"));
         page.WaitForAssertion(() => Assert.Single(Actions()));
-        await Click(() => page.FindAll("tbody tr")[0].QuerySelector(".mud-menu button")!);
-        popovers.WaitForAssertion(() => Item("Depower"));
+        await Click(() => page.FindAll("tbody tr")[0].QuerySelector(".quasar-menu-trigger")!);
+        page.WaitForAssertion(() => Item("Depower"));
         await Click(() => Item("Depower"));
         dialogs.WaitForAssertion(() => Assert.Contains("\"Freighter\" (#1)", dialogs.Markup));
         await Click(() => dialogs.FindAll("button").Single(button => button.TextContent.Trim() == "Depower"));
@@ -236,7 +244,7 @@ public sealed class ClusterEntityTests
         await Click(() => page.FindAll("tbody tr")[0]);
         await Click(() => page.FindAll("tbody tr")[1], new Microsoft.AspNetCore.Components.Web.MouseEventArgs { CtrlKey = true });
         await Click(() => page.FindAll("button").Single(button => button.TextContent.Trim() == "Act on selected"));
-        popovers.WaitForAssertion(() => Assert.True(Disabled(Item("Depower"))));
+        page.WaitForAssertion(() => Assert.True(Disabled(Item("Depower"))));
         await Click(() => Item("Stop"));
         dialogs.WaitForAssertion(() => Assert.Contains("the 2 selected entities", dialogs.Markup));
         await Click(() => dialogs.FindAll("button").Single(button => button.TextContent.Trim() == "Stop"));
@@ -251,7 +259,7 @@ public sealed class ClusterEntityTests
             .AddInMemoryCollection(new Dictionary<string, string?> { ["Quasar:ClusterCatalogPath"] = root }).Build());
         await clusters.CreateAsync(new("cluster", "Unified cluster", "http://gateway.test", ""), default);
         var context = new OperationsBrowserContext();
-        context.Services.AddMudServices();
+        context.Services.AddQuasarUi();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         context.Services.AddSingleton(clusters);
         context.Services.AddSingleton(fixture.Registry);

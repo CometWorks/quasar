@@ -195,8 +195,6 @@ required_application_files=(
     "wwwroot/_framework/blazor.web.js"
     "wwwroot/_quasar/sdk/v1/client.js"
     "wwwroot/quasar-sdk.js"
-    "wwwroot/_content/MudBlazor/MudBlazor.min.css"
-    "wwwroot/_content/MudBlazor/MudBlazor.min.js"
 )
 for required_file in "${required_application_files[@]}"; do
     if [[ ! -e "$PUBLISH_DIR/$required_file" ]]; then

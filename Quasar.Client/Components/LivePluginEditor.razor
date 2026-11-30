@@ -1,12 +1,11 @@
-@using MudBlazor
 @using Microsoft.JSInterop
 @using System.Text.Json
 @using Quasar.Client.Fleet
 @implements IDisposable
 @inject IJSRuntime JS
 
-@if (_error is not null) { <MudAlert Severity="Severity.Warning">@_error</MudAlert> }
-else if (_config is null) { <MudProgressLinear Indeterminate="true" aria-label="Loading plugin configuration" /> }
+@if (_error is not null) { <QuasarInlineNotice Severity="QuasarSeverity.Warning" Variant="QuasarInlineNoticeVariant.Text">@_error</QuasarInlineNotice> }
+else if (_config is null) { <QuasarProgress Label="Loading plugin configuration" Indeterminate="true" /> }
 else
 {
     <SchemaConfigEditor PluginId="@Selection.PluginId" DisplayName="@DisplayName" ConfigJson="@_config" SaveValues="ApplyAsync" />

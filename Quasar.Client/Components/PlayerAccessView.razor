@@ -1,16 +1,15 @@
-@using MudBlazor
 @using Microsoft.JSInterop
 @using System.Text.Json
 @using Quasar.Services.Players
 @implements IDisposable
 @inject DashboardSdk Sdk
 
-@if (_error.Length != 0) { <MudAlert Severity="Severity.Error" role="alert" Class="mb-4">@_error</MudAlert> }
+@if (_error.Length != 0) { <QuasarInlineNotice Severity="QuasarSeverity.Error" Variant="QuasarInlineNoticeVariant.Text" Role="alert" Class="quasar-mb-4">@_error</QuasarInlineNotice> }
 @if (_state is not null)
 {
 
-    @if (_notice.Length != 0) { <MudAlert Severity="Severity.Success" Class="mb-4">@_notice</MudAlert> }
-    <section class="quasar-panel pa-4 mb-4">
+    @if (_notice.Length != 0) { <QuasarInlineNotice Severity="QuasarSeverity.Success" Variant="QuasarInlineNoticeVariant.Text" Class="quasar-mb-4">@_notice</QuasarInlineNotice> }
+    <section class="quasar-panel quasar-pa-4 quasar-mb-4">
         <div class="quasar-stack">
             <h2 class="quasar-text quasar-type-h6">Server access policies</h2>
             <p>Choose who can join each server or cluster and which Discord roles grant game privileges.</p>
@@ -19,76 +18,75 @@
             <p>Discord server: <strong>@DiscordServerName</strong>. <a href="discord">Manage bot</a></p>
             @if (!BotConfigured)
             {
-                <MudAlert Severity="Severity.Warning">Enable Quasar's Discord bot and select its Discord server before enabling player authentication. You can save a disabled policy.</MudAlert>
+                <QuasarInlineNotice Severity="QuasarSeverity.Warning" Variant="QuasarInlineNoticeVariant.Text">Enable Quasar's Discord bot and select its Discord server before enabling player authentication. You can save a disabled policy.</QuasarInlineNotice>
             }
             @if (!_state.GuildConnected)
             {
-                <MudAlert Severity="Severity.Warning">Connect Quasar's Discord bot to load role names. Saved role IDs remain available and are preserved while the bot is offline.</MudAlert>
+                <QuasarInlineNotice Severity="QuasarSeverity.Warning" Variant="QuasarInlineNoticeVariant.Text">Connect Quasar's Discord bot to load role names. Saved role IDs remain available and are preserved while the bot is offline.</QuasarInlineNotice>
             }
-            <MudButton OnClick="RefreshStatus" Variant="Variant.Text">Refresh bot and roles</MudButton>
+            <QuasarButton Variant="QuasarVariant.Text" OnClick="RefreshStatus">Refresh bot and roles</QuasarButton>
             @if (_targets.Count == 0)
             {
-                <MudAlert Severity="Severity.Info">Create a server or cluster before configuring its player access policy.</MudAlert>
+                <QuasarInlineNotice Severity="QuasarSeverity.Info" Variant="QuasarInlineNoticeVariant.Text">Create a server or cluster before configuring its player access policy.</QuasarInlineNotice>
             }
-            <MudSelect T="string" Value="_selected" ValueChanged="SelectTarget" Label="Server or cluster" Disabled="_busy">
-                @foreach (var target in _targets) { <MudSelectItem T="string" Value="@target.Key">@target.Name</MudSelectItem> }
-            </MudSelect>
+            <QuasarSelect T="string" Value="_selected" ValueChanged="SelectTarget" Label="Server or cluster" Disabled="_busy">
+                @foreach (var target in _targets) { <QuasarSelectItem T="string" Value="@target.Key">@target.Name</QuasarSelectItem> }
+            </QuasarSelect>
             @if (_policy is not null)
             {
-                <MudCheckBox T="bool" @bind-Value="_policy.Enabled" Label="Enable player authentication for this server" Disabled="@(!BotConfigured && !_policy.Enabled)" />
-                <MudCheckBox T="bool" @bind-Value="_policy.Whitelist" Label="Require authorization before joining (whitelist)" />
+                <QuasarCheckbox @bind-Value="_policy.Enabled" Label="Enable player authentication for this server" Disabled="@(!BotConfigured && !_policy.Enabled)" />
+                <QuasarCheckbox @bind-Value="_policy.Whitelist" Label="Require authorization before joining (whitelist)" />
                 <p>Without the whitelist, unlinked players can join; authenticated players can still receive role-based promotions and priority access. Existing bans, passwords and other access restrictions remain in force.</p>
-                <MudTextField T="string" @bind-Value="_policy.Instructions" Label="Player instructions" Lines="4" MaxLength="5000" />
+                <QuasarTextField Multiline Lines="4" @bind-Value="_policy.Instructions" Label="Player instructions" MaxLength="5000" />
                 <div class="quasar-stack" @key="_policy">
                     <DiscordRolePicker Label="Required Discord roles" Roles="_guildRoles" @bind-Value="_policy.RequiredRoles" Disabled="_busy"
                                       Help="Any selected role grants access. Leave empty to allow every member of the bot's Discord server." />
                     <DiscordRolePicker Label="Priority Discord roles" Roles="_guildRoles" @bind-Value="_policy.PriorityRoles" Disabled="_busy"
                                       Help="Selected roles bypass the normal player cap without kicking players or creating a queue." />
                 </div>
-                <MudTextField T="string" @bind-Value="_allowedSteam" Label="Explicit Steam allowlist" Lines="3" HelperText="SteamID64 values separated by commas or newlines. These accounts can pass the whitelist without Discord. Keep a recovery administrator here." />
+                <QuasarTextField Multiline Lines="3" @bind-Value="_allowedSteam" Label="Explicit Steam allowlist" Hint="SteamID64 values separated by commas or newlines. These accounts can pass the whitelist without Discord. Keep a recovery administrator here." />
                 <h4 class="quasar-text quasar-type-subtitle2">Promotion roles</h4>
                 @foreach (var row in _promotions)
                 {
                     <div class="quasar-row" @key="row">
-                        <MudSelect T="ulong" @bind-Value="row.Role" ToStringFunc="RoleName" Label="Discord role" Disabled="_busy">
-                            @foreach (var id in PromotionRoles) { <MudSelectItem T="ulong" Value="@id">@RoleName(id)</MudSelectItem> }
-                        </MudSelect>
-                        <MudSelect T="int" @bind-Value="row.Level" Label="Game promotion">
-                            <MudSelectItem T="int" Value="0">None</MudSelectItem>
-                            <MudSelectItem T="int" Value="1">Scripter</MudSelectItem>
-                            <MudSelectItem T="int" Value="2">Moderator</MudSelectItem>
-                            <MudSelectItem T="int" Value="3">Space Master</MudSelectItem>
-                            <MudSelectItem T="int" Value="4">Admin</MudSelectItem>
-                        </MudSelect>
-                        <MudIconButton Icon="@Icons.Material.Filled.Delete" aria-label="Remove promotion mapping" OnClick="@(() => _promotions.Remove(row))" />
+                        <QuasarSelect T="ulong" @bind-Value="row.Role" Label="Discord role" Disabled="_busy">
+                            @foreach (var id in PromotionRoles) { <QuasarSelectItem T="ulong" Value="@id">@RoleName(id)</QuasarSelectItem> }
+                        </QuasarSelect>
+                        <QuasarSelect T="int" @bind-Value="row.Level" Label="Game promotion">
+                            <QuasarSelectItem T="int" Value="0">None</QuasarSelectItem>
+                            <QuasarSelectItem T="int" Value="1">Scripter</QuasarSelectItem>
+                            <QuasarSelectItem T="int" Value="2">Moderator</QuasarSelectItem>
+                            <QuasarSelectItem T="int" Value="3">Space Master</QuasarSelectItem>
+                            <QuasarSelectItem T="int" Value="4">Admin</QuasarSelectItem>
+                        </QuasarSelect>
+                        <QuasarIconButton Label="Remove promotion mapping" Icon="@QuasarIcons.Delete" OnClick="@(() => _promotions.Remove(row))" />
                     </div>
                 }
-                <MudButton OnClick="@(() => _promotions.Add(new()))" Variant="Variant.Outlined">Add promotion role</MudButton>
+                <QuasarButton OnClick="@(() => _promotions.Add(new()))">Add promotion role</QuasarButton>
                 <p>The highest matching promotion applies. Owner cannot be assigned. Removing a role restores the manual promotion baseline.</p>
-                <MudButton OnClick="SaveAsync" Disabled="_busy" Color="Color.Primary" Variant="Variant.Filled">Save access settings</MudButton>
+                <QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary" OnClick="SaveAsync" Disabled="_busy">Save access settings</QuasarButton>
                 <hr class="quasar-divider" />
                 <h3 class="quasar-text quasar-type-subtitle1">Enforcement and player checks</h3>
                 <p role="status">@(_targets.FirstOrDefault(t => t.Key == _selected)?.Enforcement)</p>
-                <MudButton OnClick="RefreshStatus" Variant="Variant.Text">Refresh enforcement status</MudButton>
-                <MudButton OnClick="CheckPlayersAsync" Disabled="_busy" Variant="Variant.Outlined">Check player authorization</MudButton>
+                <QuasarButton Variant="QuasarVariant.Text" OnClick="RefreshStatus">Refresh enforcement status</QuasarButton>
+                <QuasarButton OnClick="CheckPlayersAsync" Disabled="_busy">Check player authorization</QuasarButton>
                 <p class="quasar-muted">Player checks use the saved policy and show why each linked account is eligible or unavailable.</p>
                 @if (_players.Count != 0)
                 {
-                    <MudTable T="AccessRow" Items="_players" Dense="true" Hover="true">
+                    <QuasarTable T="AccessRow" Items="_players" Dense="true" Hover="true">
                         <HeaderContent>
-                            <MudTh>Steam ID</MudTh><MudTh>Discord ID</MudTh><MudTh>Authorization</MudTh>
-                            <MudTh>Promotion</MudTh><MudTh>Priority</MudTh><MudTh>Decision valid until</MudTh>
+                            <QuasarTableColumn Title="Steam ID" /><QuasarTableColumn Title="Discord ID" /><QuasarTableColumn Title="Authorization" />
+                            <QuasarTableColumn Title="Promotion" /><QuasarTableColumn Title="Priority" /><QuasarTableColumn Title="Decision valid until" />
                         </HeaderContent>
                         <RowTemplate>
-                            <MudTd DataLabel="Steam ID">@context.Steam</MudTd>
-                            <MudTd DataLabel="Discord ID">@context.Discord</MudTd>
-                            <MudTd DataLabel="Authorization">@context.Reason</MudTd>
-                            <MudTd DataLabel="Promotion">@PromotionName(context.Promotion)</MudTd>
-                            <MudTd DataLabel="Priority">@(context.Priority ? "Yes" : "No")</MudTd>
-                            <MudTd DataLabel="Decision valid until">@context.ExpiresAt.ToString("u")</MudTd>
+                            <QuasarTableCell Label="Steam ID">@context.Steam</QuasarTableCell>
+                            <QuasarTableCell Label="Discord ID">@context.Discord</QuasarTableCell>
+                            <QuasarTableCell Label="Authorization">@context.Reason</QuasarTableCell>
+                            <QuasarTableCell Label="Promotion">@PromotionName(context.Promotion)</QuasarTableCell>
+                            <QuasarTableCell Label="Priority">@(context.Priority ? "Yes" : "No")</QuasarTableCell>
+                            <QuasarTableCell Label="Decision valid until">@context.ExpiresAt.ToString("u")</QuasarTableCell>
                         </RowTemplate>
-                        <PagerContent><MudTablePager /></PagerContent>
-                    </MudTable>
+                    </QuasarTable>
                 }
             }
         </div>

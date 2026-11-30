@@ -1,3 +1,4 @@
+using Quasar.Client.Ui;
 using System.Globalization;
 using System.Reflection;
 using System.Security.Claims;
@@ -8,7 +9,6 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using MudBlazor.Services;
 using Quasar.Components.Pages;
 using Quasar.Plugin.Abstractions.Operations;
 using Quasar.Plugin.Abstractions.Security;
@@ -921,7 +921,7 @@ public sealed class QuasarAgentAuditTests : IDisposable
         await CallAsync(Person(QuasarRoles.Editor), "servers.set", new SetRequest(6));
 
         await using var context = new QuasarBunitContext();
-        context.Services.AddMudServices();
+        context.Services.AddQuasarUi();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         context.Services.AddSingleton(audit);
         context.Services.AddSingleton<AuthenticationStateProvider>(new SignedIn(admin));

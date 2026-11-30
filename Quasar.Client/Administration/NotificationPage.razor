@@ -10,7 +10,7 @@
         CometWorks announcements, Nebula billing requests and updates, Quasar and cluster updates, plus optional UI plugin updates and instance health alerts. Open a notice to review its details.
     </p>
     <p class="quasar-muted quasar-caption">CometWorks announcements appear while current data-handling consent is YES and diagnostic reports are enabled in Security. Browser push uses this browser's existing subscription.</p>
-    <section class="pa-4 quasar-panel quasar-section">
+    <section class="quasar-pa-4 quasar-panel quasar-section">
         <div class="quasar-stack">
             <h2>Browser push notifications</h2>
             <p>@(!Push.Checked ? "Checking this browser…" : Push.Enabled ? "Push notifications are enabled on this browser." : "Push notifications are not enabled on this browser.")</p>
@@ -18,13 +18,13 @@
             <div class="quasar-row">
                 @if (Push.Enabled)
                 {
-                    <button class="quasar-button quasar-tone-primary" type="button" disabled="@Push.Busy" @onclick="Push.DisableAsync"><MudIcon Icon="@Icons.Material.Filled.NotificationsOff" />Disable push notifications</button>
+                    <button class="quasar-button quasar-tone-primary" type="button" disabled="@Push.Busy" @onclick="Push.DisableAsync"><QuasarIcon Icon="@QuasarIcons.NotificationsOff" />Disable push notifications</button>
                 }
                 else
                 {
-                    <button class="quasar-button quasar-tone-primary quasar-button-fill" type="button" disabled="@(!Push.Checked || !Push.Supported || !Push.ServiceAvailable || Push.Busy)" @onclick="Push.EnableAsync"><MudIcon Icon="@Icons.Material.Filled.NotificationsActive" />Enable push notifications</button>
+                    <button class="quasar-button quasar-tone-primary quasar-button-fill" type="button" disabled="@(!Push.Checked || !Push.Supported || !Push.ServiceAvailable || Push.Busy)" @onclick="Push.EnableAsync"><QuasarIcon Icon="@QuasarIcons.NotificationsActive" />Enable push notifications</button>
                 }
-                <button class="quasar-button" type="button" disabled="@Push.Busy" @onclick="Push.RefreshAsync"><MudIcon Icon="@Icons.Material.Filled.Refresh" />Refresh status</button>
+                <button class="quasar-button" type="button" disabled="@Push.Busy" @onclick="Push.RefreshAsync"><QuasarIcon Icon="@QuasarIcons.Refresh" />Refresh status</button>
             </div>
             @if (Push.Error is not null)
             {
@@ -36,7 +36,7 @@
             }
         </div>
     </section>
-    <section class="pa-4 quasar-panel quasar-section">
+    <section class="quasar-pa-4 quasar-panel quasar-section">
         <div class="quasar-stack">
             <h2>Notification preferences</h2>
             <p>Choose which update and instance notices appear here, in the bell, and in browser push. Preferences apply to your account across browsers. Instance alerts are off by default, except servers that need an admin.</p>
