@@ -94,8 +94,10 @@ update comparisons instead of `AssemblyVersion`.
 For NuGet/package metadata, non-tag/short-hash values are mapped to a safe
 `1.0.0-<hash>` semver pre-release form so restore/publish do not fail. The
 packaging script copies the published web worker, overlays the complete source
-`Quasar/wwwroot/` tree, and fails if the web payload is missing the worker or
-the generated Blazor runtime. The full `wwwroot` overlay keeps manually managed scripts, CSS, and library files in the release
+`Quasar/wwwroot/` tree, and fails if the web payload is missing the worker,
+the generated Blazor runtime, or the empty `_content/MudBlazor` placeholders.
+Installed versions refuse an update package without those two files, so they
+ship although Quasar no longer uses MudBlazor. The full `wwwroot` overlay keeps manually managed scripts, CSS, and library files in the release
 archive even when publish output shape changes.
 The bundled `Quasar.Agent.dll` is not release-version stamped. Agent deploy
 drift is detected by comparing the bundled DLL SHA-256 hash with the deployed

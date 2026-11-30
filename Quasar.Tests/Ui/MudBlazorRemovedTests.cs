@@ -52,7 +52,8 @@ public sealed partial class MudBlazorRemovedTests
     {
         var root = FindRepositoryRoot();
         var offenders = SourceFiles(root, ".csproj", ".props", ".targets", ".sh", ".ps1")
-            .Where(file => File.ReadAllText(file).Contains("MudBlazor", StringComparison.OrdinalIgnoreCase))
+            .Where(file => CompatibilityPlaceholderPattern.Replace(File.ReadAllText(file), string.Empty)
+                .Contains("MudBlazor", StringComparison.OrdinalIgnoreCase))
             .Select(file => Path.GetRelativePath(root, file))
             .ToList();
 
@@ -161,6 +162,10 @@ public sealed partial class MudBlazorRemovedTests
     // MudBlazor's global utility classes, which Quasar's stylesheets do not define.
     [GeneratedRegex(@"(?<=[""'\s])(?:[mp][atrblxy]?-n?\d+|[mp][atrblxy]?-auto|d-(?:flex|block|none|inline|inline-flex|inline-block)|align-(?:center|start|end|stretch|baseline)|justify-(?:center|start|end|space-between|space-around|space-evenly)|flex-(?:grow|shrink)-\d|flex-(?:wrap|nowrap|column|row)|gap-\d+|mud-[a-z0-9-]+)(?=[""'\s])")]
     private static partial Regex UtilityClassPattern { get; }
+
+    // The empty files installed versions still require in update packages (QuasarWebReleaseLayout).
+    [GeneratedRegex(@"wwwroot/_content/MudBlazor/MudBlazor\.min\.(?:css|js)")]
+    private static partial Regex CompatibilityPlaceholderPattern { get; }
 
     // .mud-* selectors and --mud-* variables in stylesheets and scripts.
     [GeneratedRegex(@"(?<![\w-])(?:\.|--)mud-")]
