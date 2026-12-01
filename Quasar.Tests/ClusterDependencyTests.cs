@@ -626,6 +626,105 @@ public sealed class ClusterDependencyTests
     }
 
     [Fact]
+    public void FrozenGameVersionIsReadFromTheGameAssemblyConstants()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "cluster-game-assembly-" + Guid.NewGuid());
+        Directory.CreateDirectory(root);
+        string assembly = Path.Combine(root, "SpaceEngineers.Game.dll");
+        try
+        {
+            WriteGameAssembly(assembly, 1211018, serverBuild: 6);
+            Assert.Equal("1.211.018 b6", SpaceEngineersGameVersion.Read(root));
+            WriteGameAssembly(assembly, 1210014);
+            Assert.Equal("1.210.014", SpaceEngineersGameVersion.Read(root));
+            File.WriteAllText(assembly, "fixture");
+            Assert.Equal("", SpaceEngineersGameVersion.Read(root));
+            Assert.Equal("", SpaceEngineersGameVersion.Read(Path.Combine(root, "missing")));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    // SE-1992: a restore put back a freeze of DS 1.211.018 under a release built for 1.211.019, and nothing refused it.
+    [LinuxTheory]
+    [InlineData("1.211.019", 1211018, true)]
+    [InlineData("1.211.019", 1211019, false)]
+    [InlineData(null, 1211018, false)]
+    public async Task ReleaseForAnotherGameVersionThanTheFrozenServerIsRefused(string? declared, int frozen, bool refused)
+    {
+        const string message = "built for Space Engineers 1.211.019, but the Dedicated Server is 1.211.018";
+        string capabilities = declared is null ? """{"schemaVersion":1,"frozenPluginBundles":true}"""
+            : $$"""{"schemaVersion":1,"frozenPluginBundles":true,"spaceEngineersVersion":"{{declared}}"}""";
+        using var fixture = await Fixture.CreateAsync(capabilities, frozen);
+        var candidate = await fixture.Service.InspectAsync(fixture.Cluster, default);
+        await fixture.Service.StageAsync(fixture.Cluster, new(candidate.ManifestSha256, 1, null), default);
+        fixture.Cluster.DependencyManifestSha256 = candidate.ManifestSha256;
+        // The freeze a restore would put back, read without the check to build the rest of the scenario.
+        var inputs = await fixture.Service.GetDeploymentInputsAsync(fixture.Cluster, default, refuseGameVersionMismatch: false);
+        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(inputs, ClusterDeploymentFiles.JsonOptions);
+        string hash = ClusterDeploymentFiles.Hash(bytes);
+
+        // Deploy: the Host refuses to prepare the installation.
+        string host = Path.Combine(fixture.Root, "host");
+        if (refused)
+            Assert.Contains("The frozen Dedicated Server cannot run this cluster release: it is " + message,
+                (await Assert.ThrowsAsync<InvalidDataException>(() => ClusterDeploymentFiles.PrepareAsync(bytes, hash, host, default))).Message);
+        else
+            await ClusterDeploymentFiles.PrepareAsync(bytes, hash, host, default);
+
+        // Update preparation and restore read the inputs through the checked path.
+        if (refused)
+            Assert.Contains(message, (await Assert.ThrowsAsync<InvalidOperationException>(
+                () => fixture.Service.GetDeploymentInputsAsync(fixture.Cluster, default))).Message);
+
+        string credential = "GAME_VERSION_" + Guid.NewGuid().ToString("N");
+        Environment.SetEnvironmentVariable(credential, "token");
+        try
+        {
+            var active = new ClusterPreparationRequest(hash, """{"clusterId":"demo","hosts":[{"id":"one","runRoot":"/run"}]}""",
+                "http://gateway.test", [new("one", "http://one", credential, credential, "/installation", "/world", "/configuration/original")]);
+            fixture.Cluster.ActiveDeployment = new(ClusterDependencyService.DeploymentRevision(active),
+                [new("one", "http://one", credential, new("demo", "active", new string('a', 64), null!, null))], DateTimeOffset.UtcNow,
+                fixture.Cluster.PackageSelection!.Version)
+                { Provenance = new(fixture.Cluster.PackageSelection, candidate.ManifestSha256, active) };
+            fixture.Cluster.Preparation = active;
+            string directory = Path.Combine(fixture.Root, "clusters");
+            Directory.CreateDirectory(Path.Combine(directory, "demo"));
+            File.WriteAllText(Path.Combine(directory, "demo", "cluster.json"), JsonSerializer.Serialize(fixture.Cluster, ClusterDeploymentFiles.JsonOptions));
+            using var catalog = new ClusterCatalog(NullLogger<ClusterCatalog>.Instance, new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?> { ["Quasar:ClusterCatalogPath"] = directory }).Build());
+            using var handler = new ReleasePreparationHandler();
+            using var http = new HttpClient(handler);
+            var hosts = new ClusterHostClient(http);
+            var deployments = new ClusterDeploymentService(catalog, hosts, new ClusterOperationStore(Path.Combine(fixture.Root, "operations")));
+            var preparation = new ClusterUpdatePreparationService(catalog, fixture.Service, hosts, deployments,
+                null!, null!, null!, null!, null!, NullLogger<ClusterUpdatePreparationService>.Instance);
+            if (refused)
+            {
+                var error = await Assert.ThrowsAsync<InvalidOperationException>(() => preparation.PrepareAsync("demo", "test", default));
+                Assert.Contains(message, error.Message);
+                Assert.Contains("freeze the selected dependencies again", error.Message);
+            }
+            else Assert.Equal(ClusterOperationState.Succeeded, (await preparation.PrepareAsync("demo", "test", default)).State);
+        }
+        finally { Environment.SetEnvironmentVariable(credential, null); }
+    }
+
+    /// <summary>A SpaceEngineers.Game.dll stand-in that declares only the version constants Quasar reads.</summary>
+    internal static void WriteGameAssembly(string path, int version, int serverBuild = 0)
+    {
+        var builder = new System.Reflection.Emit.PersistedAssemblyBuilder(
+            new System.Reflection.AssemblyName("SpaceEngineers.Game"), typeof(object).Assembly);
+        var type = builder.DefineDynamicModule("SpaceEngineers.Game").DefineType("SpaceEngineers.Game.SpaceEngineersGame",
+            System.Reflection.TypeAttributes.Public | System.Reflection.TypeAttributes.Class);
+        const System.Reflection.FieldAttributes constant = System.Reflection.FieldAttributes.Public
+            | System.Reflection.FieldAttributes.Static | System.Reflection.FieldAttributes.Literal;
+        type.DefineField("SE_VERSION", typeof(int), constant).SetConstant(version);
+        if (serverBuild > 0) type.DefineField("SERVER_BUILD_NUMBER", typeof(int), constant).SetConstant(serverBuild);
+        type.CreateType();
+        builder.Save(path);
+    }
+
+    [Fact]
     public void ClusterSdkPinRejectsMalformedReleaseMetadata()
     {
         string root = Path.Combine(Path.GetTempPath(), "cluster-sdk-pin-" + Guid.NewGuid());
@@ -1085,18 +1184,22 @@ public sealed class ClusterDependencyTests
         finally { Directory.Delete(root, true); }
     }
 
-    private sealed class Fixture : IDisposable
+    private sealed class Fixture(string? capabilities = null) : IDisposable
     {
-        public ClusterPackageTests.Fixture Packages { get; } = new(ClusterPackageTests.CreateArchive());
+        public ClusterPackageTests.Fixture Packages { get; } = new(capabilities is null
+            ? ClusterPackageTests.CreateArchive() : ClusterPackageTests.CreateArchive(capabilities: capabilities));
         public string Root => Packages.Root;
         public string Store => Path.Combine(Root, "dependencies");
         public Dictionary<string, string> Sources { get; } = new();
         public ClusterDependencyService Service { get; private set; } = null!;
         public ClusterDefinition Cluster { get; private set; } = null!;
 
-        public static async Task<Fixture> CreateAsync()
+        /// <param name="capabilities">The release's cli/deployment-capabilities.json.</param>
+        /// <param name="gameVersion">SE_VERSION of the frozen SpaceEngineers.Game.dll (1211018 is 1.211.018);
+        /// without it the DLL is a placeholder file of unknown version.</param>
+        public static async Task<Fixture> CreateAsync(string? capabilities = null, int? gameVersion = null)
         {
-            var fixture = new Fixture();
+            var fixture = new Fixture(capabilities);
             var package = await fixture.Packages.Service.StageAsync(fixture.Packages.Request, default);
             fixture.Packages.Offline = true;
             fixture.Cluster = new() { UniqueName = "demo", GatewayUrl = "http://gateway.test",
@@ -1117,6 +1220,8 @@ public sealed class ClusterDependencyTests
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                 File.WriteAllText(path, "fixture");
             }
+            if (gameVersion is { } version)
+                WriteGameAssembly(Path.Combine(fixture.Sources["DedicatedServer/DedicatedServer64"], "SpaceEngineers.Game.dll"), version);
             if (!OperatingSystem.IsWindows())
                 File.SetUnixFileMode(Path.Combine(fixture.Sources["Magnetar"], "MagnetarInterim.bin"), UnixFileMode.UserRead | UnixFileMode.UserExecute);
             foreach (string name in new[] { "DirectTransport.xml", "DirectTransport.dll.xml", "DirectTransport.xml.original" })

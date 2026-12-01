@@ -2318,7 +2318,10 @@ explicit recovery operations to preserve the recorded revision.
 Host activation and restore compare the complete nonempty `storageFormats` map
 (`world`, `registry`, `plugins`). Different formats require explicit migration. The
 frozen Magnetar dependency must satisfy the prepared package's PluginSdk pin, the same
-check as staging.
+check as staging. When the package names the game version it was built for
+(`spaceEngineersVersion` in `cli/deployment-capabilities.json`), the frozen DS
+(`SE_VERSION` of `SpaceEngineers.Game.dll`) must be that version: staging, Host
+preparation and restore refuse another one. A package without the field is accepted.
 Guided setup provisions current managed Magnetar before choosing a cluster package.
 If a stopped, incomplete setup has an older package whose PluginSdk pin the installed
 Magnetar no longer satisfies, **Resume guided setup** downloads and selects the latest

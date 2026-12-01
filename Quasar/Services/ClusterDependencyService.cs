@@ -162,8 +162,13 @@ public sealed class ClusterDependencyService
         };
     }
 
+    /// <summary>
+    /// The verified inputs of the selected release and dependency freeze. Refuses a release built for another
+    /// Space Engineers version than the frozen Dedicated Server unless <paramref name="refuseGameVersionMismatch"/>
+    /// is false, which only reads what an active deployment already runs.
+    /// </summary>
     public async Task<global::Quasar.Host.Contract.V1.ClusterDeploymentInputs> GetDeploymentInputsAsync(
-        ClusterDefinition cluster, CancellationToken token)
+        ClusterDefinition cluster, CancellationToken token, bool refuseGameVersionMismatch = true)
     {
         string hash = cluster.DependencyManifestSha256 ?? throw new InvalidDataException("Select a dependency snapshot first.");
         ValidateHash(hash);
@@ -175,9 +180,13 @@ public sealed class ClusterDependencyService
             await VerifyAsyncCore(selected, hash, token);
             var package = await _packages.GetInstalledAsync(new(selected.Version, selected.Sha256), token);
             ClusterDeploymentFiles.ValidateCapabilities(package.PackagePath);
+            string dependencies = Path.Combine(_directory, hash);
+            // A restore can put back a freeze of an older Dedicated Server under a newer release (SE-1992).
+            if (refuseGameVersionMismatch
+                && ClusterDeploymentFiles.FrozenGameVersionMismatch(package.PackagePath, dependencies) is { } game)
+                throw new InvalidOperationException($"Cluster release {selected.Version} cannot run on the frozen Dedicated Server: {game}");
             if (_playerAccess?.GetSettings().Policies.Any(p => p.Target == "cluster:" + cluster.UniqueName && p.Enabled) == true)
                 ClusterDeploymentFiles.RequirePlayerAuthentication(package.PackagePath);
-            string dependencies = Path.Combine(_directory, hash);
             var packageFiles = await ClusterDeploymentFiles.InspectAsync(package.PackagePath, token);
             if (packageFiles.Count != package.Files.Count || packageFiles.Any(x =>
                     !package.Files.TryGetValue(x.Key, out string? pin) || pin != x.Value.Sha256))
@@ -206,7 +215,7 @@ public sealed class ClusterDependencyService
             ?? throw new InvalidDataException("Active deployment has no retained preparation provenance.");
         if (cluster.ActiveDeployment is null || DeploymentRevision(preparation) != cluster.ActiveDeployment.Revision)
             throw new InvalidDataException("Retained preparation belongs to another deployment. Active plugin pins are unknown.");
-        var inputs = await GetDeploymentInputsAsync(cluster, token);
+        var inputs = await GetDeploymentInputsAsync(cluster, token, refuseGameVersionMismatch: false);
         if (Hash(JsonSerializer.SerializeToUtf8Bytes(inputs, JsonOptions)) != preparation.InputsSha256)
             throw new InvalidDataException("Selected dependencies belong to another deployment. Active plugin pins are unknown.");
         var pins = new List<ClusterPluginPin>();
