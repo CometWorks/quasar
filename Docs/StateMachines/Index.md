@@ -4,6 +4,9 @@ This section documents the object states and state machines across the Quasar
 stack. Each page contains a Mermaid `stateDiagram-v2` (rendered inline on GitHub)
 **and** a pre-rendered PNG, plus a transition table and source references.
 
+The dashboard shows the server process state machine and the cluster lifecycle live, with the current state
+highlighted and controls on the transitions an admin can trigger. See [Cluster Lifecycle](ClusterLifecycle.md#the-lifecycle-panel).
+
 Diagram sources live in [`diagrams/`](diagrams) as `.mmd` files alongside their
 rendered `.png` (regenerate with the [command below](#regenerating-the-pngs)).
 
@@ -12,6 +15,7 @@ rendered `.png` (regenerate with the [command below](#regenerating-the-pngs)).
 | Page | State machines | Backing type(s) |
 | --- | --- | --- |
 | [Dedicated Server Lifecycle](DedicatedServerLifecycle.md) | Goal state · Process state · Health state | `DedicatedServerGoalState`, `DedicatedServerProcessState`, `DedicatedServerHealthState` |
+| [Cluster Lifecycle](ClusterLifecycle.md) | Admin-facing cluster state shown in the Lifecycle panel | `ClusterLifecycle`, `ClusterReconcileState`, `ClusterPhase`, `ClusterUpdatePhase` |
 | [Agent Connection Lifecycle](AgentConnection.md) | Agent-side connection · Supervisor-side registry view | `AgentConnection`, `AgentRegistry` |
 | [Self-Update and Release Cutover](SelfUpdateAndRelease.md) | Update status · Bootstrap worker cutover | `QuasarUpdateStatus`, `LauncherCoordinator` |
 | [Managed Runtime Provisioning](ManagedRuntimeProvisioning.md) | Warmup state · Component install phase | `ManagedRuntimeWarmupState`, `ManagedRuntimeInstallPhase` |

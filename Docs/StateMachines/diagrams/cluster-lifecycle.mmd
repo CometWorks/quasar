@@ -1,0 +1,24 @@
+stateDiagram-v2
+    direction LR
+    [*] --> NotDeployed
+    NotDeployed --> Stopped: guided setup activates the cluster
+    Stopped --> Starting: admin Start (goal On)
+    Stopped --> Updating: admin applies a prepared update
+    Updating --> Stopped: update done, cluster was stopped
+    Updating --> Starting: update done, cluster was running
+    Starting --> Serving: every wanted node ready
+    Starting --> Degraded: some nodes not ready
+    Starting --> Stopping: admin Stop
+    Starting --> NeedsAttention: Gateway or Host error
+    Starting --> RecoveryRequired: Gateway Down after an unproven shutdown
+    Serving --> Degraded: node fails
+    Serving --> Stopping: admin Stop / Restart
+    Serving --> Updating: admin applies a prepared update
+    Degraded --> Serving: hot spare takes over / node ready again
+    Degraded --> Stopping: admin Stop
+    Stopping --> Stopped: clean shutdown proven, Gateway stopped
+    Stopping --> RecoveryRequired: unsaved state or unverified shutdown
+    RecoveryRequired --> Stopping: admin Stop (goal still On)
+    RecoveryRequired --> Stopped: admin Recover in Maintenance
+    NeedsAttention --> Starting: cause clears, next check succeeds
+    NeedsAttention --> Stopping: admin Stop

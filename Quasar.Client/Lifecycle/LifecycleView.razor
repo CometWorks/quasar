@@ -1,0 +1,160 @@
+@namespace Quasar.Client.Lifecycle
+@using System.Globalization
+
+@{
+    var machine = Snapshot.Machine;
+    var current = machine.State(Snapshot.Current);
+    var next = machine.From(Snapshot.Current).ToArray();
+}
+<div class="quasar-lifecycle">
+    <p class="quasar-lifecycle-current">
+        @if (current is null) { <span>Current state unknown.</span> }
+        else
+        {
+            <span>Current state:</span> <span class="quasar-state-badge quasar-tone-@Tone(current)">@current.Label</span>
+            <span class="quasar-muted">@current.Description</span>
+        }
+        @if (Snapshot.Note is { Length: > 0 } note) { <span class="quasar-muted quasar-lifecycle-note">@note</span> }
+    </p>
+    <div class="quasar-lifecycle-scroll">
+    <svg class="quasar-lifecycle-diagram" viewBox="@($"{F(-Margin)} {F(-Margin)} {F(Width + 2 * Margin)} {F(Height + 2 * Margin)}")" role="img"
+         aria-label="@($"{machine.Name}. Current state: {current?.Label ?? "unknown"}.")">
+        <defs>
+            <marker id="@($"{_id}-arrow")" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M0,0 L10,5 L0,10 z" class="quasar-lifecycle-arrowhead" />
+            </marker>
+            <marker id="@($"{_id}-arrow-next")" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M0,0 L10,5 L0,10 z" class="quasar-lifecycle-arrowhead-next" />
+            </marker>
+        </defs>
+        @{ var edges = Edges(machine, next).ToArray(); }
+        @foreach (var edge in edges)
+        {
+            <path class="@(edge.Next ? "quasar-lifecycle-edge quasar-lifecycle-edge-next" : "quasar-lifecycle-edge")" d="@edge.Path"
+                  marker-end="@($"url(#{_id}-arrow{(edge.Next ? "-next" : "")})")"><title>@edge.Title</title></path>
+        }
+        @foreach (var state in machine.States)
+        {
+            var (x, y) = Center(state);
+            <g class="quasar-lifecycle-state quasar-tone-@Tone(state) @(state == current ? "quasar-lifecycle-state-current" : null)"
+               aria-current="@(state == current ? "true" : null)">
+                <title>@state.Description</title>
+                <rect x="@F(x - BoxWidth / 2)" y="@F(y - BoxHeight / 2)" width="@BoxWidth" height="@BoxHeight" rx="6" />
+                <text x="@F(x)" y="@F(y)" dy="0.35em" text-anchor="middle">@state.Label</text>
+            </g>
+        }
+        @foreach (var edge in edges.Where(e => e.Badge is not null))
+        {
+            <g class="quasar-lifecycle-badge">
+                <title>@edge.Title</title>
+                <circle cx="@F(edge.LabelX)" cy="@F(edge.LabelY)" r="9" />
+                <text x="@F(edge.LabelX)" y="@F(edge.LabelY)" dy="0.35em" text-anchor="middle">@edge.Badge</text>
+            </g>
+        }
+    </svg>
+    </div>
+    @if (next.Length > 0)
+    {
+        <ol class="quasar-lifecycle-next" aria-label="Possible next states">
+            @for (int i = 0; i < next.Length; i++)
+            {
+                var transition = next[i];
+                var target = machine.State(transition.To);
+                <li @key="i">
+                    <span class="quasar-lifecycle-number" aria-hidden="true">@(i + 1)</span>
+                    <span class="quasar-lifecycle-step">
+                        <span>→ <span class="quasar-state-badge quasar-tone-@(target is null ? "default" : Tone(target))">@(target?.Label ?? transition.To)</span></span>
+                        <span>@transition.Event</span>
+                        <span class="quasar-muted quasar-caption">@(LifecycleDuration.Text(transition.ExpectedDuration) is { } wait ? $"Expected: {wait}" : "No fixed time")</span>
+                    </span>
+                    @if (transition.Action is { } action)
+                    {
+                        @if (action.Href is { } href)
+                        {
+                            <a class="quasar-button" href="@href">@action.Label</a>
+                        }
+                        else
+                        {
+                            <button type="button" class="quasar-button quasar-tone-primary" disabled="@Busy" @onclick="() => OnAction.InvokeAsync(action)">@action.Label</button>
+                        }
+                    }
+                    else
+                    {
+                        <span class="quasar-muted quasar-caption">Automatic</span>
+                    }
+                </li>
+            }
+        </ol>
+        <p class="quasar-muted quasar-caption">Expected durations are default estimates, not measurements from this @(Kind).</p>
+    }
+</div>
+
+@code {
+    private const double CellWidth = 180, CellHeight = 92, BoxWidth = 140, BoxHeight = 40, Bend = 0.22, Margin = 30;
+    private readonly string _id = "lifecycle-" + Guid.NewGuid().ToString("N")[..8];
+
+    /// <summary>The machine and its current state.</summary>
+    [Parameter, EditorRequired] public LifecycleSnapshot Snapshot { get; set; } = null!;
+
+    /// <summary>True while the host runs an action; the controls are disabled meanwhile.</summary>
+    [Parameter] public bool Busy { get; set; }
+
+    /// <summary>Runs an Operation action. Href actions are plain links.</summary>
+    [Parameter] public EventCallback<LifecycleAction> OnAction { get; set; }
+
+    /// <summary>What the machine belongs to, for the duration note: "server" or "cluster".</summary>
+    [Parameter] public string Kind { get; set; } = "server";
+
+    private double Width => (Snapshot.Machine.States.Max(s => s.Column) + 1) * CellWidth;
+    private double Height => (Snapshot.Machine.States.Max(s => s.Row) + 1) * CellHeight;
+    private static string Tone(LifecycleState state) => state.Tone.ToString().ToLowerInvariant();
+    private static string F(double value) => value.ToString("0.#", CultureInfo.InvariantCulture);
+    private static (double X, double Y) Center(LifecycleState state) =>
+        (state.Column * CellWidth + CellWidth / 2, state.Row * CellHeight + CellHeight / 2);
+
+    private sealed record Edge(string Path, bool Next, string Title, string? Badge, double LabelX, double LabelY);
+
+    // One curved arrow per pair of states. A pair with a reverse arrow bends to its right, so A→B and B→A stay apart.
+    // A lone arrow takes the flattest bend that misses every other state's box.
+    private static IEnumerable<Edge> Edges(LifecycleMachine machine, LifecycleTransition[] next)
+    {
+        var pairs = machine.Transitions.GroupBy(t => (t.From, t.To)).ToArray();
+        foreach (var pair in pairs.OrderBy(g => next.Any(n => g.Contains(n))))
+        {
+            if (machine.State(pair.Key.From) is not { } from || machine.State(pair.Key.To) is not { } to) continue;
+            var (ax, ay) = Center(from);
+            var (bx, by) = Center(to);
+            var others = machine.States.Where(s => s != from && s != to).Select(Center).ToArray();
+            double[] bends = pairs.Any(g => g.Key == (pair.Key.To, pair.Key.From)) ? [Bend] : [0.05, -0.05, 0.12, -0.12, Bend, -Bend, 0.4, -0.4];
+            (double X, double Y) Control(double bend) => ((ax + bx) / 2 - (by - ay) * bend, (ay + by) / 2 + (bx - ax) * bend);
+            var (cx, cy) = bends.Select(Control).FirstOrDefault(c => !others.Any(o => Crosses(ax, ay, c.X, c.Y, bx, by, o)), Control(Bend));
+            var (sx, sy) = Clip(ax, ay, cx, cy);
+            var (ex, ey) = Clip(bx, by, cx, cy);
+            int[] numbers = pair.Select(t => Array.IndexOf(next, t) + 1).Where(n => n > 0).ToArray();
+            yield return new($"M{F(sx)},{F(sy)} Q{F(cx)},{F(cy)} {F(ex)},{F(ey)}", numbers.Length > 0,
+                string.Join("; ", pair.Select(t => $"{from.Label} → {to.Label}: {t.Event}")),
+                numbers.Length > 0 ? string.Join(",", numbers) : null,
+                0.25 * sx + 0.5 * cx + 0.25 * ex, 0.25 * sy + 0.5 * cy + 0.25 * ey);
+        }
+    }
+
+    // Whether the curve from A over control C to B passes through the box centred on O.
+    private static bool Crosses(double ax, double ay, double cx, double cy, double bx, double by, (double X, double Y) o)
+    {
+        for (double t = 0.05; t < 1; t += 0.05)
+        {
+            double u = 1 - t, x = u * u * ax + 2 * u * t * cx + t * t * bx, y = u * u * ay + 2 * u * t * cy + t * t * by;
+            if (Math.Abs(x - o.X) < BoxWidth / 2 + 4 && Math.Abs(y - o.Y) < BoxHeight / 2 + 4) return true;
+        }
+        return false;
+    }
+
+    // Where the line from a box centre towards (tx, ty) leaves the box, with a small gap.
+    private static (double X, double Y) Clip(double x, double y, double tx, double ty)
+    {
+        double dx = tx - x, dy = ty - y;
+        double scale = Math.Min(dx == 0 ? double.MaxValue : (BoxWidth / 2 + 3) / Math.Abs(dx),
+            dy == 0 ? double.MaxValue : (BoxHeight / 2 + 3) / Math.Abs(dy));
+        return (x + dx * scale, y + dy * scale);
+    }
+}

@@ -3,11 +3,14 @@
 @attribute [Authorize(Policy = QuasarPolicyNames.ClusterQuery)]
 @using Quasar.Client
 @using Quasar.Client.Clusters
+@using Quasar.Client.Lifecycle
 @using Quasar.Services
 @using Microsoft.JSInterop
 @inject DashboardSdk Sdk
 @inject NavigationManager Navigation
 @inject ViewerTimeZone ViewerTime
+@inject IQuasarDialogService Dialogs
+@inject IQuasarToastService Toasts
 
 <PageTitle>@(Cluster?.DisplayName ?? "Cluster")</PageTitle>
 
@@ -92,6 +95,10 @@ else
         </section>
         <section id="cluster-overview" aria-label="Cluster overview" hidden="@(_view != "overview")">
             <ClusterDetailPanel Cluster="Cluster" Runtime="_runtime" ReadError="@_runtimeError" CollapseDetails="true" ShowTopology="true" />
+            <section class="quasar-panel quasar-section quasar-card-content" aria-label="Cluster lifecycle">
+                <h2>Lifecycle</h2>
+                <LifecycleView Snapshot="@ClusterLifecycle.Snapshot(Cluster, _runtime, _runtimeError)" Busy="_lifecycleBusy" OnAction="LifecycleAsync" Kind="cluster" />
+            </section>
         </section>
         <section id="cluster-nodes" aria-label="Cluster nodes" hidden="@(_view != "nodes")">
             @if (_visited.Contains("nodes"))
@@ -180,6 +187,25 @@ else
     }
     private void LocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs args)
         => _ = InvokeAsync(() => { ReadView(); StateHasChanged(); });
+    private bool _lifecycleBusy;
+    private async Task LifecycleAsync(LifecycleAction action)
+    {
+        if (_lifecycleBusy || Cluster is null || action.Operation is not { } operation) return;
+        if (action.Confirm is { } question && await Dialogs.ShowMessageBoxAsync($"{action.Label} {Cluster.DisplayName}?", question,
+                yesText: action.Label, cancelText: "Cancel") != true) return;
+        _lifecycleBusy = true;
+        try
+        {
+            var target = new { Cluster.UniqueName };
+            if (operation == "cluster.start" && !await Sdk.RequestAsync<bool>("cluster.start.available", target))
+                throw new InvalidOperationException("Wait for a stable stopped Gateway before starting.");
+            await Sdk.RequestAsync<System.Text.Json.JsonElement>(operation, target);
+            Toasts.Add("Request accepted.", QuasarSeverity.Success);
+            await RefreshAsync();
+        }
+        catch (Exception error) { Toasts.Add(error.Message, QuasarSeverity.Error); }
+        finally { _lifecycleBusy = false; }
+    }
     private Task ExecuteCommandAsync(PanelCommand command) => _admin?.SubmitAsync(command) ?? Task.CompletedTask;
 
     private string? _error, _runtimeError;

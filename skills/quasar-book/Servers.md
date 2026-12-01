@@ -93,6 +93,16 @@ The **Dashboard** shows every server as a card (**Cards** view) or as a row in a
 
 These buttons need the server control permission; editing and deleting need the server edit permission (see [Access control](AccessControl.md)).
 
+### Lifecycle diagram
+
+Each server's **Live details** has a **Lifecycle** section. It draws the process states (below) and highlights the current one. Arrows to the states the server can move to next are numbered. The list under the diagram shows, for each arrow:
+
+- the event that causes it, such as "Quasar.Agent attaches and sends its first snapshot" or "The process exits unexpectedly"
+- the expected wait, such as "about 3 min" from Starting to Running. These are fixed defaults, not measurements of this server. Arrows with no predictable timing, such as a crash, say **No fixed time**
+- a **Start**, **Stop**, **Restart**, **Kill** or **Clear error** button when you can trigger that change. Other arrows say **Automatic**
+
+The buttons do the same as the card buttons, with the same questions and permissions. **Start** is hidden while the managed runtime is preparing or no world save is selected.
+
 ### Goal state, process state and health
 
 Quasar tracks three separate values per server:
@@ -414,6 +424,8 @@ See [Command aliases](ConfigProfiles.md#command-aliases) for matching rules,
 collisions, limits and the required Magnetar version.
 
 ## Sources
+- `Quasar.Client/Lifecycle/ServerLifecycle.cs`
+- `Quasar.Client/Lifecycle/LifecycleView.razor`
 - `Quasar.Client/Pages/NewServerDialog.razor`
 - `Docs/StateMachines/DedicatedServerLifecycle.md`
 - `Docs/StateMachines/ManagedRuntimeProvisioning.md`

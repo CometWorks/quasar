@@ -1,6 +1,7 @@
 @using Quasar.Client.Fleet
 @using Quasar.Client.Clusters
 @using Quasar.Client.Formatting
+@using Quasar.Client.Lifecycle
 @using Quasar.Components.Pages
 @using Quasar.Components.Shared
 @using Quasar.Services
@@ -217,8 +218,13 @@ else
     private RenderFragment Profile(FleetRow r)=>@<text>@if(Dashboard.EditConfigs && r.Profile.Length>0){ <a class="quasar-table-link" href="@("configs?profileId="+Uri.EscapeDataString(r.Profile))">@r.ProfileName</a> }else{ @r.ProfileName }</text>;
     private RenderFragment ServerDetails(FleetRow r) => @<div class="quasar-live-details">
         @if (r.Details.Length > 0) { <ul>@foreach (var item in r.Details) { <li>@item</li> }</ul> }
+        <details class="quasar-details"><summary>Lifecycle</summary>
+            <LifecycleView Snapshot="@ServerLifecycle.Snapshot(r.State, Dashboard.Control, CanStart(r))" Busy="_busy"
+                           OnAction="@(action => action.Operation is { } operation ? Lifecycle(r, operation) : Task.CompletedTask)" />
+        </details>
         <FleetLiveDetails UniqueName="@r.UniqueName" Connected="r.Connected" Running="@(r.State == "Running")" CanControl="Dashboard.Control" />
     </div>;
+    private bool CanStart(FleetRow r) => r.LaunchReady && Dashboard.Warmup.State == ManagedRuntimeWarmupState.Complete;
     private RenderFragment Actions(FleetRow r, bool card = false) => @<div class="quasar-dashboard-actions">
         @if(r.IsCluster)
         {

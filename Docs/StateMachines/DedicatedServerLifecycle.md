@@ -127,6 +127,12 @@ stateDiagram-v2
 
 ![Dedicated server process state](diagrams/ds-process-state.png)
 
+The dashboard shows this machine live under each server's **Live details → Lifecycle**
+([`ServerLifecycle`](../../Quasar.Client/Lifecycle/ServerLifecycle.cs)). The current state is highlighted, and each
+possible next state is listed with its event, a default expected wait and, when the admin can trigger it, the
+**Start**, **Stop**, **Restart**, **Kill** or **Clear error** control. These controls use the same operations and
+confirmations as the card buttons. See [Cluster Lifecycle](ClusterLifecycle.md#the-lifecycle-panel) for how the panel works.
+
 | State | Meaning | Normal next states |
 | --- | --- | --- |
 | `Stopped` | No managed process is running. | `Starting`, `Restarting` |
