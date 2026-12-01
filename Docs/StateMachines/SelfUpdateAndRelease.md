@@ -26,8 +26,9 @@ stateDiagram-v2
     Failed --> Queued: explicit retry with a new operation identity
 ```
 
-While the operation is `Restarting`, the dashboard shows a cutover popup and reloads
-once `/api/health` answers again. See
+Updates lists the operation's steps from `Queued` to `Healthy`. While the operation is
+`Restarting`, or when Quasar stops answering during a running update, the dashboard
+shows the update cutover popup and reloads once `/api/health` answers again. See
 [browser during the cutover](../QuasarUpdates.md#browser-during-the-cutover).
 
 ## Bootstrap launcher / worker cutover

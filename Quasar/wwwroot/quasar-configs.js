@@ -429,10 +429,32 @@ window.quasarConfigs = window.quasarConfigs || {
         });
         return true;
     },
+    // Updates sets the popup options of an update in progress, so an outage during it reads as update progress.
+    armUpdateCutover(options) {
+        window.quasarUpdateCutover = options || null;
+        return true;
+    },
+    disarmUpdateCutover() {
+        window.quasarUpdateCutover = null;
+        return true;
+    },
     // Quasar stopped answering (update cutover, restart or relay outage). Show the reconnect popup and
     // reload the current page once Quasar is healthy again. An active restart/update popup keeps its own wording.
     awaitQuasarReconnect() {
         if (window.quasarRestartReloadSession) {
+            return true;
+        }
+
+        // Updates armed this page for a Quasar update: the outage is the updater's cutover. Quasar has
+        // already stopped, so the popup goes straight to waiting for the new release.
+        const update = window.quasarUpdateCutover;
+        if (update) {
+            window.quasarConfigs.reloadWhenHealthy(window.location.href, {
+                ...update,
+                requireUnhealthy: false,
+                observedUnhealthy: true,
+                initialDelayMs: 1000
+            });
             return true;
         }
 

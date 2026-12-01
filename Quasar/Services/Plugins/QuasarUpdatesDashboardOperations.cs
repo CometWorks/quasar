@@ -92,7 +92,7 @@ internal static class QuasarUpdatesDashboardOperations
         return new(update.Status.ToString(), update.Enabled, update.CurrentVersion, update.CurrentBootstrapVersion, update.Message,
             update.LastCheckedUtc, update.SelectedWebVersion, update.Web is null ? null : Release(update.Web), update.WebReleases.Select(Release).ToArray(),
             update.Bootstrap is null ? null : Release(update.Bootstrap),
-            update.Operation is {} op ? new(op.Id, op.Version, op.Stage.ToString(), op.Message, op.UpdatedAtUtc, op.PackageDirectory) : null,
+            update.Operation is {} op ? new(op.Id, op.Version, op.Stage.ToString(), op.Message, op.UpdatedAtUtc, op.PackageDirectory, op.ActivateWhenReady) : null,
             new(restart.CanRestart, restart.Supervisor, restart.Detail, restart.Repair), update.AppSettingsConflictPath, update.AppSettingsConflict,
             update.GitHubTokenWarning, update.GitHubTokenConfigured, update.GitHubTokenSaved, update.GitHubTokenExpired, update.GitHubTokenExpiringSoon,
             update.GitHubTokenVariableName, update.GitHubTokenExpiresAtUtc, options.IncludePrerelease, options.AutoStageWebUpdates,
