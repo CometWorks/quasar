@@ -854,6 +854,12 @@ if [[ -f "$INSTALL_DIR/appsettings.json" ]]; then
     rm -f -- "$PUBLISH_DIR/appsettings.json"
 fi
 cp -a "$PUBLISH_DIR/." "$INSTALL_DIR/"
+# Updaters before this release kept their private package copy in .update-cache. With both
+# services stopped nothing reads it: recovery restores from Updates/LauncherTransaction and the
+# updater copies a package to Updates/Package again when it applies one.
+if [[ -d "$INSTALL_DIR/.update-cache" && ! -L "$INSTALL_DIR/.update-cache" ]]; then
+    rm -rf -- "$INSTALL_DIR/.update-cache" || echo "Could not remove $INSTALL_DIR/.update-cache; the updater service removes it when it starts." >&2
+fi
 copy_if_different "$SCRIPT_DIR/install.sh" "$INSTALL_DIR/install.sh"
 copy_if_different "$SCRIPT_DIR/uninstall.sh" "$INSTALL_DIR/uninstall.sh"
 if [[ -f "$SCRIPT_DIR/tools/quasar-renice.c" ]]; then

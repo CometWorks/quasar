@@ -234,8 +234,7 @@ On Linux the install directory is also the data directory, `QUASAR_INSTALL_DIR`.
 | `ManagedRuntime/Tools/` | Downloaded `Magnetar/`, `SteamCMD/`, `SteamCmdHome/` (private HOME for SteamCMD), `SpaceEngineersDedicatedServer/`, `DotNetSdk/` |
 | `ManagedRuntime/WebService/<version>/` | Web worker releases left from a Bootstrap install |
 | `ManagedRuntime/Cache/` | Download cache |
-| `Updates/` | `operation.json` (update status), staged packages and `LauncherTransaction/` (the complete previous application) |
-| `.update-cache/` | The updater's private copy of the latest downloaded package. Older copies are removed, see [Updates](Updates.md#completed-update-cleanup). |
+| `Updates/` | `operation.json` (update status), the package of a pending update in `Staged/`, the updater's own copy in `Package/` while it applies one, and `LauncherTransaction/previous/` (the complete previous application, kept for `Quasar rollback`). Packages and replaced files are removed once an update finishes, see [Updates](Updates.md#completed-update-cleanup). Older installers kept the updater's copy in a hidden `.update-cache/` folder; the current installer removes it. |
 | `Diagnostics/` | Diagnostic capture and queues, unless `QUASAR_DIAGNOSTICS_DIRECTORY` points elsewhere. See [Diagnostics](Diagnostics.md). |
 | `DataProtection-Keys/` | Keys that encrypt stored secrets such as `github-updates.json` and `steam-workshop.json` |
 | `supervisor-state.json`, `service-manifest.json` | Supervisor runtime state and the running Quasar's address and process |
@@ -378,6 +377,7 @@ forwarding and enrollment. Reopen from **Security > Manage access setup**.
 - `Shared/Updates/QuasarServiceInstallation.cs`
 - `Shared/Updates/NativeQuasarServices.cs`
 - `Shared/Updates/LauncherReplacement.cs`
+- `Shared/Updates/UpdatePackageCleanup.cs`
 - `Shared/ServiceHosting/NativeServiceFailures.cs`
 - `Quasar.Updater/Program.cs`
 - `Quasar.Updater/ConfigureInstallation.cs`

@@ -205,7 +205,20 @@ try {
     $updaterDir = Join-Path $InstallDir 'Updater'
     # The archive checked by the updater must remain private through extraction
     # and replacement, even when legacy data lives in the application directory.
-    $privateCache = Join-Path $InstallDir '.update-cache'
+    $privateCache = Join-Path (Join-Path $InstallDir 'Updates') 'Package'
+    # Updaters before this release kept that private copy in a hidden .update-cache folder.
+    # With both services stopped nothing reads it: recovery restores from
+    # Updates\LauncherTransaction and the updater copies a package again when it applies one.
+    $legacyCache = Join-Path $InstallDir '.update-cache'
+    if (Test-Path -LiteralPath $legacyCache) {
+        if ((Get-Item -LiteralPath $legacyCache -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            Write-Warning "Leaving $legacyCache in place because it is a link. Remove it by hand."
+        } else {
+            # .NET removes nested links without following them.
+            try { [IO.Directory]::Delete($legacyCache, $true) }
+            catch { Write-Warning "Could not remove the old update cache ${legacyCache}: $($_.Exception.Message) The updater service removes it when it starts." }
+        }
+    }
     # Reapplying ordinary grants must not temporarily open protected subtrees to
     # detached processes that still run as the main service account during repair.
     $protectedPaths = @($updaterDir, $privateCache, $metadata, (Join-Path $InstallDir 'service-installation.json'))
@@ -264,6 +277,11 @@ try {
     Write-Host "Post-install setup: $setupAddress (after starting Quasar). Choose Self-deploy or Use hosted panel."
     Write-Host 'Self-deploy opens Security. Nebula confirms enrollment and any billing; wait for hosted readiness. Resume incomplete setup at /setup; reopen later from Security > Manage access setup.'
     Write-Host "Installed native services $ServiceName and $UpdaterServiceName. Data: $DataDir. Use Quasar.exe update --status for supervision and update status."
+    # The copy of the previous application only serves the restore below; a finished installation no longer needs it.
+    if ($backup) {
+        try { Remove-Item -LiteralPath $backup -Recurse -Force -ErrorAction Stop }
+        catch { Write-Warning "Could not remove the temporary copy of the previous application ${backup}: $($_.Exception.Message) It is safe to delete." }
+    }
 } catch {
     $failure = $_
     $restoreSucceeded = $true

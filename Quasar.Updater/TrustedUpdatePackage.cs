@@ -30,7 +30,7 @@ internal static class TrustedUpdatePackage
             .Where(parts => parts.Length == 2 && parts[1] == installation.PackageAsset).Select(parts => parts[0]).SingleOrDefault();
         if (expected?.Length != 64) throw new InvalidDataException("The trusted release has no package checksum.");
         var stagedArchive = Path.Combine(installation.DataDirectory, "Updates", "Staged", "Package-" + operation.Id.ToString("N"), installation.PackageAsset);
-        var privateRoot = Path.Combine(installation.InstallDirectory, ".update-cache", operation.Id.ToString("N"));
+        var privateRoot = Path.Combine(UpdatePackageCleanup.CacheDirectory(installation.InstallDirectory), operation.Id.ToString("N"));
         Directory.CreateDirectory(privateRoot);
         var archive = Path.Combine(privateRoot, installation.PackageAsset);
         File.Copy(stagedArchive, archive, overwrite: true);

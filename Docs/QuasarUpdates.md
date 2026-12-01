@@ -176,26 +176,55 @@ directory and its parents. Keep the journal private.
 ### Package cleanup
 
 Each operation stages its package as `<data directory>/Updates/Staged/Package-<id>/`
-and the updater copies it to `<application>/.update-cache/<id>/` before replacement.
-Recovery uses `Updates/LauncherTransaction`, never these packages, so both are pruned
-(`Shared/Updates/UpdatePackageCleanup.cs`). Each process prunes only what it writes:
-the main service prunes `Staged/Package-*` at startup and whenever the journal settles
-in a new state (`Ready`, `Healthy`, `Failed`); the updater prunes `.update-cache` at
-startup and after each activation. The privileged updater never deletes the
-application-writable `Staged` tree. Application updates do not replace `Updater/`, so
-`.update-cache` pruning starts only after the installer from a release with this
-cleanup has been run; `Staged` pruning arrives with the application update itself.
+and the updater copies it to `<application>/Updates/Package/<id>/` before replacement
+(`<application>/.update-cache/<id>/` before #3249). `LauncherReplacement.Apply` copies
+the current application to `Updates/LauncherTransaction/previous/` and moves each
+replaced or removed file to `LauncherTransaction/<guid>.retired`, because Windows cannot
+delete an image that is still mapped. Recovery, `Quasar rollback` and
+`Quasar.Updater recover` restore only from `LauncherTransaction/previous/` (with
+`files`, `previous-version` and the settings backup), never from a package or a
+retired file. `Shared/Updates/UpdatePackageCleanup.cs` therefore removes, once an
+operation has settled:
 
-Cleanup runs under the maintenance lease and keeps the journal's operation, the
-operation recorded in `Updates/LauncherTransaction/operation-id`, and every folder
-that a journal path (`PackageDirectory`, `WebStageDirectory`, `ResolvedSettings`,
-`WebRelease`) or an `active-release.json`, `.previous` or `.rollback` pointer refers
-to. It does nothing while the journal is `Queued`, `Downloading`, `Verified` or
+- `Staged/Package-<id>` (main service, at startup and whenever the journal settles in a
+  new state): every package except the journal's `Ready` operation, which the updater
+  still copies and whose `Settings/appsettings.json` it applies. For a `Failed` (or
+  `Ready`) journal, the packages holding `ResolvedSettings` and `WebStageDirectory`
+  keep only their `Settings` folder: `update --retry` reuses the resolution and
+  Updates resolves conflicts there. `Healthy` and `Abandoned` keep nothing.
+- `Updates/Package/<id>` (updater, at startup and after each activation): every copy
+  except the `Ready` operation's. Other entries, such as the fixture ACL probe, stay.
+- `.update-cache` (updater): the whole legacy folder, unless a release pointer refers
+  into it. The installers delete it as well, while both services are stopped.
+- `LauncherTransaction/<32 hex>.retired` (updater; the main service when there is no
+  native installation): only while the phase is `committed` or `rolled-back`. Locked
+  files are skipped with one warning and retried at the next start or settled state.
+  `previous/` and the transaction metadata stay: rollback and recover read them after a
+  healthy commit, so at most one previous application is retained, replaced by the
+  next `Apply`.
+
+Each process removes only what it writes: the privileged updater never deletes the
+application-writable `Staged` tree, so a staged package lives until the restarted main
+service sees the settled journal. Application updates do not replace `Updater/`, so the
+updater-side parts start only after the installer from a release with this cleanup has
+been run; `Staged` cleanup arrives with the application update itself. On Windows the
+installer gives `Updates\Package` the protected updater-only ACL that `.update-cache`
+had; on Linux both services run as the same account.
+
+Cleanup runs under the maintenance lease. It keeps every folder that a legacy
+`WebRelease` or an `active-release.json`, `.previous` or `.rollback` pointer refers to.
+It does nothing while the journal is `Queued`, `Downloading`, `Verified` or
 `Restarting`, while `application-maintenance` or a Bootstrap update request exists,
-while an application replacement awaits recovery, or when the journal or a pointer
-cannot be read. Only `Package-<32 hex>` and `<32 hex>` directories are candidates;
-symbolic links are skipped. A folder that cannot be deleted is logged as a warning and
-retried at the next start or settled state; it never fails the update.
+while an application replacement awaits recovery (`installing`, `ready`, `attempted`),
+or when the journal or a pointer cannot be read. Only `Package-<32 hex>` and
+`<32 hex>` directories are candidates; symbolic links are skipped. A folder that cannot
+be deleted is logged as a warning and retried at the next start or settled state; it
+never fails the update.
+
+Outside the application folder, a Windows installation still keeps its installation
+record in `%ProgramData%\Quasar-ServiceInstallations` and, on older or migrated
+installations, its data folder in `%ProgramData%\Quasar`. Moving that data is a
+separate migration. A failed `install.ps1` run keeps its `%TEMP%` recovery copy.
 
 Internal recovery is available through `Updater/Quasar.Updater recover
 --installation <protected service-installation.json>` with both services stopped.

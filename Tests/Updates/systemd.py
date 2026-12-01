@@ -92,6 +92,10 @@ try:
     (root / 'launcher-files.txt').write_text('\n'.join(owned) + '\n')
     (root / 'appsettings.json').write_text(json.dumps({'Quasar': {'Port': port}, 'adminValue': 42}))
     shutil.copy2(repo / 'install.sh', root / 'install.sh')
+    # #3249: a private copy left by an older updater in the legacy hidden cache.
+    legacy_cache = root / '.update-cache' / ('0' * 32)
+    legacy_cache.mkdir(parents=True)
+    (legacy_cache / 'payload.bin').write_text('old updater copy')
     # Manual processes cannot satisfy native ownership even with invented flags.
     if options.system:
         account = pwd.getpwnam(service_account)
@@ -213,6 +217,12 @@ try:
     wait(lambda: journal()['stage'] == 'Healthy', 'Healthy requested version acknowledgement')
     assert journal()['version'] == '1.5.0' and alive()
     print('PASS native updater stops/replaces/restarts main and acknowledges exact healthy release', flush=True)
+    # #3249: a committed update leaves only the previous application for rollback, no retired files.
+    transaction = root / 'Updates/LauncherTransaction'
+    wait(lambda: not list(transaction.glob('*.retired')), 'Retired files removed after a healthy commit')
+    assert (transaction / 'previous/fixture-release.txt').read_text().strip() == '1.4.1'
+    assert not (root / '.update-cache').exists()
+    print('PASS committed update removes retired files and the legacy update cache, keeps the previous application', flush=True)
     # Interrupt the actual updater after file replacement, before health commit.
     (payload / 'fixture-release.txt').write_text('1.6.0')
     (root / 'hold-health').write_text('1.6.0')
