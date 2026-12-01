@@ -41,6 +41,8 @@ The profile editor has four tabs plus a **Developer** panel:
 
 The profile does not hold the game port, listen IP, server and world names, restart or health policy. Those belong to the server definition (see [Servers](Servers.md#creating-a-server)).
 
+In an expanded section, options sit in a grid of equal-width columns. The number
+of columns follows the window width, and multi-line fields take a full row.
 Expanded sections keep space below the final field and its help text, including
 **Solar Radiation Intensity** and its oxygen pressurization and radiation requirements.
 World option search highlights and mod dependency cycle warnings use colors from

@@ -1548,6 +1548,9 @@ label.quasar-choice input {
 }
 
 .quasar-disclosure-summary {
+    display: flex;
+    align-items: center;
+    gap: 10px;
     min-height: 44px;
     margin: 0 -16px;
     padding: 12px 16px;
@@ -1555,7 +1558,22 @@ label.quasar-choice input {
     cursor: pointer;
     font-weight: 600;
     overflow-wrap: anywhere;
+    list-style: none;
 }
+
+.quasar-disclosure-summary::-webkit-details-marker { display: none; }
+
+/* Arrow sits inline with block summary content instead of on its own line. */
+.quasar-disclosure-summary::before {
+    content: "";
+    flex: none;
+    border-block: 5px solid transparent;
+    border-inline-start: 6px solid currentColor;
+    transition: transform .15s ease;
+}
+
+.quasar-disclosure[open] > .quasar-disclosure-summary::before { transform: rotate(90deg); }
+.quasar-disclosure-summary > * { flex: 1 1 auto; min-width: 0; }
 
 .quasar-disclosure-summary:hover {
     background: var(--quasar-palette-hover-background);
