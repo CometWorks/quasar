@@ -605,8 +605,8 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
     /// <summary>
     /// <b>Stage latest release</b> for the UI and the API: selects the latest cluster release, freezes its dependencies
     /// and prepares every Host from the active deployment's world seed and topology. Freezing reuses the selected
-    /// snapshot's DS, Magnetar, Direct Transport and common plugins when their PluginSdk satisfies the new release, so
-    /// a cluster set up by guided setup needs no configured dependency sources.
+    /// snapshot's DS, Magnetar, Direct Transport and common plugins when their PluginSdk and Space Engineers version
+    /// satisfy the new release, so a cluster set up by guided setup needs no configured dependency sources.
     /// </summary>
     public async Task<ClusterOperation> StageLatestReleaseAsync(string clusterId, string actor, CancellationToken token,
         IProgress<string>? progress = null, bool allowQueuedContent = false)
@@ -631,7 +631,7 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
     }
 
     /// <summary>Stages and selects <paramref name="release"/> (the latest one when null) unless it is selected already.
-    /// Returns whether the <paramref name="reusable"/> snapshot sources fit its PluginSdk.</summary>
+    /// Returns whether the <paramref name="reusable"/> snapshot sources fit its PluginSdk and Space Engineers version.</summary>
     public async Task<bool> SelectReleaseAsync(string clusterId, ClusterPackageRelease? release,
         Dictionary<string, string>? reusable, CancellationToken token)
     {
@@ -640,13 +640,19 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
         if (cluster.PackageSelection is { } selected && selected.Version == release.Version && selected.Sha256 == release.Sha256)
             return reusable is not null;
         var package = await packages.StageAsync(new(release.Version, release.Sha256), token);
+        // The snapshot's server must also be the one the release was built for, else freeze the installed one (SE-1992).
         bool reuse = reusable is not null
-            && ClusterDeploymentFiles.PluginSdkMismatch(package.PackagePath, Path.Combine(reusable["Magnetar"], PluginSdkPath)) is null;
+            && ClusterDeploymentFiles.PluginSdkMismatch(package.PackagePath, Path.Combine(reusable["Magnetar"], PluginSdkPath)) is null
+            && ClusterDeploymentFiles.GameVersionMismatch(package.PackagePath,
+                SpaceEngineersGameVersion.Read(reusable["DedicatedServer/DedicatedServer64"])) is null;
         if (!reuse)
         {
             string installedSdk = Path.Combine(runtime.ResolveInstalledMagnetarInstallDirectory(), PluginSdkPath);
             if (ClusterDeploymentFiles.PluginSdkMismatch(package.PackagePath, installedSdk) is { } mismatch)
                 throw new InvalidOperationException($"Cluster release {release.Version} cannot run on the installed Magnetar: {mismatch} A compatible Magnetar installation or existing dependency snapshot is required.");
+            string installedServer = SpaceEngineersGameVersion.Read(runtime.ResolveInstalledDedicatedServer64Path());
+            if (ClusterDeploymentFiles.GameVersionMismatch(package.PackagePath, installedServer) is { } game)
+                throw new InvalidOperationException($"Cluster release {release.Version} cannot run on the installed Dedicated Server: {game}");
         }
         await catalog.SelectPackageAsync(clusterId, cluster.PackageSelection?.Revision ?? 0, package,
             "release-" + Guid.NewGuid().ToString("N"), token);

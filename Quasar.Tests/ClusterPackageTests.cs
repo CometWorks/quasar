@@ -376,7 +376,8 @@ public sealed class ClusterPackageTests
         Assert.Empty(Directory.GetFileSystemEntries(fixture.Root));
     }
 
-    internal static byte[] CreateArchive(TarEntry? extra = null, string? omitted = null, bool wrongManifest = false)
+    internal static byte[] CreateArchive(TarEntry? extra = null, string? omitted = null, bool wrongManifest = false,
+        string capabilities = "{\"schemaVersion\":1,\"frozenPluginBundles\":true}")
     {
         using var output = new MemoryStream();
         using (var gzip = new GZipStream(output, CompressionLevel.Fastest, leaveOpen: true))
@@ -386,7 +387,7 @@ public sealed class ClusterPackageTests
             {
                 string text = file == "manifest.json" ? JsonSerializer.Serialize(new
                 { name = "cluster", version = wrongManifest ? "9.9.9" : "1.0.3", commit = new string('b', 40) })
-                    : file == "cli/deployment-capabilities.json" ? "{\"schemaVersion\":1,\"frozenPluginBundles\":true}" : "fixture";
+                    : file == "cli/deployment-capabilities.json" ? capabilities : "fixture";
                 using var data = new MemoryStream(Encoding.UTF8.GetBytes(text));
                 tar.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, "cluster-1.0.3/" + file)
                 { DataStream = data, Mode = UnixFileMode.UserRead | UnixFileMode.UserExecute });

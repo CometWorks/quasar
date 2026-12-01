@@ -161,6 +161,8 @@ internal static partial class ClusterDeploymentFiles
         ValidateCapabilities(package);
         if (PluginSdkMismatch(package, Path.Combine(dependencies, "payload/Magnetar/Libraries/MagnetarInterim/PluginSdk.dll")) is { } mismatch)
             throw new InvalidDataException("The frozen Magnetar cannot run this cluster release: " + mismatch);
+        if (FrozenGameVersionMismatch(package, dependencies) is { } game)
+            throw new InvalidDataException("The frozen Dedicated Server cannot run this cluster release: " + game);
     }
 
     // Keep diagnostics bounded even for an entirely different tree, while counting every mismatch.
@@ -225,6 +227,20 @@ internal static partial class ClusterDeploymentFiles
     /// A release names the game version its plugins were built against in <c>spaceEngineersVersion</c>.
     /// </summary>
     internal static string? GameVersionMismatch(string package, string dedicatedServerVersion)
+        => GameVersionMismatch(package, dedicatedServerVersion,
+            "Update the Dedicated Server in Updates, or select a cluster release built for it.");
+
+    /// <summary>
+    /// <see cref="GameVersionMismatch(string, string)"/> against the DedicatedServer64 frozen in the dependency
+    /// snapshot at <paramref name="dependencies"/> (its <c>payload</c> parent), the server every node runs.
+    /// A restore can put back a freeze of an older server under a newer release (SE-1992).
+    /// </summary>
+    internal static string? FrozenGameVersionMismatch(string package, string dependencies)
+        => GameVersionMismatch(package,
+            SpaceEngineersGameVersion.Read(Path.Combine(dependencies, "payload/DedicatedServer/DedicatedServer64")),
+            "Update the Dedicated Server in Updates and freeze the selected dependencies again, or select a cluster release built for it.");
+
+    private static string? GameVersionMismatch(string package, string dedicatedServerVersion, string advice)
     {
         using var capability = JsonDocument.Parse(File.ReadAllBytes(Resolve(package, "cli/deployment-capabilities.json")));
         if (!capability.RootElement.TryGetProperty("spaceEngineersVersion", out var declared)
@@ -233,8 +249,7 @@ internal static partial class ClusterDeploymentFiles
         string required = declared.GetString()!.Trim();
         string actual = dedicatedServerVersion.Split(' ', 2)[0].Trim();
         if (actual.Length == 0 || actual == required) return null;
-        return $"it is built for Space Engineers {required}, but the Dedicated Server is {actual}. "
-            + "Update the Dedicated Server in Updates, or select a cluster release built for it.";
+        return $"it is built for Space Engineers {required}, but the Dedicated Server is {actual}. " + advice;
     }
 
     /// <summary>
