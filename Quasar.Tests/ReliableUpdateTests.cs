@@ -443,7 +443,7 @@ public sealed class ReliableUpdateTests : IDisposable
         else
         {
             var prepared = await Updater::TrustedUpdatePackage.PrepareAsync(source, operation, CancellationToken.None, catalog);
-            Assert.StartsWith(Path.Combine(install, ".update-cache"), prepared);
+            Assert.StartsWith(Path.Combine(install, "Updates", "Package", id.ToString("N")), prepared);
             Assert.Equal("worker placeholder", File.ReadAllText(Path.Combine(prepared, QuasarWebReleaseLayout.WorkerExecutableFileName)));
         }
         Assert.False(File.Exists(Path.Combine(install, QuasarWebReleaseLayout.WorkerExecutableFileName)));

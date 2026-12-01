@@ -305,16 +305,30 @@ The launch mode applies only to the managed DS install. A server whose executabl
 
 ## Completed update cleanup
 
-On current installations, leave `Updates/operation.json` and `Updates/application-maintenance` in the data directory, and the retained application copy in `Updates/LauncherTransaction` under the install folder, alone. The updater needs them for recovery and replaces the retained copy at the next update.
+On current installations, leave `Updates/operation.json` and `Updates/application-maintenance` in the data directory, and `Updates/LauncherTransaction` under the install folder, alone. The updater needs them for recovery.
 
-Each update downloads the complete package twice: Quasar stages it as `<data directory>/Updates/Staged/Package-<operation id>/`, and the updater keeps a private copy in `<install folder>/.update-cache/<operation id>/`. Rollback restores from `Updates/LauncherTransaction`, not from these packages, so Quasar removes the ones it no longer needs:
+An update writes files in three places:
 
-- Quasar removes old `Updates/Staged/Package-*` folders when it starts and each time an update reaches `Ready`, `Healthy` or `Failed`.
-- The updater service removes old `.update-cache` entries when it starts and after each update. Application updates don't replace the updater, so this part needs an updater from a release with the cleanup: run the installer from the current complete package once, with both services stopped, as described above.
+- Quasar downloads the complete package to `<data directory>/Updates/Staged/Package-<operation id>/`.
+- The updater checks its own copy in `<install folder>/Updates/Package/<operation id>/`. Only the updater can write there. Earlier releases kept this copy in a hidden `<install folder>/.update-cache/` folder.
+- While it replaces the application, the updater keeps the complete previous application in `<install folder>/Updates/LauncherTransaction/previous/`. It moves each replaced file aside as `LauncherTransaction/<id>.retired`, because Windows can't delete a file that a running program still uses.
 
-Both keep the package of the operation in `operation.json` (the update that is pending, failed and waiting for a retry, or just installed), the operation recorded in `Updates/LauncherTransaction`, and any folder that `operation.json` or an `active-release.json`, `.previous` or `.rollback` pointer refers to. Nothing is removed while an update is `Queued`, `Downloading`, `Verified` or `Restarting`, while `Updates/application-maintenance` exists, while an application replacement waits for recovery, or while a Bootstrap update request is pending. Other folders in `Staged`, such as legacy `<version>` and `Bootstrap-<version>` folders, are left alone. Disk use settles at one package in each place, about 600 MB each.
+Recovery after a failed update, `Quasar rollback` and `Updater/Quasar.Updater recover` restore from `LauncherTransaction/previous/` only, never from a package or a `.retired` file. So once an update has finished (`Healthy`, `Failed` or `Abandoned`), Quasar removes the rest:
 
-If a folder cannot be removed (a locked file, an antivirus scan, missing permissions), Quasar logs a warning naming it and tries again at the next start or update. The update itself is not affected. Versions before this cleanup kept every package. You can delete those folders by hand: stop Quasar and its updater service first, check that `Quasar update --status` does not show an update in progress, then delete every `Package-*` and `.update-cache` folder except the one named by the operation ID in `operation.json`. Deleting that one too is safe after a `Healthy` update, but a failed update then has to download again on retry.
+| Files | Removed by | When |
+| --- | --- | --- |
+| `Updates/Staged/Package-<id>/` | Quasar | When it starts and each time an update reaches `Ready`, `Healthy` or `Failed`. A `Ready` update keeps its package until the updater has applied it. A failed update keeps only its small `Settings` folder, so **Retry update** reuses your settings resolution. |
+| `Updates/Package/<id>/` | Updater service | When it starts and after each update. A `Ready` update keeps its copy. |
+| `.update-cache/` | Installer, then updater service | The current installer deletes it. The updater deletes anything left when it starts. |
+| `LauncherTransaction/*.retired` | Updater service | When it starts and after each update, once the replacement has committed or rolled back. Without the updater service (a manual installation), Quasar does this itself. |
+
+After an update, no package is left in `Staged` or `Updates/Package`, and no `.retired` files. What stays is one copy of the previous application in `LauncherTransaction/previous/`, about 280 MB on Windows, for `Quasar rollback`. The next update replaces it.
+
+Nothing is removed while an update is `Queued`, `Downloading`, `Verified` or `Restarting`, while `Updates/application-maintenance` exists, while an application replacement waits for recovery, or while a Bootstrap update request is pending. Folders that an `active-release.json`, `.previous` or `.rollback` pointer refers to also stay. Other folders in `Staged`, such as legacy `<version>` and `Bootstrap-<version>` folders, and other files in `Updates/Package` are left alone.
+
+Application updates don't replace the updater. The `Updates/Package`, `.update-cache` and `.retired` cleanup needs the updater from a release with it: run the installer from the current complete package once, with both services stopped, as described above. Until then the old updater keeps its copy in `.update-cache`. The `Staged` cleanup arrives with the application update itself.
+
+If a file cannot be removed (a locked file, an antivirus scan, missing permissions), Quasar logs a warning and tries again at the next start or update. A retired file stays in use while a program started from the old file still runs, for example `Quasar update --version` run from the install folder. The update itself is not affected. To delete leftovers from older versions by hand, stop Quasar and its updater service, check that `Quasar update --status` does not show an update in progress, then delete the `Package-*` folders in `Staged`, the `.update-cache` folder and the `.retired` files in `LauncherTransaction`. Keep `LauncherTransaction/previous/` and the other files in `LauncherTransaction`.
 
 Legacy Bootstrap installations clean up on their own. After the worker passes its startup health check, Bootstrap removes completed payloads from `<install root>/Updates/Staged/`: UI versions at or below the running UI version and `Bootstrap-<version>` folders at or below the running launcher version. Newer staged updates, the folder of the running worker, and folders named by the `.rollback` or `.previous` pointers stay. If a file cannot be removed, Bootstrap logs a warning and tries again after the next successful worker start.
 

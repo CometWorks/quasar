@@ -76,9 +76,9 @@ function Assert-InstallationAccess {
  $mainSid=(New-Object Security.Principal.NTAccount('NT SERVICE\'+$name)).Translate([Security.Principal.SecurityIdentifier]).Value
  $metadata=Join-Path $env:ProgramData ('Quasar-ServiceInstallations/'+$name+'.json')
  foreach($entry in @(@((Join-Path $root 'Updater'),$updaterSid,'ReadAndExecute'),
-                     @((Join-Path $root '.update-cache'),$updaterSid,'Modify'),
+                     @((Join-Path $root 'Updates/Package'),$updaterSid,'Modify'),
                      @((Join-Path $root 'Updater/acl-probe.txt'),$updaterSid,'ReadAndExecute'),
-                     @((Join-Path $root '.update-cache/acl-probe.txt'),$updaterSid,'Modify'),
+                     @((Join-Path $root 'Updates/Package/acl-probe.txt'),$updaterSid,'Modify'),
                      @($metadata,$mainSid,'Read'), @((Join-Path $root 'service-installation.json'),$mainSid,'Read'))){
   $path,$serviceSid,$rights=$entry
   $item=Get-Item -LiteralPath $path -Force
@@ -150,8 +150,11 @@ try{
  $files=Get-ChildItem -LiteralPath $root -File -Recurse|ForEach-Object{$_.FullName.Substring($root.Length).TrimStart('\','/').Replace('\','/')}|Where-Object{$_ -notlike 'Updater/*'}
  [IO.File]::WriteAllLines((Join-Path $root 'launcher-files.txt'),[string[]]$files)
  [IO.File]::WriteAllText((Join-Path $root 'Updater/acl-probe.txt'),'protected updater probe')
- New-Item -ItemType Directory -Path (Join-Path $root '.update-cache')|Out-Null
- [IO.File]::WriteAllText((Join-Path $root '.update-cache/acl-probe.txt'),'private cache probe')
+ New-Item -ItemType Directory -Path (Join-Path $root 'Updates/Package')|Out-Null
+ [IO.File]::WriteAllText((Join-Path $root 'Updates/Package/acl-probe.txt'),'private cache probe')
+ # #3249: the installer removes the private copy an older updater left in the hidden cache.
+ New-Item -ItemType Directory -Path (Join-Path $root ('.update-cache/'+('0'*32)))|Out-Null
+ [IO.File]::WriteAllText((Join-Path $root ('.update-cache/'+('0'*32)+'/payload.bin')),'old updater copy')
  $acl=Get-Acl -LiteralPath (Join-Path $root 'release.json')
  $guests=New-Object Security.Principal.SecurityIdentifier('S-1-5-32-546')
  $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($guests,'Write','Deny')))
@@ -175,6 +178,7 @@ try{
  Assert-ServiceCommands
  Assert-ServiceControl
  Assert-InstallationAccess
+ if(Test-Path -LiteralPath (Join-Path $root '.update-cache')){throw 'Installer kept the legacy .update-cache'}
  Wait-Until {Test-Path -LiteralPath (Join-Path $data 'server.pid')} 'Native main service did not start'
  $sentinel=[int](Get-Content -LiteralPath (Join-Path $data 'server.pid') -Raw)
  if((Get-Process -Id $sentinel).Path -ieq (Join-Path $root 'Quasar.exe')){throw 'Detached server sentinel must use a separate executable from Quasar'}
@@ -235,6 +239,15 @@ try{
  Wait-Until {(State).stage -eq 'Healthy' -and (State).version -eq '1.5.0'} 'Exact requested native service health'
  Assert-Sentinel
  Write-Host 'PASS external updater replaces stopped main files and acknowledges exact healthy release; sentinel survives'
+ # #3249: the CLI above ran from the replaced images, so some retired files may have been locked when the
+ # update committed. A restarted updater removes the rest; the previous application stays for rollback.
+ $transaction=Join-Path $root 'Updates/LauncherTransaction'
+ Restart-Service $updater
+ Wait-Until {-not @(Get-ChildItem -LiteralPath $transaction -Filter '*.retired' -File).Count} 'Retired files removed after a healthy commit'
+ if((Get-Content -LiteralPath (Join-Path $transaction 'previous/fixture-release.txt') -Raw).Trim() -ne '1.4.1'){throw 'Previous application not kept for rollback'}
+ if(-not (Test-Path -LiteralPath (Join-Path $root 'Updates/Package/acl-probe.txt'))){throw 'Cleanup removed a file it does not own from Updates/Package'}
+ Assert-Sentinel
+ Write-Host 'PASS committed update removes retired files, keeps the previous application and the protected package folder'
  [IO.File]::WriteAllText((Join-Path $payload 'fixture-release.txt'),'1.6.0')
  [IO.File]::WriteAllText((Join-Path $data 'hold-health'),'1.6.0')
  Request-Package $payload|Out-Null
@@ -282,7 +295,7 @@ try{
  }
  foreach($path in @($root,$data,(Join-Path $root 'release.json'),(Join-Path $root 'fixture-release.txt'),
                     (Join-Path $root 'Updater'),(Join-Path $root 'Updater/acl-probe.txt'),
-                    (Join-Path $root '.update-cache'),(Join-Path $root '.update-cache/acl-probe.txt'),
+                    (Join-Path $root 'Updates/Package'),(Join-Path $root 'Updates/Package/acl-probe.txt'),
                     (Join-Path $root 'service-installation.json'),
                     (Join-Path $env:ProgramData ('Quasar-ServiceInstallations/'+$name+'.json')))){
   try{

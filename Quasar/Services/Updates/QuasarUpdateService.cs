@@ -771,9 +771,10 @@ public sealed class QuasarUpdateService : BackgroundService
         finally { MaintenanceGate.Release(); }
     }
 
-    // DIS-0121: Staged\Package-<id> folders of replaced operations are removed once per settled
-    // journal state (service start, and each time an update becomes Ready, Healthy or Failed).
-    // The caller holds the maintenance lease. The updater prunes its own .update-cache.
+    // DIS-0121, #3249: Staged\Package-<id> folders are removed once per settled journal state (service
+    // start, and each time an update becomes Ready, Healthy or Failed); a Ready package stays for the
+    // updater. The caller holds the maintenance lease. The updater cleans its own Updates\Package and
+    // LauncherTransaction; a manual installation has no updater service, so Quasar does that part itself.
     private string? _prunedStagedFor;
     private void PruneStagedPackages(QuasarUpdateOperation? operation)
     {
@@ -781,6 +782,7 @@ public sealed class QuasarUpdateService : BackgroundService
         if (key == _prunedStagedFor) return;
         _prunedStagedFor = key;
         UpdatePackageCleanup.PruneStaged(QuasarServiceInstallation.Current?.InstallDirectory ?? AppContext.BaseDirectory, _logger);
+        if (QuasarServiceInstallation.Current is null) UpdatePackageCleanup.PruneLauncherTransaction(AppContext.BaseDirectory, _logger);
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)

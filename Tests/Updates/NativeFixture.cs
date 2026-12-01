@@ -154,7 +154,7 @@ internal static class NativeFixture
         var updaterProbe = Path.Combine(root, "Updater", "acl-probe.txt");
         Access(updaterProbe, FileAccess.Read, updater);
         Access(updaterProbe, FileAccess.Write, false);
-        Access(Path.Combine(root, ".update-cache", "acl-probe.txt"), FileAccess.ReadWrite, updater);
+        Access(Path.Combine(UpdatePackageCleanup.CacheDirectory(root), "acl-probe.txt"), FileAccess.ReadWrite, updater);
         var scratch = Path.Combine(installation.DataDirectory, "acl-" + (updater ? "updater" : "main") + ".tmp");
         File.WriteAllText(scratch, "service data access");
         File.Delete(scratch);

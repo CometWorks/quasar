@@ -99,7 +99,10 @@ on the application tree, matching what Program Files grants; co-located data giv
 them nothing. Reinstalling or `-RepairSupervision` applies this to existing installs.
 
 The updater executable tree remains private and read/execute-only for its service
-account. The private `.update-cache` tree grants only the updater Modify access.
+account. The private `Updates\Package` tree (the updater's package copies) grants only the
+updater Modify access, also when the data folder is the application folder. The installer
+deletes the legacy hidden `.update-cache` tree that older updaters used, with both services
+stopped, and removes its `%TEMP%` copy of the previous application after a successful run.
 Both trees retain SYSTEM/Administrators full control; both metadata files stay
 read-only for the two service identities. Metadata ACLs are rebuilt with only
 SYSTEM/Administrators full control and those two read grants, removing leftover
