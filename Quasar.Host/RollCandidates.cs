@@ -1,0 +1,208 @@
+using System.Text.Json.Nodes;
+using System.Xml.Linq;
+using HostContract = global::Quasar.Host.Contract.V1;
+
+namespace Quasar.Host;
+
+/// <summary>
+/// SE-2095: what differs between the active bundle and a roll candidate on this Host. A roll restarts the regular nodes
+/// one at a time on the candidate while the Gateway and the World Authority keep running, so it can carry only what
+/// nodes on both bundles can run side by side with: plugin code and plugin configuration. Each changed plugin is a
+/// component; the cluster's own plugins (ClusterNode, WorldAuthority) and the rest of its package are one component,
+/// <c>cluster</c>. Everything else is refused here and needs the full-stop update: the Dedicated Server, Magnetar, Direct
+/// Transport, the slot inventory and launch settings, the world seed, world settings and mods (a respawned node never
+/// re-seeds its data, so a mod update would not reach it), and a Gateway-only change (SE-2104).
+/// </summary>
+internal static class RollCandidates
+{
+    /// <summary>Package folders of the cluster's own plugins; their plugin IDs form the <c>cluster</c> component.</summary>
+    private static readonly string[] ClusterFolders = ["ClusterNode", "WorldAuthority"];
+
+    /// <summary>Node environment that names the bundle itself, so it differs for every revision.</summary>
+    private static readonly string[] RevisionBound =
+    [
+        "CLUSTER_CONFIG_HASH",
+        "CLUSTER_PLUGIN_CONFIGURATION",
+        "CLUSTER_PLUGIN_CONFIGURATION_SHA256",
+    ];
+
+    internal static HostContract.HostRollCandidateStatus Classify(string hostId, string clusterId,
+        BundleManifest active, string activeManifestPath, BundleManifest candidate, string candidateManifestPath,
+        string candidateSha256)
+    {
+        var refusals = new SortedSet<string>(StringComparer.Ordinal);
+        var components = new SortedSet<string>(StringComparer.Ordinal);
+        string activeRoot = Path.GetDirectoryName(Path.GetFullPath(activeManifestPath))!;
+        string candidateRoot = Path.GetDirectoryName(Path.GetFullPath(candidateManifestPath))!;
+
+        if (candidate.ClusterId != active.ClusterId || candidate.HostId != active.HostId)
+            refusals.Add("the candidate belongs to another cluster or Host");
+        if (candidate.RuntimeRoot != active.RuntimeRoot)
+            refusals.Add("the runtime root differs");
+        try
+        {
+            ExecutionBundle.RequireCompatibleStorage(candidate.StorageFormats, active.StorageFormats);
+        }
+        catch (InvalidDataException error)
+        {
+            refusals.Add(error.Message);
+        }
+        if (!(active.ProfileContent?.ModIds ?? []).SequenceEqual(candidate.ProfileContent?.ModIds ?? []))
+            refusals.Add("the world mods differ: a mod update is not rolled online yet");
+
+        // The slot inventory and how each node is launched.
+        var activeNodes = active.Nodes.ToDictionary(node => node.SlotKey, StringComparer.Ordinal);
+        if (candidate.Nodes.Length != active.Nodes.Length
+            || candidate.Nodes.Any(node => !activeNodes.ContainsKey(node.SlotKey)))
+            refusals.Add("the slot inventory differs");
+        else
+            foreach (NodeSpawnSpec node in candidate.Nodes)
+                if (LaunchDifference(activeNodes[node.SlotKey], node) is { } difference)
+                    refusals.Add($"slot {node.SlotKey}: {difference} differs");
+
+        // The installation: package, Dedicated Server, Magnetar, transport, common plugins.
+        bool package = false;
+        foreach (string path in Differing(active.Files, candidate.Files))
+        {
+            if (path == "inputs.json" || path.StartsWith("Package/plugins/", StringComparison.Ordinal)
+                || path.StartsWith("Dependencies/payload/CommonPlugins/", StringComparison.Ordinal))
+                continue; // The plugins are compared as each node's Local copy below.
+            if (path.StartsWith("Package/", StringComparison.Ordinal))
+                package = true;
+            else if (path.StartsWith("Dependencies/payload/DedicatedServer/", StringComparison.Ordinal))
+                refusals.Add("the Dedicated Server differs");
+            else if (path.StartsWith("Dependencies/payload/Magnetar/", StringComparison.Ordinal))
+                refusals.Add("Magnetar differs");
+            else if (path.StartsWith("Dependencies/payload/DirectTransport/", StringComparison.Ordinal))
+                refusals.Add("Direct Transport differs");
+            else
+                refusals.Add("installation file " + path + " differs");
+        }
+
+        // The generated configuration: per-node plugin copies and canonical configuration, seeds, Gateway files.
+        var folderIds = new Dictionary<string, string>(StringComparer.Ordinal);
+        string Component(string pluginId) =>
+            ClusterFolders.Any(folder => folderIds.TryGetValue(folder, out string? id) && id == pluginId)
+                ? "cluster" : "plugin:" + pluginId;
+        string? FolderId(string seed, string folder)
+        {
+            if (folderIds.TryGetValue(folder, out string? known)) return known;
+            string xml = Path.Combine(candidateRoot, seed, "Local", folder, folder + ".xml");
+            if (!File.Exists(xml)) return null;
+            string? id = XDocument.Load(xml).Root?.Element("Id")?.Value;
+            if (id is not null) folderIds[folder] = id;
+            return id;
+        }
+        string[] seeds = [.. candidate.Nodes.Select(node => node.ConfigurationSeed ?? "config/" + node.SlotKey).Distinct()];
+        foreach (string seed in seeds)
+            foreach (string folder in ClusterFolders)
+                FolderId(seed, folder);
+        var activeConfig = (active.ConfigFiles ?? []).ToDictionary(file => file.Path, file => file.Sha256, StringComparer.Ordinal);
+        var candidateConfig = (candidate.ConfigFiles ?? []).ToDictionary(file => file.Path, file => file.Sha256, StringComparer.Ordinal);
+        var changedFolders = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (string path in Differing(active.ConfigFiles ?? [], candidate.ConfigFiles ?? []))
+        {
+            string[] parts = path.Split('/');
+            if (path is "bundle.json" or "managed.json")
+                continue; // Both name the revision.
+            string? seed = seeds.FirstOrDefault(seed => path.StartsWith(seed + "/", StringComparison.Ordinal));
+            if (seed is not null)
+            {
+                string rest = path[(seed.Length + 1)..];
+                string[] local = rest.Split('/');
+                if (rest == "canonical.json")
+                    continue; // Compared by content below.
+                if (local is ["Local", var folder, ..])
+                {
+                    if (!activeConfig.Keys.Any(key => key.StartsWith(seed + "/Local/" + folder + "/", StringComparison.Ordinal))
+                        || !candidateConfig.Keys.Any(key => key.StartsWith(seed + "/Local/" + folder + "/", StringComparison.Ordinal)))
+                        refusals.Add($"the plugin set differs ({folder})");
+                    else if (local is not [_, _, var file] || file != folder + ".xml")
+                        changedFolders.Add(folder); // Its manifest names absolute bundle paths, so it always differs.
+                    continue;
+                }
+                refusals.Add("node configuration file " + path + " differs");
+                continue;
+            }
+            if (parts is ["seed", _, "Mods", ".quasar-profile-mods"])
+                continue; // Names the revision.
+            if (parts is ["seed", _, "Mods", ..])
+                refusals.Add("the world mods differ: a mod update is not rolled online yet");
+            else if (parts is ["seed", "world", ..])
+                refusals.Add("the world seed differs (" + path + ")");
+            else
+                refusals.Add("configuration file " + path + " differs");
+        }
+        foreach (string folder in changedFolders)
+        {
+            string? id = seeds.Select(seed => FolderId(seed, folder)).FirstOrDefault(id => id is not null);
+            components.Add(id is null ? "plugin:" + folder : Component(id));
+        }
+        foreach (string seed in seeds)
+            foreach (string id in CanonicalDifferences(Path.Combine(activeRoot, seed, "canonical.json"),
+                         Path.Combine(candidateRoot, seed, "canonical.json"), refusals))
+                components.Add(Component(id));
+
+        if (package && !components.Contains("cluster"))
+            refusals.Add("the cluster package differs without its node plugins: a Gateway or tool update (SE-2104)");
+        else if (package)
+            components.Add("cluster");
+        if (components.Count == 0 && refusals.Count == 0)
+            refusals.Add("the candidate changes nothing a roll carries");
+        return new(clusterId, hostId, active.Revision, candidate.Revision, candidateSha256,
+            [.. components], [.. refusals]);
+    }
+
+    private static IEnumerable<string> Differing(BundleFile[] active, BundleFile[] candidate)
+    {
+        var before = active.ToDictionary(file => file.Path, file => file.Sha256, StringComparer.Ordinal);
+        var after = candidate.ToDictionary(file => file.Path, file => file.Sha256, StringComparer.Ordinal);
+        return before.Keys.Union(after.Keys, StringComparer.Ordinal)
+            .Where(path => !before.TryGetValue(path, out string? a) || !after.TryGetValue(path, out string? b)
+                || !a.Equals(b, StringComparison.OrdinalIgnoreCase))
+            .Order(StringComparer.Ordinal);
+    }
+
+    private static string? LaunchDifference(NodeSpawnSpec active, NodeSpawnSpec candidate)
+    {
+        if (active.Role != candidate.Role || active.NodeId != candidate.NodeId) return "role or node ID";
+        if (active.Executable != candidate.Executable || active.WorkingDirectory != candidate.WorkingDirectory)
+            return "executable";
+        if (!active.Arguments.SequenceEqual(candidate.Arguments)) return "arguments";
+        if (!active.ReservedPorts.SequenceEqual(candidate.ReservedPorts)) return "ports";
+        if (active.ConfigurationSeed != candidate.ConfigurationSeed) return "configuration seed";
+        if (!SameMap(active.SecretEnvironment, candidate.SecretEnvironment)) return "secret environment";
+        string? key = active.Environment.Keys.Union(candidate.Environment.Keys, StringComparer.Ordinal)
+            .Where(key => !RevisionBound.Contains(key, StringComparer.Ordinal))
+            .FirstOrDefault(key => active.Environment.GetValueOrDefault(key) != candidate.Environment.GetValueOrDefault(key));
+        return key is null ? null : "environment " + key;
+    }
+
+    private static bool SameMap(Dictionary<string, string>? a, Dictionary<string, string>? b) =>
+        (a ?? []).Count == (b ?? []).Count
+        && (a ?? []).All(item => (b ?? []).TryGetValue(item.Key, out string? value) && value == item.Value);
+
+    /// <summary>The plugin IDs whose assembly or configuration differs between two canonical.json files.</summary>
+    private static IEnumerable<string> CanonicalDifferences(string active, string candidate, ISet<string> refusals)
+    {
+        Dictionary<string, JsonNode> Plugins(string path) =>
+            (JsonNode.Parse(File.ReadAllBytes(path))?["plugins"]?.AsArray() ?? [])
+            .Where(entry => entry?["id"] is not null)
+            .ToDictionary(entry => entry!["id"]!.GetValue<string>(), entry => entry!, StringComparer.Ordinal);
+        if (!File.Exists(active) || !File.Exists(candidate))
+        {
+            if (File.Exists(active) != File.Exists(candidate))
+                refusals.Add("a node's canonical plugin configuration is missing");
+            yield break;
+        }
+        Dictionary<string, JsonNode> before = Plugins(active), after = Plugins(candidate);
+        if (!before.Keys.ToHashSet().SetEquals(after.Keys))
+        {
+            refusals.Add("the plugin set differs");
+            yield break;
+        }
+        foreach ((string id, JsonNode entry) in after)
+            if (!JsonNode.DeepEquals(entry, before[id]))
+                yield return id;
+    }
+}

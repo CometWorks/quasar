@@ -352,7 +352,9 @@ public sealed record NodePlan(
     DateTimeOffset? RetryAt,
     int FailureCount,
     bool FailureAlert,
-    bool SpawnAllowed);
+    bool SpawnAllowed,
+    // SE-2095: the deployment revision this slot spawns from; null is the deployment's own.
+    string? Revision = null);
 
 public sealed record RecoveryReadiness(
     RecoveryReadinessState State,

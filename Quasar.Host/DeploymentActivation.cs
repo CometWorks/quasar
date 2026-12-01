@@ -106,6 +106,55 @@ internal sealed class DeploymentActivation(string stateDirectory, string hostId,
         return active;
     }
 
+    /// <summary>SE-2095: stages a roll candidate next to the active bundle (or previews it, or clears it with null
+    /// candidate fields). The candidate's files are verified and classified (<see cref="RollCandidates"/>); staging
+    /// refuses a candidate a roll cannot carry. Clearing refuses while a node runs from the candidate.</summary>
+    internal async Task<HostContract.HostRollCandidateStatus> StageCandidateAsync(HostContract.HostRollCandidate request,
+        bool preview, SemaphoreSlim gate, CancellationToken token)
+    {
+        HostContract.HostAttachmentSpec Attachment()
+        {
+            var attachment = attachments.GetAll().SingleOrDefault(a => a.ClusterId == request.ClusterId)
+                ?? throw new InvalidOperationException("The cluster is not attached to this Host.");
+            if (attachment.BundleManifestPath is null || attachment.BundleManifestSha256 != request.ExpectedBundleManifestSha256)
+                throw new InvalidOperationException("Active deployment changed; refresh before staging a roll candidate.");
+            return attachment;
+        }
+        var attachment = Attachment();
+        var active = ExecutionBundle.ReadManifest(attachment.BundleManifestPath!, attachment.BundleManifestSha256!);
+        HostContract.HostRollCandidateStatus status = new(request.ClusterId, hostId, active.Revision, null, null, [], []);
+        string? revision = null;
+        if (request.CandidateBundleManifestPath is not null && request.CandidateBundleManifestSha256 is not null)
+        {
+            // Outside the execution gate: this hashes the whole candidate, and the executor keeps polling meanwhile.
+            var candidate = ExecutionBundle.Load(request.CandidateBundleManifestPath, request.CandidateBundleManifestSha256);
+            revision = candidate.Manifest.Revision;
+            status = RollCandidates.Classify(hostId, request.ClusterId, active, attachment.BundleManifestPath!,
+                candidate.Manifest, request.CandidateBundleManifestPath, request.CandidateBundleManifestSha256.ToLowerInvariant());
+        }
+        if (preview) return status;
+        if (status.Refusals.Length != 0)
+            throw new InvalidOperationException("A roll cannot carry this candidate: " + string.Join("; ", status.Refusals));
+        await gate.WaitAsync(token);
+        try
+        {
+            attachment = Attachment();
+            if (attachment.CandidateBundleManifestSha256 is { } staged
+                && !staged.Equals(request.CandidateBundleManifestSha256, StringComparison.OrdinalIgnoreCase)
+                && nodes.RunsBundle(request.ClusterId, staged))
+                throw new InvalidOperationException("A node still runs from the staged roll candidate; roll it back first.");
+            attachments.Apply(attachment with
+            {
+                CandidateBundleManifestPath = request.CandidateBundleManifestPath,
+                CandidateBundleManifestSha256 = request.CandidateBundleManifestSha256,
+            });
+        }
+        finally { gate.Release(); }
+        Console.WriteLine(revision is null ? $"Cluster {request.ClusterId}: roll candidate cleared"
+            : $"Cluster {request.ClusterId}: roll candidate {revision} staged next to {active.Revision} ({string.Join(", ", status.Components)})");
+        return status;
+    }
+
     /// <summary>Stops supervising a deleted cluster: its attachment, Gateway spec and deployment record move
     /// to state/detached/. Fenced like activation: every process must be verifiably stopped. Runtime data,
     /// launch records and snapshots stay where they are. Repeating it after a crash finishes the move.</summary>

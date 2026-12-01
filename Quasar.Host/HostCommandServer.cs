@@ -108,6 +108,14 @@ internal sealed class AttachmentStore
         string? manifest = hasManifest ? RequireAbsolute(attachment.BundleManifestPath!, "Bundle manifest") : null;
         string? runRoot = hasManifest ? RequireAbsolute(attachment.RunRoot!, "Run root") : null;
         string? hash = hasManifest ? NormalizeSha256(attachment.BundleManifestSha256!) : null;
+        bool hasCandidate = !string.IsNullOrWhiteSpace(attachment.CandidateBundleManifestPath);
+        if (hasCandidate != !string.IsNullOrWhiteSpace(attachment.CandidateBundleManifestSha256)
+            || hasCandidate && !hasManifest)
+            throw new ArgumentException(
+                "A candidate bundle needs both its manifest path and hash, and an active bundle");
+        string? candidateHash = hasCandidate ? NormalizeSha256(attachment.CandidateBundleManifestSha256!) : null;
+        if (hasCandidate && candidateHash == hash)
+            throw new ArgumentException("The candidate bundle is the active bundle");
         return attachment with
         {
             ClusterId = clusterId,
@@ -116,6 +124,9 @@ internal sealed class AttachmentStore
             BundleManifestPath = manifest,
             BundleManifestSha256 = hash,
             RunRoot = runRoot,
+            CandidateBundleManifestPath = hasCandidate
+                ? RequireAbsolute(attachment.CandidateBundleManifestPath!, "Candidate bundle manifest") : null,
+            CandidateBundleManifestSha256 = candidateHash,
         };
     }
 
@@ -456,7 +467,9 @@ internal sealed class HostCommandServer : IDisposable
             bool collecting = context.Request.Url?.AbsolutePath.StartsWith(HostContract.HostProtocol.RoutePrefix + "/deployment-references/", StringComparison.Ordinal) == true
                 || context.Request.Url?.AbsolutePath.StartsWith(HostContract.HostProtocol.RoutePrefix + "/deleted-clusters/", StringComparison.Ordinal) == true;
             // An online snapshot copies for minutes; holding the gate would stop executor heartbeats of a live cluster.
-            bool onlineCapture = OnlineCapture(context.Request);
+            bool onlineCapture = OnlineCapture(context.Request)
+                // SE-2095: verifying a candidate bundle hashes it for minutes; staging takes the gate only to apply.
+                || context.Request.Url?.AbsolutePath.StartsWith(HostContract.HostProtocol.RoutePrefix + "/roll-candidates/", StringComparison.Ordinal) == true;
             if (!collecting && !diagnostics)
                 storage = await Quasar.ClusterDeployment.ClusterStorageActivity.BeginAsync(cancellationToken);
             if (!preparing && !diagnostics && !collecting && !onlineCapture) { await _executionGate.WaitAsync(cancellationToken); entered = true; }
@@ -738,6 +751,16 @@ internal sealed class HostCommandServer : IDisposable
             var prepared = await ManagedPreparation.PrepareAsync(request, _config.HostId, cancellationToken);
             DeploymentConfigurationReferences.Track(_config.StateDirectory, request.ClusterId, request.ConfigurationDirectory);
             await WriteAsync(context, 200, prepared, cancellationToken);
+            return;
+        }
+        string rollPrefix = HostContract.HostProtocol.RoutePrefix + "/roll-candidates/";
+        if (context.Request.HttpMethod is "PUT" or "POST" && path.StartsWith(rollPrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            var request = await ReadJsonAsync<HostContract.HostRollCandidate>(context.Request, cancellationToken);
+            if (Uri.UnescapeDataString(path[rollPrefix.Length..]) != request.ClusterId)
+                throw new ArgumentException("Route cluster ID does not match the roll candidate.");
+            await WriteAsync(context, 200, await _deployments.StageCandidateAsync(request,
+                preview: context.Request.HttpMethod == "POST", _executionGate, cancellationToken), cancellationToken);
             return;
         }
         string prefix = HostContract.HostProtocol.RoutePrefix + "/deployments/";
