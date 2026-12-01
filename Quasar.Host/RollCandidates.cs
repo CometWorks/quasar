@@ -48,7 +48,7 @@ internal static class RollCandidates
             refusals.Add(error.Message);
         }
         if (!(active.ProfileContent?.ModIds ?? []).SequenceEqual(candidate.ProfileContent?.ModIds ?? []))
-            refusals.Add("the world mods differ: a mod update is not rolled online yet");
+            refusals.Add("the world mods differ: a mod update is not rolled online yet (SE-2154)");
 
         // The slot inventory and how each node is launched.
         var activeNodes = active.Nodes.ToDictionary(node => node.SlotKey, StringComparer.Ordinal);
@@ -127,7 +127,7 @@ internal static class RollCandidates
             if (parts is ["seed", _, "Mods", ".quasar-profile-mods"])
                 continue; // Names the revision.
             if (parts is ["seed", _, "Mods", ..])
-                refusals.Add("the world mods differ: a mod update is not rolled online yet");
+                refusals.Add("the world mods differ: a mod update is not rolled online yet (SE-2154)");
             else if (parts is ["seed", "world", ..])
                 refusals.Add("the world seed differs (" + path + ")");
             else
