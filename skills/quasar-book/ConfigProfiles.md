@@ -168,7 +168,7 @@ The Mods tab has these panels:
 
 - **Mod list**: the profile's mods in load order. Drag a row to reorder, or use its **Move up** and **Move down** buttons. **Filter selected mods**, **Merge from World Template**, **Auto Sort Dependencies** and **Remove Dead Mods** are above the list.
 - **Steam Workshop**: **Search Workshop** and **Popular Mods** (both need the Steam Web API key), **Add API Key** / **Update API Key**, and **Add SteamCMD account**. See [Servers](Servers.md#steam-web-api-key-and-steamcmd-account).
-- **Advanced/manual mod setup**: paste Workshop URLs, IDs or a collection URL/ID into **Workshop URLs, IDs, or collection** (collections expand into their items), or add one mod with **Mod name** and **Workshop ID**.
+- **Advanced/manual mod setup**: paste Workshop URLs, IDs or a collection URL/ID into **Workshop URLs, IDs, or collection** (collections expand into their items), or add one mod with **Mod name** and **Workshop ID**. Then click **Resolve and Add Workshop Mods**. Unlisted, friends-only and private items are hidden from Steam's public Workshop API. Quasar looks them up again with the saved Steam Web API key. If the key's account cannot see an item either, Quasar adds it by ID with the warning "Workshop item <id> is hidden from the public Workshop API (unlisted, friends-only, private or removed) and was added by ID." Steam gives a mistyped ID the same answer, so check the ID if the mod does not download. Quasar skips items that belong to another game, worlds, blueprints and scripts, and collections it cannot expand into items. It reports items that Steam does not return as "Workshop item <id> not found."
 
 Dependency handling:
 
@@ -178,7 +178,7 @@ Dependency handling:
 - Quasar manages the DS **Autodetect Dependencies** setting (hidden in the World tab). Applying a clean check or a successful sort turns it off, so the DS loads exactly the list Quasar wrote. It turns it on when the list was changed by hand, the API key is missing, the check failed or warnings remain. The check on opening a profile leaves it unchanged.
 - Without an API key or when Steam is unreachable, Quasar keeps the list as it is and shows a warning; saving still works.
 - Opening the Mods tab refreshes mod display names from Steam (no API key needed). The new names are unsaved edits until you save.
-- **Remove Dead Mods** asks Steam about every selected mod and removes the ones Steam reports as unavailable. Save the profile to keep the change.
+- **Remove Dead Mods** asks Steam about every selected mod and removes the ones Steam reports as unavailable. This includes mods hidden from the public Workshop API (unlisted, friends-only or private), so check the removed list and add those back by ID. Save the profile to keep the change.
 
 ## World templates
 
@@ -319,6 +319,7 @@ Step 5 runs before the oxygen check, so the profile's **Enable Oxygen** decides 
 - `Quasar/Models/QuasarWorldTemplate.cs`
 - `Quasar/Models/DedicatedServerPathResolver.cs`
 - `Quasar/Services/QuasarConfigProfileCatalog.cs`
+- `Quasar/Services/QuasarWorkshopModResolver.cs`
 - `Quasar/Services/ChildFileWatcher.cs`
 - `Quasar.Client/Configs/QuasarConfigMetadata.cs`
 - `Quasar/Services/QuasarWorldTemplateCatalog.cs`

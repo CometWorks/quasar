@@ -13,6 +13,8 @@ public sealed class QuasarWorkshopModResolver
     public const int SpaceEngineersAppId = 244850;
 
     private const int BatchSize = 100;
+    // k_EResultFileNotFound: what the keyless API answers for hidden and for missing items.
+    private const int HiddenResult = 9;
     private static readonly Regex WorkshopIdPattern = new(@"(?:(?:[?&]id=)|\b)(\d{6,20})\b", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
@@ -58,21 +60,7 @@ public sealed class QuasarWorkshopModResolver
             try
             {
                 var details = await GetPublishedFileDetailsAsync(batch, token);
-                long[] hidden = batch.Where(id => details.TryGetValue(id, out var detail) && detail.Result != 1).ToArray();
-                string webApiKey = hidden.Length == 0 ? string.Empty : _credentialsCatalog.GetCredentials().WebApiKey;
-                if (!string.IsNullOrWhiteSpace(webApiKey))
-                {
-                    try
-                    {
-                        foreach (var (id, detail) in await GetPublishedFileDetailsWithChildrenAsync(hidden, webApiKey.Trim(), token))
-                            if (detail.Result == 1) details[id] = detail;
-                    }
-                    catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
-                    catch (Exception error) when (error is HttpRequestException or JsonException or OperationCanceledException)
-                    {
-                        _logger.LogWarning(error, "Keyed Workshop details check failed for hidden items.");
-                    }
-                }
+                await RetryHiddenWithKeyAsync(batch, details, token);
                 foreach (long id in batch)
                 {
                     details.TryGetValue(id, out var detail);
@@ -116,11 +104,25 @@ public sealed class QuasarWorkshopModResolver
         var collectionChildren = await GetCollectionChildrenAsync(candidateIds, cancellationToken);
         var expandedIds = ExpandCandidateIds(candidateIds, collectionChildren);
         var detailsById = await GetPublishedFileDetailsAsync(expandedIds, cancellationToken);
+        await RetryHiddenWithKeyAsync(expandedIds, detailsById, cancellationToken);
 
         var mods = new List<QuasarModSelection>();
         foreach (var workshopId in expandedIds)
         {
-            if (!detailsById.TryGetValue(workshopId, out var detail) || detail.Result != 1)
+            detailsById.TryGetValue(workshopId, out var detail);
+            // Steam gives a wrong ID the same answer, so the warning asks the admin to check it.
+            if (detail is { Result: HiddenResult })
+            {
+                warnings.Add($"Workshop item {workshopId} is hidden from the public Workshop API (unlisted, friends-only, private or removed) and was added by ID. Steam answers the same for a wrong ID, so check the ID if the mod does not download.");
+                mods.Add(new QuasarModSelection
+                {
+                    WorkshopId = workshopId,
+                    DisplayName = workshopId.ToString(CultureInfo.InvariantCulture),
+                });
+                continue;
+            }
+
+            if (detail is not { Result: 1 })
             {
                 warnings.Add($"Workshop item {workshopId} not found.");
                 continue;
@@ -135,6 +137,13 @@ public sealed class QuasarWorkshopModResolver
             if (IsClearlyNonMod(detail))
             {
                 warnings.Add($"Skipped {GetDisplayName(detail)} ({workshopId}): workshop item is not a mod.");
+                continue;
+            }
+
+            // Public collections with items were expanded above; this catches empty and hidden ones.
+            if (IsWorkshopCollection(detail))
+            {
+                warnings.Add($"Skipped {GetDisplayName(detail)} ({workshopId}): workshop item is a collection. Add its items by ID.");
                 continue;
             }
 
@@ -395,6 +404,31 @@ public sealed class QuasarWorkshopModResolver
         }
 
         return results;
+    }
+
+    // Unlisted, friends-only and private items answer result 9 without a key, the same as a
+    // missing item. Asks the keyed GetDetails about them when a Web API key is saved and keeps
+    // the answers the key's account can see. A failed keyed call leaves the keyless answers.
+    private async Task RetryHiddenWithKeyAsync(
+        IEnumerable<long> workshopIds,
+        Dictionary<long, PublishedFileDetailsItem> details,
+        CancellationToken token)
+    {
+        long[] hidden = workshopIds.Where(id => details.TryGetValue(id, out var detail) && detail.Result != 1).ToArray();
+        string webApiKey = hidden.Length == 0 ? string.Empty : _credentialsCatalog.GetCredentials().WebApiKey;
+        if (string.IsNullOrWhiteSpace(webApiKey))
+            return;
+
+        try
+        {
+            foreach (var (id, detail) in await GetPublishedFileDetailsWithChildrenAsync(hidden, webApiKey.Trim(), token))
+                if (detail.Result == 1) details[id] = detail;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch (Exception error) when (error is HttpRequestException or JsonException or OperationCanceledException)
+        {
+            _logger.LogWarning(error, "Keyed Workshop details check failed for hidden items.");
+        }
     }
 
     private async Task<Dictionary<long, PublishedFileDetailsItem>> GetPublishedFileDetailsWithChildrenAsync(
