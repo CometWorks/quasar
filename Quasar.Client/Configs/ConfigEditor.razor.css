@@ -145,6 +145,28 @@
     overflow: hidden;
 }
 
+/* Options sit in equal-width columns; cards in one row share its height. */
+.config-option-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(17rem, 100%), 1fr));
+    gap: 0.5rem;
+}
+
+.config-option-grid ::deep .config-option-cell {
+    display: flex;
+    align-items: stretch;
+    min-width: 0;
+}
+
+.config-option-grid ::deep .config-option-cell > :not(.quasar-tip-text) {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.config-option-grid ::deep .config-option-wide {
+    grid-column: 1 / -1;
+}
+
 /* Dense panels remove the space below the final option and its help text. */
 
 .config-option-card {

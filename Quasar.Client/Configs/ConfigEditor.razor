@@ -189,11 +189,11 @@ else
                                             </div>
                                         </SummaryContent>
                                         <ChildContent>
-                                            <div class="quasar-layout quasar-gap-2 quasar-mt-2">
+                                            <div class="config-option-grid quasar-mt-2">
                                                 @foreach (var option in serverOptions)
                                                 {
                                                     var optionCardClass = GetOptionCssClass(option);
-                                                    <QuasarTooltip Text="@(GetOptionTooltipText(option))">
+                                                    <QuasarTooltip Class="@GetOptionCellClass(option)" Text="@(GetOptionTooltipText(option))">
                                                             <section class="quasar-panel quasar-panel-inset @optionCardClass" @key="option.PropertyName" id="@GetOptionAnchorId(option)" tabindex="-1">
                                                                 @switch (option.Kind)
                                                                 {
@@ -262,20 +262,20 @@ else
                                             </div>
                                         </SummaryContent>
                                         <ChildContent>
-                                            <div class="quasar-layout quasar-gap-2 quasar-mt-2">
-                                                <QuasarTooltip Text="@(GetAccessTooltipText("Limits joining to members of one Steam group. Use 0 to disable the group whitelist."))">
+                                            <div class="config-option-grid quasar-mt-2">
+                                                <QuasarTooltip Class="config-option-cell" Text="@(GetAccessTooltipText("Limits joining to members of one Steam group. Use 0 to disable the group whitelist."))">
                                                         <QuasarNumberField T="ulong" Min="0" Value="_editor.RootSettings.GroupId" ValueChanged="SetGroupId" Label="Whitelist Group ID" Hint="Dedicated server supports one group ID here. Use 0 to disable." Id="@AccessGroupIdAnchorId"/>
                                                     
                                                 </QuasarTooltip>
-                                                <QuasarTooltip Text="@(GetAccessTooltipText("Steam IDs that receive administrator rights on this server."))">
+                                                <QuasarTooltip Class="config-option-cell" Text="@(GetAccessTooltipText("Steam IDs that receive administrator rights on this server."))">
                                                         <QuasarTextField Multiline Lines="4" Value="@(_administratorText)" ValueChanged="SetAdministratorText" Label="Admin User IDs" Immediate="true" Hint="Comma, space, or newline separated 17-digit SteamID64 values." Id="@AccessAdministratorsAnchorId" ErrorText="@((GetSteamIdListError(_administratorText) is not null) ? GetSteamIdListError(_administratorText) : null)"/>
                                                     
                                                 </QuasarTooltip>
-                                                <QuasarTooltip Text="@(GetAccessTooltipText("Steam IDs allowed to use reserved player slots."))">
+                                                <QuasarTooltip Class="config-option-cell" Text="@(GetAccessTooltipText("Steam IDs allowed to use reserved player slots."))">
                                                         <QuasarTextField Multiline Lines="4" Value="@(_reservedText)" ValueChanged="SetReservedText" Label="Reserved Slot User IDs" Immediate="true" Hint="Comma, space, or newline separated 17-digit SteamID64 values." Id="@AccessReservedAnchorId" ErrorText="@((GetSteamIdListError(_reservedText) is not null) ? GetSteamIdListError(_reservedText) : null)"/>
                                                     
                                                 </QuasarTooltip>
-                                                <QuasarTooltip Text="@(GetAccessTooltipText("Steam IDs blocked from joining this server."))">
+                                                <QuasarTooltip Class="config-option-cell" Text="@(GetAccessTooltipText("Steam IDs blocked from joining this server."))">
                                                         <QuasarTextField Multiline Lines="4" Value="@(_bannedText)" ValueChanged="SetBannedText" Label="Banned / Blacklisted User IDs" Immediate="true" Hint="Comma, space, or newline separated 17-digit SteamID64 values." Id="@AccessBannedAnchorId" ErrorText="@((GetSteamIdListError(_bannedText) is not null) ? GetSteamIdListError(_bannedText) : null)"/>
                                                     
                                                 </QuasarTooltip>
@@ -298,11 +298,11 @@ else
                                             </div>
                                         </SummaryContent>
                                         <ChildContent>
-                                            <div class="quasar-layout quasar-gap-2 quasar-mt-2">
+                                            <div class="config-option-grid quasar-mt-2">
                                                 @foreach (var option in categoryOptions)
                                                 {
                                                     var optionCardClass = GetOptionCssClass(option);
-                                                    <QuasarTooltip Text="@(GetOptionTooltipText(option))">
+                                                    <QuasarTooltip Class="@GetOptionCellClass(option)" Text="@(GetOptionTooltipText(option))">
                                                             <section class="quasar-panel quasar-panel-inset @optionCardClass" @key="option.PropertyName" id="@GetOptionAnchorId(option)" tabindex="-1">
                                                                 @switch (option.Kind)
                                                                 {
@@ -1973,6 +1973,12 @@ else
 
     private string GetOptionAnchorId(QuasarConfigOptionDefinition option) =>
         $"config-option-{option.Scope.ToString().ToLowerInvariant()}-{option.PropertyName.ToLowerInvariant()}";
+
+    // Multi-line fields take a full grid row; everything else gets one equal-width cell.
+    private static string GetOptionCellClass(QuasarConfigOptionDefinition option) =>
+        option.Kind is QuasarConfigOptionKind.LongText or QuasarConfigOptionKind.KeyValueText
+            ? "config-option-cell config-option-wide"
+            : "config-option-cell";
 
     private string GetOptionCssClass(QuasarConfigOptionDefinition option)
     {
