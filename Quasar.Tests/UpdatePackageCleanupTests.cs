@@ -276,7 +276,7 @@ public sealed class UpdatePackageCleanupTests : IDisposable
     public void Dispose()
     {
         _cache.SetValue(null, _previous);
-        Directory.Delete(_root, true);
+        TestDirectory.Delete(_root);
     }
 
     private string CacheRoot => UpdatePackageCleanup.CacheDirectory(_install);

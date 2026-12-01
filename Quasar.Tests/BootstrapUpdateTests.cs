@@ -279,7 +279,7 @@ public sealed class BootstrapUpdateTests
         {
             Environment.SetEnvironmentVariable("QUASAR_INSTALL_DIR", installDirectory);
             cache.SetValue(null, previous);
-            Directory.Delete(directory, true);
+            TestDirectory.Delete(directory);
         }
     }
 }

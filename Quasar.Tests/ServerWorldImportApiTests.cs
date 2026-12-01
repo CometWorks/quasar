@@ -186,6 +186,6 @@ public sealed class ServerWorldImportApiTests : IAsyncLifetime
     {
         _client.Dispose(); await _app.DisposeAsync();
         _cache.SetValue(null, _previous);
-        if (Directory.Exists(_root)) Directory.Delete(_root, true);
+        TestDirectory.Delete(_root);
     }
 }

@@ -115,7 +115,7 @@ public sealed class PairedRollbackTests : IDisposable
         foreach (var credentials in _credentials) credentials.Dispose();
         Environment.SetEnvironmentVariable("QUASAR_COORDINATED_ROLLBACKS", _previousCapability);
         _cache.SetValue(null, _previous);
-        if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true);
+        TestDirectory.Delete(_root);
     }
 
     private sealed class CatalogHandler : HttpMessageHandler, IHttpClientFactory

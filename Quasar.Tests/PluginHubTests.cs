@@ -495,7 +495,6 @@ public sealed class PluginHubTests : IDisposable
         foreach (var disposable in _disposables)
             disposable.Dispose();
         _cache.SetValue(null, _previousRoot);
-        if (Directory.Exists(_root))
-            Directory.Delete(_root, true);
+        TestDirectory.Delete(_root);
     }
 }

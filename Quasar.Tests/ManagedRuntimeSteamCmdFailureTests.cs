@@ -31,11 +31,7 @@ public sealed class ManagedRuntimeSteamCmdFailureTests : IDisposable
     public void Dispose()
     {
         _credentials.Dispose();
-        try
-        {
-            Directory.Delete(_root, recursive: true);
-        }
-        catch { }
+        TestDirectory.Delete(_root);
     }
 
     [Fact]

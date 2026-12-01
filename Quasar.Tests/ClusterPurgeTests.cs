@@ -32,7 +32,7 @@ public sealed class ClusterPurgeTests : IDisposable
     public void Dispose()
     {
         cache.SetValue(null, previous);
-        Directory.Delete(root, true);
+        TestDirectory.Delete(root);
     }
 
     private sealed class RecordingHost : HttpMessageHandler

@@ -526,7 +526,7 @@ public sealed class ReliableUpdateTests : IDisposable
     public void Dispose()
     {
         foreach (var disposable in _disposables) disposable.Dispose();
-        _cache.SetValue(null, _previous); Directory.Delete(_root, true);
+        _cache.SetValue(null, _previous); TestDirectory.Delete(_root);
     }
 
     private sealed class PackageCatalog : HttpMessageHandler, IHttpClientFactory

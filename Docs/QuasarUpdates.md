@@ -338,6 +338,10 @@ Linux skips those semantics. Linux execution is not evidence of Windows executio
 GitHub provenance and application preparation have separate deterministic tests;
 the native fixture replaces the network package provider, not service control or
 replacement/recovery. The CI workflow is `.github/workflows/update-integration.yml`.
+Before it runs `Quasar.exe update --version`, the Windows fixture stages the release
+with `request --stage-only` and waits for the main service. The CLI then selects
+the staged release for activation itself. A request that was already activated let
+the updater stop the main service before the CLI found it running.
 
 New package configuration uses `LinuxPackageAssetName` and
 `WindowsPackageAssetName` (`QUASAR_UPDATES_LINUX_PACKAGE_ASSET` /

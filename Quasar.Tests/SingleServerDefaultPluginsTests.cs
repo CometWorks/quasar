@@ -155,6 +155,6 @@ public sealed class SingleServerDefaultPluginsTests : IDisposable
     public void Dispose()
     {
         _cache.SetValue(null, _previousRoot);
-        if (Directory.Exists(_root)) Directory.Delete(_root, true);
+        TestDirectory.Delete(_root);
     }
 }

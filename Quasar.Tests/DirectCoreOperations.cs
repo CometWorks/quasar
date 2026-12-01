@@ -94,10 +94,6 @@ internal sealed class TemporaryQuasarDirectory : IDisposable
     public void Dispose()
     {
         Cache.SetValue(null, _previous);
-        try
-        {
-            Directory.Delete(_root, recursive: true);
-        }
-        catch (IOException) { }
+        TestDirectory.Delete(_root);
     }
 }

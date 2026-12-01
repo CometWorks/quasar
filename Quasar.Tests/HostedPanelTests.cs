@@ -350,5 +350,5 @@ public sealed partial class HostedPanelTests : IDisposable
         public Navigation() => Initialize("https://dash.test/my-panel/", "https://dash.test/my-panel/settings/security");
         protected override void NavigateToCore(string uri, bool forceLoad) { }
     }
-    public void Dispose() { cache.SetValue(null, previous); if (Directory.Exists(root)) Directory.Delete(root, true); }
+    public void Dispose() { cache.SetValue(null, previous); TestDirectory.Delete(root); }
 }

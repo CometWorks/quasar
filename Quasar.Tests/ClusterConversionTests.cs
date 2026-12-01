@@ -575,6 +575,6 @@ public sealed class ClusterConversionTests : IDisposable
     public void Dispose()
     {
         clusters.Dispose(); servers.Dispose(); profiles.Dispose(); cache.SetValue(null, previousRoot);
-        if (Directory.Exists(root)) Directory.Delete(root, true);
+        TestDirectory.Delete(root);
     }
 }

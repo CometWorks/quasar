@@ -263,7 +263,7 @@ public sealed class InitialWebReleaseRetryTests
         finally
         {
             cache.SetValue(null, previous);
-            Directory.Delete(directory, true);
+            TestDirectory.Delete(directory);
         }
     }
 

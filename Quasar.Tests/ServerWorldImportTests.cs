@@ -168,6 +168,6 @@ public sealed class ServerWorldImportTests : IDisposable
     {
         _supervisor.Dispose(); _servers.Dispose(); _profiles.Dispose();
         _cache.SetValue(null, _previous);
-        if (Directory.Exists(_root)) Directory.Delete(_root, true);
+        TestDirectory.Delete(_root);
     }
 }

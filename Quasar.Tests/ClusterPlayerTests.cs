@@ -615,7 +615,7 @@ public sealed class ClusterPlayerTests : IDisposable
     {
         PersistAsync().GetAwaiter().GetResult();
         _cache.SetValue(null, _previous);
-        if (Directory.Exists(_root)) Directory.Delete(_root, true);
+        TestDirectory.Delete(_root);
     }
 
     internal sealed class Gateway : HttpMessageHandler
