@@ -119,6 +119,93 @@ public sealed class HiddenWorkshopItemTests
         Assert.Null(ClusterWorkshopModStager.DownloadedVersion("\"AppWorkshop\" { }", "3816175430"));
     }
 
+    // Resolve and Add Workshop Mods (#1203).
+    [Fact]
+    public async Task ResolveNamesHiddenItemsTheKeyCanSee()
+    {
+        var keyed = new List<string>();
+        var resolver = await ResolverAsync(request =>
+        {
+            if (request.Method == HttpMethod.Post) return Json(KeylessResponse);
+            keyed.Add(request.RequestUri!.Query);
+            return Json(KeyedItem("Trade Lanes MP", """[{"tag":"Mod"}]"""));
+        });
+
+        var result = await resolver.ResolveAsync($"{Hidden} {Public}");
+
+        Assert.Contains("publishedfileids%5B0%5D=3816175430", Assert.Single(keyed));
+        Assert.Equal([(Hidden, "Trade Lanes MP"), (Public, "Industrial Overhaul - v1.7.7")],
+            result.Mods.Select(mod => (mod.WorkshopId, mod.DisplayName)));
+        Assert.Empty(result.Warnings);
+    }
+
+    [Theory]
+    [InlineData("test-web-api-key")]
+    [InlineData("")]
+    public async Task ResolveAddsStillHiddenItemsById(string webApiKey)
+    {
+        var resolver = await ResolverAsync(request => request.Method == HttpMethod.Post
+            ? Json(KeylessResponse)
+            : Json("""{"response":{"publishedfiledetails":[{"result":9,"publishedfileid":"3816175430"}]}}"""), webApiKey);
+
+        var result = await resolver.ResolveAsync($"https://steamcommunity.com/sharedfiles/filedetails/?id={Hidden} {Public}");
+
+        Assert.Equal([(Hidden, "3816175430"), (Public, "Industrial Overhaul - v1.7.7")],
+            result.Mods.Select(mod => (mod.WorkshopId, mod.DisplayName)));
+        string warning = Assert.Single(result.Warnings);
+        Assert.Contains("3816175430 is hidden from the public Workshop API (unlisted", warning);
+        Assert.Contains("added by ID", warning);
+        Assert.DoesNotContain("not found", warning);
+    }
+
+    [Fact]
+    public async Task ResolveWithoutKeyNeverCallsKeyedApi()
+    {
+        var resolver = await ResolverAsync(request =>
+        {
+            Assert.Equal(HttpMethod.Post, request.Method);
+            return Json(KeylessResponse);
+        }, webApiKey: "");
+
+        var result = await resolver.ResolveAsync(Hidden.ToString());
+
+        Assert.Equal(Hidden, Assert.Single(result.Mods).WorkshopId);
+    }
+
+    [Theory]
+    [InlineData("""[{"tag":"Mod"}]""", 255710, "not Space Engineers content")]
+    [InlineData("""[{"tag":"world"}]""", 244850, "is not a mod")]
+    [InlineData("""[{"tag":"collection"}]""", 244850, "is a collection")]
+    public async Task ResolveStillRejectsRevealedItemsThatAreNotMods(string tags, int appId, string reason)
+    {
+        var resolver = await ResolverAsync(request => request.Method == HttpMethod.Post
+            ? Json(KeylessResponse)
+            : Json(KeyedItem("Hidden thing", tags, appId)));
+
+        var result = await resolver.ResolveAsync(Hidden.ToString());
+
+        Assert.Empty(result.Mods);
+        Assert.Contains(reason, Assert.Single(result.Warnings));
+    }
+
+    [Fact]
+    public async Task ResolveRejectsItemsSteamDoesNotReportAsHidden()
+    {
+        var resolver = await ResolverAsync(_ => Json("""
+            {"response":{"publishedfiledetails":[{"publishedfileid":"3816175430","result":2}]}}
+            """), webApiKey: "");
+
+        var result = await resolver.ResolveAsync($"{Hidden} 2344068717");
+
+        Assert.Empty(result.Mods);
+        Assert.Equal(["Workshop item 3816175430 not found.", "Workshop item 2344068717 not found."], result.Warnings);
+    }
+
+    private static string KeyedItem(string title, string tags, int appId = 244850) => $$$"""
+        {"response":{"publishedfiledetails":[{"result":1,"publishedfileid":"3816175430","creator_appid":{{{appId}}},
+        "consumer_appid":{{{appId}}},"title":"{{{title}}}","time_updated":1792205139,"visibility":1,"file_type":0,"tags":{{{tags}}} }]}}
+        """;
+
     // The keyless answer for one hidden and one public item, trimmed.
     private const string KeylessResponse = """
         {"response":{"result":1,"resultcount":2,"publishedfiledetails":[{"publishedfileid":"3816175430","result":9},
@@ -126,11 +213,12 @@ public sealed class HiddenWorkshopItemTests
         "time_updated":1785868586,"visibility":0,"tags":[{"tag":"Mod"}]}]}}
         """;
 
-    private static async Task<QuasarWorkshopModResolver> ResolverAsync(Func<HttpRequestMessage, HttpResponseMessage> send)
+    private static async Task<QuasarWorkshopModResolver> ResolverAsync(
+        Func<HttpRequestMessage, HttpResponseMessage> send, string webApiKey = "test-web-api-key")
     {
         var credentials = new SteamWorkshopCredentialsCatalog(NullLogger<SteamWorkshopCredentialsCatalog>.Instance,
             new EphemeralDataProtectionProvider());
-        await credentials.SaveAsync(new() { WebApiKey = "test-web-api-key" });
+        await credentials.SaveAsync(new() { WebApiKey = webApiKey });
         return new(new QuasarAuthOptions(), credentials, new Factory(new Handler(send)), NullLogger<QuasarWorkshopModResolver>.Instance);
     }
 
