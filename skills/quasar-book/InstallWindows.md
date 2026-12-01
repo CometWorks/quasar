@@ -176,7 +176,9 @@ The application folder and the data folder can differ. `QUASAR_INSTALL_DIR` is t
 Permissions set by the installer:
 
 - Data folder: inherited permissions removed; full control for SYSTEM and Administrators, Modify for both service accounts. Unrelated explicit rules, including denies, stay in place.
-- Application folder: Read and Execute for `NT SERVICE\Quasar`, Modify for `NT SERVICE\QuasarUpdater`, full recovery access for SYSTEM and Administrators. Co-located data keeps the main account's Modify grant; nested data keeps its own Modify grant.
+- Application folder: inherited permissions removed; Read and Execute for `NT SERVICE\Quasar`, Modify for `NT SERVICE\QuasarUpdater`, full recovery access for SYSTEM and Administrators. With a separate data folder, local Users also get Read and Execute, as under Program Files. Co-located data keeps the main account's Modify grant and gives Users nothing; nested data keeps its own grants. Unrelated explicit rules stay in place.
+
+A custom folder directly under a drive root, such as `C:\Quasar`, would otherwise inherit Modify for Authenticated Users from the drive, letting any local account change the program files the services run. Upgrading or running `-RepairSupervision` with the current installer removes that inherited access from existing installations.
 - `Updater\`: owned by Administrators, full control for SYSTEM and Administrators, Read and Execute for the updater account only. The application account can't change it.
 - `.update-cache\`: private to SYSTEM, Administrators and the updater account; only the updater has Modify service access.
 - The installation record and its folder: full control for SYSTEM and Administrators, read for both service accounts.
