@@ -1,18 +1,20 @@
 @namespace Quasar.Ui.Components
-@if ((TrustedMarkup || QuasarIconTrust.IsTrusted(Icon)) && Icon.Contains('<', StringComparison.Ordinal))
+@inherits QuasarStyledComponent
+
+@* The extra attributes come first, so the icon's own class, aria-hidden and focusable win. *@
+@if ((TrustedMarkup || QuasarIconTrust.IsTrusted(Icon)) && Icon?.Contains('<', StringComparison.Ordinal) == true)
 {
-    <svg class="quasar-icon @Class" viewBox="0 0 24 24" aria-hidden="true" focusable="false">@((MarkupString)Icon)</svg>
+    <svg @attributes="QuasarAttributes.Safe(AdditionalAttributes)" class="quasar-icon @Class" viewBox="0 0 24 24" aria-hidden="true" focusable="false">@((MarkupString)Icon)</svg>
 }
 else
 {
     @* Legacy UI plugins may contribute an icon-font name rather than SVG paths.
        Untrusted strings fall through here and are encoded as text. *@
-    <span class="quasar-icon material-icons @Class" aria-hidden="true">@Icon</span>
+    <span @attributes="QuasarAttributes.Safe(AdditionalAttributes)" class="quasar-icon material-icons @Class" aria-hidden="true">@Icon</span>
 }
 
 @code {
     [Parameter, EditorRequired] public string Icon { get; set; } = string.Empty;
-    [Parameter] public string? Class { get; set; }
 
     /// <summary>
     /// Enables raw SVG markup for a custom icon. Leave this false for values

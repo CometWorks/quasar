@@ -704,3 +704,415 @@ document.addEventListener("dragstart", event => {
     if (event.target instanceof Element && event.target.closest("[data-quasar-drag]"))
         event.dataTransfer?.setData("text/plain", "");
 });
+
+// A1 page parity: click, touch and Escape behaviour for the native tooltip.
+(function installTooltipClickToggle() {
+    const open = 'data-quasar-tip-open';
+    const tipSelector = '.quasar-tip[data-quasar-tip-click]';
+    const anyTip = '.quasar-tip';
+    // Only elements that can really take focus: a disabled control, a hidden input, or anything hidden, inert or inside
+    // the tooltip text cannot, so it never takes the tab stop from the wrapper.
+    const focusable = 'a[href], button:not(:disabled), input:not([type="hidden"]):not(:disabled), select:not(:disabled), '
+        + 'textarea:not(:disabled), summary, [tabindex]:not([tabindex="-1"]), [contenteditable="true"]';
+    const stripped = 'data-quasar-tip-stripped';
+    // Set on a wrapper whose aria-label the script wrote from the tooltip text, so it can take it back without
+    // touching a caller's own label.
+    const named = 'data-quasar-tip-named';
+
+    // The tips a click opened, so a press elsewhere or Escape looks at these and not at the whole page.
+    const opened = new Set();
+    // Tip -> the element that carries aria-expanded: the wrapped control when it can take focus, the wrapper when the
+    // component drew it as the button, or null.
+    const controls = new WeakMap();
+    // Tip -> { control, id }: the wrapped control that was given the tip text's id in its aria-describedby, so a screen
+    // reader reads the text on the control that has focus, and it is taken back when the control changes or the tip goes.
+    const described = new WeakMap();
+
+    const setAttr = (element, name, value) => {
+        if (element.getAttribute(name) !== value)
+            element.setAttribute(name, value);
+    };
+
+    const removeAttr = (element, name) => {
+        if (element.hasAttribute(name))
+            element.removeAttribute(name);
+    };
+
+    const tipTextOf = (tip) => tip.querySelector(':scope > .quasar-tip-text');
+
+    // The name a control already carries, from its aria-label, its labelledby targets, or its content.
+    const nameOf = (control) => {
+        const label = (control.getAttribute('aria-label') || '').trim();
+        if (label)
+            return label;
+
+        const ids = (control.getAttribute('aria-labelledby') || '').split(/\s+/).filter((part) => part);
+        if (ids.length > 0) {
+            const text = ids.map((id) => (document.getElementById(id)?.textContent || '').trim())
+                .filter((part) => part)
+                .join(' ');
+            if (text)
+                return text;
+        }
+
+        return (control.textContent || '').trim();
+    };
+
+    // True when the wrapper has a name of its own, not counting the tooltip text or the label this script wrote.
+    const hasOwnName = (tip, text) => {
+        if (!tip.hasAttribute(named) && (tip.getAttribute('aria-label') || '').trim())
+            return true;
+
+        const ids = (tip.getAttribute('aria-labelledby') || '').split(/\s+/).filter((part) => part);
+        for (const id of ids) {
+            const reference = document.getElementById(id);
+            if (reference && reference !== text && (reference.textContent || '').trim())
+                return true;
+        }
+
+        for (const child of tip.children) {
+            if (child === text || child.getAttribute('aria-hidden') === 'true')
+                continue;
+            if ((child.textContent || '').trim())
+                return true;
+            if (child.querySelector('img[alt]:not([alt=""])'))
+                return true;
+        }
+
+        return false;
+    };
+
+    // An icon-only click wrapper has no name: the icon is aria-hidden and the tip text is aria-hidden too. Use the tip
+    // text as the name instead, and drop the description so the same words are not read twice.
+    const nameTheButton = (tip) => {
+        const text = tipTextOf(tip);
+        const label = text ? (text.textContent || '').trim() : '';
+        if (!label || hasOwnName(tip, text)) {
+            clearName(tip);
+            if (text && text.id)
+                setAttr(tip, 'aria-describedby', text.id);
+            return;
+        }
+
+        setAttr(tip, 'aria-label', label);
+        setAttr(tip, named, '');
+        removeAttr(tip, 'aria-describedby');
+    };
+
+    const clearName = (tip) => {
+        if (!tip.hasAttribute(named))
+            return;
+
+        removeAttr(tip, 'aria-label');
+        removeAttr(tip, named);
+    };
+
+    const describe = (tip, control) => {
+        const before = described.get(tip);
+        const text = tipTextOf(tip);
+        const id = text && text.id ? text.id : null;
+        if (before && (before.control !== control || before.id !== id)) {
+            const ids = (before.control.getAttribute('aria-describedby') || '').split(/\s+/).filter((part) => part && part !== before.id);
+            if (ids.length > 0)
+                setAttr(before.control, 'aria-describedby', ids.join(' '));
+            else
+                removeAttr(before.control, 'aria-describedby');
+            described.delete(tip);
+        }
+
+        if (!control || control === tip || !id)
+            return;
+
+        // A tooltip that only repeats the control's name adds nothing as a description; leave it as the visual tip.
+        const label = (text.textContent || '').trim();
+        const name = nameOf(control);
+        if (label && name && label.localeCompare(name, undefined, { sensitivity: 'accent' }) === 0)
+            return;
+
+        const ids = (control.getAttribute('aria-describedby') || '').split(/\s+/).filter((part) => part);
+        if (!ids.includes(id)) {
+            ids.push(id);
+            setAttr(control, 'aria-describedby', ids.join(' '));
+        }
+
+        described.set(tip, { control, id });
+    };
+
+    const canFocus = (element) => !element.closest('.quasar-tip-text, [hidden], [inert]')
+        && (typeof element.checkVisibility !== 'function' || element.checkVisibility());
+
+    // The first wrapped element that can really take focus, or null.
+    const firstFocusable = (tip) => {
+        for (const candidate of tip.querySelectorAll(focusable)) {
+            if (canFocus(candidate))
+                return candidate;
+        }
+
+        return null;
+    };
+
+    // What the user sees: Visible="false" (is-off) keeps it closed; Visible="true" (is-open) or a click opens it.
+    const isShown = (tip) => !tip.classList.contains('is-off')
+        && (tip.classList.contains('is-open') || tip.hasAttribute(open));
+
+    // A wrapped control with a popup of its own (a menu trigger, a button with Expanded) owns aria-expanded: the tooltip leaves
+    // it alone and only writes the state on controls it marked as its own.
+    const ownMark = 'data-quasar-tip-expanded';
+    const ownsExpanded = (control) => control.hasAttribute('aria-haspopup')
+        || (control.hasAttribute('aria-expanded') && !control.hasAttribute(ownMark));
+
+    const sync = (tip) => {
+        const control = controls.get(tip);
+        if (!control)
+            return;
+
+        if (control !== tip && !control.hasAttribute(ownMark) && ownsExpanded(control))
+            return;
+
+        if (control !== tip)
+            setAttr(control, ownMark, '');
+
+        setAttr(control, 'aria-expanded', isShown(tip) ? 'true' : 'false');
+    };
+
+    // A wrapped control that can take focus (a button, a link) stays the only tab stop: the wrapper, which the component
+    // draws as a tab stop with the button role, gives both up, and the control carries the expanded state instead. When no
+    // wrapped control can take focus (it is disabled or hidden, or became so), the wrapper is the button again.
+    const adopt = (tip) => {
+        // A tip without text controls nothing, so nothing announces it as expandable.
+        if (!tip.querySelector(':scope > .quasar-tip-text')) {
+            release(tip);
+            return null;
+        }
+
+        const control = firstFocusable(tip);
+        const previous = controls.get(tip);
+        if (previous && previous !== tip && previous !== control && previous.hasAttribute(ownMark)) {
+            removeAttr(previous, 'aria-expanded');
+            removeAttr(previous, ownMark);
+        }
+
+        if (control) {
+            if (tip.hasAttribute('role') || tip.hasAttribute('tabindex'))
+                setAttr(tip, stripped, '');
+
+            removeAttr(tip, 'tabindex');
+            removeAttr(tip, 'role');
+            removeAttr(tip, 'aria-expanded');
+        } else if (tip.hasAttribute(stripped)) {
+            removeAttr(tip, stripped);
+            setAttr(tip, 'tabindex', '0');
+            setAttr(tip, 'role', 'button');
+        }
+
+        const carrier = control ?? (tip.hasAttribute('role') ? tip : null);
+        if (carrier === tip)
+            nameTheButton(tip);
+        else
+            clearName(tip);
+        controls.set(tip, carrier);
+        describe(tip, control);
+        sync(tip);
+        return carrier;
+    };
+
+    // The tip stopped being a click tip: the script's attributes and state go.
+    function release(tip) {
+        const control = controls.get(tip);
+        if (control && control !== tip && control.hasAttribute(ownMark)) {
+            removeAttr(control, 'aria-expanded');
+            removeAttr(control, ownMark);
+        }
+
+        describe(tip, null);
+        clearName(tip);
+        const text = tipTextOf(tip);
+        if (text && text.id)
+            setAttr(tip, 'aria-describedby', text.id);
+        controls.delete(tip);
+        opened.delete(tip);
+        removeAttr(tip, open);
+        removeAttr(tip, stripped);
+    }
+
+    const setOpen = (tip, value) => {
+        if (value) {
+            setAttr(tip, open, '');
+            opened.add(tip);
+        } else {
+            removeAttr(tip, open);
+            opened.delete(tip);
+        }
+
+        if (!controls.has(tip))
+            adopt(tip);
+        else
+            sync(tip);
+    };
+
+    const toggle = (tip) => setOpen(tip, !tip.hasAttribute(open));
+
+    // A click tip is adopted; any other tip only describes its wrapped control (none when it has no text).
+    const refresh = (tip) => {
+        if (tip.matches(tipSelector))
+            adopt(tip);
+        else {
+            clearName(tip);
+            describe(tip, tipTextOf(tip) ? firstFocusable(tip) : null);
+        }
+    };
+
+    // The tips an added node is, holds or sits inside.
+    const collect = (node, found) => {
+        if (node.matches(anyTip))
+            found.add(node);
+
+        // A node with no element children holds no tip below it.
+        if (node.firstElementChild !== null)
+            for (const tip of node.querySelectorAll(anyTip))
+                found.add(tip);
+
+        const host = node.parentElement ? node.parentElement.closest(anyTip) : null;
+        if (host)
+            found.add(host);
+    };
+
+    // A click tip removed from the document gives up its place in the click state, so a detached subtree is not kept.
+    const pruneOpened = () => {
+        for (const tip of Array.from(opened)) {
+            if (!tip.isConnected)
+                opened.delete(tip);
+        }
+    };
+
+    // Tips that Blazor draws or changes after the page loaded are handled as the change arrives: only tips themselves are
+    // kept, never a queue of every added node, so a hidden tab (where animation frames do not run) holds nothing.
+    // Attribute changes cover ShowOnClick turned on or off, Visible (the is-open and is-off classes, and aria-expanded that
+    // Blazor writes back), and a wrapped control that becomes disabled or hidden. Writes here only happen when a value
+    // changes, so the observer does not wake itself.
+    const startAdopting = () => {
+        for (const tip of document.querySelectorAll(anyTip))
+            refresh(tip);
+
+        new MutationObserver((mutations) => {
+            const found = new Set();
+            for (const mutation of mutations) {
+                if (mutation.type === 'childList') {
+                    for (const node of mutation.addedNodes) {
+                        if (node instanceof Element)
+                            collect(node, found);
+                    }
+
+                    // A removed child (the focusable control, or its replacement) means the host tip must look again:
+                    // the wrapper may have to become the button, or stop being it.
+                    const host = mutation.target instanceof Element ? mutation.target.closest(anyTip) : null;
+                    if (host)
+                        found.add(host);
+                    continue;
+                }
+
+                const target = mutation.target;
+                if (!(target instanceof Element))
+                    continue;
+
+                // A tip that stops being a click tip gives back what the click script set, then describes as any tip does.
+                if (mutation.attributeName === 'data-quasar-tip-click' && target.classList.contains('quasar-tip')) {
+                    if (!target.hasAttribute('data-quasar-tip-click'))
+                        release(target);
+                    found.add(target);
+                    continue;
+                }
+
+                const tip = target.closest(anyTip);
+                if (tip)
+                    found.add(tip);
+            }
+
+            pruneOpened();
+
+            for (const tip of found) {
+                if (tip.isConnected && tip.matches(anyTip))
+                    refresh(tip);
+            }
+        }).observe(document.body, {
+            childList: true,
+            subtree: true,
+            attributes: true,
+            // aria-describedby too: Blazor writing a control's own description would drop the tip's id, which adopt restores
+            // (it writes only when the id is missing, so its own write does not start another round).
+            attributeFilter: ['data-quasar-tip-click', 'class', 'aria-expanded', 'aria-describedby', 'disabled', 'hidden', 'inert'],
+        });
+    };
+
+    if (document.readyState === 'loading')
+        document.addEventListener('DOMContentLoaded', startAdopting);
+    else
+        startAdopting();
+
+    // A click inside the tooltip text itself leaves it as it is, so the text can be read and selected.
+    document.addEventListener('click', (event) => {
+        if (!(event.target instanceof Element))
+            return;
+
+        const tip = event.target.closest('.quasar-tip[data-quasar-tip-click]');
+        if (!tip || event.target.closest('.quasar-tip-text'))
+            return;
+
+        toggle(tip);
+    });
+
+    // When the wrapper is the tab stop, Enter and Space on it do what a click does. (A wrapped button clicks by itself.)
+    document.addEventListener('keydown', (event) => {
+        if ((event.key !== 'Enter' && event.key !== ' ') || event.defaultPrevented)
+            return;
+
+        const tip = event.target instanceof Element ? event.target.closest('.quasar-tip[data-quasar-tip-click]') : null;
+        if (tip && event.target === tip) {
+            event.preventDefault();
+            toggle(tip);
+        }
+    });
+
+    // A press anywhere else closes the tips that a click opened.
+    document.addEventListener('pointerdown', (event) => {
+        for (const tip of opened) {
+            if (!tip.isConnected) {
+                opened.delete(tip);
+            } else if (!(event.target instanceof Node) || !tip.contains(event.target)) {
+                setOpen(tip, false);
+            }
+        }
+    });
+
+    // Escape closes every tooltip that a click opened and keeps an enclosing dialog open for that press.
+    // (A tooltip pinned open with Visible="true" is not touched.)
+    document.addEventListener('keydown', (event) => {
+        if (event.key !== 'Escape' || opened.size === 0)
+            return;
+
+        // Only a press made inside an open tip (focus on its control or the wrapper) is the tip's: an Escape meant for a menu or
+        // dialog elsewhere is left to that popup. A press on the page itself (focus on the body, which is where a mouse click
+        // on a button leaves it in some browsers) dismisses the tips a click opened.
+        const target = event.target instanceof Node ? event.target : null;
+        const onPage = target === document.body || target === document.documentElement;
+        let closed = false;
+        for (const tip of Array.from(opened)) {
+            if (!tip.isConnected) {
+                opened.delete(tip);
+                continue;
+            }
+
+            if (!onPage && (!target || !tip.contains(target)))
+                continue;
+
+            if (tip.hasAttribute(open))
+                closed = true;
+
+            setOpen(tip, false);
+            opened.delete(tip);
+        }
+
+        if (closed)
+            event.preventDefault();
+    });
+})();

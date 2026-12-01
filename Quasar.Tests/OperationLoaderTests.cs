@@ -19,6 +19,8 @@ public sealed class OperationLoaderTests
             .Add(c => c.Message, "Downloading Dedicated Server"));
 
         Assert.Equal("true", loader.Find("[aria-busy]").GetAttribute("aria-busy"));
+        // The status paragraph is the live region: it must not sit inside the busy subtree, or ATs may hold its updates.
+        Assert.Empty(loader.FindAll("[aria-busy] [role=status]"));
         Assert.Equal("Preparing runtime", loader.Find("progress").GetAttribute("aria-label"));
         Assert.False(loader.Find("progress").HasAttribute("value"));
         Assert.Contains("Elapsed 00:00:", loader.Markup);

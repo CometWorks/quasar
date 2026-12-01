@@ -11,6 +11,10 @@
     -webkit-tap-highlight-color: transparent;
 }
 
+/* The universal reset removes the browser's list indent. Put it back for raw
+   semantic lists; component lists set their own padding and win by class. */
+ol, ul { padding-inline-start: 1.5rem; }
+
 body {
     font-size: .8125rem;
     font-weight: 400;

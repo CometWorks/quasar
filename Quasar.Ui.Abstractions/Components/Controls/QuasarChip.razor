@@ -1,7 +1,8 @@
 @namespace Quasar.Ui.Components
 @using Quasar.Ui
+@inherits QuasarStyledComponent
 
-<span class="@CssClass">
+<span @attributes="QuasarAttributes.Safe(AdditionalAttributes)" class="@CssClass">
     @if (!string.IsNullOrWhiteSpace(Icon))
     {
         <QuasarIcon Icon="@Icon" />
@@ -10,29 +11,61 @@
     @if (OnClick.HasDelegate)
     {
         <button type="button"
+                id="@TextId"
                 class="quasar-chip-action"
                 aria-pressed="@(Selected is { } selected ? (selected ? "true" : "false") : null)"
                 disabled="@Disabled"
-                @onclick="OnClick">@ChildContent</button>
+                aria-disabled="@(ReadOnly && !Disabled ? "true" : null)"
+                @onclick="@(Disabled || ReadOnly ? default : GuardedClick)">@ChildContent</button>
     }
     else
     {
-        <span class="quasar-chip-text">@ChildContent</span>
+        <span id="@TextId" class="quasar-chip-text">@ChildContent</span>
     }
 
     @if (OnClose.HasDelegate)
     {
+        @* The name is the close label followed by the chip's own text (the button names itself first), so several chips do not
+           offer the same "Remove" button: "Remove Alpha", "Remove Beta". *@
         <button type="button"
+                id="@CloseId"
                 class="quasar-chip-close"
-                aria-label="@CloseLabel"
+                aria-label="@Named(CloseLabel)"
+                aria-labelledby="@CloseId @TextId"
                 disabled="@Disabled"
-                @onclick="OnClose">
+                aria-disabled="@(ReadOnly && !Disabled ? "true" : null)"
+                @onclick="@(Disabled || ReadOnly ? default : GuardedClose)">
             <QuasarIcon Icon="@QuasarIcons.Close" />
         </button>
     }
 </span>
 
 @code {
+    private readonly string _id = Guid.NewGuid().ToString("n");
+
+    // They depend only on the instance, so they are built once.
+    private string? _textId;
+    private string? _closeId;
+
+    private string TextId => _textId ??= "quasar-chip-text-" + _id;
+
+    private string CloseId => _closeId ??= "quasar-chip-close-" + _id;
+
+    // The chip draws handlers of its own that check Disabled when they run: Blazor keeps an earlier handler id working until
+    // the browser confirms the new render, so leaving the handler out of a disabled chip's markup alone does not stop a click.
+    private EventCallback? _guardedClick;
+    private EventCallback? _guardedClose;
+
+    // Made on first use, not in OnInitialized, so a subclass that overrides OnInitialized without calling base still
+    // gets it.
+    private EventCallback GuardedClick => _guardedClick ??= EventCallback.Factory.Create(this, ClickWhenAllowedAsync);
+
+    private EventCallback GuardedClose => _guardedClose ??= EventCallback.Factory.Create(this, CloseWhenAllowedAsync);
+
+    internal Task ClickWhenAllowedAsync() => Disabled || ReadOnly ? Task.CompletedTask : OnClick.InvokeAsync();
+
+    internal Task CloseWhenAllowedAsync() => Disabled || ReadOnly ? Task.CompletedTask : OnClose.InvokeAsync();
+
     /// <summary>Semantic colour role.</summary>
     [Parameter] public QuasarTone Tone { get; set; }
 
@@ -47,12 +80,19 @@
 
     /// <summary>
     /// Marks a filter or toggle chip as selected or not selected. Leave it unset
-    /// for a chip that performs an action, so it is not announced as a toggle.
+    /// for a chip that performs an action, so it is not announced as a toggle. Only a chip with an
+    /// <see cref="OnClick"/> is a button that can be pressed: without one the chip is plain text and this is not drawn.
     /// </summary>
     [Parameter] public bool? Selected { get; set; }
 
     /// <summary>Disables the chip actions.</summary>
     [Parameter] public bool Disabled { get; set; }
+
+    /// <summary>
+    /// Shows the chip, with its pressed state, but does not let it be changed: it stays focusable (unlike <see cref="Disabled"/>)
+    /// and the click and close actions do nothing. A <see cref="QuasarChipGroup{T}"/> sets it on its chips when it is read-only.
+    /// </summary>
+    [Parameter] public bool ReadOnly { get; set; }
 
     /// <summary>Raised when the chip itself is activated.</summary>
     [Parameter] public EventCallback OnClick { get; set; }
@@ -60,24 +100,32 @@
     /// <summary>Raised when the close button is activated.</summary>
     [Parameter] public EventCallback OnClose { get; set; }
 
-    /// <summary>Accessible name of the close button.</summary>
+    /// <summary>Accessible name of the close button. The chip's own text is added after it, so it reads as "Remove Alpha".</summary>
     [Parameter] public string CloseLabel { get; set; } = "Remove";
-
-    /// <summary>Additional class applied to the chip.</summary>
-    [Parameter] public string? Class { get; set; }
 
     /// <summary>Chip content.</summary>
     [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private string _cssClass = "quasar-chip";
+    private (QuasarTone, QuasarVariant, QuasarSize, string?) _cssClassFor;
+    private bool _cssClassBuilt;
 
     private string CssClass
     {
         get
         {
+            // Built again only when one of its inputs changes, not on every render.
+            var inputs = (Tone, Variant, Size, Class);
+            if (_cssClassBuilt && _cssClassFor.Equals(inputs))
+                return _cssClass;
+
             var classes = "quasar-chip";
             classes = Append(classes, QuasarClasses.Tone(Tone));
             classes = Append(classes, QuasarClasses.Variant(Variant));
             classes = Append(classes, QuasarClasses.Size(Size));
-            return Append(classes, Class);
+            _cssClassFor = inputs;
+            _cssClassBuilt = true;
+            return _cssClass = Append(classes, Class);
         }
     }
 

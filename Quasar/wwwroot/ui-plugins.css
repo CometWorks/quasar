@@ -67,6 +67,10 @@
         white-space: nowrap;
     }
 
+    .ui-plugin-hub-table .ui-plugin-catalog-status {
+        white-space: nowrap;
+    }
+
     .ui-plugin-hub-table .ui-plugin-catalog-name {
         width: 12%;
         min-width: 10rem;
