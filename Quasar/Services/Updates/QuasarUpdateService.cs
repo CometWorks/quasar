@@ -699,7 +699,7 @@ public sealed class QuasarUpdateService : BackgroundService
         {
             using var lease = await QuasarMaintenanceLease.AcquireAsync(token);
             var operation = QuasarUpdateJournal.Read();
-            if (operation?.Stage != UpdateStage.Queued) return;
+            if (operation?.Stage != UpdateStage.Queued) { PruneStagedPackages(operation); return; }
             try
             {
                 if (!_options.Enabled) throw new InvalidOperationException("Quasar updates are disabled in configuration.");
@@ -769,6 +769,18 @@ public sealed class QuasarUpdateService : BackgroundService
             finally { Changed?.Invoke(); }
         }
         finally { MaintenanceGate.Release(); }
+    }
+
+    // DIS-0121: Staged\Package-<id> folders of replaced operations are removed once per settled
+    // journal state (service start, and each time an update becomes Ready, Healthy or Failed).
+    // The caller holds the maintenance lease. The updater prunes its own .update-cache.
+    private string? _prunedStagedFor;
+    private void PruneStagedPackages(QuasarUpdateOperation? operation)
+    {
+        var key = operation is null ? "" : $"{operation.Id:N}/{operation.Stage}";
+        if (key == _prunedStagedFor) return;
+        _prunedStagedFor = key;
+        UpdatePackageCleanup.PruneStaged(QuasarServiceInstallation.Current?.InstallDirectory ?? AppContext.BaseDirectory, _logger);
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)

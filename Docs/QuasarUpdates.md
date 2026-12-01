@@ -155,6 +155,30 @@ the journal while preserving its contents and permissions. If access is still
 denied, check the journal's permissions and the account's access to the data
 directory and its parents. Keep the journal private.
 
+### Package cleanup
+
+Each operation stages its package as `<data directory>/Updates/Staged/Package-<id>/`
+and the updater copies it to `<application>/.update-cache/<id>/` before replacement.
+Recovery uses `Updates/LauncherTransaction`, never these packages, so both are pruned
+(`Shared/Updates/UpdatePackageCleanup.cs`). Each process prunes only what it writes:
+the main service prunes `Staged/Package-*` at startup and whenever the journal settles
+in a new state (`Ready`, `Healthy`, `Failed`); the updater prunes `.update-cache` at
+startup and after each activation. The privileged updater never deletes the
+application-writable `Staged` tree. Application updates do not replace `Updater/`, so
+`.update-cache` pruning starts only after the installer from a release with this
+cleanup has been run; `Staged` pruning arrives with the application update itself.
+
+Cleanup runs under the maintenance lease and keeps the journal's operation, the
+operation recorded in `Updates/LauncherTransaction/operation-id`, and every folder
+that a journal path (`PackageDirectory`, `WebStageDirectory`, `ResolvedSettings`,
+`WebRelease`) or an `active-release.json`, `.previous` or `.rollback` pointer refers
+to. It does nothing while the journal is `Queued`, `Downloading`, `Verified` or
+`Restarting`, while `application-maintenance` or a Bootstrap update request exists,
+while an application replacement awaits recovery, or when the journal or a pointer
+cannot be read. Only `Package-<32 hex>` and `<32 hex>` directories are candidates;
+symbolic links are skipped. A folder that cannot be deleted is logged as a warning and
+retried at the next start or settled state; it never fails the update.
+
 Internal recovery is available through `Updater/Quasar.Updater recover
 --installation <protected service-installation.json>` with both services stopped.
 It restores files; start Quasar afterward and check status. Older Bootstrap

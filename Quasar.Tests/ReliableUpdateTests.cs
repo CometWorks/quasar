@@ -76,6 +76,23 @@ public sealed class ReliableUpdateTests : IDisposable
         Assert.False(File.Exists(Path.Combine(_root, "Updates", "migration-1.4.1.json")));
     }
 
+    [Fact]
+    public async Task StagingANewPackagePrunesTheReplacedOperationsPackageOnceSettled()
+    {
+        var replaced = Path.Combine(MagnetarPaths.GetQuasarStagingDirectory(), "Package-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(replaced, "extracted"));
+        using var catalog = new PackageCatalog(_root);
+        using var updater = Create(catalog, false);
+        var operation = await updater.UpdateAsync("1.4.1");
+        await updater.ProcessUpdateAsync(CancellationToken.None);
+        Assert.True(Directory.Exists(replaced)); // Staging itself never deletes; cleanup waits for the settled Ready state.
+        await updater.ProcessUpdateAsync(CancellationToken.None);
+        Assert.False(Directory.Exists(replaced));
+        Assert.Equal(UpdateStage.Ready, QuasarUpdateJournal.Read()!.Stage);
+        await VerifiedUpdatePackage.VerifyAsync(QuasarUpdateJournal.Read()!.PackageDirectory, CancellationToken.None);
+        Assert.True(Directory.Exists(Path.Combine(MagnetarPaths.GetQuasarStagingDirectory(), "Package-" + operation.Id.ToString("N"))));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

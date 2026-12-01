@@ -16,7 +16,11 @@ internal sealed class QuasarUpdater(QuasarServiceInstallation installation, ILog
             {
                 if (File.Exists(MaintenancePath) || LauncherReplacement.Phase(installation.InstallDirectory) is "installing" or "ready" or "attempted" ||
                     QuasarUpdateJournal.Read()?.Stage == UpdateStage.Restarting) await RecoverAsync(stoppingToken);
-                else await ProcessAsync(stoppingToken);
+                else
+                {
+                    await ProcessAsync(stoppingToken);
+                    await PruneUpdateCacheAsync(stoppingToken);
+                }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
             catch (Exception exception)
@@ -120,6 +124,19 @@ internal sealed class QuasarUpdater(QuasarServiceInstallation installation, ILog
             logger.LogError(exception, "Update {OperationId} could not {UpdateStep}. Recovering the previous application.", operation.Id, step);
             await RecoverAsync(CancellationToken.None, reason);
         }
+    }
+
+    // DIS-0121: .update-cache\<id> copies of replaced operations are removed once per settled journal
+    // state: at updater start and after each update. The main service prunes Updates\Staged itself.
+    private string? _prunedCacheFor;
+    internal async Task PruneUpdateCacheAsync(CancellationToken token)
+    {
+        var operation = QuasarUpdateJournal.Read();
+        var key = operation is null ? "" : $"{operation.Id:N}/{operation.Stage}";
+        if (key == _prunedCacheFor) return;
+        using var lease = await QuasarMaintenanceLease.AcquireAsync(token);
+        _prunedCacheFor = key;
+        UpdatePackageCleanup.PruneCache(installation.InstallDirectory, logger);
     }
 
     // How long a restart waits for a running cluster backup. Past it the stop interrupts the backup, which

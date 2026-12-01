@@ -168,10 +168,10 @@ The application folder and the data folder can differ. `QUASAR_INSTALL_DIR` is t
 | `<application>\Updater\` | The updater. Application updates don't replace it; the installer does. |
 | `<application>\service-installation.json` | Points to the installation record |
 | `<application>\Updates\LauncherTransaction\` | The complete previous application, kept until an update passes its health check |
-| `<application>\.update-cache\` | The updater's private copy of a downloaded package |
+| `<application>\.update-cache\` | The updater's private copy of the latest downloaded package. Older copies are removed, see [Updates](Updates.md#completed-update-cleanup). |
 | `%ProgramData%\Quasar-ServiceInstallations\<ServiceName>.json` | Installation record: folders, service names, accounts, trusted release repository and package, health URL and token |
 | Data folder | `appsettings.json`, `rbac.json`, `Logs\quasar.log`, servers, templates, clusters, backups, `ManagedRuntime\`, `Diagnostics\`, `DataProtection-Keys\` and the other files listed in [Install on Linux](InstallLinux.md#where-quasar-keeps-its-files) |
-| `<data>\Updates\` | `operation.json` (update status), staged packages |
+| `<data>\Updates\` | `operation.json` (update status), the staged package in `Staged\Package-<operation id>\`. Older packages are removed, see [Updates](Updates.md#completed-update-cleanup). |
 
 Permissions set by the installer:
 
