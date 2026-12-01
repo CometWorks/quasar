@@ -87,8 +87,7 @@ public sealed class DiscordLifecycleCommandTests
         finally
         {
             pathCache.SetValue(null, previousRoot);
-            if (Directory.Exists(root))
-                Directory.Delete(root, recursive: true);
+            TestDirectory.Delete(root);
         }
     }
 

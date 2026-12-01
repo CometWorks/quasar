@@ -71,7 +71,7 @@ public sealed class AgentUpgradeSafetyTests
             await child.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
             adoptedProcess?.Dispose();
             cache.SetValue(null, oldRoot);
-            if (Directory.Exists(root)) Directory.Delete(root, true);
+            TestDirectory.Delete(root);
         }
     }
 }

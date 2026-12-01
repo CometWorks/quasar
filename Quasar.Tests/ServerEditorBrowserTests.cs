@@ -164,5 +164,5 @@ public sealed class ServerEditorBrowserTests : IDisposable
         await operation.InvokeAsync(caller, JsonSerializer.SerializeToElement(new { }), default);
         return undo;
     }
-    public void Dispose() { _cache.SetValue(null, _previous); if (Directory.Exists(_root)) Directory.Delete(_root, true); }
+    public void Dispose() { _cache.SetValue(null, _previous); TestDirectory.Delete(_root); }
 }

@@ -336,6 +336,6 @@ public sealed class WorldBackupTests : IDisposable
         supervisor.Dispose();
         servers.Dispose();
         cache.SetValue(null, previousRoot);
-        Directory.Delete(root, recursive: true);
+        TestDirectory.Delete(root);
     }
 }

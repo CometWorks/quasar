@@ -99,6 +99,6 @@ public sealed class NewServerDialogTests : IDisposable
     public void Dispose()
     {
         _cache.SetValue(null, _previousRoot);
-        Directory.Delete(_root, true);
+        TestDirectory.Delete(_root);
     }
 }

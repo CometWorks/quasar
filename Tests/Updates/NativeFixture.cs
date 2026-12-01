@@ -35,7 +35,10 @@ internal static class NativeFixture
             var settings = Path.Combine(data, "Updates", "Staged", "Package-" + id.ToString("N"), "Settings", "appsettings.json");
             QuasarUpdateJournal.WriteText(settings, File.ReadAllText(Path.Combine(data, "appsettings.json")));
             var operation = new QuasarUpdateOperation { Id = id, Version = File.ReadAllText(Path.Combine(args[1], "fixture-release.txt")).Trim(),
-                PackageDirectory = args[1], PreviousVersion = File.ReadAllText(Path.Combine(installation.InstallDirectory, "fixture-release.txt")).Trim(), Stage = UpdateStage.Ready, ResolvedSettings = settings };
+                PackageDirectory = args[1], PreviousVersion = File.ReadAllText(Path.Combine(installation.InstallDirectory, "fixture-release.txt")).Trim(), Stage = UpdateStage.Ready, ResolvedSettings = settings,
+                // #3253: --stage-only leaves activation to `Quasar update --version`, which selects the staged release
+                // itself. Otherwise the updater can stop the main service before that command finds it running.
+                ActivateWhenReady = !args.Contains("--stage-only") };
             QuasarUpdateJournal.Write(operation); Console.WriteLine(operation.Id); return 0;
         }
         if (args[0] == "--installation")

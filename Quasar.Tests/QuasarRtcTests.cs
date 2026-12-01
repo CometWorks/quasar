@@ -256,7 +256,7 @@ public sealed partial class QuasarRtcTests : IDisposable
     {
         rbac.Dispose();
         cache.SetValue(null, previous);
-        try { if (Directory.Exists(root)) Directory.Delete(root, true); } catch (IOException) { }
+        TestDirectory.Delete(root);
     }
 
     private sealed class Manager : HttpMessageHandler

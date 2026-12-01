@@ -280,8 +280,7 @@ public sealed class QuasarShutdownTests
         finally
         {
             cache.SetValue(null, previousRoot);
-            if (Directory.Exists(root))
-                Directory.Delete(root, recursive: true);
+            TestDirectory.Delete(root);
         }
     }
 

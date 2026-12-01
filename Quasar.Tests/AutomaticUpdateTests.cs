@@ -122,7 +122,7 @@ public sealed class AutomaticUpdateTests
             entry.Commit = "future";
             Assert.Equal(2, Notices(admin).Count());
         }
-        finally { Directory.Delete(directory, true); }
+        finally { TestDirectory.Delete(directory); }
     }
 
     [Fact]
@@ -223,7 +223,7 @@ public sealed class AutomaticUpdateTests
             Assert.False(await reloaded.ReviewCompanionUpdatesAsync(admin, [key], default));
             Assert.True(await reloaded.ReviewCompanionUpdatesAsync(admin, ["ui-plugin-companion:viewer:future"], default));
         }
-        finally { cache.SetValue(null, previous); Directory.Delete(directory, true); }
+        finally { cache.SetValue(null, previous); TestDirectory.Delete(directory); }
     }
 
     [Fact]
@@ -258,7 +258,7 @@ public sealed class AutomaticUpdateTests
             Assert.Equal("1.4.0", document.RootElement.GetProperty("version").GetString());
             Assert.False(document.RootElement.GetProperty("allowRollback").GetBoolean());
         }
-        finally { cache.SetValue(null, previous); Directory.Delete(directory, true); }
+        finally { cache.SetValue(null, previous); TestDirectory.Delete(directory); }
     }
 
     [Fact]
@@ -278,7 +278,7 @@ public sealed class AutomaticUpdateTests
             }
             using var released = await Quasar.Updates.QuasarMaintenanceLease.AcquireAsync(CancellationToken.None);
         }
-        finally { cache.SetValue(null, previous); Directory.Delete(directory, true); }
+        finally { cache.SetValue(null, previous); TestDirectory.Delete(directory); }
     }
 
     [Fact]
@@ -321,7 +321,7 @@ public sealed class AutomaticUpdateTests
             Assert.True(hub.RestartRequired);
             Assert.False(CreateHub().RestartRequired);
         }
-        finally { cache.SetValue(null, previous); Directory.Delete(directory, true); }
+        finally { cache.SetValue(null, previous); TestDirectory.Delete(directory); }
     }
 
     private sealed class NoNetwork : IHttpClientFactory

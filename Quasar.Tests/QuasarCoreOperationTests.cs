@@ -168,11 +168,7 @@ public sealed class QuasarCoreOperationTests : IDisposable
         _clusters.Dispose();
         _gateway.Dispose();
         _cache.SetValue(null, _previous);
-        try
-        {
-            Directory.Delete(_root, recursive: true);
-        }
-        catch (IOException) { }
+        TestDirectory.Delete(_root);
     }
 
     [Fact]

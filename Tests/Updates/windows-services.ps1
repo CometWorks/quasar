@@ -24,10 +24,10 @@ function Wait-Until([scriptblock]$Predicate,[string]$Message,[int]$Seconds=100){
 }
 function State{Get-Content -LiteralPath (Join-Path $data 'Updates/operation.json') -Raw|ConvertFrom-Json}
 function Phase{(Get-Content -LiteralPath (Join-Path $root 'Updates/LauncherTransaction/phase') -Raw).Trim()}
-function Request-Package([string]$Payload){
+function Request-Package([string]$Payload,[switch]$StageOnly){
  & dotnet $dll seal $Payload
  if($LASTEXITCODE){throw 'Sealing failed'}
- $id=& dotnet $dll request $Payload
+ $id=if($StageOnly){& dotnet $dll request $Payload --stage-only}else{& dotnet $dll request $Payload}
  if($LASTEXITCODE){throw 'Request failed'}
  return $id
 }
@@ -46,6 +46,12 @@ function Assert-ServiceCommands {
  }
  & dotnet $dll verify
  if($LASTEXITCODE){throw 'Installed service commands did not verify'}
+}
+# The CLI needs the main service's worker: running under SCM, with a service manifest naming that process.
+function Main-WorkerRunning{
+ $service=Get-CimInstance Win32_Service -Filter "Name='$name'"
+ $manifest=Get-Content -LiteralPath (Join-Path $data 'service-manifest.json') -Raw|ConvertFrom-Json
+ return $service.State -eq 'Running' -and $service.ProcessId -and $manifest.processId -eq $service.ProcessId
 }
 function Assert-Sentinel{if(-not(Get-Process -Id $sentinel -ErrorAction SilentlyContinue)){throw 'Detached server-process sentinel died'}}
 function Service-Security {
@@ -232,7 +238,11 @@ try{
  Assert-Sentinel
  Write-Host 'PASS real virtual-account services, legacy-task migration, duplicate requests and invalid-executable rollback'
  [IO.File]::WriteAllBytes((Join-Path $payload 'Quasar.exe'),$original)
- Request-Package $payload|Out-Null
+ # #3253: stage without activating. A pre-activated request let the updater stop the main service just
+ # after the rollback restarted it, before the CLI below found it running. The CLI selects the staged
+ # release for activation itself, as it does for any release staged earlier.
+ Request-Package $payload -StageOnly|Out-Null
+ Wait-Until {Main-WorkerRunning} 'Main service did not run after rollback'
  # Run the production CLI from the application being replaced, retaining its real image mappings.
  & (Join-Path $root 'Quasar.exe') update --version 1.5.0
  if($LASTEXITCODE){throw 'CLI did not confirm the healthy requested service release'}

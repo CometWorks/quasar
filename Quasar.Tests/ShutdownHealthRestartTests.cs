@@ -136,7 +136,7 @@ public sealed class ShutdownHealthRestartTests
             if (!child.HasExited) child.Kill();
             await child.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
             cache.SetValue(null, oldRoot);
-            if (Directory.Exists(root)) Directory.Delete(root, true);
+            TestDirectory.Delete(root);
         }
     }
 

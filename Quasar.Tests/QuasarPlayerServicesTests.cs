@@ -98,11 +98,7 @@ public sealed class QuasarPlayerServicesTests : IDisposable
         _services.Dispose();
         _rbac.Dispose();
         _cache.SetValue(null, _previous);
-        try
-        {
-            Directory.Delete(_root, recursive: true);
-        }
-        catch (IOException) { }
+        TestDirectory.Delete(_root);
     }
 
     [Fact]

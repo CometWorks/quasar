@@ -551,6 +551,6 @@ public sealed class ControlPlaneViewerTests : IDisposable
     public void Dispose()
     {
         _cache.SetValue(null, _previous);
-        if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true);
+        TestDirectory.Delete(_root);
     }
 }

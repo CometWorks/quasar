@@ -122,11 +122,7 @@ public sealed class GitHubUpdateTokenSourceTests : IDisposable
     public void Dispose()
     {
         _cache.SetValue(null, _previousRoot);
-        try
-        {
-            Directory.Delete(_root, true);
-        }
-        catch (IOException) { }
+        TestDirectory.Delete(_root);
     }
 
     private GitHubUpdateCredentialsCatalog CreateCatalog(

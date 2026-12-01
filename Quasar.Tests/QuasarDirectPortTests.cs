@@ -92,7 +92,7 @@ public sealed class QuasarDirectPortTests : IDisposable
     public void Dispose()
     {
         cache.SetValue(null, previous);
-        try { if (Directory.Exists(root)) Directory.Delete(root, true); } catch (IOException) { }
+        TestDirectory.Delete(root);
     }
 
     // Answers STUN Binding requests and, like Nebula, sends the probe datagram to the

@@ -143,5 +143,5 @@ public sealed class PlayerAccessPageTests : IDisposable
         Assert.DoesNotContain("Save access settings", reopened.Markup);
     }
 
-    public void Dispose() { cache.SetValue(null, previous); if (Directory.Exists(root)) Directory.Delete(root, true); }
+    public void Dispose() { cache.SetValue(null, previous); TestDirectory.Delete(root); }
 }
