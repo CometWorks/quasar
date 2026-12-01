@@ -1920,3 +1920,24 @@ label.quasar-choice input {
 .quasar-flex-shrink-0 { flex-shrink: 0 !important; }
 .quasar-justify-end { justify-content: flex-end !important; }
 .quasar-justify-space-between { justify-content: space-between !important; }
+
+/* Lifecycle state machine (Quasar.Client/Lifecycle/LifecycleView.razor) */
+.quasar-lifecycle { display: grid; gap: 10px; min-width: 0; }
+.quasar-lifecycle-current { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; }
+.quasar-lifecycle-note { flex-basis: 100%; }
+.quasar-lifecycle-scroll { overflow-x: auto; }
+.quasar-lifecycle-diagram { display: block; width: 100%; min-width: 480px; max-width: 760px; height: auto; font-size: 13px; }
+.quasar-lifecycle-state rect { fill: var(--quasar-palette-surface); stroke: var(--quasar-control-color, var(--quasar-palette-lines-default)); stroke-width: 1; stroke-opacity: 0.6; }
+.quasar-lifecycle-state text { fill: var(--quasar-palette-text-secondary); }
+.quasar-lifecycle-state-current rect { stroke-width: 3; stroke-opacity: 1; fill: color-mix(in srgb, var(--quasar-control-color, var(--quasar-palette-primary)) 18%, var(--quasar-palette-surface)); }
+.quasar-lifecycle-state-current text { fill: var(--quasar-palette-text-primary); font-weight: 700; }
+path.quasar-lifecycle-edge { fill: none; stroke: var(--quasar-palette-lines-default); stroke-width: 1; opacity: 0.5; }
+.quasar-lifecycle-arrowhead { fill: var(--quasar-palette-lines-default); }
+path.quasar-lifecycle-edge-next { stroke: var(--quasar-palette-primary); stroke-width: 2.5; opacity: 1; }
+.quasar-lifecycle-arrowhead-next { fill: var(--quasar-palette-primary); }
+.quasar-lifecycle-badge circle { fill: var(--quasar-palette-primary); }
+.quasar-lifecycle-badge text { fill: var(--quasar-palette-primary-contrast-text); font-size: 10px; font-weight: 700; }
+.quasar-lifecycle-next { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.quasar-lifecycle-next li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--quasar-palette-lines-default); border-radius: 4px; }
+.quasar-lifecycle-number { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--quasar-palette-primary); color: var(--quasar-palette-primary-contrast-text); font-size: 11px; font-weight: 700; flex-shrink: 0; }
+.quasar-lifecycle-step { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; flex: 1 1 220px; min-width: 0; }

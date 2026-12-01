@@ -166,6 +166,19 @@ progress. It waits for the regular save/drain shutdown and the Host's fenced
 Gateway stop confirmation. A failed or dirty cluster is reported, not
 force-killed; Quasar remains running. Observed-only clusters are excluded.
 
+### Lifecycle diagram
+
+The **Lifecycle** panel on a cluster's **Overview** tab shows one state for the cluster. It combines the goal, the automatic cluster control status, the Gateway phase and any running update. The states are **Not deployed**, **Stopped**, **Updating**, **Starting**, **Serving**, **Degraded**, **Stopping**, **Recovery required** (automatic cluster control status `ConfigurationRequired`) and **Needs attention** (status `Failed`). The current state is highlighted. If Quasar cannot read the cluster status yet, the panel shows "Current state unknown" with the reason.
+
+Arrows to the possible next states are numbered. The list under the diagram shows each arrow's event, its expected wait and a control when you can trigger it:
+
+- **Start**, **Stop** and **Restart** run the same operations as the cluster buttons and ask the same questions.
+- **Recover** (from Recovery required, once the goal is Off) and **Apply update** open **Maintenance**, where those jobs run with their checks and progress.
+- **Set up** or **Resume setup** opens guided setup for a cluster that is not deployed.
+- Other arrows, such as node failures or a hot spare taking over, say **Automatic**.
+
+Expected waits are fixed defaults, not measurements of this cluster: about 3 minutes from Starting to Serving, the **Shutdown grace period** plus one minute from Stopping to Stopped, about 15 minutes for an update. Controls need cluster management permission. A cluster that Quasar only observes shows its state without controls.
+
 ### Machine reboot and logout
 
 At machine shutdown or user logout, the Host executor shuts its clusters down with a save (see [Cluster hosts](ClusterHosts.md#shutdown-and-logout)). After the machine is back, the Gateway comes up in the Down phase. If the goal is still On, the shutdown was clean and the Host executor has restarted since, Quasar starts the cluster again ("The cluster was stopped cleanly outside Quasar, such as at a machine shutdown; starting it again."). Otherwise the status is `cluster_down` and the cluster waits for you.
@@ -498,6 +511,9 @@ See [Command aliases](ConfigProfiles.md#command-aliases) for matching rules,
 collisions, limits and the required Magnetar version.
 
 ## Sources
+- `Docs/StateMachines/ClusterLifecycle.md`
+- `Quasar.Client/Lifecycle/ClusterLifecycle.cs`
+- `Quasar.Client/Lifecycle/LifecycleView.razor`
 - `Quasar.Client/Pages/NewServerDialog.razor`
 - `Quasar/Services/Plugins/QuasarFleetDashboardOperations.Editor.cs`
 
