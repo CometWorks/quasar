@@ -91,6 +91,13 @@ files and the updater can replace them. When data is co-located with the applica
 the main account retains Modify there. A nested data folder retains its own Modify
 grants. Unrelated explicit rules on ordinary files, including denies, are retained.
 
+The application tree drops inherited permissions, like the data tree. A custom folder
+directly under a drive root (for example `C:\Quasar`) otherwise inherits Modify for
+Authenticated Users from the drive, which would let any local account change the
+service binaries. When data is in a separate folder, local Users get Read and Execute
+on the application tree, matching what Program Files grants; co-located data gives
+them nothing. Reinstalling or `-RepairSupervision` applies this to existing installs.
+
 The updater executable tree remains private and read/execute-only for its service
 account. The private `.update-cache` tree grants only the updater Modify access.
 Both trees retain SYSTEM/Administrators full control; both metadata files stay

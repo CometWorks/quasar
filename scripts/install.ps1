@@ -55,7 +55,8 @@ function Set-InstallationTreeAcl([string]$Path, [hashtable]$ServiceAccess, [swit
     if ($Protected -or $RemoveInheritedAccess) { $acl.SetAccessRuleProtection($true, $false) }
     $entries = @(@($administrators, 'FullControl'), @($system, 'FullControl'))
     foreach ($account in $ServiceAccess.Keys) {
-        $sid = (New-Object Security.Principal.NTAccount($account)).Translate([Security.Principal.SecurityIdentifier])
+        # Well-known groups are passed as SIDs; their names are localized.
+        $sid = if ($account -is [Security.Principal.SecurityIdentifier]) { $account } else { (New-Object Security.Principal.NTAccount($account)).Translate([Security.Principal.SecurityIdentifier]) }
         $entries += ,@($sid, $ServiceAccess[$account])
     }
     foreach ($entry in $entries) {
@@ -209,7 +210,17 @@ try {
     # detached processes that still run as the main service account during repair.
     $protectedPaths = @($updaterDir, $privateCache, $metadata, (Join-Path $InstallDir 'service-installation.json'))
     Set-InstallationTreeAcl $DataDir @{ $mainAccount = 'Modify'; $updaterAccount = 'Modify' } -RemoveInheritedAccess -ExcludedPaths $protectedPaths
-    Set-InstallationTreeAcl $InstallDir @{ $mainAccount = 'ReadAndExecute'; $updaterAccount = 'Modify' } -ExcludedPaths $protectedPaths
+    # Inherited access is removed: a folder directly under a drive root, such as
+    # C:\Quasar, would otherwise inherit Modify for Authenticated Users. Local users
+    # keep the read access Program Files gives them, never on co-located data.
+    $applicationAccess = @{ $mainAccount = 'ReadAndExecute'; $updaterAccount = 'Modify' }
+    $applicationExclusions = $protectedPaths
+    if ($DataDir.TrimEnd('\','/') -ine $InstallDir.TrimEnd('\','/')) {
+        $applicationAccess[(New-Object Security.Principal.SecurityIdentifier('S-1-5-32-545'))] = 'ReadAndExecute'
+        # Nested data already carries its own complete grants from the pass above.
+        $applicationExclusions += $DataDir.TrimEnd('\','/')
+    }
+    Set-InstallationTreeAcl $InstallDir $applicationAccess -RemoveInheritedAccess -ExcludedPaths $applicationExclusions
     Set-InstallationTreeAcl $updaterDir @{ $updaterAccount = 'ReadAndExecute' } -Protected
     New-Item -ItemType Directory -Path $privateCache -Force | Out-Null
     Set-InstallationTreeAcl $privateCache @{ $updaterAccount = 'Modify' } -Protected

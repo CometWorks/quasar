@@ -118,6 +118,25 @@ function Assert-InstallationAccess {
    throw 'Installer removed an unrelated explicit deny from the application file'
   }
  }
+ # Space-free roots sit directly under the system drive, whose ACL hands Authenticated
+ # Users Modify to new folders. Nothing inherited may survive on the application tree,
+ # and broad groups may only read: Users on nested-data roots, nobody on data.
+ $broad=@('S-1-1-0','S-1-5-11','S-1-5-32-545','S-1-3-0')
+ $write=0x50000000 -bor [int][Security.AccessControl.FileSystemRights]'WriteData, AppendData, WriteExtendedAttributes, WriteAttributes, Delete, DeleteSubdirectoriesAndFiles, ChangePermissions, TakeOwnership'
+ foreach($path in @($root,(Join-Path $root 'release.json'),(Join-Path $root 'fixture-release.txt'),(Join-Path $root 'Quasar.exe'),$data,(Join-Path $data 'appsettings.json'))){
+  $acl=Get-Acl -LiteralPath $path
+  if(-not $acl.AreAccessRulesProtected){throw "Installation path still inherits parent access: $path $($acl.Sddl)"}
+  $rules=@($acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]))
+  if(@($rules|Where-Object{$_.IsInherited}).Count){throw "Installation path keeps inherited access: $path $($acl.Sddl)"}
+  foreach($rule in $rules){
+   if($rule.AccessControlType -eq 'Allow' -and $broad -contains $rule.IdentityReference.Value -and ([int]$rule.FileSystemRights -band $write)){
+    throw "Broad group can write installation path: $path $($acl.Sddl)"
+   }
+  }
+  $usersRead=@($rules|Where-Object{$_.IdentityReference.Value -eq 'S-1-5-32-545' -and $_.AccessControlType -eq 'Allow'}).Count -gt 0
+  $applicationOnly=$NestedData -and -not $path.StartsWith($data,[StringComparison]::OrdinalIgnoreCase)
+  if($usersRead -ne $applicationOnly){throw "Unexpected local Users access ($usersRead): $path $($acl.Sddl)"}
+ }
  Write-Host "PASS actual main/updater identity access, effective leaf grants, protected ACLs and administrator recovery access (nested data: $NestedData)"
 }
 try{
