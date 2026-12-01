@@ -283,6 +283,15 @@ values. Each entry must contain exactly 17 ASCII digits. Invalid entries stay
 in the field with an error, and the profile cannot be saved until they are
 corrected or removed. Reset discards unsaved edits.
 
+At every start Quasar writes the profile's admin and reserved lists over the
+server's `SpaceEngineers-Dedicated.cfg`. The ban list is merged instead: bans the
+dedicated server saved itself (in game, from the Players page or by the Discord
+`ban` command) stay, next to the profile's bans. Quasar stores the profile bans it
+last wrote in `Quasar-ProfileBans.txt` beside that file, so a ban removed from the
+profile is lifted at the next start while bans made on the server are kept. An
+unban made on the server lasts only until the next start when the profile still
+lists the player.
+
 ## Steam Workshop mod dependencies
 
 Managed cluster profile staging, and guided setup or conversion with a profile that has

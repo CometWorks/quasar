@@ -209,6 +209,13 @@ public sealed class DedicatedServerRuntimePreparer
         var root = document.Root ?? throw new InvalidOperationException($"DS config '{sourcePath ?? runtimeConfigPath}' has no root element.");
         UpsertElement(root, "IgnoreLastSession", "false");
 
+        // The DS saves bans made in game, from the Players page or by Discord into the runtime
+        // config. Keep them: the profile's ban list is merged in, not written over them.
+        var profileBansPath = Path.Combine(Path.GetDirectoryName(runtimeConfigPath)!, ProfileBansFileName);
+        var serverBans = ReadServerBans(definition, runtimeConfigPath);
+        var lastProfileBans = await ReadProfileBansAsync(profileBansPath, cancellationToken);
+        var bans = MergeBans(configProfile.RootSettings.Banned, lastProfileBans, serverBans);
+
         if (definition.ServerPort > 0)
         {
             UpsertElement(root, "ServerPort", definition.ServerPort.ToString(CultureInfo.InvariantCulture));
@@ -226,12 +233,23 @@ public sealed class DedicatedServerRuntimePreparer
         if (!string.IsNullOrWhiteSpace(serverIp))
             UpsertElement(root, "IP", serverIp.Trim());
 
-        ApplyConfigProfile(root, configProfile);
+        ApplyConfigProfile(root, configProfile, bans);
         UpsertElement(root, "ServerName", GetServerDisplayName(definition));
         UpsertElement(root, "WorldName", GetWorldDisplayName(definition, worldPath));
 
         var content = SerializeXml(document);
         await AtomicFileWriter.WriteTextAsync(runtimeConfigPath, content, cancellationToken);
+        await AtomicFileWriter.WriteTextAsync(
+            profileBansPath,
+            string.Concat(configProfile.RootSettings.Banned.Distinct().Select(id => id.ToString(CultureInfo.InvariantCulture) + "\n")),
+            cancellationToken);
+        var kept = bans.Count - configProfile.RootSettings.Banned.Distinct().Count();
+        if (kept > 0)
+        {
+            _logger.LogInformation(
+                "Kept {Count} ban(s) made on server {UniqueName} in addition to the profile's ban list.",
+                kept, definition.UniqueName);
+        }
 
         _logger.LogInformation("Prepared runtime DS config for server {UniqueName} at {Path}.", definition.UniqueName, runtimeConfigPath);
     }
@@ -858,7 +876,65 @@ public sealed class DedicatedServerRuntimePreparer
                 new XElement("SessionSettings")));
     }
 
-    private static void ApplyConfigProfile(XElement root, QuasarConfigProfile configProfile)
+    /// <summary>Lists the profile bans Quasar wrote at the last launch, so later launches can tell bans made on the server from profile entries removed since.</summary>
+    internal const string ProfileBansFileName = "Quasar-ProfileBans.txt";
+
+    /// <summary>
+    /// The ban list for the next launch: the profile's bans plus every ban the server added
+    /// since the last launch. A ban the profile listed at the last launch and lists no more is
+    /// lifted; a ban the server lifted stays lifted unless the profile lists it.
+    /// </summary>
+    internal static IReadOnlyList<ulong> MergeBans(
+        IEnumerable<ulong> profileBans,
+        IEnumerable<ulong> lastProfileBans,
+        IEnumerable<ulong> serverBans)
+    {
+        var lastProfile = lastProfileBans.ToHashSet();
+        return profileBans
+            .Concat(serverBans.Where(id => !lastProfile.Contains(id)))
+            .Where(id => id != 0)
+            .Distinct()
+            .ToList();
+    }
+
+    private List<ulong> ReadServerBans(DedicatedServerDefinition definition, string runtimeConfigPath)
+    {
+        // The DS saves its bans to the runtime config, even when the server has a separate source config.
+        XElement? root = null;
+        if (File.Exists(runtimeConfigPath))
+        {
+            try
+            {
+                root = XDocument.Load(runtimeConfigPath).Root;
+            }
+            catch (Exception exception) when (exception is XmlException or IOException or UnauthorizedAccessException)
+            {
+                _logger.LogWarning(exception,
+                    "Could not read bans made on server {UniqueName} from {Path}; only the profile's ban list applies.",
+                    definition.UniqueName, runtimeConfigPath);
+            }
+        }
+
+        return (root?.Element("Banned")?.Elements() ?? [])
+            .Select(element => ulong.TryParse(element.Value.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var id) ? id : 0)
+            .Where(id => id != 0)
+            .ToList();
+    }
+
+    private static async Task<List<ulong>> ReadProfileBansAsync(string path, CancellationToken cancellationToken)
+    {
+        // Missing before the first launch with this file: every ban in the runtime config is kept.
+        if (!File.Exists(path))
+            return [];
+
+        var lines = await File.ReadAllLinesAsync(path, cancellationToken);
+        return lines
+            .Select(line => ulong.TryParse(line.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var id) ? id : 0)
+            .Where(id => id != 0)
+            .ToList();
+    }
+
+    private static void ApplyConfigProfile(XElement root, QuasarConfigProfile configProfile, IEnumerable<ulong> bans)
     {
         var sessionSettings = root.Element("SessionSettings");
         if (sessionSettings is null)
@@ -890,7 +966,7 @@ public sealed class DedicatedServerRuntimePreparer
         UpsertElement(root, "GroupID", configProfile.RootSettings.GroupId.ToString(CultureInfo.InvariantCulture));
         UpsertArray(root, "Administrators", "unsignedLong", configProfile.RootSettings.Administrators);
         UpsertArray(root, "Reserved", "unsignedLong", configProfile.RootSettings.Reserved.Select(value => value.ToString(CultureInfo.InvariantCulture)));
-        UpsertArray(root, "Banned", "unsignedLong", configProfile.RootSettings.Banned.Select(value => value.ToString(CultureInfo.InvariantCulture)));
+        UpsertArray(root, "Banned", "unsignedLong", bans.Select(value => value.ToString(CultureInfo.InvariantCulture)));
         UpsertPassword(root, configProfile.RootSettings.ServerPassword);
     }
 
