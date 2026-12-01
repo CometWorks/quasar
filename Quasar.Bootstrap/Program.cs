@@ -1518,8 +1518,12 @@ internal sealed class LauncherCoordinator : IHostedService, IDisposable
     // intentional shutdown; never spawn into a terminating Scheduled Task job.
     private void RestartBootstrap() => Environment.Exit(75);
 
-    private static void ApplyBootstrapUpdate(string sourceDirectory, string installDirectory) =>
+    // This process keeps running, logging and writing the journal until it restarts.
+    private static void ApplyBootstrapUpdate(string sourceDirectory, string installDirectory)
+    {
+        SingleFileAssemblies.LoadBeforeReplacement();
         LauncherReplacement.Apply(sourceDirectory, installDirectory);
+    }
 
     private static async Task<bool> FilesHaveSameSha256Async(string leftPath, string rightPath, CancellationToken cancellationToken)
     {

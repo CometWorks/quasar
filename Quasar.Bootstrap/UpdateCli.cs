@@ -24,6 +24,8 @@ internal static class UpdateCli
         var retry = args.Length == 2 && args[1] == "--retry";
         var version = args.Length == 3 && args[1] == "--version" ? args[2] : null;
         if (!status && !retry && version is null) { await stderr.WriteLineAsync("Usage: Quasar update --version <release> | --status | --retry"); return 2; }
+        // The update replaces this executable while this command still waits for the result.
+        if (!status) SingleFileAssemblies.LoadBeforeReplacement();
         try
         {
             if (status)

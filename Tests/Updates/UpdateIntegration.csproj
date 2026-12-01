@@ -7,6 +7,7 @@
   <ItemGroup>
     <Compile Include="../../Shared/ServiceHosting/NativeServiceFailures.cs" Link="NativeServiceFailures.cs" />
     <Compile Include="../../Quasar.Bootstrap/UpdateCli.cs" Link="UpdateCli.cs" />
+    <Compile Include="../../Quasar.Bootstrap/SingleFileAssemblies.cs" Link="SingleFileAssemblies.cs" />
     <Compile Include="../../Magnetar.Protocol/Discovery/WebServiceDiscoveryManifest.cs" Link="WebServiceDiscoveryManifest.cs" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.0" />

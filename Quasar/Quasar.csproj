@@ -24,6 +24,7 @@
     <PackageReference Include="Lib.Harmony" Version="2.4.2" PrivateAssets="all" ExcludeAssets="all" GeneratePathProperty="true" />
     <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.0" />
     <Compile Include="../Quasar.Bootstrap/UpdateCli.cs" Link="Updates/UpdateCli.cs" />
+    <Compile Include="../Quasar.Bootstrap/SingleFileAssemblies.cs" Link="Updates/SingleFileAssemblies.cs" />
     <Compile Include="../Quasar.Bootstrap/HostedPanelConnector.cs" Link="HostedPanelConnector.cs" />
     <Compile Include="../Quasar.Bootstrap/ClusterCli.cs" Link="ClusterCli.cs" />
     <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.Server" Version="10.0.14" />

@@ -301,6 +301,7 @@ Cluster commands are described on [Clusters](Clusters.md); tokens on [Access con
 | Updates or **Restart Quasar** fail health checks after a port change | The port was changed only with `QUASAR_WEB_PORT` or `ASPNETCORE_URLS`, or the installer's repair mode wasn't run. Change `Quasar:Port` in `appsettings.json` and run the repair. |
 | `Cannot read this installation: ...` | The command runs as a user that can't read the installation record. Use the Linux service account or an elevated Windows shell. |
 | `No running local Quasar update service. Start Quasar from this installation, then retry. ...` | `update --version` or `update --retry` found no running Quasar for this data directory. Start it, or use `update --status`. |
+| `update --version` prints `Healthy: Quasar <release> is running ...`, then `Could not load file or assembly ...` and exits with code 3 | The update worked. Quasar 1.7.1.33 and older can't finish the command after the update has replaced the `Quasar` executable it runs from. Run `update --status` to confirm: it prints `Requested release is running and healthy.` Updates from later versions exit with code 0. |
 | `Quasar URL is required (--url, QUASAR_URL, or local discovery).` | The cluster CLI found no URL. Pass `--url`. |
 | `Mutations require --idempotency-key <key>.` | Add `--idempotency-key`. |
 | Edited `appsettings.json` but nothing changed | Restart Quasar. Check that you edited the file in the data directory and that no `QUASAR_*` variable overrides the key. |
