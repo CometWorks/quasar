@@ -105,6 +105,13 @@ public sealed partial class ClusterHostClient
         }
     }
 
+    /// <summary>SE-2095: stages (or with <paramref name="preview"/> only classifies) a roll candidate on the Host.</summary>
+    public Task<HostContract.HostEnvelope<HostContract.HostRollCandidateStatus>> StageRollCandidateAsync(
+        ClusterDefinition cluster, HostContract.HostRollCandidate request, bool preview, CancellationToken token) =>
+        SendAsync<HostContract.HostRollCandidateStatus>(cluster, preview ? HttpMethod.Post : HttpMethod.Put,
+            HostContract.HostProtocol.RoutePrefix + "/roll-candidates/" + Uri.EscapeDataString(request.ClusterId), request, token,
+            longRunning: true);
+
     public Task<HostContract.HostEnvelope<HostContract.HostActiveDeployment>> ActivateDeploymentAsync(
         ClusterDefinition cluster, HostContract.HostDeploymentActivation request, CancellationToken cancellationToken) =>
         SendAsync<HostContract.HostActiveDeployment>(cluster, HttpMethod.Put,

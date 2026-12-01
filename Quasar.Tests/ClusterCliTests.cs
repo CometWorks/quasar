@@ -204,6 +204,30 @@ public sealed class ClusterCliTests
     }
 
     [Fact]
+    public async Task RollVerbsPostToTheRollRoutes()
+    {
+        Guid id = Guid.NewGuid();
+        var handler = new Handler((request, _) =>
+        {
+            Assert.Equal(HttpMethod.Post, request.Method);
+            string body = request.Content!.ReadAsStringAsync().Result;
+            if (request.RequestUri!.AbsolutePath == "/api/v1/clusters/demo/roll")
+                Assert.Contains(id.ToString(), body);
+            else
+            {
+                Assert.Equal("/api/v1/clusters/demo/roll/abort", request.RequestUri.AbsolutePath);
+                Assert.Contains("\"reason\":\"too slow\"", body);
+            }
+            return Response(HttpStatusCode.Accepted, """{"protocolVersion":1,"data":{"operationId":"op","state":"Succeeded"}}""");
+        });
+        Assert.Equal(0, await ClusterCli.RunAsync(["cluster", "roll-start", "demo", "--url", "http://quasar.test",
+            "--idempotency-key", id.ToString()], handler, new StringWriter(), new StringWriter()));
+        Assert.Equal(0, await ClusterCli.RunAsync(["cluster", "roll-abort", "demo", "too slow", "--url", "http://quasar.test",
+            "--idempotency-key", "abort-1"], handler, new StringWriter(), new StringWriter()));
+        Assert.Equal(2, handler.Calls);
+    }
+
+    [Fact]
     public async Task ReleaseUpdatePreparePostsWithIdempotencyKey()
     {
         var handler = new Handler((request, _) =>

@@ -117,6 +117,8 @@ public sealed class ClusterUpdateService(ClusterCatalog catalog, ClusterDeployme
             ClusterUpdatePhase.Stopping, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, BackupRequired: backupRequired,
             GoalBefore: cluster.GoalState, DirtyShutdown: accepted);
         await catalog.RecordUpdateAsync(cluster, workflow, token, DedicatedServerGoalState.Off);
+        // SE-2095: the full stop replaces an online roll; activation drops the staged candidate on every Host.
+        if (cluster.Roll is not null) await catalog.RecordRollAsync(cluster.UniqueName, null, token);
         if (accepted is not null)
             logger.LogWarning("Cluster {Cluster} update {Update} starts despite the recorded dirty shutdown, accepted by {Actor}: {Dirty}",
                 cluster.UniqueName, workflow.Id, actor, accepted.Length == 0 ? "nothing listed" : string.Join(", ", accepted));

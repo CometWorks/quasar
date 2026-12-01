@@ -31,6 +31,8 @@ public sealed class ClusterDefinition
     public string? LastRestoreHash { get; set; }
     public ClusterActiveRevision? PreviousDeployment { get; set; }
     public ClusterUpdate? Update { get; set; }
+    // SE-2095: the online roll onto a candidate staged next to the active deployment, while the cluster runs.
+    public ClusterRoll? Roll { get; set; }
     public Quasar.Services.ClusterPreparationRequest? Preparation { get; set; }
     public Quasar.Services.ClusterDeploymentRequest? PreparedDeployment { get; set; }
     public bool PreparedForSelectedRelease { get; set; }
@@ -96,6 +98,7 @@ public sealed class ClusterDefinition
         LastRestoreHash = LastRestoreHash,
         PreviousDeployment = PreviousDeployment,
         Update = Update,
+        Roll = Roll,
         Preparation = Preparation,
         PreparedDeployment = PreparedDeployment,
         PreparedForSelectedRelease = PreparedForSelectedRelease,
@@ -139,6 +142,11 @@ public sealed record ClusterHostRevision(string HostId, string CommandUrl, strin
     HostContract.HostActiveDeployment Deployment);
 
 public enum ClusterUpdatePhase { Stopping, Activating, Starting, Complete, Reverting }
+
+/// <summary>SE-2095: a roll Quasar staged and started. <paramref name="Candidate"/> is the prepared deployment each Host
+/// keeps next to the active one; <paramref name="Components"/> what differs (one component).</summary>
+public sealed record ClusterRoll(Guid Id, string Revision, Quasar.Services.ClusterDeploymentRequest Candidate,
+    string[] Components, DateTimeOffset StartedAt, string Actor);
 public sealed record ClusterUpdate(Guid Id, Quasar.Services.ClusterDeploymentRequest Deployment,
     ClusterActiveRevision Previous, bool Rollback, ClusterUpdatePhase Phase, DateTimeOffset StartedAt,
     DateTimeOffset UpdatedAt, string? LastError = null, bool BackupRequired = false, DateTimeOffset? PhaseStartedAt = null,

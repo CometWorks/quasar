@@ -215,6 +215,9 @@ internal static class ClusterCli
             "update" when values.Length == 3 => ClusterRoute("update"),
             "update-status" when values.Length == 2 => ClusterRoute("update"),
             "update-abandon" when values.Length == 2 => ClusterRoute("update/abandon"),
+            "roll" when values.Length == 2 => ClusterRoute("roll"),
+            "roll-start" when values.Length == 2 => ClusterRoute("roll"),
+            "roll-abort" when values.Length == 3 => ClusterRoute("roll/abort"),
             "diagnostics" when values.Length == 2 => ClusterRoute("diagnostics"),
             "handover-config" when values.Length == 2 => ClusterRoute("handover-config"),
             "artifacts" when values.Length == 2 => ClusterRoute("artifacts"),
@@ -316,6 +319,17 @@ internal static class ClusterCli
             body = new { snapshotId = Guid.Parse(values[2]), dependencies = options.Dependencies ?? "current" };
             mutation = true;
         }
+        else if (command == "roll-start")
+        {
+            // SE-2095: the operation ID is the idempotency key's GUID when it is one, so a retry resumes the same roll.
+            body = new { id = Guid.TryParse(options.IdempotencyKey, out Guid id) ? id : Guid.NewGuid() };
+            mutation = true;
+        }
+        else if (command == "roll-abort")
+        {
+            body = new { reason = values[2] };
+            mutation = true;
+        }
         else if (command is "gateway-restart" or "gateway-recover" or "artifact-backup" or "update-abandon" or "release-update-prepare")
         {
             body = new { };
@@ -353,7 +367,7 @@ internal static class ClusterCli
         }
 
         request = new HttpRequestMessage(mutation ? HttpMethod.Put : HttpMethod.Get, baseUrl + route);
-        if (command is "gateway-restart" or "gateway-recover" or "artifact-backup" or "update-abandon" or "release-update-prepare" or "world-files-prepare" or "regular-nodes-prepare" or "command" or "create" or "deployment-prepare" or "backup" or "restore" or "update" or "recover" or "convert-to-cluster" or "convert-to-server") request.Method = HttpMethod.Post;
+        if (command is "roll-start" or "roll-abort" or "gateway-restart" or "gateway-recover" or "artifact-backup" or "update-abandon" or "release-update-prepare" or "world-files-prepare" or "regular-nodes-prepare" or "command" or "create" or "deployment-prepare" or "backup" or "restore" or "update" or "recover" or "convert-to-cluster" or "convert-to-server") request.Method = HttpMethod.Post;
         // Not an operation: it ends the deleted cluster's operation history itself, so it takes no idempotency key.
         if (command == "purge") request.Method = HttpMethod.Delete;
         if (body != null) request.Content = JsonContent.Create(body, options: JsonOptions);
@@ -445,7 +459,7 @@ internal static class ClusterCli
     }
 
     private static void WriteUsage(TextWriter writer) => writer.WriteLine(
-        "Usage: Quasar cluster <list|create|conversion-review|conversion-plugins|convert-to-cluster|convert-to-server|conversion-status|deployment-prepare|release-update-prepare|world-files|world-files-prepare|regular-nodes-prepare|backups|backup|restore|update|update-status|update-abandon|diagnostics|handover-config|artifacts|artifact|artifact-backup|health|status|lifecycle|plan|recovery-readiness|config|rotation|rotation-set|client-diagnostics|package-release|package-stage|package-selection|package-select|dependency-candidate|dependencies|dependencies-stage|deployment-inputs|deployment|deployment-activate|capabilities|fleet|nodes|world-authority|snapshots|partitions|lobby|lobby-set|clients|events|chat-history|bans|gateway-operations|operation|goal|purge|gateway-restart|gateway-recover|recover|command> [cluster] [value] [--url URL] [--token-env NAME] [--idempotency-key KEY] [--cursor N] [--limit N] [--wait] [--wait-timeout SECONDS] (restore takes a backup's snapshot ID and runs prepare and restore as one background operation that --wait follows, onto the cluster's current dependency freeze unless --dependencies backup asks for the backup's own, or a prepared restore's JSON file; command, lobby-set, rotation-set, dependencies-stage, deployment-activate, convert-to-cluster and convert-to-server take a JSON file or - for stdin; world-files-prepare takes a folder holding the world's Storage/ files; regular-nodes-prepare takes COUNT [HOST]; package-stage takes VERSION SHA256; package-select takes VERSION SHA256 EXPECTED_REVISION; purge deletes what a deleted cluster left behind so its ID can be set up again)");
+        "Usage: Quasar cluster <list|create|conversion-review|conversion-plugins|convert-to-cluster|convert-to-server|conversion-status|deployment-prepare|release-update-prepare|world-files|world-files-prepare|regular-nodes-prepare|backups|backup|restore|update|update-status|update-abandon|roll|roll-start|roll-abort|diagnostics|handover-config|artifacts|artifact|artifact-backup|health|status|lifecycle|plan|recovery-readiness|config|rotation|rotation-set|client-diagnostics|package-release|package-stage|package-selection|package-select|dependency-candidate|dependencies|dependencies-stage|deployment-inputs|deployment|deployment-activate|capabilities|fleet|nodes|world-authority|snapshots|partitions|lobby|lobby-set|clients|events|chat-history|bans|gateway-operations|operation|goal|purge|gateway-restart|gateway-recover|recover|command> [cluster] [value] [--url URL] [--token-env NAME] [--idempotency-key KEY] [--cursor N] [--limit N] [--wait] [--wait-timeout SECONDS] (roll-start rolls the running cluster onto its prepared deployment, one component, node by node; roll-abort takes a reason; restore takes a backup's snapshot ID and runs prepare and restore as one background operation that --wait follows, onto the cluster's current dependency freeze unless --dependencies backup asks for the backup's own, or a prepared restore's JSON file; command, lobby-set, rotation-set, dependencies-stage, deployment-activate, convert-to-cluster and convert-to-server take a JSON file or - for stdin; world-files-prepare takes a folder holding the world's Storage/ files; regular-nodes-prepare takes COUNT [HOST]; package-stage takes VERSION SHA256; package-select takes VERSION SHA256 EXPECTED_REVISION; purge deletes what a deleted cluster left behind so its ID can be set up again)");
 
     private sealed record Options(string? BaseUrl, string TokenEnvironmentVariable,
         string? IdempotencyKey, Guid? RequestId, int TimeoutSeconds, bool Wait,
