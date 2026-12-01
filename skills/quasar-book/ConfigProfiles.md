@@ -123,7 +123,9 @@ In the **World** tab, **Access** section:
 - **Whitelist Group ID**: one Steam group ID. 0 disables it.
 - **Admin User IDs**, **Reserved Slot User IDs**, **Banned / Blacklisted User IDs**: SteamID64 values separated by commas, semicolons, spaces or new lines. Each must be exactly 17 digits. Invalid entries stay in the field with an error, and the profile cannot be saved until you fix them ("Fix the SteamID64 values in Access before saving this profile.").
 
-On every start Quasar replaces the `Administrators`, `Reserved` and `Banned` lists and `GroupID` in the server's `SpaceEngineers-Dedicated.cfg` with the profile's values. To keep a user banned or an admin across restarts, put them in the profile.
+On every start Quasar replaces the `Administrators` and `Reserved` lists and `GroupID` in the server's `SpaceEngineers-Dedicated.cfg` with the profile's values. To keep a user an admin across restarts, put them in the profile.
+
+The `Banned` list works differently. Bans made on the server (in game, from the [Players page](Monitoring.md#players) or with the Discord `ban` command) are saved by the dedicated server in that file, and Quasar keeps them at every start, together with the profile's bans. A profile ban applies to every server that uses the profile; a ban made on a server applies only to that server. To lift a ban made on a server, unban the player there. To lift a profile ban, remove it from the profile: an unban on the server lasts only until the next start. Quasar records the profile bans it wrote last in `Quasar-ProfileBans.txt` next to the server's `SpaceEngineers-Dedicated.cfg`, so it can tell a ban made on the server from a profile ban you removed.
 
 ### Server password
 
@@ -287,7 +289,7 @@ Before each launch Quasar prepares the server's files in this order. If the prof
 
 1. Repairs the Steam Workshop cache if needed (see [Servers](Servers.md#workshop-cache-repair)).
 2. Writes the profile's `CommandAliases.json` snapshot into the Magnetar app-data folder.
-3. Renders `SpaceEngineers-Dedicated.cfg` in the DS app-data folder. It starts from the existing file (or an empty one) and sets: `IgnoreLastSession` false, `ServerPort`, `SteamPort` (game port + 1000), `RemoteApiPort` (game port + 2000), `IP` (`127.0.0.1` when Offline), every World-tab option, block type limits, `GroupID`, `Administrators`, `Reserved`, `Banned`, the password hash and salt, `ServerName` and `WorldName`.
+3. Renders `SpaceEngineers-Dedicated.cfg` in the DS app-data folder. It starts from the existing file (or an empty one) and sets: `IgnoreLastSession` false, `ServerPort`, `SteamPort` (game port + 1000), `RemoteApiPort` (game port + 2000), `IP` (`127.0.0.1` when Offline), every World-tab option, block type limits, `GroupID`, `Administrators`, `Reserved`, `Banned` (the profile's bans plus bans made on the server, see [Access lists](#access-lists-admins-reserved-slots-banned-users)), the password hash and salt, `ServerName` and `WorldName`.
 4. Writes Magnetar's `Sources/sources.xml` and `Profiles/Current.xml` from the profile's plugin selection and deploys Quasar.Agent into `Local/`.
 5. Rewrites the save's `Sandbox_config.sbc`: `SessionName` (the in-game world name), every session setting from the profile, and the `Mods` list in the profile's order. If the save has no `Sandbox_config.sbc`, Quasar skips this step and logs a warning.
 6. Writes `Saves/LastSession.sbl` pointing at the selected save.
@@ -304,7 +306,8 @@ Step 5 runs before the oxygen check, so the profile's **Enable Oxygen** decides 
 - **Mods disappeared from a world**: the server's profile does not list them. Add them to the profile or use **Merge Into <profile>** in the server editor.
 - **Mods tab grayed out**: **Cross Platform** is on. Turn it off to edit mods.
 - **"Workshop API key needed"**: add a Steam Web API key in the Mods tab. Dependency checks, search and **Auto Sort Dependencies** need it.
-- **A ban or admin added in-game is gone after restart**: Quasar replaces these lists from the profile on every start. Add the SteamID64 to the profile's Access lists.
+- **An admin added to the DS config is gone after restart**: Quasar replaces the admin and reserved lists from the profile on every start. Add the SteamID64 to the profile's Access lists. Bans made on the server are kept.
+- **An unbanned player is banned again after restart**: the profile lists the player. Remove the SteamID64 from the profile's **Banned / Blacklisted User IDs**.
 - **Players cannot join, profile is Offline**: Offline restricts the server to connections from the same machine. Use Public, Friends or Private.
 - **"Selected world save is missing Sandbox.sbc."**: the folder is not a valid save. Create a save from a template or copy a complete save folder.
 
