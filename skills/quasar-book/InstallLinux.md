@@ -235,7 +235,7 @@ On Linux the install directory is also the data directory, `QUASAR_INSTALL_DIR`.
 | `ManagedRuntime/WebService/<version>/` | Web worker releases left from a Bootstrap install |
 | `ManagedRuntime/Cache/` | Download cache |
 | `Updates/` | `operation.json` (update status), staged packages and `LauncherTransaction/` (the complete previous application) |
-| `.update-cache/` | The updater's private copy of a downloaded package |
+| `.update-cache/` | The updater's private copy of the latest downloaded package. Older copies are removed, see [Updates](Updates.md#completed-update-cleanup). |
 | `Diagnostics/` | Diagnostic capture and queues, unless `QUASAR_DIAGNOSTICS_DIRECTORY` points elsewhere. See [Diagnostics](Diagnostics.md). |
 | `DataProtection-Keys/` | Keys that encrypt stored secrets such as `github-updates.json` and `steam-workshop.json` |
 | `supervisor-state.json`, `service-manifest.json` | Supervisor runtime state and the running Quasar's address and process |

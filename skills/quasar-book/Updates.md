@@ -301,6 +301,15 @@ The launch mode applies only to the managed DS install. A server whose executabl
 
 On current installations, leave `Updates/operation.json` and `Updates/application-maintenance` in the data directory, and the retained application copy in `Updates/LauncherTransaction` under the install folder, alone. The updater needs them for recovery and replaces the retained copy at the next update.
 
+Each update downloads the complete package twice: Quasar stages it as `<data directory>/Updates/Staged/Package-<operation id>/`, and the updater keeps a private copy in `<install folder>/.update-cache/<operation id>/`. Rollback restores from `Updates/LauncherTransaction`, not from these packages, so Quasar removes the ones it no longer needs:
+
+- Quasar removes old `Updates/Staged/Package-*` folders when it starts and each time an update reaches `Ready`, `Healthy` or `Failed`.
+- The updater service removes old `.update-cache` entries when it starts and after each update. Application updates don't replace the updater, so this part needs an updater from a release with the cleanup: run the installer from the current complete package once, with both services stopped, as described above.
+
+Both keep the package of the operation in `operation.json` (the update that is pending, failed and waiting for a retry, or just installed), the operation recorded in `Updates/LauncherTransaction`, and any folder that `operation.json` or an `active-release.json`, `.previous` or `.rollback` pointer refers to. Nothing is removed while an update is `Queued`, `Downloading`, `Verified` or `Restarting`, while `Updates/application-maintenance` exists, while an application replacement waits for recovery, or while a Bootstrap update request is pending. Other folders in `Staged`, such as legacy `<version>` and `Bootstrap-<version>` folders, are left alone. Disk use settles at one package in each place, about 600 MB each.
+
+If a folder cannot be removed (a locked file, an antivirus scan, missing permissions), Quasar logs a warning naming it and tries again at the next start or update. The update itself is not affected. Versions before this cleanup kept every package. You can delete those folders by hand: stop Quasar and its updater service first, check that `Quasar update --status` does not show an update in progress, then delete every `Package-*` and `.update-cache` folder except the one named by the operation ID in `operation.json`. Deleting that one too is safe after a `Healthy` update, but a failed update then has to download again on retry.
+
 Legacy Bootstrap installations clean up on their own. After the worker passes its startup health check, Bootstrap removes completed payloads from `<install root>/Updates/Staged/`: UI versions at or below the running UI version and `Bootstrap-<version>` folders at or below the running launcher version. Newer staged updates, the folder of the running worker, and folders named by the `.rollback` or `.previous` pointers stay. If a file cannot be removed, Bootstrap logs a warning and tries again after the next successful worker start.
 
 ## When an update fails
@@ -397,6 +406,7 @@ Don't delete `operation.json`, `application-maintenance` or `Updates/LauncherTra
 - `Shared/Updates/UpdateDurability.cs`
 - `Shared/Updates/GitHubUpdateTokenReader.cs`
 - `Shared/Updates/QuasarMaintenanceLease.cs`
+- `Shared/Updates/UpdatePackageCleanup.cs`
 - `Shared/ServiceHosting/NativeServiceFailures.cs`
 - `Shared/Networking/GitHubRetryHandler.cs`
 - `Magnetar.Protocol/Runtime/QuasarReleaseVersion.cs`
@@ -404,6 +414,7 @@ Don't delete `operation.json`, `application-maintenance` or `Updates/LauncherTra
 - `Quasar.Tests/AutomaticUpdateTests.cs`
 - `Quasar.Tests/BootstrapUpdateTests.cs`
 - `Quasar.Tests/ReliableUpdateTests.cs`
+- `Quasar.Tests/UpdatePackageCleanupTests.cs`
 - `Quasar.Client/Administration/UpdatesPage.razor`
 - `Quasar/wwwroot/quasar-sdk.js`
 - `Quasar/wwwroot/quasar-configs.js`
