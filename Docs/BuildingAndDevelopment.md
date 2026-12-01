@@ -68,7 +68,7 @@ The solution file is `Quasar.sln`.
 
 `Directory.Build.props` defines the three-component base version. Stable
 main-branch releases append the number of commits since the last base-version
-bump. The bump commit starts at build zero, for example `1.7.1.0`. CI supplies
+bump. The bump commit starts at build zero, for example `1.8.0.0`. CI supplies
 the complete release version to packaging.
 
 Quasar, Bootstrap and Quasar.Host compile the exact current Registry admin contract source pinned under
