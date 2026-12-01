@@ -105,12 +105,30 @@ stop them. Machine reboot cannot preserve processes; normal persisted goals appl
 
 ### Browser during the cutover
 
+While an update runs, the operation notice on Updates lists its steps and marks
+the current one: download package, verify package, hand over to the updater,
+stop current Quasar, replace application, start new release, confirm health.
+**Update Quasar** stays disabled and **Retry update** is hidden until the operation
+ends. A `Ready` operation counts as running when it waits for activation and the
+native updater is verified. A stage-only release, or `Ready` without a verified
+updater, keeps **Retry update**.
+
 Updates opens an **Updating Quasar to <version>** popup when the operation reaches
 `Restarting`. It waits for Quasar to stop (up to 180 seconds, past systemd's
 120-second stop deadline) and then for `/api/health`, and reloads Updates. It
 accepts any healthy release, so a rolled-back update reloads into the previous
-release and shows its `Failed` reason. A page already running the target release
-shows no popup while the updater confirms health.
+release and shows its `Failed` reason. The page polls every 5 seconds and often
+misses the short `Restarting` stage before Quasar stops. So while an update runs,
+Updates arms `quasar-sdk.js`: the first call that fails during the outage opens
+the same update popup, not the generic reconnect popup. A single failed poll
+during an update is not shown as a page error.
+
+After the reload, the page runs the target release. While the updater still
+confirms health it shows "Quasar <version> is up" with **Confirm health** as the
+current step and no popup. When the operation becomes `Healthy` the notice turns
+green and a toast says the new version is up. If the restart falls between two
+polls, so that no call fails, the page sees Quasar report a different version and
+reloads itself into the new release.
 
 Every first-party dashboard call goes through `quasar-sdk.js`. When a call fails
 and `/api/health` also fails, the page opens the **Quasar connection interrupted**

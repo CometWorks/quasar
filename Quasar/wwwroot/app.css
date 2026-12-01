@@ -412,6 +412,11 @@ td.quasar-actions-column > .plugin-actions {
     background: currentColor;
 }
 
+/* Updates page: the same step list inside the operation notice. */
+.quasar-update-steps {
+    margin: 0.5rem 0;
+}
+
 /* The 1.6 reconnect throbber: two rings expanding from the centre. */
 .quasar-restart-feedback-spinner {
     position: relative;
