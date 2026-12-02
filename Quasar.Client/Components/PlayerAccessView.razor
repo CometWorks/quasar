@@ -24,14 +24,17 @@
             {
                 <QuasarInlineNotice Severity="QuasarSeverity.Warning" Variant="QuasarInlineNoticeVariant.Text">Connect Quasar's Discord bot to load role names. Saved role IDs remain available and are preserved while the bot is offline.</QuasarInlineNotice>
             }
-            <QuasarButton Variant="QuasarVariant.Text" OnClick="RefreshStatus">Refresh bot and roles</QuasarButton>
+            <QuasarButton StartIcon="@QuasarIcons.Refresh" OnClick="RefreshStatus">Refresh bot and roles</QuasarButton>
             @if (_targets.Count == 0)
             {
                 <QuasarInlineNotice Severity="QuasarSeverity.Info" Variant="QuasarInlineNoticeVariant.Text">Create a server or cluster before configuring its player access policy.</QuasarInlineNotice>
             }
-            <QuasarSelect T="string" Value="_selected" ValueChanged="SelectTarget" Label="Server or cluster" Disabled="_busy">
-                @foreach (var target in _targets) { <QuasarSelectItem T="string" Value="@target.Key">@target.Name</QuasarSelectItem> }
-            </QuasarSelect>
+            else
+            {
+                <QuasarSelect T="string" Value="_selected" ValueChanged="SelectTarget" Label="Server or cluster" Disabled="_busy">
+                    @foreach (var target in _targets) { <QuasarSelectItem T="string" Value="@target.Key">@target.Name</QuasarSelectItem> }
+                </QuasarSelect>
+            }
             @if (_policy is not null)
             {
                 <QuasarCheckbox @bind-Value="_policy.Enabled" Label="Enable player authentication for this server" Disabled="@(!BotConfigured && !_policy.Enabled)" />
@@ -48,7 +51,7 @@
                 <h4 class="quasar-text quasar-type-subtitle2">Promotion roles</h4>
                 @foreach (var row in _promotions)
                 {
-                    <div class="quasar-row" @key="row">
+                    <div class="quasar-row quasar-align-fields" @key="row">
                         <QuasarSelect T="ulong" @bind-Value="row.Role" Label="Discord role" Disabled="_busy">
                             @foreach (var id in PromotionRoles) { <QuasarSelectItem T="ulong" Value="@id">@RoleName(id)</QuasarSelectItem> }
                         </QuasarSelect>
@@ -68,8 +71,10 @@
                 <hr class="quasar-divider" />
                 <h3 class="quasar-text quasar-type-subtitle1">Enforcement and player checks</h3>
                 <p role="status">@(_targets.FirstOrDefault(t => t.Key == _selected)?.Enforcement)</p>
-                <QuasarButton Variant="QuasarVariant.Text" OnClick="RefreshStatus">Refresh enforcement status</QuasarButton>
-                <QuasarButton OnClick="CheckPlayersAsync" Disabled="_busy">Check player authorization</QuasarButton>
+                <div class="quasar-row">
+                    <QuasarButton StartIcon="@QuasarIcons.Refresh" OnClick="RefreshStatus">Refresh enforcement status</QuasarButton>
+                    <QuasarButton OnClick="CheckPlayersAsync" Disabled="_busy">Check player authorization</QuasarButton>
+                </div>
                 <p class="quasar-muted">Player checks use the saved policy and show why each linked account is eligible or unavailable.</p>
                 @if (_players.Count != 0)
                 {

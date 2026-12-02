@@ -18,12 +18,12 @@ Quasar downloads the `main` branch of MagnetarHub (`CometWorks/magnetar-hub`) as
 When Quasar refreshes the catalog:
 
 - 2 seconds after Quasar starts, then every 8 hours.
-- When you click **Refresh Catalog** in a config profile's **Plugins** tab, and each time you open the **Plugin catalog** panel there.
+- When you click **Refresh catalog** in a config profile's **Plugins** tab, and each time you open the **Plugin catalog** panel there.
 - Before a server starts, when the profile selects a plugin id that the cached catalog does not have.
 
 Each hub refreshes on its own. Quasar sends the previous ETag, so an unchanged hub is not downloaded again. The catalog is cached in `{Quasar install directory}/Caches/plugin-catalog.json`. The install directory is `~/.local/share/Quasar` for the default Linux user service; on Windows it is the folder the installer was extracted to (see [Configuration](Configuration.md)).
 
-If a hub can't be read, Quasar keeps that hub's cached plugins, marks them "Hub unreachable, cached entry", shows the error in the hub list under **Developer**, and the profile editor shows a **Catalog stale** chip. **Refresh Catalog** then warns "Some plugin hubs could not be read, their cached plugins are shown: ...". An empty catalog shows "Plugin catalog empty. Refresh to download the plugin hubs."
+If a hub can't be read, Quasar keeps that hub's cached plugins, marks them "Hub unreachable, cached entry", shows the error in the hub list under **Developer**, and the profile editor shows a **Catalog stale** chip. **Refresh catalog** then warns "Some plugin hubs could not be read, their cached plugins are shown: ...". An empty catalog shows "Plugin catalog empty. Refresh to download the plugin hubs."
 
 ## Adding and removing plugins on a server
 
@@ -32,8 +32,8 @@ Plugins belong to a config profile, not to a single server. Every server assigne
 1. Open **Configs** in the navigation and select the profile.
 2. Open the **Plugins** tab.
 3. In **Plugin catalog**, tick **Use** next to each plugin you want. Search matches name, id, author, description and tooltip. Untick to remove, or use the delete button in **Plugins to load**.
-4. To add a plugin by id without the catalog, open **Advanced/manual plugin setup**, type the id in **Add custom plugin ID** and click **Add Custom**. If no hub or dev folder lists that id, Quasar adds it anyway and warns: "No plugin hub or dev folder lists this plugin yet. Magnetar won't load it, and cluster setup refuses it, until one does." **Plugins to load** marks it "Not listed by any plugin hub".
-5. Click **Save Profile**.
+4. To add a plugin by id without the catalog, open **Advanced/manual plugin setup**, type the id in **Add custom plugin ID** and click **Add custom**. If no hub or dev folder lists that id, Quasar adds it anyway and warns: "No plugin hub or dev folder lists this plugin yet. Magnetar won't load it, and cluster setup refuses it, until one does." **Plugins to load** marks it "Not listed by any plugin hub".
+5. Click **Save profile**.
 
 Quasar writes the plugin list into the server's Magnetar files each time it prepares a server start. A running server picks up plugin changes at its next start or restart.
 
@@ -43,7 +43,7 @@ Editing needs the `CanEditConfigs` permission. Viewers see a read-only summary o
 
 Every config profile Quasar creates selects the MagnetarHub server plugins **Bugfixes** and **Performance** with their default settings: **Create profile** on the Configs page and in the server editor, the profile the setup guide or a world template creates from a world, and the profile an existing-server import creates. Guided cluster setup adds the same two to the cluster's copy of its profile (see [Clusters](Clusters.md#bugfixes-and-performance-by-default)).
 
-To turn one off, remove it from **Plugins to load** and click **Save Profile**. Quasar records in `profile.json` (`offeredDefaultPlugins`) that it offered them and never adds them to that profile again. Clones and converted profiles keep their source's plugins. Quasar does not add the defaults to existing profiles, so a new server that uses an existing profile runs that profile's plugins.
+To turn one off, remove it from **Plugins to load** and click **Save profile**. Quasar records in `profile.json` (`offeredDefaultPlugins`) that it offered them and never adds them to that profile again. Clones and converted profiles keep their source's plugins. Quasar does not add the defaults to existing profiles, so a new server that uses an existing profile runs that profile's plugins.
 
 ### Plugins you cannot select
 
@@ -258,12 +258,12 @@ Quasar integrates with plugins through Magnetar's PluginSdk. The code under `Qua
 
 ## Registering a new plugin
 
-Quasar's shared catalog is MagnetarHub. To make a plugin selectable for everyone, open a pull request to https://github.com/CometWorks/magnetar-hub that adds an XML manifest under `Plugins/`. After it is merged, Quasar sees it at the next catalog refresh, or immediately after **Refresh Catalog**. Until then you can test the plugin locally through a dev folder, or serve it from your own [plugin hub](#plugin-hubs).
+Quasar's shared catalog is MagnetarHub. To make a plugin selectable for everyone, open a pull request to https://github.com/CometWorks/magnetar-hub that adds an XML manifest under `Plugins/`. After it is merged, Quasar sees it at the next catalog refresh, or immediately after **Refresh catalog**. Until then you can test the plugin locally through a dev folder, or serve it from your own [plugin hub](#plugin-hubs).
 
 ## Common problems
 
 - **A selected plugin does not load.** The server panel shows fewer loaded than selected plugins. Check the server's Magnetar log (`info_*.log` in `Magnetars/{server}/Magnetar`) for build or load errors, then the **Plugin logs** panel. Quasar itself does not compile hub plugins; Magnetar does.
-- **"Plugin catalog empty. Refresh to download the plugin hubs."** Quasar has not downloaded the hubs yet or cannot reach GitHub. Click **Refresh Catalog** and check the hub list under **Developer** and Quasar's log for "Failed to refresh plugin hub".
+- **"Plugin catalog empty. Refresh to download the plugin hubs."** Quasar has not downloaded the hubs yet or cannot reach GitHub. Click **Refresh catalog** and check the hub list under **Developer** and Quasar's log for "Failed to refresh plugin hub".
 - **"The plugin hubs currently expose only hidden or automatic plugins. They are not selectable manually."** Every catalog entry is hidden or a Magnetar core plugin.
 - **A server fails to start with "More than one plugin hub lists ..."** Two hubs list the same plugin id. Remove the manifest from one hub, or remove one hub.
 - **A hub shows an error in the hub list.** GitHub is unreachable, the repository or branch is wrong, the repository is private and the token can't read it, or the local folder is missing. Its cached plugins stay selectable.

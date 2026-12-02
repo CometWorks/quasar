@@ -42,7 +42,7 @@ public sealed class SingleServerDefaultPluginsTests : IDisposable
         var dialog = provider.FindComponent<FleetQuickProfile>();
         var name = dialog.FindComponents<QuasarTextField>().Single(c => c.Instance.Label == "Profile name");
         await dialog.InvokeAsync(() => name.Instance.ValueChanged.InvokeAsync("Survival"));
-        await dialog.FindComponents<QuasarButton>().Single(c => c.Markup.Contains("Create Profile")).Find("button").ClickAsync();
+        await dialog.FindComponents<QuasarButton>().Single(c => c.Markup.Contains("Create profile")).Find("button").ClickAsync();
 
         AssertDefaults(Assert.Single(context.Services.GetRequiredService<QuasarConfigProfileCatalog>().GetProfiles()));
     }

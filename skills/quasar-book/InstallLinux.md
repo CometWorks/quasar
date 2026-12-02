@@ -302,7 +302,7 @@ A Bootstrap-era install moves to the native services through the current complet
 
 Stop the main and updater services and the managed servers. Copy the complete install root, keys included, to the new location, then run the installer from the copy with `--install-dir <new-root>` and the existing service name, account and scope so the units and metadata point to the new place. Check the Updates page and `update --status` before you remove the old copy.
 
-Blank managed server paths and relative overrides follow the new root automatically. Absolute overrides stay at their configured external locations. Older `server.json` files may hold absolute defaults; opening and saving the server rewrites them under the current root. If both the old and new server data trees exist, copy the authoritative one first, then use **Edit Server -> Paths -> Use Managed Defaults**.
+Blank managed server paths and relative overrides follow the new root automatically. Absolute overrides stay at their configured external locations. Older `server.json` files may hold absolute defaults; opening and saving the server rewrites them under the current root. If both the old and new server data trees exist, copy the authoritative one first, then use **Edit server -> Paths -> Use managed defaults**.
 
 ## Cluster machines
 

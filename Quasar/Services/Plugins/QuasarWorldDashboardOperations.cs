@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Magnetar.Protocol.Runtime;
 using Microsoft.AspNetCore.Authorization;
 using Quasar.Client.Fleet;
 using Quasar.Models;
@@ -14,6 +15,7 @@ public static class QuasarWorldDashboardOperations
     { Effect = QuasarOperationEffect.Read, RequireDefaultPolicies = true, AgentAccess = QuasarAgentAccess.Denied };
     private static readonly QuasarOperationMetadata Change = Read with { Effect = QuasarOperationEffect.Change };
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private enum Destination { ExistingServer, NewServer, Template }
     private sealed record DeleteInput(string Id, DateTimeOffset Revision);
     private sealed class CopyProgress(Action<WorldImportProgress> report) : IProgress<WorldImportProgress>
     { public void Report(WorldImportProgress value) => report(value); }
@@ -62,14 +64,14 @@ public static class QuasarWorldDashboardOperations
             await templates.DeleteAsync(input.Id, token);
             return true;
         }, Change with { Description = "Deletes the selected world template and its stored files." });
-        RegisterWorkflow(services, server: true);
-        RegisterWorkflow(services, server: false);
+        RegisterWorkflow(services, "worlds.server.", Destination.ExistingServer);
+        RegisterWorkflow(services, "worlds.new-server.", Destination.NewServer);
+        RegisterWorkflow(services, "worlds.template.", Destination.Template);
     }
 
-    private static void RegisterWorkflow(IServiceCollection services, bool server)
+    private static void RegisterWorkflow(IServiceCollection services, string prefix, Destination destination)
     {
-        string prefix = server ? "worlds.server." : "worlds.template.";
-        string[] policies = [server ? QuasarPolicyNames.CanEditServers : QuasarPolicyNames.CanEditConfigs];
+        string[] policies = [destination == Destination.Template ? QuasarPolicyNames.CanEditConfigs : QuasarPolicyNames.CanEditServers];
         services.AddQuasarOperation<WorldFolderQuery, WorldFolders>(PluginId, prefix + "browse", policies, (caller, input, token) =>
         {
             var files = caller.Services.GetRequiredService<FileBrowserService>();
@@ -86,22 +88,22 @@ public static class QuasarWorldDashboardOperations
         // Folder and commit documents can trigger multi-gigabyte file operations. The SDK write
         // keeps them cancellable throughout the copy, and keeps paths and settings out of audit payloads.
         services.AddQuasarUpload<WorldTarget, ReadWorld>(PluginId, prefix + "folder", policies, QuasarSdkLimits.MaximumJsonBytes, (caller, input, body, _) =>
-            Task.FromResult(new QuasarUpload<ReadWorld>(async token => await StageAsync(caller, input, server,
+            Task.FromResult(new QuasarUpload<ReadWorld>(async token => await StageAsync(caller, input, destination,
                 await Document<WorldSource>(body, token), null, token))), Change with { Description = "Stages and inspects a completed server-side world folder for review." });
         services.AddQuasarUpload<WorldTarget, ReadWorld>(PluginId, prefix + "zip", policies, WorldSaveFiles.MaxUploadBytes, (caller, input, body, _) =>
-            Task.FromResult(new QuasarUpload<ReadWorld>(token => StageAsync(caller, input, server, null, body, token))),
+            Task.FromResult(new QuasarUpload<ReadWorld>(token => StageAsync(caller, input, destination, null, body, token))),
             Change with { Description = "Stages a streamed world ZIP and returns its inspected settings and mods for review." });
         services.AddQuasarUpload<WorldTarget, WorldSaved>(PluginId, prefix + "commit", policies, QuasarSdkLimits.MaximumJsonBytes, (caller, input, body, _) =>
-            Task.FromResult(new QuasarUpload<WorldSaved>(async token => await CommitAsync(caller, input, server, await Document<WorldCommit>(body, token), token))),
+            Task.FromResult(new QuasarUpload<WorldSaved>(async token => await CommitAsync(caller, input, destination, await Document<WorldCommit>(body, token), token))),
             Change with { Description = "Publishes a previously reviewed world and applies its selected profile options." });
         services.AddQuasarOperation<WorldTarget, WorldTransferProgress?>(PluginId, prefix + "progress", policies, (caller, input, _) =>
         {
-            CheckKind(input, server);
+            CheckKind(input, destination);
             return Task.FromResult(caller.Services.GetRequiredService<DashboardWorldStaging>().Status(caller.User, input));
         }, Read with { Description = "Reads progress from the caller's selected world import." });
         services.AddQuasarOperation<WorldTarget, bool>(PluginId, prefix + "discard", policies, (caller, input, _) =>
         {
-            CheckKind(input, server);
+            CheckKind(input, destination);
             caller.Services.GetRequiredService<DashboardWorldStaging>().Discard(caller.User, input);
             return Task.FromResult(true);
         }, Change with { Description = "Discards the caller's unused world staging files." });
@@ -110,9 +112,11 @@ public static class QuasarWorldDashboardOperations
     private static async Task<T> Document<T>(Stream body, CancellationToken token) =>
         await JsonSerializer.DeserializeAsync<T>(body, Json, token) ?? throw new QuasarOperationException(400, "A world import document is required.");
 
-    private static void CheckKind(WorldTarget target, bool server)
+    private static void CheckKind(WorldTarget target, Destination destination)
     {
-        if (target.Id == Guid.Empty || server != !string.IsNullOrWhiteSpace(target.Server) || server != target.Revision.HasValue)
+        bool existing = destination == Destination.ExistingServer;
+        if (target.Id == Guid.Empty || existing != !string.IsNullOrWhiteSpace(target.Server) || existing != target.Revision.HasValue
+            || target.NewServer != (destination == Destination.NewServer))
             throw new QuasarOperationException(400, "Select a valid target for this import.");
     }
 
@@ -124,11 +128,11 @@ public static class QuasarWorldDashboardOperations
         return definition;
     }
 
-    private static async Task<ReadWorld> StageAsync(QuasarOperationContext caller, WorldTarget target, bool server, WorldSource? source,
+    private static async Task<ReadWorld> StageAsync(QuasarOperationContext caller, WorldTarget target, Destination destination, WorldSource? source,
         Stream? zip, CancellationToken token)
     {
-        CheckKind(target, server);
-        var expected = server ? GetServer(caller, target) : null;
+        CheckKind(target, destination);
+        var expected = destination == Destination.ExistingServer ? GetServer(caller, target) : null;
         var imports = caller.Services.GetRequiredService<ServerWorldImportService>();
         if (expected is not null && !imports.CanImport(expected)) throw new QuasarOperationException(409, "Stop the server and set its goal Off before importing.");
         var staging = caller.Services.GetRequiredService<DashboardWorldStaging>();
@@ -136,10 +140,15 @@ public static class QuasarWorldDashboardOperations
         bool ready = false;
         try
         {
-            var parent = expected is null ? Path.Combine(Path.GetTempPath(), "quasar-world-imports") : DedicatedServerPathResolver.Resolve(expected).SavesPath;
+            var parent = destination switch
+            {
+                Destination.ExistingServer => DedicatedServerPathResolver.Resolve(expected!).SavesPath,
+                Destination.NewServer => MagnetarPaths.GetQuasarServersDirectory(),
+                _ => Path.Combine(Path.GetTempPath(), "quasar-world-imports")
+            };
             var progress = new CopyProgress(p => entry.Progress = new(p.Phase, p.Bytes, p.CompletedFiles, p.TotalFiles));
             string name;
-            if (source?.Template is { } existing && !server)
+            if (source?.Template is { } existing && destination == Destination.Template)
             {
                 var templates = caller.Services.GetRequiredService<QuasarWorldTemplateCatalog>();
                 var template = templates.GetTemplate(existing) ?? throw new QuasarOperationException(404, "World template no longer exists.");
@@ -178,9 +187,9 @@ public static class QuasarWorldDashboardOperations
     private static WorldSandboxConfigEditor.ConfigProfileImport ReadProfile(DashboardWorldStaging.Entry entry) =>
         WorldSandboxConfigEditor.ReadConfigProfile(Path.Combine(entry.Stage.Path, WorldSandboxConfigEditor.SandboxConfigFileName));
 
-    private static async Task<WorldSaved> CommitAsync(QuasarOperationContext caller, WorldTarget target, bool server, WorldCommit input, CancellationToken token)
+    private static async Task<WorldSaved> CommitAsync(QuasarOperationContext caller, WorldTarget target, Destination destination, WorldCommit input, CancellationToken token)
     {
-        CheckKind(target, server);
+        CheckKind(target, destination);
         var staging = caller.Services.GetRequiredService<DashboardWorldStaging>();
         var entry = staging.Claim(caller.User, target);
         bool discard = false;
@@ -188,7 +197,7 @@ public static class QuasarWorldDashboardOperations
         {
             await caller.EnsureAuthorizedAsync(token);
             entry.Progress = new("Importing world", 0);
-            if (server)
+            if (destination == Destination.ExistingServer)
             {
                 bool profile = input.ProfileAction switch
                 { "new" => true, "keep" => false, _ => throw new QuasarOperationException(400, "Choose how to apply world settings.") };
@@ -197,6 +206,13 @@ public static class QuasarWorldDashboardOperations
                 var updated = await caller.Services.GetRequiredService<ServerWorldImportService>().ImportAsync(GetServer(caller, target), entry.Stage.Files!, input.Name, profile, token);
                 discard = true;
                 return new(null, updated.ConfigProfileId, updated.UniqueName, ["Imported and selected " + updated.WorldSaveName + "."]);
+            }
+            if (destination == Destination.NewServer)
+            {
+                var updated = await CreateServerAsync(caller, entry, input, token);
+                discard = true;
+                return new(null, updated.ConfigProfileId, updated.UniqueName,
+                    [$"Created stopped server '{updated.DisplayName}' with save '{updated.WorldSaveName}'."]);
             }
 
             if (input.ProfileAction is not ("keep" or "existing" or "new") || input.ProfileOnly && (input.ProfileAction != "new" || entry.Stage.TemplateId is null))
@@ -265,6 +281,35 @@ public static class QuasarWorldDashboardOperations
         catch (Exception error) when (error is InvalidOperationException or InvalidDataException or IOException or ArgumentException)
         { throw new QuasarOperationException(409, error.Message); }
         finally { staging.Release(entry, discard || entry.Stage.Files?.Published == true); }
+    }
+
+    private static async Task<DedicatedServerDefinition> CreateServerAsync(QuasarOperationContext caller,
+        DashboardWorldStaging.Entry entry, WorldCommit input, CancellationToken token)
+    {
+        if (input.NewServer is not { } server || string.IsNullOrWhiteSpace(server.Name))
+            throw new QuasarOperationException(400, "Enter a server name and ID.");
+        if (input.ProfileAction is not ("keep" or "new" or "default"))
+            throw new QuasarOperationException(400, "Choose a configuration profile.");
+
+        QuasarConfigProfile? newProfile = null;
+        if (input.ProfileAction != "keep")
+        {
+            if (!await Allowed(caller, QuasarPolicyNames.CanEditConfigs))
+                throw new QuasarOperationException(403, "Configuration permission is required to create a profile.");
+            if (string.IsNullOrWhiteSpace(input.ProfileName))
+                throw new QuasarOperationException(400, "Enter a configuration profile name.");
+            newProfile = input.ProfileAction == "new" ? ReadProfile(entry).Profile : new();
+            newProfile.Name = input.ProfileName.Trim();
+            if (input.ProfileAction == "new") newProfile.RootSettings.AutodetectDependencies = true;
+            QuasarDefaultPlugins.Apply(newProfile, enable: true);
+        }
+
+        var definition = QuasarFleetDashboardOperations.CreateEditorDraft(caller.Services, server.Port, input.ProfileId ?? "", "");
+        definition.UniqueName = server.Id;
+        definition.DisplayName = server.Name;
+        await caller.EnsureAuthorizedAsync(token);
+        return await caller.Services.GetRequiredService<ServerWorldImportService>()
+            .CreateAsync(definition, entry.Stage.Files!, input.Name, newProfile, token);
     }
 
     private static async Task<bool> Allowed(QuasarOperationContext caller, string policy) =>

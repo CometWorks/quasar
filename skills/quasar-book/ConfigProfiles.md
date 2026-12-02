@@ -6,7 +6,7 @@ This page covers config profiles (the reusable world settings, mod list and plug
 
 - A **config profile** holds world settings, access lists, the Steam Workshop mod list and the Magnetar plugin selection. Several servers can share one profile.
 - A **world template** is a stored copy of a Space Engineers world folder. Quasar never runs a template directly.
-- A **world save** is the world folder one server actually runs. Create it from a template or import it directly into an existing server.
+- A **world save** is the world folder one server actually runs. Create it from a template or import it directly into a new or existing server.
 
 Each server definition points to one profile (**Configuration profile**) and one save (**World save**). On every start Quasar renders the profile into the server's DS config and into the save's `Sandbox_config.sbc`, so the profile wins over whatever the world had before.
 
@@ -22,9 +22,9 @@ The left column lists profiles. Type a name in **New profile name** and click **
 
 The editor header shows **Profile name**, **Description**, counters for plugins, mods and **Assigned Servers**, and "Applied to:" with the Server IDs that use it. Buttons:
 
-- **Save Profile** writes the profile. It is disabled while an Access list has invalid SteamIDs.
+- **Save profile** writes the profile. It is disabled while an Access list has invalid SteamIDs.
 - **Reset** discards unsaved edits and reloads the profile from disk.
-- **Clear Mods** empties the mod list (save to keep it).
+- **Clear mods** empties the mod list (save to keep it).
 - **Clone for Crossplay** creates a new profile with Network Type EOS, Cross Platform on, Experimental Mode off and all mods removed. The current profile does not change.
 
 Editing profiles needs the config edit permission (see [Access control](AccessControl.md)).
@@ -51,7 +51,7 @@ your active [Appearance palette](Monitoring.md#appearance).
 ### Command aliases
 
 Open **Configs**, select a profile, then open **Command aliases**. Add a source
-such as `!grids list` and target `!ess grids list`, then **Save Profile**. Each
+such as `!grids list` and target `!ess grids list`, then **Save profile**. Each
 profile keeps its own aliases, including when cloned. Remove rows and save to
 clear them. Restart assigned standalone servers to apply the profile. For a
 cluster, stage and apply the selected profile so the pinned Agent configuration
@@ -97,7 +97,7 @@ The profile id is a slug made from the name when the profile is created. Quasar 
 ### Unsaved changes
 
 When you switch to another profile in the list, navigate to another Quasar page
-(including browser Back and Forward), or close the **Config Profiles** dialog with
+(including browser Back and Forward), or close the **Config profiles** dialog with
 **Done** or the back arrow while the editor has unsaved changes, Quasar shows
 **Unsaved config changes** with:
 
@@ -109,7 +109,7 @@ If saving fails or the profile has invalid values, you stay in the editor with
 your changes. Refreshing, closing the browser tab or leaving Quasar shows the
 browser's standard unsaved-changes warning instead. Saved profiles do not prompt.
 Opening a profile only checks mod dependencies; that check does not create
-unsaved edits. **Auto Sort Dependencies** saves the profile, including any other
+unsaved edits. **Auto sort dependencies** saves the profile, including any other
 pending edits, after validation.
 
 ### When profile changes take effect
@@ -122,8 +122,8 @@ Plugin configuration edited through plugin config panels is a separate mechanism
 
 In the **World** tab, **Access** section:
 
-- **Whitelist Group ID**: one Steam group ID. 0 disables it.
-- **Admin User IDs**, **Reserved Slot User IDs**, **Banned / Blacklisted User IDs**: SteamID64 values separated by commas, semicolons, spaces or new lines. Each must be exactly 17 digits. Invalid entries stay in the field with an error, and the profile cannot be saved until you fix them ("Fix the SteamID64 values in Access before saving this profile.").
+- **Whitelist group ID**: one Steam group ID. 0 disables it.
+- **Admin user IDs**, **Reserved Slot User IDs**, **Banned / Blacklisted User IDs**: SteamID64 values separated by commas, semicolons, spaces or new lines. Each must be exactly 17 digits. Invalid entries stay in the field with an error, and the profile cannot be saved until you fix them ("Fix the SteamID64 values in Access before saving this profile.").
 
 On every start Quasar replaces the `Administrators` and `Reserved` lists and `GroupID` in the server's `SpaceEngineers-Dedicated.cfg` with the profile's values. To keep a user an admin across restarts, put them in the profile.
 
@@ -170,23 +170,23 @@ Save the profile and restart an assigned standalone server. For a cluster, [stag
 
 The Mods tab has these panels:
 
-- **Mod list**: the profile's mods in load order. Drag a row to reorder, or use its **Move up** and **Move down** buttons. **Filter selected mods**, **Merge from World Template**, **Auto Sort Dependencies** and **Remove Dead Mods** are above the list.
-- **Steam Workshop**: **Search Workshop** and **Popular Mods** (both need the Steam Web API key), **Add API Key** / **Update API Key**, and **Add SteamCMD account**. See [Servers](Servers.md#steam-web-api-key-and-steamcmd-account).
+- **Mod list**: the profile's mods in load order. Drag a row to reorder, or use its **Move up** and **Move down** buttons. **Filter selected mods**, **Merge from World Template**, **Auto sort dependencies** and **Remove dead mods** are above the list.
+- **Steam Workshop**: **Search Workshop** and **Popular mods** (both need the Steam Web API key), **Add API Key** / **Update API Key**, and **Add SteamCMD account**. See [Servers](Servers.md#steam-web-api-key-and-steamcmd-account).
 - **Advanced/manual mod setup**: paste Workshop URLs, IDs or a collection URL/ID into **Workshop URLs, IDs, or collection** (collections expand into their items), or add one mod with **Mod name** and **Workshop ID**. Then click **Resolve and Add Workshop Mods**. Unlisted, friends-only and private items are hidden from Steam's public Workshop API. Quasar looks them up again with the saved Steam Web API key. If the key's account cannot see an item either, Quasar adds it by ID with the warning "Workshop item <id> is hidden from the public Workshop API (unlisted, friends-only, private or removed) and was added by ID." Steam gives a mistyped ID the same answer, so check the ID if the mod does not download. Quasar skips items that belong to another game, worlds, blueprints and scripts, and collections it cannot expand into items. It reports items that Steam does not return as "Workshop item <id> not found."
 
 Dependency handling:
 
 - Opening a profile checks the declared Workshop dependencies (needs the API key) and shows an outline and warnings without changing the profile. Saving, cloning or importing mods adds missing dependencies and marks them as dependencies. These checks do not reorder the list.
-- **Auto Sort Dependencies** sorts the list so dependencies load before the mods that need them, then saves the profile and any other pending edits. Invalid values or a failed save leave edits pending. Quasar warns when a dependency is listed after its dependent, when Steam reports a circular dependency, or when a dependency cannot be satisfied.
+- **Auto sort dependencies** sorts the list so dependencies load before the mods that need them, then saves the profile and any other pending edits. Invalid values or a failed save leave edits pending. Quasar warns when a dependency is listed after its dependent, when Steam reports a circular dependency, or when a dependency cannot be satisfied.
 - After a check, a **Dependency outline** panel shows the dependency tree. It is not saved.
 - Quasar manages the DS **Autodetect Dependencies** setting (hidden in the World tab). Applying a clean check or a successful sort turns it off, so the DS loads exactly the list Quasar wrote. It turns it on when the list was changed by hand, the API key is missing, the check failed or warnings remain. The check on opening a profile leaves it unchanged.
 - Without an API key or when Steam is unreachable, Quasar keeps the list as it is and shows a warning; saving still works.
 - Opening the Mods tab refreshes mod display names from Steam (no API key needed). The new names are unsaved edits until you save.
-- **Remove Dead Mods** asks Steam about every selected mod and removes the ones Steam reports as unavailable. This includes mods hidden from the public Workshop API (unlisted, friends-only or private), so check the removed list and add those back by ID. Save the profile to keep the change.
+- **Remove dead mods** asks Steam about every selected mod and removes the ones Steam reports as unavailable. This includes mods hidden from the public Workshop API (unlisted, friends-only or private), so check the removed list and add those back by ID. Save the profile to keep the change.
 
 ## World templates
 
-Open **Worlds**, then **Templates**. **Add Template...** opens predefined worlds and custom folder/ZIP import. The **Server worlds** tab lists the saves selected by standalone servers and supports [direct import](#importing-a-world-directly-to-a-server). Templates are stored here:
+Open **Worlds**, then **Templates**. **Add template...** opens predefined worlds and custom folder/ZIP import. The **Server worlds** tab lists the saves selected by standalone servers and supports [direct import](#importing-a-world-directly-to-a-server). Templates are stored here:
 
 | Path | Contents |
 | --- | --- |
@@ -199,9 +199,9 @@ When Quasar copies a world into a template, it skips the world's `Backup` subfol
 Ways to create a template:
 
 - **Predefined worlds** tab: lists the worlds shipped with the installed Dedicated Server (`Content/CustomWorlds`, `Content/QuickStarts` and `Content/Scenarios`, shown as DS Custom Worlds, DS Quick Starts and DS Scenarios). **Use this world** selects one and then offers to create a config profile from it.
-- **Custom import** tab in Add Template: enter **Template name** and **Description (optional)**. Choose **Server Folder** or **Upload ZIP**, then **Read World**. A folder must be on the Quasar machine; confirm the source is stopped. Continue to review the profile choice, then create the template.
+- **Custom import** tab in Add Template: enter **Template name** and **Description (optional)**. Choose **Server folder** or **Upload ZIP**, then **Read world**. A folder must be on the Quasar machine; confirm the source is stopped. Continue to review the profile choice, then create the template.
 - **Create world template** in a server's menu on the Dashboard: copies the server's current save. The server must be stopped with goal Off ("Stop the server before creating a world template from its current state."). The default name is "<server name> Snapshot <date time>".
-- **New Template** in the **Create World Save** dialog opens a quick import dialog with the same two tabs (see [Quick import](#quick-import)). The Dashboard setup guide uses the same dialog, titled **Choose Dedicated Server World**.
+- **New Template** in the **Create world save** dialog opens a quick import dialog with the same two tabs (see [Quick import](#quick-import)). The Dashboard setup guide uses the same dialog, titled **Choose Dedicated Server World**.
 
 While the managed runtime is still being prepared, the **Predefined worlds** tab of the quick import dialog (and the Dashboard setup guide) shows the preparation steps: SteamCMD, the Dedicated Server files with their starting worlds, and Magnetar. You can pick a world once the Dedicated Server files are ready; Magnetar only has to be ready when the server starts. If preparation fails, fix the reported problem and click **Retry preparation**.
 
@@ -235,18 +235,19 @@ You can also copy any Space Engineers save folder into the saves path by hand an
 
 ### Importing a world directly to a server
 
-Use **Import World...** in a server's menu on Dashboard or Servers, or open
-**Worlds > Server worlds** and use a row's import action. **Import World to
-Server...** opens a target picker. This requires server editing permission, an
-inactive target with goal Off, and no backup/restore/import already in progress.
+Open **Worlds > Import world to server...** and choose **New server** or
+**Existing server** in the destination step. **Import world...** in a server
+menu or a row on **Worlds > Server worlds** preselects that server. Both paths
+require server editing permission. An existing server must be inactive, have
+goal Off and have no backup, restore or import in progress.
 
-Choose **Server Folder** on the Quasar machine or **Upload ZIP** from your
-browser, then **Read World**. Confirm that folder sources are stopped or completed
-snapshots. The ZIP may contain world files at root or in an enclosing folder;
-multiple worlds outside Backup are rejected. **Save folder name** must name a
-new folder. Read progress and **Cancel transfer** appear during copying/upload.
+Choose **Server folder** on the Quasar machine or **Upload ZIP** from your
+browser, then **Read world**. Confirm that folder sources are stopped or completed
+snapshots. The ZIP may contain one world at its root or in an enclosing folder,
+excluding Backup. Enter a single folder name in **New save folder name**. The
+wizard shows progress and **Cancel transfer** while reading the source.
 
-Explicitly choose:
+For an existing server, choose one of these configuration options.
 
 - **Keep current profile**: its settings and mod list apply on the next start,
   replacing imported settings/mods. A missing or unreadable `Sandbox_config.sbc`
@@ -258,10 +259,16 @@ Explicitly choose:
   profile. This requires configuration editing permission. Steam dependency
   autodetection is enabled for the imported mods.
 
-**Import and Select** copies a complete save into the configured saves path,
-selects it immediately and leaves the server stopped. It does not create a world
-template or change the source. Previous saves stay on disk; select the old save
-and profile in the server editor to return to them.
+**Import and select save** selects the complete save and leaves the server
+stopped. Previous saves stay on disk. Select the old save and profile in the
+server editor to return to them.
+
+For a new server, review its name, ID and public UDP port in the final step.
+Use an existing profile or, with configuration editing permission, make a
+profile from the world's readable settings and mods or from defaults. **Create
+server and import** creates the standalone server with the imported save selected
+and goal Off. Both destinations leave the source files untouched and use no
+world template.
 
 Quasar rejects unsafe ZIP paths, links/junctions, reserved names and duplicate or
 case-conflicting paths. Limits are 10 GiB uploaded ZIP, 50 GiB world data and
@@ -277,7 +284,7 @@ when no import is running. Cluster worlds use their cluster deployment flow.
 
 ### Creating a world save from a template
 
-In the server editor, click **Create From Template** under **World save**. The **Create World Save** dialog asks for a **World template** ("Template world files will be copied into a new save folder.") and has **New Template** to import one first. **Create Save**:
+In the server editor, click **Create from template** under **World save**. The **Create world save** dialog asks for a **World template** ("Template world files will be copied into a new save folder.") and has **New Template** to import one first. **Create Save**:
 
 - needs a Server ID in the editor first ("Server ID required before creating a world save."),
 - copies the template's world files (without `Backup`) into a new folder in the saves path, named after the template (with " 2", " 3" and so on when the name is taken),
@@ -303,11 +310,11 @@ Step 5 runs before the oxygen check, so the profile's **Enable Oxygen** decides 
 ## Common problems
 
 - **"Profile still assigned to servers. Reassign or clear them first."**: change the **Configuration profile** of every server listed under "Applied to", then delete.
-- **Save Profile disabled**: an Access list has an entry that is not a 17-digit SteamID64. Fix or remove it.
+- **Save profile disabled**: an Access list has an entry that is not a 17-digit SteamID64. Fix or remove it.
 - **Settings changed but the server still uses the old ones**: restart the server. Profiles apply only at start.
 - **Mods disappeared from a world**: the server's profile does not list them. Add them to the profile or use **Merge Into <profile>** in the server editor.
 - **Mods tab grayed out**: **Cross Platform** is on. Turn it off to edit mods.
-- **"Workshop API key needed"**: add a Steam Web API key in the Mods tab. Dependency checks, search and **Auto Sort Dependencies** need it.
+- **"Workshop API key needed"**: add a Steam Web API key in the Mods tab. Dependency checks, search and **Auto sort dependencies** need it.
 - **An admin added to the DS config is gone after restart**: Quasar replaces the admin and reserved lists from the profile on every start. Add the SteamID64 to the profile's Access lists. Bans made on the server are kept.
 - **An unbanned player is banned again after restart**: the profile lists the player. Remove the SteamID64 from the profile's **Banned / Blacklisted User IDs**.
 - **Players cannot join, profile is Offline**: Offline restricts the server to connections from the same machine. Use Public, Friends or Private.
@@ -339,6 +346,7 @@ Step 5 runs before the oxygen check, so the profile's **Enable Oxygen** decides 
 - `Quasar.Client/Configs/ConfigProfilePendingChangesDialog.razor`
 - `Quasar.Client/Components/FleetQuickProfile.razor`
 - `Quasar.Client/Components/WorldLibrary.razor`
+- `Quasar.Client/Components/WorldImportDialog.razor`
 - `Quasar.Client/Components/WorldImportForm.razor`
 - `Quasar.Client/Pages/WorldTemplateFromServerDialog.razor`
 - `Quasar.Client/Configs/MergeWorldTemplateModsDialog.razor`

@@ -155,8 +155,12 @@ palette and shared stylesheet. The Discord, server, and cluster consoles
 share the log surface styles and keep their own reading layouts. The native
 dialog and toast hosts are mounted in the same shell. They use native
 `<dialog>` top-layer behavior, focus return, configurable Escape and backdrop
-dismissal, scroll locking, and the same palette tokens. Their public contracts
-live in `Quasar.Ui.Abstractions`, so browser plugins can opt in to the shared
+dismissal, scroll locking, and the same palette tokens. The header, scrollable
+body and footer share a horizontal inset that shrinks on narrow screens. The
+standalone server editor scrolls inside that body so its actions stay visible.
+Shared components such as the dialog frame and progress indicator are in scope
+throughout the WASM client. The public dialog and toast contracts live in
+`Quasar.Ui.Abstractions`, so browser plugins can opt in to the shared
 hosts without a reference to `Quasar.Client`. Per-call classes, inline style
 variables, and documented `--quasar-dialog-*`/`--quasar-toast-*` tokens cover
 plugin-specific customization. A native modal makes the rest of the page inert;

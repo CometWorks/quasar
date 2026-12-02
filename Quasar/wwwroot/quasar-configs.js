@@ -31,6 +31,20 @@ window.quasarConfigs = window.quasarConfigs || {
         } catch {
         }
     },
+    // Per-tab storage: cleared when the browser tab closes.
+    getSessionStorage(key) {
+        try {
+            return window.sessionStorage ? window.sessionStorage.getItem(panelStorageKey(key)) : null;
+        } catch {
+            return null;
+        }
+    },
+    setSessionStorage(key, value) {
+        try {
+            window.sessionStorage?.setItem(panelStorageKey(key), String(value));
+        } catch {
+        }
+    },
     getViewportWidth() {
         return Math.max(320, Math.floor(window.innerWidth || document.documentElement.clientWidth || document.body.clientWidth || 1280));
     },

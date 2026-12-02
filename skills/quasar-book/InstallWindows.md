@@ -235,7 +235,7 @@ The updater does not replace its own files. To upgrade it, run the new package's
 
 Stop both services and the managed servers. Copy the application folder and the data folder, keys included, to the new places, then run `install.ps1 -RepairSupervision -InstallDir <new-application> -DataDir <new-data> -Start` with the existing service names. Check the Updates page and `update --status` before you delete the old copy.
 
-Blank managed server paths and relative overrides follow the new root automatically. Absolute overrides stay at their configured external locations. Older `server.json` files may hold absolute defaults; opening and saving the server rewrites them under the current root. If both the old and new server data trees exist, copy the authoritative one first, then use **Edit Server -> Paths -> Use Managed Defaults**.
+Blank managed server paths and relative overrides follow the new root automatically. Absolute overrides stay at their configured external locations. Older `server.json` files may hold absolute defaults; opening and saving the server rewrites them under the current root. If both the old and new server data trees exist, copy the authoritative one first, then use **Edit server -> Paths -> Use managed defaults**.
 
 ## Cluster machines
 

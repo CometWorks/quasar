@@ -108,7 +108,7 @@ public sealed class ControlPlaneViewerTests : IDisposable
         Assert.Equal("76561198000000001", root.GetProperty("groupId").GetString());
         Assert.Equal("76561198000000003", root.GetProperty("reserved")[0].GetString());
         Assert.Contains("Survival", page.Markup);
-        Assert.Equal(editor, page.FindAll("button").Any(b => b.TextContent.Trim() == "Save Profile"));
+        Assert.Equal(editor, page.FindAll("button").Any(b => b.TextContent.Trim() == "Save profile"));
         Assert.Equal(editor, page.FindAll("button").Any(b => b.TextContent.Trim() == "Create profile"));
         if (!editor)
         {
@@ -321,8 +321,8 @@ public sealed class ControlPlaneViewerTests : IDisposable
         context.Services.AddSingleton(new DiscordBotService(options, registry, supervisor, null!, null!, null!, null!, null!, null!, null!, NullLogger<DiscordBotService>.Instance, bridge));
         var page = context.Render<Quasar.Client.Components.DiscordView>();
         Assert.Contains("12345", page.Markup);
-        Assert.Equal(editor, page.FindAll("button").Any(b => b.TextContent.Trim() == "Save Bot Settings"));
-        Assert.Equal(editor, page.FindAll("button").Any(b => b.TextContent.Trim() == "Console Logs"));
+        Assert.Equal(editor, page.FindAll("button").Any(b => b.TextContent.Trim() == "Save bot settings"));
+        Assert.Equal(editor, page.FindAll("button").Any(b => b.TextContent.Trim() == "Console logs"));
         if (!editor) Assert.DoesNotContain("secret-discord-token", page.Markup);
     }
 
@@ -431,7 +431,7 @@ public sealed class ControlPlaneViewerTests : IDisposable
         context.Services.AddSingleton(new WebServiceOptions());
         context.Services.AddSingleton<ServerWorldImportService>();
         var page = context.Render<WorldTemplates>();
-        Assert.DoesNotContain("Import World to Server...", page.Markup);
+        Assert.DoesNotContain("Import world to server...", page.Markup);
         await page.FindAll("[role=tab]")[1].ClickAsync();
         Assert.DoesNotContain("Custom import", page.Markup);
         Assert.DoesNotContain("Delete template", page.Markup);
@@ -486,7 +486,7 @@ public sealed class ControlPlaneViewerTests : IDisposable
         context.Services.AddSingleton(new ClusterCommandService(null!, null!, null!, null!));
         var page = context.Render<Quasar.Client.Components.PlayersView>();
         Assert.DoesNotContain("Player actions", page.Markup);
-        Assert.DoesNotContain(page.FindAll("button"), b => b.TextContent.Trim() is "Clean Server" or "Clean All" or "Save");
+        Assert.DoesNotContain(page.FindAll("button"), b => b.TextContent.Trim() is "Clean selected server" or "Clean all" or "Save");
     }
 
     [Fact]

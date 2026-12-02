@@ -335,7 +335,7 @@ public sealed class AccessSetupDialogTests : IDisposable
         context.ComponentFactories.AddStub<Quasar.Client.UiPlugins.BrowserSdkAuthorization>();
         await consent.SaveAsync(true, false, false);
         var page = context.Render<SecurityPage>();
-        var section = page.FindAll("section").Single(s => s.QuerySelector("h2")?.TextContent == "Data Handling Consent");
+        var section = page.FindAll("section").Single(s => s.QuerySelector("h2")?.TextContent == "Data handling consent");
         Assert.DoesNotContain("listing", section.TextContent, StringComparison.OrdinalIgnoreCase);
         var switches = page.FindComponents<QuasarSwitch>();
         var reports = switches.Single(s => s.Instance.Label == "Send diagnostic reports");
@@ -510,7 +510,7 @@ public sealed class AccessSetupDialogTests : IDisposable
         var provider = await HostedDialogAsync(context, handler);
         var starting = provider.FindAll("button").Single(b => b.TextContent.Contains("Start hosted enrollment")).ClickAsync();
         await provider.WaitForAssertionAsync(() => Assert.Contains("Creating your enrollment", provider.Markup));
-        Assert.False(provider.Find("progress").HasAttribute("value"));
+        Assert.False(provider.Find("progress[aria-label='Hosted panel connection']").HasAttribute("value"));
         Assert.Equal("Cancel", Assert.Single(provider.FindAll(".access-setup-actions button")).TextContent.Trim());
         await provider.Find(".access-setup-actions button").ClickAsync();
         await starting;
@@ -576,7 +576,7 @@ public sealed class AccessSetupDialogTests : IDisposable
         Assert.Equal("https://dash.se-servers.net/test-panel/", dashboard.GetAttribute("href"));
         Assert.Null(dashboard.GetAttribute("target"));
         Assert.Contains("quasar-button", dashboard.ClassList);
-        Assert.Equal("1", provider.Find("progress").GetAttribute("value"));
+        Assert.Equal("1", provider.Find("progress[aria-label='Hosted panel connection']").GetAttribute("value"));
         Assert.True(HostedPanelState.Read()!.IsSetupComplete);
         Assert.True(new HostedPanelService(context.Services.GetRequiredService<IHttpClientFactory>(), NullLogger<HostedPanelService>.Instance).State.IsSetupComplete);
         Assert.DoesNotContain("Self-deploy", provider.Markup);
@@ -667,7 +667,7 @@ public sealed class AccessSetupDialogTests : IDisposable
         var handler = new EnrollmentHandler { FailCreation = true };
         var provider = await HostedDialogAsync(context, handler);
         await provider.FindAll("button").Single(b => b.TextContent.Contains("Start hosted enrollment")).ClickAsync();
-        Assert.Empty(provider.FindAll("progress"));
+        Assert.Empty(provider.FindAll("progress[aria-label='Hosted panel connection']"));
         var failed = HostedPanelState.Read()!;
         Assert.False(failed.IsSetupComplete);
         handler.FailCreation = false;

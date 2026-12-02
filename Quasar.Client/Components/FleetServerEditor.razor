@@ -6,15 +6,9 @@
 @using Quasar.Services
 @inject IJSRuntime JS
 @inject DashboardSdk Sdk
-<QuasarDialogFrame ShowClose="true">
-    <TitleContent>
-        <div class="quasar-layout quasar-layout-row quasar-align-center quasar-gap-1">
-            <QuasarIconButton Label="Discard changes" Icon="@QuasarIcons.Close" OnClick="Cancel" />
-            <h2 class="quasar-text quasar-type-h6">@DialogTitle</h2>
-        </div>
-    </TitleContent>
+<QuasarDialogFrame Title="@DialogTitle" ShowClose="@(!_busy)">
     <ChildContent>
-        @if (_error is not null) { <QuasarInlineNotice Severity="QuasarSeverity.Error" Variant="QuasarInlineNoticeVariant.Text">@_error</QuasarInlineNotice> }
+        @if (_error is not null) { <QuasarInlineNotice Severity="QuasarSeverity.Error" Variant="QuasarInlineNoticeVariant.Text" Class="quasar-mb-3">@_error</QuasarInlineNotice> }
         @if (_setup is null)
         {
             @if (_error is null) { <QuasarProgress Label="Loading server editor" Indeterminate="true" /> }
@@ -22,7 +16,6 @@
         }
         else
         {
-        <div class="server-editor-dialog-content">
         <QuasarForm @ref="_form">
         <div class="quasar-layout quasar-gap-3">
             <p class="quasar-text quasar-type-body2">@DialogDescription</p>
@@ -84,7 +77,7 @@
                                       Hint="0.0.0.0 listens on all interfaces. Set a specific IP to bind to one NIC." />
                     </div>
                     <div class="quasar-col-12 quasar-col-md-6">
-                        <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-start quasar-gap-1">
+                        <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-fields quasar-gap-1">
                             <QuasarSelect T="string"
                                        @bind-Value="_editor.ConfigProfileId" @bind-Value:after="RefreshPathsAsync"
                                        Label="Configuration profile"
@@ -125,7 +118,7 @@
                                            StartIcon="@QuasarIcons.Add"
                                            Tone="QuasarTone.Primary"
                                            OnClick="OpenCreateWorldSaveFromTemplateDialogAsync">
-                                    Create From Template
+                                    Create from template
                                 </QuasarButton>
                             </div>
                         </div>
@@ -176,20 +169,20 @@
                         <SummaryContent>
                             <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-justify-spacebetween quasar-gap-3 w-100">
                                 <div class="quasar-layout quasar-gap-0">
-                                    <h3 class="quasar-text quasar-type-subtitle2">Restart Policy</h3>
+                                    <h3 class="quasar-text quasar-type-subtitle2">Restart policy</h3>
                                     <span class="quasar-text quasar-type-caption">Crash recovery and retry behavior for managed server.</span>
                                 </div>
                             </div>
                         </SummaryContent>
                         <ChildContent>
-                            <div class="quasar-grid">
+                            <div class="quasar-grid quasar-align-fields">
                                 <div class="quasar-col-12 quasar-col-md-4">
                                     <QuasarNumberField T="int" Min="0" @bind-Value="_editor.RestartDelaySeconds" Label="Restart delay (seconds)" />
                                 </div>
                                 <div class="quasar-col-12 quasar-col-md-4">
                                     <QuasarNumberField T="int" Min="1" @bind-Value="_editor.MaxRestartAttempts" Label="Max consecutive restart attempts" />
                                 </div>
-                                <div class="quasar-col-12 quasar-col-md-4 quasar-d-flex quasar-align-center">
+                                <div class="quasar-col-12 quasar-col-md-4 quasar-d-flex">
                                     <QuasarCheckbox @bind-Value="_editor.RestartOnCrash" Label="Restart when process crashes" />
                                 </div>
                                 <div class="quasar-col-12 quasar-col-md-6">
@@ -214,7 +207,7 @@
                         <SummaryContent>
                             <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-justify-spacebetween quasar-gap-3 w-100">
                                 <div class="quasar-layout quasar-gap-0">
-                                    <h3 class="quasar-text quasar-type-subtitle2">Health Policy</h3>
+                                    <h3 class="quasar-text quasar-type-subtitle2">Health policy</h3>
                                     <span class="quasar-text quasar-type-caption">Agent heartbeat, simulation progress, uptime, and recovery thresholds.</span>
                                 </div>
                             </div>
@@ -399,7 +392,7 @@
                                        StartIcon="@QuasarIcons.Restore"
                                        OnClick="ResetManagedPaths"
                                        Size="QuasarSize.Small">
-                                Use Managed Defaults
+                                Use managed defaults
                             </QuasarButton>
                             <div class="quasar-grid">
                                 <div class="quasar-col-12 quasar-col-md-6">
@@ -449,7 +442,6 @@
             </section>
         </div>
         </QuasarForm>
-        </div>
         }
     </ChildContent>
     <Actions>
@@ -541,10 +533,10 @@
         catch (JSException e) { if (generation == _generation) _error = e.Message; }
     }
     private string DialogTitle => _isEditing
-        ? "Edit Server"
+        ? "Edit server"
         : _isClone
-            ? "Clone Server"
-            : "Create Server";
+            ? "Clone server"
+            : "Create server";
 
     private string DialogDescription => _isEditing
         ? "Update this Quasar-managed server definition. Stop the server before changing identity or deleting world state."
@@ -553,10 +545,10 @@
             : "Define a new Quasar-managed server. Paths, launch settings, health policy, configuration profile, and selected world save stay in one definition.";
 
     private string PrimaryActionText => _isEditing
-        ? "Save Changes"
+        ? "Save changes"
         : _isClone
-            ? "Clone Server"
-            : "Create Server";
+            ? "Clone server"
+            : "Create server";
 
     private async Task HandleDisplayNameChanged(string value)
     {
@@ -713,7 +705,7 @@
                 "Disable implicit Magnetar mod load",
                 DisableImplicitMagnetarModLoadWarning,
                 yesText: "Disable",
-                cancelText: "Keep Loading");
+                cancelText: "Keep loading");
 
             if (confirmed == true)
                 _editor.DisableImplicitMagnetarModLoad = true;
@@ -742,14 +734,14 @@
             {
                 var choice = await DialogService.ShowMessageBoxAsync("Clone world state?",
                     _setup.Active ? "Copy from the source server’s latest Space Engineers Backup snapshot, or keep the selected target save?" :
-                        "Copy the stopped source server’s world, or keep the selected target save?", yesText:"Copy World",noText:"Keep Save",cancelText:"Cancel");
+                        "Copy the stopped source server’s world, or keep the selected target save?", yesText:"Copy world",noText:"Keep save",cancelText:"Cancel");
                 if (choice is null) return;
                 copy = choice.Value;
                 if (copy && _paths?.Available.Any(s => s.Valid && s.Name == _editor.WorldSaveName) == true)
                 {
                     replacement = _paths.Selected;
                     if (await DialogService.ShowMessageBoxAsync("Replace existing clone world?", $"Replace the world save at {replacement} with the source world?",
-                        yesText:"Replace World",cancelText:"Cancel") != true) return;
+                        yesText:"Replace world",cancelText:"Cancel") != true) return;
                 }
             }
             _editor.DisplayName = NormalizeWhitespace(_editor.DisplayName);
@@ -777,7 +769,7 @@
     private async Task OpenCreateWorldSaveFromTemplateDialogAsync()
     {
         if (_setup is null) return;
-        var dialog = await DialogService.ShowAsync<FleetChooseTemplate>("Create World Save",
+        var dialog = await DialogService.ShowAsync<FleetChooseTemplate>("Create world save",
             new QuasarDialogParameters<FleetChooseTemplate> { { p => p.InitialTemplate, _editor.WorldTemplateId },
                 { p => p.InitialProfile,_editor.ConfigProfileId }, { p => p.Options,_setup } },
             new QuasarDialogOptions { CloseOnEscapeKey = true, FullWidth = true,MaxWidth = QuasarDialogWidth.Medium });

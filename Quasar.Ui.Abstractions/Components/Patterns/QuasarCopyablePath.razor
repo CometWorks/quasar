@@ -6,12 +6,29 @@
 @if (!string.IsNullOrWhiteSpace(Value))
 {
     <span class="@RootClass">
-        <span class="@TextClassName" title="@(ShowValueTooltip ? ResolvedValueTooltip : null)">@ResolvedDisplayValue</span>
+        <span class="@TextClassName" title="@(ShowValueTooltip ? ResolvedValueTooltip : null)">@WithPathBreaks(ResolvedDisplayValue)</span>
         <QuasarIconButton Label="@Label" Icon="@QuasarIcons.ContentCopy" Class="quasar-copyable-path-button" OnClick="CopyAsync" />
     </span>
 }
 
 @code {
+    /// <summary>
+    /// Renders a path with line-break opportunities after each <c>/</c> and <c>\</c>, so a
+    /// long path wraps between folders instead of mid-name. Copied text is unchanged.
+    /// </summary>
+    public static RenderFragment WithPathBreaks(string value) => builder =>
+    {
+        var start = 0;
+        for (var i = 0; i < value.Length; i++)
+        {
+            if (value[i] is not ('/' or '\\') || i == value.Length - 1) continue;
+            builder.AddContent(0, value[start..(i + 1)]);
+            builder.AddMarkupContent(1, "<wbr>");
+            start = i + 1;
+        }
+        builder.AddContent(2, value[start..]);
+    };
+
     /// <summary>The text copied to the clipboard. Nothing renders when it is empty.</summary>
     [Parameter] public string Value { get; set; } = string.Empty;
 

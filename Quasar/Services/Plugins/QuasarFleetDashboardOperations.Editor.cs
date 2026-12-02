@@ -23,18 +23,7 @@ internal static partial class QuasarFleetDashboardOperations
             bool active = current is not null && Active(caller.Services, current.UniqueName);
             var ports = servers.Select(s => s.ServerPort).ToHashSet();
             int port = Enumerable.Range(27016, 65535 - 27016 + 1).FirstOrDefault(p => !ports.Contains(p));
-            bool health = !caller.Services.GetRequiredService<WebServiceOptions>().DisableServerHealthMonitoring;
-            var draft = current?.Clone() ?? new DedicatedServerDefinition
-            {
-                DisplayName = IdentifierSlug.SuggestName("server"),
-                ServerPort = port,
-                EnableHealthMonitoring = health,
-                AutoRestartOnUnhealthy = health,
-                AgentStartupHardLimitSeconds = DedicatedServerDefinition.DefaultAgentStartupHardLimitSeconds,
-                ConfigProfileId = selection.InitialProfile,
-                WorldTemplateId = selection.InitialTemplate,
-                MinimumSimulationProgressScore = .05f
-            };
+            var draft = current?.Clone() ?? CreateEditorDraft(caller.Services, port, selection.InitialProfile, selection.InitialTemplate);
             if (selection.IsClone && current is not null)
             {
                 draft.DisplayName = (string.IsNullOrWhiteSpace(current.DisplayName) ? current.UniqueName : current.DisplayName) + " Copy";
@@ -143,6 +132,22 @@ internal static partial class QuasarFleetDashboardOperations
                     catch (InvalidDataException e) { throw new QuasarOperationException(400, e.Message); }
                 })), metadata);
         }
+    }
+
+    internal static DedicatedServerDefinition CreateEditorDraft(IServiceProvider services, int port, string profile, string template)
+    {
+        bool health = !services.GetRequiredService<WebServiceOptions>().DisableServerHealthMonitoring;
+        return new()
+        {
+            DisplayName = IdentifierSlug.SuggestName("server"),
+            ServerPort = port,
+            EnableHealthMonitoring = health,
+            AutoRestartOnUnhealthy = health,
+            AgentStartupHardLimitSeconds = DedicatedServerDefinition.DefaultAgentStartupHardLimitSeconds,
+            ConfigProfileId = profile,
+            WorldTemplateId = template,
+            MinimumSimulationProgressScore = .05f
+        };
     }
 
     private static QuasarRead EditorJson<T>(T value)

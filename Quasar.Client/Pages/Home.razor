@@ -25,7 +25,7 @@
         <div class="quasar-stack">
             <div class="quasar-row quasar-between">
                 <div class="setup-wizard-copy quasar-stack">
-                    <h3>Data Handling Consent</h3>
+                    <h3>Data handling consent</h3>
                     <Quasar.Client.Components.DataHandlingConsentSummary />
                     <p class="quasar-muted quasar-caption">You can change your choice in <a href="settings/security">Security</a>.</p>
                 </div>
@@ -76,7 +76,7 @@
         : cluster is not null ? $"clusters/new?resume={Uri.EscapeDataString(cluster.UniqueName)}" : "clusters/new";
     <section class="quasar-panel quasar-section quasar-mb-6">
         <div class="quasar-stack">
-            <h2>First Setup · Cluster</h2>
+            <h2>First setup · Cluster</h2>
             <p>@(deployed ? "Your cluster is deployed. Open its controls to review and start it, then close setup when you are finished." : "Continue guided cluster setup to configure and deploy your cluster.")</p>
             <div class="quasar-row">
                 <a class="quasar-button quasar-button-primary" href="@destination">@(deployed ? "Open cluster controls" : "Continue cluster setup")</a>
@@ -92,7 +92,7 @@
         <div class="quasar-stack">
             <div class="quasar-row quasar-between">
                 <div>
-                    <h2>First Setup</h2>
+                    <h2>First setup</h2>
                     <p>Start from a Dedicated Server world. Quasar creates its world template first, then a matching config profile.</p>
                 </div>
                 <button class="quasar-button quasar-tone-default" type="button" @onclick="HideSetupWizard"><QuasarIcon Icon="@QuasarIcons.Close" />
@@ -134,7 +134,7 @@
 
                             <div class="setup-wizard-actions quasar-row">
                                 <button class="quasar-button quasar-tone-@((SetupWorldTemplate is not null ? QuasarTone.Default : QuasarTone.Primary).ToString().ToLowerInvariant())" type="button" disabled="@(!IsDedicatedServerAvailable)" @onclick="OpenSetupWorldTemplateDialogAsync"><QuasarIcon Icon="@QuasarIcons.Public" />
-                                    @(SetupWorldTemplate is not null ? "Choose Another World" : "Choose DS World")
+                                    @(SetupWorldTemplate is not null ? "Choose another world" : "Choose DS World")
                                 </button>
                             </div>
                         </div>
@@ -180,7 +180,7 @@
 
                             <div class="setup-wizard-actions quasar-row">
                                 <button class="quasar-button quasar-tone-@((SetupConfigProfile is not null ? QuasarTone.Default : QuasarTone.Primary).ToString().ToLowerInvariant())" type="button" @onclick="OpenSetupConfigProfileDialogAsync"><QuasarIcon Icon="@QuasarIcons.Tune" />
-                                    @(SetupConfigProfile is not null ? "Review Config Profile" : "Create From World")
+                                    @(SetupConfigProfile is not null ? "Review config profile" : "Create from world")
                                 </button>
                             </div>
                         </div>
@@ -221,7 +221,7 @@
 
                             <div class="setup-wizard-actions quasar-row">
                                 <button class="quasar-button quasar-tone-@((ConfiguredServerCount > 0 ? QuasarTone.Default : QuasarTone.Primary).ToString().ToLowerInvariant())" type="button" @onclick="OpenSetupCreateServerDialogAsync"><QuasarIcon Icon="@QuasarIcons.Storage" />
-                                    @(ConfiguredServerCount > 0 ? "Add Server" : "Create Server")
+                                    @(ConfiguredServerCount > 0 ? "Add server" : "Create server")
                                 </button>
                             </div>
                         </div>
@@ -281,7 +281,7 @@
                                 @if (StartableServers.Count == 0)
                                 {
                                     <button class="quasar-button quasar-tone-default" type="button" disabled="true"><QuasarIcon Icon="@QuasarIcons.PlayArrow" />
-                                        @(ConfiguredServerCount == 0 ? "Create Server First" : "All Servers Running")
+                                        @(ConfiguredServerCount == 0 ? "Create server first" : "All servers running")
                                     </button>
                                 }
                                 else
@@ -390,7 +390,7 @@
             @if (data.Control && !string.IsNullOrWhiteSpace(problemBanner.ClearErrorUniqueName))
             {
                 <button class="quasar-button quasar-tone-inherit" type="button" @onclick="@(() => ClearErrorStatusAsync(problemBanner.ClearErrorUniqueName))"><QuasarIcon Icon="@QuasarIcons.Clear" />
-                    Clear Error Status
+                    Clear error status
                 </button>
             }
         </div>
@@ -975,7 +975,7 @@
                 {d=>d.ImportModeChanged, EventCallback.Factory.Create<bool>(this,b=>SetFirstSetupFlowAsync(b ? FirstSetupFlow.Import : FirstSetupFlow.Choice))},
                 {d=>d.ImportCompleted, EventCallback.Factory.Create<string>(this,async id=>{_setupWorldTemplateId=id; _setupStepOverride=null;await SetFirstSetupFlowAsync(FirstSetupFlow.SingleMagnetar);})},
             };
-            var dialog=await DialogService.ShowAsync<ImportExistingServerDialog>(offerCreateNew ? "Set Up First Server" : "Import Existing Server",parameters,
+            var dialog=await DialogService.ShowAsync<ImportExistingServerDialog>(offerCreateNew ? "Set up first server" : "Import existing server",parameters,
                 new QuasarDialogOptions{CloseOnEscapeKey=false,BackdropClick=false,FullWidth=true,MaxWidth=QuasarDialogWidth.Large});
             var result=await dialog.Result;
             if (_disposed) return;
@@ -1005,7 +1005,7 @@
     private Task OpenSetupCreateServerDialogAsync() => OpenEditor(SetupConfigProfile?.Id ?? "",SetupWorldTemplate?.Id ?? "");
     private async Task OpenEditor(string profile,string template)
     {
-        var dialog=await DialogService.ShowAsync<FleetServerEditor>("Create Server",new QuasarDialogParameters<FleetServerEditor> { { d=>d.InitialProfile,profile },{ d=>d.InitialTemplate,template } },
+        var dialog=await DialogService.ShowAsync<FleetServerEditor>("Create server",new QuasarDialogParameters<FleetServerEditor> { { d=>d.InitialProfile,profile },{ d=>d.InitialTemplate,template } },
             new QuasarDialogOptions { FullWidth=true,MaxWidth=QuasarDialogWidth.Large, CloseOnEscapeKey=true });
         if(await dialog.Result is {Canceled:false}) await Refresh();
     }

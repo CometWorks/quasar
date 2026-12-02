@@ -24,7 +24,7 @@ migration from the removed code-based linking flow.
 ## Command aliases per configuration profile
 
 Open **Configs**, select a profile, then open **Command aliases**. Add a source
-such as `!grids list` and target `!ess grids list`, then **Save Profile**. Each
+such as `!grids list` and target `!ess grids list`, then **Save profile**. Each
 profile keeps its own aliases, including when cloned. Remove rows and save to
 clear them. Restart assigned standalone servers to apply the profile. For a
 cluster, stage and apply the selected profile so the pinned Agent configuration
@@ -192,7 +192,7 @@ and log a warning instead of failing the world load.
 
 ## Server storage paths
 
-Server path fields under **Edit Server -> Paths** use three forms:
+Server path fields under **Edit server -> Paths** use three forms:
 
 - blank: Quasar's managed per-server location under the current install root
 - relative: an override resolved from the current Quasar install root
@@ -204,7 +204,7 @@ forward-slash separators. Changing the DS app-data path immediately refreshes
 the world-save list when the saves path is blank and therefore derived from the
 DS location.
 
-**Use Managed Defaults** clears the DS, Magnetar, saves, and rendered-config
+**Use managed defaults** clears the DS, Magnetar, saves, and rendered-config
 overrides. It changes only the pending server definition; it does not copy or
 delete files. Copy the authoritative server data into the current Quasar root
 before resetting paths, especially when both the old and new roots still exist.
@@ -277,7 +277,7 @@ name** field continues to control the advertised name when supplied.
 
 ## Config profile access IDs
 
-In **Config Profiles → World → Access**, the admin, reserved slot, and banned
+In **Config profiles → World → Access**, the admin, reserved slot, and banned
 user ID lists accept comma, semicolon, space, or newline separated SteamID64
 values. Each entry must contain exactly 17 ASCII digits. Invalid entries stay
 in the field with an error, and the profile cannot be saved until they are
@@ -383,7 +383,7 @@ See [Operation metadata, audit and undo](QuasarBrowserSdk.md#operation-metadata-
 
 ## Agent startup timeouts
 
-Each server has two agent-startup limits under **Edit Server -> Runtime**:
+Each server has two agent-startup limits under **Edit server -> Runtime**:
 
 - **Agent startup log inactivity timeout** (`AgentStartupGraceSeconds`) defaults
   to `60`. While Quasar is waiting for Quasar.Agent to attach and send its first
@@ -521,10 +521,10 @@ timing only.
 
 ## Discord outbound proxy
 
-**Discord → Bot Settings → Use system/environment proxy** is enabled by default,
+**Discord → Bot settings → Use system/environment proxy** is enabled by default,
 including for existing configurations. Both Discord API requests and the gateway
 WebSocket connection use .NET's default proxy settings. Clear the checkbox to
-connect directly. **Save Bot Settings** persists `useProxy` in
+connect directly. **Save bot settings** persists `useProxy` in
 `discord-options.json` and reconnects the bot.
 
 To reuse an existing proxy, make its settings available to the **Quasar worker
@@ -752,8 +752,8 @@ See [announcement delivery and retention](Announcements.md#headless-service-log-
 
 ## Discord bot presence
 
-In **Discord → Bot Settings → Bot presence**, administrators choose which servers
-contribute to the bot's public status and activity. **Per-Server Bindings** lists
+In **Discord → Bot settings → Bot presence**, administrators choose which servers
+contribute to the bot's public status and activity. **Per-server bindings** lists
 each cluster once and counts it as one server, including clusters spanning Hosts.
 
 - **Include all servers** includes registered standalone servers and clusters,
@@ -766,7 +766,7 @@ each cluster once and counts it as one server, including clusters spanning Hosts
   Watching, Playing, Listening to, or Competing in, then select online server count,
   player count, issues/warnings, server names, or names with lifecycle states.
 - The preview reflects unsaved choices using currently available observations.
-  **Save Bot Settings** applies them. Presence settings do not change chat relays,
+  **Save bot settings** applies them. Presence settings do not change chat relays,
   lifecycle notifications, logs, or alert subscriptions.
 
 Cluster presence uses Gateway counts once per cluster; node replicas do not add
@@ -1027,7 +1027,7 @@ Names are stored in the session cookie; sign out and back in to refresh a name
 or pick up this behavior after upgrading. Permissions and audit records continue
 to use SteamID64.
 
-On **Security → Runtime Subject Role Mappings** and in first-administrator setup,
+On **Security → Runtime subject role mappings** and in first-administrator setup,
 enter either a 17-digit SteamID64 or a Steam Community profile URL. Numeric
 `/profiles/<SteamID64>` URLs are read locally. Vanity URLs such as
 `https://steamcommunity.com/id/rex00991/` are looked up automatically when added

@@ -96,8 +96,7 @@ public sealed class DedicatedServerCatalog : IDisposable
             bool creating = original is null || clone;
             if (creating && (GetServer(draft.UniqueName) is not null || File.Exists(MagnetarPaths.GetQuasarServerDefinitionPath(draft.UniqueName))))
                 throw new InvalidOperationException("That server identifier is already in use.");
-            if (GetServers().Any(s => s.ServerPort == draft.ServerPort && (creating || !s.UniqueName.Equals(source, StringComparison.OrdinalIgnoreCase))))
-                throw new InvalidOperationException("That server port is already in use.");
+            ThrowIfPortInUse(draft.ServerPort, creating ? null : source);
             if (!creating && original!.UniqueName.Equals(draft.UniqueName, StringComparison.OrdinalIgnoreCase))
                 draft.UniqueName = original.UniqueName;
             draft.OriginalUniqueName = creating ? "" : original!.UniqueName;
@@ -121,6 +120,8 @@ public sealed class DedicatedServerCatalog : IDisposable
         var normalized = Normalize(definition.Clone());
         if (string.IsNullOrWhiteSpace(normalized.WorldSaveName))
             throw new InvalidOperationException("World save required.");
+        if (normalized.ServerPort is < 1 or > 65535)
+            throw new InvalidOperationException("Port must be between 1 and 65535.");
 
         // A new server has no OriginalUniqueName yet (every saved server carries one). For a
         // new server previousUniqueName stays equal to its own name so PrepareStorageForSave
@@ -191,7 +192,7 @@ public sealed class DedicatedServerCatalog : IDisposable
             string expectedJson = JsonSerializer.Serialize(expected, JsonOptions);
             if (JsonSerializer.Serialize(current, JsonOptions) != expectedJson || JsonSerializer.Serialize(disk, JsonOptions) != expectedJson
                 || current.GoalState != DedicatedServerGoalState.Off)
-                throw new InvalidOperationException("The server changed during import. Reopen Import World and try again.");
+                throw new InvalidOperationException("The server changed during import. Reopen Import world and try again.");
             if (_maintenance?.IsWorldImportInProgress(expected.UniqueName) != true)
                 throw new InvalidOperationException("World import does not hold the server maintenance slot.");
             // Claim the destination while holding the same write gate for every server.
@@ -293,6 +294,7 @@ public sealed class DedicatedServerCatalog : IDisposable
         {
             if (ServerNameExists(normalized.UniqueName) || File.Exists(paths.ServerRoot))
                 throw new InvalidOperationException($"A server or directory named '{normalized.UniqueName}' already exists.");
+            ThrowIfPortInUse(normalized.ServerPort);
             Directory.CreateDirectory(Path.GetDirectoryName(paths.ServerRoot)!);
             reservation = Path.Combine(Path.GetDirectoryName(paths.ServerRoot)!, ".create-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(reservation);
@@ -531,6 +533,15 @@ public sealed class DedicatedServerCatalog : IDisposable
     /// </summary>
     public string GenerateUniqueServerName(string name) =>
         IdentifierSlug.CreateUnique(name, "server", ServerNameExists);
+
+    private void ThrowIfPortInUse(int port, string? exceptServer = null)
+    {
+        lock (_sync)
+        {
+            if (_servers.Any(s => s.ServerPort == port && !s.UniqueName.Equals(exceptServer, StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidOperationException("That server port is already in use.");
+        }
+    }
 
     private bool ServerNameExists(string candidate)
     {

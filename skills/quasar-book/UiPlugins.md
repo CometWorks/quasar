@@ -106,13 +106,13 @@ The page has:
 - Header chips: **Dynamic plugins enabled** or **Safe boot active**, and the .NET SDK state (**.NET 10 SDK global**, **.NET 10 SDK managed** or **.NET SDK on demand**).
 - **Restart Quasar**: beside **Refresh Hub** in the QuasarHub Catalog header. It stays grayed out until an installed, removed, enabled or disabled plugin, or a safe-boot marker change, needs a worker restart. A hub update being available alone does not enable it. It also needs a verified native restart capability for this Quasar process (1.4.1 and later) or the legacy Bootstrap launcher, and remains disabled during plugin operations or SDK installation. Pending changes survive leaving the page and clear when the worker restarts.
 - The enabled **Restart Quasar** button gently pulses to draw attention to pending plugin changes, including a newly installed plugin. Browsers set to reduced motion show a steady highlight instead. The cue stops while the button is disabled or a restart is in progress.
-- Counters for **Loaded** plugins, **Load Errors**, **Extensions** and **Nav Items**.
-- **Safe Boot**: create or clear the safe boot marker file.
+- Counters for **Loaded** plugins, **Load errors**, **Extensions** and **Nav items**.
+- **Safe boot**: create or clear the safe boot marker file.
 - **QuasarHub Catalog**: browse, install, update, enable, disable and remove plugins, and the automatic update checkbox.
-- **Load Errors**: one entry per plugin that failed to load at startup.
-- **Loaded Plugins**: name, id, version, entry assembly, static assets and stylesheets of each loaded plugin. The paths menu shows the package folder, the shadow cache folder and file details. **Disable** turns a plugin off for the next restart.
+- **Load errors**: one entry per plugin that failed to load at startup.
+- **Loaded plugins**: name, id, version, entry assembly, static assets and stylesheets of each loaded plugin. The paths menu shows the package folder, the shadow cache folder and file details. **Disable** turns a plugin off for the next restart.
 - **Plugin endpoint authorization**: collapsed by default. Edit operation rules, shared policy role grants and the roles of plugins' AI agents here.
-- **Plugin Nav Items**, **Extension Contributions** and **Razor Assemblies**: what each loaded plugin contributes.
+- **Plugin nav items**, **Extension contributions** and **Razor assemblies**: what each loaded plugin contributes.
 
 ## QuasarHub
 
@@ -133,8 +133,7 @@ line breaks into spaces.
 
 | Status | Meaning |
 | --- | --- |
-| Not installed | Available, not on disk |
-| Recommended | Not installed, the hub recommends it |
+| Not installed | Available, not on disk. A recommended plugin also has the **Recommended** badge next to its name |
 | Implicit | Not installed, the hub marks it for automatic install |
 | Hidden | Not installed, hidden in the hub |
 | Removed | You removed an implicit plugin; Quasar will not reinstall it on its own |
@@ -312,7 +311,7 @@ The dashboard's native controls ship in `Quasar.Ui.Abstractions.dll`, so a brows
 - **"Quasar plugin manifest ... is missing '...'."** `quasar-plugin.json` lacks a required field: `id`, `displayName`, `version`, `entryAssembly`, `entryType`, `projectPath`, and `companionPlugins[].id` (plus `projectPath` for owned companions).
 - **Build output in the error message.** `dotnet build` failed; the message is the compiler output. The old package stays installed.
 - **Restart is disabled or rejected.** Read the restart capability and repair instructions on Updates. Native service verification must belong to this Quasar process. Missing, stale, unreadable or denied verification leaves Quasar running; repair the existing services with the current installer, or restart a foreground process by hand. With a pending or staged native update, the restart control warns which version will be installed and asks you to confirm **Update and Restart Quasar**. Cancel leaves the update unchanged. Active preparation, cutover, recovery or another queued restart still prevents a second restart.
-- **A plugin is installed but not loaded.** Restart Quasar, then check **Load Errors** and the Quasar log for "Quasar UI plugin safe mode is enabled" or the plugin's load error. Typical load errors: "Quasar plugin entry assembly was not found", "Plugin entry type not found", "Plugin entry type does not implement IQuasarPlugin".
+- **A plugin is installed but not loaded.** Restart Quasar, then check **Load errors** and the Quasar log for "Quasar UI plugin safe mode is enabled" or the plugin's load error. Typical load errors: "Quasar plugin entry assembly was not found", "Plugin entry type not found", "Plugin entry type does not implement IQuasarPlugin".
 - **An update loaded but the browser still runs old plugin JavaScript.** Quasar sends plugin files with `Cache-Control: no-store`. A reverse proxy that caches anyway serves stale files: turn off **Cache Assets** in Nginx Proxy Manager, or add a Cloudflare cache rule to bypass `/_quasar/plugins/`, purge the cache once, and reload the page with the browser cache disabled.
 - **Automatic updates never happen.** Check that the checkbox is on, Quasar runs as its installed service (or under Bootstrap), safe boot is off, the plugin is enabled, and its hub `QuasarVersion` is empty, exact or `>=`.
 

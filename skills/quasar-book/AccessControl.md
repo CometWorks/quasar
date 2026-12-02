@@ -137,7 +137,7 @@ Viewers see all pages under **Control plane** in the navigation: **Dashboard**, 
 | Page | Viewer sees | Change needs |
 | --- | --- | --- |
 | Configs | Profile settings, mods, plugins, access lists; passwords hidden | `CanEditConfigs` |
-| Worlds | Selected server saves, status and profiles; reusable templates | `CanEditServers` for direct world import; `CanEditConfigs` for templates and imported profile creation |
+| Worlds | Selected server saves, status and profiles; reusable templates | `CanEditServers` to import into a new or existing server; `CanEditConfigs` to manage templates or create a profile during import |
 | Plugins | Plugin inventory and logs; plugin configuration values hidden | `CanEditConfigs`, `ClusterManage` for cluster details |
 | Players | Known players and status | `CanControlServers` |
 | Access | Linked Steam/Discord accounts; setup and policies restricted to admins | `CanManageSecurity` for settings; `CanControlServers` to remove a link |
@@ -235,10 +235,10 @@ Quasar watches the file. Saving it while Quasar runs applies the change within m
 **Security** (`/settings/security`, admin only, under **Infrastructure & tools**) contains the following controls.
 
 - **Public panel access**: **Manage access setup** opens the access setup dialog, where you choose self-deployment behind your own reverse proxy or a hosted Nebula panel. Once the installation is enrolled with Nebula, **Manage Nebula hosting and billing** opens the Nebula account page. See [Hosted access](HostedPanel.md).
-- **Auth Provider**: read-only summary of the default provider, Steam login, private-LAN/public-HTTPS mode, trusted loopback, trusted private LAN and trusted proxies, and the path of the `appsettings.json` it writes.
+- **Auth provider**: read-only summary of the default provider, Steam login, private-LAN/public-HTTPS mode, trusted loopback, trusted private LAN and trusted proxies, and the path of the `appsettings.json` it writes.
 - **Private LAN and Reverse Proxy** controls loopback and private LAN sign-in bypass and trusted proxy addresses. Bypass changes apply when saved. Restart Quasar after changing trusted proxies.
-- **Data Handling Consent**: the YES/NO data-sharing decision, diagnostic reports, crash dumps and a link to per-server listing controls. See [Diagnostics](Diagnostics.md).
-- **Runtime Subject Role Mappings**: add a mapping with **Provider** (Steam), **SteamID64 or profile URL** and **Role**, then click the plus button. Each add grants one role. The delete button removes a mapping after confirmation ("Remove RBAC mapping?"). Changes are saved to `rbac.json` at once and apply to signed-in users right away.
+- **Data handling consent**: the YES/NO data-sharing decision, diagnostic reports, crash dumps and a link to per-server listing controls. See [Diagnostics](Diagnostics.md).
+- **Runtime subject role mappings**: add a mapping with **Provider** (Steam), **SteamID64 or profile URL** and **Role**, then click the plus button. Each add grants one role. The delete button removes a mapping after confirmation ("Remove RBAC mapping?"). Changes are saved to `rbac.json` at once and apply to signed-in users right away.
 
 **Link Discord account** opens a verification dialog for the selected Steam account. Choose **Verify with Steam and Discord** and keep Quasar open. The shared login obtains both IDs and the panel updates automatically. Steam-signed-in administrators can link their own account. On a trusted LAN, the dialog selects the only unlinked mapped Steam account automatically or asks which account to use when there are several. This does not require a game-access policy.
 
@@ -254,7 +254,7 @@ The **Provider** list also offers "Oidc", but such mappings have no effect, see 
 
 ### The first administrator
 
-When `rbac.json` has no mapping with the `admin` role, the access setup dialog ("Set up administrator access") opens for anyone with admin rights. Without a mapping that means the trusted network bypass, usually a browser on the Quasar machine. Its first step asks for an **Administrator SteamID64 or profile URL**; **Save administrator and continue** resolves a profile URL and writes the numeric SteamID64 mapping to `rbac.json`. A failed lookup leaves the step open and saves nothing. A Steam sign-in alone cannot claim an installation that has no administrator, because an unmapped account has no role. The dialog also opens while no access method (self-deploy or hosted) has been chosen yet; **Cancel** dismisses it. See also [First setup](FirstSetup.md#set-the-first-administrator).
+When `rbac.json` has no mapping with the `admin` role, the access setup dialog ("Set up administrator access") opens for anyone with admin rights. Without a mapping that means the trusted network bypass, usually a browser on the Quasar machine. Its first step asks for an **Administrator SteamID64 or profile URL**; **Save administrator and continue** resolves a profile URL and writes the numeric SteamID64 mapping to `rbac.json`. A failed lookup leaves the step open and saves nothing. A Steam sign-in alone cannot claim an installation that has no administrator, because an unmapped account has no role. The dialog also opens while no access method (self-deploy or hosted) has been chosen yet; **Cancel** dismisses it for the rest of that browser tab. See also [First setup](FirstSetup.md#set-the-first-administrator).
 
 ## Audit log
 

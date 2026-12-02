@@ -21,7 +21,7 @@
         </div>
     </TitleContent>
     <ChildContent>
-        <div class="quasar-layout quasar-gap-3" style="min-width: min(760px, 80vw);">
+        <div class="quasar-stack">
             @if (_step >= 0)
             {
                 <QuasarProgress Label="Loading" Value="@Progress" />
@@ -73,7 +73,7 @@
                                    StartIcon="@QuasarIcons.MoveToInbox"
                                    OnClick="ChooseImport"
                                    style="width: 100%; min-height: 88px;">
-                            Import Existing Server
+                            Import existing server
                         </QuasarButton>
                     </div>
                 </div>
@@ -108,7 +108,7 @@
             {
                 <h3 class="quasar-text quasar-type-subtitle1">Locate @KindLabel server</h3>
                 <div class="world-source-tabs" role="group" aria-label="Server source">
-                    <button type="button" aria-pressed="@(!_zipMode)" class="quasar-button @(!_zipMode ? "quasar-button-primary" : "")" disabled="@_busy" @onclick="@(() => SetSourceMode(false))">Server Folder</button>
+                    <button type="button" aria-pressed="@(!_zipMode)" class="quasar-button @(!_zipMode ? "quasar-button-primary" : "")" disabled="@_busy" @onclick="@(() => SetSourceMode(false))">Server folder</button>
                     <button type="button" aria-pressed="@_zipMode" class="quasar-button @(_zipMode ? "quasar-button-primary" : "")" disabled="@_busy" @onclick="@(() => SetSourceMode(true))">Upload ZIP</button>
                 </div>
                 @if (_zipMode)
@@ -334,7 +334,7 @@
 
     private int Progress => _step >= 4 ? 100 : (_step + 1) * 25;
 
-    private string DialogHeading => _step == -1 ? "Set Up First Server" : "Import Existing Server";
+    private string DialogHeading => _step == -1 ? "Set up first server" : "Import existing server";
 
     private string StepTitle => _step switch
     {

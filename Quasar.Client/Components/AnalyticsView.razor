@@ -17,7 +17,7 @@
     <Description>Select servers or whole clusters. Each metric has one chart, with a separate colored series for each cluster node.</Description>
 </DashboardPageHeading>
 
-<div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-gap-2 quasar-mb-4">
+<div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-fields quasar-gap-2 quasar-mb-4">
     <div style="flex: 1 1 200px; min-width: 200px;">
         <QuasarSelect T="string" Label="Time range" Value="_config.SelectedRangeKey" ValueChanged="HandleRangeChanged">
             @foreach (var option in RangeOptions)
@@ -44,7 +44,7 @@
             <QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary" StartIcon="@QuasarIcons.Download" OnClick="ExportAsync">
                 Export
             </QuasarButton>
-            <QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary" StartIcon="@QuasarIcons.SettingsBackupRestore" OnClick="ResetLayoutAsync">
+            <QuasarButton StartIcon="@QuasarIcons.SettingsBackupRestore" OnClick="ResetLayoutAsync">
                 Reset layout
             </QuasarButton>
             <QuasarMenu
@@ -152,7 +152,7 @@
         <SummaryContent>
             <div class="quasar-layout quasar-layout-row quasar-align-center quasar-justify-spacebetween quasar-gap-3 w-100">
                 <div class="quasar-layout quasar-layout-row quasar-align-center quasar-gap-1">
-                    <h2 class="quasar-text quasar-type-h6">Analytics Profiles</h2>
+                    <h2 class="quasar-text quasar-type-h6">Analytics profiles</h2>
                     <QuasarChip Tone="@GetAnalyticsProfilesChipColor()" Size="QuasarSize.Small">
                         @GetAnalyticsProfilesChipText()
                     </QuasarChip>

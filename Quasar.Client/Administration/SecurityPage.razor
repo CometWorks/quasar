@@ -38,7 +38,7 @@ else
     <div class="quasar-col-12 quasar-col-lg-4">
         <section class="quasar-panel quasar-pa-4 summary-card">
             <div class="quasar-layout quasar-gap-2">
-                <h2 class="quasar-text quasar-type-h6">Auth Provider</h2>
+                <h2 class="quasar-text quasar-type-h6">Auth provider</h2>
                 <p class="quasar-text quasar-type-body2">Default provider: <strong>@_snapshot.DefaultProvider</strong></p>
                 <p class="quasar-text quasar-type-body2">Steam login: <strong>@(_snapshot.SteamEnabled ? "Enabled" : "Disabled")</strong></p>
                 <p class="quasar-text quasar-type-body2">Trusted loopback: <strong>@(_trustedNetworkSettings.AllowLoopback ? "Enabled" : "Disabled")</strong></p>
@@ -92,7 +92,7 @@ else
                                Tone="QuasarTone.Primary" StartIcon="@QuasarIcons.Save"
                                Disabled="@_savingAuthSettings"
                                OnClick="SaveTrustedNetworkSettingsAsync">
-                        Save Security Settings
+                        Save security settings
                     </QuasarButton>
                 </div>
 
@@ -115,7 +115,7 @@ else
         <section class="quasar-panel quasar-pa-4">
             <div class="quasar-layout quasar-gap-3">
                 <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-justify-spacebetween quasar-gap-3">
-                    <h2 class="quasar-text quasar-type-h6">Data Handling Consent</h2>
+                    <h2 class="quasar-text quasar-type-h6">Data handling consent</h2>
                     <QuasarChip>
                         @DataHandlingConsentStatusText
                     </QuasarChip>
@@ -162,7 +162,7 @@ else
         <section class="quasar-panel quasar-pa-4">
             <div class="quasar-layout quasar-gap-3">
                 <div class="quasar-layout quasar-layout-row quasar-align-center quasar-justify-spacebetween quasar-gap-3">
-                    <h2 class="quasar-text quasar-type-h6">Runtime Subject Role Mappings</h2>
+                    <h2 class="quasar-text quasar-type-h6">Runtime subject role mappings</h2>
                     <QuasarChip>@_snapshot.SubjectRoleMappings.Length mapping(s)</QuasarChip>
                 </div>
 
@@ -170,7 +170,7 @@ else
                     Quasar applies saved role changes to subsequent dashboard requests.
                 </QuasarInlineNotice>
 
-                <div class="quasar-grid">
+                <div class="quasar-grid quasar-align-fields">
                     <div class="quasar-col-12 quasar-col-md-3">
                         <QuasarSelect T="string" @bind-Value="_newProvider" Label="Provider" Disabled="@_addingMapping">
                             <QuasarSelectItem T="string" Value="@SteamProvider">Steam</QuasarSelectItem>
@@ -191,7 +191,7 @@ else
                             }
                         </QuasarSelect>
                     </div>
-                    <div class="quasar-col-12 quasar-col-md-1 quasar-d-flex quasar-align-center">
+                    <div class="quasar-col-12 quasar-col-md-1 quasar-d-flex">
                         <QuasarIconButton
                                        Label="Add role mapping" Icon="@QuasarIcons.Add" Class="quasar-tone-primary"
                                        Disabled="@(!CanAddMapping)"

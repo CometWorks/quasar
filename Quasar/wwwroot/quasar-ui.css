@@ -281,6 +281,12 @@ body { font-family: "DM Sans", system-ui, sans-serif; }
    use; use .quasar-stack and .quasar-row in new markup. */
 .quasar-stack, .quasar-layout { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .quasar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+/* A button in a column keeps its natural width instead of stretching across the
+   page; .quasar-button-full opts back in. */
+:is(.quasar-stack, .quasar-layout):not(.quasar-layout-row, [class*="quasar-align-"]) > .quasar-button:not(.quasar-button-full) { align-self: flex-start; }
+/* A field on its own line in a column stops at a readable width: IDs, addresses
+   and versions don't need the whole page. Text areas keep the full width. */
+:is(.quasar-stack, .quasar-layout):not(.quasar-layout-row) > .quasar-input:not(:has(textarea)) { max-width: 640px; }
 .quasar-between { justify-content: space-between; }
 .quasar-tooltip { display: contents; }
 .quasar-section { margin-bottom: 18px; }
@@ -307,6 +313,14 @@ body { font-family: "DM Sans", system-ui, sans-serif; }
 .quasar-detail-metrics strong { display: block; font-size: 17px; margin-top: 6px; }
 .quasar-detail-metrics h2 { margin: 6px 0; }
 .quasar-detail-metrics p { font-size: 11px; }
+/* Alert threshold cards share four rows (switch, label, input, help) so the
+   inputs line up across a row of cards whatever the label lengths. */
+.quasar-alert-thresholds > .quasar-detail-metric { display: grid; grid-row: span 4; grid-template-rows: subgrid; row-gap: 6px; }
+.quasar-alert-thresholds > .quasar-detail-metric > .quasar-check { grid-row: 1; }
+.quasar-alert-thresholds > .quasar-detail-metric > .quasar-field { display: contents; }
+.quasar-alert-thresholds .quasar-field > span { grid-row: 2; align-self: end; }
+.quasar-alert-thresholds .quasar-field > input { grid-row: 3; }
+.quasar-alert-thresholds .quasar-field > small { grid-row: 4; }
 .quasar-progress { width: 100%; height: 6px; accent-color: var(--quasar-palette-primary); }
 .quasar-progress::-webkit-progress-bar { background: var(--quasar-palette-lines-default); border-radius: 3px; }
 .quasar-progress::-webkit-progress-value { background: var(--quasar-palette-primary); border-radius: 3px; }
@@ -404,6 +418,22 @@ body { font-family: "DM Sans", system-ui, sans-serif; }
 .quasar-align-end { align-items: flex-end; }
 .quasar-align-stretch { align-items: stretch; }
 .quasar-align-baseline { align-items: baseline; }
+/* A row or grid of labelled fields with buttons, chips or checkboxes beside
+   them. Every item without a field label moves down by one label height, so it
+   lines up with the input boxes. Hints and validation messages below a field
+   don't move the neighbouring items. */
+.quasar-align-fields { --quasar-field-label-offset: 22px; align-items: flex-start; }
+.quasar-align-fields .quasar-input-label { line-height: 16px; }
+.quasar-align-fields > :not(:has(.quasar-input-label)) { margin-top: var(--quasar-field-label-offset); }
+.quasar-align-fields .quasar-input:has(> .quasar-choice) { min-height: 32px; justify-content: center; }
+/* Grid columns stack below 960px, so buttons sit under the field, not beside it. */
+@media (max-width: 959.98px) { .quasar-grid.quasar-align-fields > * { margin-top: 0; } }
+/* On phones each labelled field fills a wrapping row, so buttons and chips wrap
+   onto their own line and need no label offset. */
+@media (max-width: 599.98px) {
+    :is(.quasar-wrap-wrap, .quasar-row).quasar-align-fields > :has(.quasar-input-label) { flex: 1 1 100%; }
+    :is(.quasar-wrap-wrap, .quasar-row).quasar-align-fields > * { margin-top: 0; }
+}
 .quasar-justify-spacebetween { justify-content: space-between; }
 .quasar-justify-spacearound { justify-content: space-around; }
 .quasar-justify-center { justify-content: center; }
@@ -558,7 +588,7 @@ body { font-family: "DM Sans", system-ui, sans-serif; }
     .cluster-game-nodes { display: flex; overflow-x: auto; scroll-snap-type: x proximity; padding-bottom: 8px; }
     .cluster-node-column { flex: 0 0 216px; scroll-snap-align: start; }
 }
-.quasar-console-toolbar { align-items: center; padding: 12px 14px; border: 1px solid var(--quasar-palette-lines-default); border-bottom: 0; border-radius: 5px 5px 0 0; background: var(--quasar-palette-surface); }
+.quasar-console-toolbar { align-items: flex-end; padding: 12px 14px; border: 1px solid var(--quasar-palette-lines-default); border-bottom: 0; border-radius: 5px 5px 0 0; background: var(--quasar-palette-surface); }
 .quasar-console-toolbar .quasar-field { min-width: 220px; }
 .quasar-console-meta { min-width: 0; flex: 1; }
 .quasar-console-meta .copyable-path { font-size: 10px; }
@@ -751,6 +781,7 @@ textarea.world-text-input { min-height: 88px; resize: vertical; }
      --quasar-dialog-radius           outer corner radius
      --quasar-dialog-shadow           outer shadow
      --quasar-dialog-max-width        computed from QuasarDialogWidth
+     --quasar-dialog-padding-inline   shared header, body and footer inset
      --quasar-dialog-z                stacking order for modeless dialogs
      --quasar-dialog-drag-handle-height  modeless drag bar height
      --quasar-dialog-resize-handle-size  modeless corner grip size
@@ -800,6 +831,7 @@ html.quasar-dialog-open {
    body, and a fixed footer. Plugins can use these classes without any extra
    stylesheet import. */
 .quasar-dialog {
+    --quasar-dialog-padding-inline: 24px;
     position: relative;
     display: flex;
     flex-direction: column;
@@ -923,7 +955,7 @@ html.quasar-dialog-open {
 
 /* Keep footer actions clear of the corner grip when resizing is enabled. */
 .quasar-dialog-resizable .quasar-dialog-actions {
-    padding-right: calc(22px + var(--quasar-dialog-resize-handle-size, 18px));
+    padding-right: calc(var(--quasar-dialog-padding-inline) + var(--quasar-dialog-resize-handle-size, 18px));
 }
 
 /* FullWidth uses the whole viewport minus the same gutter as the default
@@ -939,7 +971,8 @@ html.quasar-dialog-open {
     align-items: center;
     gap: 12px;
     flex: 0 0 auto;
-    padding: 18px 22px;
+    padding-block: 16px;
+    padding-inline: var(--quasar-dialog-padding-inline);
     border-bottom: 1px solid var(--quasar-dialog-divider);
 }
 
@@ -960,10 +993,21 @@ html.quasar-dialog-open {
    gesture inside the dialog instead of scrolling the page behind it. */
 .quasar-dialog-content {
     flex: 1 1 auto;
+    min-width: 0;
     min-height: 0;
-    padding: 20px 22px;
+    padding: var(--quasar-dialog-padding-inline);
+    scroll-padding-block: var(--quasar-dialog-padding-inline);
     overflow: auto;
     overscroll-behavior: contain;
+}
+
+.quasar-dialog-choice { width: 100%; min-height: 72px; }
+
+.quasar-dialog-choice[aria-pressed="true"],
+.world-source-tabs .quasar-button[aria-pressed="true"]:not(.quasar-button-primary) {
+    border-color: var(--quasar-palette-primary);
+    color: var(--quasar-palette-primary);
+    background: color-mix(in srgb, var(--quasar-palette-primary) 10%, var(--quasar-palette-surface));
 }
 
 /* Plain-text message bodies preserve the caller's line breaks while still
@@ -981,7 +1025,8 @@ html.quasar-dialog-open {
     justify-content: flex-end;
     align-items: center;
     gap: 8px;
-    padding: 14px 22px;
+    padding-block: 12px;
+    padding-inline: var(--quasar-dialog-padding-inline);
     border-top: 1px solid var(--quasar-dialog-divider);
     background: var(--quasar-dialog-actions-surface);
 }
@@ -1094,6 +1139,7 @@ html.quasar-dialog-open {
 
 @media (max-width: 600px) {
     .quasar-dialog {
+        --quasar-dialog-padding-inline: 16px;
         width: calc(100% - 1rem);
         max-width: min(calc(100% - 1rem), var(--quasar-dialog-max-width));
         max-height: calc(100dvh - 1rem);
@@ -1101,12 +1147,6 @@ html.quasar-dialog-open {
 
     .quasar-dialog-full-width {
         width: min(calc(100% - 1rem), var(--quasar-dialog-max-width));
-    }
-
-    .quasar-dialog-header,
-    .quasar-dialog-content,
-    .quasar-dialog-actions {
-        padding-inline: 16px;
     }
 
     .quasar-toast-host {
@@ -1177,6 +1217,21 @@ html.quasar-dialog-open {
 }
 
 .quasar-input :is(input, select, textarea):disabled { opacity: .6; cursor: default; }
+/* Native file pickers get the same button look as the rest of the dashboard. */
+input[type="file"] { max-width: 100%; font: inherit; font-size: 12px; color: var(--quasar-palette-text-secondary); }
+input[type="file"]::file-selector-button {
+    min-height: 32px;
+    margin-right: 10px;
+    padding: 6px 12px;
+    font: inherit;
+    border: 1px solid var(--quasar-palette-lines-inputs);
+    border-radius: 4px;
+    background: var(--quasar-palette-surface);
+    color: var(--quasar-palette-text-primary);
+    cursor: pointer;
+}
+input[type="file"]:not(:disabled)::file-selector-button:hover { background: var(--quasar-palette-hover-background); color: var(--quasar-palette-hover-contrast-text); }
+input[type="file"]:disabled::file-selector-button { opacity: .5; cursor: default; }
 
 /* label.quasar-input-label outranks the older ".quasar-fields label" rule, so a
    field keeps its own layout when a page places it in that container. */
@@ -1256,8 +1311,22 @@ label.quasar-input-label {
     filter: brightness(1.1);
 }
 
+/* Text buttons and links inside running text use the primary colour, so they
+   read as clickable rather than as plain text. */
+.quasar-button.quasar-variant-text:not([class*="quasar-tone-"]) { color: var(--quasar-palette-primary); }
+:is(p, li, small, .quasar-notice, .quasar-input-hint, .quasar-page-description) a:not([class]) { color: var(--quasar-palette-primary); text-decoration: underline; text-underline-offset: 2px; }
+
 /* A link that cannot be followed has no href, so it needs its own disabled look. */
 .quasar-button[aria-disabled="true"] { opacity: .5; cursor: default; pointer-events: none; }
+/* Faded white-on-colour text is hard to read, so a disabled filled button turns
+   neutral grey with readable text instead. */
+.quasar-button.quasar-variant-filled:is(:disabled, [aria-disabled="true"]),
+.quasar-fieldset:disabled .quasar-button.quasar-variant-filled {
+    opacity: 1;
+    background: var(--quasar-palette-background-gray);
+    border-color: var(--quasar-palette-lines-default);
+    color: var(--quasar-palette-text-secondary);
+}
 
 .quasar-button-spinner {
     flex: 0 0 auto;
@@ -1324,7 +1393,8 @@ label.quasar-input-label {
 }
 
 .quasar-chip-close:hover { background: var(--quasar-palette-hover-background); color: var(--quasar-palette-hover-contrast-text); }
-.quasar-chip-text { min-width: 0; overflow-wrap: anywhere; }
+/* A squeezed chip shortens with an ellipsis instead of breaking mid-word. */
+.quasar-chip-text { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
 .quasar-variant-filled.quasar-chip {
     background: var(--quasar-control-color, var(--quasar-palette-primary));
@@ -1597,6 +1667,9 @@ label.quasar-choice input {
 .quasar-tablist { display: flex; flex-wrap: wrap; gap: 2px; border-bottom: 1px solid var(--quasar-palette-divider); }
 
 .quasar-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
     padding: 8px 12px;
     border: 0;
     border-bottom: 2px solid transparent;
@@ -1632,7 +1705,7 @@ label.quasar-choice input {
 }
 
 .quasar-table th,
-.quasar-table td { padding: 8px 12px; border-bottom: 1px solid var(--quasar-palette-table-lines); text-align: left; vertical-align: top; }
+.quasar-table td { padding: 8px 12px; border-bottom: 1px solid var(--quasar-palette-table-lines); text-align: left; vertical-align: middle; }
 
 .quasar-table th {
     position: relative;
@@ -1783,7 +1856,8 @@ label.quasar-choice input {
 .quasar-copyable-path-text {
     min-width: 0;
     font-family: var(--quasar-copyable-path-font, "JetBrains Mono", "Cascadia Code", monospace);
-    word-break: break-all;
+    /* Wraps at the <wbr> after each folder first, mid-name only when one is too long. */
+    overflow-wrap: anywhere;
 }
 
 .quasar-copyable-path-button { flex: 0 0 auto; margin-left: 2px; vertical-align: middle; }

@@ -7,7 +7,7 @@
     <Title>Server listing</Title>
     <Description>Choose which standalone Magnetar servers and clusters appear on se-servers.net.</Description>
 </DashboardPageHeading>
-<p class="quasar-muted">Published listings show the server name, join address and summary statistics. Quasar shares administrator Steam IDs privately with the directory for description editing.</p>
+<p class="quasar-muted quasar-mb-3">Published listings show the server name, join address and summary statistics. Quasar shares administrator Steam IDs privately with the directory for description editing.</p>
 @if (_snapshot is { HasAdmin: false })
 {
     <p class="quasar-notice quasar-notice-warning" role="status">Add a Steam identity with the admin role in <a href="settings/security">Security</a> to publish and manage your listings.</p>
@@ -40,7 +40,7 @@
                 </div></section>
             }
         </div>
-        @if (_canManage)
+        @if (_canManage && _entries.Length > 0)
         {
             <div class="quasar-panel quasar-row quasar-form-actions">
                 <button type="submit" class="quasar-button quasar-button-primary" disabled="@_settingsChanged"><QuasarIcon Icon="@QuasarIcons.Save" />Save listings</button>

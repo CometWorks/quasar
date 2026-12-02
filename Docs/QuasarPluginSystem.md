@@ -1204,7 +1204,8 @@ can give its own controls the same tone, variant and size treatment.
   `QuasarTableColumn<T>` provides `aria-sort` and the sort button, which needs a
   `SortBy` selector for in-memory rows or a `SortKey` for a `LoadData` table;
   `QuasarTablePager` is the built-in pager.
-- A table scrolls sideways on a narrow screen by default. Set
+- Table cells center their contents vertically within each row. A table
+  scrolls sideways on a narrow screen by default. Set
   `NarrowLayout="QuasarTableNarrowLayout.Stack"` to turn each row into a card
   below `Breakpoint` (`Small` 600 px, `Medium` 960 px, `Large` 1280 px) and use
   `QuasarTableCell` with a `Label` for each cell so every value is labelled.

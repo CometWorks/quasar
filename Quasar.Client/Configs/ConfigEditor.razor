@@ -125,14 +125,14 @@ else
                     }
 
                     <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-gap-1 quasar-mt-4">
-                        <QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary" OnClick="SaveTemplateAsync" Disabled="@HasInvalidSteamIdDrafts">Save Profile</QuasarButton>
+                        <QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary" OnClick="SaveTemplateAsync" Disabled="@HasInvalidSteamIdDrafts">Save profile</QuasarButton>
                         <QuasarButton OnClick="ResetEditorAsync" Tone="QuasarTone.Warning">Reset</QuasarButton>
                         <QuasarButton
                             StartIcon="@QuasarIcons.DeleteSweep"
                             Tone="QuasarTone.Warning"
                             OnClick="ClearCurrentProfileModsAsync"
                             Disabled="@(_editor.Mods.Count == 0)">
-                            Clear Mods
+                            Clear mods
                         </QuasarButton>
                         <QuasarButton
                             StartIcon="@QuasarIcons.ContentCopy"
@@ -264,11 +264,11 @@ else
                                         <ChildContent>
                                             <div class="config-option-grid quasar-mt-2">
                                                 <QuasarTooltip Class="config-option-cell" Text="@(GetAccessTooltipText("Limits joining to members of one Steam group. Use 0 to disable the group whitelist."))">
-                                                        <QuasarNumberField T="ulong" Min="0" Value="_editor.RootSettings.GroupId" ValueChanged="SetGroupId" Label="Whitelist Group ID" Hint="Dedicated server supports one group ID here. Use 0 to disable." Id="@AccessGroupIdAnchorId"/>
+                                                        <QuasarNumberField T="ulong" Min="0" Value="_editor.RootSettings.GroupId" ValueChanged="SetGroupId" Label="Whitelist group ID" Hint="Dedicated server supports one group ID here. Use 0 to disable." Id="@AccessGroupIdAnchorId"/>
                                                     
                                                 </QuasarTooltip>
                                                 <QuasarTooltip Class="config-option-cell" Text="@(GetAccessTooltipText("Steam IDs that receive administrator rights on this server."))">
-                                                        <QuasarTextField Multiline Lines="4" Value="@(_administratorText)" ValueChanged="SetAdministratorText" Label="Admin User IDs" Immediate="true" Hint="Comma, space, or newline separated 17-digit SteamID64 values." Id="@AccessAdministratorsAnchorId" ErrorText="@((GetSteamIdListError(_administratorText) is not null) ? GetSteamIdListError(_administratorText) : null)"/>
+                                                        <QuasarTextField Multiline Lines="4" Value="@(_administratorText)" ValueChanged="SetAdministratorText" Label="Admin user IDs" Immediate="true" Hint="Comma, space, or newline separated 17-digit SteamID64 values." Id="@AccessAdministratorsAnchorId" ErrorText="@((GetSteamIdListError(_administratorText) is not null) ? GetSteamIdListError(_administratorText) : null)"/>
                                                     
                                                 </QuasarTooltip>
                                                 <QuasarTooltip Class="config-option-cell" Text="@(GetAccessTooltipText("Steam IDs allowed to use reserved player slots."))">
@@ -450,7 +450,7 @@ else
                                     </div>
                                 </SummaryContent>
                                 <ChildContent>
-                                    <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-gap-2 quasar-mb-4 quasar-mt-2">
+                                    <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-fields quasar-gap-2 quasar-mb-4 quasar-mt-2">
                                         <QuasarTextField
                                             StartIcon="@QuasarIcons.Search"
                                             @bind-Value="_pluginSearch"
@@ -462,7 +462,7 @@ else
                                             <QuasarCheckbox @bind-Value="_showDevFolderPlugins" Label="Show dev folders" />
                                         }
                                         <QuasarButton OnClick="@(() => RefreshPluginCatalogAsync())" Disabled="@_catalogRefreshing">
-                                            @(_catalogRefreshing ? "Refreshing..." : "Refresh Catalog")
+                                            @(_catalogRefreshing ? "Refreshing..." : "Refresh catalog")
                                         </QuasarButton>
                                         <QuasarChip>Selected @_editor.Plugins.Count</QuasarChip>
                                     </div>
@@ -547,7 +547,7 @@ else
                                     <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-end quasar-gap-1 quasar-mt-2">
                                         <QuasarTextField @bind-Value="_customPluginId" Label="Add custom plugin ID" Immediate="true" />
                                         <QuasarButton OnClick="AddCustomPlugin" Disabled="@string.IsNullOrWhiteSpace(_customPluginId)">
-                                            Add Custom
+                                            Add custom
                                         </QuasarButton>
                                     </div>
                                 </ChildContent>
@@ -570,7 +570,7 @@ else
                                     </div>
                                 </SummaryContent>
                                 <ChildContent>
-                                <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-gap-2 quasar-mb-3 quasar-mt-2">
+                                <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-fields quasar-gap-2 quasar-mb-3 quasar-mt-2">
                                     <QuasarTextField
                                         StartIcon="@QuasarIcons.Search"
                                         @bind-Value="_modSearch"
@@ -590,14 +590,14 @@ else
                                                OnClick="AutoSortModDependenciesAsync"
                                                Disabled="@(_modDependencyCheckRunning || _editor?.Mods.Count == 0 || !_snapshot.HasWebApiKey)"
                                                title="Sort dependencies and save all pending profile changes.">
-                                        @(_modDependencyCheckRunning ? "Checking Dependencies..." : "Auto Sort Dependencies")
+                                        @(_modDependencyCheckRunning ? "Checking dependencies..." : "Auto sort dependencies")
                                     </QuasarButton>
                                     <QuasarButton
                                                StartIcon="@QuasarIcons.DeleteSweep"
                                                Tone="QuasarTone.Warning"
                                                OnClick="RemoveDeadModsAsync"
                                                Disabled="@(_deadModCleanupRunning || _editor?.Mods.Count == 0)">
-                                        @(_deadModCleanupRunning ? "Checking Mods..." : "Remove Dead Mods")
+                                        @(_deadModCleanupRunning ? "Checking mods..." : "Remove dead mods")
                                     </QuasarButton>
                                 </div>
 
@@ -744,7 +744,7 @@ else
                                     </div>
                                 </SummaryContent>
                                 <ChildContent>
-                                <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-gap-2 quasar-mb-4 quasar-mt-2">
+                                <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-fields quasar-gap-2 quasar-mb-4 quasar-mt-2">
                                     <QuasarTextField
                                         StartIcon="@QuasarIcons.Search"
                                         @bind-Value="_workshopSearchText"
@@ -756,7 +756,7 @@ else
                                         @(_workshopSearchLoading ? "Searching..." : "Search Workshop")
                                     </QuasarButton>
                                     <QuasarButton OnClick="LoadPopularWorkshopModsAsync" Disabled="@(!_snapshot.HasWebApiKey || _workshopSearchLoading)" StartIcon="@QuasarIcons.Whatshot">
-                                        Popular Mods
+                                        Popular mods
                                     </QuasarButton>
                                     <QuasarChip Tone="@(_snapshot.HasWebApiKey ? QuasarTone.Success : QuasarTone.Warning)" Icon="@(_snapshot.HasWebApiKey ? QuasarIcons.Key : QuasarIcons.KeyOff)">
                                         @(_snapshot.HasWebApiKey ? "Workshop API key set" : "Workshop API key needed")
@@ -843,7 +843,7 @@ else
                                     </div>
                                     <div class="quasar-col-12">
                                         <QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary" OnClick="ResolveWorkshopModsAsync" Disabled="@(_modResolving || string.IsNullOrWhiteSpace(_workshopInput))">
-                                            @(_modResolving ? "Resolving Workshop Items..." : "Resolve and Add Workshop Mods")
+                                            @(_modResolving ? "Resolving Workshop items..." : "Resolve and Add Workshop Mods")
                                         </QuasarButton>
                                     </div>
                                     <div class="quasar-col-12 quasar-col-md-5">
@@ -854,7 +854,7 @@ else
                                     </div>
                                     <div class="quasar-col-12 quasar-col-md-3">
                                         <QuasarButton FullWidth="true" Class="configs-add-button" OnClick="AddMod" Disabled="@(_newModWorkshopId <= 0 || string.IsNullOrWhiteSpace(_newModName))">
-                                            Add Mod
+                                            Add mod
                                         </QuasarButton>
                                     </div>
                                 </div>
@@ -1393,7 +1393,7 @@ else
         var confirmed = await DialogService.ShowMessageBoxAsync(
             "Clear all mods?",
             $"{_editor.Mods.Count} mod(s) will be removed from the pending config profile changes. Save the profile to persist this change.",
-            yesText: "Clear Mods",
+            yesText: "Clear mods",
             cancelText: "Cancel");
 
         if (confirmed != true)
@@ -2223,9 +2223,9 @@ else
             return string.IsNullOrWhiteSpace(_worldSearch) && _editor is not null ? 4 : 0;
 
         var count = 0;
-        if (MatchesSearchTerms(_worldSearch, "access whitelist group steam friends clan", "Whitelist Group ID", _editor.RootSettings.GroupId.ToString()))
+        if (MatchesSearchTerms(_worldSearch, "access whitelist group steam friends clan", "Whitelist group ID", _editor.RootSettings.GroupId.ToString()))
             count++;
-        if (MatchesSearchTerms(_worldSearch, "administrators admins moderators", "Admin User IDs", string.Join(' ', _editor.RootSettings.Administrators)))
+        if (MatchesSearchTerms(_worldSearch, "administrators admins moderators", "Admin user IDs", string.Join(' ', _editor.RootSettings.Administrators)))
             count++;
         if (MatchesSearchTerms(_worldSearch, "reserved reserve slots whitelist", "Reserved Slot User IDs", string.Join(' ', _editor.RootSettings.Reserved.Select(value => value.ToString(System.Globalization.CultureInfo.InvariantCulture)))))
             count++;
@@ -2241,13 +2241,13 @@ else
         if (_editor is null)
             return false;
 
-        if (MatchesSearchTerms(_worldSearch, "access whitelist group steam friends clan", "Whitelist Group ID", _editor.RootSettings.GroupId.ToString()))
+        if (MatchesSearchTerms(_worldSearch, "access whitelist group steam friends clan", "Whitelist group ID", _editor.RootSettings.GroupId.ToString()))
         {
             anchorId = AccessGroupIdAnchorId;
             return true;
         }
 
-        if (MatchesSearchTerms(_worldSearch, "administrators admins moderators", "Admin User IDs", string.Join(' ', _editor.RootSettings.Administrators)))
+        if (MatchesSearchTerms(_worldSearch, "administrators admins moderators", "Admin user IDs", string.Join(' ', _editor.RootSettings.Administrators)))
         {
             anchorId = AccessAdministratorsAnchorId;
             return true;

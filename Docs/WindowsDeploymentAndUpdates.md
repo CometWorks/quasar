@@ -244,7 +244,7 @@ external locations.
 Older `server.json` files may contain materialized absolute defaults. Opening
 and saving the server canonicalizes defaults under the current root. If both old
 and new server-data trees exist, first copy the authoritative tree manually;
-then use **Edit Server -> Paths -> Use Managed Defaults**. Quasar deliberately
+then use **Edit server -> Paths -> Use managed defaults**. Quasar deliberately
 does not choose between, merge, move, or delete two existing trees.
 
 Installer failures report the original error before attempting recovery. A recovery

@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Quasar.Client;
 using Quasar.Client.Components;
 using Quasar.Client.Fleet;
+using Quasar.Components.Shared;
 using Quasar.Models;
 using Quasar.Services;
 using Quasar.Services.Auth;
@@ -35,7 +36,7 @@ public sealed class WorldImportUiTests : IDisposable
         await File.WriteAllTextAsync(Path.Combine(source, "Sandbox.sbc"), "<MyObjectBuilder_Checkpoint />");
         await form.Find("input[type=text]").ChangeAsync(new() { Value = source });
         await form.Find("input[type=checkbox]").ChangeAsync(new() { Value = true });
-        await form.FindAll("button").Single(button => button.TextContent.Trim() == "Read World").ClickAsync();
+        await form.FindAll("button").Single(button => button.TextContent.Trim() == "Read world").ClickAsync();
         var commit = () => form.FindAll("button").Single(button => button.TextContent.Trim() == "Import and select save");
         Assert.True(commit().HasAttribute("disabled"));
         await form.FindComponent<QuasarTextField>().InvokeAsync(() => form.FindComponent<QuasarTextField>().Instance.ValueChanged.InvokeAsync("New"));
@@ -45,7 +46,69 @@ public sealed class WorldImportUiTests : IDisposable
         await form.WaitForAssertionAsync(() => Assert.Empty(Directory.GetDirectories(DedicatedServerPathResolver.Resolve(servers.GetServer("target")!).SavesPath, ".world-import-*")));
     }
 
-    private async Task<BunitContext> ContextAsync()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task WorldsActionImportsThroughBothDestinationChoices(bool createServer)
+    {
+        await using var context = await ContextAsync(seedServer: !createServer);
+        var host = context.Render<QuasarDialogHost>();
+        var library = context.Render<WorldLibrary>();
+        var servers = context.Services.GetRequiredService<DedicatedServerCatalog>();
+        var profiles = context.Services.GetRequiredService<QuasarConfigProfileCatalog>();
+        var templates = context.Services.GetRequiredService<QuasarWorldTemplateCatalog>();
+        string source = Path.Combine(_root, "Imported");
+        Directory.CreateDirectory(source);
+        await File.WriteAllTextAsync(Path.Combine(source, "Sandbox.sbc"), "<MyObjectBuilder_Checkpoint />");
+
+        Task open = library.FindAll("button").Single(button => button.TextContent.Trim() == "Import world to server...").ClickAsync();
+        await host.WaitForAssertionAsync(() => Assert.Contains("Step 1 of 3", host.Markup));
+        await Button(createServer ? "New server" : "Existing server").ClickAsync();
+        if (!createServer) await Select("Target server", "Target server (Stopped)");
+        await Button("Next").ClickAsync();
+        Assert.Contains("Step 2 of 3", host.Markup);
+        await ReadSourceAsync();
+        Assert.Contains("Step 3 of 3", host.Markup);
+        Assert.Equal(createServer ? 0 : 1, servers.GetServers().Count);
+        if (createServer)
+        {
+            await Button("Back").ClickAsync();
+            Assert.Contains("Step 2 of 3", host.Markup);
+            Assert.Empty(Directory.GetDirectories(MagnetarPaths.GetQuasarServersDirectory(), ".world-import-*"));
+            await ReadSourceAsync();
+            await Select("Configuration", "Create a profile with default settings");
+        }
+        else await Select("Configuration", "Keep current profile (Current profile)");
+
+        await Button(createServer ? "Create server and import" : "Import and select save").ClickAsync();
+        await open;
+        var updated = Assert.Single(servers.GetServers());
+        Assert.Equal("Imported", updated.WorldSaveName);
+        Assert.Equal(DedicatedServerGoalState.Off, updated.GoalState);
+        Assert.False(updated.AutoStart);
+        Assert.True(File.Exists(Path.Combine(updated.GetWorldSavePath(), "Sandbox.sbc")));
+        Assert.True(File.Exists(Path.Combine(source, "Sandbox.sbc")));
+        Assert.Equal(createServer ? "Imported Config" : "Current profile", profiles.GetProfile(updated.ConfigProfileId)?.Name);
+        Assert.Empty(templates.GetTemplates());
+        Assert.Contains("Imported", library.Markup);
+
+        AngleSharp.Dom.IElement Button(string label) => host.FindAll("button").Single(button => button.TextContent.Trim() == label);
+        async Task ReadSourceAsync()
+        {
+            await host.Find("input[type=text]").ChangeAsync(new() { Value = source });
+            await host.Find("input[type=checkbox]").ChangeAsync(new() { Value = true });
+            await Button("Read world").ClickAsync();
+        }
+
+        async Task Select(string label, string choice)
+        {
+            var select = host.FindComponents<QuasarSelect<string>>().Single(field => field.Instance.Label == label).Find("select");
+            string value = select.QuerySelectorAll("option").Single(option => option.TextContent.Trim() == choice).GetAttribute("value")!;
+            await select.ChangeAsync(new() { Value = value });
+        }
+    }
+
+    private async Task<BunitContext> ContextAsync(bool seedServer = true)
     {
         var context = new OperationsBrowserContext();
         context.Services.AddQuasarUi(); context.JSInterop.Mode = JSRuntimeMode.Loose;
@@ -55,10 +118,14 @@ public sealed class WorldImportUiTests : IDisposable
         var maintenance = new ServerRestoreCoordinator();
         var servers = new DedicatedServerCatalog(NullLogger<DedicatedServerCatalog>.Instance, maintenance);
         var profiles = new QuasarConfigProfileCatalog(NullLogger<QuasarConfigProfileCatalog>.Instance);
-        await profiles.UpsertAsync(new() { ConfigProfileId = "profile", Name = "Current profile" });
-        await servers.UpsertAsync(new() { UniqueName = "target", DisplayName = "Target server", WorldSaveName = "Old", ConfigProfileId = "profile" });
+        if (seedServer)
+        {
+            await profiles.UpsertAsync(new() { ConfigProfileId = "profile", Name = "Current profile" });
+            await servers.UpsertAsync(new() { UniqueName = "target", DisplayName = "Target server", WorldSaveName = "Old", ConfigProfileId = "profile" });
+        }
         var supervisor = new DedicatedServerSupervisor(servers, new AgentRegistry(null!, null!, null!, null!), null!, null!, null!, new(), maintenance, NullLogger<DedicatedServerSupervisor>.Instance);
         context.Services.AddSingleton(servers); context.Services.AddSingleton(profiles); context.Services.AddSingleton(supervisor);
+        context.Services.AddSingleton(new WebServiceOptions());
         context.Services.AddSingleton(maintenance); context.Services.AddSingleton<ServerWorldImportService>();
         context.Services.AddSingleton(new WorldTemplateImportLocationService(new()));
         context.Services.AddSingleton(new QuasarWorldTemplateCatalog(NullLogger<QuasarWorldTemplateCatalog>.Instance));
@@ -80,7 +147,7 @@ public sealed class WorldImportUiTests : IDisposable
         await File.WriteAllTextAsync(Path.Combine(source, "Sandbox.sbc"), "<MyObjectBuilder_Checkpoint />");
         await form.Find("input[type=text]").ChangeAsync(new() { Value = source });
         await form.Find("input[type=checkbox]").ChangeAsync(new() { Value = true });
-        await form.FindAll("button").Single(button => button.TextContent.Trim() == "Read World").ClickAsync();
+        await form.FindAll("button").Single(button => button.TextContent.Trim() == "Read world").ClickAsync();
         await form.InvokeAsync(() => form.FindComponents<QuasarTextField>().Single(f => f.Instance.Label == "Template name").Instance.ValueChanged.InvokeAsync("Reusable world"));
         Assert.Contains("Configuration", form.Markup);
         await form.FindAll("button").Single(button => button.TextContent.Trim() == "Create world template").ClickAsync();

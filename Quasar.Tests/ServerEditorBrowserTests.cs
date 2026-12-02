@@ -33,7 +33,7 @@ public sealed class ServerEditorBrowserTests : IDisposable
         await using var context = await ContextAsync();
         var provider = context.Render<QuasarDialogHost>();
         var dialogs = context.Services.GetRequiredService<IQuasarDialogService>();
-        await provider.InvokeAsync(() => dialogs.ShowAsync<FleetServerEditor>("Create Server"));
+        await provider.InvokeAsync(() => dialogs.ShowAsync<FleetServerEditor>("Create server"));
         var page = provider.FindComponent<FleetServerEditor>();
         var name = page.FindComponents<QuasarTextField>().Single(c => c.Instance.Label == "Server name");
         var id = page.FindComponents<QuasarTextField>().Single(c => c.Instance.Label == "Server ID");
@@ -44,7 +44,7 @@ public sealed class ServerEditorBrowserTests : IDisposable
         await page.InvokeAsync(() => name.Instance.OnBlur.InvokeAsync(new()));
         Assert.Matches("^server-[a-f0-9]{12}$", name.Instance.Value);
         Assert.Equal("chosen-server", id.Instance.Value);
-        await provider.InvokeAsync(() => dialogs.ShowAsync<FleetServerEditor>("Edit Server", new QuasarDialogParameters
+        await provider.InvokeAsync(() => dialogs.ShowAsync<FleetServerEditor>("Edit server", new QuasarDialogParameters
         {
             [nameof(FleetServerEditor.UniqueName)] = "source",
         }));
@@ -60,7 +60,7 @@ public sealed class ServerEditorBrowserTests : IDisposable
         var dialogs = context.Render<QuasarDialogHost>();
         await dialogs.InvokeAsync(() => context.Services.GetRequiredService<IQuasarDialogService>().ShowAsync<FleetServerEditor>("Edit server",
             new QuasarDialogParameters<FleetServerEditor> { { p => p.UniqueName, "source" } }));
-        await dialogs.WaitForAssertionAsync(() => Assert.Contains("Edit Server", dialogs.Markup));
+        await dialogs.WaitForAssertionAsync(() => Assert.Contains("Edit server", dialogs.Markup));
         Assert.Contains("Main", dialogs.Markup);
     }
 

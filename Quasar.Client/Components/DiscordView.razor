@@ -24,7 +24,7 @@
         {
             <QuasarTooltip Text="Show Discord integration log">
                 <QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary" StartIcon="@QuasarIcons.Terminal"
-                           OnClick="OpenDiscordConsoleDialogAsync">Console Logs</QuasarButton>
+                           OnClick="OpenDiscordConsoleDialogAsync">Console logs</QuasarButton>
             </QuasarTooltip>
         }
     </div>
@@ -38,7 +38,7 @@
         <section class="quasar-panel quasar-pa-4 summary-card">
             <div class="quasar-layout quasar-gap-2">
                 <div class="quasar-layout quasar-layout-row quasar-align-center quasar-justify-spacebetween quasar-gap-3">
-                    <h2 class="quasar-text quasar-type-h6">Bot Settings</h2>
+                    <h2 class="quasar-text quasar-type-h6">Bot settings</h2>
                     <QuasarChip Tone="@GetStatusColor()">
                         @GetStatusLabel()
                     </QuasarChip>
@@ -114,10 +114,10 @@
                 <QuasarCheckbox @bind-Value="_options.Presence.ShowServerStates" Label="Server names and states" Disabled="@(!_options.Presence.ShowActivity)" />
                 @{ var presencePreview = _preview; }
                 <span class="quasar-text quasar-type-caption">Preview: @presencePreview.Status · @(presencePreview.Activity is null ? "Activity hidden" : $"{presencePreview.ActivityType}: {presencePreview.Activity}")</span>
-                <span class="quasar-text quasar-type-caption">Discord limits activity text to 128 characters. Save Bot Settings to apply.</span>
+                <span class="quasar-text quasar-type-caption">Discord limits activity text to 128 characters. Save bot settings to apply.</span>
 
                 <QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary" OnClick="SaveBotSettingsAsync">
-                    Save Bot Settings
+                    Save bot settings
                 </QuasarButton>
             </div>
         </section>
@@ -126,7 +126,7 @@
     <div class="quasar-col-12 quasar-col-lg-8">
         <section class="quasar-panel quasar-pa-4 server-card">
             <div class="quasar-layout quasar-layout-row quasar-align-center quasar-justify-spacebetween quasar-gap-3 quasar-mb-2">
-                <h2 class="quasar-text quasar-type-h6">Per-Server Bindings</h2>
+                <h2 class="quasar-text quasar-type-h6">Per-server bindings</h2>
                 <span class="quasar-text quasar-type-caption">@($"{ServerDefinitions.Count} server(s)")</span>
             </div>
 
@@ -225,7 +225,7 @@
                                                   Label="Death emotes (comma-separated)" />
 
                                     <hr class="quasar-divider quasar-my-1" />
-                                    <h3 class="quasar-text quasar-type-subtitle1">SimSpeed Rules</h3>
+                                    <h3 class="quasar-text quasar-type-subtitle1">SimSpeed rules</h3>
                                     <div class="quasar-grid">
                                         <div class="quasar-col-12 quasar-col-md-4">
                                             <QuasarCheckbox @bind-Value="serverOptions.EnableSimSpeedAlerts" Label="Enable simspeed alerts" />
@@ -307,7 +307,7 @@
 
 <section class="quasar-panel quasar-pa-4 quasar-mt-4">
     <div class="quasar-layout quasar-gap-2">
-        <h2 class="quasar-text quasar-type-h6">Death Message Templates</h2>
+        <h2 class="quasar-text quasar-type-h6">Death message templates</h2>
         <p class="quasar-text quasar-type-body2">
             Edit <span>@_templatePath</span> <QuasarButton Variant="QuasarVariant.Text" OnClick="CopyPathAsync" Size="QuasarSize.Small">Copy path</QuasarButton> for custom per-death-type templates using <code>{victim}</code>, <code>{killer}</code>, and <code>{weapon}</code>.
         </p>
@@ -316,7 +316,7 @@
         </span>
         <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-gap-1">
             <QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary" OnClick="SaveDeathTemplatesAsync">
-                Save Death Templates
+                Save death templates
             </QuasarButton>
             <QuasarButton OnClick="ResetDeathTemplatesAsync">
                 Reset to Defaults
@@ -329,7 +329,7 @@
                 <SummaryContent>
                     <div class="quasar-layout quasar-layout-row quasar-align-center quasar-justify-spacebetween quasar-gap-3 w-100">
                         <div class="quasar-layout quasar-gap-0">
-                            <h3 class="quasar-text quasar-type-subtitle1">Quasar Defaults</h3>
+                            <h3 class="quasar-text quasar-type-subtitle1">Quasar defaults</h3>
                             <span class="quasar-text quasar-type-caption">
                                 One line per template. Press Enter for another line.
                             </span>
@@ -497,7 +497,7 @@ else if (_loaded)
             MaxWidth = QuasarDialogWidth.Large,
         };
 
-        await DialogService.ShowAsync<DiscordConsoleDialog>("Discord Log", options: options);
+        await DialogService.ShowAsync<DiscordConsoleDialog>("Discord log", options: options);
     }
 
     private async Task SaveServerAsync(string uniqueName)

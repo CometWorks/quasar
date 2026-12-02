@@ -180,7 +180,7 @@ All keys live under `Quasar:Updates` in the data directory's `appsettings.json`.
 | `Enabled` | `true` | `QUASAR_UPDATES_ENABLED` | `false` stops Quasar release checks and updates. Magnetar and DS checks still run. |
 | `Owner` | `CometWorks` | `QUASAR_UPDATES_OWNER` | GitHub owner |
 | `Repository` | `quasar` | `QUASAR_UPDATES_REPOSITORY` | GitHub repository |
-| `IncludePrerelease` | `false` | `QUASAR_UPDATES_INCLUDE_PRERELEASE` | Also the **Include prerelease versions** switch |
+| `IncludePrerelease` | `false` | `QUASAR_UPDATES_INCLUDE_PRERELEASE` | Also the **Include prerelease versions** checkbox |
 | `AutoStageWebUpdates` | `true` | `QUASAR_UPDATES_AUTO_STAGE_WEB` | Also the **Automatically stage Quasar updates after checks** box |
 | `AutoApplyUpdates` | `false` | `QUASAR_UPDATES_AUTO_APPLY` | See above |
 | `AutoUpdateUiPlugins` | `false` | `QUASAR_UPDATES_AUTO_UPDATE_UI_PLUGINS` | See above |

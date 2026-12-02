@@ -11,13 +11,12 @@
 @if (_error is not null) { <QuasarInlineNotice Severity="QuasarSeverity.Error" Variant="QuasarInlineNoticeVariant.Text">@_error</QuasarInlineNotice> }
 <div>
     <DashboardPageHeading Section="Operations">
-    <Title>Known Players</Title>
+    <Title>Known players</Title>
     <Description>Known and historical players across servers and clusters. Each cluster appears as one server, regardless of which node hosts a player.</Description>
 </DashboardPageHeading>
 </div>
 
-<div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-justify-spacebetween quasar-gap-2 quasar-mb-4">
-    <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-gap-2">
+<div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-fields quasar-gap-2 quasar-mb-4">
         <QuasarSelect T="string"
                    Label="Server"
                    @bind-Value="_serverFilter"
@@ -44,49 +43,6 @@
                       Label="Search players"
                       Immediate="true"
                       style="min-width: 16rem;" />
-
-        @if (_table?.CanControl == true)
-        {
-        <QuasarButton
-                   StartIcon="@QuasarIcons.DeleteSweep"
-                   Tone="QuasarTone.Error"
-                   OnClick="CleanSelectedServerAsync"
-                   Disabled="@(!CanCleanSelectedServer)">
-            Clean Server
-        </QuasarButton>
-
-        <QuasarButton
-                   StartIcon="@QuasarIcons.DeleteSweep"
-                   Tone="QuasarTone.Error"
-                   OnClick="CleanAllAsync"
-                   Disabled="@(KnownPlayerViews.Count == 0)">
-            Clean All
-        </QuasarButton>
-        }
-    </div>
-
-    @if (_table?.CanControl == true)
-        {
-    <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-gap-2">
-        <QuasarNumberField T="int"
-                         Min="@(System.FormattableString.Invariant($"{_table?.MinDays ?? 1}"))"
-                         Max="@(System.FormattableString.Invariant($"{_table?.MaxDays ?? 3650}"))"
-                         Step="1"
-                         Label="Auto clear after"
-                         Value="_retentionDays"
-                         ValueChanged="@(value => _retentionDays = value)"
-                         Immediate="true"
-                         Hint="days since last seen"
-                         style="width: 11rem;" />
-        <QuasarButton Variant="QuasarVariant.Filled"
-                   Tone="QuasarTone.Primary"
-                   StartIcon="@QuasarIcons.Save"
-                   OnClick="SaveRetentionDaysAsync"
-                   Disabled="@(!_retentionDaysDirty)">
-            Save
-        </QuasarButton>
-    </div>
-    }
 </div>
 
 <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-gap-2 quasar-mb-4">
@@ -123,7 +79,7 @@
                     <QuasarTableColumn Title="Faction" SortBy="new Func<KnownPlayerView, object>(x => x.Record.FactionTag)" />
                     <QuasarTableColumn Title="Role" SortBy="new Func<KnownPlayerView, object>(x => GetRoleLabel(x.Record))" />
                     <QuasarTableColumn Title="Status" SortBy="new Func<KnownPlayerView, object>(x => x.IsOnline)" />
-                    <QuasarTableColumn Title="Last Seen" SortBy="new Func<KnownPlayerView, object>(x => x.Record.LastSeenUtc)" />
+                    <QuasarTableColumn Title="Last seen" SortBy="new Func<KnownPlayerView, object>(x => x.Record.LastSeenUtc)" />
                     <QuasarTableColumn Title="Actions" Class="quasar-actions-column"><span class="quasar-visually-hidden">Actions</span></QuasarTableColumn>
                 </HeaderContent>
                 <RowTemplate>
@@ -165,7 +121,7 @@
                             }
                         </div>
                     </QuasarTableCell>
-                    <QuasarTableCell Label="Last Seen"><span class="quasar-timestamp mono">@(context.Record.LastSeenUtc == default ? "never" : ViewerTime.FormatStacked(context.Record.LastSeenUtc))</span></QuasarTableCell>
+                    <QuasarTableCell Label="Last seen"><span class="quasar-timestamp mono">@(context.Record.LastSeenUtc == default ? "never" : ViewerTime.FormatStacked(context.Record.LastSeenUtc))</span></QuasarTableCell>
                     <QuasarTableCell Label="" Class="quasar-actions-column">
                         @if (context.Record.IsCluster)
                         {
@@ -240,6 +196,41 @@
                     </QuasarTableCell>
                 </RowTemplate>
             </QuasarTable>
+        }
+
+        @if (_table?.CanControl == true)
+        {
+            @* Deleting players is kept apart from the filters, so it isn't clicked by mistake. *@
+            <hr class="quasar-divider" />
+            <h3 class="quasar-text quasar-type-subtitle2">Clean up known players</h3>
+            <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-fields quasar-justify-spacebetween quasar-gap-3">
+                <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-fields quasar-gap-2">
+                    <QuasarNumberField T="int"
+                                       Min="@(System.FormattableString.Invariant($"{_table?.MinDays ?? 1}"))"
+                                       Max="@(System.FormattableString.Invariant($"{_table?.MaxDays ?? 3650}"))"
+                                       Step="1"
+                                       Label="Auto clear after"
+                                       Value="_retentionDays"
+                                       ValueChanged="@(value => _retentionDays = value)"
+                                       Immediate="true"
+                                       Hint="days since last seen"
+                                       style="width: 11rem;" />
+                    <QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary" StartIcon="@QuasarIcons.Save"
+                                  OnClick="SaveRetentionDaysAsync" Disabled="@(!_retentionDaysDirty)">
+                        Save
+                    </QuasarButton>
+                </div>
+                <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-gap-2">
+                    <QuasarButton StartIcon="@QuasarIcons.DeleteSweep" Tone="QuasarTone.Error"
+                                  OnClick="CleanSelectedServerAsync" Disabled="@(!CanCleanSelectedServer)">
+                        Clean selected server
+                    </QuasarButton>
+                    <QuasarButton StartIcon="@QuasarIcons.DeleteSweep" Tone="QuasarTone.Error"
+                                  OnClick="CleanAllAsync" Disabled="@(KnownPlayerViews.Count == 0)">
+                        Clean all
+                    </QuasarButton>
+                </div>
+            </div>
         }
 
 
@@ -397,7 +388,7 @@
                 var confirmed = await DialogService.ShowMessageBoxAsync(
                     "Clean server known players?",
                     $"Remove all saved known players for '{serverName}'? Live players will be recorded again on the next snapshot.",
-                    yesText: "Clean Server",
+                    yesText: "Clean server",
                     cancelText: "Cancel");
                 if (confirmed != true)
                     return;
@@ -421,7 +412,7 @@
                 var confirmed = await DialogService.ShowMessageBoxAsync(
                     "Clean all known players?",
                     "Remove all saved known players from every accessible server? Live players will be recorded again on the next observation.",
-                    yesText: "Clean All",
+                    yesText: "Clean all",
                     cancelText: "Cancel");
                 if (confirmed != true)
                     return;

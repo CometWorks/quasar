@@ -37,7 +37,7 @@ A server card has:
 - **World**, **Host**, **Connect** (click the port to copy the direct connect address) and **Profile**.
 - The health summary or latest supervisor message appears under the card header. When the process is inactive, click a reported error line to open the console at the error. Expand **Live details** for reported restart causes and outcomes.
 - Live metrics: players, sim speed, process CPU, memory, PCU, mods, plugins loaded, uptime. Hover over a yellow **Plugins** count or label to see selected plugins not reported as loaded. If only a count is available, the tooltip directs you to the server logs. Screen readers receive the same description.
-- **Live details** (expand it): **Refresh**, **Save**, a **Broadcast message** box with **Send**, the players table with a **Player actions** menu for **Set role**, **Kick** and **Ban**, **Recent Chat** (the last 12 messages, multi-line messages keep their line breaks) and **Recent Command Results**. The expanded details also list reported Workshop download failures. A process priority warning appears above the metrics until a priority applies; see [Servers](Servers.md#process-priority-and-cpu-affinity).
+- **Live details** (expand it): **Refresh**, **Save**, a **Broadcast message** box with **Send**, the players table with a **Player actions** menu for **Set role**, **Kick** and **Ban**, **Recent chat** (the last 12 messages, multi-line messages keep their line breaks) and **Recent command results**. The expanded details also list reported Workshop download failures. A process priority warning appears above the metrics until a priority applies; see [Servers](Servers.md#process-priority-and-cpu-affinity).
 - **Console** opens the log console (see [Servers](Servers.md#the-server-console)).
 - **Start**, **Stop**, **Restart** and **Kill** buttons (need `CanControlServers`). Their behavior is in [Servers](Servers.md#dashboard-and-server-controls).
 
@@ -47,7 +47,7 @@ When a server crashes or faults, Quasar reads the last 256 KiB of the newest `Sp
 
 ### Problem banner
 
-Above the cards, a banner shows the first server that needs attention: a **Crashed** or **Faulted** server first, then an **Unhealthy** one, then one with a health **Warning**. For crashed and faulted servers it has **Clear Error Status**, which sets the goal Off and returns the server to **Stopped**.
+Above the cards, a banner shows the first server that needs attention: a **Crashed** or **Faulted** server first, then an **Unhealthy** one, then one with a health **Warning**. For crashed and faulted servers it has **Clear error status**, which sets the goal Off and returns the server to **Stopped**.
 
 ### Other panels
 
@@ -55,7 +55,7 @@ Above the cards, a banner shows the first server that needs attention: a **Crash
 - **Simulation speed** charts the last 30 minutes for standalone servers and cluster node slots (1.00x is real time) and links to Analytics. Each cluster line is labeled with the cluster name and slot. Node replacements and restarts share the same slot history; missing samples stay missing. A Quasar restart or update leaves no hole: each server keeps the chart metrics of its last 30 minutes and sends them when it reconnects. Profiler and plugin statistics of that time are not sent again. A hole means the server's simulation did not run, the node was a hot spare, or Quasar was away for more than 30 minutes.
 - **Recent activity** lists the last 5 events: server starts and stops, restarts with their reason, and agent command results. A server that crashed, faulted or failed to start shows its error message in red instead of "Server stopped". Cluster actions come from the saved operation log, with in-progress, completed or failed status, so they remain visible without connected agents and after a page refresh or Quasar restart. A completed start request means the desired state was saved, not that all cluster processes are ready. The chart and cluster activity respect cluster access restrictions. Plugins and their AI agents read the same events with the `activity.recent` operation, optionally for one server or cluster.
   Select a cluster activity row to see its operation type, ID, start time, last update time, and error code when available.
-- **Data Handling Consent** appears until a decision is stored. See [Diagnostics](Diagnostics.md#consent-choices).
+- **Data handling consent** appears until a decision is stored. See [Diagnostics](Diagnostics.md#consent-choices).
 
 ## Analytics
 
@@ -176,7 +176,7 @@ Plugin statistics history is stored per server in `<data dir>/Magnetars/<server>
 
 ### Profiler mode
 
-Expand **Analytics Profiles** to see one row per selected standalone server or cluster node with **Mode**, **Live state** and where the data appears. These controls apply to individual processes. The mode (**Startup and live mode**) is:
+Expand **Analytics profiles** to see one row per selected standalone server or cluster node with **Mode**, **Live state** and where the data appears. These controls apply to individual processes. The mode (**Startup and live mode**) is:
 
 | Option | Value | Fills |
 | --- | --- | --- |
@@ -188,7 +188,7 @@ Changing the mode needs `CanControlServers`. Quasar saves it in the server's `se
 
 ## Players
 
-**Players** (`/players`, heading **Known Players**) lists live and historical players Quasar has observed on standalone servers and clusters, with server, Steam ID, available client metadata, status and last seen time. Each cluster appears as one server, with one entry per player even after moving between nodes. Registry clients determine cluster presence; Quasar collects them every five seconds in the background, without an open browser. Saved history remains after players disconnect, the Gateway becomes unavailable or Quasar restarts, subject to retention and cleanup. Cluster access restrictions still apply. Plugins and their AI agents read a cluster's online players with the `cluster.players` operation, since `players.list` covers standalone servers only. They moderate cluster players with `cluster.players.kick`, `cluster.players.ban`, `cluster.players.unban`, `cluster.players.kick-cooldown.clear` and `cluster.players.promotion.set`, which make the same checks as the cluster row menu below. An admin can undo a ban, unban or role change from the audit log while the Gateway still reports what the action left.
+**Players** (`/players`, heading **Known players**) lists live and historical players Quasar has observed on standalone servers and clusters, with server, Steam ID, available client metadata, status and last seen time. Each cluster appears as one server, with one entry per player even after moving between nodes. Registry clients determine cluster presence; Quasar collects them every five seconds in the background, without an open browser. Saved history remains after players disconnect, the Gateway becomes unavailable or Quasar restarts, subject to retention and cleanup. Cluster access restrictions still apply. Plugins and their AI agents read a cluster's online players with the `cluster.players` operation, since `players.list` covers standalone servers only. They moderate cluster players with `cluster.players.kick`, `cluster.players.ban`, `cluster.players.unban`, `cluster.players.kick-cooldown.clear` and `cluster.players.promotion.set`, which make the same checks as the cluster row menu below. An admin can undo a ban, unban or role change from the audit log while the Gateway still reports what the action left.
 
 - Filters: **Server**, **Type** (All, Online, Offline, Banned, Kick cooldown) and **Search players**.
 - Open the ellipsis at the end of a row for player actions. The menu still opens when the Agent or Gateway is unavailable, with disabled actions and a reason. Cluster messages distinguish a failed connection, stale status, a credential without management scope and a Gateway that does not support player actions. Viewers do not receive moderation menus.
@@ -196,7 +196,7 @@ Changing the mode needs `CanControlServers`. Quasar saves it in the server's `se
 - The cluster row menu needs `ClusterManage`, access to that cluster, fresh Gateway status with management scope and support for the action: **Set role** (None, Scripter, Moderator, SpaceMaster, Admin), **Kick** (online only), **Clear kick cooldown** (active cooldown only), **Ban** or **Unban**. Saved offline players can have their role, ban or cooldown changed. Role changes, kick and ban ask for confirmation. Quasar checks permissions, cluster access and capabilities again after confirmation, then reports the Gateway operation status or error. A stale role revision fails and needs a refresh. Unconfirmed role changes remain in progress while Quasar reconciles the same request, including after a restart.
 - Cluster roles come from the World Authority and survive node movement, player reconnect and cluster restart through its saves and journal. Cooldowns come from Gateway admission, last five minutes and reset on Gateway restart. Clearing one does not unban the player or clear another player's deadline. Older Gateways keep unsupported actions disabled with an update explanation; an unavailable or older World Authority disables role changes while supported admission actions remain usable. Cluster rows show admission state and current node/partition routing when online. The Registry does not supply every standalone metadata field.
 - **Access → Linked accounts** lists Steam/Discord identity links, separately from the Players table. Old code-based links require browser authentication and do not identify players or grant access. With `CanControlServers` you can remove a link. Players can also unlink with `/unlink-accounts` in Discord; relinking requires fresh server authorization. See [Player authentication](AccessControl.md#player-authentication).
-- **Clean Server** and **Clean All** delete saved known players from accessible servers, including cluster history when cluster management is allowed. Players still online are recorded again on the next observation.
+- **Clean up known players**, below the table: **Clean selected server** (the server chosen in the **Server** filter) and **Clean all** delete saved known players from accessible servers, including cluster history when cluster management is allowed. Players still online are recorded again on the next observation.
 - **Auto clear after** removes players not seen for that many days (default 30, range 1 to 3650). Click **Save** next to it (needs `CanControlServers`).
 
 Quasar stores the list in `<data dir>/known-players.json` and the auto-clear setting in `known-player-settings.json`.
@@ -218,6 +218,7 @@ Plugins and their AI agents use the `chat.messages`, `chat.commands`, `chat.send
 ## Entities
 
 **Entities** (`/entities`) lists live world entities of a standalone server or a registered cluster.
+In the table layout, text and action buttons are vertically centered in each row. On narrow screens, each entity appears as a stack of labeled fields.
 
 - Choose **Server / cluster**, **Type** (Grids, Characters, Dropped items, Terrain, Other entities) and optionally **Search name / id / owner**, then press **Refresh**. Each cluster appears once with its configured name. The list does not refresh by itself.
 - Standalone queries return up to 500 entities. A cluster query checks every active node against the Registry and loads all result pages from its connected agents. Shared copies are merged by entity ID into one row. **Node(s)** shows where the entity was observed; viewer buttons use that row's node automatically.
@@ -328,18 +329,18 @@ Subscriptions, the generated VAPID keys and all notification preferences are in 
 
 ## Discord integration
 
-The **Discord** page (`/discord`) configures one Discord bot for all servers and clusters. Viewers see a read-only summary. Changing settings, **Console Logs** and the Discord log download need `CanManageDiscord` (editor or admin).
+The **Discord** page (`/discord`) configures one Discord bot for all servers and clusters. Viewers see a read-only summary. Changing settings, **Console logs** and the Discord log download need `CanManageDiscord` (editor or admin).
 
 ### Bot setup
 
 1. In the Discord Developer Portal, create an application and a bot, and copy the bot token.
 2. Enable **Message Content Intent** for the bot if you use text commands or chat relay. Quasar connects with the Guilds, Guild Messages and Message Content gateway intents.
 3. Invite the bot with the `bot` and `applications.commands` scopes and these permissions: View Channel, Send Messages, Read Message History, Attach Files, Embed Links, and Manage Channels (only for `/faction-channel`).
-4. On the Discord page under **Bot Settings**: check **Enabled**, paste the **Bot token**, enter the **Guild ID** (your Discord server's ID), click **Save Bot Settings**.
+4. On the Discord page under **Bot settings**: check **Enabled**, paste the **Bot token**, enter the **Guild ID** (your Discord server's ID), click **Save bot settings**.
 
 **Use system/environment proxy** (default on) sends Discord API and gateway traffic through the proxy settings of the Quasar process (`HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`, `NO_PROXY`). Clear it to connect directly. Saving reconnects the bot.
 
-The status chip shows the bot state: Disabled, NotConfigured ("Bot token and guild ID required."), Starting, Running or Faulted with the error. **Console Logs** shows the last 256 KiB of `discord.log` and a download button.
+The status chip shows the bot state: Disabled, NotConfigured ("Bot token and guild ID required."), Starting, Running or Faulted with the error. **Console logs** shows the last 256 KiB of `discord.log` and a download button.
 
 ### Bot presence
 
@@ -347,7 +348,7 @@ Under **Bot presence**: **Include all servers** or a selection, one checkbox per
 
 ### Per-server bindings
 
-Expand a server or cluster under **Per-Server Bindings**, fill in channel IDs (right-click a channel in Discord with Developer Mode on to copy its ID) and click **Save settings**. A cluster entry covers the whole cluster across all Hosts.
+Expand a server or cluster under **Per-server bindings**, fill in channel IDs (right-click a channel in Discord with Developer Mode on to copy its ID) and click **Save settings**. A cluster entry covers the whole cluster across all Hosts.
 
 | Field | Default | Purpose |
 | --- | --- | --- |
@@ -366,7 +367,7 @@ Expand a server or cluster under **Per-Server Bindings**, fill in channel IDs (r
 | **Enable log export**, **Enable analytics export** | on | |
 | **Enable death messages**, **Death emotes (comma-separated)** | off | |
 
-A feature only runs when its channel ID is set. **Death Message Templates** at the bottom of the page edits the death message texts, stored in `<data dir>/death-messages.json`.
+A feature only runs when its channel ID is set. **Death message templates** at the bottom of the page edits the death message texts, stored in `<data dir>/death-messages.json`.
 
 ### Text commands
 
@@ -406,7 +407,7 @@ Use the server's unique name, not its display name. Clusters are `cluster:<name>
 
 ### SimSpeed alerts
 
-Under **SimSpeed Rules** (all on by default):
+Under **SimSpeed rules** (all on by default):
 
 | Rule | Settings (default) | Fires when |
 | --- | --- | --- |
@@ -434,7 +435,7 @@ Settings are stored in `<data dir>/branding.json` and uploads in `<data dir>/Bra
 
 - **Charts empty: "No analytics samples match current filters yet."** No server is selected, or the selected servers have no samples in the range. Samples only exist while an agent is connected.
 - **Process CPU above 100%** is normal: 100% is one logical CPU.
-- **Profiler panels stay empty**: the server's profiler mode is Off, or Extensive panels with Simple mode. Check **Analytics Profiles**.
+- **Profiler panels stay empty**: the server's profiler mode is Off, or Extensive panels with Simple mode. Check **Analytics profiles**.
 - **Profiler charts empty after a Quasar restart**: profiler history is memory only.
 - **Discord bot shows NotConfigured**: set both **Bot token** and **Guild ID**, check **Enabled**, save.
 - **Bot online but ignores text commands**: Message Content Intent is off in the Developer Portal, the message is not in the bound **Command channel ID**, or the prefix is missing. Non-admins can only use `help`, `status` and `chat`.
@@ -485,6 +486,7 @@ collisions, limits and the required Magnetar version.
 - `Quasar.Client/Components/ChatView.razor`
 - `Quasar/Services/TextSanitizer.cs`
 - `Quasar.Client/Components/EntitiesView.razor`
+- `Quasar/wwwroot/quasar-ui.css`
 - `Quasar/Services/EntityPresentation.cs`
 - `Quasar/Services/EntityService.cs`
 - `Quasar.Agent/EntityInspector.cs`
