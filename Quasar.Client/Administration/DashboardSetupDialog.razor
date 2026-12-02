@@ -336,6 +336,7 @@
     private async Task DismissAsync() => await RunAsync(async () =>
     {
         if (_state?.Choice == "") await Sdk.RequestAsync<SetupStatus>("setup.choose", new { value = "dismissed" });
+        await JS.InvokeVoidAsync("quasarConfigs.setSessionStorage", DashboardSetupPrompt.DismissedKey, "1");
         Dialog.Close();
     });
     private Task HostedAsync() => RunAsync(async () =>

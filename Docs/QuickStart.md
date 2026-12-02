@@ -176,8 +176,8 @@ and skips the profile-creation step.
 
 ## Import an existing server
 
-Choose **Import Existing Server** from the automatic first-server dialog, or use
-the matching button beside **First Setup Wizard** later, to migrate a stopped
+Choose **Import existing server** from the automatic first-server dialog, or use
+the matching button beside **First setup Wizard** later, to migrate a stopped
 vanilla Dedicated Server or Torch instance:
 
 1. Choose **Vanilla Dedicated Server** or **Torch**. For vanilla, select the
@@ -185,7 +185,7 @@ vanilla Dedicated Server or Torch instance:
    two levels above it). For Torch, select the folder containing `Torch.cfg`;
    Quasar follows its instance path and also recognizes the usual `Instance`
    subfolder.
-2. Choose **Server Folder** to read a folder on the Quasar machine, or **Upload
+2. Choose **Server folder** to read a folder on the Quasar machine, or **Upload
    ZIP** to choose a `.zip` from your PC. Include one server instance with its
    config and `Saves` folder; Torch archives also need `Torch.cfg`. The files can
    be at the ZIP root or inside an enclosing folder. ZIP uploads always copy;
@@ -198,7 +198,7 @@ vanilla Dedicated Server or Torch instance:
 4. Choose transfer categories with the checkboxes: server/world names,
    network and online mode, server options and MOTD, DS `GroupID` whitelist,
    administrators, reserved players, banned players, gameplay settings, mods,
-   and Torch crash-restart behavior. For **Server Folder**, confirm that the source
+   and Torch crash-restart behavior. For **Server folder**, confirm that the source
    server is stopped so its world files stay consistent during import. **Upload
    ZIP** imports the uploaded snapshot and does not show or require this checkbox.
 

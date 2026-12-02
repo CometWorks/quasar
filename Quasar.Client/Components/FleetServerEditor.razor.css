@@ -1,9 +1,3 @@
-.server-editor-dialog-content {
-    max-height: min(75vh, 56rem);
-    overflow-y: auto;
-    padding-right: 0.25rem;
-}
-
 .server-editor-controlled-checkbox input {
     accent-color: var(--quasar-palette-warning);
     cursor: pointer;

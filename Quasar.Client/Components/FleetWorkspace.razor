@@ -142,7 +142,7 @@ else
 }
 @if(Dashboard.UnmanagedAgents.Length>0)
 {
-    <section class="quasar-panel quasar-section"><h2>Unmanaged Agents</h2>
+    <section class="quasar-panel quasar-section"><h2>Unmanaged agents</h2>
     @foreach(var agent in Dashboard.UnmanagedAgents)
     {
         <div class="quasar-agent-details" @key="agent.Id">
@@ -251,7 +251,7 @@ else
             <div id="@Menu(r)" popover="auto" class="quasar-server-menu" style="position-anchor:@("--"+Menu(r))"><strong>@r.DisplayName</strong>
                 @if(Dashboard.ClusterManage){<QuasarIconButton Label="Convert to cluster" ShowLabel="true" Icon="@QuasarIcons.AccountTree" Href="@("servers/"+Uri.EscapeDataString(r.UniqueName)+"/convert-to-cluster")" />}
                 @if(Dashboard.EditServers){
-                    <QuasarIconButton Label="Import World..." ShowLabel="true" ClosePopover="@Menu(r)" Icon="@QuasarIcons.Public" Disabled="@(!r.Importable)" OnClick="@(()=>Navigation.NavigateTo("worlds?server="+Uri.EscapeDataString(r.UniqueName)))" />
+                    <QuasarIconButton Label="Import world..." ShowLabel="true" ClosePopover="@Menu(r)" Icon="@QuasarIcons.Public" Disabled="@(!r.Importable)" OnClick="@(()=>Navigation.NavigateTo("worlds?server="+Uri.EscapeDataString(r.UniqueName)))" />
                     <QuasarIconButton Label="Clone server" ShowLabel="true" ClosePopover="@Menu(r)" Icon="@QuasarIcons.ContentCopy" OnClick="@(()=>Editor(r,true))" />
                     <QuasarIconButton Label="Edit server" ShowLabel="true" ClosePopover="@Menu(r)" Icon="@QuasarIcons.Edit" OnClick="@(()=>Editor(r,false))" />
                     <QuasarIconButton Label="Delete server" Class="quasar-text-error" ShowLabel="true" ClosePopover="@Menu(r)" Icon="@QuasarIcons.Delete" Disabled="@(r.Active||r.Goal!="Off"||_busy)" OnClick="@(()=>ExistingAction(r,true))" /> }
@@ -266,7 +266,7 @@ else
         new QuasarDialogOptions{FullWidth=true,MaxWidth=QuasarDialogWidth.ExtraLarge,CloseOnEscapeKey=true});
     private async Task Editor(FleetRow r,bool clone)
     {
-        var d=await Dialogs.ShowAsync<FleetServerEditor>(clone?"Clone Server":"Edit Server",new QuasarDialogParameters<FleetServerEditor>{{p=>p.UniqueName,r.UniqueName},{p=>p.Clone,clone}},
+        var d=await Dialogs.ShowAsync<FleetServerEditor>(clone?"Clone server":"Edit server",new QuasarDialogParameters<FleetServerEditor>{{p=>p.UniqueName,r.UniqueName},{p=>p.Clone,clone}},
             new QuasarDialogOptions{FullWidth=true,MaxWidth=QuasarDialogWidth.Large,CloseOnEscapeKey=true});
         if(await d.Result is {Canceled:false}) await Changed.InvokeAsync();
     }
@@ -312,7 +312,7 @@ else
             {
                 var p=new QuasarDialogParameters<WorldTemplateFromServerDialog>{{d=>d.DefaultName,$"{r.DisplayName} Snapshot {DateTime.Now:yyyy-MM-dd HHmm}"},
                     {d=>d.DefaultDescription,$"Created from stopped server '{r.UniqueName}'."},{d=>d.WorldPath,paths.World}};
-                var confirm=await Dialogs.ShowAsync<WorldTemplateFromServerDialog>("Create World Template",p,options);
+                var confirm=await Dialogs.ShowAsync<WorldTemplateFromServerDialog>("Create world template",p,options);
                 if(await confirm.Result is not {Canceled:false,Data:WorldTemplateFromServerDialog.TemplateRequest request})return;
                 var name=await JS.InvokeAsync<string>("quasarSdk.uploadJson","quasar.core","fleet.template.create",target,JsonSerializer.Serialize(request, JsonSerializerOptions.Web));
                 Toasts.Add($"World template '{name}' created.",QuasarSeverity.Success); await Changed.InvokeAsync();

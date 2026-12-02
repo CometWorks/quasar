@@ -348,7 +348,7 @@
                                     <li>Generate the token, copy it once, paste it here, save it, then press Check Quasar.</li>
                                 </ol>
                                 <a href="https://github.com/settings/tokens/new"
-                                         target="_blank">
+                                   target="_blank" rel="noopener noreferrer">
                                     Open GitHub classic token page
                                 </a>
                             </div>
@@ -356,7 +356,7 @@
                         <span class="quasar-text quasar-type-caption">
                             Stored encrypted in @_snapshot.Options.CredentialsFile with the same local Data Protection keyring used for the Steam Workshop API key.
                         </span>
-                        <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-gap-2">
+                        <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-fields quasar-gap-2">
                             <QuasarTextField
                                 StartIcon="@QuasarIcons.Key"
                                 InputType="QuasarTextInputType.Password"
@@ -381,11 +381,11 @@
                         </div>
                     </div>
                     <hr class="quasar-divider" />
-                    <QuasarSwitch
-                               Value="_includePrerelease"
-                               ValueChanged="HandleIncludePrereleaseChanged"
-                               Disabled="_busy"
-                               Label="Include prerelease versions" />
+                    <QuasarCheckbox
+                                 Value="_includePrerelease"
+                                 ValueChanged="HandleIncludePrereleaseChanged"
+                                 Disabled="_busy"
+                                 Label="Include prerelease versions" />
                     <QuasarInlineNotice Severity="QuasarSeverity.Warning" Dense="true">
                         Prerelease versions are for testing only and should not be used by regular users.
                     </QuasarInlineNotice>
@@ -594,7 +594,7 @@
         pollingMessage = "Replacing the application and waiting for the new release to pass its health check.",
         successMessage = "Quasar is back. Reloading Updates.",
         timeoutMessage = "Quasar is taking longer than expected. Reloading Updates now.",
-        steps = new[] { "Hand over to the updater", "Stop current Quasar", "Replace and start the new release", "Reload Updates" },
+        steps = new[] { "Hand over to the updater", "Stop current Quasar", "Replace and start the new release", "Reload updates" },
     };
 
     private async Task CheckClusterNowAsync()

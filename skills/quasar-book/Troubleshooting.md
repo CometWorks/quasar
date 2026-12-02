@@ -105,7 +105,7 @@ For a crashed or faulted server, the Dashboard card shows the latest error line 
 
 A server counts as running only after Quasar.Agent inside it connects and sends a snapshot. Until then the card says **Starting** (or **Connecting** for an adopted process) with "Waiting for Quasar.Agent to attach."
 
-How the wait works, per server (editor **Health Policy**, see [Servers](Servers.md#health-checks-and-the-watchdog)):
+How the wait works, per server (editor **Health policy**, see [Servers](Servers.md#health-checks-and-the-watchdog)):
 
 - **Agent startup log inactivity timeout** (default 60 s): if neither the DS log nor the Magnetar info log changed for this long, Quasar gives up: "Quasar.Agent did not attach; startup logs were inactive for 60s."
 - **Agent startup hard limit** (default 600 s, 10 minutes): the absolute limit, even while logs keep changing: "Quasar.Agent did not attach within the 600s hard startup limit."
@@ -133,7 +133,7 @@ If Quasar itself stays down, a server that had connected keeps running and its a
 - **Stays Stopped with "Managed SteamCMD, Magnetar, and Dedicated Server runtime are still preparing."**: the managed runtime is still downloading or failed. Watch the **Managed Runtime** panel on the Dashboard and click **Retry** on a failed row. See [Updates](Updates.md#managed-runtime-warmup).
 - **Faulted right after Start**: the card shows the reason, for example "World save required." or the oxygen guard message. The full table is in [Servers](Servers.md#launch-failures-that-fault-a-server).
 - **Faulted with "More than one plugin hub lists ..."**: two plugin hubs list a plugin the profile selects, or a compatibility plugin Magnetar loads by itself. Remove it from one hub, or remove a hub. See [Plugins](Plugins.md#two-hubs-with-the-same-plugin-id).
-- **Crashes, restarts, and ends Faulted with "Process exited with code N. Restart attempt limit (3) reached."**: the server crashes within a minute of each start. Read the DS log and the Magnetar info log of the last run. Quasar does not retry a Faulted server; click **Start** after fixing the cause, or **Clear Error Status**.
+- **Crashes, restarts, and ends Faulted with "Process exited with code N. Restart attempt limit (3) reached."**: the server crashes within a minute of each start. Read the DS log and the Magnetar info log of the last run. Quasar does not retry a Faulted server; click **Start** after fixing the cause, or **Clear error status**.
 - **"Start failed: process exited with code N before the world was ready"**: the DS gave up loading the world and exited on its own. Quasar treats it like a crash: it restarts within the restart budget, then ends **Faulted** with "... Restart attempt limit (3) reached.", or **Crashed** when **Restart on crash** is off. The card shows the error line from the DS log, usually right above "Session can not start" in it. "Unable to download mods" means a Workshop mod of the world couldn't be downloaded; without Steam (DirectTransport, for example) turn on **Disable implicit Magnetar mod load** so Magnetar doesn't add its MagnetarMod companion to the world. Fix the cause, then click **Start**.
 - **High process priority shows a warning and does nothing on Linux**: install or reinstall `/usr/local/bin/quasar-renice`. See [Servers](Servers.md#process-priority-and-cpu-affinity).
 - **Restarts with cause "Health policy"**: health went Unhealthy (stale heartbeat, low simulation frame rate, agent disconnected). The health summary on the card says which. See [Servers](Servers.md#health-checks-and-the-watchdog).
@@ -189,7 +189,7 @@ See [Updates](Updates.md#dedicated-server-updates) and [Servers](Servers.md#mana
 
 ## Workshop mods fail to download
 
-- The card says "Mod download failure reported by server output." and **Live details** lists the failing lines. They clear at the next start or with **Clear Error Status**.
+- The card says "Mod download failure reported by server output." and **Live details** lists the failing lines. They clear at the next start or with **Clear error status**.
 - Before every start Quasar repairs the server's `appworkshop_244850.acf` cache manifest. Entries for missing content are removed so Steam downloads only those items. An unreadable manifest is moved to `WorkshopCacheQuarantine/` in the DS app-data folder, and Steam rebuilds it. The Quasar log says "Repaired inconsistent Steam Workshop cache for server ..." or "Quarantined invalid Steam Workshop manifest for server ...".
 
 See [Servers](Servers.md#steam-workshop-mods).

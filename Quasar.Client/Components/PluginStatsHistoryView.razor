@@ -11,7 +11,7 @@
     <Description>Stored plugin statistics of one row label, for example one player's Steam ID. A cluster has one history for all of its nodes.</Description>
 </DashboardPageHeading>
 
-<div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-gap-2 quasar-mb-4">
+<div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-fields quasar-gap-2 quasar-mb-4">
     <div style="flex: 1 1 200px; min-width: 200px;">
         <QuasarSelect T="string" Label="Server or cluster" Value="_source" ValueChanged="SourceChanged">
             @foreach (var source in _sources)

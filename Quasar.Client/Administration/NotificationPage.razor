@@ -5,12 +5,23 @@
 <PageTitle>Notifications</PageTitle>
 
 <div class="quasar-stack">
-    <h1>Notifications</h1>
-    <p>
-        CometWorks announcements, Nebula billing requests and updates, Quasar and cluster updates, plus optional UI plugin updates and instance health alerts. Open a notice to review its details.
-    </p>
+    <DashboardPageHeading Section="Settings">
+        <Title>Notifications</Title>
+        <Description>CometWorks announcements, Nebula billing requests and updates, Quasar and cluster updates, plus optional UI plugin updates and instance health alerts. Open a notice to review its details.</Description>
+    </DashboardPageHeading>
     <p class="quasar-muted quasar-caption">CometWorks announcements appear while current data-handling consent is YES and diagnostic reports are enabled in Security. Browser push uses this browser's existing subscription.</p>
-    <section class="quasar-pa-4 quasar-panel quasar-section">
+    @if (CurrentNotices.Length == 0)
+    {
+        <div class="quasar-notice quasar-notice-info" role="status">No notifications.</div>
+    }
+    else
+    {
+        @foreach (var notice in CurrentNotices)
+        {
+            <DashboardNotificationCard Notice="notice" @key="notice.Key" />
+        }
+    }
+    <section class="quasar-panel quasar-section">
         <div class="quasar-stack">
             <h2>Browser push notifications</h2>
             <p>@(!Push.Checked ? "Checking this browser…" : Push.Enabled ? "Push notifications are enabled on this browser." : "Push notifications are not enabled on this browser.")</p>
@@ -36,7 +47,7 @@
             }
         </div>
     </section>
-    <section class="quasar-pa-4 quasar-panel quasar-section">
+    <section class="quasar-panel quasar-section">
         <div class="quasar-stack">
             <h2>Notification preferences</h2>
             <p>Choose which update and instance notices appear here, in the bell, and in browser push. Preferences apply to your account across browsers. Instance alerts are off by default, except servers that need an admin.</p>
@@ -49,7 +60,7 @@
                         <label class="quasar-check"><input type="checkbox" @bind="_preferences.Crashes" />Instance crashes and failures (including automatic crash recovery)</label>
                         <label class="quasar-check"><input type="checkbox" @bind="_preferences.HealthRestarts" />Restarts caused by health checks or agent attach failures</label>
                         <label class="quasar-check"><input type="checkbox" @bind="_preferences.NeedsAttention" />Servers that need an admin: a stop that isn't finishing, or health restarts paused after repeated failures</label>
-                        <div class="quasar-detail-metrics">
+                        <div class="quasar-detail-metrics quasar-alert-thresholds">
                             <div class="quasar-detail-metric">
                                 <label class="quasar-check"><input type="checkbox" @bind="_preferences.LowSimSpeed" />Low simulation speed</label>
                                 <label class="quasar-field"><span>Alert below simulation speed</span><input type="number" @bind="_preferences.SimSpeedThreshold" min="0.001" max="1" step="any" required disabled="@(!_preferences.LowSimSpeed)" /></label>
@@ -89,17 +100,6 @@
             }
         </div>
     </section>
-    @if (CurrentNotices.Length == 0)
-    {
-        <div class="quasar-notice quasar-notice-info" role="status">No notifications.</div>
-    }
-    else
-    {
-        @foreach (var notice in CurrentNotices)
-        {
-            <DashboardNotificationCard Notice="notice" @key="notice.Key" />
-        }
-    }
 </div>
 
 @code {

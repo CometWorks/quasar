@@ -4,7 +4,7 @@ This page covers standalone managed servers in Quasar: what a server is made of,
 
 The **Dedicated servers** panel lists standalone servers and clusters. Its toolbar shows how many servers match the filters out of the total. The **Game port** column shows the port players connect to. For a cluster it is the port of the deployed Steam listener, not the Gateway administration URL, and **Unknown** when Quasar can't tell. Search and sorting use the game port.
 
-The browser streams world ZIP uploads through the dashboard SDK. A hosted panel uses its direct connection when available and the Nebula tunnel otherwise. **Read World** validates the save and shows its settings and mods. Selecting **Import and select save** publishes the reviewed files to the stopped server. Closing the form discards unused staging. If you leave a reviewed import idle for 15 minutes, read the world again.
+The browser streams world ZIP uploads through the dashboard SDK. A hosted panel uses its direct connection when available and the Nebula tunnel otherwise. **Read world** validates the save and shows its settings and mods. Selecting **Import and select save** publishes the reviewed files to the stopped server. Closing the form discards unused staging. If you leave a reviewed import idle for 15 minutes, read the world again.
 
 ## What a managed server is
 
@@ -36,21 +36,23 @@ Each server has a stable **Server ID** (internally `UniqueName`). It is also the
 | `ManagedRuntime/Tools/SpaceEngineersDedicatedServer/` | Managed DS install (shared by all servers). |
 | `ManagedRuntime/Tools/Magnetar/` | Managed Magnetar install (shared by all servers). |
 
-The server editor's **Paths** section can override the DS app-data path, Magnetar app-data path, saves path and rendered DS config path. Blank means the managed default above. Relative values resolve from `<quasar-root>`. Absolute values stay where they are when the Quasar root moves. **Use Managed Defaults** clears the overrides in the editor only; it does not copy or delete files.
+The server editor's **Paths** section can override the DS app-data path, Magnetar app-data path, saves path and rendered DS config path. Blank means the managed default above. Relative values resolve from `<quasar-root>`. Absolute values stay where they are when the Quasar root moves. **Use managed defaults** clears the overrides in the editor only; it does not copy or delete files.
 
 ## Creating a server
 
-On the **Dashboard** or **Servers** page, click **New server** and choose **Single Magnetar** to open the **Create Server** dialog. Choose **Cluster** instead to open [guided cluster setup](ClusterSetup.md). Each choice is shown only when your role permits that action. On Windows the **Cluster** button is disabled: "Cluster setup requires Quasar running on Linux. Use Single Magnetar on Windows." Other entry points: **Import server** on the Dashboard imports an existing vanilla DS or Torch install from a folder on the Quasar machine or a ZIP on your PC (only its required config and world files transfer) (see [First setup](FirstSetup.md)), and **Clone server** in a server's menu copies an existing server.
+On the **Dashboard** or **Servers** page, click **New server** and choose **Single Magnetar** to open the **Create server** dialog. Choose **Cluster** instead to open [guided cluster setup](ClusterSetup.md). Each choice is shown only when your role permits that action. On Windows the **Cluster** button is disabled: "Cluster setup requires Quasar running on Linux. Use Single Magnetar on Windows." Other entry points: **Import server** on the Dashboard imports an existing vanilla DS or Torch install from a folder on the Quasar machine or a ZIP on your PC (only its required config and world files transfer) (see [First setup](FirstSetup.md)), and **Clone server** in a server's menu copies an existing server.
+
+To create a stopped standalone server from a save folder or ZIP, open **Worlds > Import world to server...** and choose **New server**. The wizard lets you review the server identity, port, save and profile before creating it. See [direct world import](ConfigProfiles.md#importing-a-world-directly-to-a-server).
 
 The editor uses the Quasar host's OS, logical processor count and filesystem for runtime choices, CPU affinity and save folders. If someone changes the server while its editor is open, reopen it before saving. An ordinary edit records the prior definition for undo.
 
-When cloning, **Keep Save** uses the target save selected in the editor. **Copy World** stages an independent copy from the stopped source or its latest Space Engineers backup while running. Replacing an existing target save requires confirmation. Quasar checks the requested server ID, port and selected world again before publishing the clone.
+When cloning, **Keep save** uses the target save selected in the editor. **Copy world** stages an independent copy from the stopped source or its latest Space Engineers backup while running. Replacing an existing target save requires confirmation. Quasar checks the requested server ID, port and selected world again before publishing the clone.
 
 Required fields:
 
 - **Server ID**: letters, numbers, underscore and hyphen only. Must be unique. Error: "Only letters, numbers, underscore, and hyphen are allowed." or "A server named '...' already exists."
 - **Configuration profile**: error "Configuration profile required." The **+** button next to it creates a profile without leaving the dialog.
-- **World save**: a folder name inside the saves path that contains `Sandbox.sbc`. **Create From Template** copies a world template into a new save folder (see [Config profiles](ConfigProfiles.md#creating-a-world-save-from-a-template)). Errors: "World save required.", "World save must be a folder name, not a path.", "Selected world save not found. Create it from a template first.", "Selected world save is missing Sandbox.sbc."
+- **World save**: a folder name inside the saves path that contains `Sandbox.sbc`. **Create from template** copies a world template into a new save folder (see [Config profiles](ConfigProfiles.md#creating-a-world-save-from-a-template)). Errors: "World save required.", "World save must be a folder name, not a path.", "Selected world save not found. Create it from a template first.", "Selected world save is missing Sandbox.sbc."
 
 Other identity fields:
 
@@ -68,9 +70,9 @@ New servers start with the goal **Off**. Nothing launches until you click **Star
 
 - **Edit server** (server menu, three dots) opens the same editor. Saving writes `server.json` and a history copy. Most changes apply on the next start or restart.
 - Renaming the **Server ID** requires a stopped server ("Stop the server before renaming it."). Quasar moves `Magnetars/<old ID>` to `Magnetars/<new ID>`. It fails if the target folder already exists.
-- **Clone server** creates `<ID>-copy` (or `-copy-2` and so on), picks the next free port from 27016 upward, clears all path overrides and the world save, and sets the goal Off. After the editor, Quasar asks "Clone world state?": **Copy World** copies the source world into the clone; **Keep Save** uses the save chosen in the editor. If the source is running, Quasar copies the newest Space Engineers `Backup` snapshot of the world instead of the live folder, and fails if none exists.
+- **Clone server** creates `<ID>-copy` (or `-copy-2` and so on), picks the next free port from 27016 upward, clears all path overrides and the world save, and sets the goal Off. After the editor, Quasar asks "Clone world state?": **Copy world** copies the source world into the clone; **Keep save** uses the save chosen in the editor. If the source is running, Quasar copies the newest Space Engineers `Backup` snapshot of the world instead of the live folder, and fails if none exists.
 - **Delete server** requires a stopped server ("Stop the server before deleting its definition."). It archives `server.json` into `History/` as `<timestamp>-deleted.json` and removes the server from Quasar. Quasar does **not** delete `Magnetars/<Server ID>/`; world saves, config and logs stay on disk. Delete that folder yourself to free the space. A new server with the same Server ID reuses whatever is left in that folder.
-- **Import World...** (server menu or Worlds > Server worlds) copies a folder/ZIP directly into a new save, selects it and retains the previous world. Requires an inactive server with goal Off. See [direct world import](ConfigProfiles.md#importing-a-world-directly-to-a-server).
+- **Import world...** (server menu or Worlds > Server worlds) copies a folder/ZIP directly into a new save, selects it and retains the previous world. Requires an inactive server with goal Off. See [direct world import](ConfigProfiles.md#importing-a-world-directly-to-a-server).
 - **Create world template** (server menu) needs a stopped server with goal Off. See [Config profiles](ConfigProfiles.md#world-templates).
 - **Convert to cluster** is described in [Clusters](Clusters.md).
 
@@ -115,7 +117,7 @@ A reconcile loop runs every 2 seconds and moves each server toward its goal: goa
 
 Because the goal is saved, Quasar starts every server whose goal is On when Quasar itself starts, for example after a host reboot.
 
-`Crashed` and `Faulted` are not retried by the reconcile loop. Click **Start** after fixing the cause, or use **Clear Error Status** on the Dashboard problem banner. Clearing sets the goal Off, resets the restart counters and mod-download failure messages, and returns the server to `Stopped`.
+`Crashed` and `Faulted` are not retried by the reconcile loop. Click **Start** after fixing the cause, or use **Clear error status** on the Dashboard problem banner. Clearing sets the goal Off, resets the restart counters and mod-download failure messages, and returns the server to `Stopped`.
 
 ### Graceful stop and save
 
@@ -167,7 +169,7 @@ Cluster nodes don't use this; the cluster has its own lifecycle provider.
 
 ## Crash detection and automatic restart
 
-These settings are in the server editor's **Restart Policy** section:
+These settings are in the server editor's **Restart policy** section:
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
@@ -212,7 +214,7 @@ While the managed runtime is not ready, Start is refused with "Managed SteamCMD,
 
 ## Health checks and the watchdog
 
-Settings are in the editor's **Health Policy** section:
+Settings are in the editor's **Health policy** section:
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
@@ -239,7 +241,7 @@ What happens then, with **Auto-restart when unhealthy** on and the goal On:
 
 - During `Starting`, Quasar kills the process, waits the retry delay and launches again ("Quasar.Agent attach timed out (1/3). Retrying in 5s."). After the last attempt the server becomes `Faulted`.
 - During `Running`, Quasar does a graceful restart with cause "Health policy", which saves first (see [Graceful stop and save](#graceful-stop-and-save)). It does this at most once per 30 seconds (or per restart delay, if longer). When the agent is connected, the restart reason is also written to the server's Magnetar `info_*.log`.
-- After 3 health-policy restarts of a server within 30 minutes, Quasar pauses them for that server instead of restarting again. The server keeps running, its health message adds "Automatic health restarts are paused until an admin restarts or stops this server.", and admins get a needs-an-admin notice. A manual **Restart**, a **Stop** or **Kill**, or **Clear Error Status** resumes them. The count and the pause reset when Quasar restarts.
+- After 3 health-policy restarts of a server within 30 minutes, Quasar pauses them for that server instead of restarting again. The server keeps running, its health message adds "Automatic health restarts are paused until an admin restarts or stops this server.", and admins get a needs-an-admin notice. A manual **Restart**, a **Stop** or **Kill**, or **Clear error status** resumes them. The count and the pause reset when Quasar restarts.
 - While Quasar itself is shutting down, it starts and restarts nothing. The agents disconnect as Quasar goes down, so a server can show `Unhealthy` ("Quasar.Agent disconnected.") for a moment, but that doesn't count as a failed server. A server that exits in that time isn't restarted either; Quasar handles it on its next start according to the goal.
 
 To turn health monitoring off for the whole Quasar instance, set `Quasar:DisableServerHealthMonitoring` to `true` or `QUASAR_DISABLE_SERVER_HEALTH_MONITORING=true`. New servers then also start with both health checkboxes off.
@@ -346,7 +348,7 @@ Before every start Quasar checks the server's Steam Workshop manifest `appworksh
 
 On the **Configs** page, Mods tab, **Steam Workshop** panel:
 
-- **Add API Key** / **Update API Key** opens **Steam Workshop API Key**. Get a key at `https://steamcommunity.com/dev/apikey`. Quasar needs it for Workshop search, **Popular Mods**, **Auto Sort Dependencies** and the automatic dependency check. Looking up mod names works without it.
+- **Add API Key** / **Update API Key** opens **Steam Workshop API Key**. Get a key at `https://steamcommunity.com/dev/apikey`. Quasar needs it for Workshop search, **Popular mods**, **Auto sort dependencies** and the automatic dependency check. Looking up mod names works without it.
 - **Add SteamCMD account** / **Update SteamCMD account** opens **SteamCMD account** (Steam account name and password; **Remove account** clears it). Quasar uses this account only when its own SteamCMD downloads Workshop items and an item cannot be downloaded anonymously. Steam Guard may require an interactive SteamCMD login first. Standalone servers download mods through the DS and do not use this account.
 
 Quasar stores both in `<quasar-root>/steam-workshop.json`, encrypted with the Data Protection keyring in `<quasar-root>/DataProtection-Keys`. On Linux the file is restricted to owner read/write (0600).
@@ -497,6 +499,7 @@ collisions, limits and the required Magnetar version.
 - `Quasar/Services/ServerWorldImportApi.cs`
 - `Quasar/Services/WorldSaveFiles.cs`
 - `Quasar.Client/Components/WorldImportForm.razor`
+- `Quasar.Client/Components/WorldImportDialog.razor`
 - `Quasar.Agent/PlayerCommands.cs`
 - `Quasar.Agent/AdminPlugin.cs`
 - `Docs/PlayerAuthentication.md`

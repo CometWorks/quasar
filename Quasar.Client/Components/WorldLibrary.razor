@@ -9,10 +9,10 @@
 
 <DashboardPageHeading Section="Configuration">
     <Title>Worlds</Title>
-    <Description>Import a save into an existing server or manage reusable starting worlds.</Description>
+    <Description>Import a save into a new or existing server, or manage reusable starting worlds.</Description>
     <Actions>
         @if (_data?.EditServers == true)
-        { <button type="button" class="quasar-button quasar-button-primary" @onclick="ChooseServer"><QuasarIcon Icon="@QuasarIcons.Public" />Import World to Server...</button> }
+        { <button type="button" class="quasar-button quasar-button-primary" @onclick="@(() => OpenImportAsync())"><QuasarIcon Icon="@QuasarIcons.Public" />Import world to server...</button> }
         <button type="button" class="quasar-button" @onclick="RefreshAsync" disabled="@_loading">Refresh</button>
     </Actions>
 </DashboardPageHeading>
@@ -20,23 +20,16 @@
 @if (_loading) { <QuasarProgress Label="Loading worlds" Indeterminate="true" /> }
 @if (_data is { } data)
 {
-    @if (_chooseServer && data.EditServers)
-    {
-        <QuasarSelect T="string" Label="Target server" ValueChanged="SelectServer">
-            @foreach (var s in data.Servers)
-            { <QuasarSelectItem Value="@s.Id" Disabled="@(!s.Importable)">@s.Name (@s.State)</QuasarSelectItem> }
-        </QuasarSelect>
-    }
     @if (_form)
     {
-        <WorldImportForm @key="_formKey" Inventory="data" Server="_server" Existing="_template" ProfileOnly="_profileOnly"
+        <WorldImportForm @key="_formKey" Inventory="data" Existing="_template" ProfileOnly="_profileOnly"
                          TemplateOnly="@(_template is not null && !_profileOnly)" Saved="OnSavedAsync" Closed="Close" />
     }
     <QuasarTabs @bind-ActiveIndex="_tab">
         <QuasarTabPanel Title="Server worlds" Icon="@QuasarIcons.Dns" Class="worlds-tab-content">
             <section class="quasar-panel quasar-pa-4">
                 <h2 class="quasar-text quasar-type-h6">Server worlds</h2>
-                <p>Each standalone server selects its own save. Importing selects a new save and keeps the previous save on disk. Cluster worlds use the cluster deployment flow.</p>
+                <p class="quasar-mb-3">Each standalone server selects its own save. Importing selects a new save and keeps the previous save on disk. Cluster worlds use the cluster deployment flow.</p>
                 <QuasarTable T="WorldServer" Items="data.Servers" Dense="true" Hover="true" NarrowLayout="QuasarTableNarrowLayout.Stack" Breakpoint="QuasarBreakpoint.Small" ShowPager="false">
                     <HeaderContent><QuasarTableColumn Title="Server" /><QuasarTableColumn Title="Selected save" /><QuasarTableColumn Title="Configuration profile" /><QuasarTableColumn Title="Status / goal" /><QuasarTableColumn Title="Actions" /></HeaderContent>
                     <RowTemplate>
@@ -48,12 +41,12 @@
                             @if (data.EditServers)
                             {
                                 <span title="@(context.Importable ? "Import a save folder or ZIP" : "Stop the server and set its goal Off; wait for any backup, restore or import")">
-                                    <button type="button" class="quasar-button" disabled="@(!context.Importable)" @onclick="@(() => Open(context, null, false))">Import World...</button>
+                                    <button type="button" class="quasar-button" disabled="@(!context.Importable)" @onclick="@(() => OpenImportAsync(context.Id))">Import world...</button>
                                 </span>
                             }
                         </QuasarTableCell>
                     </RowTemplate>
-                    <EmptyContent><p class="quasar-pa-4">Create a standalone server from Dashboard before importing a world into it.</p></EmptyContent>
+                    <EmptyContent><p class="quasar-pa-4">No standalone servers yet.</p></EmptyContent>
                 </QuasarTable>
             </section>
         </QuasarTabPanel>
@@ -61,7 +54,7 @@
             <section class="quasar-panel quasar-pa-4">
                 <div class="quasar-panel-heading">
                     <h2 class="quasar-text quasar-type-h6">Reusable templates</h2>
-                    @if (data.EditConfigs) { <button type="button" class="quasar-button quasar-button-primary" @onclick="@(() => Open(null, null, false))">Add Template...</button> }
+                    @if (data.EditConfigs) { <button type="button" class="quasar-button quasar-button-primary" @onclick="@(() => OpenTemplate(null, false))">Add template...</button> }
                 </div>
                 <p class="quasar-text quasar-type-body2 quasar-mb-4">Use a predefined world, a completed save folder or a ZIP to create a reusable starting world.</p>
                 <QuasarTable T="WorldTemplate" Items="data.Templates" Dense="true" Hover="true" ShowPager="false">
@@ -84,8 +77,8 @@
                             @if (data.EditConfigs)
                             {
                                 <div class="quasar-layout quasar-layout-row quasar-align-center quasar-gap-0">
-                                    <QuasarIconButton Label="Create config profile from world settings" Icon="@QuasarIcons.SettingsApplications" Disabled="@(!context.Exists)" OnClick="@(() => Open(null, context, true))" />
-                                    <QuasarIconButton Label="Clone template" Icon="@QuasarIcons.ContentCopy" Disabled="@(!context.Exists)" OnClick="@(() => Open(null, context, false))" />
+                                    <QuasarIconButton Label="Create config profile from world settings" Icon="@QuasarIcons.SettingsApplications" Disabled="@(!context.Exists)" OnClick="@(() => OpenTemplate(context, true))" />
+                                    <QuasarIconButton Label="Clone template" Icon="@QuasarIcons.ContentCopy" Disabled="@(!context.Exists)" OnClick="@(() => OpenTemplate(context, false))" />
                                     <QuasarIconButton Label="Delete template" Icon="@QuasarIcons.Delete" Class="quasar-tone-error" OnClick="@(() => DeleteAsync(context))" />
                                 </div>
                             }
@@ -102,17 +95,23 @@
     [Parameter] public string? ImportServer { get; set; }
     [Parameter] public bool AddTemplate { get; set; }
     private WorldInventory? _data;
-    private WorldServer? _server;
     private WorldTemplate? _template;
-    private bool _form, _profileOnly, _chooseServer, _loading, _deleting;
+    private bool _form, _profileOnly, _loading, _deleting, _importOpen, _openedLinkedImport;
     private int _tab, _formKey;
     private string? _error;
 
     protected override async Task OnInitializedAsync()
     {
         await RefreshAsync();
-        if (AddTemplate && _data?.EditConfigs == true) { _tab = 1; Open(null, null, false); }
-        else if (ImportServer is not null && _data?.EditServers == true) SelectServer(ImportServer);
+        if (AddTemplate && _data?.EditConfigs == true) { _tab = 1; OpenTemplate(null, false); }
+    }
+
+    protected override Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (ImportServer is null || AddTemplate || _loading || _data is null || _openedLinkedImport)
+            return Task.CompletedTask;
+        _openedLinkedImport = true;
+        return OpenImportAsync(ImportServer);
     }
 
     private async Task RefreshAsync()
@@ -122,23 +121,41 @@
         try
         {
             _data = await Sdk.RequestAsync<WorldInventory>("worlds.inventory");
-            if (_form && (_server is null ? !_data.EditConfigs : !_data.EditServers)) Close();
+            if (_form && !_data.EditConfigs) Close();
             _error = null;
         }
         catch (JSException error) { Close(); _data = null; _error = error.Message; }
         finally { _loading = false; }
     }
 
-    private void Open(WorldServer? server, WorldTemplate? template, bool profile)
-    { _chooseServer = false; _server = server; _template = template; _profileOnly = profile; _form = true; ++_formKey; }
-    private void Close() { _form = false; _chooseServer = false; }
-    private void ChooseServer() { Close(); _chooseServer = true; }
+    private void OpenTemplate(WorldTemplate? template, bool profile)
+    { _template = template; _profileOnly = profile; _form = true; ++_formKey; }
+    private void Close() => _form = false;
 
-    private void SelectServer(string id)
+    private async Task OpenImportAsync(string? id = null)
     {
-        var server = _data?.Servers.FirstOrDefault(s => s.Id == id && s.Importable);
-        if (server is not null) Open(server, null, false);
-        else _error = "Stop the selected server and set its goal Off before importing.";
+        if (_data is not { EditServers: true } inventory || _importOpen) return;
+        if (id is not null && !inventory.Servers.Any(s => s.Id == id && s.Importable))
+        {
+            _error = "Stop the selected server and set its goal Off before importing.";
+            StateHasChanged();
+            return;
+        }
+
+        _importOpen = true;
+        try
+        {
+            var dialog = await Dialogs.ShowAsync<WorldImportDialog>("Import world to server",
+                new QuasarDialogParameters<WorldImportDialog> { { d => d.Inventory, inventory }, { d => d.ServerId, id } },
+                new QuasarDialogOptions { FullWidth = true, MaxWidth = QuasarDialogWidth.Medium, BackdropClick = false, CloseOnEscapeKey = false });
+            if (await dialog.Result is { Canceled: false, Data: WorldSaved saved })
+            {
+                _tab = 0;
+                await OnSavedAsync(saved);
+                StateHasChanged();
+            }
+        }
+        finally { _importOpen = false; }
     }
 
     private async Task OnSavedAsync(WorldSaved saved)

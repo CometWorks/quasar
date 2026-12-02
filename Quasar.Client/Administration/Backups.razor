@@ -318,14 +318,14 @@ else
                 <p class="quasar-text quasar-type-body2">
                     Folder: <code>@_snapshot.Directory.ResolvedDirectory</code> <QuasarIconButton Label="Copy folder" Icon="@QuasarIcons.ContentCopy" OnClick="@(() => CopyAsync(_snapshot.Directory.ResolvedDirectory))" />
                 </p>
-                <div class="quasar-grid">
+                <div class="quasar-grid quasar-align-fields">
                     <div class="quasar-col-12 quasar-col-md-7">
                         <QuasarTextField @bind-Value="_backupDirectoryDraft"
                                       Label="Backup folder"
                                       Disabled="@BackupDirectoryEditorDisabled"
                                       Hint="Leave empty for the default install-root Backups folder. Relative paths resolve under the Quasar install directory." />
                     </div>
-                    <div class="quasar-col-12 quasar-col-md-5 quasar-d-flex quasar-align-center quasar-justify-end">
+                    <div class="quasar-col-12 quasar-col-md-5 quasar-d-flex quasar-align-start quasar-justify-end">
                         <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-justify-flexend quasar-gap-1">
                             <QuasarButton
                                        StartIcon="@QuasarIcons.FolderOpen"

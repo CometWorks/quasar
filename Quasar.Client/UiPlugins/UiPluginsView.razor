@@ -90,7 +90,7 @@ else
         <div class="quasar-col-12 quasar-col-md-3">
             <section class="quasar-panel quasar-pa-4" style="height:100%">
                 <div class="quasar-layout quasar-gap-1">
-                    <h3 class="quasar-text quasar-type-subtitle2">Load Errors</h3>
+                    <h3 class="quasar-text quasar-type-subtitle2">Load errors</h3>
                     <h2 class="quasar-text quasar-type-h4">@State.LoadErrors.Count</h2>
                     <span class="quasar-text quasar-type-caption quasar-text-secondary">Startup failures</span>
                 </div>
@@ -108,7 +108,7 @@ else
         <div class="quasar-col-12 quasar-col-md-3">
             <section class="quasar-panel quasar-pa-4" style="height:100%">
                 <div class="quasar-layout quasar-gap-1">
-                    <h3 class="quasar-text quasar-type-subtitle2">Nav Items</h3>
+                    <h3 class="quasar-text quasar-type-subtitle2">Nav items</h3>
                     <h2 class="quasar-text quasar-type-h4">@State.NavItems.Count</h2>
                     <span class="quasar-text quasar-type-caption quasar-text-secondary">Plugin links</span>
                 </div>
@@ -119,7 +119,7 @@ else
     <section class="quasar-panel quasar-pa-4">
         <div class="quasar-layout quasar-gap-3">
             <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-justify-spacebetween quasar-gap-3">
-                <h2 class="quasar-text quasar-type-h6">Safe Boot</h2>
+                <h2 class="quasar-text quasar-type-h6">Safe boot</h2>
                 <div class="quasar-layout quasar-layout-row quasar-gap-1">
                     <QuasarButton
                                StartIcon="@QuasarIcons.Shield"
@@ -336,7 +336,7 @@ else
     {
         <section class="quasar-panel quasar-pa-4">
             <div class="quasar-layout quasar-gap-2">
-                <h2 class="quasar-text quasar-type-h6">Load Errors</h2>
+                <h2 class="quasar-text quasar-type-h6">Load errors</h2>
                 @foreach (var error in State.LoadErrors)
                 {
                     <QuasarInlineNotice Severity="QuasarSeverity.Error">
@@ -349,7 +349,7 @@ else
 
     <section class="quasar-panel quasar-pa-4">
         <div class="quasar-layout quasar-gap-2">
-            <h2 class="quasar-text quasar-type-h6">Loaded Plugins</h2>
+            <h2 class="quasar-text quasar-type-h6">Loaded plugins</h2>
             @if (State.LoadedPlugins.Count == 0)
             {
                 <QuasarInlineNotice Severity="QuasarSeverity.Info">
@@ -364,7 +364,7 @@ else
                         <QuasarTableColumn Title="ID" />
                         <QuasarTableColumn Title="Version" />
                         <QuasarTableColumn Title="Entry" />
-                        <QuasarTableColumn Title="Static Assets" />
+                        <QuasarTableColumn Title="Static assets" />
                         <QuasarTableColumn Title="Stylesheets" />
                         <QuasarTableColumn Title="Actions" Class="quasar-actions-column"><span class="quasar-visually-hidden">Actions</span></QuasarTableColumn>
                     </HeaderContent>
@@ -388,7 +388,7 @@ else
                                 <span class="quasar-text quasar-type-caption quasar-tone-@((QuasarTone.Warning).ToString().ToLowerInvariant())">Source build output changed after this plugin was loaded. Restart Quasar to apply it.</span>
                             }
                         </QuasarTableCell>
-                        <QuasarTableCell Label="Static Assets">
+                        <QuasarTableCell Label="Static assets">
                             @if (!string.IsNullOrWhiteSpace(context.StaticAssetsDirectory))
                             {
                                 <div class="quasar-layout quasar-gap-1 ui-plugin-cell-stack">
@@ -467,7 +467,7 @@ else
 
     <section class="quasar-panel quasar-pa-4">
         <div class="quasar-layout quasar-gap-2">
-            <h2 class="quasar-text quasar-type-h6">Plugin Nav Items</h2>
+            <h2 class="quasar-text quasar-type-h6">Plugin nav items</h2>
             @if (State.NavItems.Count == 0)
             {
                 <p class="quasar-text quasar-type-body2 quasar-text-secondary">No plugin nav items.</p>
@@ -496,7 +496,7 @@ else
 
     <section class="quasar-panel quasar-pa-4">
         <div class="quasar-layout quasar-gap-2">
-            <h2 class="quasar-text quasar-type-h6">Extension Contributions</h2>
+            <h2 class="quasar-text quasar-type-h6">Extension contributions</h2>
             @if (State.Extensions.Count == 0)
             {
                 <p class="quasar-text quasar-type-body2 quasar-text-secondary">No extension contributions.</p>
@@ -527,7 +527,7 @@ else
 
     <section class="quasar-panel quasar-pa-4">
         <div class="quasar-layout quasar-gap-2">
-            <h2 class="quasar-text quasar-type-h6">Razor Assemblies</h2>
+            <h2 class="quasar-text quasar-type-h6">Razor assemblies</h2>
             @if (State.RazorAssemblies.Count == 0)
             {
                 <p class="quasar-text quasar-type-body2 quasar-text-secondary">No plugin Razor assemblies.</p>
@@ -1051,9 +1051,6 @@ else
             if (entry.ImplicitLoading)
                 return QuasarTone.Info;
 
-            if (entry.Recommended)
-                return QuasarTone.Info;
-
             return entry.Hidden ? QuasarTone.Secondary : QuasarTone.Default;
         }
 
@@ -1077,9 +1074,6 @@ else
 
             if (entry.ImplicitLoading)
                 return "Implicit";
-
-            if (entry.Recommended)
-                return "Recommended";
 
             return entry.Hidden ? "Hidden" : "Not installed";
         }

@@ -71,12 +71,21 @@ public sealed class DedicatedServerExactCreationTests : IDisposable
     [Fact]
     public async Task PreparationFailureRemovesOnlyOwnedDirectory()
     {
-        await _catalog.UpsertAsync(new() { UniqueName = "source", WorldSaveName = "World" });
+        await _catalog.UpsertAsync(new() { UniqueName = "source", WorldSaveName = "World", ServerPort = 27017 });
         await Assert.ThrowsAsync<IOException>(() => _catalog.CreateExactAsync(Definition(), async (definition, token) =>
         { await Prepare(definition, token); throw new IOException("copy failed"); }));
         Assert.Null(_catalog.GetServer("target"));
         Assert.False(Directory.Exists(MagnetarPaths.GetQuasarServerDirectory("target")));
         Assert.Equal("source", Assert.Single(_catalog.GetServers()).UniqueName);
+    }
+
+    [Fact]
+    public async Task AssignedPortIsRejectedBeforePreparation()
+    {
+        await _catalog.UpsertAsync(new() { UniqueName = "source", WorldSaveName = "World", ServerPort = Definition().ServerPort });
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => _catalog.CreateExactAsync(Definition(), Prepare));
+        Assert.Contains("port is already in use", exception.Message);
+        Assert.False(Directory.Exists(MagnetarPaths.GetQuasarServerDirectory("target")));
     }
 
     [Fact]

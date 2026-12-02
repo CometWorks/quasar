@@ -1,7 +1,6 @@
 .access-setup {
     display: grid;
     gap: 1.5rem;
-    padding: 0.5rem 0 1rem;
 }
 
 .access-setup h2,
@@ -77,7 +76,6 @@
     justify-content: flex-end;
     gap: 0.75rem;
     width: 100%;
-    padding: 0.5rem 0;
 }
 
 @media (max-width: 600px) {

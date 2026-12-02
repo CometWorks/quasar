@@ -12,7 +12,7 @@ This page covers what Quasar records about its own errors and crashes, the conse
 
 ## Consent choices
 
-Consent lives in the **Data Handling Consent** section of **Security** (`/settings/security`, needs the security management permission, see [Access control](AccessControl.md)). The **Dashboard** also shows a **Data Handling Consent** prompt with YES and NO buttons until an operator saves a statistics choice. A statistics-only choice dismisses the prompt.
+Consent lives in the **Data handling consent** section of **Security** (`/settings/security`, needs the security management permission, see [Access control](AccessControl.md)). The **Dashboard** also shows a **Data handling consent** prompt with YES and NO buttons until an operator saves a statistics choice. A statistics-only choice dismisses the prompt.
 
 The Dashboard prompt keeps its text and buttons inside the standard panel padding;
 the buttons wrap below the text when space is limited.

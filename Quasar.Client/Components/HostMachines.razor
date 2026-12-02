@@ -3,13 +3,14 @@
 @implements IDisposable
 @inject DashboardSdk Sdk
 
-@if (_snapshot?.CanManage == true) {
-    <QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary" Href="hosts/enroll" Class="quasar-mb-3">Add host machine</QuasarButton>
-}
-
 <DashboardPageHeading Section="Infrastructure">
     <Title>Host machines</Title>
     <Description>View machine connections and the clusters they run. Add a host machine to expand your cluster.</Description>
+    <Actions>
+        @if (_snapshot?.CanManage == true) {
+            <QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary" Href="hosts/enroll">Add host machine</QuasarButton>
+        }
+    </Actions>
 </DashboardPageHeading>
 @if (_error is not null) { <QuasarInlineNotice Severity="QuasarSeverity.Warning" Variant="QuasarInlineNoticeVariant.Text">@_error</QuasarInlineNotice> }
 @if (_snapshot is null)

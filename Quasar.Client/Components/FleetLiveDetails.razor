@@ -69,7 +69,7 @@
             </tbody>
         </table>
     </div>
-    <h3>Recent Chat</h3>
+    <h3>Recent chat</h3>
     <div class="quasar-chat-list">
         @foreach (var message in data.Chat)
         {
@@ -81,7 +81,7 @@
     </div>
     @if (data.Results.Length > 0)
     {
-        <h3>Recent Command Results</h3>
+        <h3>Recent command results</h3>
         @foreach (var result in data.Results) { <p class="quasar-notice" role="status">@result</p> }
     }
 }

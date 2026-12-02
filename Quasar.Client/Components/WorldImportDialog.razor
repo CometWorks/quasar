@@ -1,0 +1,90 @@
+@using Quasar.Client.Fleet
+
+@if (_sourceStep)
+{
+    <WorldImportForm Inventory="Inventory" Server="SelectedServer" CreateServer="@(_destination == Destination.New)"
+                     BackToDestination="BackToDestination" Closed="Cancel" Saved="Complete" />
+}
+else
+{
+    <QuasarDialogFrame ShowClose="true">
+        <ChildContent>
+            <div class="quasar-stack">
+                <h3 class="quasar-text quasar-type-subtitle1" tabindex="-1" @ref="_heading">Step 1 of 3 · Destination</h3>
+                <div class="quasar-grid" role="group" aria-label="Import destination">
+                    <div class="quasar-col-12 quasar-col-sm-6 quasar-stack quasar-gap-2">
+                        <QuasarButton Class="quasar-dialog-choice" StartIcon="@QuasarIcons.Add" Disabled="@(!CanCreate)"
+                                      aria-pressed="@Pressed(Destination.New)" OnClick="@(() => _destination = Destination.New)">
+                            New server
+                        </QuasarButton>
+                        <p>@(CanCreate ? "Create a standalone Magnetar server with the imported world." : "An existing configuration profile or permission to create one is required.")</p>
+                    </div>
+                    <div class="quasar-col-12 quasar-col-sm-6 quasar-stack quasar-gap-2">
+                        <QuasarButton Class="quasar-dialog-choice" StartIcon="@QuasarIcons.Storage" Disabled="@(!HasImportableServer)"
+                                      aria-pressed="@Pressed(Destination.Existing)" OnClick="@(() => _destination = Destination.Existing)">
+                            Existing server
+                        </QuasarButton>
+                        <p>@(HasImportableServer ? "Select a new save on a stopped server and keep its previous save." : "No standalone server is ready. Set its goal to Off and wait for any file operations to finish.")</p>
+                    </div>
+                </div>
+                @if (_destination == Destination.Existing)
+                {
+                    <QuasarSelect T="string" Label="Target server" @bind-Value="_serverId">
+                        <QuasarSelectItem Value="@string.Empty" Disabled="true">Choose a server</QuasarSelectItem>
+                        @foreach (var server in Inventory.Servers)
+                        {
+                            <QuasarSelectItem Value="@server.Id" Disabled="@(!server.Importable)">@server.Name (@server.State)</QuasarSelectItem>
+                        }
+                    </QuasarSelect>
+                }
+            </div>
+        </ChildContent>
+        <Actions>
+            <QuasarButton Variant="QuasarVariant.Text" OnClick="Cancel">Cancel</QuasarButton>
+            <QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary" EndIcon="@QuasarIcons.ArrowForward"
+                          OnClick="Next" Disabled="@(!CanContinue)">Next</QuasarButton>
+        </Actions>
+    </QuasarDialogFrame>
+}
+
+@code {
+    [CascadingParameter] private IQuasarDialogInstance Dialog { get; set; } = default!;
+    [Parameter, EditorRequired] public WorldInventory Inventory { get; set; } = default!;
+    [Parameter] public string? ServerId { get; set; }
+
+    private enum Destination { New, Existing }
+    private Destination? _destination;
+    private string _serverId = "";
+    private bool _sourceStep, _focusDestination;
+    private ElementReference _heading;
+
+    private bool HasImportableServer => Inventory.Servers.Any(server => server.Importable);
+    private bool CanCreate => Inventory.EditConfigs || Inventory.Profiles.Length > 0;
+    private WorldServer? SelectedServer => _destination == Destination.Existing
+        ? Inventory.Servers.FirstOrDefault(server => server.Id == _serverId && server.Importable)
+        : null;
+    private bool CanContinue => Inventory.EditServers && (_destination == Destination.New ? CanCreate : SelectedServer is not null);
+    private string Pressed(Destination destination) => _destination == destination ? "true" : "false";
+
+    protected override void OnInitialized()
+    {
+        if (ServerId is null) return;
+        _serverId = ServerId;
+        _destination = Destination.Existing;
+        Next();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusDestination)
+        {
+            _focusDestination = false;
+            await _heading.FocusAsync(preventScroll: true);
+        }
+    }
+
+    private void Next() => _sourceStep = CanContinue;
+    private void BackToDestination() { _sourceStep = false; _focusDestination = true; }
+    private void Cancel() => Dialog.Cancel();
+    private void Complete(WorldSaved saved) => Dialog.Close(QuasarDialogResult.Ok(saved));
+}

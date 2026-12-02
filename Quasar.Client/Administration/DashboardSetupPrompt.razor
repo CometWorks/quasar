@@ -1,5 +1,6 @@
 @inject DashboardSdk Sdk
 @inject IQuasarDialogService DialogService
+@inject IJSRuntime JS
 
 @code {
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -7,10 +8,14 @@
         if (!firstRender) return;
         try
         {
+            // Cancel hides the prompt for the rest of this browser tab; /setup still has the wizard.
+            if (await JS.InvokeAsync<string?>("quasarConfigs.getSessionStorage", DismissedKey) == "1") return;
             if (await Sdk.RequestAsync<bool>("setup.prompt"))
                 await DialogService.ShowAsync<DashboardSetupDialog>("Set up administrator access", options: new QuasarDialogOptions
                     { CloseOnEscapeKey = false, BackdropClick = false, FullWidth = true, MaxWidth = QuasarDialogWidth.Large });
         }
         catch (JSException) { /* The authorized /setup page also exposes the wizard. */ }
     }
+
+    internal const string DismissedKey = "quasar.setupPromptDismissed";
 }

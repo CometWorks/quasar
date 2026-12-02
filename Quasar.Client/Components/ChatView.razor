@@ -19,9 +19,18 @@
 </div>
 
 @if (_error is not null) { <QuasarInlineNotice Severity="QuasarSeverity.Error" Variant="QuasarInlineNoticeVariant.Text">@_error</QuasarInlineNotice> }
+@if (_table is not null && ServerOptions.Count == 0)
+{
+    @* Nothing to select, watch or send to: point at where servers are created instead. *@
+    <QuasarInlineNotice Severity="QuasarSeverity.Info">
+        No servers yet. Create one from the <a href="./">Dashboard</a>, then its chat appears here.
+    </QuasarInlineNotice>
+}
+else
+{
 <section class="quasar-panel quasar-pa-4 server-card chat-console-card">
     <div class="quasar-layout quasar-gap-3">
-        <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-start quasar-gap-2">
+        <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-fields quasar-gap-2">
             <QuasarSelect T="string"
                        Label="Server"
                        Value="_selectedUniqueName"
@@ -33,7 +42,7 @@
                 }
             </QuasarSelect>
 
-            <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-gap-1 quasar-mt-3">
+            <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-gap-1">
                 <QuasarButton StartIcon="@QuasarIcons.Refresh" Tone="QuasarTone.Primary" OnClick="RefreshNodeAsync" Disabled="@(_table?.Connected != true)">
                     Refresh
                 </QuasarButton>
@@ -49,13 +58,7 @@
             </div>
         </div>
 
-        @if (ServerOptions.Count == 0)
-        {
-            <QuasarInlineNotice Severity="QuasarSeverity.Info">
-                No servers defined yet.
-            </QuasarInlineNotice>
-        }
-        else if (_table?.HasSnapshot != true)
+        @if (_table?.HasSnapshot != true)
         {
             <QuasarInlineNotice Severity="QuasarSeverity.Info">
                 Selected server has no connected agent snapshot yet.
@@ -92,7 +95,7 @@
 
         @if (_table?.CanControl == true)
         {
-        <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-start quasar-gap-2">
+        <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-fields quasar-gap-2">
             <QuasarTextField @bind-Value="_inputText"
                              Label="@InputLabel"
                              Immediate="true"
@@ -111,10 +114,8 @@
             <QuasarButton Variant="QuasarVariant.Filled"
                        Tone="@(IsCommandInput ? QuasarTone.Warning : QuasarTone.Success)"
                        StartIcon="@(IsCommandInput ? QuasarIcons.Terminal : QuasarIcons.Send)"
-                       Class="quasar-mt-3"
                        OnClick="SendInputAsync"
-                       Disabled="@(!CanSendAgentCommand || string.IsNullOrWhiteSpace(_inputText))"
-                       style="height: 40px;">
+                       Disabled="@(!CanSendAgentCommand || string.IsNullOrWhiteSpace(_inputText))">
                 @(IsCommandInput ? "Run" : "Send")
             </QuasarButton>
         </div>
@@ -123,7 +124,7 @@
         @if (_table?.Results.Length > 0)
         {
             <hr class="quasar-divider" />
-            <h3 class="quasar-text quasar-type-subtitle2">Recent Command Results</h3>
+            <h3 class="quasar-text quasar-type-subtitle2">Recent command results</h3>
             @foreach (var result in _table.Results)
             {
                 <QuasarInlineNotice Severity="@(result.Success ? QuasarSeverity.Success : QuasarSeverity.Error)" Dense="true">
@@ -133,6 +134,7 @@
         }
     </div>
 </section>
+}
 
 @code
 {

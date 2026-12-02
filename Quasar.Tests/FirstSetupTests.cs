@@ -39,7 +39,7 @@ public sealed class FirstSetupTests : IDisposable
         {
             var provider = context.Render<QuasarDialogHost>();
             var page = context.Render<Home>();
-            await provider.WaitForAssertionAsync(() => Assert.Contains("Set Up First Server", provider.Markup));
+            await provider.WaitForAssertionAsync(() => Assert.Contains("Set up first server", provider.Markup));
             Assert.Equal(OperatingSystem.IsLinux() && clusterPermission,
                 provider.FindAll("button").Any(b => b.TextContent.Trim() == "Cluster"));
             // The browser ignores backdrop clicks and Escape when the host shows the dialog with them off.
@@ -58,7 +58,7 @@ public sealed class FirstSetupTests : IDisposable
         {
             var provider = context.Render<QuasarDialogHost>();
             context.Render<Home>();
-            await provider.WaitForAssertionAsync(() => Assert.Contains("Set Up First Server", provider.Markup));
+            await provider.WaitForAssertionAsync(() => Assert.Contains("Set up first server", provider.Markup));
             await provider.FindAll("button").Single(b => b.TextContent.Trim() == "Skip setup").ClickAsync();
         }
         await using (var context = Context(clusterPermission))
@@ -67,7 +67,7 @@ public sealed class FirstSetupTests : IDisposable
             var page = context.Render<Home>();
             Assert.Empty(provider.FindComponents<ImportExistingServerDialog>());
             var reopening = page.FindAll("button").Single(b => b.TextContent.Trim() == "Setup guide").ClickAsync();
-            await provider.WaitForAssertionAsync(() => Assert.Contains("Set Up First Server", provider.Markup));
+            await provider.WaitForAssertionAsync(() => Assert.Contains("Set up first server", provider.Markup));
             await provider.Find("button[title='Close setup']").ClickAsync();
             await reopening;
         }
@@ -82,7 +82,7 @@ public sealed class FirstSetupTests : IDisposable
             var page = context.Render<Home>();
             await provider.WaitForAssertionAsync(() => Assert.Contains("Single Magnetar", provider.Markup));
             await provider.FindAll("button").Single(b => b.TextContent.Trim() == "Single Magnetar").ClickAsync();
-            await page.WaitForAssertionAsync(() => Assert.Contains("First Setup", page.Markup));
+            await page.WaitForAssertionAsync(() => Assert.Contains("First setup", page.Markup));
             await context.Services.GetRequiredService<DedicatedServerCatalog>().UpsertAsync(new()
                 { UniqueName = "first", DisplayName = "First", WorldSaveName = "World", ServerPort = 27016 });
         }
@@ -90,16 +90,16 @@ public sealed class FirstSetupTests : IDisposable
         {
             var provider = context.Render<QuasarDialogHost>();
             var page = context.Render<Home>();
-            await page.WaitForAssertionAsync(() => Assert.Contains("First Setup", page.Markup));
+            await page.WaitForAssertionAsync(() => Assert.Contains("First setup", page.Markup));
             Assert.Empty(provider.FindComponents<ImportExistingServerDialog>());
             await page.FindAll("button").Single(b => b.TextContent.Trim() == "Skip setup").ClickAsync();
-            Assert.DoesNotContain("<h2>First Setup</h2>", page.Markup);
+            Assert.DoesNotContain("<h2>First setup</h2>", page.Markup);
         }
         await using (var context = Context())
         {
             var provider = context.Render<QuasarDialogHost>();
             var page = context.Render<Home>();
-            Assert.DoesNotContain("<h2>First Setup</h2>", page.Markup);
+            Assert.DoesNotContain("<h2>First setup</h2>", page.Markup);
             Assert.Empty(provider.FindComponents<ImportExistingServerDialog>());
         }
     }
@@ -111,8 +111,8 @@ public sealed class FirstSetupTests : IDisposable
         {
             var provider = context.Render<QuasarDialogHost>();
             var page = context.Render<Home>();
-            await provider.WaitForAssertionAsync(() => Assert.Contains("Import Existing Server", provider.Markup));
-            await provider.FindAll("button").Single(b => b.TextContent.Trim() == "Import Existing Server").ClickAsync();
+            await provider.WaitForAssertionAsync(() => Assert.Contains("Import existing server", provider.Markup));
+            await provider.FindAll("button").Single(b => b.TextContent.Trim() == "Import existing server").ClickAsync();
             page.Instance.Dispose();
             page.Dispose();
             await provider.Find("button[title='Close setup']").ClickAsync();
@@ -142,7 +142,7 @@ public sealed class FirstSetupTests : IDisposable
         {
             var provider = context.Render<QuasarDialogHost>();
             var page = context.Render<Home>();
-            await page.WaitForAssertionAsync(() => Assert.Contains("First Setup · Cluster", page.Markup));
+            await page.WaitForAssertionAsync(() => Assert.Contains("First setup · Cluster", page.Markup));
             Assert.Equal("clusters/new", page.Find("a.quasar-button-primary").GetAttribute("href"));
             Assert.Empty(provider.FindComponents<ImportExistingServerDialog>());
             await page.FindAll("button").Single(b => b.TextContent.Trim() == "Skip setup").ClickAsync();
@@ -156,8 +156,8 @@ public sealed class FirstSetupTests : IDisposable
         {
             var provider = context.Render<QuasarDialogHost>();
             var page = context.Render<Home>();
-            await provider.WaitForAssertionAsync(() => Assert.Contains("Import Existing Server", provider.Markup));
-            await provider.FindAll("button").Single(b => b.TextContent.Trim() == "Import Existing Server").ClickAsync();
+            await provider.WaitForAssertionAsync(() => Assert.Contains("Import existing server", provider.Markup));
+            await provider.FindAll("button").Single(b => b.TextContent.Trim() == "Import existing server").ClickAsync();
             var imported = new Quasar.Models.DedicatedServerDefinition
                 { UniqueName = "imported", DisplayName = "Imported", WorldSaveName = "World", ServerPort = 27016 };
             await context.Services.GetRequiredService<DedicatedServerCatalog>().UpsertAsync(imported);
@@ -171,7 +171,7 @@ public sealed class FirstSetupTests : IDisposable
         {
             var provider = context.Render<QuasarDialogHost>();
             var page = context.Render<Home>();
-            await page.WaitForAssertionAsync(() => Assert.Contains("First Setup", page.Markup));
+            await page.WaitForAssertionAsync(() => Assert.Contains("First setup", page.Markup));
             Assert.Empty(provider.FindComponents<ImportExistingServerDialog>());
         }
     }
@@ -191,14 +191,14 @@ public sealed class FirstSetupTests : IDisposable
             context.Services.GetRequiredService<BunitAuthorizationContext>().SetPolicies(QuasarPolicyNames.CanView);
             var provider = context.Render<QuasarDialogHost>();
             var page = context.Render<Home>();
-            Assert.DoesNotContain("<h2>First Setup</h2>", page.Markup);
+            Assert.DoesNotContain("<h2>First setup</h2>", page.Markup);
             Assert.Empty(provider.FindComponents<ImportExistingServerDialog>());
         }
         await using (var context = Context())
         {
             context.Render<QuasarDialogHost>();
             var page = context.Render<Home>();
-            await page.WaitForAssertionAsync(() => Assert.Contains("First Setup", page.Markup));
+            await page.WaitForAssertionAsync(() => Assert.Contains("First setup", page.Markup));
         }
     }
 
@@ -387,7 +387,7 @@ public sealed class FirstSetupTests : IDisposable
         await dialogs.InvokeAsync(() => context.Services.GetRequiredService<IQuasarDialogService>().ShowAsync<ImportExistingServerDialog>("Import",
             new QuasarDialogParameters { [nameof(ImportExistingServerDialog.OfferCreateNew)] = firstSetup }));
         if (firstSetup)
-            await dialogs.FindAll("button").Single(button => button.TextContent.Trim() == "Import Existing Server").ClickAsync(new());
+            await dialogs.FindAll("button").Single(button => button.TextContent.Trim() == "Import existing server").ClickAsync(new());
         await dialogs.FindAll("button").Single(button => button.TextContent.Trim() == (kind == ExistingServerKind.Torch ? "Torch" : "Vanilla Dedicated Server")).ClickAsync(new());
         await dialogs.FindAll("button").Single(button => button.TextContent.Trim() == "Next").ClickAsync(new());
         Assert.Single(dialogs.FindAll(".world-path-controls input"));
@@ -463,7 +463,7 @@ public sealed class FirstSetupTests : IDisposable
         if (switchSource)
         {
             await dialogs.FindAll("button").Single(button => button.TextContent.Trim() == "Back").ClickAsync(new());
-            await dialogs.FindAll("button").Single(button => button.TextContent.Trim() == "Server Folder").ClickAsync(new());
+            await dialogs.FindAll("button").Single(button => button.TextContent.Trim() == "Server folder").ClickAsync(new());
         }
         else
             await dialogs.FindAll("button").Single(button => button.TextContent.Trim() == "Cancel").ClickAsync(new());

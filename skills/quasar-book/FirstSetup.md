@@ -27,7 +27,7 @@ For a remote Linux server, forward the local UI with
 
 A first interactive administrator session shows **Set up administrator access**. If no subject or claim mapping grants the admin role, its first step asks for your **Administrator SteamID64 or profile URL**. Enter a 17-digit ID or a Steam Community URL such as `https://steamcommunity.com/id/rex00991/` or `https://steamcommunity.com/profiles/76561198000000000/`. **Save administrator and continue** resolves vanity URLs automatically without an API key and saves only the numeric ID to `rbac.json` before showing **Self-deploy** and **Use hosted panel**. Invalid input or a failed lookup saves nothing; retry or enter the numeric ID if Steam is unavailable. Existing administrator mappings skip this step. See [The first administrator](AccessControl.md#the-first-administrator).
 
-Select **Self-deploy** or **Use hosted panel**, then choose **Next**. **Back** returns from the hosted settings and keeps the name you entered. **Cancel** closes setup without configuring public access; setup comes back on the next page load while no admin is configured. Headless startup is not blocked. Reopen setup at **Security → Manage access setup**. See [Hosted access](HostedPanel.md) for automatic enrollment and its current availability.
+Select **Self-deploy** or **Use hosted panel**, then choose **Next**. **Back** returns from the hosted settings and keeps the name you entered. **Cancel** closes setup without configuring public access; it stays closed for the rest of that browser tab and comes back in a new tab while no admin is configured. Headless startup is not blocked. Reopen setup at **Security → Manage access setup**. See [Hosted access](HostedPanel.md) for automatic enrollment and its current availability.
 
 Before you save the administrator, setup explains that the panel refreshes to apply permissions. Your mapping is saved before the refresh.
 
@@ -39,7 +39,7 @@ Quasar access is controlled by roles (`viewer`, `editor`, `admin`) mapped to Ste
 
 ### Option 1: open the UI on the Quasar machine itself
 
-By default Quasar trusts requests from loopback (`127.0.0.1`, `::1`) and gives them the `admin` role without a Steam sign-in. Open `http://127.0.0.1:8080` in a browser on the machine that runs Quasar and enter your SteamID64 or profile URL in the administrator setup step. You can also go to **Security** and add it with the `admin` role under **Runtime Subject Role Mappings**. The top bar shows "Trusted network" as the user name in this mode. Setup rechecks security-management permission before saving, including after a profile lookup; a remote Steam sign-in alone cannot claim an unconfigured panel.
+By default Quasar trusts requests from loopback (`127.0.0.1`, `::1`) and gives them the `admin` role without a Steam sign-in. Open `http://127.0.0.1:8080` in a browser on the machine that runs Quasar and enter your SteamID64 or profile URL in the administrator setup step. You can also go to **Security** and add it with the `admin` role under **Runtime subject role mappings**. The top bar shows "Trusted network" as the user name in this mode. Setup rechecks security-management permission before saving, including after a profile lookup; a remote Steam sign-in alone cannot claim an unconfigured panel.
 
 Private LAN clients are also trusted by default. For example, a browser on
 `192.168.1.10` can open `http://192.168.1.80:8080` when Quasar runs at
@@ -97,28 +97,28 @@ Click the sign-in icon in the top bar (or open `/login`). Quasar sends you to th
 
 The **Dashboard** (`/`) shows two things before the first server exists:
 
-- **Data Handling Consent** with **YES** and **NO** buttons. The choice controls Magnetar statistics, diagnostic reports to CometWorks and server listings. Until you choose, sharing stays off. You can change it later on the **Security** page. See [Diagnostics](Diagnostics.md).
+- **Data handling consent** with **YES** and **NO** buttons. The choice controls Magnetar statistics, diagnostic reports to CometWorks and server listings. Until you choose, sharing stays off. You can change it later on the **Security** page. See [Diagnostics](Diagnostics.md).
 - Preparation feedback for **SteamCMD**, **Dedicated Server** and **Magnetar**. In the first-world step this appears beside **Choose DS World** and explains the automatic checks, downloads and validation. Other Dashboard views use the **Managed Runtime** panel. Downloads and validation show SteamCMD percentages when available, plus elapsed time. The first run can take several minutes. Server starts remain blocked until the required runtime is ready. Failed steps show the error, troubleshooting guidance and **Retry preparation** (or **Retry** in Managed Runtime). Retrying requires server-edit permission and keeps your setup choices.
 
 The guide runs in the browser. The **Refresh** button updates fleet status immediately, and Quasar also refreshes it in the background. The available setup choices follow the operating system of the Quasar machine.
 
 ## The first-server dialog
 
-When no server or cluster exists, the Dashboard opens **Set Up First Server**. It
+When no server or cluster exists, the Dashboard opens **Set up first server**. It
 remembers the chosen flow in this browser and resumes it after refresh, including
 after a server has been created. Clicking outside the dialog or pressing Escape
 does not dismiss it. Use **Skip setup**, **Cancel**, or the close button to stop;
 use **Done** or **Close** when finished. Background refreshes never dismiss setup.
 
-- **Single Magnetar**: continues in the inline **First Setup** wizard on the Dashboard.
+- **Single Magnetar**: continues in the inline **First setup** wizard on the Dashboard.
 - **Cluster**: on Linux, with cluster-management permission, opens [guided cluster setup](ClusterSetup.md). The Dashboard keeps a **Continue cluster setup** panel until explicitly skipped or closed. It links to controls once a cluster is deployed.
-- **Import Existing Server**: continues in the same dialog with the importer (see below).
+- **Import existing server**: continues in the same dialog with the importer (see below).
 
 The dialog needs both the `CanEditServers` and `CanEditConfigs` permissions (roles `editor` or `admin`). Viewers do not see it. Later you can reopen it from **Setup guide** (all available choices) or **Import server** (import only). Refreshing during import returns to source selection so the source is read again. Folder imports must confirm the stopped state again; ZIP uploads do not require that confirmation. After a completed import, refresh resumes the server setup guide instead of starting another import. **New server** separately opens the server-kind chooser, where **Cluster** stays visible but grayed out on Windows with a Linux requirement explanation.
 
 ## Create a new server with the wizard
 
-The **First Setup** wizard has five steps and a progress bar ("Step N of 5"). It
+The **First setup** wizard has five steps and a progress bar ("Step N of 5"). It
 remembers the selected world and a step chosen with **Back**. **Next** advances
 through reviewed, completed steps. The guide uses saved worlds,
 profiles and servers to resume progress. Creating a server or finishing startup
@@ -126,8 +126,8 @@ does not close it. **Skip setup** explicitly dismisses it; **Close** finishes it
 after the agent connects.
 
 1. **Create world template**. Click **Choose DS World** and pick one of the worlds shipped with the Dedicated Server. Quasar copies it into its managed world template storage. The button stays disabled until Dedicated Server files are installed and validated. Magnetar can still be preparing when you choose a world. The chooser searches in the background and checks again automatically when the Dedicated Server becomes ready. Choose **Use this world**; copy progress shows completed files. If no worlds appear, expand **Where Quasar looked**, check folder access, use **Updates > Check Dedicated Server**, then **Refresh**. **Custom import** accepts an existing save folder containing `Sandbox.sbc`.
-2. **Create matching config profile**. Click **Create From World**. Quasar builds a config profile from the template's `Sandbox_config.sbc`, so session settings and mods match the world. Workshop mod dependencies are resolved and added. Online Mode is not copied: new profiles start as Public. If a profile was already created from this template, the step shows as done and the button reads **Review Config Profile**.
-3. **Create server**. Click **Create Server**. The server editor opens with the template and the matching profile preselected. Fill in the identity and ports, then use **Create From Template** next to **World save** to create the server's save from the template. See [Servers](Servers.md).
+2. **Create matching config profile**. Click **Create from world**. Quasar builds a config profile from the template's `Sandbox_config.sbc`, so session settings and mods match the world. Workshop mod dependencies are resolved and added. Online Mode is not copied: new profiles start as Public. If a profile was already created from this template, the step shows as done and the button reads **Review config profile**.
+3. **Create server**. Click **Create server**. The server editor opens with the template and the matching profile preselected. Fill in the identity and ports, then use **Create from template** next to **World save** to create the server's save from the template. See [Servers](Servers.md).
 4. **Start server**. A **Start <server>** button appears for each stopped server. It is disabled until the managed runtime is ready and the server has a world save.
 5. **Wait for Quasar.Agent**. The wizard waits until the agent inside the server connects and reports data. Then **Close** finishes the wizard.
 
@@ -135,11 +135,11 @@ More on templates and profiles is in [Config profiles](ConfigProfiles.md).
 
 ## Import an existing vanilla DS or Torch server
 
-To import only a world into an already managed server, use **Worlds > Server worlds >
-Import World...** instead. It accepts a folder or browser-uploaded ZIP, retains
-the old save and does not create a template. See [direct world import](ConfigProfiles.md#importing-a-world-directly-to-a-server).
+To import a save folder or ZIP on its own, use **Worlds > Import world to server...**.
+Choose whether to create a stopped standalone server or select the save on an
+existing server. See [direct world import](ConfigProfiles.md#importing-a-world-directly-to-a-server).
 
-The importer turns an existing server's world and `SpaceEngineers-Dedicated.cfg` into a Quasar server, a config profile and world templates. Stop the source server first. Choose **Server Folder** to read a folder on the Quasar machine (**Browse** shows that machine's file system), or **Upload ZIP** to choose a `.zip` from your PC. Both the first-server wizard and **Import server** support these sources.
+The importer turns an existing server's world and `SpaceEngineers-Dedicated.cfg` into a Quasar server, a config profile and world templates. Stop the source server first. Choose **Server folder** to read a folder on the Quasar machine (**Browse** shows that machine's file system), or **Upload ZIP** to choose a `.zip` from your PC. Both the first-server wizard and **Import server** support these sources.
 
 ### Steps
 
@@ -150,9 +150,9 @@ Discovery and import show an operation loader with elapsed time and next-step gu
    - Vanilla: select the DS app-data folder that contains `SpaceEngineers-Dedicated.cfg`, or a folder up to two levels above it. If Quasar finds more than one config, it uses the first and warns "Import instances separately to choose another."
    - Torch: select the folder that contains `Torch.cfg` (its parent also works). Quasar looks for `SpaceEngineers-Dedicated.cfg` in that folder, in its `Instance` subfolder and in the `InstancePath` from `Torch.cfg`.
    - For **Upload ZIP**, include one server instance with its config and `Saves` folder. A Torch ZIP also needs `Torch.cfg` and the instance folder. Files can be at the ZIP root or inside an enclosing folder. The ZIP must contain exactly one `SpaceEngineers-Dedicated.cfg` for vanilla imports, or exactly one `Torch.cfg` for Torch imports.
-   - For **Server Folder**, choose **Copy** (source world folders stay unchanged) or **Move** (selected source world folders are deleted after a successful import). ZIP uploads always copy and leave the ZIP on your PC unchanged. Click **Analyze**.
+   - For **Server folder**, choose **Copy** (source world folders stay unchanged) or **Move** (selected source world folders are deleted after a successful import). ZIP uploads always copy and leave the ZIP on your PC unchanged. Click **Analyze**.
 3. **Analyze and select**: review warnings, set the **Quasar display name** and **Quasar identifier**, tick the worlds to import, pick the **Primary managed world** and choose which settings to transfer.
-4. **Confirm**: for **Server Folder**, tick **I confirm source server is stopped**
+4. **Confirm**: for **Server folder**, tick **I confirm source server is stopped**
    and click **Import**. For **Upload ZIP**, click **Import** directly; the stopped
    confirmation checkbox is hidden because Quasar imports an uploaded snapshot.
 
@@ -218,6 +218,7 @@ With **Network** selected, the world's online mode is copied as is, including Of
 - `Quasar.Client/Administration/SetupPage.razor`
 - `Quasar.Client/Administration/DashboardSetupPrompt.razor`
 - `Quasar.Client/Components/FleetPreparation.razor`
+- `Quasar.Client/Components/WorldImportDialog.razor`
 - `Quasar.Client/Components/WorldImportForm.razor`
 - `Quasar/Services/WorldTemplateImportLocationService.cs`
 - `Quasar/Services/ManagedDedicatedServerRuntimeResolver.cs`

@@ -7,142 +7,231 @@
 @inject IJSRuntime JS
 @inject NavigationManager Navigation
 
-<section class="quasar-panel quasar-card-content quasar-stack" aria-label="@Title">
-    <h2 class="quasar-text quasar-type-h6">@Title</h2>
-    @if (Server is not null)
-    {
-        <p>Current save <strong>@Server.Save</strong>. Importing selects a new save and keeps the previous save on disk. The server remains stopped.</p>
-    }
-    @if (_world is null && Existing is null)
-    {
-        <div aria-label="World source" class="quasar-row">
-            @if (Server is null) { <QuasarButton Variant="QuasarVariant.Text" OnClick='() => SetModeAsync("installed")' Disabled="_busy">Predefined worlds</QuasarButton> }
-            <QuasarButton Variant="QuasarVariant.Text" OnClick='() => SetModeAsync("folder")' Disabled="_busy">Server folder</QuasarButton>
-            <QuasarButton Variant="QuasarVariant.Text" OnClick='() => SetModeAsync("zip")' Disabled="_busy">Upload ZIP</QuasarButton>
-        </div>
-        @if (_mode == "installed")
-        {
-            <QuasarTextField @bind-Value="_search" Immediate="true" Label="Search installed worlds" />
-            <QuasarButton Variant="QuasarVariant.Text" OnClick="DiscoverAsync" Disabled="_busy">Refresh</QuasarButton>
-            @if (_discovering) { <QuasarProgress Label="Finding installed worlds" Indeterminate="true" /> }
-            @if (_installed is { } installed)
+@if (InDialog)
+{
+    <QuasarDialogFrame ShowClose="@(!_busy)">
+        <ChildContent>
+            <div class="quasar-stack">
+                <h3 class="quasar-text quasar-type-subtitle1" tabindex="-1" @ref="_stepHeading">
+                    @(_world is null ? "Step 2 of 3 · World source" : "Step 3 of 3 · Review and import")
+                </h3>
+                @ImportFields
+            </div>
+        </ChildContent>
+        <Actions>
+            <QuasarButton Variant="QuasarVariant.Text" OnClick="CloseAsync" Disabled="_busy">Cancel</QuasarButton>
+            <QuasarButton OnClick="BackAsync" Disabled="_busy">Back</QuasarButton>
+            @if (_transferActive)
             {
-                @foreach (var warning in installed.Warnings) { <QuasarInlineNotice Severity="QuasarSeverity.Warning" Variant="QuasarInlineNoticeVariant.Text">@warning</QuasarInlineNotice> }
-                @if (installed.Worlds.Length == 0)
-                {
-                    <p>@(installed.RuntimeReady ? "No starting worlds found. Check Dedicated Server content in Updates, or import a completed save." : "Waiting for the Dedicated Server installation. Custom folders and ZIP files can be used now.")</p>
-                }
-                @foreach (var item in installed.Worlds.Where(Matches))
-                {
-                    <div class="quasar-row quasar-between">
-                        <span><strong>@item.Name</strong><br />@item.Category · @item.DisplayPath</span>
-                        <QuasarButton Variant="QuasarVariant.Text" OnClick="@(() => ChooseInstalledAsync(item))" Disabled="_busy">Select world</QuasarButton>
-                    </div>
-                }
+                <QuasarButton OnClick="CancelTransferAsync">Cancel transfer</QuasarButton>
             }
-        }
-        else if (_mode == "folder")
-        {
-            <QuasarTextField Label="Source folder on Quasar" Value="@_path" ValueChanged="@( (string value) => { _path = value; _stopped = false; })" Disabled="_busy" />
-            <QuasarButton Variant="QuasarVariant.Text" OnClick="@(() => BrowseAsync(_path))" Disabled="_busy">Browse folders</QuasarButton>
-            @if (_folders is { } folders)
+            else if (_world is null)
             {
-                <div class="quasar-stack">
-                    <div>
-                        @foreach (var shortcut in folders.Shortcuts) { <QuasarButton Variant="QuasarVariant.Text" OnClick="@(() => BrowseAsync(shortcut.Path))">@shortcut.Name</QuasarButton> }
-                    </div>
-                    <div>
-                        @foreach (var crumb in folders.Breadcrumbs) { <QuasarButton Variant="QuasarVariant.Text" OnClick="@(() => BrowseAsync(crumb.Path))">@crumb.Name</QuasarButton> }
-                    </div>
-                    <QuasarCheckbox Value="_hidden" ValueChanged="ToggleHiddenAsync" Label="Show hidden folders" />
-                    <QuasarTextField Label="Filter current folder" @bind-Value="_folderFilter" Immediate="true" />
-                    @foreach (var folder in folders.Entries.Where(f => f.Name.Contains(_folderFilter, StringComparison.OrdinalIgnoreCase)))
-                    {
-                        <QuasarButton Variant="QuasarVariant.Text" OnClick="@(() => BrowseAsync(folder.Path))">@folder.Name @(folder.World ? "(world)" : "")</QuasarButton>
-                    }
-                    <QuasarButton Variant="QuasarVariant.Text" OnClick="UseFolderAsync" Disabled="@(!folders.World)">Use this world folder</QuasarButton>
-                </div>
+                <QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary" OnClick="ReadSourceAsync" Disabled="@(!CanRead)">Read world</QuasarButton>
             }
-            <QuasarCheckbox Label="The source world is stopped or is a completed save snapshot." @bind-Value="_stopped" Disabled="_busy" />
-            <QuasarButton Variant="QuasarVariant.Text" OnClick="ReadFolderAsync" Disabled="@(_busy || !_stopped || string.IsNullOrWhiteSpace(_path))">Read World</QuasarButton>
-        }
-        else
-        {
-            <label>World ZIP (at most 10 GiB)<InputFile @ref="_input" OnChange="ChooseZip" accept=".zip,application/zip" disabled="@_busy" /></label>
-            <QuasarButton Variant="QuasarVariant.Text" OnClick="ReadZipAsync" Disabled="@(_busy || _file is null)">Read World</QuasarButton>
-        }
-    }
-    @if (_world is { } world)
-    {
-        @if (!ProfileOnly)
-        {
-            <QuasarTextField Label="@(Server is null ? "Template name" : "New save folder name")" @bind-Value="_name" Disabled="_busy" />
-            @if (Server is null) { <QuasarTextField Label="Template description" @bind-Value="_description" Disabled="_busy" /> }
-        }
-        @if (world.ConfigError is null)
-        {
-            <p>Found @world.Settings world settings and @world.Mods.Length mods.</p>
-            @if (world.Mods.Length > 0)
+            else
             {
-                <details><summary>World mods</summary><ul>@foreach (var mod in world.Mods) { <li>@mod.Name (@mod.Id)</li> }</ul></details>
+                @CommitButton
             }
-        }
-        else { <QuasarInlineNotice Severity="QuasarSeverity.Warning" Variant="QuasarInlineNoticeVariant.Text">World settings could not be read. @world.ConfigError</QuasarInlineNotice> }
-        @if (!TemplateOnly && !ProfileOnly)
-        {
-            <QuasarSelect T="string" Label="Configuration" @bind-Value="_action" Disabled="_busy">
-                <QuasarSelectItem Value="@("keep")">@(Server is null ? "Create template only" : $"Keep current profile ({Server.Profile})")</QuasarSelectItem>
-                @if (Inventory.EditConfigs && world.ConfigError is null)
-                {
-                    <QuasarSelectItem Value="@("new")">Create a separate profile from world settings and mods</QuasarSelectItem>
-                    @if (Server is null && world.Mods.Length > 0 && Inventory.Profiles.Length > 0)
-                    { <QuasarSelectItem Value="@("existing")">Merge imported mods into an existing profile</QuasarSelectItem> }
-                }
-            </QuasarSelect>
-        }
-        @if (_action == "keep" && Server is not null)
-        { <p>The current profile's settings and mod list replace the imported world's settings and mods at startup.</p> }
-        @if (_action == "new" && Server is null)
-        {
-            <QuasarTextField Label="New profile name" @bind-Value="_profileName" Disabled="_busy" />
-            <QuasarTextField Label="Profile description" @bind-Value="_profileDescription" Disabled="_busy" />
-        }
-        @if (_action == "new" && Server is not null)
-        { <p>The new profile preserves existing plugins, access settings and Online Mode. Other servers keep their current profile.</p> }
-        @if (_action == "existing")
-        {
-            <QuasarSelect T="string" Label="Configuration profile" @bind-Value="_profile" Disabled="_busy">
-                @foreach (var profile in Inventory.Profiles) { <QuasarSelectItem Value="@profile.Id">@profile.Name</QuasarSelectItem> }
-            </QuasarSelect>
-        }
-        <QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary" Disabled="@(!CanCommit)" OnClick="CommitAsync">
-            @(ProfileOnly ? "Create profile" : Server is null ? "Create world template" : "Import and select save")
-        </QuasarButton>
-    }
-    @if (_busy)
-    {
-        <QuasarProgress Label="@_phase" Indeterminate="true" />
-        <p role="status">@(_progress?.Phase ?? _phase)
-            @if (_progress?.Total > 0) { <span> · @_progress.Completed of @_progress.Total files</span> }
-            @if (_progress?.Bytes > 0) { <span> · @(_progress.Bytes / 1048576) MiB</span> }
-        </p>
-        <QuasarButton Variant="QuasarVariant.Text" OnClick="CancelTransferAsync">Cancel transfer</QuasarButton>
-    }
-    @if (_error is not null) { <QuasarInlineNotice Severity="QuasarSeverity.Warning" Variant="QuasarInlineNoticeVariant.Text" Role="alert">@_error</QuasarInlineNotice> }
-    <QuasarButton Variant="QuasarVariant.Text" OnClick="CloseAsync" Disabled="_busy">Close</QuasarButton>
-</section>
+        </Actions>
+    </QuasarDialogFrame>
+}
+else
+{
+    <section class="quasar-panel quasar-card-content quasar-stack" aria-label="@Title">
+        <h2 class="quasar-text quasar-type-h6">@Title</h2>
+        @ImportFields
+        <QuasarButton Variant="QuasarVariant.Text" OnClick="CloseAsync" Disabled="_busy">Close</QuasarButton>
+    </section>
+}
 
 @code {
+    private RenderFragment CommitButton => @<QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary" Disabled="@(!CanCommit)" OnClick="CommitAsync">
+        @(CreateServer ? "Create server and import" : ProfileOnly ? "Create profile" : Server is null ? "Create world template" : "Import and select save")
+    </QuasarButton>;
+
+    private RenderFragment ImportFields => @<div class="quasar-stack">
+        @if (Server is not null)
+        {
+            <p><strong>@Server.Name</strong> currently uses <strong>@Server.Save</strong>. Importing keeps the previous save on disk and leaves the server stopped.</p>
+        }
+        @if (_world is null && Existing is null)
+        {
+            <div aria-label="World source" class="world-source-tabs" role="group">
+                @if (!IsServerImport)
+                {
+                    <QuasarButton OnClick='() => SetModeAsync("installed")' Disabled="_busy" aria-pressed='@SourcePressed("installed")'>Predefined worlds</QuasarButton>
+                }
+                <QuasarButton OnClick='() => SetModeAsync("folder")' Disabled="_busy" aria-pressed='@SourcePressed("folder")'>Server folder</QuasarButton>
+                <QuasarButton OnClick='() => SetModeAsync("zip")' Disabled="_busy" aria-pressed='@SourcePressed("zip")'>Upload ZIP</QuasarButton>
+            </div>
+            @if (_mode == "installed")
+            {
+                <QuasarTextField @bind-Value="_search" Immediate="true" Label="Search installed worlds" />
+                <QuasarButton Variant="QuasarVariant.Text" OnClick="DiscoverAsync" Disabled="_busy">Refresh</QuasarButton>
+                @if (_discovering) { <QuasarProgress Label="Finding installed worlds" Indeterminate="true" /> }
+                @if (_installed is { } installed)
+                {
+                    @foreach (var warning in installed.Warnings) { <QuasarInlineNotice Severity="QuasarSeverity.Warning" Variant="QuasarInlineNoticeVariant.Text">@warning</QuasarInlineNotice> }
+                    @if (installed.Worlds.Length == 0)
+                    {
+                        <p>@(installed.RuntimeReady ? "No starting worlds found. Check Dedicated Server content in Updates, or import a completed save." : "Waiting for the Dedicated Server installation. Custom folders and ZIP files can be used now.")</p>
+                    }
+                    @foreach (var item in installed.Worlds.Where(Matches))
+                    {
+                        <div class="quasar-row quasar-between">
+                            <span><strong>@item.Name</strong><br />@item.Category · @item.DisplayPath</span>
+                            <QuasarButton Variant="QuasarVariant.Text" OnClick="@(() => ChooseInstalledAsync(item))" Disabled="_busy">Select world</QuasarButton>
+                        </div>
+                    }
+                }
+            }
+            else if (_mode == "folder")
+            {
+                <div class="quasar-row quasar-align-end">
+                    <QuasarTextField Class="quasar-grow" Label="Source folder on Quasar" Value="@_path" ValueChanged="@( (string value) => { _path = value; _stopped = false; })" Disabled="_busy" />
+                    <QuasarButton OnClick="@(() => BrowseAsync(_path))" Disabled="_busy">Browse folders</QuasarButton>
+                </div>
+                @if (_folders is { } folders)
+                {
+                    <div class="quasar-stack">
+                        <div class="quasar-row">
+                            @foreach (var shortcut in folders.Shortcuts) { <QuasarButton Variant="QuasarVariant.Text" Disabled="_busy" OnClick="@(() => BrowseAsync(shortcut.Path))">@shortcut.Name</QuasarButton> }
+                        </div>
+                        <div class="quasar-row">
+                            @foreach (var crumb in folders.Breadcrumbs) { <QuasarButton Variant="QuasarVariant.Text" Disabled="_busy" OnClick="@(() => BrowseAsync(crumb.Path))">@crumb.Name</QuasarButton> }
+                        </div>
+                        <QuasarCheckbox Value="_hidden" ValueChanged="ToggleHiddenAsync" Label="Show hidden folders" Disabled="_busy" />
+                        <QuasarTextField Label="Filter current folder" @bind-Value="_folderFilter" Immediate="true" Disabled="_busy" />
+                        @foreach (var folder in folders.Entries.Where(f => f.Name.Contains(_folderFilter, StringComparison.OrdinalIgnoreCase)))
+                        {
+                            <QuasarButton Variant="QuasarVariant.Text" Disabled="_busy" OnClick="@(() => BrowseAsync(folder.Path))">@folder.Name @(folder.World ? "(world)" : "")</QuasarButton>
+                        }
+                        <QuasarButton Variant="QuasarVariant.Text" OnClick="UseFolderAsync" Disabled="@(_busy || !folders.World)">Use this world folder</QuasarButton>
+                    </div>
+                }
+                <QuasarCheckbox Label="The source world is stopped or is a completed save snapshot." @bind-Value="_stopped" Disabled="_busy" />
+            }
+            else
+            {
+                <label class="quasar-field">
+                    <span>World ZIP (at most 10 GiB)</span>
+                    <InputFile @ref="_input" OnChange="ChooseZip" accept=".zip,application/zip" disabled="@_busy" />
+                </label>
+            }
+        }
+        @if (!InDialog && _world is null && Existing is null && _mode is ("folder" or "zip"))
+        {
+            <QuasarButton Variant="QuasarVariant.Text" OnClick="ReadSourceAsync" Disabled="@(!CanRead)">Read world</QuasarButton>
+        }
+        @if (_world is { } world)
+        {
+            @if (CreateServer)
+            {
+                <p>The new standalone server will be created with this save and remain stopped.</p>
+                <div class="quasar-grid">
+                    <QuasarTextField Class="quasar-col-12 quasar-col-sm-6" Label="Server name" @bind-Value="_serverName" Immediate="true" Required="true" Disabled="_busy" />
+                    <QuasarTextField Class="quasar-col-12 quasar-col-sm-6" Label="Server ID" @bind-Value="_serverId" Immediate="true" Required="true" Disabled="_busy"
+                                     Hint="Use letters A–Z, digits, hyphens or underscores." />
+                    <QuasarNumberField T="int?" Class="quasar-col-12 quasar-col-sm-6" Label="Public server port" @bind-Value="_serverPort" Min="1" Max="65535" Required="true" Disabled="_busy" />
+                    <QuasarTextField Class="quasar-col-12 quasar-col-sm-6" Label="New save folder name" @bind-Value="_name" Immediate="true" Required="true" Disabled="_busy" />
+                </div>
+            }
+            else if (!ProfileOnly)
+            {
+                <QuasarTextField Label="@(Server is null ? "Template name" : "New save folder name")" @bind-Value="_name" Immediate="true" Disabled="_busy" />
+                @if (Server is null) { <QuasarTextField Label="Template description" @bind-Value="_description" Disabled="_busy" /> }
+            }
+            @if (world.ConfigError is null)
+            {
+                <p>Found @world.Settings world settings and @world.Mods.Length mods.</p>
+                @if (world.Mods.Length > 0)
+                {
+                    <details><summary>World mods</summary><ul class="quasar-pl-4">@foreach (var mod in world.Mods) { <li>@mod.Name (@mod.Id)</li> }</ul></details>
+                }
+            }
+            else { <QuasarInlineNotice Severity="QuasarSeverity.Warning" Variant="QuasarInlineNoticeVariant.Text">World settings could not be read. @world.ConfigError</QuasarInlineNotice> }
+            @if (!TemplateOnly && !ProfileOnly)
+            {
+                <QuasarSelect T="string" Label="Configuration" @bind-Value="_action" Disabled="_busy">
+                    @if (IsServerImport)
+                    {
+                        <QuasarSelectItem Value="@string.Empty" Disabled="true">Choose a configuration option</QuasarSelectItem>
+                    }
+                    @if (!CreateServer || Inventory.Profiles.Length > 0)
+                    {
+                        <QuasarSelectItem Value="@("keep")">@KeepProfileLabel</QuasarSelectItem>
+                    }
+                    @if (Inventory.EditConfigs)
+                    {
+                        @if (world.ConfigError is null)
+                        {
+                            <QuasarSelectItem Value="@("new")">@(Server is null ? "Create a profile from world settings and mods" : "Create a separate profile from world settings and mods")</QuasarSelectItem>
+                            @if (!IsServerImport && world.Mods.Length > 0 && Inventory.Profiles.Length > 0)
+                            {
+                                <QuasarSelectItem Value="@("existing")">Merge imported mods into an existing profile</QuasarSelectItem>
+                            }
+                        }
+                        @if (CreateServer)
+                        {
+                            <QuasarSelectItem Value="@("default")">Create a profile with default settings</QuasarSelectItem>
+                        }
+                    }
+                </QuasarSelect>
+            }
+            @if (IsServerImport && _action is ("keep" or "default"))
+            { <p>The selected profile's settings and mod list replace the imported world's settings and mods at startup.</p> }
+            @if (Server is null && _action is ("new" or "default"))
+            {
+                <QuasarTextField Label="New profile name" @bind-Value="_profileName" Immediate="true" Disabled="_busy" />
+                @if (!CreateServer)
+                {
+                    <QuasarTextField Label="Profile description" @bind-Value="_profileDescription" Disabled="_busy" />
+                }
+            }
+            @if (_action == "new" && Server is not null)
+            { <p>The new profile preserves existing plugins, access settings and Online Mode. Other servers keep their current profile.</p> }
+            @if (_action == "existing" || CreateServer && _action == "keep")
+            {
+                <QuasarSelect T="string" Label="Configuration profile" @bind-Value="_profile" Disabled="_busy">
+                    @foreach (var profile in Inventory.Profiles) { <QuasarSelectItem Value="@profile.Id">@profile.Name</QuasarSelectItem> }
+                </QuasarSelect>
+            }
+            @if (!InDialog)
+            {
+                @CommitButton
+            }
+        }
+        @if (_busy)
+        {
+            <QuasarProgress Label="@_phase" Indeterminate="true" />
+            <p role="status">@(_progress?.Phase ?? _phase)
+                @if (_progress?.Total > 0) { <span> · @_progress.Completed of @_progress.Total files</span> }
+                @if (_progress?.Bytes > 0) { <span> · @(_progress.Bytes / 1048576) MiB</span> }
+            </p>
+            @if (!InDialog)
+            {
+                <QuasarButton Variant="QuasarVariant.Text" OnClick="CancelTransferAsync">Cancel transfer</QuasarButton>
+            }
+        }
+        @if (_error is not null) { <QuasarInlineNotice Severity="QuasarSeverity.Warning" Variant="QuasarInlineNoticeVariant.Text" Role="alert">@_error</QuasarInlineNotice> }
+    </div>;
+
     [Parameter, EditorRequired] public WorldInventory Inventory { get; set; } = null!;
     [Parameter] public WorldServer? Server { get; set; }
     [Parameter] public WorldTemplate? Existing { get; set; }
     [Parameter] public bool ProfileOnly { get; set; }
     [Parameter] public bool TemplateOnly { get; set; }
+    [Parameter] public bool CreateServer { get; set; }
+    [Parameter] public EventCallback BackToDestination { get; set; }
     [Parameter] public EventCallback<WorldSaved> Saved { get; set; }
     [Parameter] public EventCallback Closed { get; set; }
 
     private string Title => Server is { } s ? "Import world to " + s.Name : ProfileOnly ? "Create profile from template" : Existing is null ? "Add world template" : "Clone world template";
-    private string Prefix => Server is null ? "worlds.template." : "worlds.server.";
+    private bool InDialog => BackToDestination.HasDelegate;
+    private bool IsServerImport => Server is not null || CreateServer;
+    private string KeepProfileLabel => CreateServer ? "Use an existing profile" : Server is { } server ? $"Keep current profile ({server.Profile})" : "Create template only";
+    private string Prefix => CreateServer ? "worlds.new-server." : Server is not null ? "worlds.server." : "worlds.template.";
     private readonly CancellationTokenSource _stop = new();
     private WorldTarget _target = null!;
     private IJSObjectReference? _module;
@@ -152,23 +241,40 @@
     private InstalledWorlds? _installed;
     private WorldFolders? _folders;
     private WorldTransferProgress? _progress;
-    private bool _busy, _discovering, _stopped, _hidden, _disposed;
+    private ElementReference _stepHeading;
+    private bool _busy, _transferActive, _discovering, _stopped, _hidden, _disposed, _focusStep;
     private string _mode = "", _search = "", _path = "", _folderFilter = "", _phase = "", _name = "", _description = "", _profileName = "", _profileDescription = "", _action = "", _profile = "";
+    private string _serverName = "", _serverId = "";
+    private int? _serverPort;
     private string? _error;
+    private bool CanRead => !_busy && _module is not null && (_mode switch
+    {
+        "folder" => _stopped && !string.IsNullOrWhiteSpace(_path),
+        "zip" => _file is not null,
+        _ => false
+    });
     private bool CanCommit => !_busy && _world is not null && (ProfileOnly || !string.IsNullOrWhiteSpace(_name)) && _action.Length > 0
-        && (_action != "new" || _world.ConfigError is null && (Server is not null || !string.IsNullOrWhiteSpace(_profileName)))
-        && (_action != "existing" || _profile.Length > 0);
+        && (_action != "new" || _world.ConfigError is null)
+        && (_action is not ("new" or "default") || Server is not null || !string.IsNullOrWhiteSpace(_profileName))
+        && (_action != "existing" && !(CreateServer && _action == "keep") || _profile.Length > 0)
+        && (!CreateServer || !string.IsNullOrWhiteSpace(_serverName) && !string.IsNullOrWhiteSpace(_serverId) && _serverPort is >= 1 and <= 65535);
 
     protected override async Task OnInitializedAsync()
     {
-        _target = new(Guid.NewGuid(), Server?.Id, Server?.Revision);
+        _target = new(Guid.NewGuid(), Server?.Id, Server?.Revision, CreateServer);
         _profile = Inventory.Profiles.FirstOrDefault()?.Id ?? "";
-        _mode = Server is null ? "installed" : "folder";
+        _mode = IsServerImport ? "folder" : "installed";
         try
         {
+            if (CreateServer)
+            {
+                var setup = await JS.InvokeAsync<ServerEditorSetup>("quasarSdk.readJson", _stop.Token, "quasar.core", "fleet.editor", new EditorSelection());
+                _serverId = setup.Definition.UniqueName;
+                _serverPort = setup.Definition.ServerPort;
+            }
             _module = await JS.InvokeAsync<IJSObjectReference>("import", _stop.Token, new Uri(new Uri(Navigation.BaseUri), "_content/Quasar.Client/worldTransfers.js").AbsoluteUri);
             if (Existing is not null) await ReadAsync(new(Template: Existing.Id));
-            else if (Server is null) await DiscoverAsync();
+            else if (!IsServerImport) await DiscoverAsync();
             else await LoadStoredPathAsync();
             if (!_disposed) _ = PollAsync(_stop.Token);
         }
@@ -176,10 +282,21 @@
         catch (OperationCanceledException) when (_disposed) { }
     }
 
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (InDialog && (firstRender || _focusStep))
+        {
+            _focusStep = false;
+            await _stepHeading.FocusAsync(preventScroll: true);
+        }
+    }
+
     private bool Matches(InstalledWorld world) => string.Join(" ", world.Name, world.DisplayPath, world.Path, world.Category).Contains(_search, StringComparison.OrdinalIgnoreCase);
+    private string SourcePressed(string mode) => _mode == mode ? "true" : "false";
 
     private async Task SetModeAsync(string mode)
     {
+        if (_mode != mode) _file = null;
         _mode = mode; _error = null;
         if (mode == "installed" && _installed is null) await DiscoverAsync();
         if (mode == "folder" && _path.Length == 0) await LoadStoredPathAsync();
@@ -222,8 +339,9 @@
     }
 
     private void ChooseZip(InputFileChangeEventArgs args) { _file = args.File; _error = null; }
-    private Task ReadFolderAsync() => ReadAsync(new(_path, Stopped: _stopped));
-    private Task ReadZipAsync() => ReadAsync(null);
+    private Task ReadSourceAsync() => CanRead
+        ? ReadAsync(_mode == "folder" ? new(_path, Stopped: _stopped) : null)
+        : Task.CompletedTask;
     private async Task ChooseInstalledAsync(InstalledWorld item)
     {
         _name = item.Name; _description = item.Description;
@@ -235,15 +353,38 @@
         if (_busy || _module is null) return;
         _phase = source is null ? $"Uploading {_file?.Name} ({_file?.Size / 1048576} MiB)" : "Reading world files";
         if (source is null && (_file is null || _file.Size > 10L * 1024 * 1024 * 1024)) { _error = "Select a ZIP of at most 10 GiB."; return; }
-        _busy = true; _error = null; _progress = null;
+        _busy = _transferActive = true; _error = null; _progress = null;
         try
         {
             _world = await _module.InvokeAsync<ReadWorld>("write", _stop.Token, _target.Id, Prefix + (source is null ? "zip" : "folder"), _target, source,
                 source is null ? _input?.Element : null, _file?.Name, _file?.Size);
             if (Existing is not null) { _name = Existing.Name + " (Copy)"; _description = Existing.Description; }
             else if (string.IsNullOrWhiteSpace(_name)) _name = _world.Name;
+            if (CreateServer && string.IsNullOrWhiteSpace(_serverName)) _serverName = _world.Name;
             _profileName = _world.Name + " Config";
-            _action = ProfileOnly ? "new" : Server is null ? "keep" : "";
+            _action = ProfileOnly ? "new" : IsServerImport ? "" : "keep";
+            _focusStep = InDialog;
+        }
+        catch (JSException error) { _error = error.Message; }
+        catch (OperationCanceledException) when (_disposed) { }
+        finally { _busy = _transferActive = false; }
+    }
+
+    private async Task BackAsync()
+    {
+        if (_busy) return;
+        if (_world is null)
+        {
+            await BackToDestination.InvokeAsync();
+            return;
+        }
+
+        _busy = true; _phase = "Discarding staged world"; _progress = null;
+        try
+        {
+            await Sdk.RequestAsync<bool>(Prefix + "discard", _target, _stop.Token);
+            _world = null; _file = null; _name = ""; _serverName = ""; _error = null;
+            _focusStep = true;
         }
         catch (JSException error) { _error = error.Message; }
         catch (OperationCanceledException) when (_disposed) { }
@@ -253,16 +394,17 @@
     private async Task CommitAsync()
     {
         if (!CanCommit || _module is null) return;
-        _busy = true; _error = null; _progress = null; _phase = "Importing world";
+        _busy = _transferActive = true; _error = null; _progress = null; _phase = "Importing world";
         try
         {
             var saved = await _module.InvokeAsync<WorldSaved>("write", _stop.Token, _target.Id, Prefix + "commit", _target,
-                new WorldCommit(_name, _description, _action, _profile, _profileName, _profileDescription, ProfileOnly), null, null, null);
+                new WorldCommit(_name, _description, _action, _profile, _profileName, _profileDescription, ProfileOnly,
+                    CreateServer ? new(_serverName, _serverId, _serverPort.GetValueOrDefault()) : null), null, null, null);
             await Saved.InvokeAsync(saved);
         }
         catch (JSException error) { _error = error.Message; }
         catch (OperationCanceledException) when (_disposed) { }
-        finally { _busy = false; }
+        finally { _busy = _transferActive = false; }
     }
 
     private async Task PollAsync(CancellationToken token)

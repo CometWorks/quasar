@@ -4,10 +4,11 @@ public sealed record WorldServer(string Id, string Name, string Save, string Pro
     bool Importable, DateTimeOffset Revision);
 public sealed record WorldTemplate(string Id, string Name, string Description, DateTimeOffset Updated, bool Exists, long SizeMb);
 public sealed record WorldInventory(WorldServer[] Servers, WorldTemplate[] Templates, ConversionDestination[] Profiles, bool EditServers, bool EditConfigs);
-public sealed record WorldTarget(Guid Id, string? Server = null, DateTimeOffset? Revision = null);
+public sealed record WorldTarget(Guid Id, string? Server = null, DateTimeOffset? Revision = null, bool NewServer = false);
 public sealed record WorldSource(string? Path = null, string? Template = null, bool Stopped = false);
 public sealed record WorldCommit(string Name, string Description, string ProfileAction, string? ProfileId = null,
-    string? ProfileName = null, string? ProfileDescription = null, bool ProfileOnly = false);
+    string? ProfileName = null, string? ProfileDescription = null, bool ProfileOnly = false, NewWorldServer? NewServer = null);
+public sealed record NewWorldServer(string Name, string Id, int Port);
 public sealed record WorldMod(string Id, string Name);
 public sealed record ReadWorld(string Name, int Settings, WorldMod[] Mods, string? ConfigError);
 public sealed record WorldSaved(string? Template, string? Profile, string? Server, string[] Messages);

@@ -181,7 +181,8 @@ h1:focus {
     min-height: calc(100vh - 11rem);
 }
 
-.chat-server-select {
+/* .quasar-input resets min-width later in quasar-ui.css, so match it with two classes. */
+.quasar-input.chat-server-select {
     min-width: min(100%, 22rem);
 }
 
@@ -264,7 +265,8 @@ td.quasar-actions-column > .plugin-actions {
 
 .copyable-path-text {
     font-family: "JetBrains Mono", "Cascadia Code", monospace;
-    word-break: break-all;
+    /* Wraps at the <wbr> after each folder first, mid-name only when one is too long. */
+    overflow-wrap: anywhere;
     min-width: 0;
 }
 

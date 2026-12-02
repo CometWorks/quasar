@@ -5,7 +5,7 @@
 @if (!string.IsNullOrWhiteSpace(Value))
 {
     <span class="@RootCssClass">
-        <span class="@TextCssClass" title="@(ShowValueTooltip ? ResolvedValueTooltip : null)">@ResolvedDisplayValue</span>
+        <span class="@TextCssClass" title="@(ShowValueTooltip ? ResolvedValueTooltip : null)">@Quasar.Ui.Components.QuasarCopyablePath.WithPathBreaks(ResolvedDisplayValue)</span>
         <QuasarIconButton Label="@Tooltip" Icon="@QuasarIcons.ContentCopy" Class="copyable-path-button" OnClick="CopyAsync" />
     </span>
 }

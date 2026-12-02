@@ -10,13 +10,13 @@ field presentation and wording in the current world import forms.
 
 ## Required behavior and boundaries
 
-- Primary entry: **Import World...** in an existing server's menu. Require an
+- Primary entry: **Import world...** in an existing server's menu. Require an
   inactive server with goal Off. Explain why import is unavailable while live.
 - Worlds has **Server worlds** and **Templates** tabs. Server worlds lists
   standalone servers with selected save, profile, status and an import action.
   A page import action selects a target server and opens the same import dialog.
 - Templates retains the existing library, clone/delete/profile actions and
-  predefined worlds. Move template creation into **Add Template...**, using the
+  predefined worlds. Move template creation into **Add template...**, using the
   existing quick import flow and the shared folder/ZIP source controls.
 - Direct import dialog identifies the target server and current save, accepts
   folder or ZIP input, asks for a new save folder name and offers configuration

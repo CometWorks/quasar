@@ -46,7 +46,9 @@ public sealed class NewServerDialogTests : IDisposable
             { p => p.CanCreate, true }, { p => p.CanManageCluster, true }, { p => p.WorkerLinux, OperatingSystem.IsLinux() }
         }));
         bool unavailableCluster = choice == "Cluster" && !OperatingSystem.IsLinux();
-        var selected = provider.FindAll("button").Single(b => b.TextContent.Trim() == choice);
+        Assert.Equal("New server", provider.Find(".quasar-dialog-header h2").TextContent.Trim());
+        var region = choice == "Cancel" ? ".quasar-dialog-actions" : ".quasar-dialog-content";
+        var selected = provider.FindAll(region + " button").Single(b => b.TextContent.Trim() == choice);
         Assert.Equal(unavailableCluster, selected.HasAttribute("disabled"));
         if (unavailableCluster)
         {

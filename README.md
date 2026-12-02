@@ -59,7 +59,7 @@ to choose self-hosted access or Nebula hosting. Completed setup is remembered.
 | --- | --- |
 | [Quick Start](Docs/QuickStart.md) | Download, run from the terminal, and install as a background service (systemd / Windows Services). |
 | [Docker Deployment](Docs/Docker.md) | Run the versioned GHCR image with Compose, persistent state, environment configuration, and upgrades. |
-| [World import](Docs/WorldImport.md) | Direct folder/ZIP import to existing servers, Worlds page, configuration choices and safety limits. |
+| [World import](Docs/WorldImport.md) | Folder and ZIP imports to new or existing servers, configuration choices and safety limits. |
 | [Architecture](Docs/QuasarArchitecture.md) | Supervisor design, runtime ownership, process supervision, configuration model, and self-update. |
 | [Hosted panel](Docs/HostedPanel.md) | Optional Nebula enrollment, public path URLs, connector lifecycle and current launch gates. |
 | [Player authentication](Docs/PlayerAuthentication.md) | Access page, shared Discord authentication, role-based whitelist, promotions and priority access. |

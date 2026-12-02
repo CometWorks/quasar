@@ -1,25 +1,29 @@
 # World import
 
-Quasar can copy a Space Engineers world directly into an existing standalone
-server without first creating a world template. Open **Import World...** in the
-server's menu on Dashboard or Servers. Alternatively, open **Worlds**, then use a
-row's **Import World...** action or **Import World to Server...** to pick a target.
+Open **Worlds > Import world to server...** to import a Space Engineers save
+into a new or existing standalone Magnetar server. The wizard asks for the
+destination first, then the world source, then the save and configuration
+details. A row's **Import world...** action, or the same action in a server's
+menu on Dashboard or Servers, opens the wizard with that server selected.
 
-The target must be inactive with goal **Off**, with no backup/restore/import in progress.
-The action does not stop or start servers. Cluster worlds keep their existing
-cluster deployment and World Authority flow.
+An existing target must be inactive with goal **Off**, with no backup, restore
+or import in progress. A new server is created with goal **Off** after Quasar
+has validated and prepared its save. Importing uses no world template. Use the
+cluster deployment and World Authority flow for cluster worlds.
 
 ## Folder or ZIP
 
-1. Choose **Server Folder** or **Upload ZIP**.
+1. Choose **Server folder** or **Upload ZIP**.
 2. For a folder, enter a path on the Quasar machine or use **Browse**. Confirm that
    the source is stopped or a completed save snapshot. For ZIP, choose a file from
    your browser machine. An archive may put the world at its root or inside an
    enclosing directory, but it must contain exactly one world outside Backup.
-3. Click **Read World**. Quasar copies/extracts and validates a private staged
+3. Click **Read world**. Quasar copies/extracts and validates a private staged
    save. Progress shows transferred MiB; **Cancel transfer** cancels the read.
-4. Enter **Save folder name**. This is one new folder name, not a path.
-5. Explicitly choose how to handle configuration, then **Import and Select**.
+4. In the review step, enter **New save folder name**. Use a single folder name.
+5. Choose the configuration. For a new server, review its name, ID and public
+   UDP port, then click **Create server and import**. For an existing server,
+   click **Import and select save**.
 
 The save must contain a valid XML Space Engineers checkpoint named `Sandbox.sbc`.
 All world files, including sectors, voxels and mod storage, are copied, except
@@ -27,13 +31,13 @@ historical `Backup` contents. The source is never moved or changed. Stop an
 external source server yourself; Quasar also rejects known live managed sources and holds
 their maintenance slots during copying so starts and restores cannot race it.
 
-Import creates a new folder in the target's configured saves path, switches
+For an existing server, import creates a new folder in its configured saves path, switches
 `WorldSaveName`, clears old template provenance, and leaves the goal Off. Server
 identity, port, paths and operational policy stay in place. The previous world
 stays on disk. To switch back, select its save in the server editor and save the
 server; select the previous profile too if import created a separate one.
 
-## Configuration choice
+## Configuration for an existing server
 
 - **Keep current profile**: the server keeps its profile. Its session settings and
   mod list apply on the next start, replacing the imported world's values. The
@@ -48,6 +52,16 @@ server; select the previous profile too if import created a separate one.
   profile are unaffected. This option requires a readable `Sandbox_config.sbc`
   and configuration editing permission.
 
+## Configuration for a new server
+
+Select an existing profile, create one from the world's readable
+`Sandbox_config.sbc`, or create one with default settings. Creating profiles
+requires configuration editing permission. Imported profiles use the world's
+session settings and ordered mod list, with Steam dependency autodetection and
+Quasar's default plugins. An existing or default profile applies its own
+settings and mod list when the server starts. Quasar uses managed storage for
+the new server and requires an unused server ID and public UDP port.
+
 ## Limits and failure behavior
 
 Uploads stream to disk, with a 10 GiB ZIP limit, 50 GiB world limit and 100,000
@@ -60,7 +74,8 @@ paths, links/junctions, reserved filenames, duplicate or case-conflicting ZIP
 paths, and destinations that already exist. Folder sources cannot contain the
 staging destination. Custom saves paths are supported but cannot use links.
 
-Private `.world-import-*` directories live in the destination saves directory.
+Private `.world-import-*` directories live in the existing server's saves
+directory or under the managed servers directory when creating a server.
 ZIP uploads temporarily need disk for both the archive and extracted world,
 while retaining previous saves. Template input uses private temporary staging
 and a separate copy in the template library.
@@ -68,8 +83,9 @@ and a separate copy in the template library.
 Starts, backups and restores cannot proceed against a server while activation is in
 progress. Server edits, renames, deletion and goal changes are refused during
 activation. Quasar checks the selected server revision again before publishing
-its new selection. Failed or canceled operations retain the old selection and
-remove owned staged files and any unselected profile created by that attempt.
+its new selection. Failed or canceled operations keep the existing selection,
+or leave the new server unpublished, and clean up their own world files and
+any unselected profile.
 A process crash or cleanup permission failure can leave private unselected
 staging or an unselected complete save. Remove it only when no import is running;
 Quasar never selects an incomplete copy. No automatic disk cleanup deletes old
@@ -81,7 +97,7 @@ worlds.
 process status and goals. Viewers can browse but cannot import. Server editing
 permission is required for direct import.
 
-**Worlds > Templates > Add Template...** opens predefined worlds and custom
+**Worlds > Templates > Add template...** opens predefined worlds and custom
 folder/ZIP template import. The shared source fields use visible labels; Browse
 aligns with the path input, and controls stack on narrow screens. Templates keep
 clone, delete and profile-creation actions. Creating a save from a template still
@@ -90,10 +106,11 @@ route open Worlds.
 
 ## API
 
-The UI and API use the same staging and activation code. With authentication
-enabled, reads require `CanView` and imports require `CanEditServers`; importing
-world settings also requires `CanEditConfigs`. Use your normal authorized API
-session. Only `application/json` and `application/zip` request bodies are accepted.
+The existing-server API uses the same ingestion and activation code as the
+wizard. With authentication enabled, reads require `CanView` and imports
+require `CanEditServers`. Importing world settings also requires
+`CanEditConfigs`. Only `application/json` and `application/zip` request bodies
+are accepted.
 
 - `GET /api/servers/{uniqueName}/world` returns the selected save, profile, goal
   and `updatedAtUtc` revision.
@@ -107,6 +124,6 @@ session. Only `application/json` and `application/zip` request bodies are accept
 - Success returns the selected save/profile, Off goal, new revision and previous
   save name. No new world template is created.
 
-Ownership is split between `WorldSaveFiles` (ingestion/validation),
-`ServerWorldImportService` (profile/maintenance/rollback), and
-`DedicatedServerCatalog.ActivateImportedWorldAsync` (checked atomic selection).
+Ownership is split between `WorldSaveFiles` (ingestion and validation),
+`ServerWorldImportService` (profiles, maintenance and rollback), and
+`DedicatedServerCatalog` (publishing a new server or updating an existing selection).

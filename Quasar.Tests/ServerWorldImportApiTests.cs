@@ -49,10 +49,11 @@ public sealed class ServerWorldImportApiTests : IAsyncLifetime
             options.AddPolicy(QuasarPolicyNames.CanEditServers, policy => policy.RequireRole(QuasarRoles.Editor, QuasarRoles.Admin, "server-only"));
         });
         builder.Services.AddSingleton<ServerRestoreCoordinator>();
+        builder.Services.AddSingleton(new WebServiceOptions());
         builder.Services.AddSingleton<DedicatedServerCatalog>();
         builder.Services.AddSingleton<QuasarConfigProfileCatalog>();
         builder.Services.AddSingleton(service => new DedicatedServerSupervisor(service.GetRequiredService<DedicatedServerCatalog>(),
-            new AgentRegistry(null!, null!, null!, null!), null!, null!, null!, new WebServiceOptions(),
+            new AgentRegistry(null!, null!, null!, null!), null!, null!, null!, service.GetRequiredService<WebServiceOptions>(),
             service.GetRequiredService<ServerRestoreCoordinator>(), NullLogger<DedicatedServerSupervisor>.Instance));
         builder.Services.AddSingleton<ServerWorldImportService>();
         builder.Services.AddQuasarWorldDashboardOperations();
@@ -97,9 +98,32 @@ public sealed class ServerWorldImportApiTests : IAsyncLifetime
         Assert.Equal(404, replay.StatusCode);
     }
 
-    private async Task<T> Call<T>(string user, string role, string suffix, WorldTarget target, byte[] bytes)
+    [Fact]
+    public async Task NewServerZipRequiresProfilePermissionOnlyWhenCreatingAProfile()
     {
-        var operation = _app.Services.GetServices<QuasarOperation>().Single(op => op.OperationId == "worlds.server." + suffix);
+        var target = new WorldTarget(Guid.NewGuid(), NewServer: true);
+        using var zip = Zip("Save/Sandbox.sbc");
+        var bytes = await zip.ReadAsByteArrayAsync();
+        await Call<ReadWorld>("user", "server-only", "zip", target, bytes, "new-server");
+        var commit = new WorldCommit("Save", "", "default", ProfileName: "Fresh profile", NewServer: new("New server", "new", 27017));
+
+        var denied = await Assert.ThrowsAsync<QuasarOperationException>(() => Call<WorldSaved>("user", "server-only", "commit", target,
+            JsonSerializer.SerializeToUtf8Bytes(commit), "new-server"));
+        Assert.Equal(403, denied.StatusCode);
+        Assert.Null(Servers.GetServer("new"));
+
+        var result = await Call<WorldSaved>("user", "server-only", "commit", target,
+            JsonSerializer.SerializeToUtf8Bytes(commit with { ProfileAction = "keep", ProfileId = "profile" }), "new-server");
+        Assert.Equal("new", result.Server);
+        var server = Assert.IsType<DedicatedServerDefinition>(Servers.GetServer("new"));
+        Assert.Equal("profile", server.ConfigProfileId);
+        Assert.Equal(DedicatedServerGoalState.Off, server.GoalState);
+        Assert.True(File.Exists(Path.Combine(server.GetWorldSavePath(), "Sandbox.sbc")));
+    }
+
+    private async Task<T> Call<T>(string user, string role, string suffix, WorldTarget target, byte[] bytes, string destination = "server")
+    {
+        var operation = _app.Services.GetServices<QuasarOperation>().Single(op => op.OperationId == $"worlds.{destination}.{suffix}");
         var principal = new ClaimsPrincipal(new ClaimsIdentity([new(ClaimTypes.NameIdentifier, user), new(ClaimTypes.Role, role)], "test"));
         async Task Verify(CancellationToken token)
         {
