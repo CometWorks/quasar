@@ -68,31 +68,7 @@
                 <QuasarButton OnClick="@(() => _promotions.Add(new()))">Add promotion role</QuasarButton>
                 <p>The highest matching promotion applies. Owner cannot be assigned. Removing a role restores the manual promotion baseline.</p>
                 <QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary" OnClick="SaveAsync" Disabled="_busy">Save access settings</QuasarButton>
-                <hr class="quasar-divider" />
-                <h3 class="quasar-text quasar-type-subtitle1">Enforcement and player checks</h3>
-                <p role="status">@(_targets.FirstOrDefault(t => t.Key == _selected)?.Enforcement)</p>
-                <div class="quasar-row">
-                    <QuasarButton StartIcon="@QuasarIcons.Refresh" OnClick="RefreshStatus">Refresh enforcement status</QuasarButton>
-                    <QuasarButton OnClick="CheckPlayersAsync" Disabled="_busy">Check player authorization</QuasarButton>
-                </div>
-                <p class="quasar-muted">Player checks use the saved policy and show why each linked account is eligible or unavailable.</p>
-                @if (_players.Count != 0)
-                {
-                    <QuasarTable T="AccessRow" Items="_players" Dense="true" Hover="true">
-                        <HeaderContent>
-                            <QuasarTableColumn Title="Steam ID" /><QuasarTableColumn Title="Discord ID" /><QuasarTableColumn Title="Authorization" />
-                            <QuasarTableColumn Title="Promotion" /><QuasarTableColumn Title="Priority" /><QuasarTableColumn Title="Decision valid until" />
-                        </HeaderContent>
-                        <RowTemplate>
-                            <QuasarTableCell Label="Steam ID">@context.Steam</QuasarTableCell>
-                            <QuasarTableCell Label="Discord ID">@context.Discord</QuasarTableCell>
-                            <QuasarTableCell Label="Authorization">@context.Reason</QuasarTableCell>
-                            <QuasarTableCell Label="Promotion">@PromotionName(context.Promotion)</QuasarTableCell>
-                            <QuasarTableCell Label="Priority">@(context.Priority ? "Yes" : "No")</QuasarTableCell>
-                            <QuasarTableCell Label="Decision valid until">@context.ExpiresAt.ToString("u")</QuasarTableCell>
-                        </RowTemplate>
-                    </QuasarTable>
-                }
+                <p class="quasar-muted">Check enforcement and each linked player's authorization on the Enforcement checks tab.</p>
             }
         </div>
     </section>
@@ -106,7 +82,6 @@
     private string _selected = "", _allowedSteam = "", _error = "", _notice = "";
     private bool _busy;
     private List<PromotionRow> _promotions = [];
-    private List<AccessRow> _players = [];
     private readonly CancellationTokenSource _stop = new();
     private bool BotConfigured => _state?.Configured == true;
     private string DiscordServerName => _state?.GuildName ?? "Not configured";
@@ -138,7 +113,6 @@
         try { Capture(); }
         catch (Exception error) { _error = error.Message; return; }
         _selected = value;
-        _players = [];
         _policy = _settings.Policies.FirstOrDefault(p => p.Target == value);
         if (_policy is null)
         {
@@ -168,27 +142,13 @@
             Capture();
             await Sdk.RequestAsync<bool>("access.settings.save", new { Settings = JsonSerializer.Serialize(_settings) }, _stop.Token);
             await LoadAsync(true);
-            _notice = "Access settings saved. Check enforcement status before relying on the whitelist.";
+            _notice = "Access settings saved. Check enforcement status on the Enforcement checks tab before relying on the whitelist.";
         }
         catch (Exception error) { _error = error.Message; }
         finally { _busy = false; }
     }
 
     private Task RefreshStatus() => LoadAsync(false);
-    private async Task CheckPlayersAsync()
-    {
-        if (_busy) return;
-        _busy = true; _error = "";
-        try
-        {
-            _players = await Sdk.RequestAsync<List<AccessRow>>("access.players.check", new { Key = _selected }, _stop.Token);
-            if (_players.Count == 0) _notice = "No linked accounts or explicit Steam entries to check.";
-        }
-        catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
-        catch (Exception error) { _error = error.Message; }
-        finally { _busy = false; }
-    }
-    private static string PromotionName(int level) => new[] { "None", "Scripter", "Moderator", "Space Master", "Admin" }[level];
     public void Dispose() { _stop.Cancel(); _stop.Dispose(); }
     private sealed class PromotionRow { public ulong Role { get; set; } public int Level { get; set; } }
 }

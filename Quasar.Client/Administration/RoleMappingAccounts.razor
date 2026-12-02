@@ -8,11 +8,20 @@
     @if (!IsSteam) { <span>—</span> }
     else if (Mapping.DiscordUserId is null)
     {
-        <span>Not linked</span>
-        @if (CanLink)
-        {
-            <DiscordLinkButton SteamId="@Mapping.Subject" OnLinked="OnLinked" />
-        }
+        <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-gap-2">
+            <span>Not linked</span>
+            @if (CanLink)
+            {
+                <DiscordLinkButton SteamId="@Mapping.Subject" OnLinked="OnLinked" />
+            }
+            else
+            {
+                @* Only the signed-in Steam account can verify its own Discord link. *@
+                <QuasarTooltip Text="This is not your account. Its owner links it after signing in with that Steam account.">
+                    <DiscordLinkButton SteamId="@Mapping.Subject" Disabled="true" />
+                </QuasarTooltip>
+            }
+        </div>
     }
     else
     {
@@ -24,6 +33,7 @@
 @code {
     [Parameter, EditorRequired] public RoleMapping Mapping { get; set; } = null!;
 
+    /// <summary>False when the row is another Steam account than the signed-in one: the button shows disabled.</summary>
     [Parameter] public bool CanLink { get; set; }
     [Parameter] public EventCallback OnLinked { get; set; }
 

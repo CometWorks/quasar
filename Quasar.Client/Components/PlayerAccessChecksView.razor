@@ -1,0 +1,99 @@
+@using Microsoft.JSInterop
+@using Quasar.Services.Players
+@implements IDisposable
+@inject DashboardSdk Sdk
+
+@* Checks what the saved access policy does now: the enforcement connection and each linked player's decision. *@
+@if (_error.Length != 0) { <QuasarInlineNotice Severity="QuasarSeverity.Error" Variant="QuasarInlineNoticeVariant.Text" Role="alert" Class="quasar-mb-4">@_error</QuasarInlineNotice> }
+@if (_notice.Length != 0) { <QuasarInlineNotice Severity="QuasarSeverity.Info" Variant="QuasarInlineNoticeVariant.Text" Class="quasar-mb-4">@_notice</QuasarInlineNotice> }
+@if (_state is not null)
+{
+    <section class="quasar-panel quasar-pa-4 quasar-mb-4">
+        <div class="quasar-stack">
+            <h2 class="quasar-text quasar-type-h6">Enforcement and player checks</h2>
+            <p>Checks use the saved policy of the selected server or cluster. Save changes on the Server access tab first.</p>
+            @if (_targets.Count == 0)
+            {
+                <QuasarInlineNotice Severity="QuasarSeverity.Info" Variant="QuasarInlineNoticeVariant.Text">Create a server or cluster before checking its player access policy.</QuasarInlineNotice>
+            }
+            else
+            {
+                <QuasarSelect T="string" Value="_selected" ValueChanged="SelectTarget" Label="Server or cluster" Disabled="_busy">
+                    @foreach (var target in _targets) { <QuasarSelectItem T="string" Value="@target.Key">@target.Name</QuasarSelectItem> }
+                </QuasarSelect>
+                <p role="status">@(_targets.FirstOrDefault(t => t.Key == _selected)?.Enforcement)</p>
+                <div class="quasar-row">
+                    <QuasarButton StartIcon="@QuasarIcons.Refresh" OnClick="LoadAsync" Disabled="_busy">Refresh enforcement status</QuasarButton>
+                    <QuasarButton OnClick="CheckPlayersAsync" Disabled="_busy">Check player authorization</QuasarButton>
+                </div>
+                <p class="quasar-muted">Player checks show why each linked account is eligible or unavailable.</p>
+                @if (_players.Count != 0)
+                {
+                    <QuasarTable T="AccessRow" Items="_players" Dense="true" Hover="true">
+                        <HeaderContent>
+                            <QuasarTableColumn Title="Steam ID" /><QuasarTableColumn Title="Discord ID" /><QuasarTableColumn Title="Authorization" />
+                            <QuasarTableColumn Title="Promotion" /><QuasarTableColumn Title="Priority" /><QuasarTableColumn Title="Decision valid until" />
+                        </HeaderContent>
+                        <RowTemplate>
+                            <QuasarTableCell Label="Steam ID">@context.Steam</QuasarTableCell>
+                            <QuasarTableCell Label="Discord ID">@context.Discord</QuasarTableCell>
+                            <QuasarTableCell Label="Authorization">@context.Reason</QuasarTableCell>
+                            <QuasarTableCell Label="Promotion">@PromotionName(context.Promotion)</QuasarTableCell>
+                            <QuasarTableCell Label="Priority">@(context.Priority ? "Yes" : "No")</QuasarTableCell>
+                            <QuasarTableCell Label="Decision valid until">@context.ExpiresAt.ToString("u")</QuasarTableCell>
+                        </RowTemplate>
+                    </QuasarTable>
+                }
+            }
+        </div>
+    </section>
+}
+
+@code {
+    private AccessDashboard? _state;
+    private IReadOnlyList<AccessTarget> _targets = [];
+    private List<AccessRow> _players = [];
+    private string _selected = "", _error = "", _notice = "";
+    private bool _busy;
+    private readonly CancellationTokenSource _stop = new();
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _error = "";
+        try
+        {
+            _state = await Sdk.RequestAsync<AccessDashboard>("access.dashboard", token: _stop.Token);
+            _targets = _state.Targets;
+            if (!_targets.Any(t => t.Key == _selected)) { _selected = _targets.FirstOrDefault()?.Key ?? ""; _players = []; }
+        }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
+        catch (JSException ex) { _error = ex.Message; }
+    }
+
+    private void SelectTarget(string value)
+    {
+        _selected = value;
+        _players = [];
+        _notice = "";
+    }
+
+    private async Task CheckPlayersAsync()
+    {
+        if (_busy) return;
+        _busy = true; _error = _notice = "";
+        try
+        {
+            _players = await Sdk.RequestAsync<List<AccessRow>>("access.players.check", new { Key = _selected }, _stop.Token);
+            if (_players.Count == 0) _notice = "No linked accounts or explicit Steam entries to check.";
+        }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
+        catch (Exception error) { _error = error.Message; }
+        finally { _busy = false; }
+    }
+
+    private static string PromotionName(int level) => level is >= 0 and <= 4
+        ? new[] { "None", "Scripter", "Moderator", "Space Master", "Admin" }[level] : level.ToString();
+    public void Dispose() { _stop.Cancel(); _stop.Dispose(); }
+}

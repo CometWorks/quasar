@@ -45,6 +45,7 @@ public sealed class PlayerAccessPageTests : IDisposable
         context.Services.AddSingleton<PlayerAccessCatalog>(_ => throw new Exception("Viewers must not load private access settings."));
         var page = context.Render<Quasar.Client.Components.AccessView>();
         Assert.DoesNotContain("Save access settings", page.Markup);
+        Assert.DoesNotContain(page.FindAll("[role=tab]"), tab => tab.TextContent.Trim() == "Enforcement checks");
         page.FindAll("[role=tab]").Single(tab => tab.TextContent.Trim() == "Linked accounts").Click();
     }
 
@@ -117,6 +118,13 @@ public sealed class PlayerAccessPageTests : IDisposable
         Assert.Contains("Unavailable role (200)", page.Markup);
         Assert.Contains("Unavailable role (300)", page.Markup);
         Assert.Contains("/authorize", page.Markup);
+        // Enforcement and player checks have their own tab.
+        Assert.DoesNotContain("Check player authorization", page.FindComponents<QuasarTabPanel>().Single(c => c.Instance.Title == "Server access").Markup);
+        await page.FindAll("[role=tab]").Single(tab => tab.TextContent.Trim() == "Enforcement checks").ClickAsync();
+        page.WaitForAssertion(() => Assert.Contains("Check player authorization",
+            page.FindComponents<QuasarTabPanel>().Single(c => c.Instance.Title == "Enforcement checks").Markup));
+        Assert.Contains("Refresh enforcement status", page.Markup);
+        await page.FindAll("[role=tab]").Single(tab => tab.TextContent.Trim() == "Server access").ClickAsync();
         page.FindAll("input[type=search]")[0].Input("unmatched");
         var pickers = page.FindAll(".quasar-role-options");
         Assert.Equal(2, pickers.Count);
@@ -141,6 +149,21 @@ public sealed class PlayerAccessPageTests : IDisposable
         context.Services.GetRequiredService<BunitAuthorizationContext>().SetAuthorized("viewer");
         var reopened = context.Render<AccessView>();
         Assert.DoesNotContain("Save access settings", reopened.Markup);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DiscordLinkButtonShowsOnEveryUnlinkedSteamMappingButOnlyOwnIsEnabled(bool own)
+    {
+        await using var context = Context(true);
+        var cell = context.Render<Quasar.Client.Administration.RoleMappingAccounts>(p => p
+            .Add(c => c.Mapping, new Quasar.Client.Administration.RoleMapping("Steam", "76561198000000001", ["admin"], null))
+            .Add(c => c.CanLink, own));
+        var button = cell.Find("button");
+        Assert.Contains("Link Discord account", button.TextContent);
+        Assert.Equal(!own, button.HasAttribute("disabled"));
+        Assert.Equal(!own, cell.Markup.Contains("This is not your account", StringComparison.Ordinal));
     }
 
     public void Dispose() { cache.SetValue(null, previous); TestDirectory.Delete(root); }
