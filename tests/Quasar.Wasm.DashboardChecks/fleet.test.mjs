@@ -19,7 +19,7 @@ export async function checkFleet(browser, base) {
         await page.getByRole("button", {name: "List", exact: true}).click();
         await page.locator(".quasar-server-name-cell").filter({hasText: "Europa fleet fixture"}).waitFor();
         await page.getByRole("button", {name: "Show live data"}).click();
-        await page.getByRole("heading", {name: "Recent Chat",exact:true}).waitFor();
+        await page.getByRole("heading", {name: "Recent chat", exact: true}).waitFor();
         await page.getByRole("button", {name: "Show console output"}).click();
         await page.getByRole("region", {name: "Server log output"}).getByText("Fixture server log entry").waitFor();
         await page.keyboard.press("Escape");
