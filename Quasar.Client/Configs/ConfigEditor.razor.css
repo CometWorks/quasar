@@ -167,6 +167,40 @@
     grid-column: 1 / -1;
 }
 
+/* Tooltip wrappers around full-width fields. */
+.server-card ::deep .config-tip-fill {
+    display: flex;
+    width: 100%;
+}
+
+.server-card ::deep .config-tip-fill > :not(.quasar-tip-text) {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+/* Seed fields: typed or rolled with the dice button, so no spin arrows. */
+.config-randomize-row {
+    display: flex;
+    align-items: flex-end;
+    gap: 0.25rem;
+}
+
+.config-randomize-row ::deep .config-randomize-field {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.config-randomize-row ::deep .config-randomize-field input {
+    appearance: textfield;
+    -moz-appearance: textfield;
+}
+
+.config-randomize-row ::deep .config-randomize-field input::-webkit-outer-spin-button,
+.config-randomize-row ::deep .config-randomize-field input::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+
 /* Dense panels remove the space below the final option and its help text. */
 
 .config-option-card {

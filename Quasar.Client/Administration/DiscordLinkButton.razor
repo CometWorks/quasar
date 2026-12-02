@@ -1,15 +1,17 @@
 @inject IQuasarDialogService Dialogs
 @inject IQuasarToastService Toasts
 
-<QuasarButton StartIcon="@QuasarIcons.Link" Tone="QuasarTone.Primary"
+<QuasarButton StartIcon="@QuasarIcons.Link" Tone="QuasarTone.Primary" Disabled="Disabled"
            OnClick="LinkAsync">Link Discord account</QuasarButton>
 
 @code {
     [Parameter] public string? SteamId { get; set; }
+    [Parameter] public bool Disabled { get; set; }
     [Parameter] public EventCallback OnLinked { get; set; }
 
     private async Task LinkAsync()
     {
+        if (Disabled) return;
         var dialog = await Dialogs.ShowAsync<DiscordLinkDialog>("Link Discord account",
             new QuasarDialogParameters<DiscordLinkDialog> { { d => d.SteamId, SteamId } },
             new QuasarDialogOptions { FullWidth = true, MaxWidth = QuasarDialogWidth.Small });

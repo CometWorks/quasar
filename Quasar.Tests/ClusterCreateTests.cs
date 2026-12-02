@@ -95,6 +95,97 @@ public sealed class ClusterCreateTests : IDisposable
     }
 
     [Fact]
+    public async Task SetupSettingsAreOneSharedDraftForEveryAdmin()
+    {
+        await using var context = CreateContext();
+        await context.Services.GetRequiredService<QuasarConfigProfileCatalog>().UpsertAsync(new() { ConfigProfileId = "kept", Name = "Kept" });
+        var drafts = context.Services.GetRequiredService<ClusterSetupDraftStore>();
+        Assert.True(drafts.Save(new("drafted", "Drafted cluster", "", "kept", "", 29000, 3, false, []), 0, "Jack").Saved);
+        var page = context.Render<SetupCluster>();
+        Assert.Equal("drafted", ClusterIdField(page).Instance.Value);
+        Assert.Equal("Drafted cluster", ServerNameField(page).Instance.Value);
+        Assert.Equal("kept", page.FindComponents<QuasarSelect<string>>().Single(c => c.Instance.Label == "Configuration profile").Instance.Value);
+        Assert.Equal(29000, page.FindComponents<QuasarNumberField<int>>().Single(c => c.Instance.Label == "Public server port").Instance.Value);
+        Assert.Equal(3, page.FindComponents<QuasarNumberField<int>>().Single(c => c.Instance.Label == "Hot spares").Instance.Value);
+        Assert.Contains("Last changed by Jack", page.Markup);
+
+        // This admin's change reaches the server, and another admin's later change reaches this page.
+        await page.InvokeAsync(() => ServerNameField(page).Instance.ValueChanged.InvokeAsync("Renamed cluster"));
+        await page.WaitForAssertionAsync(() => Assert.Equal("Renamed cluster", drafts.Get()!.Name));
+        var current = drafts.Get()!;
+        Assert.True(drafts.Save(current with { Name = "Other admin's name" }, current.Revision, "Jill").Saved);
+        await page.WaitForAssertionAsync(() =>
+        {
+            Assert.Equal("Other admin's name", ServerNameField(page).Instance.Value);
+            Assert.Contains("Last changed by Jill", page.Markup);
+        }, TimeSpan.FromSeconds(6));
+
+        // A save based on an older revision does not overwrite the newer one.
+        var stale = drafts.Save(current with { Name = "Stale" }, current.Revision, "Jack");
+        Assert.False(stale.Saved);
+        Assert.Equal("Other admin's name", stale.Draft!.Name);
+    }
+
+    [Fact]
+    public async Task UnfinishedSetupOpensForEveryAdminAndBlocksANewOneUntilDiscarded()
+    {
+        await using var context = CreateContext();
+        var dialogs = context.Render<QuasarDialogHost>();
+        var hosts = context.Services.GetRequiredService<ClusterHostCatalog>();
+        await hosts.RegisterAsync("host-1", "One", "127.0.0.1", 18400, default);
+        var request = new ClusterSetupRequest("first", "First", "world", "profile", "host-1", 28000, [new("host-1", 2)]);
+        string work = Path.Combine(_root, "ClusterSetup/first");
+        Directory.CreateDirectory(work);
+        File.WriteAllText(Path.Combine(work, "request.json"), JsonSerializer.Serialize(request, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        File.WriteAllText(Path.Combine(work, "status.json"), JsonSerializer.Serialize(new ClusterSetupStatus(request, "Setup interrupted",
+            "Host machine One is offline.", DateTimeOffset.UtcNow, "Checking cluster hosts"), new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+
+        // Without a resume link the page opens the unfinished setup instead of a new one.
+        var page = context.Render<SetupCluster>();
+        Assert.Equal("first", ClusterIdField(page).Instance.Value);
+        Assert.True(ClusterIdField(page).Instance.Disabled);
+        Assert.Contains("Host machine One is offline.", page.Markup);
+
+        // The server refuses a second setup, whichever page sends it.
+        var other = request with { UniqueName = "second", DisplayName = "Second" };
+        var refused = await Assert.ThrowsAsync<JSException>(() => context.Services.GetRequiredService<DashboardSdk>()
+            .RequestAsync<bool>("cluster.setup.deploy", new SetupSubmission(other, Guid.NewGuid()), default));
+        Assert.Contains("'First' (first) has not finished", refused.Message);
+
+        var discarding = Button(page, "Discard setup").Find("button").ClickAsync();
+        await dialogs.WaitForAssertionAsync(() => Assert.Contains("Discard cluster setup?", dialogs.Markup));
+        await dialogs.FindAll("button").Single(b => b.TextContent.Trim() == "Discard setup").ClickAsync();
+        await discarding;
+        // Never registered, so nothing reached a host machine: the workspace goes and the ID is free again.
+        Assert.False(Directory.Exists(work));
+        await page.WaitForAssertionAsync(() => Assert.Contains("The cluster ID first can be used again.", page.Markup));
+        Assert.False(ClusterIdField(page).Instance.Disabled);
+        Assert.NotEqual("first", ClusterIdField(page).Instance.Value);
+    }
+
+    [Fact]
+    public async Task DiscardingARegisteredSetupKeepsTheRegistrationAndCannotBeResumed()
+    {
+        await using var context = CreateContext();
+        var request = new ClusterSetupRequest("registered", "Registered", "world", "profile", "host-1", 28000, [new("host-1", 2)]);
+        string work = Path.Combine(_root, "ClusterSetup/registered");
+        Directory.CreateDirectory(work);
+        File.WriteAllText(Path.Combine(work, "status.json"), JsonSerializer.Serialize(new ClusterSetupStatus(request, "Setup interrupted",
+            "Transfer failed.", DateTimeOffset.UtcNow), new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        await context.Services.GetRequiredService<ClusterCatalog>().CreateAsync(new("registered", "Registered", "http://127.0.0.1:28016", "ADMIN"), default);
+        var sdk = context.Services.GetRequiredService<DashboardSdk>();
+
+        Assert.False(await sdk.RequestAsync<bool>("cluster.setup.discard", new SetupLookup("registered"), default));
+        var setup = context.Services.GetRequiredService<ClusterSetupService>();
+        Assert.Equal(ClusterSetupService.DiscardedPhase, setup.GetStatus("registered")!.Phase);
+        Assert.Empty(setup.GetUnfinished());
+        Assert.NotNull(context.Services.GetRequiredService<ClusterCatalog>().GetCluster("registered"));
+        // A finished or missing setup has nothing to discard.
+        var missing = await Assert.ThrowsAsync<JSException>(() => sdk.RequestAsync<bool>("cluster.setup.discard", new SetupLookup("missing"), default));
+        Assert.Contains("no unfinished setup", missing.Message);
+    }
+
+    [Fact]
     public async Task DefaultPluginsAreOnForANewClusterAndNameWhatTheProfileLacks()
     {
         await using var context = CreateContext();
@@ -423,7 +514,7 @@ public sealed class ClusterCreateTests : IDisposable
         context.Services.AddSingleton(new QuasarConfigProfileCatalog(NullLogger<QuasarConfigProfileCatalog>.Instance));
         context.Services.AddSingleton(new DedicatedServerCatalog(NullLogger<DedicatedServerCatalog>.Instance));
         context.Services.AddSingleton(new QuasarWorkshopModResolver(new QuasarAuthOptions(), null!, null!, NullLogger<QuasarWorkshopModResolver>.Instance));
-        context.Services.AddSingleton(new ClusterSetupService(null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!));
+        context.Services.AddSingleton(sp => new ClusterSetupService(sp.GetRequiredService<ClusterCatalog>(), null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!));
         context.Services.AddSingleton(sp => new ClusterConversionService(sp.GetRequiredService<ClusterCatalog>(),
             sp.GetRequiredService<DedicatedServerCatalog>(), null!, new ServerRestoreCoordinator(),
             sp.GetRequiredService<QuasarConfigProfileCatalog>(),
@@ -486,6 +577,12 @@ public sealed class ClusterCreateTests : IDisposable
         Assert.Null(hosts.Get(remote.Id));
         Assert.Equal("local", Assert.Single(hosts.GetAll()).Id);
     }
+
+    private static IRenderedComponent<QuasarTextField> ClusterIdField(IRenderedComponent<SetupCluster> page) =>
+        page.FindComponents<QuasarTextField>().Single(c => c.Instance.Label == "Cluster ID" && c.Instance.Hint?.Contains("Removed IDs") == true);
+
+    private static IRenderedComponent<QuasarTextField> ServerNameField(IRenderedComponent<SetupCluster> page) =>
+        page.FindComponents<QuasarTextField>().Single(c => c.Instance.Label == "Server name" && c.Instance.Hint?.Contains("shown to players") == true);
 
     private static IRenderedComponent<QuasarButton> Button(IRenderedComponent<SetupCluster> page, string text) =>
         page.FindComponents<QuasarButton>().Single(c => c.Markup.Contains(text, StringComparison.Ordinal));

@@ -31,14 +31,15 @@ permissions. It contains no tokens, credits, purchases, other rewards or join qu
    The policy uses the bot's configured guild automatically. Saved roles remain
    visible by ID when the bot is offline or a role is unavailable. Put a recovery
    administrator's SteamID64 in the explicit Steam allowlist.
-5. Enable the policy, save and check **Refresh enforcement status**. Saving does
+5. Enable the policy, save, then open **Enforcement checks** on Access and check
+   **Refresh enforcement status**. Saving does
    not prove runtime acceptance. Older Agents and Gateways report an update
    requirement. Enable cluster access only with a compatible connected Gateway.
 6. Tell players to run **/authorize** in the server's Discord and select the game
    server or cluster by name. Test with a player who isn't on the explicit Steam
    allowlist before relying on the whitelist.
 
-**Check player authorization** on Access shows each linked account's decision,
+**Check player authorization** on the Access page's **Enforcement checks** tab shows each linked account's decision,
 promotion, priority and validity against the saved policy.
 
 

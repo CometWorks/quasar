@@ -15,6 +15,12 @@
                 <QuasarInlineNotice Severity="QuasarSeverity.Info" Variant="QuasarInlineNoticeVariant.Text">An administrator manages player authentication and server access policies here. You can view linked accounts on the Linked accounts tab.</QuasarInlineNotice>
             }
     </QuasarTabPanel>
+    @if (_canManage)
+    {
+        <QuasarTabPanel Title="Enforcement checks" KeepAlive Class="quasar-pt-4">
+            <PlayerAccessChecksView />
+        </QuasarTabPanel>
+    }
     <QuasarTabPanel Title="Linked accounts" KeepAlive Class="quasar-pt-4">
         <PlayerLinksView />
     </QuasarTabPanel>

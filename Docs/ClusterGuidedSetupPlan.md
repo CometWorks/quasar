@@ -154,8 +154,17 @@ checkpoint and temporary mod payload are removed after successful activation.
 
 The setup form keeps a bound request read-only while it can be resumed. After a
 failed attempt, inputs remain bound and visible so an administrator can reconnect
-the hosts and resume. **Start a new setup** explicitly clears the bound request and
-ID so the operator can revise inputs under a new ID. Failures do not clear the form.
+the hosts and resume. **Discard setup** ends an unfinished setup so the operator can
+revise inputs under a new ID: without a registration its workspace is removed and the
+ID is free again; a registered cluster keeps its registration and the setup is marked
+"Setup discarded" and cannot be resumed. Failures do not clear the form.
+
+Only one setup runs at a time. While one is running, interrupted or failed, the
+dashboard and `ClusterSetupService` refuse a setup with another ID, and `/clusters/new`
+opens the unfinished setup for every admin. Settings entered before deployment are a
+single shared draft on the server (`ClusterSetup/draft.json`, `ClusterSetupDraftStore`)
+with a revision: every admin edits the same draft, a save based on an older revision is
+not applied, and deployment clears it.
 A resumed setup opens **Configure and deploy**, including when a selected host is
 offline. The enrollment step remains available to repair connections; placement
 stays bound to the original request.

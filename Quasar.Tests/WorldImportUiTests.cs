@@ -72,11 +72,21 @@ public sealed class WorldImportUiTests : IDisposable
         Assert.Equal(createServer ? 0 : 1, servers.GetServers().Count);
         if (createServer)
         {
+            await host.InvokeAsync(() => TextField("Server name").Instance.ValueChanged.InvokeAsync("Kept name"));
+            await Select("Configuration", "Create a profile with default settings");
             await Button("Back").ClickAsync();
             Assert.Contains("Step 2 of 3", host.Markup);
             Assert.Empty(Directory.GetDirectories(MagnetarPaths.GetQuasarServersDirectory(), ".world-import-*"));
+            // Back to Destination and forward again keeps the source folder.
+            await Button("Back").ClickAsync();
+            Assert.Contains("Step 1 of 3", host.Markup);
+            await Button("Next").ClickAsync();
+            Assert.Equal(source, host.Find("input[type=text]").GetAttribute("value"));
             await ReadSourceAsync();
-            await Select("Configuration", "Create a profile with default settings");
+            // Reading the same world again keeps what was entered for it.
+            Assert.Equal("Kept name", TextField("Server name").Instance.Value);
+            Assert.Equal("default", host.FindComponents<QuasarSelect<string>>().Single(field => field.Instance.Label == "Configuration").Instance.Value);
+            await host.InvokeAsync(() => TextField("Server name").Instance.ValueChanged.InvokeAsync("Imported"));
         }
         else await Select("Configuration", "Keep current profile (Current profile)");
 
@@ -93,6 +103,7 @@ public sealed class WorldImportUiTests : IDisposable
         Assert.Contains("Imported", library.Markup);
 
         AngleSharp.Dom.IElement Button(string label) => host.FindAll("button").Single(button => button.TextContent.Trim() == label);
+        IRenderedComponent<QuasarTextField> TextField(string label) => host.FindComponents<QuasarTextField>().Single(field => field.Instance.Label == label);
         async Task ReadSourceAsync()
         {
             await host.Find("input[type=text]").ChangeAsync(new() { Value = source });

@@ -9,6 +9,52 @@ namespace Quasar.Tests;
 public sealed class QuasarConfigProfileTests
 {
     [Fact]
+    public void EveryWorldOptionHasATooltipDescription()
+    {
+        var missing = QuasarConfigMetadata.Options
+            .Where(option => string.IsNullOrWhiteSpace(option.Description))
+            .Select(option => option.PropertyName)
+            .ToList();
+
+        Assert.Empty(missing);
+    }
+
+    [Fact]
+    public void ProceduralSeedIsRandomizableAndDensityStaysInGameRange()
+    {
+        var seed = Assert.Single(QuasarConfigMetadata.Options, option => option.PropertyName == "ProceduralSeed");
+        Assert.True(seed.AllowRandomize);
+
+        var density = Assert.Single(QuasarConfigMetadata.Options, option => option.PropertyName == "ProceduralDensity");
+        Assert.Equal(0, density.Min);
+        Assert.Equal(1, density.Max);
+    }
+
+    [Theory]
+    [InlineData("SyncDistance", 1000, 20000)]
+    [InlineData("PhysicsIterations", 2, 8)]
+    [InlineData("TotalBotLimit", 16, 1024)]
+    [InlineData("MaxFloatingObjects", 2, 1024)]
+    [InlineData("ViewDistance", 5, 50000)]
+    [InlineData("InventorySizeMultiplier", 1, 100)]
+    [InlineData("EconomyTickInSeconds", 300, 3600)]
+    [InlineData("TradeFactionsCount", 8, 100)]
+    public void WorldOptionsUseTheGameLimits(string propertyName, double min, double max)
+    {
+        var option = Assert.Single(QuasarConfigMetadata.Options, option => option.PropertyName == propertyName);
+        Assert.Equal(min, option.Min);
+        Assert.Equal(max, option.Max);
+    }
+
+    [Fact]
+    public void MaxPlayersHasNoUpperLimitBecauseClustersShareIt()
+    {
+        var option = Assert.Single(QuasarConfigMetadata.Options, option => option.PropertyName == "MaxPlayers");
+        Assert.Equal(2, option.Min);
+        Assert.Null(option.Max);
+    }
+
+    [Fact]
     public void NewProfile_DefaultsOnlineModeToPublic()
     {
         Assert.Equal(1, new QuasarConfigProfile().SessionSettings.OnlineMode);

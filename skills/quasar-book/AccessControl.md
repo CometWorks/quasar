@@ -37,10 +37,10 @@ Choose a server or cluster. Search the required and priority role lists by name 
 Quasar uses its bot's configured guild automatically. Saved roles remain visible
 by ID if the bot is offline or a role is unavailable; refreshing bot and roles
 loads current names without discarding edits. Include a recovery SteamID64 in the explicit allowlist.
-Enable, save and check **Refresh enforcement status**. Servers need the updated
+Enable and save, then open the **Enforcement checks** tab on Access, choose the server or cluster and check **Refresh enforcement status**. Servers need the updated
 Agent; clusters need a compatible connected Gateway and World Authority package,
 a Quasar-managed Gateway and an updated Gateway Host with player access launch fencing.
-Unsupported versions show an update requirement. **Check player authorization**
+Unsupported versions show an update requirement. **Check player authorization** on the same tab
 shows each linked account's decision, promotion, priority and validity against the
 saved policy.
 
@@ -240,7 +240,7 @@ Quasar watches the file. Saving it while Quasar runs applies the change within m
 - **Data handling consent**: the YES/NO data-sharing decision, diagnostic reports, crash dumps and a link to per-server listing controls. See [Diagnostics](Diagnostics.md).
 - **Runtime subject role mappings**: add a mapping with **Provider** (Steam), **SteamID64 or profile URL** and **Role**, then click the plus button. Each add grants one role. The delete button removes a mapping after confirmation ("Remove RBAC mapping?"). Changes are saved to `rbac.json` at once and apply to signed-in users right away.
 
-**Link Discord account** opens a verification dialog for the selected Steam account. Choose **Verify with Steam and Discord** and keep Quasar open. The shared login obtains both IDs and the panel updates automatically. Steam-signed-in administrators can link their own account. On a trusted LAN, the dialog selects the only unlinked mapped Steam account automatically or asks which account to use when there are several. This does not require a game-access policy.
+**Link Discord account** opens a verification dialog for the selected Steam account. Choose **Verify with Steam and Discord** and keep Quasar open. The shared login obtains both IDs and the panel updates automatically. Steam-signed-in administrators can link their own account. On other accounts' rows the button is greyed out, and hovering it says "This is not your account. Its owner links it after signing in with that Steam account." On a trusted LAN, the dialog selects the only unlinked mapped Steam account automatically or asks which account to use when there are several. This does not require a game-access policy.
 
 For each Steam subject, the table shows its Steam profile name and whether it has a verified Discord link. Linked accounts show the Discord user ID and the username retrieved by the bot. IDs stay visible when a name lookup is unavailable. Only a verified link to a Steam subject with the current Quasar `admin` role allows Discord plugin commands marked Admin, such as `/assistant`. Removing the link or the role takes effect on the next command.
 
@@ -519,6 +519,7 @@ asset transfers continue through the tunnel. Each SDK operation checks current p
 - `Quasar/Services/Players/PlayerAccessService.cs`
 - `Quasar/Services/Players/DiscordPlayerRoles.cs`
 - `Quasar.Client/Components/PlayerAccessView.razor`
+- `Quasar.Client/Components/PlayerAccessChecksView.razor`
 - `Quasar.Client/Components/DiscordRolePicker.razor`
 - `Quasar.Client/Components/AccessView.razor`
 - `Quasar.Tests/PlayerAccessPageTests.cs`
