@@ -43,6 +43,20 @@ The profile does not hold the game port, listen IP, server and world names, rest
 
 In an expanded section, options sit in a grid of equal-width columns. The number
 of columns follows the window width, and multi-line fields take a full row.
+
+Hover over an option to see a tooltip explaining what it does in game. Most
+tooltips follow the descriptions Space Engineers gives its own world settings.
+Number options also show their allowed range, for example "Allowed: 1,000 to
+20,000." for **Sync Distance**. The limits are the ones the game's own dedicated
+server configurator uses, so typing a value outside them snaps it to the
+nearest limit. Values already saved in a profile are not changed until you edit
+them. Two exceptions: **Max Floating Objects** goes up to 1024, as the game's
+world settings allow in experimental mode, and **Max Players** has no upper
+limit because a cluster uses it as the player limit across all nodes (the game
+allows 64 for one server).
+
+The other profile fields, such as the profile name, plugin and mod fields,
+plugin hub fields and command aliases, have tooltips too.
 Expanded sections keep space below the final field and its help text, including
 **Solar Radiation Intensity** and its oxygen pressurization and radiation requirements.
 World option search highlights and mod dependency cycle warnings use colors from
@@ -165,6 +179,12 @@ Under **Economy & Contracts**, the grid storage settings include:
 World imports that read session settings pick up these values from the world XML. Older profiles use the game defaults above for missing values. If you set a custom value directly in the game's XML, enter it in the profile before applying it.
 
 Save the profile and restart an assigned standalone server. For a cluster, [stage and apply the profile changes](Clusters.md#cluster-settings-and-configuration-profile). If a profile change was already staged before Quasar added these settings, stage it again before applying it.
+
+### Procedural asteroids
+
+**Procedural Density** (World tab, Multipliers group) sets how densely asteroids are generated, from 0 to 1. 0 means no procedural asteroids. The game's own presets are 0.1 (lowest), 0.25 (low), 0.35 (normal) and 0.5 (high).
+
+**Procedural Seed** is the starting number for generating asteroids and encounters. Any whole number works, and the same seed always gives the same layout. The dice button next to the field fills in a random seed. Changing the seed on an existing world regenerates the asteroids nobody has edited yet in a different layout.
 
 ### Mods
 
@@ -334,6 +354,7 @@ Step 5 runs before the oxygen check, so the profile's **Enable Oxygen** decides 
 - `Quasar/Services/QuasarWorkshopModResolver.cs`
 - `Quasar/Services/ChildFileWatcher.cs`
 - `Quasar.Client/Configs/QuasarConfigMetadata.cs`
+- `Quasar.Client/Configs/QuasarConfigDescriptions.cs`
 - `Quasar/Services/QuasarWorldTemplateCatalog.cs`
 - `Quasar/Services/WorldTemplateImportLocationService.cs`
 - `Quasar/Services/WorldSandboxConfigEditor.cs`

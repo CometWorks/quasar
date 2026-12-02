@@ -86,10 +86,14 @@ else
                 <section class="quasar-panel server-card quasar-pa-4">
                     <div class="quasar-grid">
                         <div class="quasar-col-12 quasar-col-md-6">
-                            <QuasarTextField @bind-Value="_editor.Name" Label="Profile name" Immediate="true" />
+                            <QuasarTooltip Class="config-tip-fill" Text="Name shown in the profile list and when assigning the profile to a server.">
+                                <QuasarTextField @bind-Value="_editor.Name" Label="Profile name" Immediate="true" />
+                            </QuasarTooltip>
                         </div>
                         <div class="quasar-col-12 quasar-col-md-6">
-                            <QuasarTextField @bind-Value="_editor.Description" Label="Description" Immediate="true" />
+                            <QuasarTooltip Class="config-tip-fill" Text="Note for admins about what this profile is for. Players never see it.">
+                                <QuasarTextField @bind-Value="_editor.Description" Label="Description" Immediate="true" />
+                            </QuasarTooltip>
                         </div>
                     </div>
 
@@ -200,6 +204,12 @@ else
                                                                     case QuasarConfigOptionKind.Boolean:
                                                                         <QuasarCheckbox Value="GetBoolOption(option)" ValueChanged="@(value => SetBoolOption(option, value))" Label="@option.Label"/>
                                                                         break;
+                                                                    case QuasarConfigOptionKind.Integer when option.AllowRandomize:
+                                                                        <div class="config-randomize-row">
+                                                                            <QuasarNumberField T="int" Class="config-randomize-field" Min="@(System.FormattableString.Invariant($"{ToIntOrDefault(option.Min, int.MinValue)}"))" Max="@(System.FormattableString.Invariant($"{ToIntOrDefault(option.Max, int.MaxValue)}"))" Value="GetIntOption(option)" ValueChanged="@(value => SetIntOption(option, value))" Label="@option.Label"/>
+                                                                            <QuasarIconButton Icon="@QuasarIcons.Casino" Label="@($"Random {option.Label.ToLowerInvariant()}")" OnClick="@(() => SetIntOption(option, Random.Shared.Next()))"/>
+                                                                        </div>
+                                                                        break;
                                                                     case QuasarConfigOptionKind.Integer:
                                                                         <QuasarNumberField T="int" Min="@(System.FormattableString.Invariant($"{ToIntOrDefault(option.Min, int.MinValue)}"))" Max="@(System.FormattableString.Invariant($"{ToIntOrDefault(option.Max, int.MaxValue)}"))" Step="@(System.FormattableString.Invariant($"{ToIntOrDefault(option.Step, 1)}"))" Value="GetIntOption(option)" ValueChanged="@(value => SetIntOption(option, value))" Label="@option.Label"/>
                                                                         break;
@@ -309,6 +319,12 @@ else
                                                                     case QuasarConfigOptionKind.Boolean:
                                                                         <QuasarCheckbox Value="GetBoolOption(option)" ValueChanged="@(value => SetBoolOption(option, value))" Label="@option.Label"/>
                                                                         break;
+                                                                    case QuasarConfigOptionKind.Integer when option.AllowRandomize:
+                                                                        <div class="config-randomize-row">
+                                                                            <QuasarNumberField T="int" Class="config-randomize-field" Min="@(System.FormattableString.Invariant($"{ToIntOrDefault(option.Min, int.MinValue)}"))" Max="@(System.FormattableString.Invariant($"{ToIntOrDefault(option.Max, int.MaxValue)}"))" Value="GetIntOption(option)" ValueChanged="@(value => SetIntOption(option, value))" Label="@option.Label"/>
+                                                                            <QuasarIconButton Icon="@QuasarIcons.Casino" Label="@($"Random {option.Label.ToLowerInvariant()}")" OnClick="@(() => SetIntOption(option, Random.Shared.Next()))"/>
+                                                                        </div>
+                                                                        break;
                                                                     case QuasarConfigOptionKind.Integer:
                                                                         <QuasarNumberField T="int" Min="@(System.FormattableString.Invariant($"{ToIntOrDefault(option.Min, int.MinValue)}"))" Max="@(System.FormattableString.Invariant($"{ToIntOrDefault(option.Max, int.MaxValue)}"))" Step="@(System.FormattableString.Invariant($"{ToIntOrDefault(option.Step, 1)}"))" Value="GetIntOption(option)" ValueChanged="@(value => SetIntOption(option, value))" Label="@option.Label"/>
                                                                         break;
@@ -417,10 +433,12 @@ else
                                             <QuasarTableCell Label="Debug build">
                                                 @if (devFolder is not null)
                                                 {
-                                                    <QuasarCheckbox
-                                                                 Value="@devFolder.DebugBuild"
-                                                                 ValueChanged="@(value => SetDevFolderDebugAsync(devFolder, value))"
-                                                                 Label="Debug" />
+                                                    <QuasarTooltip Text="Magnetar compiles this dev folder when the server starts. On builds a debug build, off builds a release build.">
+                                                        <QuasarCheckbox
+                                                                     Value="@devFolder.DebugBuild"
+                                                                     ValueChanged="@(value => SetDevFolderDebugAsync(devFolder, value))"
+                                                                     Label="Debug" />
+                                                    </QuasarTooltip>
                                                 }
                                             </QuasarTableCell>
                                             <QuasarTableCell Label="" Class="quasar-actions-column">
@@ -459,7 +477,9 @@ else
                                             Class="configs-search-field configs-search-field-compact" />
                                         @if (GlobalDevFolders.Count > 0)
                                         {
-                                            <QuasarCheckbox @bind-Value="_showDevFolderPlugins" Label="Show dev folders" />
+                                            <QuasarTooltip Text="Also list plugins from local dev folders in the catalog.">
+                                                <QuasarCheckbox @bind-Value="_showDevFolderPlugins" Label="Show dev folders" />
+                                            </QuasarTooltip>
                                         }
                                         <QuasarButton OnClick="@(() => RefreshPluginCatalogAsync())" Disabled="@_catalogRefreshing">
                                             @(_catalogRefreshing ? "Refreshing..." : "Refresh catalog")
@@ -545,7 +565,9 @@ else
                             <QuasarDisclosure Class="configs-expansion-panel" Summary="Advanced/manual plugin setup" Open="@IsPluginPanelExpanded(AdvancedPluginsPanelKey)" OpenChanged="@(expanded => SetPluginPanelExpandedAsync(AdvancedPluginsPanelKey, expanded))">
                                 <ChildContent>
                                     <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-end quasar-gap-1 quasar-mt-2">
-                                        <QuasarTextField @bind-Value="_customPluginId" Label="Add custom plugin ID" Immediate="true" />
+                                        <QuasarTooltip Text="Adds a plugin by its id without picking it from the catalog. Magnetar only loads it once a plugin hub or dev folder lists that id.">
+                                            <QuasarTextField @bind-Value="_customPluginId" Label="Add custom plugin ID" Immediate="true" />
+                                        </QuasarTooltip>
                                         <QuasarButton OnClick="AddCustomPlugin" Disabled="@string.IsNullOrWhiteSpace(_customPluginId)">
                                             Add custom
                                         </QuasarButton>
@@ -834,12 +856,14 @@ else
                                 <ChildContent>
                                 <div class="quasar-grid quasar-mt-2">
                                     <div class="quasar-col-12">
+                                        <QuasarTooltip Class="config-tip-fill" Text="Quasar looks up each Workshop item and adds it to the mod list. Collections are expanded into their individual mods.">
                                         <QuasarTextField Multiline
                                             Lines="4"
                                             @bind-Value="_workshopInput"
                                             Label="Workshop URLs, IDs, or collection"
                                             Immediate="true"
                                             Hint="Paste single Steam Workshop URL, collection URL/ID, or bulk list of IDs. Collections expand into individual workshop items." />
+                                        </QuasarTooltip>
                                     </div>
                                     <div class="quasar-col-12">
                                         <QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary" OnClick="ResolveWorkshopModsAsync" Disabled="@(_modResolving || string.IsNullOrWhiteSpace(_workshopInput))">
@@ -847,10 +871,14 @@ else
                                         </QuasarButton>
                                     </div>
                                     <div class="quasar-col-12 quasar-col-md-5">
-                                        <QuasarTextField @bind-Value="_newModName" Label="Mod name" Immediate="true" />
+                                        <QuasarTooltip Class="config-tip-fill" Text="Display name for the mod in this list. The server loads mods by Workshop ID, not by name.">
+                                            <QuasarTextField @bind-Value="_newModName" Label="Mod name" Immediate="true" />
+                                        </QuasarTooltip>
                                     </div>
                                     <div class="quasar-col-12 quasar-col-md-4">
-                                        <QuasarNumberField T="long" Min="1" @bind-Value="_newModWorkshopId" Label="Workshop ID" />
+                                        <QuasarTooltip Class="config-tip-fill" Text="The number at the end of the mod's Steam Workshop URL, after ?id=.">
+                                            <QuasarNumberField T="long" Min="1" @bind-Value="_newModWorkshopId" Label="Workshop ID" />
+                                        </QuasarTooltip>
                                     </div>
                                     <div class="quasar-col-12 quasar-col-md-3">
                                         <QuasarButton FullWidth="true" Class="configs-add-button" OnClick="AddMod" Disabled="@(_newModWorkshopId <= 0 || string.IsNullOrWhiteSpace(_newModName))">
@@ -983,9 +1011,15 @@ else
                         </QuasarTable>
 
                         <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-end quasar-gap-1 quasar-mt-3">
-                            <QuasarTextField @bind-Value="_newHubRepo" Label="GitHub repository (owner/name)" Immediate="true" />
-                            <QuasarTextField @bind-Value="_newHubBranch" Label="Branch" Immediate="true" />
-                            <QuasarTextField @bind-Value="_newHubName" Label="Hub name (optional)" Immediate="true" />
+                            <QuasarTooltip Text="GitHub repository that holds the plugin manifests, for example CometWorks/magnetar-hub.">
+                                <QuasarTextField @bind-Value="_newHubRepo" Label="GitHub repository (owner/name)" Immediate="true" />
+                            </QuasarTooltip>
+                            <QuasarTooltip Text="Branch to read the manifests from. Defaults to main.">
+                                <QuasarTextField @bind-Value="_newHubBranch" Label="Branch" Immediate="true" />
+                            </QuasarTooltip>
+                            <QuasarTooltip Text="Name shown for this hub in the hub list and plugin catalog. Leave empty to use the repository name.">
+                                <QuasarTextField @bind-Value="_newHubName" Label="Hub name (optional)" Immediate="true" />
+                            </QuasarTooltip>
                             <QuasarButton OnClick="AddGitHubHubAsync" Disabled="@(string.IsNullOrWhiteSpace(_newHubRepo) || _hubSaving)">
                                 Add GitHub hub
                             </QuasarButton>
@@ -2164,13 +2198,33 @@ else
     {
         var lines = new List<string>
         {
-            GetOptionExplanation(option),
+            string.IsNullOrWhiteSpace(option.Description) ? GetOptionExplanation(option) : option.Description,
         };
 
         if (!string.IsNullOrWhiteSpace(option.HelperText))
             lines.Add(option.HelperText.Trim());
 
+        var range = GetOptionRangeText(option);
+        if (range is not null)
+            lines.Add(range);
+
         return string.Join(Environment.NewLine, lines);
+    }
+
+    private static string? GetOptionRangeText(QuasarConfigOptionDefinition option)
+    {
+        if (option.Kind is not (QuasarConfigOptionKind.Integer or QuasarConfigOptionKind.Decimal))
+            return null;
+
+        static string Format(double value) => value.ToString("#,0.####", System.Globalization.CultureInfo.InvariantCulture);
+
+        return (option.Min, option.Max) switch
+        {
+            ({ } min, { } max) => $"Allowed: {Format(min)} to {Format(max)}.",
+            ({ } min, null) => $"Minimum: {Format(min)}.",
+            (null, { } max) => $"Maximum: {Format(max)}.",
+            _ => null,
+        };
     }
 
     private static string GetAccessTooltipText(string explanation)

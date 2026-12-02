@@ -45,6 +45,12 @@ public sealed class QuasarConfigOptionDefinition
 
     public string HelperText { get; init; } = string.Empty;
 
+    /// <summary>Tooltip text explaining what the option does in game.</summary>
+    public string Description => QuasarConfigDescriptions.For(PropertyName);
+
+    /// <summary>Shows a button that fills the field with a random number, for seeds.</summary>
+    public bool AllowRandomize { get; init; }
+
     public int Order { get; init; }
 
     public double? Min { get; init; }
@@ -133,10 +139,10 @@ public static class QuasarConfigMetadata
 
         SessionSelect("GameMode", "GameMode", "survival", "Game Mode", 10, [new(0, "Creative", "Creative"), new(1, "Survival", "Survival")]),
         SessionSelect("OnlineMode", "OnlineMode", "general", "Online Mode", 20, [new(0, "Offline", "OFFLINE"), new(1, "Public", "PUBLIC"), new(2, "Friends", "FRIENDS"), new(3, "Private", "PRIVATE")]),
-        SessionInt("MaxPlayers", "MaxPlayers", "server", "Max Players", 35, min: 1),
-        SessionInt("MaxFloatingObjects", "MaxFloatingObjects", "general", "Max Floating Objects", 40, min: 0),
-        SessionInt("TotalBotLimit", "TotalBotLimit", "general", "Total Bot Limit", 50, min: 0),
-        SessionInt("MaxBackupSaves", "MaxBackupSaves", "general", "Max Backup Saves", 60, min: 0),
+        SessionInt("MaxPlayers", "MaxPlayers", "server", "Max Players", 35, min: 2),
+        SessionInt("MaxFloatingObjects", "MaxFloatingObjects", "general", "Max Floating Objects", 40, min: 2, max: 1024),
+        SessionInt("TotalBotLimit", "TotalBotLimit", "general", "Total Bot Limit", 50, min: 16, max: 1024),
+        SessionInt("MaxBackupSaves", "MaxBackupSaves", "general", "Max Backup Saves", 60, min: 0, max: 1000),
         SessionInt("MaxGridSize", "MaxGridSize", "general", "Max Grid Size", 70, min: 0),
         SessionInt("MaxBlocksPerPlayer", "MaxBlocksPerPlayer", "general", "Max Blocks Per Player", 80, min: 0),
         SessionInt("TotalPcu", "TotalPCU", "general", "Total PCU", 90, min: 0),
@@ -144,23 +150,24 @@ public static class QuasarConfigMetadata
         SessionInt("GlobalEncounterPcu", "GlobalEncounterPCU", "general", "Global Encounter PCU", 110, min: 0),
         SessionInt("MaxFactionsCount", "MaxFactionsCount", "general", "Max Factions Count", 120, min: 0),
         SessionInt("WorldSizeKm", "WorldSizeKm", "general", "World Size (km)", 130, min: 0, helperText: "0 means unlimited."),
-        SessionInt("ViewDistance", "ViewDistance", "general", "View Distance", 140, min: 1000),
+        SessionInt("ViewDistance", "ViewDistance", "general", "View Distance", 140, min: 5, max: 50000),
         SessionInt("MinimumWorldSize", "MinimumWorldSize", "general", "Minimum World Size (km)", 150, min: 0),
         SessionInt("MaxHudChatMessageCount", "MaxHudChatMessageCount", "general", "Max HUD Chat Messages", 160, min: 0),
 
-        SessionDecimal("InventorySizeMultiplier", "InventorySizeMultiplier", "survival", "Inventory Size Multiplier", 20, min: 0, step: 0.1),
-        SessionDecimal("BlocksInventorySizeMultiplier", "BlocksInventorySizeMultiplier", "survival", "Blocks Inventory Multiplier", 30, min: 0, step: 0.1),
-        SessionDecimal("AssemblerSpeedMultiplier", "AssemblerSpeedMultiplier", "survival", "Assembler Speed Multiplier", 40, min: 0, step: 0.1),
-        SessionDecimal("AssemblerEfficiencyMultiplier", "AssemblerEfficiencyMultiplier", "survival", "Assembler Efficiency Multiplier", 50, min: 0, step: 0.1),
-        SessionDecimal("RefinerySpeedMultiplier", "RefinerySpeedMultiplier", "survival", "Refinery Speed Multiplier", 60, min: 0, step: 0.1),
-        SessionDecimal("WelderSpeedMultiplier", "WelderSpeedMultiplier", "survival", "Welder Speed Multiplier", 70, min: 0, step: 0.1),
-        SessionDecimal("GrinderSpeedMultiplier", "GrinderSpeedMultiplier", "survival", "Grinder Speed Multiplier", 80, min: 0, step: 0.1),
-        SessionDecimal("HackSpeedMultiplier", "HackSpeedMultiplier", "survival", "Hack Speed Multiplier", 90, min: 0, step: 0.01),
-        SessionDecimal("SpawnShipTimeMultiplier", "SpawnShipTimeMultiplier", "survival", "Spawn Ship Time Multiplier", 100, min: 0, step: 0.1),
-        SessionDecimal("ProceduralDensity", "ProceduralDensity", "multipliers", "Procedural Density", 100, min: 0, step: 0.1),
-        SessionInt("ProceduralSeed", "ProceduralSeed", "multipliers", "Procedural Seed", 110),
-        SessionDecimal("FloraDensityMultiplier", "FloraDensityMultiplier", "multipliers", "Flora Density Multiplier", 120, min: 0, step: 0.1),
-        SessionDecimal("HarvestRatioMultiplier", "HarvestRatioMultiplier", "survival", "Harvest Ratio Multiplier", 110, min: 0, step: 0.1),
+        SessionDecimal("InventorySizeMultiplier", "InventorySizeMultiplier", "survival", "Inventory Size Multiplier", 20, min: 1, max: 100, step: 0.1),
+        SessionDecimal("BlocksInventorySizeMultiplier", "BlocksInventorySizeMultiplier", "survival", "Blocks Inventory Multiplier", 30, min: 1, max: 100, step: 0.1),
+        SessionDecimal("AssemblerSpeedMultiplier", "AssemblerSpeedMultiplier", "survival", "Assembler Speed Multiplier", 40, min: 1, max: 100, step: 0.1),
+        SessionDecimal("AssemblerEfficiencyMultiplier", "AssemblerEfficiencyMultiplier", "survival", "Assembler Efficiency Multiplier", 50, min: 1, max: 100, step: 0.1),
+        SessionDecimal("RefinerySpeedMultiplier", "RefinerySpeedMultiplier", "survival", "Refinery Speed Multiplier", 60, min: 1, max: 100, step: 0.1),
+        SessionDecimal("WelderSpeedMultiplier", "WelderSpeedMultiplier", "survival", "Welder Speed Multiplier", 70, min: 0, max: 100, step: 0.1),
+        SessionDecimal("GrinderSpeedMultiplier", "GrinderSpeedMultiplier", "survival", "Grinder Speed Multiplier", 80, min: 0, max: 100, step: 0.1),
+        SessionDecimal("HackSpeedMultiplier", "HackSpeedMultiplier", "survival", "Hack Speed Multiplier", 90, min: 0, max: 100, step: 0.01),
+        SessionDecimal("SpawnShipTimeMultiplier", "SpawnShipTimeMultiplier", "survival", "Spawn Ship Time Multiplier", 100, min: 0, max: 100, step: 0.1),
+        SessionDecimal("ProceduralDensity", "ProceduralDensity", "multipliers", "Procedural Density", 100, min: 0, max: 1, step: 0.05,
+            helperText: "0 to 1. 0 = no asteroids, 0.35 = normal, 0.5 = high.", searchAliases: "asteroid density"),
+        SessionInt("ProceduralSeed", "ProceduralSeed", "multipliers", "Procedural Seed", 110, allowRandomize: true, searchAliases: "random asteroid seed"),
+        SessionDecimal("FloraDensityMultiplier", "FloraDensityMultiplier", "multipliers", "Flora Density Multiplier", 120, min: 0, max: 100, step: 0.1),
+        SessionDecimal("HarvestRatioMultiplier", "HarvestRatioMultiplier", "survival", "Harvest Ratio Multiplier", 110, min: 0, max: 100, step: 0.1),
 
         SessionSelect("EnvironmentHostility", "EnvironmentHostility", "survival", "Environment Hostility", 120, [new(0, "Safe", "SAFE"), new(1, "Normal", "NORMAL"), new(2, "Cataclysm", "CATACLYSM"), new(3, "Cataclysm Unreal", "CATACLYSM_UNREAL")]),
         SessionBool("AutoHealing", "AutoHealing", "survival", "Auto Healing", 130),
@@ -224,7 +231,7 @@ public static class QuasarConfigMetadata
         SessionBool("EnableWolfs", "EnableWolfs", "npcs", "Enable Wolves", 50),
         SessionBool("EnableSpiders", "EnableSpiders", "npcs", "Enable Spiders", 60),
         SessionBool("EnableSunRotation", "EnableSunRotation", "npcs", "Enable Sun Rotation", 70),
-        SessionDecimal("SunRotationIntervalMinutes", "SunRotationIntervalMinutes", "npcs", "Sun Rotation Interval (min)", 80, min: 0, step: 1),
+        SessionDecimal("SunRotationIntervalMinutes", "SunRotationIntervalMinutes", "npcs", "Sun Rotation Interval (min)", 80, min: 0, max: 1440, step: 1),
         SessionBool("EnableOxygen", "EnableOxygen", "survival", "Enable Oxygen", 210),
         SessionBool("EnableOxygenPressurization", "EnableOxygenPressurization", "survival", "Enable Oxygen Pressurization", 220),
         SessionBool("EnableRadiation", "EnableRadiation", "survival", "Enable Radiation", 230, helperText: "Requires Oxygen Pressurization."),
@@ -236,14 +243,14 @@ public static class QuasarConfigMetadata
         SessionBool("WeatherLightingDamage", "WeatherLightingDamage", "npcs", "Weather Lightning Damage", 120, searchAliases: "lighting lightning"),
         RootInt("AsteroidAmount", "AsteroidAmount", "npcs", "Asteroid Amount", 125, min: 0),
         SessionBool("PredefinedAsteroids", "PredefinedAsteroids", "npcs", "Predefined Asteroids", 130),
-        SessionInt("MaxPlanets", "MaxPlanets", "npcs", "Max Planets", 140, min: 0),
+        SessionInt("MaxPlanets", "MaxPlanets", "npcs", "Max Planets", 140, min: 0, max: 99),
         SessionBool("EnableOrca", "EnableOrca", "npcs", "Enable ORCA", 150),
         SessionDecimal("ReputationDecayRate", "ReputationDecayRate", "npcs", "Reputation Decay Rate", 160, min: 0, max: 1, step: 0.01),
-        SessionInt("GlobalEncounterTimer", "GlobalEncounterTimer", "npcs", "Global Encounter Timer (min)", 170, min: 1),
+        SessionInt("GlobalEncounterTimer", "GlobalEncounterTimer", "npcs", "Global Encounter Timer (min)", 170, min: 1, max: 1440),
         SessionInt("GlobalEncounterCap", "GlobalEncounterCap", "npcs", "Global Encounter Cap", 180, min: 0, max: 5),
         SessionBool("GlobalEncounterEnableRemovalTimer", "GlobalEncounterEnableRemovalTimer", "npcs", "Global Encounter Removal", 190),
-        SessionInt("GlobalEncounterMinRemovalTimer", "GlobalEncounterMinRemovalTimer", "npcs", "Global Encounter Removal Min (min)", 200, min: 20),
-        SessionInt("GlobalEncounterMaxRemovalTimer", "GlobalEncounterMaxRemovalTimer", "npcs", "Global Encounter Removal Max (min)", 210, min: 21),
+        SessionInt("GlobalEncounterMinRemovalTimer", "GlobalEncounterMinRemovalTimer", "npcs", "Global Encounter Removal Min (min)", 200, min: 20, max: 1440),
+        SessionInt("GlobalEncounterMaxRemovalTimer", "GlobalEncounterMaxRemovalTimer", "npcs", "Global Encounter Removal Max (min)", 210, min: 21, max: 1440),
         SessionInt("GlobalEncounterRemovalTimeClock", "GlobalEncounterRemovalTimeClock", "npcs", "Global Encounter Removal Clock (min)", 220, min: 15, max: 60),
         SessionDecimal("EncounterDensity", "EncounterDensity", "npcs", "Random Encounter Density", 230, min: 0, max: 1, step: 0.01),
         SessionBool("EnablePlanetaryEncounters", "EnablePlanetaryEncounters", "npcs", "Enable Planetary Encounters", 240),
@@ -270,25 +277,25 @@ public static class QuasarConfigMetadata
         SessionDecimal("VoxelGridDistanceThreshold", "VoxelGridDistanceThreshold", "trash", "Voxel Grid Distance Threshold", 120, min: 0, step: 1),
         SessionInt("VoxelAgeThreshold", "VoxelAgeThreshold", "trash", "Voxel Age Threshold (hours)", 130, min: 0),
         SessionInt("RemoveOldIdentitiesH", "RemoveOldIdentitiesH", "trash", "Remove Old Identities (hours)", 140, min: 0),
-        SessionInt("SyncDistance", "SyncDistance", "trash", "Sync Distance", 150, min: 0),
+        SessionInt("SyncDistance", "SyncDistance", "trash", "Sync Distance", 150, min: 1000, max: 20000),
         SessionBool("EnableTrashSettingsPlatformOverride", "EnableTrashSettingsPlatformOverride", "trash", "Platform Trash Settings Override", 160),
         SessionInt("MaxCargoBags", "MaxCargoBags", "trash", "Max Cargo Bags", 170, min: 2, max: 1024),
         SessionInt("TrashCleanerCargoBagsMaxLiveTime", "TrashCleanerCargoBagsMaxLiveTime", "trash", "Max Cargo Bags Lifetime (min)", 180, min: 2, max: 1024),
         SessionBool("ScrapEnabled", "ScrapEnabled", "trash", "Enable Scrap Drops", 190),
         SessionBool("TemporaryContainers", "TemporaryContainers", "trash", "Enable Temporary Containers", 200),
         SessionBool("ResetForageableItems", "ResetForageableItems", "trash", "Reset Forageable Items", 210),
-        SessionInt("ResetForageableItemsTimeM", "ResetForageableItemsTimeM", "trash", "Reset Forageable Items Time (min)", 220, min: 1),
-        SessionInt("ResetForageableItemsDistance", "ResetForageableItemsDistance", "trash", "Reset Forageable Items Distance", 230, min: 1),
+        SessionInt("ResetForageableItemsTimeM", "ResetForageableItemsTimeM", "trash", "Reset Forageable Items Time (min)", 220, min: 1, max: 999_999),
+        SessionInt("ResetForageableItemsDistance", "ResetForageableItemsDistance", "trash", "Reset Forageable Items Distance", 230, min: 1, max: 999_999),
 
         SessionBool("EnableEconomy", "EnableEconomy", "economy", "Enable Economy", 10),
-        SessionDecimal("DepositsCountCoefficient", "DepositsCountCoefficient", "economy", "Deposits Count Coefficient", 20, min: 0, step: 0.1),
-        SessionDecimal("DepositSizeDenominator", "DepositSizeDenominator", "economy", "Deposit Size Denominator", 30, min: 0, step: 0.1),
-        SessionInt("TradeFactionsCount", "TradeFactionsCount", "economy", "Trade Factions Count", 40, min: 0),
-        SessionDecimal("StationsDistanceInnerRadius", "StationsDistanceInnerRadius", "economy", "Stations Inner Radius", 50, min: 0, step: 1000),
-        SessionDecimal("StationsDistanceOuterRadiusStart", "StationsDistanceOuterRadiusStart", "economy", "Stations Outer Radius Start", 60, min: 0, step: 1000),
-        SessionDecimal("StationsDistanceOuterRadiusEnd", "StationsDistanceOuterRadiusEnd", "economy", "Stations Outer Radius End", 70, min: 0, step: 1000),
-        SessionInt("EconomyTickInSeconds", "EconomyTickInSeconds", "economy", "Economy Tick (sec)", 80, min: 0),
-        SessionInt("NpcGridClaimTimeLimit", "NPCGridClaimTimeLimit", "economy", "NPC Grid Claim Time Limit", 90, min: 0),
+        SessionDecimal("DepositsCountCoefficient", "DepositsCountCoefficient", "economy", "Deposits Count Coefficient", 20, min: 0, max: 10, step: 0.1),
+        SessionDecimal("DepositSizeDenominator", "DepositSizeDenominator", "economy", "Deposit Size Denominator", 30, min: 1, max: 100, step: 0.1),
+        SessionInt("TradeFactionsCount", "TradeFactionsCount", "economy", "Trade Factions Count", 40, min: 8, max: 100),
+        SessionDecimal("StationsDistanceInnerRadius", "StationsDistanceInnerRadius", "economy", "Stations Inner Radius", 50, min: 200_000, step: 1000),
+        SessionDecimal("StationsDistanceOuterRadiusStart", "StationsDistanceOuterRadiusStart", "economy", "Stations Outer Radius Start", 60, min: 500_000, step: 1000),
+        SessionDecimal("StationsDistanceOuterRadiusEnd", "StationsDistanceOuterRadiusEnd", "economy", "Stations Outer Radius End", 70, min: 1_000_000, step: 1000),
+        SessionInt("EconomyTickInSeconds", "EconomyTickInSeconds", "economy", "Economy Tick (sec)", 80, min: 300, max: 3600),
+        SessionInt("NpcGridClaimTimeLimit", "NPCGridClaimTimeLimit", "economy", "NPC Grid Claim Time Limit", 90, min: 1, max: 1440),
         SessionBool("EnableBountyContracts", "EnableBountyContracts", "economy", "Enable Bounty Contracts", 100),
         SessionBool("EnablePcuTrading", "EnablePcuTrading", "economy", "Enable PCU Trading", 110),
         SessionBool("FamilySharing", "FamilySharing", "economy", "Family Sharing", 120),
@@ -311,16 +318,16 @@ public static class QuasarConfigMetadata
 
         SessionBool("ResetOwnership", "ResetOwnership", "advanced", "Reset Ownership", 10),
         SessionBool("RealisticSound", "RealisticSound", "advanced", "Realistic Sound", 20),
-        SessionInt("VoxelGeneratorVersion", "VoxelGeneratorVersion", "advanced", "Voxel Generator Version", 30, min: 0),
+        SessionInt("VoxelGeneratorVersion", "VoxelGeneratorVersion", "advanced", "Voxel Generator Version", 30, min: 0, max: 100),
         SessionBool("ScenarioEditMode", "ScenarioEditMode", "advanced", "Scenario Edit Mode", 40),
         SessionBool("Scenario", "Scenario", "advanced", "Scenario", 50),
         SessionBool("CanJoinRunning", "CanJoinRunning", "advanced", "Can Join Running", 60),
         SessionBool("EnableIngameScripts", "EnableIngameScripts", "advanced", "Enable In-Game Scripts", 70),
-        SessionInt("PhysicsIterations", "PhysicsIterations", "advanced", "Physics Iterations", 80, min: 1),
+        SessionInt("PhysicsIterations", "PhysicsIterations", "advanced", "Physics Iterations", 80, min: 2, max: 8),
         SessionBool("ExperimentalMode", "ExperimentalMode", "advanced", "Experimental Mode", 90),
         SessionBool("AdaptiveSimulationQuality", "AdaptiveSimulationQuality", "advanced", "Adaptive Simulation Quality", 100),
-        SessionInt("MinDropContainerRespawnTime", "MinDropContainerRespawnTime", "advanced", "Min Drop Container Respawn Time", 100, min: 0),
-        SessionInt("MaxDropContainerRespawnTime", "MaxDropContainerRespawnTime", "advanced", "Max Drop Container Respawn Time", 110, min: 0),
+        SessionInt("MinDropContainerRespawnTime", "MinDropContainerRespawnTime", "advanced", "Min Drop Container Respawn Time", 100, min: 0, max: 100),
+        SessionInt("MaxDropContainerRespawnTime", "MaxDropContainerRespawnTime", "advanced", "Max Drop Container Respawn Time", 110, min: 0, max: 100),
         SessionDecimal("OptimalSpawnDistance", "OptimalSpawnDistance", "advanced", "Optimal Spawn Distance", 120, min: 0, step: 100),
         SessionBool("SimplifiedSimulation", "SimplifiedSimulation", "advanced", "Simplified Simulation", 130),
         SessionBool("EnableMatchComponent", "EnableMatchComponent", "advanced", "Enable Match Component", 140),
@@ -474,7 +481,7 @@ public static class QuasarConfigMetadata
             SearchAliases = searchAliases,
         };
 
-    private static QuasarConfigOptionDefinition SessionInt(string propertyName, string elementName, string categoryKey, string label, int order, double? min = null, double? max = null, double? step = 1, string helperText = "", string searchAliases = "") =>
+    private static QuasarConfigOptionDefinition SessionInt(string propertyName, string elementName, string categoryKey, string label, int order, double? min = null, double? max = null, double? step = 1, string helperText = "", string searchAliases = "", bool allowRandomize = false) =>
         new()
         {
             Scope = QuasarConfigOptionScope.Session,
@@ -489,6 +496,7 @@ public static class QuasarConfigMetadata
             Step = step,
             HelperText = helperText,
             SearchAliases = searchAliases,
+            AllowRandomize = allowRandomize,
         };
 
     private static QuasarConfigOptionDefinition SessionDecimal(string propertyName, string elementName, string categoryKey, string label, int order, double? min = null, double? max = null, double? step = 0.1, string helperText = "", string searchAliases = "") =>
