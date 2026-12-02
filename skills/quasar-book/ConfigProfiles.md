@@ -20,14 +20,25 @@ The left column lists profiles. Type a name in **New profile name** and click **
 - A new profile starts with the Bugfixes and Performance server plugins selected. See [Plugins](Plugins.md#default-plugins).
 - **Delete** is refused while servers use the profile: "Profile still assigned to servers. Reassign or clear them first." Otherwise it asks for confirmation.
 
-The editor header shows **Profile name**, **Description**, counters for plugins, mods and **Assigned Servers**, and "Applied to:" with the Server IDs that use it. Buttons:
+The editor header shows **Profile name**, **Description**, the **Cluster profile** checkbox, counters for plugins, mods and **Assigned Servers** (**Assigned Clusters** on a cluster profile), and "Applied to:" with the Server IDs that use it. Buttons:
 
 - **Save profile** writes the profile. It is disabled while an Access list has invalid SteamIDs.
 - **Reset** discards unsaved edits and reloads the profile from disk.
 - **Clear mods** empties the mod list (save to keep it).
-- **Clone for Crossplay** creates a new profile with Network Type EOS, Cross Platform on, Experimental Mode off and all mods removed. The current profile does not change.
+- **Clone for Crossplay** creates a new profile with Network Type EOS, Cross Platform on, Experimental Mode off and all mods removed. The current profile does not change. It is disabled on a cluster profile.
 
 Editing profiles needs the config edit permission (see [Access control](AccessControl.md)).
+
+### Cluster profiles
+
+A profile is either for clusters or for standalone Magnetar servers. Turn on **Cluster profile** in the editor header to mark it for clusters, then save. The profile list shows "Cluster profile" in its summary.
+
+- Profile choices list only the matching kind. Cluster setup and a cluster's **Configuration profile** setting offer cluster profiles. The server editor, **New server**, the first-setup guide and world import offer the other profiles. A server or cluster that already uses a profile of the other kind keeps seeing it, so nothing is unassigned by the change.
+- Saving refuses the other kind: "Profile <name> is a cluster profile. Choose a profile for standalone servers." for a server, and "Profile <name> is not a cluster profile. Mark it as a cluster profile under Configs, or choose another." for a new cluster setup.
+- The checkbox is disabled while servers of the other kind use the profile. Its hint says what to reassign first. Saving gives the same answer with the names.
+- A cluster profile hides the settings a cluster does not use. The cluster writes its own Dedicated Server configuration on every node and keeps only **Message of the Day** and **MOTD URL** from the profile. Hidden: everything under Automation (auto-restart, watcher interval and minimum simulation speed, auto-update) and Moderation, **Server Description**, **Cross Platform**, **Verbose Network Logging**, **Pause Game When Empty**, and **Max Backup Saves** (a node keeps no world backups). Hidden values stay in the profile and come back when the mark is removed.
+- The cluster ships its own Direct Transport, Concealment, Cluster Node and World Authority plugins. A cluster profile cannot select them. Turning the mark on removes them from the plugin list (save to keep it), and saving a cluster profile that still lists them is refused: "The cluster supplies its own Concealment. Remove it from this cluster profile's plugins."
+- A warning lists what still keeps a cluster from running the profile: a server password, the group whitelist, reserved slots or bans, an Online Mode other than Public, or fewer than 2 max players.
 
 ### What a profile holds
 
@@ -334,6 +345,8 @@ Step 5 runs before the oxygen check, so the profile's **Enable Oxygen** decides 
 - **Settings changed but the server still uses the old ones**: restart the server. Profiles apply only at start.
 - **Mods disappeared from a world**: the server's profile does not list them. Add them to the profile or use **Merge Into <profile>** in the server editor.
 - **Mods tab grayed out**: **Cross Platform** is on. Turn it off to edit mods.
+- **A profile is missing from a server's or cluster's profile list**: the list shows only profiles of the matching kind. Turn **Cluster profile** on or off in the profile editor. See [Cluster profiles](#cluster-profiles).
+- **Auto-restart or watcher settings are gone from a profile**: it is a cluster profile, which hides settings a cluster does not use.
 - **"Workshop API key needed"**: add a Steam Web API key in the Mods tab. Dependency checks, search and **Auto sort dependencies** need it.
 - **An admin added to the DS config is gone after restart**: Quasar replaces the admin and reserved lists from the profile on every start. Add the SteamID64 to the profile's Access lists. Bans made on the server are kept.
 - **An unbanned player is banned again after restart**: the profile lists the player. Remove the SteamID64 from the profile's **Banned / Blacklisted User IDs**.
@@ -341,6 +354,8 @@ Step 5 runs before the oxygen check, so the profile's **Enable Oxygen** decides 
 - **"Selected world save is missing Sandbox.sbc."**: the folder is not a valid save. Create a save from a template or copy a complete save folder.
 
 ## Sources
+- `Quasar.Client/Configs/QuasarClusterProfileRules.cs`
+- `Quasar.Client/Configs/ConfigEditor.razor`
 - `Quasar.Client/Components/FleetPreparation.razor`
 - `Quasar.Client/Configs/QuasarDefaultPlugins.cs`
 - `Docs/StateMachines/ConfigProfileChanges.md`

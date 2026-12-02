@@ -1961,6 +1961,7 @@ label.quasar-choice input {
 .quasar-step { border-left: 2px solid var(--quasar-palette-divider); padding: 0 0 8px 16px; margin-left: 12px; min-width: 0; }
 .quasar-step-active { border-left-color: var(--quasar-palette-primary); }
 .quasar-step-header { display: inline-flex; align-items: center; gap: 10px; margin-left: -29px; padding: 4px 0; border: 0; background: none; color: var(--quasar-palette-text-primary); font: inherit; font-weight: 600; cursor: pointer; }
+.quasar-step-count { color: var(--quasar-palette-text-secondary); font-size: 12px; font-weight: 400; }
 .quasar-step-header:disabled { cursor: default; opacity: .6; }
 .quasar-step-marker { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--quasar-palette-lines-inputs); color: var(--quasar-palette-text-primary); font-size: 12px; }
 .quasar-step-active .quasar-step-marker { background: var(--quasar-palette-primary); color: var(--quasar-palette-primary-contrast-text); }

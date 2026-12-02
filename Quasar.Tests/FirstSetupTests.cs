@@ -150,6 +150,30 @@ public sealed class FirstSetupTests : IDisposable
     }
 
     [Fact]
+    public async Task SharedClusterSetupShowsOnEveryAdminsDashboardWithoutTheirBrowserState()
+    {
+        await using (var context = Context())
+        {
+            // Another admin prepared these settings; this browser never started a cluster setup.
+            context.Services.GetRequiredService<ClusterSetupDraftStore>()
+                .Save(new("drafted", "Drafted cluster", "", "", "", 29000, 1, true, []), 0, "Jack");
+            var provider = context.Render<QuasarDialogHost>();
+            var page = context.Render<Home>();
+            await page.WaitForAssertionAsync(() => Assert.Contains("Cluster setup in progress · Drafted cluster", page.Markup));
+            Assert.Contains("Last changed by Jack", page.Markup);
+            Assert.Equal("clusters/new", page.Find("section[aria-label='Cluster setup in progress'] a.quasar-button-primary").GetAttribute("href"));
+            Assert.DoesNotContain("First setup · Cluster", page.Markup);
+            Assert.Empty(provider.FindComponents<ImportExistingServerDialog>());
+        }
+        await using (var context = Context(clusterPermission: false))
+        {
+            var page = context.Render<Home>();
+            await page.WaitForAssertionAsync(() => Assert.Contains("Fleet overview", page.Markup));
+            Assert.DoesNotContain("Cluster setup in progress", page.Markup);
+        }
+    }
+
+    [Fact]
     public async Task CompletedImportResumesTheGuideAfterRefreshInsteadOfStartingAnotherImport()
     {
         await using (var context = Context())

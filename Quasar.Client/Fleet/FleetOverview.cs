@@ -28,7 +28,12 @@ public sealed record FleetActivity(DateTimeOffset At, string DisplayName, string
 public sealed record FleetOperation(string OperationId, string Kind, DateTimeOffset StartedAt, string? ErrorCode);
 public sealed record FleetDashboard(FleetCounts Counts, FleetRow[] Rows, FleetAgent[] UnmanagedAgents, Dictionary<string, string> Sources,
     FleetActivity[] Activity, WorldTemplate[] Templates, FleetProfile[] Profiles, ManagedRuntimeWarmupSnapshot Warmup,
-    bool HealthDisabled, bool ConsentNeeded, bool Linux, bool EditServers, bool EditConfigs, bool Control, bool ClusterManage, bool ClusterQuery);
+    bool HealthDisabled, bool ConsentNeeded, bool Linux, bool EditServers, bool EditConfigs, bool Control, bool ClusterManage, bool ClusterQuery,
+    FleetClusterSetup? ClusterSetup = null);
+/// <summary>The shared cluster setup that has not finished yet, shown on every admin's dashboard. <paramref name="Id"/> is
+/// null while its settings are still being prepared; <paramref name="Running"/> is true while deployment is in progress.</summary>
+public sealed record FleetClusterSetup(string? Id, string Name, bool Running, string? Progress, string? Error,
+    string? UpdatedBy, DateTimeOffset? UpdatedAt);
 public sealed record FleetAgent(string Id, string UniqueName, string Name, string Host, string? Cluster,
     string Slot, string Node, long Epoch, bool Connected, bool Running);
 public sealed record FleetLiveRequest(string UniqueName, string? AgentId = null);

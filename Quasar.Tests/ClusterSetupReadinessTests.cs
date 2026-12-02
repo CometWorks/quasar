@@ -47,7 +47,7 @@ public sealed class ClusterSetupReadinessTests : IDisposable
         using var servers = new DedicatedServerCatalog(NullLogger<DedicatedServerCatalog>.Instance);
         using var profiles = new QuasarConfigProfileCatalog(NullLogger<QuasarConfigProfileCatalog>.Instance);
         using var worlds = new QuasarWorldTemplateCatalog(NullLogger<QuasarWorldTemplateCatalog>.Instance);
-        await profiles.UpsertAsync(new() { ConfigProfileId = "profile", Name = "Profile" });
+        await profiles.UpsertAsync(new() { ConfigProfileId = "profile", Name = "Profile", ClusterProfile = true });
         string source = Path.Combine(_root, "source");
         Directory.CreateDirectory(source);
         File.WriteAllText(Path.Combine(source, "Sandbox.sbc"), "<MyObjectBuilder_Checkpoint />");

@@ -7,7 +7,8 @@ using Quasar.Services;
 namespace Quasar.Client.Configs;
 
 public sealed record ConfigRevision(string Token, bool CanEdit);
-public sealed record ConfigAssignment(string UniqueName, string ConfigProfileId);
+/// <summary>A server, or with <paramref name="Cluster"/> a cluster, that uses a profile.</summary>
+public sealed record ConfigAssignment(string UniqueName, string ConfigProfileId, bool Cluster = false);
 public sealed record ConfigTemplate(string WorldTemplateId, string Name);
 public sealed record ConfigDirectory(string Path, bool IsWorld, IReadOnlyList<FileBrowserShortcut> Shortcuts,
     IReadOnlyList<FileBrowserBreadcrumb> Breadcrumbs, IReadOnlyList<FileBrowserEntry> Directories, IReadOnlyList<FileBrowserFileEntry> XmlFiles);

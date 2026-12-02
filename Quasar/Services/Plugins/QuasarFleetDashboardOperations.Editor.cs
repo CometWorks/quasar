@@ -43,7 +43,8 @@ internal static partial class QuasarFleetDashboardOperations
             var auth = caller.Services.GetRequiredService<IAuthorizationService>();
             var setup = new ServerEditorSetup(draft, current?.UpdatedAtUtc, active, OperatingSystem.IsWindows(), Environment.ProcessorCount,
                 servers.Select(s => new ExistingServer(s.UniqueName, s.ServerPort)).ToArray(),
-                caller.Services.GetRequiredService<QuasarConfigProfileCatalog>().GetProfiles().Select(p => new FleetProfile(p.ConfigProfileId, p.Name, p.SourceWorldTemplateId)).ToArray(),
+                caller.Services.GetRequiredService<QuasarConfigProfileCatalog>().GetProfiles()
+                    .Where(p => !p.ClusterProfile || p.ConfigProfileId == current?.ConfigProfileId).Select(p => new FleetProfile(p.ConfigProfileId, p.Name, p.SourceWorldTemplateId)).ToArray(),
                 caller.Services.GetRequiredService<QuasarWorldTemplateCatalog>().GetTemplates().Select(t => new WorldTemplate(t.WorldTemplateId, t.Name, t.Description, t.UpdatedAtUtc, true, 0)).ToArray(),
                 (await auth.AuthorizeAsync(caller.User, null, QuasarPolicyNames.CanEditConfigs)).Succeeded);
             return EditorJson(setup);
@@ -203,7 +204,7 @@ internal static partial class QuasarFleetDashboardOperations
         string sourceName = input.Source.UniqueName ?? "";
         bool copying = input.Source.IsClone && input.CopyWorld;
         if (input.Source.IsClone && sourceName.Length == 0) throw new QuasarOperationException(400, "Choose a server to clone.");
-        ValidateEditor(caller.Services, draft);
+        ValidateEditor(caller.Services, draft, sourceName.Length == 0 ? null : catalog.GetServer(sourceName)?.ConfigProfileId);
         DedicatedServerPathResolver.CanonicalizeForStorage(draft);
         string destination = draft.GetWorldSavePath();
         string? backup = null;
@@ -275,12 +276,15 @@ internal static partial class QuasarFleetDashboardOperations
         return input.Source.IsClone ? copying ? "Server cloned with a copy of the source world." : "Server cloned with its selected save." : "Server saved.";
     }
 
-    internal static void ValidateEditor(IServiceProvider services, DedicatedServerDefinition draft)
+    internal static void ValidateEditor(IServiceProvider services, DedicatedServerDefinition draft, string? previousProfileId = null)
     {
         if (draft.ServerPort is < 1 or > 65535) throw new QuasarOperationException(400, "Port must be between 1 and 65535.");
         if (!CpuAffinitySpec.TryParse(draft.CpuAffinity, Environment.ProcessorCount, out _, out var error)) throw new QuasarOperationException(400, error ?? "Invalid CPU affinity.");
-        if (services.GetRequiredService<QuasarConfigProfileCatalog>().GetProfile(draft.ConfigProfileId) is null)
-            throw new QuasarOperationException(400, "Choose an existing configuration profile.");
+        var profile = services.GetRequiredService<QuasarConfigProfileCatalog>().GetProfile(draft.ConfigProfileId)
+            ?? throw new QuasarOperationException(400, "Choose an existing configuration profile.");
+        // A server keeps the profile it already has; a newly chosen one must be meant for standalone servers.
+        if (profile.ClusterProfile && !string.Equals(profile.ConfigProfileId, previousProfileId, StringComparison.OrdinalIgnoreCase))
+            throw new QuasarOperationException(400, $"Profile {profile.Name} is a cluster profile. Choose a profile for standalone servers.");
         if (!OperatingSystem.IsWindows()) draft.ManagedRuntime = ManagedServerRuntime.DotNet10;
     }
 

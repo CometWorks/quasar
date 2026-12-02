@@ -97,10 +97,21 @@ else
                         </div>
                     </div>
 
+                    <div class="quasar-mt-3">
+                        <QuasarTooltip Text="Cluster profiles are offered only when setting up or changing a cluster, and other profiles only for standalone Magnetar servers. A cluster profile hides the settings a cluster manages itself and refuses the plugins the cluster supplies.">
+                            <QuasarCheckbox Value="_editor.ClusterProfile" ValueChanged="SetClusterProfile" Label="Cluster profile" Disabled="@ClusterProfileLocked"
+                                            Hint="@ClusterProfileHint" />
+                        </QuasarTooltip>
+                    </div>
+
                     <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-gap-1 quasar-mt-3">
+                        @if (_editor.ClusterProfile)
+                        {
+                            <QuasarChip Tone="QuasarTone.Info">Cluster profile</QuasarChip>
+                        }
                         <QuasarChip>Plugins @(_editor.Plugins.Count)</QuasarChip>
                         <QuasarChip>Mods @(_editor.Mods.Count)</QuasarChip>
-                        <QuasarChip>Assigned Servers @GetAssignedServers(_editor.ConfigProfileId).Count</QuasarChip>
+                        <QuasarChip>@(_editor.ClusterProfile ? "Assigned Clusters" : "Assigned Servers") @GetAssignedServers(_editor.ConfigProfileId).Count</QuasarChip>
                         @if (!string.IsNullOrWhiteSpace(_snapshot.LastError))
                         {
                             <QuasarChip Tone="QuasarTone.Warning">Catalog stale</QuasarChip>
@@ -118,6 +129,16 @@ else
                     {
                         <QuasarInlineNotice Severity="QuasarSeverity.Warning" Class="quasar-mt-3">
                             World is set to Offline, everyone will be granted Admin permissions and players will not be able to join from outside localhost.
+                        </QuasarInlineNotice>
+                    }
+
+                    @if (_editor.ClusterProfile && QuasarClusterProfileRules.Problems(_editor) is { Count: > 0 } clusterProblems)
+                    {
+                        <QuasarInlineNotice Severity="QuasarSeverity.Warning" Class="quasar-mt-3" aria-label="Cluster profile problems">
+                            <p>A cluster cannot run this profile yet:</p>
+                            <ul>
+                                @foreach (var problem in clusterProblems) { <li>@problem</li> }
+                            </ul>
                         </QuasarInlineNotice>
                     }
 
@@ -142,7 +163,7 @@ else
                             StartIcon="@QuasarIcons.ContentCopy"
                             Tone="QuasarTone.Secondary"
                             OnClick="CloneCurrentProfileForCrossplayAsync"
-                            Disabled="@HasInvalidSteamIdDrafts">
+                            Disabled="@(HasInvalidSteamIdDrafts || _editor.ClusterProfile)">
                             Clone for Crossplay
                         </QuasarButton>
                     </div>
@@ -1143,6 +1164,8 @@ else
 
     private List<QuasarConfigOptionDefinition> VisibleWorldOptions => QuasarConfigMetadata.Options
         .Where(option => !option.Hidden)
+        // A cluster writes these itself on every node; the profile's values never reach it.
+        .Where(option => _editor?.ClusterProfile != true || !QuasarClusterProfileRules.IsIgnored(option))
         .Where(option => option.Matches(_worldSearch))
         .OrderBy(option => QuasarConfigMetadata.Categories.First(category => category.Key == option.CategoryKey).Order)
         .ThenBy(option => option.Order)
@@ -2406,6 +2429,26 @@ else
         return _editor?.Plugins.Any(plugin => string.Equals(plugin.PluginId, pluginId, StringComparison.OrdinalIgnoreCase)) == true;
     }
 
+    /// <summary>The mark changes only while no server or cluster of the other kind uses the profile.</summary>
+    private bool ClusterProfileLocked => _editor is null || GetAssignedServers(_editor.ConfigProfileId).Any(user => user.Cluster == _editor.ClusterProfile);
+
+    private string ClusterProfileHint => _editor is null ? "" : ClusterProfileLocked
+        ? _editor.ClusterProfile
+            ? "Clusters use this profile. Choose another cluster profile for them before removing the mark."
+            : "Standalone servers use this profile. Assign them another profile before marking it for clusters."
+        : _editor.ClusterProfile
+            ? "Offered only for clusters. Settings a cluster manages itself are hidden."
+            : "Offered only for standalone Magnetar servers.";
+
+    private void SetClusterProfile(bool value)
+    {
+        if (_editor is null) return;
+        _editor.ClusterProfile = value;
+        if (!value || QuasarClusterProfileRules.ProvidedPluginsIn(_editor) is not { Length: > 0 } provided) return;
+        _editor.Plugins.RemoveAll(plugin => QuasarClusterProfileRules.IsProvidedPlugin(plugin.PluginId));
+        Toasts.Add($"Removed {string.Join(", ", provided)}: the cluster supplies {(provided.Length == 1 ? "it" : "them")} itself. Save the profile to keep the change.", QuasarSeverity.Info);
+    }
+
     private void SetPluginSelection(QuasarPluginCatalogEntry entry, bool selected)
     {
         if (_editor is null)
@@ -2414,6 +2457,12 @@ else
         if (selected && !ConfigCatalogRules.IsManualSelectionAllowed(entry.PluginId))
         {
             Toasts.Add("This plugin is managed automatically by Magnetar and cannot be selected manually.", QuasarSeverity.Info);
+            return;
+        }
+
+        if (selected && _editor.ClusterProfile && QuasarClusterProfileRules.IsProvidedPlugin(entry.PluginId))
+        {
+            Toasts.Add(QuasarClusterProfileRules.ProvidedPluginMessage([QuasarClusterProfileRules.ProvidedPlugins[entry.PluginId]]), QuasarSeverity.Info);
             return;
         }
 
@@ -2493,6 +2542,12 @@ else
         if (_editor.Plugins.Any(plugin => string.Equals(plugin.PluginId, pluginId, StringComparison.OrdinalIgnoreCase)))
         {
             Toasts.Add("Plugin already selected.", QuasarSeverity.Info);
+            return;
+        }
+
+        if (_editor.ClusterProfile && QuasarClusterProfileRules.IsProvidedPlugin(pluginId))
+        {
+            Toasts.Add(QuasarClusterProfileRules.ProvidedPluginMessage([QuasarClusterProfileRules.ProvidedPlugins[pluginId]]), QuasarSeverity.Warning);
             return;
         }
 
@@ -3088,7 +3143,10 @@ else
 
     private string GetProfileSummary(QuasarConfigProfile template)
     {
-        return $"{template.Plugins.Count} plugins, {template.Mods.Count} mods, {GetAssignedServers(template.ConfigProfileId).Count} servers";
+        var users = GetAssignedServers(template.ConfigProfileId).Count;
+        return template.ClusterProfile
+            ? $"Cluster profile, {template.Plugins.Count} plugins, {template.Mods.Count} mods, {users} {(users == 1 ? "cluster" : "clusters")}"
+            : $"{template.Plugins.Count} plugins, {template.Mods.Count} mods, {users} servers";
     }
 
     private static string FormatModListSummary(IReadOnlyList<QuasarModSelection> mods)

@@ -2,7 +2,7 @@
 
 How to create a managed cluster with the **Set up cluster** wizard: the local Host on the Quasar machine, enrolling other host machines and installing the Host executor there (enrollment command, SSH or manual package), the prerequisites, what the wizard checks and what its error messages mean. For cluster operation after setup see [Clusters](Clusters.md); for the Host executor itself see [Cluster hosts](ClusterHosts.md).
 
-Only one cluster setup runs at a time, and all admins share it. The settings entered before deployment are stored on the Quasar server, so every admin who opens **Set up cluster** sees and edits the same setup, and leaving or reloading the page keeps them. Once deployed, the setup stays open on that page for every admin until it finishes or someone discards it. During a guided deployment, the dashboard adds a resume link to the browser address. Quasar continues the operation when the browser disconnects. Reopening the page or the link restores the selected placement, runtime progress and any reported failure.
+Only one cluster setup runs at a time, and all admins share it. The settings entered before deployment are stored on the Quasar server, so every admin who opens **Set up cluster** sees and edits the same setup, and leaving or reloading the page keeps them. Once deployed, the setup stays open on that page for every admin until it finishes or someone discards it. Until then, the Dashboard of every admin who may manage it shows a **Cluster setup in progress** panel that links to it. During a guided deployment, the dashboard adds a resume link to the browser address. Quasar continues the operation when the browser disconnects. Reopening the page or the link restores the selected placement, runtime progress and any reported failure.
 
 ## Before you start
 
@@ -13,7 +13,7 @@ Quasar side:
 - The managed Dedicated Server, Magnetar and SteamCMD (Quasar installs and updates them; see [Updates](Updates.md)). The installed Magnetar must support managed plugin preparation (`-prepareManaged`).
 - A published cluster release that runs on the installed Magnetar's PluginSdk: same PluginSdk contract major and an equal or higher minor on the Magnetar side. For a release or Magnetar without a contract version, the exact PluginSdk build has to match.
 - `dotnet` with the .NET 10 runtime on the Quasar machine, because Quasar runs the release's world converter (`MagnetarWorld.dll`) with `dotnet`.
-- A world template and a configuration profile. The profile's administrators must be numeric SteamID64 values and max players must be at least 2.
+- A world template and a [cluster profile](ConfigProfiles.md#cluster-profiles): a configuration profile with **Cluster profile** turned on. The profile's administrators must be numeric SteamID64 values and max players must be at least 2.
 - If the profile has Workshop mods: a Steam Web API key in the Steam Workshop settings (**Configs → Mods → Add API Key**), because setup resolves the mods' dependencies. Without mods no key is needed.
 - Roles: cluster manage and configuration editing (Editor or Admin) to run setup; security administration (Admin) to enroll host machines. Without Admin the wizard says "A security administrator must enroll host machines. You can continue with an existing connected host machine."
 
@@ -109,6 +109,8 @@ The form shows "Host executor connected. It is ready for cluster placement." onc
 
 Open **New server → Cluster** on the Dashboard or Servers page (`/clusters/new`, tab **Create and deploy**). The Cluster choice requires cluster-management permission and Quasar running on Linux; elsewhere it is disabled with "Cluster setup requires Quasar running on Linux. Use Single Magnetar on Windows."
 
+Each step header shows its position, **Step 1/2** and **Step 2/2**.
+
 **Step 1, Host enrollment.** Lists enrolled host machines with **Connected** or **Offline**. **Continue to cluster configuration** is enabled once at least one host machine is connected ("Waiting for a host machine to connect. You can continue when a machine shows Connected.").
 
 **Step 2, Configure and deploy.**
@@ -118,14 +120,14 @@ Open **New server → Cluster** on the Dashboard or Servers page (`/clusters/new
 | Cluster ID | 1 to 64 letters, digits, hyphens or underscores. Permanent. A removed ID cannot be reused. |
 | Server name | Shown to players and in Quasar. |
 | World template | Quasar converts a copy; the template is not changed. |
-| Configuration profile | Game settings, mods and plugin selection. Quasar copies it to a new profile "<Server name> (cluster)". |
+| Configuration profile | Game settings, mods and plugin selection. Only cluster profiles are listed. Quasar copies it to a new cluster profile "<Server name> (cluster)". Plugins the cluster ships itself (Direct Transport, Concealment, Cluster Node, World Authority) are left out of the cluster's plugin set. |
 | Enable the Bugfixes and Performance server plugins (recommended) | On by default. Adds the MagnetarHub plugins Bugfixes (`bugfixes`) and Performance (`454B0F55-C727-4DAB-B1A9-5AE6050A0932`) at their current hub commit and with their default settings to the cluster's copy of the profile, when the profile lacks them. The selected profile is not changed. The caption names what will be added, or says the profile already has them or had them turned off before. Unticking asks for confirmation before skipping missing additions. **Keep enabled** or dismissing keeps the option on; **Skip recommended plugins** confirms the opt-out. Plugins already in the profile remain selected. To keep only one, leave it ticked and remove the other from the cluster's profile later. |
 | Host machines | Tick each machine and set **Regular nodes**, 1 to 32 per machine, at least 2 and at most 254 in total. |
 | Hot spares | How many hot spares the cluster has, 1 by default. A hot spare runs warm and holds nothing; when a node crashes the cluster moves that node's partitions to a spare at once, and the crashed node restarts as the new spare. Quasar only sets the count: it adds that many spare nodes, from the Gateway host machine on, at most 32 nodes per machine. With 0 the page warns that a crashed node's partitions reload on the remaining nodes. Hot spares need a cluster release that supports them; with an older release setup stops with "This cluster release does not support hot spares". |
 | Cluster Gateway and World Authority host machine | One of the selected machines. Players connect to it. It also runs the Cluster Registry and the World Authority. |
 | Public server port | UDP, 1024 to 64000, default 28000. |
 
-**Create and deploy cluster** stays disabled until every selected host machine is connected and the fields are valid. Below the disabled button, "Create and deploy cluster is unavailable until:" lists each missing item, for example a world template or configuration profile to create first, a host machine to select or connect, too few regular nodes, or an unfinished setup to resume or discard. On success the page returns to the Dashboard and the cluster stays stopped; choose **Start** on its card or page.
+**Create and deploy cluster** stays disabled until every selected host machine is connected and the fields are valid. Below the disabled button, "Create and deploy cluster is unavailable until:" lists each missing item, for example a world template or cluster profile to create first, a host machine to select or connect, too few regular nodes, or an unfinished setup to resume or discard. On success the page returns to the Dashboard and the cluster stays stopped; choose **Start** on its card or page.
 
 The settings in this step are a shared draft. The caption above the fields says "These settings are shared: every admin who opens this page sees and edits the same setup." and who changed them last. Changes appear on other admins' pages within a few seconds. If two admins change the setup at the same moment, the later change is not saved and that page shows "Another admin changed this setup at the same time. Their settings are shown; make your change again if it is still needed." **Discard draft** clears the entered settings for everyone, after confirmation.
 
@@ -221,6 +223,8 @@ Before the prepared-inputs checkpoint exists, resume also re-checks the PluginSd
 | "This setup was discarded. Choose a new cluster ID." | The registered cluster's setup was discarded. Delete the cluster if it is not needed and use a new ID. |
 | "Setup is still running for this cluster. Wait for it to stop before discarding it." | A running setup cannot be discarded. Wait for it to finish or fail. |
 | "Configuration profile cannot be used for a cluster: …" | Administrators must be SteamID64 numbers and max players at least 2. |
+| "Profile <name> is not a cluster profile. Mark it as a cluster profile under Configs, or choose another." | Turn on **Cluster profile** for it under Configs. A setup that started earlier keeps its profile. |
+| "Packaged preparation failed: … extra plugins cannot replace required infrastructure" | Earlier Quasar releases exported a profile's Concealment plugin next to the cluster's own. Update Quasar and choose **Resume setup**: it notices the old plugin export, prepares the plugins again without Concealment and freezes a new snapshot. Keep the cluster; do not discard the setup. |
 | "Choose the Cluster Gateway host machine and distinct LAN/VPN addresses. Remote placements cannot use loopback addresses." | Two machines share an address, or a multi-machine cluster uses loopback. |
 | "This port range overlaps …" | Choose another public server port. |
 | "Install the .NET 10 runtime before enrolling this machine. Gateway and world tools require it." | Installer check on the host machine. |
@@ -240,6 +244,8 @@ Before the prepared-inputs checkpoint exists, resume also re-checks the PluginSd
 ## Sources
 - `Quasar.Client/Pages/NewServerDialog.razor`
 - `Quasar/Services/Plugins/QuasarFleetDashboardOperations.Editor.cs`
+- `Quasar/Services/Plugins/QuasarFleetDashboardOperations.cs`
+- `Quasar.Client/Pages/Home.razor`
 - `Docs/ClusterGuidedSetupPlan.md`
 - `Docs/ClusterTerminology.md`
 - `Docs/Configuration.md`

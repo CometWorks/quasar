@@ -94,6 +94,29 @@ public sealed class QuasarConfigProfileCatalog : IDisposable
         Changed?.Invoke();
     }
 
+    /// <summary>
+    /// Marks a profile as a cluster profile without touching its content or <see cref="QuasarConfigProfile.UpdatedAtUtc"/>,
+    /// so a cluster update staged with it stays valid. Returns false when the profile is missing or already marked.
+    /// </summary>
+    public async Task<bool> MarkClusterProfileAsync(string configProfileId, CancellationToken cancellationToken = default)
+    {
+        QuasarConfigProfile marked;
+        lock (_sync)
+        {
+            var profile = _profiles.FirstOrDefault(existing =>
+                string.Equals(existing.ConfigProfileId, configProfileId, StringComparison.OrdinalIgnoreCase));
+            if (profile is null || profile.ClusterProfile)
+                return false;
+            profile.ClusterProfile = true;
+            marked = Clone(profile);
+            _snapshot = CreateSnapshot(_profiles);
+        }
+
+        await SaveProfileAsync(marked, cancellationToken);
+        Changed?.Invoke();
+        return true;
+    }
+
     public async Task DeleteAsync(string configProfileId, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(configProfileId))

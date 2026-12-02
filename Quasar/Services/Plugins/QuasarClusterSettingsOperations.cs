@@ -33,7 +33,8 @@ internal static partial class QuasarClusterDetailOperations
                 release.LastCheckedUtc, release.Error, setup?.Phase, setup?.Error, manage, await Allowed(QuasarPolicyNames.ClusterMaintenance), edit,
                 cluster.ConfigProfileId, cluster.PreparedProfile?.ProfileId, cluster.ShutdownGracePeriodSeconds, ClusterConversionService.HotSpares(spec),
                 ClusterConversionService.RegularNodes(spec).Select(h => new HostNodeCount(h.HostId, h.RegularNodes)).ToArray(),
-                edit ? profiles.GetProfiles().Select(p => new ClusterProfileChoice(p.ConfigProfileId, p.Name,
+                edit ? profiles.GetProfiles().Where(p => p.ClusterProfile || p.ConfigProfileId == cluster.ConfigProfileId
+                    || p.ConfigProfileId == cluster.PreparedProfile?.ProfileId).Select(p => new ClusterProfileChoice(p.ConfigProfileId, p.Name,
                     QuasarDefaultPlugins.Pending(p).Select(d => d.DisplayName).ToArray())).ToArray() : [],
                 profiles.GetProfile(cluster.ConfigProfileId)?.Name ?? cluster.ConfigProfileId,
                 worlds.GetTemplate(cluster.WorldTemplateId)?.Name ?? cluster.WorldTemplateId,

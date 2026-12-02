@@ -44,7 +44,9 @@ public static class QuasarConversionDashboardOperations
                 return new(clusters.GetClusters().Where(c => caller.User.CanQueryCluster(c.UniqueName)
                     && (ClusterConversionService.IsEmpty(c) || input.Id.HasValue && c.UniqueName == draft.Cluster))
                     .Select(c => new ConversionDestination(c.UniqueName, c.DisplayName)).ToArray(),
-                    profiles.GetProfiles().Select(p => new ConversionDestination(p.ConfigProfileId, p.Name)).ToArray(), draft, warnings, reviewError, progress);
+                    // The standalone destination gets a copy of this base profile; the cluster's own profile stays offered as its default.
+                    profiles.GetProfiles().Where(p => !p.ClusterProfile || p.ConfigProfileId == draft.Profile)
+                        .Select(p => new ConversionDestination(p.ConfigProfileId, p.Name)).ToArray(), draft, warnings, reviewError, progress);
             }, Read with { Description = "Reviews a cluster conversion or loads its original destination choices." });
         services.AddQuasarOperation<ConversionSource, ConversionProgress?>(PluginId, "conversion.progress", Policies,
             async (caller, source, _) =>

@@ -152,6 +152,10 @@ public sealed class ClusterConversionService(ClusterCatalog clusters, DedicatedS
                 if (request.Automatic)
                 {
                     string plan = Path.Combine(Workspace(request.Id), "automatic-request.json");
+                    // A plan frozen by an earlier Quasar release holds Concealment or another plugin the cluster package
+                    // ships, which its preparation refuses. Plan again: preparation exports and freezes anew.
+                    if (File.Exists(plan) && ClusterSetupService.ExportHasClusterSuppliedPlugins(Path.Combine(Workspace(request.Id), "plugins")))
+                        File.Delete(plan);
                     if (!File.Exists(plan))
                     {
                         var stopped = servers.GetServer(request.Server)!;
@@ -246,6 +250,8 @@ public sealed class ClusterConversionService(ClusterCatalog clusters, DedicatedS
                 if (ReviewServer(source.UniqueName).SourceRevision != request.SourceRevision) throw new InvalidOperationException("Source settings changed during conversion.");
                 profile.ConfigProfileId = "converted-" + request.Id.ToString("N");
                 profile.Name = cluster.DisplayName + " (converted)";
+                profile.ClusterProfile = true; // The copy belongs to the new cluster.
+                profile.Plugins.RemoveAll(plugin => QuasarClusterProfileRules.IsProvidedPlugin(plugin.PluginId));
                 await profiles.UpsertAsync(profile, ct);
                 await clusters.RecordConversionProfileAsync(cluster, profile.ConfigProfileId, ct);
                 cluster = clusters.GetCluster(clusterId)!;
@@ -290,6 +296,7 @@ public sealed class ClusterConversionService(ClusterCatalog clusters, DedicatedS
             profile.SessionSettings = imported.Profile.SessionSettings;
             profile.Mods = imported.Profile.Mods;
             profile.Plugins.RemoveAll(p => p.PluginId is "cluster-node" or "cluster-wa" or "direct-transport");
+            profile.ClusterProfile = false; // The copy belongs to the new standalone server.
             profile.ConfigProfileId = "converted-" + request.Id.ToString("N");
             profile.Name = request.DisplayName + " (converted)";
             await profiles.UpsertAsync(profile, ct);
@@ -464,7 +471,7 @@ public sealed class ClusterConversionService(ClusterCatalog clusters, DedicatedS
         string common = Path.Combine(installation, "Dependencies/payload/CommonPlugins");
         var pins = ReadPluginPins(common);
         var ids = pins.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var missing = profile.Plugins.Select(p => p.PluginId).Where(id => !ids.Contains(id)).ToArray();
+        var missing = profile.Plugins.Select(p => p.PluginId).Where(id => !ids.Contains(id) && !QuasarClusterProfileRules.IsProvidedPlugin(id)).ToArray();
         if (missing.Length != 0)
             throw new InvalidDataException("Frozen dependency snapshot does not contain every selected source plugin. Missing: " + string.Join(", ", missing));
         if (profile.Plugins.Any(p => p.SelectedVersion.Length == 40 && p.SelectedVersion.All(Uri.IsHexDigit)
@@ -597,7 +604,8 @@ public sealed class ClusterConversionService(ClusterCatalog clusters, DedicatedS
             adminTokenEnvironmentVariable = cluster.GatewayAdminTokenEnvironmentVariable,
             adminTokensFileEnvironmentVariable = request.AdminTokensFileEnvironmentVariable,
             worldFiles = (await ClusterDeploymentFiles.InspectAsync(world, token)).ToDictionary(p => p.Key, p => p.Value.Sha256), nodes,
-            pluginConfigurations = (snapshot?.Plugins ?? []).ToDictionary(p => p.PluginId,
+            // The cluster package configures the plugins it supplies itself (Concealment) on its own.
+            pluginConfigurations = (snapshot?.Plugins ?? []).Where(p => !QuasarClusterProfileRules.IsProvidedPlugin(p.PluginId)).ToDictionary(p => p.PluginId,
                 p => (p.AdditionalConfigurations?.Length ?? 0) == 0
                     ? (object)new { configType = p.ConfigType, configuration = JsonNode.Parse(p.ConfigJson) }
                     : new { configurations = new[] { new Magnetar.Protocol.Model.PluginConfigurationData {

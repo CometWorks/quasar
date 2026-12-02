@@ -46,7 +46,7 @@ public static class QuasarWorldDashboardOperations
                 long bytes = directory.Exists ? directory.EnumerateFiles("*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint }).Sum(f => f.Length) : 0;
                 return new WorldTemplate(t.WorldTemplateId, t.Name, t.Description, t.UpdatedAtUtc, directory.Exists, (long)Math.Round(bytes / 1048576d));
             }).ToArray();
-            return new(servers, rows, profiles.GetProfiles().Select(p => new ConversionDestination(p.ConfigProfileId, p.Name)).ToArray(),
+            return new(servers, rows, profiles.GetProfiles().Where(p => !p.ClusterProfile).Select(p => new ConversionDestination(p.ConfigProfileId, p.Name)).ToArray(),
                 await Allowed(caller, QuasarPolicyNames.CanEditServers), await Allowed(caller, QuasarPolicyNames.CanEditConfigs));
         }, Read with { Description = "Lists standalone saves, server state and reusable world templates for the Worlds page." });
         services.AddQuasarOperation<EmptyRequest, InstalledWorlds>(PluginId, "worlds.installed", [QuasarPolicyNames.CanEditConfigs], (caller, _, token) =>
