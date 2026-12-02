@@ -162,8 +162,8 @@
                             <div class="setup-wizard-copy quasar-stack">
                                 <div class="quasar-row">
                                     <h3>Create matching config profile</h3>
-                                    <span class="quasar-status quasar-tone-@((SetupConfigProfile is not null ? QuasarTone.Success : QuasarTone.Warning).ToString().ToLowerInvariant())">
-                                        @(SetupConfigProfile is not null ? "Done" : "Required")
+                                    <span class="quasar-status quasar-tone-@((IsSetupStepComplete(1) ? QuasarTone.Success : QuasarTone.Warning).ToString().ToLowerInvariant())">
+                                        @(SetupConfigProfile is not null ? "Done" : _setupProfileSkipped ? "Skipped" : "Required")
                                     </span>
                                 </div>
                                 <p>
@@ -171,15 +171,25 @@
                                     {
                                         @($"'{configProfile.Name}' was created from '{SetupWorldTemplate?.Name}' and is ready for this world.")
                                     }
+                                    else if (_setupProfileSkipped)
+                                    {
+                                        @("No profile was created from this world. Choose an existing config profile, or create one, when you create the server. That profile's settings and mods replace the world's own when the server starts.")
+                                    }
                                     else
                                     {
-                                        @($"Copy world settings and mods from '{SetupWorldTemplate?.Name}' into a compatible config profile.")
+                                        @($"Copy world settings and mods from '{SetupWorldTemplate?.Name}' into a compatible config profile, or skip this and use an existing profile.")
                                     }
                                 </p>
                             </div>
 
                             <div class="setup-wizard-actions quasar-row">
-                                <button class="quasar-button quasar-tone-@((SetupConfigProfile is not null ? QuasarTone.Default : QuasarTone.Primary).ToString().ToLowerInvariant())" type="button" @onclick="OpenSetupConfigProfileDialogAsync"><QuasarIcon Icon="@QuasarIcons.Tune" />
+                                @if (SetupConfigProfile is null && !_setupProfileSkipped)
+                                {
+                                    <QuasarTooltip Text="Don't create or change any config profile. You choose the profile when you create the server.">
+                                        <button class="quasar-button" type="button" @onclick="SkipSetupConfigProfileAsync">Skip, use existing profile</button>
+                                    </QuasarTooltip>
+                                }
+                                <button class="quasar-button quasar-tone-@((IsSetupStepComplete(1) ? QuasarTone.Default : QuasarTone.Primary).ToString().ToLowerInvariant())" type="button" @onclick="OpenSetupConfigProfileDialogAsync"><QuasarIcon Icon="@QuasarIcons.Tune" />
                                     @(SetupConfigProfile is not null ? "Review config profile" : "Create from world")
                                 </button>
                             </div>
@@ -542,7 +552,7 @@
     private const string ServerViewStorageKey = "quasar.dashboard.serverView";
     private const string FirstSetupStorageKey = "quasar.dashboard.firstSetup";
     private enum FirstSetupFlow { Choice, SingleMagnetar, Import, Cluster, Dismissed }
-    private sealed record FirstSetupProgress(FirstSetupFlow Flow, string? WorldTemplateId, int? StepOverride = null);
+    private sealed record FirstSetupProgress(FirstSetupFlow Flow, string? WorldTemplateId, int? StepOverride = null, bool ProfileSkipped = false);
     private FirstSetupFlow _firstSetupFlow = FirstSetupFlow.Choice;
     private bool _disposed;
 
@@ -578,10 +588,11 @@
     };
     private string? _setupWorldTemplateId;
     private int? _setupStepOverride;
+    private bool _setupProfileSkipped;
     private bool IsSetupStepComplete(int index) => index switch
     {
         0 => SetupWorldTemplate is not null,
-        1 => SetupConfigProfile is not null,
+        1 => SetupConfigProfile is not null || _setupProfileSkipped,
         2 => ConfiguredServerCount > 0,
         3 => RunningServerCount > 0,
         4 => ConnectedAgentCount > 0,
@@ -646,7 +657,7 @@
         _firstSetupFlow = flow;
         try
         {
-            await JS.InvokeVoidAsync("quasarConfigs.setLocalStorage",FirstSetupStorageKey,JsonSerializer.Serialize(new FirstSetupProgress(flow,_setupWorldTemplateId,_setupStepOverride),JsonSerializerOptions.Web));
+            await JS.InvokeVoidAsync("quasarConfigs.setLocalStorage",FirstSetupStorageKey,JsonSerializer.Serialize(new FirstSetupProgress(flow,_setupWorldTemplateId,_setupStepOverride,_setupProfileSkipped),JsonSerializerOptions.Web));
         }
         catch (Exception error) when (error is InvalidOperationException or JSException) { }
     }
@@ -709,6 +720,7 @@
         {
             _setupWorldTemplateId = saved.WorldTemplateId;
             _setupStepOverride = saved.StepOverride is >= 0 and <= 4 ? saved.StepOverride : null;
+            _setupProfileSkipped = saved.ProfileSkipped;
             _firstSetupFlow = saved.Flow;
             if (_firstSetupFlow == FirstSetupFlow.Cluster && (_data?.Linux != true
                 || _data?.ClusterManage != true))
@@ -742,8 +754,11 @@
                     ? "First: choose a world supplied with Space Engineers Dedicated Server."
                     : DedicatedServerWarmup?.Message ?? "Wait for Space Engineers Dedicated Server download to finish.";
 
+            if (SetupConfigProfile is null && !_setupProfileSkipped)
+                return $"Next: create a matching config profile from '{SetupWorldTemplate.Name}', or skip and use an existing one.";
+
             if (SetupConfigProfile is null)
-                return $"Next: create a matching config profile from '{SetupWorldTemplate.Name}'.";
+                return "Next: create first server. The world template will already be selected; choose its config profile there.";
 
             return "Next: create first server. Matching world template and config profile will already be selected.";
         }
@@ -948,6 +963,11 @@
         if(SetupConfigProfile is {} p) Navigation.NavigateTo("configs?profileId="+Uri.EscapeDataString(p.Id));
         else await OpenWorld(true);
     }
+    private async Task SkipSetupConfigProfileAsync()
+    {
+        _setupProfileSkipped = true; _setupStepOverride = null;
+        await SetFirstSetupFlowAsync(FirstSetupFlow.SingleMagnetar);
+    }
     private async Task OpenWorld(bool profile)
     {
         try { _worlds=await Sdk.RequestAsync<WorldInventory>("worlds.inventory"); _profileForm=profile; _worldForm=true; }
@@ -956,6 +976,7 @@
     private void CloseWorld() => _worldForm=false;
     private async Task WorldSavedAsync(WorldSaved result)
     {
+        if (!_profileForm) _setupProfileSkipped=false; // A newly chosen world asks about its profile again.
         _worldForm=false; _setupWorldTemplateId=result.Template ?? _setupWorldTemplateId; _setupStepOverride=null;
         await SetFirstSetupFlowAsync(FirstSetupFlow.SingleMagnetar); await Refresh();
     }
@@ -973,7 +994,7 @@
                 {d=>d.OfferCreateNew,offerCreateNew}, {d=>d.StartInImport,startInImport},
                 {d=>d.OfferCluster,_data.Linux && _data.ClusterManage},
                 {d=>d.ImportModeChanged, EventCallback.Factory.Create<bool>(this,b=>SetFirstSetupFlowAsync(b ? FirstSetupFlow.Import : FirstSetupFlow.Choice))},
-                {d=>d.ImportCompleted, EventCallback.Factory.Create<string>(this,async id=>{_setupWorldTemplateId=id; _setupStepOverride=null;await SetFirstSetupFlowAsync(FirstSetupFlow.SingleMagnetar);})},
+                {d=>d.ImportCompleted, EventCallback.Factory.Create<string>(this,async id=>{_setupWorldTemplateId=id; _setupStepOverride=null; _setupProfileSkipped=false;await SetFirstSetupFlowAsync(FirstSetupFlow.SingleMagnetar);})},
             };
             var dialog=await DialogService.ShowAsync<ImportExistingServerDialog>(offerCreateNew ? "Set up first server" : "Import existing server",parameters,
                 new QuasarDialogOptions{CloseOnEscapeKey=false,BackdropClick=false,FullWidth=true,MaxWidth=QuasarDialogWidth.Large});

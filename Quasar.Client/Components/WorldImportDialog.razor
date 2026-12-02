@@ -3,7 +3,7 @@
 @if (_sourceStep)
 {
     <WorldImportForm Inventory="Inventory" Server="SelectedServer" CreateServer="@(_destination == Destination.New)"
-                     BackToDestination="BackToDestination" Closed="Cancel" Saved="Complete" />
+                     BackToDestination="BackToDestination" Closed="Cancel" Saved="Complete" Values="_draft" />
 }
 else
 {
@@ -56,6 +56,8 @@ else
     private Destination? _destination;
     private string _serverId = "";
     private bool _sourceStep, _focusDestination;
+    // Keeps the source and review entries when the user goes back to Destination.
+    private readonly WorldImportForm.Draft _draft = new();
     private ElementReference _heading;
 
     private bool HasImportableServer => Inventory.Servers.Any(server => server.Importable);

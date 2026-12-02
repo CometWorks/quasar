@@ -323,6 +323,7 @@
     private string _uniqueName = string.Empty;
     private string _primaryWorldPath = string.Empty;
     private ExistingServerImportSections _sections;
+    private string _reviewKey = string.Empty;
     private readonly HashSet<string> _selectedWorldPaths = new(PathComparer);
     private ServerImportReview? _analysis;
     private ImportedServer? _result;
@@ -482,20 +483,34 @@
                 finally { await _cancellation.CancelAsync(); await poll; }
             }
             _analysis = await JS.InvokeAsync<ServerImportReview>("quasarSdk.readJson", "quasar.core", "server-import.review", _staged);
-            _displayName = _analysis.ServerName;
-            _uniqueName = _analysis.ServerName;
-            _selectedWorldPaths.Clear();
-            var primary = _analysis.Worlds.FirstOrDefault(world => world.IsConfiguredWorld) ?? _analysis.Worlds.First();
-            _selectedWorldPaths.Add(primary.Path);
-            _primaryWorldPath = primary.Path;
-            _sections = ExistingServerImportSections.Identity |
-                        ExistingServerImportSections.Network |
-                        ExistingServerImportSections.ServerSettings |
-                        ExistingServerImportSections.AccessLists |
-                        ExistingServerImportSections.SessionSettings |
-                        ExistingServerImportSections.Mods;
-            if (IsTorch)
-                _sections |= ExistingServerImportSections.TorchLifecycle;
+            // Analyzing the same source again (after Back) keeps the names, worlds and
+            // categories chosen for it. Only a different source starts from the suggestions.
+            var key = $"{_kind}|{(_zipMode ? "zip:" + _zipName : "folder:" + _sourcePath)}";
+            var keep = _reviewKey == key;
+            _reviewKey = key;
+            if (!keep || string.IsNullOrWhiteSpace(_displayName)) _displayName = _analysis.ServerName;
+            if (!keep || string.IsNullOrWhiteSpace(_uniqueName)) _uniqueName = _analysis.ServerName;
+            if (keep) _selectedWorldPaths.RemoveWhere(path => !_analysis.Worlds.Any(world => PathsEqual(world.Path, path)));
+            else _selectedWorldPaths.Clear();
+            if (_selectedWorldPaths.Count == 0)
+            {
+                var primary = _analysis.Worlds.FirstOrDefault(world => world.IsConfiguredWorld) ?? _analysis.Worlds.First();
+                _selectedWorldPaths.Add(primary.Path);
+                _primaryWorldPath = primary.Path;
+            }
+            else if (!IsWorldSelected(_primaryWorldPath))
+                _primaryWorldPath = SelectedWorlds.First().Path;
+            if (!keep)
+            {
+                _sections = ExistingServerImportSections.Identity |
+                            ExistingServerImportSections.Network |
+                            ExistingServerImportSections.ServerSettings |
+                            ExistingServerImportSections.AccessLists |
+                            ExistingServerImportSections.SessionSettings |
+                            ExistingServerImportSections.Mods;
+                if (IsTorch)
+                    _sections |= ExistingServerImportSections.TorchLifecycle;
+            }
             _step = 2;
         }
         catch (OperationCanceledException) { _error = "Server upload canceled. Choose the ZIP again to retry."; await DiscardAsync(); _zip = null; }

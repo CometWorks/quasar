@@ -226,6 +226,33 @@ else
     [Parameter] public EventCallback BackToDestination { get; set; }
     [Parameter] public EventCallback<WorldSaved> Saved { get; set; }
     [Parameter] public EventCallback Closed { get; set; }
+    /// <summary>
+    /// Entered values that outlive this form, so a wizard can remove the form on Back
+    /// and get the same selections when it shows the form again.
+    /// </summary>
+    [Parameter] public Draft? Values { get; set; }
+
+    public sealed class Draft
+    {
+        public string Mode { get; set; } = "";
+        public string Search { get; set; } = "";
+        public string Path { get; set; } = "";
+        public string Name { get; set; } = "";
+        public string Description { get; set; } = "";
+        public string ProfileName { get; set; } = "";
+        public string ProfileDescription { get; set; } = "";
+        public string Action { get; set; } = "";
+        public string Profile { get; set; } = "";
+        public string ServerName { get; set; } = "";
+        public string ServerId { get; set; } = "";
+        public int? ServerPort { get; set; }
+        public bool Stopped { get; set; }
+        // The source last read and the destination the configuration choice was made for.
+        internal string ReadKey { get; set; } = "";
+        internal string Context { get; set; } = "";
+    }
+
+    private Draft _d = new();
 
     private string Title => Server is { } s ? "Import world to " + s.Name : ProfileOnly ? "Create profile from template" : Existing is null ? "Add world template" : "Clone world template";
     private bool InDialog => BackToDestination.HasDelegate;
@@ -242,10 +269,22 @@ else
     private WorldFolders? _folders;
     private WorldTransferProgress? _progress;
     private ElementReference _stepHeading;
-    private bool _busy, _transferActive, _discovering, _stopped, _hidden, _disposed, _focusStep;
-    private string _mode = "", _search = "", _path = "", _folderFilter = "", _phase = "", _name = "", _description = "", _profileName = "", _profileDescription = "", _action = "", _profile = "";
-    private string _serverName = "", _serverId = "";
-    private int? _serverPort;
+    private bool _busy, _transferActive, _discovering, _hidden, _disposed, _focusStep;
+    private string _folderFilter = "", _phase = "";
+    private bool _stopped { get => _d.Stopped; set => _d.Stopped = value; }
+    private string _mode { get => _d.Mode; set => _d.Mode = value; }
+    private string _search { get => _d.Search; set => _d.Search = value; }
+    private string _path { get => _d.Path; set => _d.Path = value; }
+    private string _name { get => _d.Name; set => _d.Name = value; }
+    private string _description { get => _d.Description; set => _d.Description = value; }
+    private string _profileName { get => _d.ProfileName; set => _d.ProfileName = value; }
+    private string _profileDescription { get => _d.ProfileDescription; set => _d.ProfileDescription = value; }
+    private string _action { get => _d.Action; set => _d.Action = value; }
+    private string _profile { get => _d.Profile; set => _d.Profile = value; }
+    private string _serverName { get => _d.ServerName; set => _d.ServerName = value; }
+    private string _serverId { get => _d.ServerId; set => _d.ServerId = value; }
+    private int? _serverPort { get => _d.ServerPort; set => _d.ServerPort = value; }
+    private string ContextKey => CreateServer ? "new-server" : Server?.Id ?? (ProfileOnly ? "profile" : "template");
     private string? _error;
     private bool CanRead => !_busy && _module is not null && (_mode switch
     {
@@ -262,11 +301,17 @@ else
     protected override async Task OnInitializedAsync()
     {
         _target = new(Guid.NewGuid(), Server?.Id, Server?.Revision, CreateServer);
-        _profile = Inventory.Profiles.FirstOrDefault()?.Id ?? "";
-        _mode = IsServerImport ? "folder" : "installed";
+        _d = Values ?? new();
+        if (_d.Context != ContextKey)
+        {
+            // A configuration choice made for another destination means something else here.
+            _d.Context = ContextKey; _action = "";
+        }
+        if (!Inventory.Profiles.Any(profile => profile.Id == _profile)) _profile = Inventory.Profiles.FirstOrDefault()?.Id ?? "";
+        if (_mode.Length == 0 || IsServerImport && _mode == "installed") _mode = IsServerImport ? "folder" : "installed";
         try
         {
-            if (CreateServer)
+            if (CreateServer && (_serverId.Length == 0 || _serverPort is null))
             {
                 var setup = await JS.InvokeAsync<ServerEditorSetup>("quasarSdk.readJson", _stop.Token, "quasar.core", "fleet.editor", new EditorSelection());
                 _serverId = setup.Definition.UniqueName;
@@ -275,7 +320,7 @@ else
             _module = await JS.InvokeAsync<IJSObjectReference>("import", _stop.Token, new Uri(new Uri(Navigation.BaseUri), "_content/Quasar.Client/worldTransfers.js").AbsoluteUri);
             if (Existing is not null) await ReadAsync(new(Template: Existing.Id));
             else if (!IsServerImport) await DiscoverAsync();
-            else await LoadStoredPathAsync();
+            else if (_path.Length == 0) await LoadStoredPathAsync();
             if (!_disposed) _ = PollAsync(_stop.Token);
         }
         catch (JSException error) { _error = error.Message; }
@@ -344,11 +389,10 @@ else
         : Task.CompletedTask;
     private async Task ChooseInstalledAsync(InstalledWorld item)
     {
-        _name = item.Name; _description = item.Description;
-        await ReadAsync(new(item.Path, Stopped: true));
+        await ReadAsync(new(item.Path, Stopped: true), item.Name, item.Description);
     }
 
-    private async Task ReadAsync(WorldSource? source)
+    private async Task ReadAsync(WorldSource? source, string? suggestedName = null, string? suggestedDescription = null)
     {
         if (_busy || _module is null) return;
         _phase = source is null ? $"Uploading {_file?.Name} ({_file?.Size / 1048576} MiB)" : "Reading world files";
@@ -358,17 +402,37 @@ else
         {
             _world = await _module.InvokeAsync<ReadWorld>("write", _stop.Token, _target.Id, Prefix + (source is null ? "zip" : "folder"), _target, source,
                 source is null ? _input?.Element : null, _file?.Name, _file?.Size);
+            // Reading the same source again (after Back) keeps what was entered for it;
+            // a different source gets fresh suggestions for its names.
+            var key = Existing is not null ? "template:" + Existing.Id : source is null ? $"zip:{_file?.Name}:{_file?.Size}" : "folder:" + source.Path;
+            var sameSource = _d.ReadKey == key;
+            _d.ReadKey = key;
             if (Existing is not null) { _name = Existing.Name + " (Copy)"; _description = Existing.Description; }
-            else if (string.IsNullOrWhiteSpace(_name)) _name = _world.Name;
-            if (CreateServer && string.IsNullOrWhiteSpace(_serverName)) _serverName = _world.Name;
-            _profileName = _world.Name + " Config";
-            _action = ProfileOnly ? "new" : IsServerImport ? "" : "keep";
+            else if (!sameSource || string.IsNullOrWhiteSpace(_name))
+            {
+                _name = suggestedName ?? _world.Name;
+                if (!sameSource) _description = suggestedDescription ?? "";
+            }
+            if (CreateServer && (!sameSource || string.IsNullOrWhiteSpace(_serverName))) _serverName = _world.Name;
+            if (!sameSource || string.IsNullOrWhiteSpace(_profileName)) _profileName = _world.Name + " Config";
+            if (ProfileOnly) _action = "new";
+            else if (!IsActionAvailable(_action, _world)) _action = IsServerImport ? "" : "keep";
             _focusStep = InDialog;
         }
         catch (JSException error) { _error = error.Message; }
         catch (OperationCanceledException) when (_disposed) { }
         finally { _busy = _transferActive = false; }
     }
+
+    // Mirrors the choices the Configuration select offers for this world.
+    private bool IsActionAvailable(string action, ReadWorld world) => action switch
+    {
+        "keep" => !CreateServer || Inventory.Profiles.Length > 0,
+        "new" => Inventory.EditConfigs && world.ConfigError is null,
+        "existing" => Inventory.EditConfigs && world.ConfigError is null && !IsServerImport && world.Mods.Length > 0 && Inventory.Profiles.Length > 0,
+        "default" => Inventory.EditConfigs && CreateServer,
+        _ => false,
+    };
 
     private async Task BackAsync()
     {
@@ -383,7 +447,8 @@ else
         try
         {
             await Sdk.RequestAsync<bool>(Prefix + "discard", _target, _stop.Token);
-            _world = null; _file = null; _name = ""; _serverName = ""; _error = null;
+            // Entered names and choices stay in the draft for when this world is read again.
+            _world = null; _file = null; _error = null;
             _focusStep = true;
         }
         catch (JSException error) { _error = error.Message; }
