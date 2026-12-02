@@ -36,3 +36,10 @@ The wire protocol is v1. Quasar discovers support through `lobbyAnchor=v1`
 and the individual advertised operations.
 
 [Upstream lobby DTOs](https://github.com/CometWorks/cluster/blob/acc16c44ca9b8da726ef9e7f73eb5ca0255a543d/ClusterRegistry.AdminContract/LobbyContract.cs)
+
+## Roll contract 0.14.0
+
+`RollContract.cs` matches `ClusterRegistry.AdminContract/RollContract.cs` of the cluster branch `se2095-roll-mode`
+(SE-2095) byte for byte, SHA-256 `317426c8e890c52c25de866bb13cfb59dfaca6cdcaa9232fc26ee67c6e9fbadf`. `AdminContract.cs`
+adds the three roll operations and the optional `NodePlan.Revision`. The branch has no merged upstream commit yet;
+pin it here once it is merged. Quasar discovers support through `roll=v1`.

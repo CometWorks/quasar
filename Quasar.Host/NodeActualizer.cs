@@ -50,25 +50,60 @@ internal sealed class NodeActualizer
         }
     }
 
+    /// <summary>SE-2095: whether a live node of the cluster was launched from the bundle with this manifest hash.</summary>
+    internal bool RunsBundle(string clusterId, string bundleManifestSha256)
+    {
+        string directory = Path.Combine(_stateDirectory, "launch-records");
+        if (!Directory.Exists(directory)) return false;
+        foreach (string path in Directory.EnumerateFiles(directory, "*.json"))
+        {
+            var record = JsonSerializer.Deserialize<LaunchRecord>(File.ReadAllBytes(path), JsonOptions);
+            if (record is null || record.ClusterId != clusterId
+                || !record.BundleManifestSha256.Equals(bundleManifestSha256, StringComparison.OrdinalIgnoreCase)) continue;
+            var match = Inspect(record);
+            match.Process?.Dispose();
+            if (match.State != ProcessMatchState.Missing || record.Status == LaunchStatus.Launching) return true;
+        }
+        return false;
+    }
+
     public async Task<NodeExecutionObservation[]> ReconcileAsync(HostContract.HostAttachmentSpec attachment,
         Admin.NodePlan[] plan, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(attachment.BundleManifestPath))
             return [];
 
-        var verified = new Lazy<Bundle>(() => LoadAndVerifyBundle(attachment));
+        var active = new SlotBundle(attachment, TryReadManifest(attachment)?.Revision,
+            new Lazy<Bundle>(() => LoadAndVerifyBundle(attachment)));
+        // SE-2095: during a roll a slot runs from, or spawns from, the candidate staged next to the active bundle.
+        SlotBundle? candidate = null;
+        if (attachment.CandidateBundleManifestPath is { } candidatePath)
+        {
+            var staged = attachment with
+            {
+                BundleManifestPath = candidatePath,
+                BundleManifestSha256 = attachment.CandidateBundleManifestSha256,
+                CandidateBundleManifestPath = null,
+                CandidateBundleManifestSha256 = null,
+            };
+            candidate = new(staged, TryReadManifest(staged)?.Revision, new Lazy<Bundle>(() => LoadAndVerifyBundle(staged)));
+        }
         var observations = new List<NodeExecutionObservation>(plan.Length);
         foreach (Admin.NodePlan slot in plan)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            observations.Add(await ReconcileSlotAsync(attachment, slot, verified, cancellationToken));
+            observations.Add(await ReconcileSlotAsync(active, candidate, slot, cancellationToken));
         }
         return observations.ToArray();
     }
 
-    private async Task<NodeExecutionObservation> ReconcileSlotAsync(HostContract.HostAttachmentSpec attachment,
-        Admin.NodePlan plan, Lazy<Bundle> verified, CancellationToken cancellationToken)
+    /// <summary>A bundle a slot can run from: the attachment pointing at it, its revision, its verified files.</summary>
+    private sealed record SlotBundle(HostContract.HostAttachmentSpec Attachment, string? Revision, Lazy<Bundle> Verified);
+
+    private async Task<NodeExecutionObservation> ReconcileSlotAsync(SlotBundle active, SlotBundle? candidate,
+        Admin.NodePlan plan, CancellationToken cancellationToken)
     {
+        HostContract.HostAttachmentSpec attachment = active.Attachment;
         LaunchRecord? record;
         try
         {
@@ -83,6 +118,13 @@ internal sealed class NodeActualizer
         ProcessMatch match = Inspect(record);
         bool killRequested = plan.Goal == Admin.NodeGoal.Kill
             || plan.IncumbentAction == Admin.IncumbentAction.Kill;
+        // A live process stays with the bundle it was launched from; a new one comes from the bundle the plan names.
+        SlotBundle bundle = candidate is not null
+            && (record is not null && match.State == ProcessMatchState.Alive
+                ? record.BundleManifestSha256 == candidate.Attachment.BundleManifestSha256
+                : plan.Revision is { } named && named != active.Revision && named == candidate.Revision)
+            ? candidate : active;
+        attachment = bundle.Attachment;
 
         if (match.State == ProcessMatchState.Conflict)
             return Observation(plan.SlotKey, record?.AttemptKey ?? "identity-conflict",
@@ -211,7 +253,10 @@ internal sealed class NodeActualizer
                 Admin.NodeObservation.Missing, null, null);
         }
 
-        return await SpawnAsync(attachment, plan, verified, cancellationToken);
+        if (plan.Revision is { } wanted && wanted != bundle.Revision)
+            return Observation(plan.SlotKey, record?.AttemptKey ?? "unstaged", Admin.NodeObservation.Failed, null,
+                "unstaged_revision:" + wanted);
+        return await SpawnAsync(attachment, plan, bundle.Verified, cancellationToken);
     }
 
     private Task<NodeExecutionObservation> SpawnAsync(HostContract.HostAttachmentSpec attachment,

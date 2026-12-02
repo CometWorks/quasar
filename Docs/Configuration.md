@@ -2221,6 +2221,15 @@ preparation, log a warning and report it, naming any `steamListen` or `directLis
 differs. **Pending update** remains visible for any staged configuration
 or deployment change, including changes on the current package version. **Apply pending
 update** starts the durable full-downtime workflow without requiring JSON input.
+A pending update that changes one component (one plugin's code or configuration, or the cluster's node plugins) can
+instead roll online (SE-2095): `POST /api/v1/clusters/{uniqueName}/roll` with `{"id"}` (cluster manage, an
+`Idempotency-Key`), or `./Quasar cluster roll-start NAME`. `ClusterRollService` asks every Host to classify the prepared
+bundle against the active one (`POST /host/v1/roll-candidates/{cluster}`), refuses unless no Host reports a refusal
+and all of them report the same single component, stages the candidate on every Host (`PUT`), records it as the
+cluster's `roll` and starts the Gateway's roll (`POST /admin/v1/roll`, feature `roll=v1`). Hosts keep both bundles
+staged and start each slot from the revision the Gateway's plan names. `GET .../roll` returns the Gateway's round
+state; `POST .../roll/abort` with `{"reason"}` stops it. Applying an update clears the recorded roll. Confirming a
+rolled candidate as the active deployment, or rolling it back, comes with SE-2097.
 Fine-grained package, dependency, import and activation overrides share one flat
 **Advanced deployment tools** expansion panel.
 Staging checks the release's PluginSdk pin against a verified existing dependency

@@ -299,6 +299,19 @@ public sealed class ClusterCatalog : IDisposable
         finally { _writeGate.Release(); }
     }
 
+    /// <summary>SE-2095: records (or clears) the roll without touching the lifecycle identity: the cluster keeps running.</summary>
+    internal async Task RecordRollAsync(string uniqueName, ClusterRoll? roll, CancellationToken token)
+    {
+        await _writeGate.WaitAsync(token);
+        try
+        {
+            var current = GetCluster(uniqueName) ?? throw new KeyNotFoundException(uniqueName);
+            current.Roll = roll;
+            await SaveAsync(current, token);
+        }
+        finally { _writeGate.Release(); }
+    }
+
     // Workflow checkpoints do not invalidate shutdown proof unless they change the lifecycle goal.
     // recoveryUpdate: an update despite a dirty shutdown starts its new deployment as a recovery start.
     internal async Task<ClusterDefinition> RecordUpdateAsync(ClusterDefinition expected, ClusterUpdate workflow,

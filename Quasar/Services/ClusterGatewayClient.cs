@@ -82,6 +82,8 @@ public sealed class ClusterGatewayClient
         caps.Features?.TryGetValue("lobbyAnchor", out var version) == true && version == "v1"
         && caps.Operations?.Contains(manage ? "PUT /admin/v1/lobby" : "GET /admin/v1/lobby", StringComparer.Ordinal) == true;
 
+    public Task<Admin.AdminEnvelope<Admin.RollStatus>> GetRollAsync(ClusterDefinition cluster, CancellationToken token) =>
+        GetAsync<Admin.RollStatus>(cluster, "roll", token);
     public Task<Admin.AdminEnvelope<Admin.RotationStatus>> GetRotationAsync(
         ClusterDefinition cluster, CancellationToken token) => GetAsync<Admin.RotationStatus>(cluster, "rotation", token);
     public Task<Admin.AdminEnvelope<Admin.DiagnosticsSnapshot>> GetClientDiagnosticsAsync(

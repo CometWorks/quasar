@@ -35,6 +35,9 @@ public static class AdminProtocol
         "GET /admin/v1/operations/{id}",
         "GET /admin/v1/rotation",
         "PUT /admin/v1/rotation",
+        "GET /admin/v1/roll",
+        "POST /admin/v1/roll",
+        "POST /admin/v1/roll/abort",
         "GET /admin/v1/client-diagnostics",
         "GET /admin/v1/config",
         "PUT /admin/v1/config",
@@ -352,7 +355,9 @@ public sealed record NodePlan(
     DateTimeOffset? RetryAt,
     int FailureCount,
     bool FailureAlert,
-    bool SpawnAllowed);
+    bool SpawnAllowed,
+    // SE-2095: the deployment revision this slot spawns from; null is the deployment's own.
+    string? Revision = null);
 
 public sealed record RecoveryReadiness(
     RecoveryReadinessState State,

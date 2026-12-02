@@ -1521,6 +1521,65 @@ internal static class Program
                 );
             childProcessId = null;
 
+            // SE-2095: a roll candidate staged next to the active bundle. A slot whose plan names the candidate's
+            // revision spawns from it; its live process is not a mismatch while the plan names the active revision
+            // (an incumbent the roll drains); a revision staged nowhere fails the spawn.
+            string candidatePath = Path.Combine(bundleRoot, "candidate.json");
+            File.WriteAllBytes(
+                candidatePath,
+                JsonSerializer.SerializeToUtf8Bytes(manifest with { Revision = "self-test-candidate" }, JsonOptions)
+            );
+            HostContract.HostAttachmentSpec rolling = AttachmentStore.Validate(attachment with
+            {
+                CandidateBundleManifestPath = candidatePath,
+                CandidateBundleManifestSha256 = ComputeSha256(candidatePath),
+            });
+            Admin.NodePlan onCandidate = wanted with { Revision = "self-test-candidate" };
+            NodeExecutionObservation candidateSpawn = (
+                await actualizer.ReconcileAsync(rolling, [onCandidate], CancellationToken.None)
+            ).Single();
+            record = JsonSerializer.Deserialize<LaunchRecord>(File.ReadAllText(recordPath), JsonOptions)!;
+            childProcessId = record.ProcessId;
+            NodeExecutionObservation incumbent = (
+                await actualizer.ReconcileAsync(rolling, [wanted], CancellationToken.None)
+            ).Single();
+            if (
+                candidateSpawn.State != Admin.NodeObservation.Spawning
+                || record.BundleRevision != "self-test-candidate"
+                || record.BundleManifestSha256 != rolling.CandidateBundleManifestSha256
+                || incumbent.State != Admin.NodeObservation.Spawning
+                || !actualizer.RunsBundle("demo", rolling.CandidateBundleManifestSha256!)
+                || actualizer.RunsBundle("demo", attachment.BundleManifestSha256!)
+            )
+                throw new InvalidOperationException(
+                    $"self-test roll candidate spawn failed: {candidateSpawn.State} {candidateSpawn.Failure}, "
+                        + $"{record.BundleRevision}, incumbent {incumbent.State} {incumbent.Failure}"
+                );
+            NodeExecutionObservation candidateGone = (
+                await actualizer.ReconcileAsync(
+                    rolling,
+                    [wanted with { Goal = Admin.NodeGoal.Kill, SpawnAllowed = false }],
+                    CancellationToken.None
+                )
+            ).Single();
+            childProcessId = null;
+            NodeExecutionObservation unstaged = (
+                await actualizer.ReconcileAsync(
+                    rolling,
+                    [wanted with { Revision = "self-test-elsewhere" }],
+                    CancellationToken.None
+                )
+            ).Single();
+            if (
+                candidateGone.State != Admin.NodeObservation.Gone
+                || unstaged.State != Admin.NodeObservation.Failed
+                || unstaged.Failure != "unstaged_revision:self-test-elsewhere"
+            )
+                throw new InvalidOperationException(
+                    $"self-test roll candidate kill or unstaged revision failed: {candidateGone.State} "
+                        + $"{candidateGone.Failure}, {unstaged.State} {unstaged.Failure}"
+                );
+
             using var conflict = new TcpListener(IPAddress.Loopback, reservedPort);
             conflict.Start();
             NodeExecutionObservation blocked = (

@@ -238,6 +238,25 @@ internal static class ClusterApi
         });
         RouteHandlerBuilder beginUpdate = routes.MapPost("/{uniqueName}/update", BeginUpdate);
         RouteHandlerBuilder abandonUpdate = routes.MapPost("/{uniqueName}/update/abandon", AbandonUpdate);
+        // SE-2095: an online roll onto the prepared deployment, and its state as the Gateway runs it.
+        routes.MapGet("/{uniqueName}/roll", async (string uniqueName, HttpContext context,
+            [FromServices] ClusterRollService rolls, CancellationToken token) =>
+        {
+            SetProtocolHeader(context);
+            if (!context.User.CanQueryCluster(uniqueName)) return Error(403, "cluster_forbidden", "The credential cannot access this cluster.");
+            try { return Results.Json(Envelope(await rolls.StatusAsync(uniqueName, token)), JsonOptions); }
+            catch (KeyNotFoundException) { return Error(404, "unknown_cluster", "Cluster was not found."); }
+            catch (ClusterGatewayException error) { return Error(502, "roll_unavailable", error.Message); }
+        });
+        RouteHandlerBuilder beginRoll = routes.MapPost("/{uniqueName}/roll", (string uniqueName, ClusterRollRequest request,
+            HttpContext context, [FromServices] ClusterRollService rolls, CancellationToken token) => RunRoll(uniqueName, context,
+                () => rolls.BeginAsync(uniqueName, request, context.Request.Headers["Idempotency-Key"].ToString(),
+                    context.User.Identity?.Name ?? "anonymous", token)));
+        RouteHandlerBuilder abortRoll = routes.MapPost("/{uniqueName}/roll/abort", (string uniqueName,
+            CometWorks.ClusterGateway.AdminContract.V1.RollAbortRequest request, HttpContext context,
+            [FromServices] ClusterRollService rolls, CancellationToken token) => RunRoll(uniqueName, context,
+                () => rolls.AbortAsync(uniqueName, request, context.Request.Headers["Idempotency-Key"].ToString(),
+                    context.User.Identity?.Name ?? "anonymous", token)));
         RouteHandlerBuilder archiveExport = routes.MapPost("/{uniqueName}/artifacts/{id}/backup", (string uniqueName, string id,
             HttpContext context, [FromServices] ClusterBackupService backups, CancellationToken token) => RunBackup(uniqueName, context,
                 () => backups.ArchiveExportAsync(uniqueName, id, context.Request.Headers["Idempotency-Key"].ToString(),
@@ -349,6 +368,8 @@ internal static class ClusterApi
             archiveExport.RequireAuthorization(QuasarPolicyNames.ClusterManage);
             beginUpdate.RequireAuthorization(QuasarPolicyNames.ClusterManage);
             abandonUpdate.RequireAuthorization(QuasarPolicyNames.ClusterManage);
+            beginRoll.RequireAuthorization(QuasarPolicyNames.ClusterManage);
+            abortRoll.RequireAuthorization(QuasarPolicyNames.ClusterManage);
             restoreBackup.RequireAuthorization(QuasarPolicyNames.ClusterManage);
             runRestore.RequireAuthorization(QuasarPolicyNames.ClusterManage);
             deploymentInputs.RequireAuthorization(QuasarPolicyNames.ClusterManage);
@@ -493,6 +514,18 @@ internal static class ClusterApi
         catch (ClusterOperationConflictException error) { return Error(error.StatusCode, error.Code, error.Message); }
         catch (Exception error) when (error is InvalidDataException or InvalidOperationException or ArgumentException or IOException)
         { return Error(409, "update_conflict", error.Message); }
+        catch (KeyNotFoundException) { return Error(404, "unknown_cluster", "Cluster was not found."); }
+    }
+
+    private static async Task<IResult> RunRoll(string uniqueName, HttpContext context, Func<Task<ClusterOperation>> run)
+    {
+        SetProtocolHeader(context);
+        if (!context.User.CanQueryCluster(uniqueName)) return Error(403, "cluster_forbidden", "The credential cannot access this cluster.");
+        try { return AcceptedOperation(uniqueName, context, await run()); }
+        catch (ClusterOperationConflictException error) { return Error(error.StatusCode, error.Code, error.Message); }
+        catch (Exception error) when (error is InvalidDataException or InvalidOperationException or ArgumentException
+            or IOException or ClusterGatewayException)
+        { return Error(409, "roll_conflict", error.Message); }
         catch (KeyNotFoundException) { return Error(404, "unknown_cluster", "Cluster was not found."); }
     }
 

@@ -101,7 +101,22 @@ public sealed record HostAttachmentSpec(
     string TokenEnvironmentVariable,
     string? BundleManifestPath = null,
     string? BundleManifestSha256 = null,
-    string? RunRoot = null);
+    string? RunRoot = null,
+    // SE-2095: a roll's candidate bundle, staged next to the active one. A slot spawns from it when the Gateway's
+    // plan names its revision; the Gateway keeps running from the active bundle.
+    string? CandidateBundleManifestPath = null,
+    string? CandidateBundleManifestSha256 = null);
+
+/// <summary>SE-2095: stages (PUT) or previews (POST) a roll candidate next to the active bundle, or clears it
+/// (candidate fields null). <paramref name="ExpectedBundleManifestSha256"/> fences the active bundle.</summary>
+public sealed record HostRollCandidate(string ClusterId, string ExpectedBundleManifestSha256,
+    string? CandidateBundleManifestPath, string? CandidateBundleManifestSha256);
+
+/// <summary>What differs between the active bundle and the candidate on this Host. <paramref name="Components"/> names
+/// each changed component (<c>cluster</c>, <c>plugin:ID</c>); <paramref name="Refusals"/> lists what a roll cannot
+/// carry. A roll needs no refusal and one component over all Hosts.</summary>
+public sealed record HostRollCandidateStatus(string ClusterId, string HostId, string Revision,
+    string? CandidateRevision, string? CandidateBundleManifestSha256, string[] Components, string[] Refusals);
 
 [JsonConverter(typeof(JsonStringEnumConverter<GatewayGoal>))]
 public enum GatewayGoal { Off, On }
