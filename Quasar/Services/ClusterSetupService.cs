@@ -124,6 +124,7 @@ public sealed class ClusterSetupService(ClusterCatalog catalog, ClusterHostCatal
                         if (GetUnfinished().FirstOrDefault(s => !s.Request.UniqueName.Equals(request.UniqueName, StringComparison.OrdinalIgnoreCase)) is { } open)
                             throw new InvalidOperationException($"Cluster setup '{open.Request.DisplayName}' ({open.Request.UniqueName}) has not finished. Resume or discard it before starting another.");
                         var profile = profiles.GetProfile(request.ConfigProfileId) ?? throw new InvalidOperationException("Choose a configuration profile.");
+                        if (!profile.ClusterProfile) throw new InvalidOperationException($"Profile {profile.Name} is not a cluster profile. Mark it as a cluster profile under Configs, or choose another.");
                         if (worlds.GetTemplate(request.WorldTemplateId) is null) throw new InvalidOperationException("Choose a world template.");
                         try { ClusterConversionService.ValidateAdmission(profile); }
                         catch (InvalidDataException error) { throw new InvalidOperationException("Configuration profile cannot be used for a cluster: " + error.Message); }
@@ -219,6 +220,8 @@ public sealed class ClusterSetupService(ClusterCatalog catalog, ClusterHostCatal
                         var activation = result.Result!.Value.Deserialize<ClusterDeploymentRequest>(Json)!;
                         savedProfile.ConfigProfileId = "cluster-" + GuidFrom(cluster.UniqueName).ToString("N");
                         savedProfile.Name = request.DisplayName + " (cluster)";
+                        savedProfile.ClusterProfile = true;
+                        savedProfile.Plugins.RemoveAll(plugin => QuasarClusterProfileRules.IsProvidedPlugin(plugin.PluginId));
                         await profiles.UpsertAsync(savedProfile, ct);
                         await catalog.RecordConversionProfileAsync(cluster, savedProfile.ConfigProfileId, ct, request.WorldTemplateId);
                         cluster = catalog.GetCluster(cluster.UniqueName)!;
@@ -252,6 +255,17 @@ public sealed class ClusterSetupService(ClusterCatalog catalog, ClusterHostCatal
         string work, IProgress<ManagedRuntimeInstallProgress>? runtimeProgress, CancellationToken token)
     {
         string receipt = Path.Combine(work, "prepared-inputs.json");
+        string exported = Path.Combine(work, "plugins");
+        string exportReceipt = Path.Combine(work, "plugin-export.json");
+        if (ExportHasClusterSuppliedPlugins(exported))
+        {
+            // Earlier Quasar releases exported a profile's Concealment (or another plugin the cluster package ships) into
+            // CommonPlugins, and the package's preparation refuses it ("extra plugins cannot replace required
+            // infrastructure"). The export and the inputs frozen from it were never published: prepare them again.
+            logger?.LogWarning("Cluster {Cluster} setup prepares its plugins again: the earlier export held plugins the cluster package supplies itself.", request.UniqueName);
+            File.Delete(receipt);
+            File.Delete(exportReceipt);
+        }
         if (File.Exists(receipt))
         {
             await StageAsync(request, "Verifying prepared setup inputs", null, token);
@@ -293,8 +307,6 @@ public sealed class ClusterSetupService(ClusterCatalog catalog, ClusterHostCatal
         await StageAsync(request, "Staging the profile's Workshop mods", null, token);
         Directory.CreateDirectory(modWork); ClusterWorldFiles.Private(modWork);
         var mods = await modStager.StageProfileAsync(savedProfile, modWork, token, null);
-        string exported = Path.Combine(work, "plugins");
-        string exportReceipt = Path.Combine(work, "plugin-export.json");
         if (File.Exists(exportReceipt))
         {
             await ClusterWorldFiles.VerifyAsync(exported, Read<Dictionary<string, HostContract.DeploymentFile>>(exportReceipt), token);
@@ -616,15 +628,24 @@ public sealed class ClusterSetupService(ClusterCatalog catalog, ClusterHostCatal
         }
     }
 
+    /// <summary>True when a plugin export holds a plugin the cluster package supplies itself.</summary>
+    internal static bool ExportHasClusterSuppliedPlugins(string exported)
+    {
+        string common = Path.Combine(exported, "CommonPlugins");
+        return Directory.Exists(common)
+            && Directory.EnumerateDirectories(common).Any(bundle => QuasarClusterProfileRules.IsProvidedPlugin(Path.GetFileName(bundle)));
+    }
+
     internal async Task<IReadOnlyList<string>> ExportProfilePluginsAsync(string clusterId, string displayName,
         string profileId, string sourceWorld, QuasarConfigProfile profile, string work, string destination, CancellationToken token)
     {
         string magnetar = runtime.GetInstalledVersions().MagnetarPath;
         await RequirePreparationCommandAsync(magnetar, token);
         var selectedProfile = JsonSerializer.Deserialize<QuasarConfigProfile>(JsonSerializer.Serialize(profile, Json), Json)!;
-        // Magnetar's managed exporter adds direct-transport itself. Resolve its pinned
-        // MagnetarHub entry, never a developer checkout from the regular server profile.
-        selectedProfile.Plugins.RemoveAll(p => string.Equals(p.PluginId, "direct-transport", StringComparison.OrdinalIgnoreCase));
+        // The cluster package ships Direct Transport, Concealment and its role plugins; a profile copy of them would
+        // make preparation fail ("extra plugins cannot replace required infrastructure"). Magnetar's managed exporter
+        // adds direct-transport itself from its pinned MagnetarHub entry, never a developer checkout.
+        selectedProfile.Plugins.RemoveAll(p => QuasarClusterProfileRules.IsProvidedPlugin(p.PluginId));
         // The ordinary runtime preparer edits world configuration. Keep those edits out of the pinned seed.
         string preparationWorld = Path.Combine(work, "preparation/world");
         if (Directory.Exists(preparationWorld)) Directory.Delete(preparationWorld, true);

@@ -68,7 +68,30 @@
     </div>
 }
 
-@if (_firstSetupFlow == FirstSetupFlow.Cluster)
+@if (data.ClusterSetup is { } shared)
+{
+    @* Shared by every admin who may manage it, so it is not dismissed per browser: it ends when finished or discarded. *@
+    var name = shared.Name.Length > 0 ? shared.Name : "a new cluster";
+    <section class="quasar-panel quasar-section quasar-mb-6" aria-label="Cluster setup in progress">
+        <div class="quasar-stack">
+            <h2>Cluster setup in progress · @name</h2>
+            <p>
+                @if (shared.Running) { @($"Deployment is running{(shared.Progress is { Length: > 0 } progress ? ": " + progress : "")}.") }
+                else if (shared.Id is null) { @("Its settings are being prepared and are shared by every admin. Continue where they left off, or discard it from the setup page.") }
+                else if (shared.Error is { Length: > 0 } error) { @($"Setup stopped: {error.TrimEnd('.')}. Resume it, or discard it from the setup page.") }
+                else { @("Setup has not finished. Resume it, or discard it from the setup page.") }
+            </p>
+            @if (shared.UpdatedAt is { } changed)
+            {
+                <p class="quasar-muted quasar-caption">Last changed@(shared.UpdatedBy is { Length: > 0 } by ? $" by {by}" : "") <time datetime="@changed.ToString("O")">@ViewerTime.Format(changed)</time>.</p>
+            }
+            <div class="quasar-row">
+                <a class="quasar-button quasar-button-primary" href="@(shared.Id is null ? "clusters/new" : $"clusters/new?resume={Uri.EscapeDataString(shared.Id)}")">@(shared.Running ? "Follow cluster setup" : "Continue cluster setup")</a>
+            </div>
+        </div>
+    </section>
+}
+else if (_firstSetupFlow == FirstSetupFlow.Cluster)
 {
     var cluster = Clusters.FirstOrDefault();
     var deployed = cluster?.Deployed == true;
@@ -710,7 +733,8 @@
         catch (Exception error) when (error is InvalidOperationException or JSException or System.Text.Json.JsonException) { }
 
         if (_disposed) return;
-        if (saved?.Flow == FirstSetupFlow.Dismissed || saved is null && ConfiguredServerCount > 0)
+        // Another admin's cluster setup is open: the dashboard shows it instead of offering a new first setup.
+        if (saved?.Flow == FirstSetupFlow.Dismissed || saved is null && (ConfiguredServerCount > 0 || _data?.ClusterSetup is not null))
             return;
 
         if (_data is not { EditServers:true, EditConfigs:true })

@@ -950,6 +950,47 @@ public sealed class QuasarCoreOperationTests : IDisposable
     }
 
     [Fact]
+    public async Task ClusterProfilesRefuseClusterPluginsAndStandaloneServers()
+    {
+        await CreateProfileAsync();
+        await _profiles.UpsertAsync(new QuasarConfigProfile { ConfigProfileId = "cluster", Name = "Cluster" });
+        await CreateServerAsync("alpha", world: false, profile: "shared");
+        var caller = new QuasarCoreOperationCaller(
+            _services.GetRequiredService<IQuasarOperationDispatcher>(),
+            new PersonState(Editor()),
+            _services
+        );
+
+        // Marking a profile that a standalone server uses is refused.
+        var shared = _profiles.GetProfile("shared")!;
+        shared.ClusterProfile = true;
+        var assigned = await Assert.ThrowsAsync<QuasarOperationException>(() =>
+            caller.CallAsync<QuasarConfigOperations.SaveResult>("config.profile.save", new { profile = shared }));
+        Assert.Equal(409, assigned.StatusCode);
+        Assert.Contains("alpha", assigned.Message);
+
+        // A cluster profile cannot hold the plugins the cluster package supplies.
+        var cluster = _profiles.GetProfile("cluster")!;
+        cluster.ClusterProfile = true;
+        cluster.Plugins = [new() { PluginId = "C88741F0-0AA5-4263-BD78-5D21467A84D3", DisplayName = "Concealment" }];
+        var provided = await Assert.ThrowsAsync<QuasarOperationException>(() =>
+            caller.CallAsync<QuasarConfigOperations.SaveResult>("config.profile.save", new { profile = cluster }));
+        Assert.Equal(400, provided.StatusCode);
+        Assert.Contains("Concealment", provided.Message);
+
+        cluster.Plugins = [];
+        await caller.CallAsync<QuasarConfigOperations.SaveResult>("config.profile.save", new { profile = cluster });
+        Assert.True(_profiles.GetProfile("cluster")!.ClusterProfile);
+
+        // A standalone server cannot switch to a cluster profile.
+        var definition = _servers.GetServer("alpha")!;
+        definition.ConfigProfileId = "cluster";
+        await Assert.ThrowsAsync<QuasarOperationException>(() =>
+            caller.CallAsync<QuasarConfigOperations.SaveResult>("servers.definition.save", new { definition }));
+        Assert.Equal("shared", _servers.GetServer("alpha")!.ConfigProfileId);
+    }
+
+    [Fact]
     public async Task PagesSaveProfilesAndDefinitionsThroughTheDispatcher()
     {
         await CreateProfileAsync();

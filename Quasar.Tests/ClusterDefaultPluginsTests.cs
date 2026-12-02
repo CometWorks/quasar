@@ -99,7 +99,7 @@ public sealed class ClusterDefaultPluginsTests : IDisposable
         using var servers = new DedicatedServerCatalog(NullLogger<DedicatedServerCatalog>.Instance);
         using var profiles = new QuasarConfigProfileCatalog(NullLogger<QuasarConfigProfileCatalog>.Instance);
         using var worlds = new QuasarWorldTemplateCatalog(NullLogger<QuasarWorldTemplateCatalog>.Instance);
-        var source = new QuasarConfigProfile { ConfigProfileId = "profile", Name = "Profile" };
+        var source = new QuasarConfigProfile { ConfigProfileId = "profile", Name = "Profile", ClusterProfile = true };
         if (performanceRemovedBefore)
         {
             // An earlier cluster's profile, from which the operator removed Performance.

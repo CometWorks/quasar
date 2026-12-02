@@ -60,7 +60,8 @@ inputs; removed cluster IDs remain reserved.
    stop Quasar. A running local Host is adopted only when both its binary and
    configuration match. A changed Quasar address or port restarts the Host so it
    reads the new connection settings; its Gateway and nodes keep running.
-3. In **Configure and deploy**, select a world template, configuration profile,
+3. In **Configure and deploy**, select a world template, cluster profile (a
+   configuration profile marked **Cluster profile**; only those are listed),
    Cluster Gateway and World Authority host machine, public server port and node counts. **Back to host enrollment** lets you add or repair
    hosts without leaving the wizard; entered cluster settings are preserved.
    Every selected host machine requires 1–32 regular nodes, with at least two in total. **Hot spares**
@@ -165,6 +166,12 @@ opens the unfinished setup for every admin. Settings entered before deployment a
 single shared draft on the server (`ClusterSetup/draft.json`, `ClusterSetupDraftStore`)
 with a revision: every admin edits the same draft, a save based on an older revision is
 not applied, and deployment clears it.
+The fleet overview (`fleet.overview`, `FleetDashboard.ClusterSetup`) reports this shared
+setup to every admin with cluster-management and config-editing permission who may manage
+its cluster ID: an unfinished deployment first, otherwise the draft. The dashboard shows it
+as **Cluster setup in progress** with a resume link, independent of the per-browser
+first-setup state, and it cannot be skipped there; it ends when the setup finishes or is
+discarded.
 A resumed setup opens **Configure and deploy**, including when a selected host is
 offline. The enrollment step remains available to repair connections; placement
 stays bound to the original request.
@@ -367,3 +374,23 @@ provisioning acceptance. After matching releases exist, verify a fresh world and
 selected configurable plugins through managed Serving, both remote installation
 methods on real machines, reconnect/adoption, setup resume, and firewall diagnostics.
 No Quasar service or live cluster was launched for this implementation.
+
+## Cluster profiles and cluster-supplied plugins
+
+`QuasarConfigProfile.ClusterProfile` marks a profile for clusters
+(`QuasarClusterProfileRules`). Profile choices filter by kind on the server:
+cluster setup and the cluster profile setting list cluster profiles; the server
+editor, first-setup guide, world import and the standalone side of a conversion
+list the others. The profile a server or cluster already uses stays listed.
+`ClusterSetupService` refuses a new setup with an unmarked profile, staging refuses
+another unmarked profile, and server saves refuse a newly chosen cluster profile.
+
+The cluster package ships Direct Transport, Concealment (`C88741F0-…`), Cluster
+Node and World Authority. `ExportProfilePluginsAsync` leaves them out of the
+Magnetar export, because `magnetar_config.write_config` refuses common plugins
+with those IDs ("extra plugins cannot replace required infrastructure"). Earlier
+releases exported a profile's Concealment; on resume, `PrepareInputsAsync` sees a
+supplied plugin under `plugins/CommonPlugins`, deletes the unpublished
+`prepared-inputs.json` and `plugin-export.json` receipts, exports again and
+refreezes the dependency snapshot. An automatic conversion plan with such an
+export is planned again the same way.

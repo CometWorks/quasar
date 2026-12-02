@@ -31,6 +31,8 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
                     ?? throw new InvalidOperationException("The active profile is unavailable; its deployed settings cannot be checked.");
             var selected = profiles.GetProfile(profileId)
                 ?? throw new InvalidOperationException("Choose an existing configuration profile.");
+            if (!selected.ClusterProfile && !string.Equals(profileId, cluster.ConfigProfileId, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Choose a cluster profile. Mark the profile as a cluster profile under Configs first.");
             EnsureCompatibleProfileSelection(current, selected);
             string selectedHash = ProfileHash(selected);
             var request = BasePreparation(cluster, progress) ?? throw new InvalidOperationException("Complete guided setup before changing profiles.");
@@ -192,8 +194,17 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
         }
     }
 
-    internal static string ProfileHash(QuasarConfigProfile profile) =>
-        ClusterDeploymentFiles.Hash(JsonSerializer.SerializeToUtf8Bytes(profile, Json));
+    internal static string ProfileHash(QuasarConfigProfile profile)
+    {
+        // The cluster mark is not profile content. Hashing without it keeps the hashes of updates staged before a
+        // profile was marked, and of every profile saved before the mark existed (an unmarked profile omits it).
+        if (profile.ClusterProfile)
+        {
+            profile = JsonSerializer.Deserialize<QuasarConfigProfile>(JsonSerializer.SerializeToUtf8Bytes(profile, Json), Json)!;
+            profile.ClusterProfile = false;
+        }
+        return ClusterDeploymentFiles.Hash(JsonSerializer.SerializeToUtf8Bytes(profile, Json));
+    }
 
     internal static bool RequiresProfileMigration(ClusterDefinition cluster, string revision)
     {

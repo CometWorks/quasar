@@ -469,6 +469,9 @@ public static class QuasarConfigOperations
         var catalog = caller.Services.GetRequiredService<DedicatedServerCatalog>();
         var current = QuasarCoreOperations.RequireServer(caller.Services, definition.UniqueName);
         definition.OriginalUniqueName = current.UniqueName;
+        if (!string.Equals(definition.ConfigProfileId, current.ConfigProfileId, StringComparison.OrdinalIgnoreCase)
+            && caller.Services.GetRequiredService<QuasarConfigProfileCatalog>().GetProfile(definition.ConfigProfileId) is { ClusterProfile: true } clusterProfile)
+            throw new QuasarOperationException(400, $"Profile {clusterProfile.Name} is a cluster profile. Choose a profile for standalone servers.");
         await catalog.UpsertAsync(definition, token);
         await RecordDefinitionUndoAsync(caller, current, catalog.GetServer(current.UniqueName)!, token);
         return new(current.ConfigProfileId, "Server saved.", [current.UniqueName]);
@@ -524,6 +527,11 @@ public static class QuasarConfigOperations
                 throw new QuasarOperationException(
                     409,
                     "This plugin is managed automatically by Magnetar and cannot be selected manually."
+                );
+            if (profile.ClusterProfile && QuasarClusterProfileRules.IsProvidedPlugin(pluginId))
+                throw new QuasarOperationException(
+                    409,
+                    QuasarClusterProfileRules.ProvidedPluginMessage([QuasarClusterProfileRules.ProvidedPlugins[pluginId]])
                 );
             entry =
                 caller
@@ -688,6 +696,7 @@ public static class QuasarConfigOperations
         var current =
             catalog.GetProfile(profile.ConfigProfileId)
             ?? throw new QuasarOperationException(404, "Config profile not found.");
+        CheckClusterProfile(caller.Services, profile, current);
         await catalog.UpsertAsync(profile, token);
         // Blobs, not inline data: a profile holds the server password.
         await AddBlobAsync(caller.Undo!, "previous.json", current, token);
@@ -730,6 +739,29 @@ public static class QuasarConfigOperations
         }
         return services.GetRequiredService<QuasarConfigProfileCatalog>().GetProfile(id)
             ?? throw new QuasarOperationException(404, $"Config profile '{id}' not found.");
+    }
+
+    /// <summary>A cluster profile holds no plugin the cluster supplies itself, and the mark only changes while no
+    /// server or cluster of the other kind uses the profile.</summary>
+    internal static void CheckClusterProfile(IServiceProvider services, QuasarConfigProfile profile, QuasarConfigProfile? current)
+    {
+        if (profile.ClusterProfile && QuasarClusterProfileRules.ProvidedPluginsIn(profile) is { Length: > 0 } provided)
+            throw new QuasarOperationException(400, QuasarClusterProfileRules.ProvidedPluginMessage(provided));
+        if (current is null || current.ClusterProfile == profile.ClusterProfile)
+            return;
+        var id = current.ConfigProfileId;
+        var users = profile.ClusterProfile
+            ? services.GetRequiredService<DedicatedServerCatalog>().GetServers()
+                .Where(server => server.ConfigProfileId.Equals(id, StringComparison.OrdinalIgnoreCase))
+                .Select(server => server.UniqueName).ToArray()
+            : (services.GetService<ClusterCatalog>()?.GetClusters() ?? [])
+                .Where(cluster => cluster.ConfigProfileId.Equals(id, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(cluster.PreparedProfile?.ProfileId, id, StringComparison.OrdinalIgnoreCase))
+                .Select(cluster => cluster.UniqueName).ToArray();
+        if (users.Length > 0)
+            throw new QuasarOperationException(409, profile.ClusterProfile
+                ? $"Standalone servers use this profile ({string.Join(", ", users)}). Assign them another profile before marking it as a cluster profile."
+                : $"Clusters use this profile ({string.Join(", ", users)}). Choose another cluster profile for them before removing the mark.");
     }
 
     private static IReadOnlyList<string> UsedBy(IServiceProvider services, string profileId) =>

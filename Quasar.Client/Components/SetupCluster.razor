@@ -55,7 +55,7 @@
                 <li class="quasar-step @(_setupStep == 0 ? "quasar-step-active" : null) @(HasConnectedHosts ? "quasar-step-complete" : null)">
                     <button type="button" class="quasar-step-header" aria-current="@(_setupStep == 0 ? "step" : null)"
                             disabled="@_busy" @onclick="@(() => _setupStep = 0)">
-                        <span class="quasar-step-marker" aria-hidden="true">@(HasConnectedHosts ? "✓" : "1")</span>Host enrollment
+                        <span class="quasar-step-marker" aria-hidden="true">@(HasConnectedHosts ? "✓" : "1")</span>Host enrollment<span class="quasar-step-count">Step 1/@SetupSteps</span>
                     </button>
                     @* Every step stays rendered, so the enrollment form and entered settings survive moving between steps. *@
                     <div class="quasar-step-content" hidden="@(_setupStep != 0)">
@@ -88,7 +88,7 @@
                 <li class="quasar-step @(_setupStep == 1 ? "quasar-step-active" : null)">
                     <button type="button" class="quasar-step-header" aria-current="@(_setupStep == 1 ? "step" : null)"
                             disabled="@(_busy || !HasConnectedHosts && _request is null)" @onclick="@(() => _setupStep = 1)">
-                        <span class="quasar-step-marker" aria-hidden="true">2</span>Configure and deploy
+                        <span class="quasar-step-marker" aria-hidden="true">2</span>Configure and deploy<span class="quasar-step-count">Step 2/@SetupSteps</span>
                     </button>
                     @* Every step stays rendered, so the enrollment form and entered settings survive moving between steps. *@
                     <div class="quasar-step-content" hidden="@(_setupStep != 1)">
@@ -106,7 +106,7 @@
                             <QuasarSelect T="string" Label="World template" @bind-Value="_world" Disabled="Locked" Hint="Quasar converts a copy. The original template is preserved.">
                                 @foreach (var world in _state?.Worlds ?? []) { <QuasarSelectItem Value="world.Id">@world.Name</QuasarSelectItem> }
                             </QuasarSelect>
-                            <QuasarSelect T="string" Label="Configuration profile" @bind-Value="_profile" Disabled="Locked" Hint="Game settings, mods and plugin selection. New clusters start with the selected plugins' SDK defaults, shared across every node.">
+                            <QuasarSelect T="string" Label="Configuration profile" @bind-Value="_profile" Disabled="Locked" Hint="Only cluster profiles are listed (Configs, Cluster profile). Game settings, mods and plugin selection. New clusters start with the selected plugins' SDK defaults, shared across every node.">
                                 @foreach (var profile in _state?.Profiles ?? []) { <QuasarSelectItem Value="profile.Id">@profile.Name</QuasarSelectItem> }
                             </QuasarSelect>
                             <QuasarCheckbox @bind-Value:get="_defaultPlugins" @bind-Value:set="SetDefaultPluginsAsync" Disabled="@(Locked || _confirmingDefaultPlugins)" Label="Enable the Bugfixes and Performance server plugins (recommended)" />
@@ -288,7 +288,7 @@
             if (string.IsNullOrWhiteSpace(_name)) blockers.Add("you enter a server name.");
             if (_state.Worlds.Length == 0) blockers.Add("a world template exists. Create one under Worlds > Templates; your entries here are kept.");
             else if (string.IsNullOrWhiteSpace(_world)) blockers.Add("you choose a world template.");
-            if (_state.Profiles.Length == 0) blockers.Add("a configuration profile exists. Create one under Configs; your entries here are kept.");
+            if (_state.Profiles.Length == 0) blockers.Add("a cluster profile exists. Create a profile under Configs and turn on Cluster profile; your entries here are kept.");
             else if (string.IsNullOrWhiteSpace(_profile)) blockers.Add("you choose a configuration profile.");
             var selected = _machines.Where(m => m.Selected).ToList();
             if (_machines.Count == 0) blockers.Add("a host machine is enrolled. Add one in Host enrollment.");
@@ -469,6 +469,7 @@
     // edits the same setup, and leaving or reloading the page (for example to create a config profile or world
     // template) keeps them. Once deployed, the setup's saved request is the source of truth instead.
     private const string DiscardedPhase = "Setup discarded";
+    private const int SetupSteps = 2;
     private bool _draftLoaded, _savingDraft;
     private int _draftRevision;
     private string? _savedDraft, _draftBy, _notice;

@@ -55,6 +55,7 @@ public sealed class ClusterCreateTests : IDisposable
         Assert.Equal(0, ActiveStep(page));
         Assert.True(Button(page, "Continue to cluster configuration").Instance.Disabled);
         Assert.True(page.FindAll(".quasar-step-header")[1].HasAttribute("disabled"));
+        Assert.Equal(new[] { "Step 1/2", "Step 2/2" }, page.FindAll(".quasar-step-count").Select(count => count.TextContent));
         var enrollment = page.FindComponent<HostEnrollmentForm>();
         var methods = enrollment.FindComponents<QuasarSelect<string>>().Single(c => c.Instance.Label == "Installation method");
         await page.InvokeAsync(() => methods.Instance.ValueChanged.InvokeAsync("command"));
@@ -98,7 +99,7 @@ public sealed class ClusterCreateTests : IDisposable
     public async Task SetupSettingsAreOneSharedDraftForEveryAdmin()
     {
         await using var context = CreateContext();
-        await context.Services.GetRequiredService<QuasarConfigProfileCatalog>().UpsertAsync(new() { ConfigProfileId = "kept", Name = "Kept" });
+        await context.Services.GetRequiredService<QuasarConfigProfileCatalog>().UpsertAsync(new() { ConfigProfileId = "kept", Name = "Kept", ClusterProfile = true });
         var drafts = context.Services.GetRequiredService<ClusterSetupDraftStore>();
         Assert.True(drafts.Save(new("drafted", "Drafted cluster", "", "kept", "", 29000, 3, false, []), 0, "Jack").Saved);
         var page = context.Render<SetupCluster>();
@@ -218,7 +219,7 @@ public sealed class ClusterCreateTests : IDisposable
     {
         await using var context = CreateContext();
         var dialogs = context.Render<QuasarDialogHost>();
-        var profile = new QuasarConfigProfile { ConfigProfileId = "full", Name = "Full" };
+        var profile = new QuasarConfigProfile { ConfigProfileId = "full", Name = "Full", ClusterProfile = true };
         QuasarDefaultPlugins.Apply(profile, true);
         await context.Services.GetRequiredService<QuasarConfigProfileCatalog>().UpsertAsync(profile);
         var page = context.Render<SetupCluster>();

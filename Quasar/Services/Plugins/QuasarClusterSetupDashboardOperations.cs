@@ -27,7 +27,9 @@ public static class QuasarClusterSetupDashboardOperations
                 new SetupMachine(new(host.Id, host.Name, host.Address), tunnels.IsConnected(host.Id))).ToArray();
             var worlds = services.GetRequiredService<QuasarWorldTemplateCatalog>().GetTemplates()
                 .Select(w => new ConversionDestination(w.WorldTemplateId, w.Name)).ToArray();
+            var bound = string.IsNullOrWhiteSpace(input.Id) ? null : services.GetRequiredService<ClusterSetupService>().GetStatus(input.Id)?.Request.ConfigProfileId;
             var profiles = services.GetRequiredService<QuasarConfigProfileCatalog>().GetProfiles()
+                .Where(p => p.ClusterProfile || p.ConfigProfileId == bound)
                 .Select(p => new SetupProfile(p.ConfigProfileId, p.Name, QuasarDefaultPlugins.Pending(p).Select(plugin => plugin.DisplayName).ToArray())).ToArray();
             ClusterSetupStatus? status = null;
             ClusterOperation? operation = null;

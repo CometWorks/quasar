@@ -50,6 +50,7 @@ internal static class QuasarConfigDashboardOperations
             var profile = input.Profile;
             if (profile is null || !string.IsNullOrWhiteSpace(profile.ConfigProfileId) || string.IsNullOrWhiteSpace(profile.Name))
                 throw new QuasarOperationException(400, "A new profile needs a name and an empty ID.");
+            QuasarConfigOperations.CheckClusterProfile(c.Services, profile, null);
             await c.Services.GetRequiredService<QuasarConfigProfileCatalog>().UpsertAsync(profile, ct);
             return profile.ConfigProfileId;
         });
@@ -174,5 +175,5 @@ internal static class QuasarConfigDashboardOperations
     private static QuasarWorkshopModResolver Workshop(QuasarOperationContext c) => c.Services.GetRequiredService<QuasarWorkshopModResolver>();
     private static ConfigAssignment[] Assignments(QuasarOperationContext c) =>
         c.Services.GetRequiredService<DedicatedServerCatalog>().GetServers().Select(s => new ConfigAssignment(s.UniqueName, s.ConfigProfileId))
-        .Concat((c.Services.GetService<ClusterCatalog>()?.GetClusters() ?? []).Select(s => new ConfigAssignment(s.UniqueName, s.ConfigProfileId))).ToArray();
+        .Concat((c.Services.GetService<ClusterCatalog>()?.GetClusters() ?? []).Select(s => new ConfigAssignment(s.UniqueName, s.ConfigProfileId, true))).ToArray();
 }

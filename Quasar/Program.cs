@@ -245,6 +245,7 @@ public class Program
             builder.Services.AddSingleton<ClusterLocalHost>();
             builder.Services.AddHostedService(provider => provider.GetRequiredService<ClusterLocalHost>());
             builder.Services.AddSingleton<ClusterSetupService>();
+            builder.Services.AddHostedService<ClusterProfileMigration>();
             builder.Services.AddSingleton<ClusterUpdatePreparationService>();
             builder.Services.AddSingleton(webServiceOptions);
             builder.Services.AddSingleton(managedRuntimeOptions);

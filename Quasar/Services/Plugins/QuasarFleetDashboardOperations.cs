@@ -111,9 +111,26 @@ internal static partial class QuasarFleetDashboardOperations
             rows.ToArray(), unmanaged, sources, QuasarActivityOperations.Recent(services, caller.User, 5, includeClusters: query)
                 .Select(a => new FleetActivity(a.At, a.DisplayName, a.Message, a.Level, a.ClusterDetails is { } d ? new(d.OperationId, d.Kind, d.StartedAt, d.ErrorCode) : null)).ToArray(),
             edit || config ? services.GetRequiredService<QuasarWorldTemplateCatalog>().GetTemplates().Select(t => new WorldTemplate(t.WorldTemplateId, t.Name, t.Description, t.UpdatedAtUtc, true, 0)).ToArray() : [],
-            edit || config ? profiles.Select(p => new FleetProfile(p.ConfigProfileId, p.Name, p.SourceWorldTemplateId)).ToArray() : [],
+            edit || config ? profiles.Where(p => !p.ClusterProfile).Select(p => new FleetProfile(p.ConfigProfileId, p.Name, p.SourceWorldTemplateId)).ToArray() : [],
             warmup, supervisor.HealthMonitoringDisabled, await Allowed(QuasarPolicyNames.CanManageSecurity) && consent.ConsentGranted is null,
-            OperatingSystem.IsLinux(), edit, config, await Allowed(QuasarPolicyNames.CanControlServers), manage, query);
+            OperatingSystem.IsLinux(), edit, config, await Allowed(QuasarPolicyNames.CanControlServers), manage, query,
+            manage && config ? SharedClusterSetup(caller) : null);
+    }
+
+    /// <summary>The cluster setup every admin shares: an unfinished deployment first, else the settings being prepared.
+    /// Only shown when the caller may manage that cluster ID, the same rule the setup page uses.</summary>
+    private static FleetClusterSetup? SharedClusterSetup(QuasarOperationContext caller)
+    {
+        var services = caller.Services;
+        var jobs = services.GetService<DashboardSetupJobs>();
+        var open = services.GetService<ClusterSetupService>()?.GetUnfinished().FirstOrDefault(s => caller.User.CanQueryCluster(s.Request.UniqueName));
+        var job = open is not null ? jobs?.Get(open.Request.UniqueName) : jobs?.All().FirstOrDefault(j => caller.User.CanQueryCluster(j.Request.UniqueName));
+        if ((open?.Request ?? job?.Request) is { } request)
+            return new(request.UniqueName, string.IsNullOrWhiteSpace(request.DisplayName) ? request.UniqueName : request.DisplayName,
+                job is not null, job?.Progress?.Message ?? open?.Phase, job is null ? open?.Error : null, null, open?.UpdatedAt);
+        if (services.GetService<ClusterSetupDraftStore>()?.Get() is not { } draft || draft.Id.Length > 0 && !caller.User.CanQueryCluster(draft.Id))
+            return null;
+        return new(null, draft.Name.Trim(), false, null, null, draft.UpdatedBy, draft.UpdatedAt);
     }
 
     internal static FleetPluginLoad DescribePlugins(AgentSnapshot snapshot, QuasarConfigProfile? profile)

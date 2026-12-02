@@ -42,6 +42,14 @@ public sealed class QuasarConfigProfile
 
     public string Description { get; set; } = string.Empty;
 
+    /// <summary>
+    /// Marks a profile meant for clusters. The editor hides the settings a cluster does not use and refuses the
+    /// plugins a cluster supplies itself (<see cref="Quasar.Services.QuasarClusterProfileRules"/>). Left out of
+    /// the JSON while false, which keeps older profiles' JSON and hashes unchanged.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ClusterProfile { get; set; }
+
     public QuasarWorldRootSettings RootSettings { get; set; } = new();
 
     public QuasarSessionSettings SessionSettings { get; set; } = new();
