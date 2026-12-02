@@ -1,6 +1,7 @@
 @using Microsoft.JSInterop
 @using Quasar.Client.Fleet
 @using Quasar.Services
+@using System.Text.Json
 @implements IDisposable
 @inject DashboardSdk Sdk
 @inject NavigationManager Navigation
@@ -15,6 +16,41 @@
 </DashboardPageHeading>
     <QuasarTabs ActiveIndex="@(Register ? 1 : 0)">
         <QuasarTabPanel Title="Create and deploy" KeepAlive>
+            @if (_notice is not null) { <QuasarInlineNotice Severity="QuasarSeverity.Info" Variant="QuasarInlineNoticeVariant.Text" Role="status" Class="quasar-mb-3">@_notice</QuasarInlineNotice> }
+            @if (OtherUnfinished.Count > 0)
+            {
+                <section class="quasar-panel quasar-panel-inset quasar-pa-3 quasar-mb-3" aria-label="Unfinished cluster setups">
+                    <h2 class="quasar-text quasar-type-subtitle1">Unfinished cluster setups</h2>
+                    <p class="quasar-text quasar-type-body2">Only one cluster setup runs at a time. Resume a setup to follow its progress or fix a failure (completed preparation is reused), or discard it to start another.</p>
+                    @foreach (var attempt in OtherUnfinished)
+                    {
+                        <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-justify-spacebetween quasar-gap-2 quasar-mt-2">
+                            <div class="quasar-layout quasar-gap-0">
+                                <span><strong>@attempt.Name</strong> <span class="mono">(@attempt.Id)</span></span>
+                                <span class="quasar-text quasar-type-caption">
+                                    @(attempt.Running ? attempt.Progress ?? attempt.Phase : attempt.Phase + (attempt.FailedPhase is { } failed ? " during: " + failed : ""))
+                                    · updated @attempt.UpdatedAt.ToLocalTime().ToString("g")
+                                </span>
+                                @if (attempt.Error is { } failure)
+                                {
+                                    <span class="quasar-text quasar-type-caption quasar-text-error" style="white-space: pre-wrap; overflow-wrap: anywhere;">@failure</span>
+                                }
+                            </div>
+                            <div class="quasar-layout quasar-layout-row quasar-align-center quasar-gap-1">
+                                <QuasarChip Variant="QuasarVariant.Filled" Size="QuasarSize.Small"
+                                            Tone="@(attempt.Running ? QuasarTone.Info : attempt.Error is null ? QuasarTone.Warning : QuasarTone.Error)">
+                                    @(attempt.Running ? "Running" : attempt.Error is null ? "Interrupted" : "Failed")
+                                </QuasarChip>
+                                <QuasarButton Variant="QuasarVariant.Text" OnClick="@(() => ResumeOther(attempt.Id))">@(attempt.Running ? "Follow progress" : "Resume")</QuasarButton>
+                                @if (!attempt.Running)
+                                {
+                                    <QuasarButton Variant="QuasarVariant.Text" Tone="QuasarTone.Error" Disabled="_sending" OnClick="@(() => DiscardSetupAsync(attempt.Id, attempt.Name))">Discard</QuasarButton>
+                                }
+                            </div>
+                        </div>
+                    }
+                </section>
+            }
             <ol class="quasar-stepper">
                 <li class="quasar-step @(_setupStep == 0 ? "quasar-step-active" : null) @(HasConnectedHosts ? "quasar-step-complete" : null)">
                     <button type="button" class="quasar-step-header" aria-current="@(_setupStep == 0 ? "step" : null)"
@@ -58,6 +94,13 @@
                     <div class="quasar-step-content" hidden="@(_setupStep != 1)">
                         <div class="quasar-layout quasar-gap-3 quasar-pt-4">
                             <p class="quasar-text quasar-type-body1">Quasar downloads the verified cluster release, prepares identical plugins and configuration, copies your world, and deploys it to the selected host machines. The finished cluster remains stopped until you choose Start.</p>
+                            @if (_request is null)
+                            {
+                                <p class="quasar-text quasar-type-caption" role="status">
+                                    These settings are shared: every admin who opens this page sees and edits the same setup.
+                                    @if (_draftBy is not null && _draftAt is { } changed) { <text>Last changed by @_draftBy at @changed.ToLocalTime().ToString("g").</text> }
+                                </p>
+                            }
                             <QuasarTextField Label="Cluster ID" @bind-Value="_id" Disabled="Locked" Hint="A permanent ID for stored data, using letters, numbers, hyphens or underscores. Removed IDs cannot be reused." />
                             <QuasarTextField Label="Server name" @bind-Value="_name" Disabled="Locked" Hint="The name shown to players and in Quasar. A blank name receives an editable generated suggestion." OnBlur="@(_ => EnsureNames())" />
                             <QuasarSelect T="string" Label="World template" @bind-Value="_world" Disabled="Locked" Hint="Quasar converts a copy. The original template is preserved.">
@@ -91,9 +134,20 @@
                             <p class="quasar-text quasar-type-body2">Allow the player UDP port through your firewall. Keep internal cluster traffic on your LAN/VPN. The Host executor command listener stays on loopback and connects back to Quasar over HTTPS.</p>
                             @if (HasOfflineHosts)
                             {
-                                <QuasarInlineNotice Severity="QuasarSeverity.Warning" Variant="QuasarInlineNoticeVariant.Text">Every selected host machine must be connected before you can deploy. Start or reconnect the offline host machines. To change host machines after an interrupted attempt, choose Start a new setup.</QuasarInlineNotice>
+                                <QuasarInlineNotice Severity="QuasarSeverity.Warning" Variant="QuasarInlineNoticeVariant.Text">Every selected host machine must be connected before you can deploy. Start or reconnect the offline host machines. To change host machines after an interrupted attempt, discard this setup and create a new one.</QuasarInlineNotice>
                             }
                             <QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary" OnClick="DeployAsync" Disabled="@(!CanDeploy)">@(_request is null ? "Create and deploy cluster" : "Resume setup")</QuasarButton>
+                            @if (!CanDeploy && !_busy && DeployBlockers is { Count: > 0 } blockers)
+                            {
+                                <QuasarInlineNotice Severity="QuasarSeverity.Info" Variant="QuasarInlineNoticeVariant.Text" Role="status">
+                                    <div>@(_request is null ? "Create and deploy cluster" : "Resume setup") is unavailable until:</div>
+                                    <ul class="quasar-pl-4">@foreach (var blocker in blockers) { <li>@blocker</li> }</ul>
+                                </QuasarInlineNotice>
+                            }
+                            @if (_request is null && _draftRevision > 0)
+                            {
+                                <QuasarButton Variant="QuasarVariant.Text" OnClick="DiscardDraftAsync" Disabled="@(_busy || _sending)">Discard draft</QuasarButton>
+                            }
                             @if (_busy)
                             {
                                 <p role="status">@(_state?.ProgressMessage ?? _status?.Phase ?? "Checking cluster hosts and setup settings.")</p>
@@ -106,12 +160,13 @@
                                     @if (_status.Error is { } error)
                                     {
                                         <div style="white-space: pre-wrap; overflow-wrap: anywhere;">@error</div>
-                                        <p>Keep this cluster and fix the reported cause, then choose Resume setup. Completed preparation is verified and reused. Start a new setup only to change the original settings.</p>
+                                        <p>Keep this cluster and fix the reported cause, then choose Resume setup. Completed preparation is verified and reused. Discard the setup only to change its original settings.</p>
                                     }
                                 </QuasarInlineNotice>
-                                @if (_request is not null && _status.Error is not null)
+                                @if (_request is not null && !_busy && _status.Phase != "Ready to start")
                                 {
-                                    <QuasarButton Variant="QuasarVariant.Text" OnClick="StartNewSetup" Disabled="_busy">Start a new setup</QuasarButton>
+                                    <QuasarButton Variant="QuasarVariant.Text" Tone="QuasarTone.Error" Disabled="_sending"
+                                                  OnClick="@(() => DiscardSetupAsync(_request.UniqueName, _request.DisplayName))">Discard setup</QuasarButton>
                                 }
                                 @if (_state?.Registered == true)
                                 {
@@ -203,12 +258,58 @@
     private bool HasOfflineHosts => (_request?.Machines.Select(m => m.HostId)
         ?? _machines.Where(m => m.Selected).Select(m => m.Host.Id)).Any(id => !_machines.Any(m => m.Host.Id == id && m.Connected));
     private bool CanDeploy => _state is not null && !_busy && !_confirmingDefaultPlugins && !HasOfflineHosts && !string.IsNullOrWhiteSpace(_id)
+        && (_request is not null || OtherUnfinished.Count == 0)
         && !string.IsNullOrWhiteSpace(_name) && !string.IsNullOrWhiteSpace(_world) && !string.IsNullOrWhiteSpace(_profile)
         && _machines.Any(m => m.Selected && m.Host.Id == _gateway)
         && _port is >= 1024 and <= 65000
         && _machines.Where(m => m.Selected).All(m => m.Nodes is >= 1 and <= 32)
         && _spares >= 0 && _spares <= _machines.Where(m => m.Selected).Sum(m => 32 - m.Nodes)
         && _machines.Where(m => m.Selected).Sum(m => (long)m.Nodes) is >= 2 and <= 254;
+    private IReadOnlyList<SetupAttempt> OtherUnfinished =>
+        (_state?.Unfinished ?? []).Where(attempt => !string.Equals(attempt.Id, _request?.UniqueName ?? _lookup, StringComparison.OrdinalIgnoreCase)).ToList();
+
+    private void ResumeOther(string id) => Navigation.NavigateTo("clusters/new?resume=" + Uri.EscapeDataString(id), forceLoad: true);
+
+    // Says why the deploy button is disabled; keep in step with CanDeploy.
+    private List<string> DeployBlockers
+    {
+        get
+        {
+            var blockers = new List<string>();
+            if (_state is null)
+            {
+                blockers.Add("the setup choices load. If this persists, check the message below and refresh the page.");
+                return blockers;
+            }
+            if (_request is null && OtherUnfinished.FirstOrDefault() is { } other)
+                blockers.Add($"the unfinished setup of {other.Name} is resumed and finished, or discarded. Only one cluster setup runs at a time.");
+            if (_confirmingDefaultPlugins) blockers.Add("you answer the recommended plugins question.");
+            if (string.IsNullOrWhiteSpace(_id)) blockers.Add("you enter a cluster ID.");
+            if (string.IsNullOrWhiteSpace(_name)) blockers.Add("you enter a server name.");
+            if (_state.Worlds.Length == 0) blockers.Add("a world template exists. Create one under Worlds > Templates; your entries here are kept.");
+            else if (string.IsNullOrWhiteSpace(_world)) blockers.Add("you choose a world template.");
+            if (_state.Profiles.Length == 0) blockers.Add("a configuration profile exists. Create one under Configs; your entries here are kept.");
+            else if (string.IsNullOrWhiteSpace(_profile)) blockers.Add("you choose a configuration profile.");
+            var selected = _machines.Where(m => m.Selected).ToList();
+            if (_machines.Count == 0) blockers.Add("a host machine is enrolled. Add one in Host enrollment.");
+            else if (selected.Count == 0) blockers.Add("you select at least one host machine.");
+            else
+            {
+                if (!selected.Any(m => m.Host.Id == _gateway)) blockers.Add("you choose the Cluster Gateway host machine from the selected host machines.");
+                if (selected.Any(m => m.Nodes is < 1 or > 32)) blockers.Add("every selected host machine has 1 to 32 regular nodes.");
+                long total = selected.Sum(m => (long)m.Nodes);
+                if (total < 2) blockers.Add($"there are at least two regular nodes in total (now {total}). Raise Regular nodes or select another host machine.");
+                if (total > 254) blockers.Add($"there are at most 254 regular nodes in total (now {total}).");
+                int room = selected.Sum(m => 32 - m.Nodes);
+                if (_spares < 0 || _spares > room) blockers.Add($"hot spares fit on the selected host machines: they have room for {Math.Max(room, 0)} more nodes.");
+            }
+            if (HasOfflineHosts) blockers.Add("every selected host machine is connected.");
+            if (_port is < 1024 or > 65000) blockers.Add("the public server port is between 1024 and 64000.");
+            if (blockers.Count == 0) blockers.Add("the page finishes checking the setup. Refresh it if this stays.");
+            return blockers;
+        }
+    }
+
     private void EnsureNames()
     {
         if (_busy) return;
@@ -229,7 +330,6 @@
     {
         _lookup = Resume;
         _attempt = Attempt;
-        EnsureNames();
         await RefreshAsync();
         _showEnrollment = _machines.Count == 0;
         if (!_stop.IsCancellationRequested) _ = PollAsync(_stop.Token);
@@ -267,14 +367,20 @@
                 if (row is null)
                 {
                     row = new(machine.Host);
-                    if (_machines.Count == 0 && _request is null)
+                    if (_draftMachines.Remove(machine.Host.Id, out var drafted))
+                    { row.Selected = drafted.Selected; row.Nodes = drafted.Nodes; }
+                    else if (_machines.Count == 0 && _request is null && _draftLoaded && _draftRevision == 0)
                     { row.Selected = true; row.Nodes = 2; _gateway = machine.Host.Id; }
                     _machines.Add(row);
                 }
                 row.Connected = machine.Connected;
             }
-            _status = state.Status;
-            var saved = state.ActiveRequest ?? state.Status?.Request;
+            bool discarded = state.Status?.Phase == DiscardedPhase;
+            // Another admin discarded the setup shown here.
+            if (_request is not null && state.ActiveRequest is null && state.AttemptError is null && !_sending && (state.Status is null || discarded))
+                LeaveSession($"The setup of {_request.DisplayName} was discarded. You can start a new one.");
+            _status = discarded ? null : state.Status;
+            var saved = state.ActiveRequest ?? _status?.Request;
             if (_request is null && saved is not null)
             {
                 _request = saved;
@@ -292,6 +398,21 @@
             _busy = state.ActiveRequest is not null;
             if (state.AttemptError is { } error) { _error = error; if (saved is null) _request = null; }
             if (finished) Navigation.NavigateTo("./", replace: true);
+            if (_request is null && !_sending)
+            {
+                // Only one setup at a time: an unfinished one opens for every admin until it is finished or discarded.
+                if (_status is null && state.ActiveRequest is null && state.AttemptError is null
+                    && state.Unfinished is [var open, ..] && !string.Equals(open.Id, _lookup, StringComparison.OrdinalIgnoreCase))
+                {
+                    _lookup = open.Id; _attempt = null;
+                    await RefreshAsync();
+                    return;
+                }
+                SyncDraft(state.Draft);
+                // A choice whose world template or profile was deleted meanwhile.
+                if (_world.Length > 0 && !state.Worlds.Any(world => world.Id == _world)) _world = "";
+                if (_profile.Length > 0 && !state.Profiles.Any(profile => profile.Id == _profile)) _profile = "";
+            }
         }
         catch (JSException error)
         {
@@ -318,6 +439,9 @@
             var url = Navigation.GetUriWithQueryParameters(new Dictionary<string, object?> { ["resume"] = _lookup, ["attempt"] = _attempt.ToString() });
             await JS.InvokeVoidAsync("history.replaceState", _stop.Token, null, "", url);
             await Sdk.RequestAsync<bool>("cluster.setup.deploy", new SetupSubmission(request, _attempt.Value), _stop.Token);
+            // The deployment now holds these settings and the server cleared the shared draft. Should the
+            // attempt fail before it is bound, these entries are shared again as a new draft.
+            _draftRevision = 0; _savedDraft = null;
             await RefreshAsync();
         }
         catch (JSException error) { _error = error.Message; _busy = false; }
@@ -325,7 +449,6 @@
         finally { _sending = false; }
     }
 
-    private void StartNewSetup() => Navigation.NavigateTo("clusters/new", forceLoad: true, replace: true);
 
     private async Task ImportAsync()
     {
@@ -340,6 +463,146 @@
         catch (JSException error) { _error = error.Message; }
         catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
         finally { _busy = false; _sending = false; }
+    }
+
+    // Settings entered before deployment are kept on the server as one shared draft, so every admin sees and
+    // edits the same setup, and leaving or reloading the page (for example to create a config profile or world
+    // template) keeps them. Once deployed, the setup's saved request is the source of truth instead.
+    private const string DiscardedPhase = "Setup discarded";
+    private bool _draftLoaded, _savingDraft;
+    private int _draftRevision;
+    private string? _savedDraft, _draftBy, _notice;
+    private DateTimeOffset? _draftAt;
+    private readonly Dictionary<string, SetupDraftMachine> _draftMachines = new(StringComparer.Ordinal);
+
+    private SetupDraft CurrentDraft() => new(_id, _name, _world, _profile, _gateway, _port, _spares, _defaultPlugins,
+        _machines.Select(m => new SetupDraftMachine(m.Host.Id, m.Selected, m.Nodes)).Concat(_draftMachines.Values)
+            .OrderBy(m => m.HostId, StringComparer.Ordinal).ToArray());
+
+    private static string DraftKey(SetupDraft draft) =>
+        JsonSerializer.Serialize(draft with { Revision = 0, UpdatedBy = null, UpdatedAt = null }, JsonSerializerOptions.Web);
+
+    private bool DraftClean => _savedDraft is not null && DraftKey(CurrentDraft()) == _savedDraft;
+
+    // Takes another admin's changes, unless this page has edits it has not shared yet.
+    private void SyncDraft(SetupDraft? draft)
+    {
+        if (_savingDraft) return;
+        if (!_draftLoaded || (draft?.Revision ?? 0) != _draftRevision && (DraftClean || _savedDraft is null && draft is not null)) ApplyDraft(draft);
+    }
+
+    private void ApplyDraft(SetupDraft? draft)
+    {
+        _draftLoaded = true;
+        _draftRevision = draft?.Revision ?? 0; _draftBy = draft?.UpdatedBy; _draftAt = draft?.UpdatedAt;
+        _draftMachines.Clear();
+        if (draft is null)
+        {
+            _id = _name = _world = _profile = _gateway = "";
+            _port = 28000; _spares = 1; _defaultPlugins = true;
+            foreach (var row in _machines) { row.Selected = false; row.Nodes = 1; }
+            if (_machines.FirstOrDefault() is { } first) { first.Selected = true; first.Nodes = 2; _gateway = first.Host.Id; }
+            EnsureNames();
+            _savedDraft = null; // shares the suggested names, so every admin sees the same ones
+            return;
+        }
+        _id = draft.Id; _name = draft.Name; _world = draft.World; _profile = draft.Profile; _gateway = draft.Gateway;
+        _port = draft.Port; _spares = draft.Spares; _defaultPlugins = draft.DefaultPlugins;
+        foreach (var row in _machines)
+        {
+            var machine = draft.Machines.FirstOrDefault(m => m.HostId == row.Host.Id);
+            row.Selected = machine?.Selected ?? false; row.Nodes = machine?.Nodes ?? 1;
+        }
+        foreach (var machine in draft.Machines.Where(m => !_machines.Any(row => row.Host.Id == m.HostId))) _draftMachines[machine.HostId] = machine;
+        _savedDraft = DraftKey(CurrentDraft());
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_draftLoaded || _request is not null || _busy || _sending || _savingDraft || _state is null || _stop.IsCancellationRequested) return;
+        var draft = CurrentDraft();
+        string key = DraftKey(draft);
+        if (key == _savedDraft) return;
+        _savingDraft = true; ++_revision;
+        int baseRevision = _draftRevision;
+        try
+        {
+            var result = await Sdk.RequestAsync<SetupDraftResult>("cluster.setup.draft.save", new SetupDraftSave(draft, baseRevision), _stop.Token);
+            if (_request is not null) return;
+            if (result.Saved && result.Draft is { } stored)
+            {
+                _draftRevision = stored.Revision; _draftBy = stored.UpdatedBy; _draftAt = stored.UpdatedAt; _savedDraft = key;
+            }
+            else
+            {
+                ApplyDraft(result.Draft);
+                if (baseRevision > 0) _notice = "Another admin changed this setup at the same time. Their settings are shown; make your change again if it is still needed.";
+            }
+        }
+        catch (JSException error) { _savedDraft = key; _notice = "Your changes could not be shared with other admins: " + error.Message; }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested) { return; }
+        finally { _savingDraft = false; ++_revision; }
+        StateHasChanged();
+    }
+
+    private void LeaveSession(string message)
+    {
+        _request = null; _status = null; _lookup = null; _attempt = null; _busy = false; _error = null;
+        _draftLoaded = false; _notice = message;
+        _ = ClearResumeUrlAsync();
+    }
+
+    private async Task ClearResumeUrlAsync()
+    {
+        try
+        {
+            var url = Navigation.GetUriWithQueryParameters(new Dictionary<string, object?> { ["resume"] = null, ["attempt"] = null });
+            await JS.InvokeVoidAsync("history.replaceState", _stop.Token, null, "", url);
+        }
+        catch (Exception error) when (error is JSException or OperationCanceledException or InvalidOperationException) { }
+    }
+
+    private async Task DiscardSetupAsync(string id, string name)
+    {
+        if (_sending) return;
+        var confirmed = await Dialogs.ShowMessageBoxAsync("Discard cluster setup?",
+            $"Discard the unfinished setup of {name} ({id})? It can no longer be resumed and its prepared files are removed. " +
+            "If setup already registered the cluster, the registration stays in the cluster list until you delete it, and its ID cannot be reused.",
+            yesText: "Discard setup", cancelText: "Keep setup");
+        if (confirmed != true) return;
+        _sending = true; _error = null; ++_revision;
+        try
+        {
+            bool freed = await Sdk.RequestAsync<bool>("cluster.setup.discard", new SetupLookup(id), _stop.Token);
+            string message = freed
+                ? $"The setup of {name} was discarded. The cluster ID {id} can be used again."
+                : $"The setup of {name} was discarded. Cluster {id} stays registered; delete it from its cluster page if you no longer need it.";
+            if (string.Equals(id, _request?.UniqueName ?? _lookup, StringComparison.OrdinalIgnoreCase)) LeaveSession(message);
+            else _notice = message;
+        }
+        catch (JSException error) { _error = error.Message; }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested) { return; }
+        finally { _sending = false; }
+        await RefreshAsync();
+    }
+
+    private async Task DiscardDraftAsync()
+    {
+        if (_sending || _request is not null) return;
+        var confirmed = await Dialogs.ShowMessageBoxAsync("Discard setup draft?",
+            "Clear the settings entered for this cluster setup? Other admins see the cleared settings too.",
+            yesText: "Discard draft", cancelText: "Keep draft");
+        if (confirmed != true) return;
+        _sending = true; _error = null; ++_revision;
+        try
+        {
+            await Sdk.RequestAsync<bool>("cluster.setup.discard", new SetupLookup(), _stop.Token);
+            _draftLoaded = false; _notice = null;
+        }
+        catch (JSException error) { _error = error.Message; }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested) { return; }
+        finally { _sending = false; }
+        await RefreshAsync();
     }
 
     public void Dispose() { _stop.Cancel(); _stop.Dispose(); }

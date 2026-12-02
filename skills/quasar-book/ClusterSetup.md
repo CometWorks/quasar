@@ -2,7 +2,7 @@
 
 How to create a managed cluster with the **Set up cluster** wizard: the local Host on the Quasar machine, enrolling other host machines and installing the Host executor there (enrollment command, SSH or manual package), the prerequisites, what the wizard checks and what its error messages mean. For cluster operation after setup see [Clusters](Clusters.md); for the Host executor itself see [Cluster hosts](ClusterHosts.md).
 
-During a guided deployment, the dashboard adds a resume link to the browser address. Quasar continues the operation when the browser disconnects. Reopening the link restores the selected placement, runtime progress and any reported failure.
+Only one cluster setup runs at a time, and all admins share it. The settings entered before deployment are stored on the Quasar server, so every admin who opens **Set up cluster** sees and edits the same setup, and leaving or reloading the page keeps them. Once deployed, the setup stays open on that page for every admin until it finishes or someone discards it. During a guided deployment, the dashboard adds a resume link to the browser address. Quasar continues the operation when the browser disconnects. Reopening the page or the link restores the selected placement, runtime progress and any reported failure.
 
 ## Before you start
 
@@ -125,7 +125,9 @@ Open **New server → Cluster** on the Dashboard or Servers page (`/clusters/new
 | Cluster Gateway and World Authority host machine | One of the selected machines. Players connect to it. It also runs the Cluster Registry and the World Authority. |
 | Public server port | UDP, 1024 to 64000, default 28000. |
 
-**Create and deploy cluster** stays disabled until every selected host machine is connected. On success the page returns to the Dashboard and the cluster stays stopped; choose **Start** on its card or page.
+**Create and deploy cluster** stays disabled until every selected host machine is connected and the fields are valid. Below the disabled button, "Create and deploy cluster is unavailable until:" lists each missing item, for example a world template or configuration profile to create first, a host machine to select or connect, too few regular nodes, or an unfinished setup to resume or discard. On success the page returns to the Dashboard and the cluster stays stopped; choose **Start** on its card or page.
+
+The settings in this step are a shared draft. The caption above the fields says "These settings are shared: every admin who opens this page sees and edits the same setup." and who changed them last. Changes appear on other admins' pages within a few seconds. If two admins change the setup at the same moment, the later change is not saved and that page shows "Another admin changed this setup at the same time. Their settings are shown; make your change again if it is still needed." **Discard draft** clears the entered settings for everyone, after confirmation.
 
 Several host machines need distinct addresses that can reach each other, and none may be loopback. Quasar must also reach the Cluster Registry admin port on the Gateway machine.
 
@@ -188,8 +190,10 @@ Setup is durable. Its files live in `<install root>/ClusterSetup/<Cluster ID>/` 
 - Once `prepared-inputs.json` exists, resume shows "Verifying prepared setup inputs" and verifies the selected release, dependency snapshot, copied profile and staged mod files. It reuses the exact runtime, plugin settings and mod versions without repeating runtime updates, Workshop requests, plugin builds or the freeze. World conversion and activation also reuse their completion receipts. Successful setup removes this checkpoint and its temporary mod payload.
 - "A file changed while it was copied into content storage, nothing was stored: <path> ..." means something rewrote that file during the freeze, for example a DS or Magnetar update. Storage is not damaged. **Resume setup** pins the file again.
 - "Content object does not match its verified pin: <path> ..." means a file already in content storage changed, which Quasar never does. Check the disk and anything else that writes there before you resume.
-- The cluster page of an unfinished setup shows **Resume guided setup**, which opens `/clusters/new?resume=<Cluster ID>`.
-- **Start a new setup** clears the bound request so you can change the inputs under a new Cluster ID.
+- The cluster page of an unfinished setup shows **Resume guided setup**, which opens `/clusters/new?resume=<Cluster ID>`. Opening `/clusters/new` without a link also opens the unfinished setup, so every admin sees the same one.
+- A new setup cannot start while another one is running, interrupted or failed. **Create and deploy cluster** lists "the unfinished setup of <name> is resumed and finished, or discarded" as the reason, and the server refuses it with "Cluster setup '<name>' (<ID>) has not finished. Resume or discard it before starting another." This also applies to the setup API.
+- **Unfinished cluster setups** at the top of the tab lists any other unfinished setup (for example from before this rule) with its phase, error and **Running**, **Interrupted** or **Failed**. **Resume** or **Follow progress** opens it; **Discard** ends it.
+- **Discard setup** ends the open setup after confirmation; it is not offered while setup is running. If setup had not registered the cluster yet, nothing reached a host machine: Quasar removes the setup files and the page says "The cluster ID <ID> can be used again." If the cluster is already registered, the setup is marked "Setup discarded" and can no longer be resumed; the registration stays in the cluster list until you delete it, and its ID stays reserved. To change the inputs of a setup, discard it and create a new one.
 - Submitting a finished setup again only re-checks the Hosts.
 
 Before the prepared-inputs checkpoint exists, resume also re-checks the PluginSdk: if Magnetar was updated in between and the selected cluster release no longer fits it, setup selects a newer compatible release. If Magnetar changed at all, it prepares the plugins again. After the checkpoint exists, setup uses the frozen runtime even if the live Magnetar installation updates.
@@ -212,7 +216,10 @@ Before the prepared-inputs checkpoint exists, resume also re-checks the PluginSd
 | "Could not … from GitHub repository CometWorks/cluster (HTTP 404). …" | Missing release or no access. Check the token in **Updates → GitHub token**. 401, 403 and 429 have their own guidance in the message. |
 | "This cluster ID already belongs to an existing registration. Choose a new ID." | Pick another Cluster ID. |
 | "This cluster ID was removed. …" | Removed IDs are reserved. Pick another, or [purge the deleted cluster](Clusters.md#purge-a-deleted-cluster). |
-| "This setup is already bound to another request. Resume its original settings or choose a new cluster ID." | You changed inputs of an existing setup. Use **Start a new setup**. |
+| "This setup is already bound to another request. Resume its original settings or choose a new cluster ID." | You changed inputs of an existing setup. Use **Discard setup**, then create a new one. |
+| "Cluster setup '<name>' (<ID>) has not finished. Resume or discard it before starting another." | Only one setup runs at a time. Resume that setup, or discard it. Without access to that cluster the message is "Another cluster setup has not finished. An admin who can manage it must resume or discard it first." |
+| "This setup was discarded. Choose a new cluster ID." | The registered cluster's setup was discarded. Delete the cluster if it is not needed and use a new ID. |
+| "Setup is still running for this cluster. Wait for it to stop before discarding it." | A running setup cannot be discarded. Wait for it to finish or fail. |
 | "Configuration profile cannot be used for a cluster: …" | Administrators must be SteamID64 numbers and max players at least 2. |
 | "Choose the Cluster Gateway host machine and distinct LAN/VPN addresses. Remote placements cannot use loopback addresses." | Two machines share an address, or a multi-machine cluster uses loopback. |
 | "This port range overlaps …" | Choose another public server port. |
@@ -238,6 +245,10 @@ Before the prepared-inputs checkpoint exists, resume also re-checks the PluginSd
 - `Docs/Configuration.md`
 - `Docs/BuildingAndDevelopment.md`
 - `Quasar.Client/Components/SetupCluster.razor`
+- `Quasar.Client/Fleet/SetupDashboard.cs`
+- `Quasar/Services/ClusterSetupService.cs`
+- `Quasar/Services/ClusterSetupDraftStore.cs`
+- `Quasar/Services/Plugins/QuasarClusterSetupDashboardOperations.cs`
 - `Quasar.Client/Pages/ClusterDetail.razor`
 - `Quasar.Client/Components/HostEnrollmentForm.razor`
 - `Quasar.Client/Components/HostMachines.razor`

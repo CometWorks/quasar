@@ -23,6 +23,7 @@ public sealed class ClusterSetupService(ClusterCatalog catalog, ClusterHostCatal
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     public const string RuntimeProvisioningPhase = "Provisioning Dedicated Server and Magnetar";
+    public const string DiscardedPhase = "Setup discarded";
     internal TimeSpan HostStartWait { get; init; } = TimeSpan.FromSeconds(60);
     private readonly ConcurrentDictionary<string, SemaphoreSlim> gates = new();
     private static string Workspace(string id)
@@ -34,6 +35,52 @@ public sealed class ClusterSetupService(ClusterCatalog catalog, ClusterHostCatal
     {
         string path = Path.Combine(Workspace(id), "status.json");
         return File.Exists(path) ? JsonSerializer.Deserialize<ClusterSetupStatus>(File.ReadAllBytes(path), Json) : null;
+    }
+    /// <summary>Setups that have not reached "Ready to start": still running, interrupted or failed. Newest first.</summary>
+    public IReadOnlyList<ClusterSetupStatus> GetUnfinished()
+    {
+        string root = Path.Combine(MagnetarPaths.GetQuasarDirectory(), "ClusterSetup");
+        if (!Directory.Exists(root)) return [];
+        var unfinished = new List<ClusterSetupStatus>();
+        foreach (string directory in Directory.EnumerateDirectories(root))
+        {
+            string id = Path.GetFileName(directory);
+            if (!Regex.IsMatch(id, "^[a-zA-Z0-9_-]{1,64}$")) continue;
+            try { if (GetStatus(id) is { } status && status.Phase is not ("Ready to start" or DiscardedPhase)) unfinished.Add(status); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+            { logger?.LogWarning(error, "Could not read the setup status of cluster {ClusterId}", id); }
+        }
+        return unfinished.OrderByDescending(status => status.UpdatedAt).ToList();
+    }
+    /// <summary>Ends an unfinished setup so another one can start. Without a registration nothing was handed to a
+    /// host machine yet, so the workspace is removed and the ID can be used again. A registered (or deleted) cluster
+    /// keeps its ID and records: its setup is only marked discarded, and the registration stays for the operator to delete.</summary>
+    /// <returns>True when the workspace was removed and the cluster ID is free again.</returns>
+    public async Task<bool> DiscardAsync(string id, CancellationToken token)
+    {
+        ValidateId(id);
+        var gate = gates.GetOrAdd(id, _ => new(1, 1));
+        if (!await gate.WaitAsync(0, token)) throw new InvalidOperationException("Setup is still running for this cluster. Wait for it to stop before discarding it.");
+        try
+        {
+            var status = GetStatus(id) ?? throw new InvalidOperationException("This cluster ID has no unfinished setup.");
+            if (status.Phase == "Ready to start") throw new InvalidOperationException("This setup has finished. Delete the cluster from its page instead.");
+            if (status.Phase == DiscardedPhase) return false;
+            string work = Workspace(id);
+            bool known = catalog.GetCluster(id) is not null
+                || catalog.GetDeletedClusters().Any(d => d.Cluster.UniqueName.Equals(id, StringComparison.OrdinalIgnoreCase));
+            if (!known)
+            {
+                ClusterStagingSweep.DeleteTree(work);
+                logger?.LogInformation("Cluster {Cluster} setup was discarded before registration; its workspace was removed.", id);
+                return true;
+            }
+            CleanupTransferFiles(work);
+            await WriteAsync(Path.Combine(work, "status.json"), status with { Phase = DiscardedPhase, UpdatedAt = DateTimeOffset.UtcNow }, token);
+            logger?.LogInformation("Cluster {Cluster} setup was discarded; its registration is kept.", id);
+            return false;
+        }
+        finally { gate.Release(); }
     }
     public async Task<ClusterOperation> RunAsync(ClusterSetupRequest request, string key, string actor, CancellationToken token,
         IProgress<ManagedRuntimeInstallProgress>? runtimeProgress = null)
@@ -58,6 +105,8 @@ public sealed class ClusterSetupService(ClusterCatalog catalog, ClusterHostCatal
                     string identity = Path.Combine(work, "request.json");
                     if (File.Exists(identity))
                     {
+                        if (GetStatus(request.UniqueName)?.Phase == DiscardedPhase)
+                            throw new InvalidOperationException("This setup was discarded. Choose a new cluster ID.");
                         // Compared as re-serialized requests: a request saved before a field was added still matches.
                         if (JsonSerializer.Serialize(Read<ClusterSetupRequest>(identity), Json) != JsonSerializer.Serialize(request, Json))
                             throw new InvalidOperationException("This setup is already bound to another request. Resume its original settings or choose a new cluster ID.");
@@ -71,6 +120,9 @@ public sealed class ClusterSetupService(ClusterCatalog catalog, ClusterHostCatal
                     else
                     {
                         if (catalog.GetCluster(request.UniqueName) is not null) throw new InvalidOperationException("This cluster ID already belongs to an existing registration. Choose a new ID.");
+                        // One setup at a time, also through the API: finish or discard the open one first.
+                        if (GetUnfinished().FirstOrDefault(s => !s.Request.UniqueName.Equals(request.UniqueName, StringComparison.OrdinalIgnoreCase)) is { } open)
+                            throw new InvalidOperationException($"Cluster setup '{open.Request.DisplayName}' ({open.Request.UniqueName}) has not finished. Resume or discard it before starting another.");
                         var profile = profiles.GetProfile(request.ConfigProfileId) ?? throw new InvalidOperationException("Choose a configuration profile.");
                         if (worlds.GetTemplate(request.WorldTemplateId) is null) throw new InvalidOperationException("Choose a world template.");
                         try { ClusterConversionService.ValidateAdmission(profile); }
