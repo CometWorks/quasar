@@ -368,7 +368,30 @@ public sealed record ClusterDeploymentRequest(string? ExpectedRevision, string R
 public sealed record ClusterHostActivation(string HostId, string CommandUrl, string TokenEnvironmentVariable,
     HostContract.HostDeploymentActivation Activation);
 
-public sealed record ClusterPreparationRequest(string InputsSha256, string SpecificationJson, string GatewayUrl, ClusterPreparationHost[] Hosts);
+public sealed record ClusterPreparationRequest(string InputsSha256, string SpecificationJson, string GatewayUrl, ClusterPreparationHost[] Hosts)
+{
+    // A definition names the same megabyte specification in up to four revisions, and every backup's
+    // definition names it again. Deserialized copies share one string (SE-2229).
+    public string SpecificationJson { get; init; } = Share(SpecificationJson);
+
+    private static readonly Dictionary<int, WeakReference<string>> Specifications = [];
+
+    private static string Share(string value)
+    {
+        if (value is null || value.Length < 4096) return value!;
+        int key = value.GetHashCode();
+        lock (Specifications)
+        {
+            if (Specifications.TryGetValue(key, out var known) && known.TryGetTarget(out var shared) && shared == value) return shared;
+            if (Specifications.Count >= 64)
+                foreach (int dead in Specifications.Where(e => !e.Value.TryGetTarget(out _)).Select(e => e.Key).ToArray())
+                    Specifications.Remove(dead);
+            // ponytail: a hash collision or more than 64 live specifications only costs the sharing.
+            if (Specifications.Count < 64 || Specifications.ContainsKey(key)) Specifications[key] = new(value);
+            return value;
+        }
+    }
+}
 public sealed record ClusterPreparationHost(string HostId, string CommandUrl, string TokenEnvironmentVariable,
     string ExecutorTokenEnvironmentVariable, string InstallationDirectory, string WorldDirectory, string ConfigurationDirectory,
     string? ModDirectory = null);
