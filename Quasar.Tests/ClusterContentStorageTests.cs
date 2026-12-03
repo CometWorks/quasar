@@ -456,6 +456,17 @@ public sealed class ClusterContentStorageTests : IDisposable
         Assert.NotEqual(before, ClusterStorageMaintenance.ReferenceIdentity([cluster]));
     }
 
+    // SE-2229: the identity stays in memory between passes, 225 MB of it when it carried the specifications.
+    [Fact]
+    public void ReferenceIdentityDoesNotCarryTheSpecifications()
+    {
+        ClusterDefinition Cluster(string specification) => new()
+        { UniqueName = "c", Preparation = new(new string('a', 64), specification, "", []) };
+        string identity = ClusterStorageMaintenance.ReferenceIdentity([Cluster("{\"pad\":\"" + new string('x', 1 << 20) + "\"}")]);
+        Assert.InRange(identity.Length, 1, 1024);
+        Assert.NotEqual(identity, ClusterStorageMaintenance.ReferenceIdentity([Cluster("{}")]));
+    }
+
     [Fact]
     public void ReferencesIncludeActivePreparedRollbackAndInterruptedUpdate()
     {
