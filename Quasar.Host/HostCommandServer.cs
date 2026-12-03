@@ -373,6 +373,7 @@ internal sealed class HostCommandServer : IDisposable
     private readonly DiagnosticCollector _diagnostics;
     private CancellationTokenSource? _shutdown;
     private Task? _loop;
+    private int _disposed;
 
     public HostCommandServer(HostCommandConfig command, HostExecutorConfig config,
         AttachmentStore attachments, GatewaySpecStore gateways, GatewayActualizer gatewayActualizer,
@@ -407,9 +408,9 @@ internal sealed class HostCommandServer : IDisposable
 
     public void Dispose()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            return;
         _shutdown?.Cancel();
-        if (_listener.IsListening)
-            _listener.Stop();
         try
         {
             _loop?.GetAwaiter().GetResult();
@@ -417,8 +418,24 @@ internal sealed class HostCommandServer : IDisposable
         catch (OperationCanceledException)
         {
         }
-        _shutdown?.Dispose();
-        _listener.Close();
+        finally
+        {
+            _shutdown?.Dispose();
+            _shutdown = null;
+            // Close once. Stop() already removes the prefix, and closing after it makes HttpListener
+            // rebuild the endpoint listener and fail with "Address already in use" during shutdown.
+            if (_listener.IsListening)
+            {
+                try
+                {
+                    _listener.Close();
+                }
+                catch (Exception exception) when (exception is HttpListenerException or ObjectDisposedException)
+                {
+                    Console.Error.WriteLine($"Host command server close failed: {exception.Message}");
+                }
+            }
+        }
     }
 
     private async Task RunAsync(CancellationToken cancellationToken)

@@ -2,7 +2,7 @@
 @using System.Globalization
 @inherits QuasarFieldBase<DateTime?>
 
-@* A calendar date on a native <c>input type="date"</c>. The time part of the value is ignored. *@
+@* A calendar date on a native input type="date", bound to the upstream convenience type. The time part is ignored. *@
 <div class="@FieldClass" aria-busy="@(IsValidating ? "true" : null)">
     @if (!string.IsNullOrWhiteSpace(Label))
     {
@@ -11,28 +11,34 @@
             @if (Required)
             {
                 <span class="quasar-input-required" aria-hidden="true">*</span>
+                <span class="quasar-sr-only">@QuasarRequiredText.RequiredWord</span>
             }
         </label>
     }
 
-    <input id="@FieldId"
+    <input @attributes="AttributesWithoutStyle"
+           style="@JoinStyle(null)"
+           id="@FieldId"
            type="date"
            disabled="@Disabled"
            readonly="@ReadOnly"
            aria-invalid="@(Errors.Count > 0 ? "true" : null)"
+           aria-required="@AriaRequired"
            aria-describedby="@DescribedBy"
            value="@Format(CurrentValue)"
            @onchange="OnChangeAsync"
-           @onblur="OnBlurAsync"
-           @attributes="AdditionalAttributes" />
+           @onblur="OnBlurAsync" />
 
-    <QuasarFieldMessages Hint="@Hint" HintId="@HintId" MessagesId="@MessagesId" Errors="@Errors" />
+    <QuasarFieldMessages Hint="@Hint" HintId="@HintId" MessagesId="@MessagesId" Errors="@Errors" Messages="@Messages" ShowMessages="@ShowMessages" Reserve="@ReserveMessages" />
 </div>
 
 @code {
     private static string Format(DateTime? value) => value?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? string.Empty;
 
-    private static DateTime? Parse(string? text) => string.IsNullOrWhiteSpace(text) ? null : DateTime.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) ? date : null;
+    private static DateTime? Parse(string? text) =>
+        string.IsNullOrWhiteSpace(text) || !DateTime.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
+            ? null
+            : date;
 
     private Task OnChangeAsync(ChangeEventArgs args) => SetValueAsync(Parse(args.Value?.ToString()));
 }

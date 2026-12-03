@@ -8,4 +8,10 @@ public sealed record QuasarOption<T>(T Value, string Text)
 {
     /// <summary>Disables this item without disabling the whole control.</summary>
     public bool Disabled { get; init; }
+
+    /// <summary>
+    /// Groups items under a shared heading in a select. Items with the same group are shown together,
+    /// in the order the group first appears.
+    /// </summary>
+    public string? Group { get; init; }
 }

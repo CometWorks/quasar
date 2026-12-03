@@ -4,6 +4,10 @@ interface Quasar.Ui.Components.IQuasarField
   abstract System.Boolean IsValidating { get; }
   abstract System.Threading.Tasks.Task ValidateAsync()
   abstract System.Void CaptureBaseline()
+  virtual System.Collections.Generic.IReadOnlyList<Quasar.Ui.Components.QuasarValidationMessage> Messages { get; }
+  virtual System.Collections.Generic.IReadOnlyList<System.String> Errors { get; }
+  virtual System.String ElementId { get; }
+  virtual System.String Label { get; }
 enum Quasar.Ui.Components.QuasarAlign
   Start = 0
   Center = 1
@@ -35,8 +39,15 @@ enum Quasar.Ui.Components.QuasarButtonType
   Submit = 1
   Reset = 2
 class Quasar.Ui.Components.QuasarCheckbox : Quasar.Ui.Components.QuasarFieldBase<System.Boolean>
+  [Parameter] Microsoft.AspNetCore.Components.EventCallback<System.Boolean> IndeterminateChanged { get; set; }
+  [Parameter] Quasar.Ui.QuasarLabelPlacement LabelPlacement { get; set; }
+  [Parameter] System.Boolean FullWidth { get; set; }
+  [Parameter] System.Boolean Indeterminate { get; set; }
+  [Parameter] System.Nullable<Quasar.Ui.QuasarTone> Tone { get; set; }
   new()
   protected override System.Boolean IsEmpty(System.Boolean value)
+  protected override System.Threading.Tasks.Task OnAfterRenderAsync(System.Boolean firstRender)
+  protected override System.Void OnParametersSet()
 class Quasar.Ui.Components.QuasarChip : Quasar.Ui.Components.QuasarStyledComponent
   [Parameter] Microsoft.AspNetCore.Components.EventCallback OnClick { get; set; }
   [Parameter] Microsoft.AspNetCore.Components.EventCallback OnClose { get; set; }
@@ -65,6 +76,8 @@ class Quasar.Ui.Components.QuasarCopyablePath : Microsoft.AspNetCore.Components.
   static Microsoft.AspNetCore.Components.RenderFragment WithPathBreaks(System.String value)
 class Quasar.Ui.Components.QuasarDateField : Quasar.Ui.Components.QuasarFieldBase<System.Nullable<System.DateTime>>
   new()
+sealed class Quasar.Ui.Components.QuasarDateOnlyField : Quasar.Ui.Components.QuasarTemporalField<System.DateOnly>
+  new()
 class Quasar.Ui.Components.QuasarDisclosure : Microsoft.AspNetCore.Components.ComponentBase
   [Parameter CaptureUnmatchedValues] System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> AdditionalAttributes { get; set; }
   [Parameter] Microsoft.AspNetCore.Components.EventCallback<System.Boolean> OpenChanged { get; set; }
@@ -75,39 +88,48 @@ class Quasar.Ui.Components.QuasarDisclosure : Microsoft.AspNetCore.Components.Co
   [Parameter] System.String Summary { get; set; }
   new()
   protected override System.Void OnParametersSet()
-abstract class Quasar.Ui.Components.QuasarFieldBase`1<T> : Microsoft.AspNetCore.Components.ComponentBase, Quasar.Ui.Components.IQuasarField, System.IDisposable
+abstract class Quasar.Ui.Components.QuasarFieldBase`1<T> : Quasar.Ui.Components.QuasarStyledComponent, Quasar.Ui.Components.IQuasarField, System.IDisposable
   System.Boolean IsDirty { get; }
   System.Boolean IsValid { get; }
   System.Boolean IsValidating { get; }
+  System.Collections.Generic.IReadOnlyList<Quasar.Ui.Components.QuasarValidationMessage> Messages { get; }
   System.Collections.Generic.IReadOnlyList<System.String> Errors { get; }
   System.String Error { get; }
   System.Threading.Tasks.Task ValidateAsync()
   System.Void CaptureBaseline()
   System.Void Dispose()
+  [CascadingParameter] Microsoft.AspNetCore.Components.Forms.EditContext EditContext { get; set; }
   [CascadingParameter] Quasar.Ui.Components.QuasarForm Form { get; set; }
-  [Parameter CaptureUnmatchedValues] System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> AdditionalAttributes { get; set; }
   [Parameter] Microsoft.AspNetCore.Components.EventCallback<Microsoft.AspNetCore.Components.Web.FocusEventArgs> OnBlur { get; set; }
+  [Parameter] Microsoft.AspNetCore.Components.EventCallback<Quasar.Ui.Components.QuasarFieldValidation> OnValidated { get; set; }
   [Parameter] Microsoft.AspNetCore.Components.EventCallback<T> ValueChanged { get; set; }
   [Parameter] Quasar.Ui.Components.QuasarValidator<T> Validation { get; set; }
+  [Parameter] Quasar.Ui.QuasarSeverity ErrorSeverity { get; set; }
   [Parameter] System.Boolean Disabled { get; set; }
   [Parameter] System.Boolean ReadOnly { get; set; }
   [Parameter] System.Boolean Required { get; set; }
-  [Parameter] System.String Class { get; set; }
+  [Parameter] System.Boolean ShowMessages { get; set; }
+  [Parameter] System.Linq.Expressions.Expression<System.Func<T>> ValueExpression { get; set; }
   [Parameter] System.String ErrorText { get; set; }
   [Parameter] System.String Hint { get; set; }
   [Parameter] System.String Id { get; set; }
   [Parameter] System.String Label { get; set; }
   [Parameter] System.String Placeholder { get; set; }
+  [Parameter] System.String RequiredMessage { get; set; }
+  [Parameter] System.String ValidationFailedMessage { get; set; }
   [Parameter] T Value { get; set; }
   protected System.Boolean HasPendingEdit { get; }
+  protected System.Boolean ReserveMessages { get; }
+  protected System.String AriaRequired { get; }
   protected System.String DescribedBy { get; }
   protected System.String FieldClass { get; }
   protected System.String FieldId { get; }
   protected System.String HintId { get; }
   protected System.String MessagesId { get; }
-  protected System.Threading.Tasks.Task FlushPendingAsync()
-  protected System.Threading.Tasks.Task OnBlurAsync()
+  protected System.Threading.Tasks.Task CommitPendingEditAsync()
+  protected System.Threading.Tasks.Task OnBlurAsync(Microsoft.AspNetCore.Components.Web.FocusEventArgs args = null)
   protected System.Threading.Tasks.Task SetValueAsync(T value)
+  protected System.Void DiscardPendingEdit()
   protected System.Void EditValue(T value)
   protected T CurrentValue { get; }
   protected new()
@@ -116,30 +138,72 @@ abstract class Quasar.Ui.Components.QuasarFieldBase`1<T> : Microsoft.AspNetCore.
   protected override System.Void OnParametersSet()
   protected virtual System.Boolean IsEmpty(T value)
   protected virtual System.Boolean ValuesEqual(T left, T right)
+  protected virtual System.Int32 DebounceDelay { get; }
   protected virtual System.Void Dispose(System.Boolean disposing)
+  protected virtual System.Void OnPendingEditDropped()
 class Quasar.Ui.Components.QuasarFieldMessages : Microsoft.AspNetCore.Components.ComponentBase
+  [CascadingParameter] Quasar.Ui.Components.QuasarForm Form { get; set; }
+  [Parameter] System.Boolean Reserve { get; set; }
+  [Parameter] System.Boolean ShowMessages { get; set; }
+  [Parameter] System.Collections.Generic.IReadOnlyList<Quasar.Ui.Components.QuasarValidationMessage> Messages { get; set; }
   [Parameter] System.Collections.Generic.IReadOnlyList<System.String> Errors { get; set; }
   [Parameter] System.String Hint { get; set; }
   [Parameter] [EditorRequired] System.String HintId { get; set; }
   [Parameter] [EditorRequired] System.String MessagesId { get; set; }
   new()
-class Quasar.Ui.Components.QuasarForm : Microsoft.AspNetCore.Components.ComponentBase, System.IDisposable
+readonly struct Quasar.Ui.Components.QuasarFieldValidation : System.IEquatable<Quasar.Ui.Components.QuasarFieldValidation>
+  System.Boolean Equals(Quasar.Ui.Components.QuasarFieldValidation other)
+  System.Boolean IsValid { get; init; }
+  System.Collections.Generic.IReadOnlyList<Quasar.Ui.Components.QuasarValidationMessage> Messages { get; init; }
+  System.Nullable<Quasar.Ui.QuasarSeverity> Worst { get; init; }
+  System.Void Deconstruct(out System.Boolean IsValid, out System.Nullable<Quasar.Ui.QuasarSeverity> Worst, out System.Collections.Generic.IReadOnlyList<Quasar.Ui.Components.QuasarValidationMessage> Messages)
+  new(System.Boolean IsValid, System.Nullable<Quasar.Ui.QuasarSeverity> Worst, System.Collections.Generic.IReadOnlyList<Quasar.Ui.Components.QuasarValidationMessage> Messages)
+  override System.Boolean Equals(System.Object obj)
+  override System.Int32 GetHashCode()
+  override System.String ToString()
+  static System.Boolean op_Equality(Quasar.Ui.Components.QuasarFieldValidation left, Quasar.Ui.Components.QuasarFieldValidation right)
+  static System.Boolean op_Inequality(Quasar.Ui.Components.QuasarFieldValidation left, Quasar.Ui.Components.QuasarFieldValidation right)
+class Quasar.Ui.Components.QuasarForm : Quasar.Ui.Components.QuasarStyledComponent, System.IDisposable
   System.Boolean IsDirty { get; }
   System.Boolean IsValid { get; }
   System.Boolean IsValidating { get; }
+  System.Collections.Generic.IReadOnlyList<Quasar.Ui.Components.QuasarValidationMessage> Messages { get; }
   System.Collections.Generic.IReadOnlyList<System.String> Errors { get; }
-  System.Threading.Tasks.Task ValidateAsync()
+  System.Threading.Tasks.Task<System.Nullable<System.Boolean>> ValidateAsync()
   System.Void AddError(System.String error)
   System.Void CaptureBaseline()
   System.Void ClearErrors()
   System.Void Dispose()
-  [Parameter CaptureUnmatchedValues] System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> AdditionalAttributes { get; set; }
+  [CascadingParameter] Microsoft.AspNetCore.Components.Forms.EditContext CascadedEditContext { get; set; }
+  [CascadingParameter] Quasar.Ui.Components.QuasarFormScope Scope { get; set; }
+  [Parameter] Microsoft.AspNetCore.Components.EventCallback OnInvalidSubmit { get; set; }
+  [Parameter] Microsoft.AspNetCore.Components.EventCallback OnSubmit { get; set; }
   [Parameter] Microsoft.AspNetCore.Components.EventCallback<System.Boolean> IsDirtyChanged { get; set; }
   [Parameter] Microsoft.AspNetCore.Components.EventCallback<System.Boolean> IsValidChanged { get; set; }
+  [Parameter] Microsoft.AspNetCore.Components.Forms.EditContext EditContext { get; set; }
   [Parameter] Microsoft.AspNetCore.Components.RenderFragment ChildContent { get; set; }
-  [Parameter] System.String Class { get; set; }
+  [Parameter] Quasar.Ui.Components.QuasarFormValidator Validation { get; set; }
+  [Parameter] Quasar.Ui.Components.QuasarMessageLabels MessageLabels { get; set; }
+  [Parameter] System.Boolean ShowSummary { get; set; }
+  [Parameter] System.Nullable<Quasar.Ui.QuasarTone> Tone { get; set; }
+  [Parameter] System.Object Model { get; set; }
+  [Parameter] System.String RequiredMessage { get; set; }
+  [Parameter] System.String SummaryTitle { get; set; }
+  [Parameter] System.String ValidationFailedMessage { get; set; }
   new()
   protected override System.Void OnAfterRender(System.Boolean firstRender)
+  protected override System.Void OnInitialized()
+  protected override System.Void OnParametersSet()
+sealed class Quasar.Ui.Components.QuasarFormScope
+  System.Boolean IsDirty { get; }
+  System.Collections.Generic.IReadOnlyList<Quasar.Ui.Components.QuasarForm> Forms { get; }
+  System.Threading.Tasks.ValueTask<Quasar.Ui.Components.QuasarForm> ValidateAsync()
+  new()
+sealed class Quasar.Ui.Components.QuasarFormValidator : System.MulticastDelegate
+  new(System.Object object, System.IntPtr method)
+  virtual System.IAsyncResult BeginInvoke(System.Threading.CancellationToken cancellationToken, System.AsyncCallback callback, System.Object object)
+  virtual System.Threading.Tasks.ValueTask<Quasar.Ui.Components.QuasarValidationResult> EndInvoke(System.IAsyncResult result)
+  virtual System.Threading.Tasks.ValueTask<Quasar.Ui.Components.QuasarValidationResult> Invoke(System.Threading.CancellationToken cancellationToken)
 class Quasar.Ui.Components.QuasarIcon : Quasar.Ui.Components.QuasarStyledComponent
   [Parameter] System.Boolean TrustedMarkup { get; set; }
   [Parameter] [EditorRequired] System.String Icon { get; set; }
@@ -296,6 +360,21 @@ enum Quasar.Ui.Components.QuasarInlineNoticeVariant
   Outlined = 0
   Filled = 1
   Text = 2
+abstract class Quasar.Ui.Components.QuasarInputFieldBase`1<T> : Quasar.Ui.Components.QuasarFieldBase<T>
+  [Parameter] Microsoft.AspNetCore.Components.EventCallback OnEndIconClick { get; set; }
+  [Parameter] System.Boolean Clearable { get; set; }
+  [Parameter] System.Int32 DebounceMilliseconds { get; set; }
+  [Parameter] System.String ClearLabel { get; set; }
+  [Parameter] System.String EndIcon { get; set; }
+  [Parameter] System.String EndIconLabel { get; set; }
+  [Parameter] System.String StartIcon { get; set; }
+  protected Microsoft.AspNetCore.Components.RenderFragment Adorned(Microsoft.AspNetCore.Components.RenderFragment input)
+  protected new()
+  protected override System.Int32 DebounceDelay { get; }
+  protected override System.Threading.Tasks.Task OnAfterRenderAsync(System.Boolean firstRender)
+  protected override System.Void OnPendingEditDropped()
+  protected virtual System.Boolean HasClearableValue { get; }
+  protected virtual System.Threading.Tasks.Task ClearAsync()
 class Quasar.Ui.Components.QuasarList : Microsoft.AspNetCore.Components.ComponentBase
   [Parameter CaptureUnmatchedValues] System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> AdditionalAttributes { get; set; }
   [Parameter] Microsoft.AspNetCore.Components.RenderFragment ChildContent { get; set; }
@@ -327,15 +406,34 @@ class Quasar.Ui.Components.QuasarMenuItem : Microsoft.AspNetCore.Components.Comp
   [Parameter] System.String Class { get; set; }
   [Parameter] System.String Icon { get; set; }
   new()
-class Quasar.Ui.Components.QuasarNumberField`1<T> : Quasar.Ui.Components.QuasarFieldBase<T>
+sealed class Quasar.Ui.Components.QuasarMessageLabels : System.IEquatable<Quasar.Ui.Components.QuasarMessageLabels>
+  System.Boolean Equals(Quasar.Ui.Components.QuasarMessageLabels other)
+  System.String Error { get; init; }
+  System.String For(Quasar.Ui.QuasarSeverity severity)
+  System.String Info { get; init; }
+  System.String Success { get; init; }
+  System.String Warning { get; init; }
+  new()
+  override System.Boolean Equals(System.Object obj)
+  override System.Int32 GetHashCode()
+  override System.String ToString()
+  static Quasar.Ui.Components.QuasarMessageLabels Default { get; }
+  static System.Boolean op_Equality(Quasar.Ui.Components.QuasarMessageLabels left, Quasar.Ui.Components.QuasarMessageLabels right)
+  static System.Boolean op_Inequality(Quasar.Ui.Components.QuasarMessageLabels left, Quasar.Ui.Components.QuasarMessageLabels right)
+class Quasar.Ui.Components.QuasarNumberField`1<T> : Quasar.Ui.Components.QuasarInputFieldBase<T>
   [Parameter] System.Boolean Immediate { get; set; }
+  [Parameter] System.Globalization.CultureInfo Culture { get; set; }
+  [Parameter] System.String Format { get; set; }
   [Parameter] System.String Max { get; set; }
   [Parameter] System.String Min { get; set; }
   [Parameter] System.String Step { get; set; }
   new()
+  protected override System.Boolean HasClearableValue { get; }
   protected override System.Boolean IsEmpty(T value)
+  protected override System.Threading.Tasks.Task ClearAsync()
   protected override System.Void OnInitialized()
   protected override System.Void OnParametersSet()
+  protected override System.Void OnPendingEditDropped()
 class Quasar.Ui.Components.QuasarOperationLoader : Quasar.Ui.Components.QuasarStyledComponent, System.IDisposable
   System.Void Dispose()
   [Parameter] System.Nullable<System.Double> Percent { get; set; }
@@ -348,6 +446,7 @@ class Quasar.Ui.Components.QuasarOperationLoader : Quasar.Ui.Components.QuasarSt
 sealed class Quasar.Ui.Components.QuasarOption`1<T> : System.IEquatable<Quasar.Ui.Components.QuasarOption<T>>
   System.Boolean Disabled { get; init; }
   System.Boolean Equals(Quasar.Ui.Components.QuasarOption<T> other)
+  System.String Group { get; init; }
   System.String Text { get; init; }
   System.Void Deconstruct(out T Value, out System.String Text)
   T Value { get; init; }
@@ -370,7 +469,10 @@ class Quasar.Ui.Components.QuasarProgress : Quasar.Ui.Components.QuasarStyledCom
   new()
   protected override System.Void OnParametersSet()
 class Quasar.Ui.Components.QuasarRadioGroup`1<T> : Quasar.Ui.Components.QuasarFieldBase<T>
+  [Parameter] Quasar.Ui.QuasarLabelPlacement LabelPlacement { get; set; }
+  [Parameter] System.Boolean FullWidth { get; set; }
   [Parameter] System.Collections.Generic.IEnumerable<Quasar.Ui.Components.QuasarOption<T>> Items { get; set; }
+  [Parameter] System.Nullable<Quasar.Ui.QuasarTone> Tone { get; set; }
   new()
   protected override System.Void OnParametersSet()
 class Quasar.Ui.Components.QuasarSelectItem`1<T> : Microsoft.AspNetCore.Components.ComponentBase, System.IDisposable
@@ -384,8 +486,11 @@ class Quasar.Ui.Components.QuasarSelectItem`1<T> : Microsoft.AspNetCore.Componen
   protected override System.Void OnParametersSet()
 class Quasar.Ui.Components.QuasarSelect`1<T> : Quasar.Ui.Components.QuasarFieldBase<T>
   [Parameter] Microsoft.AspNetCore.Components.RenderFragment ChildContent { get; set; }
+  [Parameter] System.Boolean Clearable { get; set; }
   [Parameter] System.Collections.Generic.IEnumerable<Quasar.Ui.Components.QuasarOption<T>> Items { get; set; }
+  [Parameter] System.String EmptyText { get; set; }
   new()
+  protected override System.Void Dispose(System.Boolean disposing)
   protected override System.Void OnParametersSet()
 abstract class Quasar.Ui.Components.QuasarStyledComponent : Microsoft.AspNetCore.Components.ComponentBase
   [Parameter CaptureUnmatchedValues] System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> AdditionalAttributes { get; set; }
@@ -393,8 +498,12 @@ abstract class Quasar.Ui.Components.QuasarStyledComponent : Microsoft.AspNetCore
   protected new()
   protected static System.String ToneClass(System.String control, System.Nullable<Quasar.Ui.QuasarTone> tone)
 class Quasar.Ui.Components.QuasarSwitch : Quasar.Ui.Components.QuasarFieldBase<System.Boolean>
+  [Parameter] Quasar.Ui.QuasarLabelPlacement LabelPlacement { get; set; }
+  [Parameter] System.Boolean FullWidth { get; set; }
+  [Parameter] System.Nullable<Quasar.Ui.QuasarTone> Tone { get; set; }
   new()
   protected override System.Boolean IsEmpty(System.Boolean value)
+  protected override System.Void OnParametersSet()
 sealed class Quasar.Ui.Components.QuasarTabItem : System.IEquatable<Quasar.Ui.Components.QuasarTabItem>
   Microsoft.AspNetCore.Components.RenderFragment Content { get; init; }
   System.Boolean Equals(Quasar.Ui.Components.QuasarTabItem other)
@@ -527,16 +636,31 @@ class Quasar.Ui.Components.QuasarTabs : Microsoft.AspNetCore.Components.Componen
   [Parameter] System.String Class { get; set; }
   new()
   protected override System.Void OnParametersSet()
-class Quasar.Ui.Components.QuasarTextField : Quasar.Ui.Components.QuasarFieldBase<System.String>
+class Quasar.Ui.Components.QuasarTemporalField`1<TValue> : Quasar.Ui.Components.QuasarInputFieldBase<System.Nullable<TValue>> where TValue : struct
+  [Parameter] System.Nullable<System.Int32> StepSeconds { get; set; }
+  [Parameter] System.Nullable<TValue> Max { get; set; }
+  [Parameter] System.Nullable<TValue> Min { get; set; }
+  new()
+  protected override System.Threading.Tasks.Task ClearAsync()
+  protected override System.Void OnInitialized()
+  protected override System.Void OnParametersSet()
+  protected override System.Void OnPendingEditDropped()
+class Quasar.Ui.Components.QuasarTextField : Quasar.Ui.Components.QuasarInputFieldBase<System.String>
   [Parameter] Microsoft.AspNetCore.Components.EventCallback<Microsoft.AspNetCore.Components.Web.KeyboardEventArgs> OnKeyDown { get; set; }
   [Parameter] Quasar.Ui.Components.QuasarTextInputType InputType { get; set; }
+  [Parameter] System.Boolean AutoGrow { get; set; }
   [Parameter] System.Boolean Immediate { get; set; }
   [Parameter] System.Boolean Multiline { get; set; }
+  [Parameter] System.Boolean ShowCounter { get; set; }
   [Parameter] System.Int32 Lines { get; set; }
+  [Parameter] System.Int32 MaxLines { get; set; }
   [Parameter] System.Nullable<System.Int32> MaxLength { get; set; }
   [Parameter] System.String Autocomplete { get; set; }
-  [Parameter] System.String StartIcon { get; set; }
   new()
+  protected override System.Boolean HasClearableValue { get; }
+  protected override System.Threading.Tasks.Task ClearAsync()
+  protected override System.Void OnParametersSet()
+  protected override System.Void OnPendingEditDropped()
 enum Quasar.Ui.Components.QuasarTextInputType
   Text = 0
   Password = 1
@@ -545,6 +669,8 @@ enum Quasar.Ui.Components.QuasarTextInputType
   Url = 4
   Tel = 5
 class Quasar.Ui.Components.QuasarTimeField : Quasar.Ui.Components.QuasarFieldBase<System.Nullable<System.TimeSpan>>
+  new()
+sealed class Quasar.Ui.Components.QuasarTimeOnlyField : Quasar.Ui.Components.QuasarTemporalField<System.TimeOnly>
   new()
 class Quasar.Ui.Components.QuasarTooltip : Quasar.Ui.Components.QuasarStyledComponent
   [Parameter] Microsoft.AspNetCore.Components.RenderFragment ChildContent { get; set; }
@@ -557,17 +683,35 @@ class Quasar.Ui.Components.QuasarTooltip : Quasar.Ui.Components.QuasarStyledComp
   [Parameter] [EditorRequired] System.String Text { get; set; }
   new()
   protected override System.Void OnParametersSet()
+readonly struct Quasar.Ui.Components.QuasarValidationMessage : System.IEquatable<Quasar.Ui.Components.QuasarValidationMessage>
+  Quasar.Ui.QuasarSeverity Severity { get; init; }
+  System.Boolean Equals(Quasar.Ui.Components.QuasarValidationMessage other)
+  System.Boolean IsBlocking { get; }
+  System.String Text { get; init; }
+  System.Void Deconstruct(out System.String Text, out Quasar.Ui.QuasarSeverity Severity)
+  new(System.String Text, Quasar.Ui.QuasarSeverity Severity = 4)
+  override System.Boolean Equals(System.Object obj)
+  override System.Int32 GetHashCode()
+  override System.String ToString()
+  static System.Boolean op_Equality(Quasar.Ui.Components.QuasarValidationMessage left, Quasar.Ui.Components.QuasarValidationMessage right)
+  static System.Boolean op_Inequality(Quasar.Ui.Components.QuasarValidationMessage left, Quasar.Ui.Components.QuasarValidationMessage right)
 readonly struct Quasar.Ui.Components.QuasarValidationResult
+  System.Boolean HasMessages { get; }
   System.Boolean IsValid { get; }
+  System.Collections.Generic.IReadOnlyList<Quasar.Ui.Components.QuasarValidationMessage> Messages { get; }
   System.Collections.Generic.IReadOnlyList<System.String> Errors { get; }
   static Quasar.Ui.Components.QuasarValidationResult FromErrors(params System.String[] errors)
+  static Quasar.Ui.Components.QuasarValidationResult FromMessages(params Quasar.Ui.Components.QuasarValidationMessage[] messages)
+  static Quasar.Ui.Components.QuasarValidationResult Info(System.String message)
+  static Quasar.Ui.Components.QuasarValidationResult Success(System.String message)
   static Quasar.Ui.Components.QuasarValidationResult Valid { get; }
+  static Quasar.Ui.Components.QuasarValidationResult Warning(System.String message)
   static Quasar.Ui.Components.QuasarValidationResult op_Implicit(System.String error)
 sealed class Quasar.Ui.Components.QuasarValidator`1<T> : System.MulticastDelegate
   new(System.Object object, System.IntPtr method)
   virtual System.IAsyncResult BeginInvoke(T value, System.Threading.CancellationToken cancellationToken, System.AsyncCallback callback, System.Object object)
-  virtual System.Threading.Tasks.Task<Quasar.Ui.Components.QuasarValidationResult> EndInvoke(System.IAsyncResult result)
-  virtual System.Threading.Tasks.Task<Quasar.Ui.Components.QuasarValidationResult> Invoke(T value, System.Threading.CancellationToken cancellationToken)
+  virtual System.Threading.Tasks.ValueTask<Quasar.Ui.Components.QuasarValidationResult> EndInvoke(System.IAsyncResult result)
+  virtual System.Threading.Tasks.ValueTask<Quasar.Ui.Components.QuasarValidationResult> Invoke(T value, System.Threading.CancellationToken cancellationToken)
 static class Quasar.Ui.Components.QuasarValidators
   static Quasar.Ui.Components.QuasarValidator<T> From<T>(System.Func<T, System.String> validate)
 interface Quasar.Ui.IQuasarDialogInstance
@@ -651,6 +795,11 @@ enum Quasar.Ui.QuasarDialogWidth
   Medium = 2
   Large = 3
   ExtraLarge = 4
+enum Quasar.Ui.QuasarLabelPlacement
+  End = 0
+  Start = 1
+  Top = 2
+  Bottom = 3
 enum Quasar.Ui.QuasarPlacement
   Bottom = 0
   Top = 1
