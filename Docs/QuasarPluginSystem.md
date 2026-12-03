@@ -1117,6 +1117,14 @@ vocabulary (`QuasarTone`, `QuasarVariant`, `QuasarSize`) is in `Quasar.Ui`.
 `QuasarClasses` maps that vocabulary to the dashboard's CSS classes, so a plugin
 can give its own controls the same tone, variant and size treatment.
 
+**Page-parity slice.** The display slice replaces the display controls with the native kit:
+`QuasarButton`, `QuasarIconButton`, `QuasarChip`, `QuasarTooltip`,
+`QuasarInlineNotice`, `QuasarProgress` and `QuasarOperationLoader`. The old
+`Quasar.Components.Shared` copies of `QuasarProgress` and `QuasarOperationLoader` are
+gone; rebuild a plugin that used them. The form, navigation and table controls below
+are still the #477 versions. See [Native controls](QuasarNativeControls.md) for the
+new parameters and examples.
+
 - Form controls: `QuasarForm`, `QuasarTextField`, `QuasarNumberField<T>`,
   `QuasarSelect<T>` with `QuasarSelectItem<T>`, `QuasarCheckbox`, `QuasarSwitch`,
   `QuasarRadioGroup<T>`, `QuasarDateField`, `QuasarTimeField`, `QuasarButton`,

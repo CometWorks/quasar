@@ -90,4 +90,18 @@ public sealed class QuasarDisplayTests
         Assert.Empty(unsafeLink.FindAll("a"));
         Assert.NotNull(unsafeLink.Find("span.quasar-list-item"));
     }
+
+    [Fact]
+    public void ChipDropsDangerousAttributeNames()
+    {
+        using var context = new BunitContext();
+        using var cut = context.Render<QuasarChip>(parameters => parameters
+            .Add(p => p.ChildContent, "Status")
+            .AddUnmatched("onmouseover", "alert(1)")
+            .AddUnmatched("data-ok", "1"));
+
+        var chip = cut.Find(".quasar-chip");
+        Assert.False(chip.HasAttribute("onmouseover"));
+        Assert.Equal("1", chip.GetAttribute("data-ok"));
+    }
 }

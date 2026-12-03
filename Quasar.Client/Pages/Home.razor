@@ -1021,7 +1021,7 @@ else if (_firstSetupFlow == FirstSetupFlow.Cluster)
                 {d=>d.ImportCompleted, EventCallback.Factory.Create<string>(this,async id=>{_setupWorldTemplateId=id; _setupStepOverride=null; _setupProfileSkipped=false;await SetFirstSetupFlowAsync(FirstSetupFlow.SingleMagnetar);})},
             };
             var dialog=await DialogService.ShowAsync<ImportExistingServerDialog>(offerCreateNew ? "Set up first server" : "Import existing server",parameters,
-                new QuasarDialogOptions{CloseOnEscapeKey=false,BackdropClick=false,FullWidth=true,MaxWidth=QuasarDialogWidth.Large});
+                new QuasarDialogOptions{CloseOnEscapeKey=false,BackdropClick=false,FullWidth=true,MaxWidth=QuasarDialogWidth.Large,DefaultFocus=QuasarDialogFocus.Dialog});
             var result=await dialog.Result;
             if (_disposed) return;
             if(result?.Data is ImportExistingServerDialog.DialogOutcome outcome && !result.Canceled)

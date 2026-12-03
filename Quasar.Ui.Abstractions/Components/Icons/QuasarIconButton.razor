@@ -1,31 +1,149 @@
 @namespace Quasar.Ui.Components
-@if (Href is not null && QuasarUrlSafety.IsSafeHref(Href))
+@inherits QuasarStyledComponent
+@* The extra attributes come first, so the control's own type, class, name, state, href, target and rel win: they are the
+   control's. A popover opener stays the page's (popovertarget and its action are drawn from the extra attributes when
+   ClosePopover is unset) and the control replaces them only to close a popover. *@
+@if (Href is not null && QuasarUrlSafety.IsSafeHref(Href) && !Disabled)
 {
-    <a class="quasar-icon-button @Class" href="@Href" target="@Target" rel="@(Target == "_blank" ? "noopener noreferrer" : null)" title="@Label" aria-label="@Label"><QuasarIcon Icon="@Icon" TrustedMarkup="@TrustedMarkup" />@if (ShowLabel) { <span>@(Text ?? Label)</span> }</a>
+    <a @attributes="LinkAttributes" class="quasar-icon-button @Class" href="@Href" target="@LinkTarget" rel="@LinkRel" title="@Named(Label)" aria-label="@AriaLabel"><QuasarIcon Icon="@Icon" TrustedMarkup="@TrustedMarkup" />@if (ShowLabel) { <span>@(Text ?? Label)</span> }</a>
 }
-else if (Href is null)
+else if (Href is not null)
 {
-    <button type="button" class="quasar-icon-button @Class" title="@Label" aria-label="@Label"
-            aria-expanded="@(Expanded?.ToString().ToLowerInvariant())" popovertarget="@ClosePopover" popovertargetaction="hide" disabled="@Disabled" @onclick="OnClick"><QuasarIcon Icon="@Icon" TrustedMarkup="@TrustedMarkup" />@if (ShowLabel) { <span>@(Text ?? Label)</span> }</button>
+    @* A disabled or unsafe link has no href, so it cannot be followed, and no handler, as QuasarButton does. *@
+    <a @attributes="DisabledLinkAttributes" class="quasar-icon-button @Class" role="link" aria-disabled="true" title="@Named(Label)" aria-label="@AriaLabel"><QuasarIcon Icon="@Icon" TrustedMarkup="@TrustedMarkup" />@if (ShowLabel) { <span>@(Text ?? Label)</span> }</a>
+}
+else
+{
+    <button @attributes="ButtonAttributes" type="button" class="quasar-icon-button @Class" title="@Named(Label)" aria-label="@AriaLabel"
+            aria-expanded="@(Expanded is { } expanded ? (expanded ? "true" : "false") : null)" popovertarget="@PopoverTarget" popovertargetaction="@PopoverAction" disabled="@Disabled" @onclick="@(Disabled || !OnClick.HasDelegate ? default : GuardedClick)"><QuasarIcon Icon="@Icon" TrustedMarkup="@TrustedMarkup" />@if (ShowLabel) { <span>@(Text ?? Label)</span> }</button>
 }
 
 @code {
-    [Parameter, EditorRequired] public string Label { get; set; } = string.Empty;
-    [Parameter, EditorRequired] public string Icon { get; set; } = string.Empty;
     /// <summary>
-    /// Optional link target. Relative links and http(s), mailto and tel URLs
-    /// are rendered; other schemes are ignored.
+    /// The accessible name of the button, also shown as its tooltip. An empty name is written to the host's log once. With
+    /// <see cref="ShowLabel"/> and a <see cref="Text"/> that this label does not contain, the visible text is the name instead,
+    /// because the name must contain the text the user sees.
+    /// </summary>
+    [Parameter, EditorRequired] public string Label { get; set; } = string.Empty;
+
+    /// <summary>The icon: a <see cref="QuasarIcons"/> constant or a legacy icon name.</summary>
+    [Parameter, EditorRequired] public string Icon { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Optional link target. Relative links and http(s), mailto and tel URLs are rendered; any other address, like a
+    /// disabled link, renders as a link that cannot be followed.
     /// </summary>
     [Parameter] public string? Href { get; set; }
 
-    /// <summary>Link target for <see cref="Href"/>, for example <c>_blank</c> to open a new tab.</summary>
+    /// <summary>
+    /// Where a link opens, for example <c>_blank</c>. A target other than <c>_self</c> gets
+    /// <c>noopener noreferrer</c>, as does a target passed as an extra attribute.
+    /// </summary>
     [Parameter] public string? Target { get; set; }
-    [Parameter] public string? Class { get; set; }
+
+    /// <summary>Disables the button, or turns a link into one that cannot be followed. A disabled button raises nothing.</summary>
     [Parameter] public bool Disabled { get; set; }
+
+    /// <summary>The visible text shown with <see cref="ShowLabel"/>. Defaults to <see cref="Label"/>.</summary>
     [Parameter] public string? Text { get; set; }
+
+    /// <summary>Shows the text next to the icon instead of the icon alone.</summary>
     [Parameter] public bool ShowLabel { get; set; }
+
+    /// <summary>The id of a popover (a menu, for example) that a click on the button closes.</summary>
     [Parameter] public string? ClosePopover { get; set; }
+
+    /// <summary>The button's expanded state for assistive technology, when it opens and closes something. Null leaves it out.</summary>
     [Parameter] public bool? Expanded { get; set; }
+
+    /// <summary>Raised when the button is clicked. A link raises nothing.</summary>
     [Parameter] public EventCallback OnClick { get; set; }
+
+    /// <summary>
+    /// Enables raw SVG markup in <see cref="Icon"/> for a custom icon. Leave it false for values supplied by plugins or
+    /// other data that crosses a trust boundary; they are rendered as text. Compiled-in icon constants are trusted
+    /// automatically.
+    /// </summary>
     [Parameter] public bool TrustedMarkup { get; set; }
+
+    // The name drawn as aria-label. A speech user says what they see, so the name must contain the visible text: when the shown
+    // Text is not part of Label, the visible text is the name and no aria-label is drawn over it. A Label that contains the text
+    // ("Start cluster" for "Start") stays the name, so the button keeps the context the short text leaves out. Worked out only
+    // when one of its inputs changes, not on every render.
+    private string? _ariaLabel;
+    private (bool, string?, string?) _ariaLabelFor;
+    private bool _ariaLabelBuilt;
+
+    private string? AriaLabel
+    {
+        get
+        {
+            var inputs = (ShowLabel, Text, Label);
+            if (_ariaLabelBuilt && _ariaLabelFor.Equals(inputs))
+                return _ariaLabel;
+
+            _ariaLabelBuilt = true;
+            _ariaLabelFor = inputs;
+            return _ariaLabel = ShowLabel && !string.IsNullOrWhiteSpace(Text) && Label?.Contains(Text.Trim(), StringComparison.CurrentCultureIgnoreCase) != true
+                ? null
+                : Named(Label);
+        }
+    }
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        base.OnParametersSet();
+        // Written once for each instance that is given a refused address, not once for the control type.
+        QuasarUrlSafety.WarnWhileRefused(Href is not null && !QuasarUrlSafety.IsSafeHref(Href), Warnings,
+            "Quasar QuasarIconButton: Href is not an address the kit follows (use a relative path, or an http, https, mailto or tel address), so it is drawn as a link that cannot be followed.", ref _reportedHref);
+        if (string.IsNullOrWhiteSpace(Label))
+            Warnings.Once("label", "Quasar QuasarIconButton: Label is empty, so the button has no accessible name. Give every icon button a Label.");
+    }
+
+    // The extra attributes of a link: without an address, so one passed there cannot replace the checked Href or give a
+    // disabled link something to follow, and without the names the link draws itself.
+    private static readonly string[] LinkOwned = ["class", "title", "aria-label", "target", "rel"];
+
+    private IReadOnlyDictionary<string, object>? LinkAttributes =>
+        QuasarAttributes.WithoutHref(QuasarAttributes.WithoutNames(AdditionalAttributes, LinkOwned));
+
+    // A disabled link draws role and aria-disabled itself, so a page's extra with any letter case is dropped.
+    private static readonly string[] DisabledLinkOwned = ["class", "title", "aria-label", "role", "aria-disabled"];
+
+    private IReadOnlyDictionary<string, object>? DisabledLinkAttributes =>
+        QuasarAttributes.WithoutHref(QuasarAttributes.WithoutNames(AdditionalAttributes, DisabledLinkOwned));
+
+    // The extra attributes of a button: without the names the button draws itself. popovertarget and its action stay
+    // available as extras when the button is used to open a popover; ClosePopover draws them only when it closes one.
+    private static readonly string[] ButtonOwned =
+        ["type", "class", "title", "aria-label", "aria-expanded", "disabled"];
+
+    private IReadOnlyDictionary<string, object>? ButtonAttributes =>
+        QuasarAttributes.WithoutNames(AdditionalAttributes, ButtonOwned);
+
+    // Closing a popover always hides it; opening one keeps the page's own target and action.
+    private string? PopoverTarget => ClosePopover ?? QuasarAttributes.Text(AdditionalAttributes, "popovertarget");
+
+    private string? PopoverAction => ClosePopover is null
+        ? QuasarAttributes.Text(AdditionalAttributes, "popovertargetaction")
+        : "hide";
+
+    // A target passed as an extra attribute opens the page somewhere else, so it gets the rel that keeps that page away from
+    // this one, as QuasarButton's links do. These come after the extra attributes and so replace a rel passed there.
+    private string? LinkTarget => !string.IsNullOrEmpty(Target) ? Target : QuasarAttributes.Text(AdditionalAttributes, "target");
+
+    private string? LinkRel => QuasarAttributes.LinkRel(LinkTarget, QuasarAttributes.Text(AdditionalAttributes, "rel"));
+
+    // The button draws a handler of its own that checks Disabled when it runs: Blazor keeps an earlier handler id working
+    // until the browser confirms the new render, so leaving the handler out of a disabled button's markup alone is not enough.
+    private bool _reportedHref;
+    private EventCallback? _guardedClick;
+
+    // Made on first use, not in OnInitialized, so a subclass that overrides OnInitialized without calling base still
+    // gets it.
+    private EventCallback GuardedClick => _guardedClick ??= EventCallback.Factory.Create(this, ClickWhenAllowedAsync);
+
+    // Internal so a test can run the guard the way a stale handler id does, after the button was disabled.
+    internal Task ClickWhenAllowedAsync() => Disabled ? Task.CompletedTask : OnClick.InvokeAsync();
 }

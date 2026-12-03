@@ -1,28 +1,152 @@
 @namespace Quasar.Ui.Components
+@inherits QuasarStyledComponent
 
-<span class="quasar-tip @Class"
-      style="anchor-name:@AnchorName"
-      aria-describedby="@TextId">
+@* The extra attributes come first, so the control's own class, style, role, tabindex and aria-describedby, aria-expanded and
+   data-quasar-tip-click win, even when the control leaves one out: they are the control's, whatever letter case the page used. *@
+<span @attributes="OwnAttributes"
+      class="@_wrapperClass"
+      style="@JoinStyle(TipStyle)"
+      aria-describedby="@(ShowsTip ? TextId : null)"
+      data-quasar-tip-click="@(ClickTarget ? "true" : null)"
+      tabindex="@(ClickTarget ? "0" : QuasarAttributes.Text(OwnAttributes, "tabindex"))"
+      role="@(ClickTarget ? "button" : QuasarAttributes.Text(OwnAttributes, "role"))"
+      aria-expanded="@(ClickTarget ? (Visible is true ? "true" : "false") : QuasarAttributes.Text(OwnAttributes, "aria-expanded"))">
     @ChildContent
-    <span id="@TextId"
-          role="tooltip"
-          class="quasar-tip-text"
-          style="position-anchor:@AnchorName">@Text</span>
+    @if (ShowsTip)
+    {
+        @* On a wrapper that is a button the text is hidden from its name (the button would read it as its own label and then read
+           it again as the description) and stays its description through aria-describedby. *@
+        <span id="@TextId"
+              role="tooltip"
+              aria-hidden="@(ClickTarget ? "true" : null)"
+              class="quasar-tip-text"
+              style="position-anchor:@AnchorName">@Text</span>
+    }
 </span>
 
 @code {
     private readonly string _id = Guid.NewGuid().ToString("n");
 
-    /// <summary>Tooltip text. It shows on hover and on keyboard focus, and Escape dismisses it.</summary>
+    private string _wrapperClass = "quasar-tip";
+
+    /// <summary>
+    /// Tooltip text. It shows on hover and on keyboard focus, and Escape dismisses it. When it is empty no tooltip is drawn at
+    /// all, so a page can pass a value that is sometimes missing without an <c language="text">@if</c> around the control.
+    /// </summary>
     [Parameter, EditorRequired] public string Text { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Controls the tooltip from code. <see langword="null"/>, the default, is automatic: hover, focus and touch decide.
+    /// <see langword="true"/> keeps it open, for example to point at a field after an error. <see langword="false"/> keeps it
+    /// closed whatever the user does.
+    /// </summary>
+    [Parameter] public bool? Visible { get; set; }
+
+    /// <summary>
+    /// Turns the tooltip off while keeping the wrapped content. A page uses this when the reason it would show is absent,
+    /// for example an install button whose disabled explanation is empty. The text stays in the markup as the control's
+    /// description only while the tooltip is not disabled.
+    /// </summary>
+    [Parameter] public bool Disabled { get; set; }
+
+    /// <summary>
+    /// A click or tap on the control toggles the tooltip, and Escape or a press elsewhere closes it. Hover and keyboard focus
+    /// do not show it, so a click is never hidden by a pointer that already rests on the control; the text is still the
+    /// control's description for a screen reader. This makes an info icon usable on a touch screen, where a long press is not
+    /// discoverable. When the wrapped content cannot take focus itself, such as an icon, the wrapper becomes a tab stop with
+    /// the button role and an <c language="text">aria-expanded</c> state, and Enter or Space on it toggles the tooltip like a
+    /// click does. If the wrapped content has no name of its own, the tooltip text becomes the wrapper's accessible name.
+    /// When the wrapped content can take focus, such as a button or a link, the page script removes the wrapper's
+    /// tab stop and role so there is only one, and keeps <c language="text">aria-expanded</c> on that element instead.
+    /// </summary>
+    [Parameter] public bool ShowOnClick { get; set; }
+
+    /// <summary>
+    /// Draws a small pointer from the tooltip to the control. Its size and colour are tokens. The pointer is drawn for the
+    /// placement that was asked for; when the browser flips the tooltip to fit the screen, the pointer does not follow.
+    /// </summary>
+    [Parameter] public bool Arrow { get; set; }
+
+    /// <summary>The side of the control on which the tooltip opens. Defaults to above.</summary>
+    [Parameter] public QuasarPlacement Placement { get; set; } = QuasarPlacement.Top;
+
+    /// <summary>
+    /// How long the pointer must rest on the control before the tooltip shows, in milliseconds
+    /// (0 to 5,000). Keyboard focus shows it at once. On a touch screen a long press shows it.
+    /// </summary>
+    [Parameter] public int ShowDelay { get; set; }
 
     /// <summary>The element described by the tooltip.</summary>
     [Parameter] public RenderFragment? ChildContent { get; set; }
 
-    /// <summary>Additional class applied to the wrapper.</summary>
-    [Parameter] public string? Class { get; set; }
+    private bool HasText => !string.IsNullOrWhiteSpace(Text);
+    private bool ShowsTip => HasText && !Disabled;
 
-    private string TextId => $"quasar-tip-{_id}";
+    // The wrapper is drawn as the thing to press; the script hands that over to the wrapped control when it can take focus.
+    private bool ClickTarget => ShowOnClick && ShowsTip;
 
-    private string AnchorName => $"--quasar-tip-{_id}";
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        _wrapperClass = string.Concat(
+            "quasar-tip",
+            PlacementClass is null ? string.Empty : " ",
+            PlacementClass,
+            Visible is true ? " is-open" : string.Empty,
+            Visible is false || Disabled ? " is-off" : string.Empty,
+            Arrow && ShowsTip ? " has-arrow" : string.Empty,
+            string.IsNullOrWhiteSpace(Class) ? string.Empty : " ",
+            Class);
+    }
+
+    private string? PlacementClass => Placement switch
+    {
+        QuasarPlacement.Bottom => "quasar-tip-bottom",
+        QuasarPlacement.Start => "quasar-tip-start",
+        QuasarPlacement.End => "quasar-tip-end",
+        _ => null,
+    };
+
+    private string? DelayStyle => ShowDelay > 0
+        ? ";--quasar-tip-delay:" + Math.Clamp(ShowDelay, 0, 5000).ToString(System.Globalization.CultureInfo.InvariantCulture) + "ms"
+        : null;
+
+    // The names the wrapper draws itself as the click target: a page's attribute with one of them in another letter case
+    // would be drawn beside the control's own, and the browser would apply its later value over it.
+    private static readonly string[] OwnedNames =
+        ["class", "aria-describedby", "data-quasar-tip-click", "tabindex", "role", "aria-expanded"];
+
+    // The names the wrapper draws in every mode. tabindex, role and aria-expanded are the script's only while the wrapper
+    // is the click target, so a page can still make a hover/focus tooltip around non-focusable content reachable.
+    private static readonly string[] AlwaysOwned = ["class", "aria-describedby", "data-quasar-tip-click"];
+
+    private IReadOnlyDictionary<string, object>? OwnAttributes =>
+        QuasarAttributes.WithoutNames(AttributesWithoutStyle, ClickTarget ? OwnedNames : AlwaysOwned);
+
+    // Built when what it is made of changes, not on every render.
+    private string? _tipStyle;
+    private (bool, int) _tipStyleFor;
+    private bool _tipStyleBuilt;
+
+    private string? TipStyle
+    {
+        get
+        {
+            var inputs = (ShowsTip, ShowDelay);
+            if (_tipStyleBuilt && _tipStyleFor.Equals(inputs))
+                return _tipStyle;
+
+            _tipStyleFor = inputs;
+            _tipStyleBuilt = true;
+            return _tipStyle = ShowsTip ? "anchor-name:" + AnchorName + DelayStyle : null;
+        }
+    }
+
+    // They depend only on the instance, so they are built once.
+    private string? _textId;
+    private string? _anchorName;
+
+    private string TextId => _textId ??= "quasar-tip-" + _id;
+
+    private string AnchorName => _anchorName ??= "--quasar-tip-" + _id;
 }

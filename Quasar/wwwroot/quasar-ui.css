@@ -144,7 +144,7 @@ body { font-family: "DM Sans", system-ui, sans-serif; }
     text-decoration: none;
     cursor: pointer;
 }
-.quasar-button:hover { background: var(--quasar-palette-hover-background); color: var(--quasar-palette-hover-contrast-text); }
+.quasar-button:hover:where(:not(:disabled)):where(:not([aria-disabled="true"])) { background: var(--quasar-palette-hover-background); color: var(--quasar-palette-hover-contrast-text); }
 .quasar-button-primary { background: var(--quasar-palette-primary); border-color: var(--quasar-palette-primary); color: var(--quasar-palette-primary-contrast-text); font-weight: 600; }
 .quasar-button-primary:hover { background: color-mix(in srgb, var(--quasar-palette-primary) 85%, var(--quasar-palette-surface)); color: var(--quasar-palette-primary-contrast-text); }
 .quasar-button:disabled, .quasar-fieldset:disabled .quasar-button { opacity: .5; cursor: default; }
@@ -1327,6 +1327,8 @@ label.quasar-input-label {
     border-color: var(--quasar-palette-lines-default);
     color: var(--quasar-palette-text-secondary);
 }
+/* A busy control must still catch the press, so its own click modifiers can hold it instead of a container. */
+.quasar-button[aria-busy="true"] { pointer-events: auto; }
 
 .quasar-button-spinner {
     flex: 0 0 auto;
@@ -2034,3 +2036,387 @@ path.quasar-lifecycle-edge-next { stroke: var(--quasar-palette-primary); stroke-
 .quasar-lifecycle-next li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--quasar-palette-lines-default); border-radius: 4px; }
 .quasar-lifecycle-number { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--quasar-palette-primary); color: var(--quasar-palette-primary-contrast-text); font-size: 11px; font-weight: 700; flex-shrink: 0; }
 .quasar-lifecycle-step { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; flex: 1 1 220px; min-width: 0; }
+
+/* A1 page-parity display controls: button, chip, tooltip, icon button, notice, progress and operation loader.
+   Values come from the existing palette. */
+
+@keyframes quasar-button-spin { to { transform: rotate(360deg); } }
+
+.quasar-icon { display: inline-block; width: 18px; height: 18px; fill: currentColor; flex-shrink: 0; vertical-align: middle; }
+
+.quasar-icon-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    color: inherit;
+    background: transparent;
+    cursor: pointer;
+    text-decoration: none;
+}
+
+.quasar-icon-button:hover { background: var(--quasar-palette-hover-background); color: var(--quasar-palette-hover-contrast-text); }
+
+.quasar-icon-button:disabled { opacity: .5; cursor: default; }
+
+.quasar-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 32px;
+    padding: 6px 10px;
+    font: inherit;
+    font-size: 12px;
+    color: var(--quasar-palette-text-primary);
+    background: var(--quasar-palette-surface);
+    border: 1px solid var(--quasar-palette-lines-inputs);
+    border-radius: 4px;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.quasar-button:hover:where(:not(:disabled)):where(:not([aria-disabled="true"])) { background: var(--quasar-palette-hover-background); color: var(--quasar-palette-hover-contrast-text); }
+
+.quasar-button-primary { background: var(--quasar-palette-primary); border-color: var(--quasar-palette-primary); color: var(--quasar-palette-primary-contrast-text); font-weight: 600; }
+
+.quasar-button-primary:hover { background: color-mix(in srgb, var(--quasar-palette-primary) 85%, var(--quasar-palette-surface)); color: var(--quasar-palette-primary-contrast-text); }
+
+.quasar-button .quasar-icon { width: 16px; height: 16px; }
+
+.quasar-notice { --quasar-notice-severity: var(--quasar-palette-info); padding: 12px 15px; margin-bottom: 16px; border: 1px solid var(--quasar-palette-lines-default); border-left: 3px solid var(--quasar-notice-accent, var(--quasar-notice-severity)); border-radius: 4px; background: var(--quasar-palette-surface); font-size: 12px; }
+
+.quasar-notice-info { --quasar-notice-severity: var(--quasar-palette-info); }
+
+.quasar-notice-error { --quasar-notice-severity: var(--quasar-palette-error); }
+
+.quasar-notice-warning { --quasar-notice-severity: var(--quasar-palette-warning); }
+
+.quasar-notice-success { --quasar-notice-severity: var(--quasar-palette-success); }
+
+.quasar-notice-filled { border-top-color: color-mix(in srgb, var(--quasar-notice-accent, var(--quasar-notice-severity)) 35%, var(--quasar-palette-lines-default)); border-right-color: color-mix(in srgb, var(--quasar-notice-accent, var(--quasar-notice-severity)) 35%, var(--quasar-palette-lines-default)); border-bottom-color: color-mix(in srgb, var(--quasar-notice-accent, var(--quasar-notice-severity)) 35%, var(--quasar-palette-lines-default)); background: color-mix(in srgb, var(--quasar-notice-accent, var(--quasar-notice-severity)) 12%, var(--quasar-palette-surface)); }
+
+.quasar-notice-text { padding: 0 0 0 10px; margin-bottom: 8px; border: 0; border-left: 3px solid var(--quasar-notice-accent, var(--quasar-notice-severity)); background: transparent; }
+
+.quasar-notice-dense { padding: 8px 11px; margin-bottom: 10px; }
+
+.quasar-notice-text.quasar-notice-dense { padding: 0 0 0 8px; margin-bottom: 6px; }
+
+.quasar-tone-primary { color: var(--quasar-palette-primary); }
+
+.quasar-tone-warning { color: var(--quasar-palette-warning); }
+
+.quasar-icon-button:disabled, .quasar-icon-button[aria-disabled="true"] { opacity: .4; cursor: default; }
+
+.quasar-icon-button[aria-disabled="true"] { pointer-events: none; }
+
+.quasar-muted { color: var(--quasar-palette-text-secondary); }
+
+.quasar-tone-primary { --quasar-control-color: var(--quasar-palette-primary); --quasar-control-text: var(--quasar-palette-primary-contrast-text); }
+
+.quasar-tone-info { color: var(--quasar-palette-info); --quasar-control-color: var(--quasar-palette-info); --quasar-control-text: var(--quasar-palette-info-contrast-text); }
+
+.quasar-tone-success { --quasar-control-color: var(--quasar-palette-success); --quasar-control-text: var(--quasar-palette-success-contrast-text); }
+
+.quasar-tone-warning { --quasar-control-color: var(--quasar-palette-warning); --quasar-control-text: var(--quasar-palette-warning-contrast-text); }
+
+.quasar-tone-error { --quasar-control-color: var(--quasar-palette-error); --quasar-control-text: var(--quasar-palette-error-contrast-text); }
+
+.quasar-button-fill { background: var(--quasar-control-color, var(--quasar-palette-primary)); color: var(--quasar-control-text, var(--quasar-palette-primary-contrast-text)); border-color: transparent; }
+
+.quasar-button-fill:hover:not(:disabled) { background: var(--quasar-control-color, var(--quasar-palette-primary)); color: var(--quasar-control-text, var(--quasar-palette-primary-contrast-text)); filter: brightness(1.1); }
+
+.quasar-progress { width: 100%; height: 6px; accent-color: var(--quasar-palette-primary); }
+
+.quasar-progress::-webkit-progress-bar { background: var(--quasar-palette-lines-default); border-radius: 3px; }
+
+.quasar-progress::-webkit-progress-value { background: var(--quasar-palette-primary); border-radius: 3px; }
+
+.quasar-progress::-moz-progress-bar { background: var(--quasar-palette-primary); border-radius: 3px; }
+
+.quasar-operation-loader { display: grid; gap: 0.75rem; min-width: 0; padding: 1rem; background: var(--quasar-palette-background); }
+
+.quasar-operation-loader p { margin: 0; overflow-wrap: anywhere; }
+
+.quasar-tone-secondary { color: var(--quasar-palette-secondary); --quasar-control-color: var(--quasar-palette-secondary); --quasar-control-text: var(--quasar-palette-secondary-contrast-text); }
+
+.quasar-icon[class*="quasar-tone-"] { color: var(--quasar-control-color, inherit); }
+
+.quasar-variant-text { background: transparent; border-color: transparent; }
+
+.quasar-variant-filled {
+    background: var(--quasar-control-color, var(--quasar-palette-primary));
+    color: var(--quasar-control-text, var(--quasar-palette-primary-contrast-text));
+    border-color: transparent;
+}
+
+.quasar-size-small { min-height: 28px; padding: 4px 8px; font-size: 11px; }
+
+.quasar-size-large { min-height: 38px; padding: 8px 14px; font-size: 13px; }
+
+.quasar-button-full { width: 100%; }
+
+.quasar-button.quasar-variant-filled:hover:not(:disabled):not([aria-disabled="true"]) {
+    background: var(--quasar-control-color, var(--quasar-palette-primary));
+    color: var(--quasar-control-text, var(--quasar-palette-primary-contrast-text));
+    filter: brightness(1.1);
+}
+
+.quasar-button[aria-disabled="true"] { opacity: .5; cursor: default; pointer-events: none; }
+/* A busy control must still catch the press, so its own click modifiers can hold it instead of a container. */
+.quasar-button[aria-busy="true"] { pointer-events: auto; }
+
+.quasar-button-spinner {
+    flex: 0 0 auto;
+    width: 14px;
+    height: 14px;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 50%;
+    animation: quasar-button-spin .7s linear infinite;
+}
+
+.quasar-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 100%;
+    min-height: 26px;
+    padding: 3px 8px;
+    border: 1px solid var(--quasar-palette-lines-inputs);
+    border-radius: 999px;
+    background: var(--quasar-palette-surface);
+    color: var(--quasar-palette-text-primary);
+    font-size: 11px;
+    line-height: 1.4;
+}
+
+.quasar-chip .quasar-icon { width: 14px; height: 14px; }
+
+.quasar-chip-action,
+.quasar-chip-close {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+
+.quasar-chip:not(.quasar-variant-filled) > .quasar-chip-action[aria-pressed="true"] { color: var(--quasar-palette-primary); }
+
+.quasar-variant-filled > .quasar-chip-action[aria-pressed="true"] { color: inherit; }
+
+.quasar-chip-action[aria-pressed="true"] { font-weight: 700; }
+
+.quasar-chip-action[aria-pressed="true"]::before { content: "\2713"; content: "\2713" / ""; }
+
+.quasar-chip-close {
+    flex: 0 0 auto;
+    width: 18px;
+    height: 18px;
+    justify-content: center;
+    border-radius: 50%;
+}
+
+.quasar-chip-close:hover { background: var(--quasar-palette-hover-background); color: var(--quasar-palette-hover-contrast-text); }
+
+.quasar-chip-text { min-width: 0; overflow-wrap: anywhere; }
+
+.quasar-variant-filled.quasar-chip {
+    background: var(--quasar-control-color, var(--quasar-palette-primary));
+    color: var(--quasar-control-text, var(--quasar-palette-primary-contrast-text));
+    border-color: transparent;
+}
+
+.quasar-variant-text.quasar-chip { border-color: transparent; background: transparent; }
+
+.quasar-tip { position: relative; display: inline-flex; align-items: center; }
+
+.quasar-tip-text {
+    position: absolute;
+    left: 50%;
+    bottom: calc(100% + 6px);
+    transform: translateX(-50%);
+    z-index: 40;
+    width: max-content;
+    max-width: 240px;
+    padding: 5px 8px;
+    border: 1px solid var(--quasar-palette-lines-default);
+    border-radius: 4px;
+    background: var(--quasar-palette-surface);
+    color: var(--quasar-palette-text-primary);
+    box-shadow: 0 6px 20px #0003;
+    font-size: 11px;
+    line-height: 1.4;
+    white-space: normal;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .12s;
+}
+
+.quasar-tip-text::before { content: ""; position: absolute; inset: -8px 0; height: auto; z-index: -1; }
+
+.quasar-tip-start > .quasar-tip-text::before,
+.quasar-tip-end > .quasar-tip-text::before { inset: 0 -8px; }
+
+.quasar-tip:hover .quasar-tip-text,
+.quasar-tip:focus-within .quasar-tip-text,
+.quasar-tip.is-touch-open .quasar-tip-text { opacity: 1; pointer-events: auto; }
+
+.quasar-tip:hover .quasar-tip-text { transition-delay: var(--quasar-tip-delay, 0ms); }
+
+.quasar-tip:focus-within .quasar-tip-text { transition-delay: 0ms; }
+
+.quasar-tip.is-dismissed .quasar-tip-text { opacity: 0; pointer-events: none; }
+
+@supports (position-area: top) {
+.quasar-tip-text {
+        position: fixed;
+        inset: auto;
+        transform: none;
+        margin: 0 0 6px;
+        position-area: top;
+        position-try-fallbacks: flip-block, flip-inline;
+    }
+
+.quasar-tip-bottom > .quasar-tip-text { margin: 6px 0 0; position-area: bottom; }
+
+.quasar-tip-start > .quasar-tip-text { margin: 0 6px 0 0; position-area: inline-start; }
+
+.quasar-tip-end > .quasar-tip-text { margin: 0 0 0 6px; position-area: inline-end; }
+}
+
+@supports not (position-area: top) {
+.quasar-tip-bottom > .quasar-tip-text { top: calc(100% + 6px); bottom: auto; }
+
+.quasar-tip-start > .quasar-tip-text { top: 50%; bottom: auto; inset-inline-start: auto; inset-inline-end: calc(100% + 6px); transform: translateY(-50%); }
+
+.quasar-tip-end > .quasar-tip-text { top: 50%; bottom: auto; inset-inline-start: calc(100% + 6px); inset-inline-end: auto; transform: translateY(-50%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+.quasar-tip-text {
+        transition-duration: .01ms;
+    }
+
+.quasar-button-spinner { animation-duration: 2.4s; }
+}
+
+.quasar-notice-rich { display: flex; align-items: flex-start; gap: 10px; }
+
+.quasar-notice-rich > .quasar-notice-content { flex: 1 1 auto; min-width: 0; }
+
+.quasar-notice-icon { flex: none; color: var(--quasar-notice-accent, var(--quasar-notice-severity)); }
+
+.quasar-notice-actions { flex: none; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+.quasar-notice-close { flex: none; margin: -4px -6px -4px 0; }
+
+@media (forced-colors: active) {
+.quasar-button, .quasar-icon-button, .quasar-chip, .quasar-tab, .quasar-pagination-button,
+    .quasar-calendar-day, .quasar-colorpick-swatch, .quasar-badge, .quasar-avatar, .quasar-skeleton { border: 1px solid ButtonText; }
+
+.quasar-notice-text { border-width: 0 0 0 3px; }
+
+.quasar-notice-icon, .quasar-input-error { forced-color-adjust: auto; }
+}
+
+.quasar-progress-tone-primary { --quasar-progress-color: var(--quasar-palette-primary); }
+
+.quasar-progress-tone-secondary { --quasar-progress-color: var(--quasar-palette-secondary); }
+
+.quasar-progress-tone-info { --quasar-progress-color: var(--quasar-palette-info); }
+
+.quasar-progress-tone-success { --quasar-progress-color: var(--quasar-palette-success); }
+
+.quasar-progress-tone-warning { --quasar-progress-color: var(--quasar-palette-warning); }
+
+.quasar-progress-tone-error { --quasar-progress-color: var(--quasar-palette-error); }
+
+.quasar-progress { width: var(--quasar-progress-width, 100%); height: var(--quasar-progress-height, 6px); accent-color: var(--quasar-progress-color, var(--quasar-accent, var(--quasar-palette-primary))); }
+
+.quasar-progress::-webkit-progress-value { background: var(--quasar-progress-color, var(--quasar-accent, var(--quasar-palette-primary))); }
+
+.quasar-progress::-moz-progress-bar { background: var(--quasar-progress-color, var(--quasar-accent, var(--quasar-palette-primary))); }
+
+.quasar-progress-wrap { display: flex; align-items: center; gap: var(--quasar-progress-gap, 8px); min-width: 0; width: 100%; }
+
+.quasar-progress-wrap > .quasar-progress { flex: 1 1 auto; min-width: 0; }
+
+.quasar-progress-text { flex: 0 0 auto; font-size: var(--quasar-progress-text-size, 11px); color: var(--quasar-palette-text-secondary); white-space: nowrap; }
+
+.quasar-tip.is-open > .quasar-tip-text { opacity: 1; pointer-events: auto; }
+
+.quasar-tip[data-quasar-tip-click] { cursor: pointer; }
+
+.quasar-tip[data-quasar-tip-click]:not([data-quasar-tip-open]):not(.is-open):not(.is-touch-open) > .quasar-tip-text { opacity: 0; pointer-events: none; }
+
+.quasar-tip[data-quasar-tip-click][data-quasar-tip-open] > .quasar-tip-text { opacity: 1; pointer-events: auto; }
+
+.quasar-tip.is-off > .quasar-tip-text,
+.quasar-tip.is-off:hover > .quasar-tip-text,
+.quasar-tip.is-off:focus-within > .quasar-tip-text,
+.quasar-tip.is-off.is-touch-open > .quasar-tip-text,
+.quasar-tip.is-off[data-quasar-tip-open] > .quasar-tip-text { opacity: 0; pointer-events: none; }
+
+.quasar-tip.has-arrow > .quasar-tip-text::after {
+    content: "";
+    position: absolute;
+    width: var(--quasar-tip-arrow-size, 8px);
+    height: var(--quasar-tip-arrow-size, 8px);
+    background: var(--quasar-tip-arrow-color, var(--quasar-palette-surface));
+    border: 0 solid var(--quasar-palette-lines-default);
+    /* The square is turned by a physical rotation, so the edges that show are physical too: they do not swap in a
+       right-to-left page for an arrow above or below the tooltip. */
+    border-right-width: 1px;
+    border-bottom-width: 1px;
+    inset-block-end: calc(var(--quasar-tip-arrow-size, 8px) / -2);
+    inset-inline-start: calc(50% - var(--quasar-tip-arrow-size, 8px) / 2);
+    transform: rotate(45deg);
+}
+
+.quasar-tip-bottom.has-arrow > .quasar-tip-text::after {
+    border-width: 0;
+    border-left-width: 1px;
+    border-top-width: 1px;
+    inset-block-end: auto;
+    inset-block-start: calc(var(--quasar-tip-arrow-size, 8px) / -2);
+}
+
+.quasar-tip-start.has-arrow > .quasar-tip-text::after {
+    border-width: 0;
+    border-inline-end-width: 1px;
+    border-block-start-width: 1px;
+    inset-block-end: auto;
+    inset-block-start: calc(50% - var(--quasar-tip-arrow-size, 8px) / 2);
+    inset-inline-start: auto;
+    inset-inline-end: calc(var(--quasar-tip-arrow-size, 8px) / -2);
+}
+
+.quasar-tip-end.has-arrow > .quasar-tip-text::after {
+    border-width: 0;
+    border-inline-start-width: 1px;
+    border-block-end-width: 1px;
+    inset-block-end: auto;
+    inset-block-start: calc(50% - var(--quasar-tip-arrow-size, 8px) / 2);
+    inset-inline-start: calc(var(--quasar-tip-arrow-size, 8px) / -2);
+}
+
+.quasar-tip-start.has-arrow:dir(rtl) > .quasar-tip-text::after {
+    border-width: 0;
+    border-left-width: 1px;
+    border-bottom-width: 1px;
+}
+
+.quasar-tip-end.has-arrow:dir(rtl) > .quasar-tip-text::after {
+    border-width: 0;
+    border-top-width: 1px;
+    border-right-width: 1px;
+}

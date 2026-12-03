@@ -38,6 +38,13 @@ extra `aria-*`; `Class`, `Style`, `role`, and `aria-atomic` stay component-owned
 that should not interrupt. The component renders its live region before the
 content, so a dynamically inserted notice can be announced.
 
+The page-parity slice adds the native display controls `QuasarButton`,
+`QuasarIconButton`, `QuasarChip`, `QuasarTooltip`, `QuasarInlineNotice`,
+`QuasarProgress` and `QuasarOperationLoader` in `Quasar.Ui.Components`. See
+[Native controls](https://github.com/CometWorks/quasar/blob/main/Docs/QuasarNativeControls.md)
+for their parameters. The form, navigation and table controls are still the #477
+versions in this slice.
+
 `Modal = false` gives a modeless dialog that leaves
 the page interactive and shows a keyboard-operable drag handle by default;
 `Resizable = false` removes its standard bottom-right resize grip.
