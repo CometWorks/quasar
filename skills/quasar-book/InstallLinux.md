@@ -373,7 +373,7 @@ forwarding and enrollment. Reopen from **Security > Manage access setup**.
 - `Magnetar.Protocol/Runtime/MagnetarPaths.cs`
 - `Quasar/Services/ClusterCommandService.cs`
 - `Quasar/Services/ClusterReconciler.cs`
-- `Quasar.Client/UiPlugins/QuasarOperationLoader.razor`
+- `Quasar.Ui.Abstractions/Components/Feedback/QuasarOperationLoader.razor`
 - `Shared/Updates/QuasarServiceInstallation.cs`
 - `Shared/Updates/NativeQuasarServices.cs`
 - `Shared/Updates/LauncherReplacement.cs`

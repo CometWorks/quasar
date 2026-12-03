@@ -408,7 +408,7 @@ Don't delete `operation.json`, `application-maintenance` or `Updates/LauncherTra
 - `Quasar.Client/Pages/Home.razor`
 - `Quasar/Components/Layout/NavMenu.razor`
 - `Quasar/Components/Layout/WasmPageLayout.razor`
-- `Quasar.Client/UiPlugins/QuasarOperationLoader.razor`
+- `Quasar.Ui.Abstractions/Components/Feedback/QuasarOperationLoader.razor`
 - `Quasar/wwwroot/quasar-ui.css`
 - `Quasar.Bootstrap/Program.cs`
 - `Quasar.Bootstrap/UpdateCli.cs`

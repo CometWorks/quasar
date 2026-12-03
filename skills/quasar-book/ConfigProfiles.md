@@ -147,7 +147,7 @@ Plugin configuration edited through plugin config panels is a separate mechanism
 
 In the **World** tab, **Access** section:
 
-- **Whitelist group ID**: one Steam group ID. 0 disables it.
+- **Whitelist group ID** sets the standalone server's native Steam group restriction. Use `0` to disable it. Manage Quasar's Steam and Discord whitelist under [Server access](AccessControl.md#player-authentication).
 - **Admin user IDs**, **Reserved Slot User IDs**, **Banned / Blacklisted User IDs**: SteamID64 values separated by commas, semicolons, spaces or new lines. Each must be exactly 17 digits. Invalid entries stay in the field with an error, and the profile cannot be saved until you fix them ("Fix the SteamID64 values in Access before saving this profile.").
 
 On every start Quasar replaces the `Administrators` and `Reserved` lists and `GroupID` in the server's `SpaceEngineers-Dedicated.cfg` with the profile's values. To keep a user an admin across restarts, put them in the profile.

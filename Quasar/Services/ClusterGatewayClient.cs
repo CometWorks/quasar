@@ -175,7 +175,7 @@ public sealed class ClusterGatewayClient
         SendAsync<Admin.AdminOperation>(cluster, route, method, body, token, key);
 
     internal Task<Admin.AdminEnvelope<Admin.PlayerAccessStatus>> SetPlayerAccessAsync(
-        ClusterDefinition cluster, Magnetar.Protocol.Model.PlayerAccessSnapshot policy, CancellationToken token) =>
+        ClusterDefinition cluster, Admin.PlayerAccessPolicy policy, CancellationToken token) =>
         SendAsync<Admin.PlayerAccessStatus>(cluster, "players/access", HttpMethod.Put, policy, token,
             "player-access-" + policy.Revision + "-" + policy.IssuedAt.UtcTicks);
 

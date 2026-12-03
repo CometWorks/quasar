@@ -3,6 +3,7 @@ using System.Text.Json;
 using Magnetar.Protocol.Model;
 using Magnetar.Protocol.Transport;
 using Quasar.Models;
+using Admin = CometWorks.ClusterGateway.AdminContract.V1;
 
 namespace Quasar.Services.Players;
 
@@ -56,17 +57,15 @@ public sealed class PlayerAccessService(PlayerAccessCatalog catalog, QuasarPlaye
         await catalog.AuthorizeAsync(policy, link.AuthenticationId!, token);
     }
 
-    internal async Task<PlayerAccessSnapshot> BuildAsync(string target, CancellationToken token)
+    internal async Task<PlayerAccessSnapshot> BuildAsync(PlayerAccessPolicy policy, long revision, CancellationToken token)
     {
-        var settings = catalog.GetSettings();
-        var policy = settings.Policies.FirstOrDefault(p => p.Target == target);
         var now = DateTimeOffset.UtcNow;
         var snapshot = new PlayerAccessSnapshot
         {
-            Target = target, Revision = settings.Revision, IssuedAt = now, ExpiresAt = now.AddMinutes(2),
-            Enabled = policy?.Enabled == true, Whitelist = policy?.Enabled == true && policy.Whitelist,
+            Target = policy.Target, Revision = revision, IssuedAt = now, ExpiresAt = now.AddMinutes(2),
+            Enabled = policy.Enabled, Whitelist = policy.Enabled,
         };
-        if (policy?.Enabled != true) return snapshot;
+        if (!policy.Enabled) return snapshot;
         foreach (var steamId in links.GetLinks().Where(l => l.Authenticated).Select(l => l.SteamId)
             .Concat(policy.AllowedSteamIds).Distinct(StringComparer.Ordinal))
             snapshot.Players.Add((await EvaluateAsync(policy, steamId, token)).Grant);
@@ -101,8 +100,10 @@ public sealed class PlayerAccessWorker(PlayerAccessService access, PlayerAccessC
                     try
                     {
                         // Missing state is not authorization to open a previously enabled runtime whitelist.
-                        if (!catalog.GetSettings().Policies.Any(p => p.Target == target.Key)) continue;
-                        var snapshot = await access.BuildAsync(target.Key, token);
+                        var settings = catalog.GetSettings();
+                        var policy = settings.Policies.SingleOrDefault(p => p.Target == target.Key);
+                        if (policy is null) continue;
+                        var snapshot = await access.BuildAsync(policy, settings.Revision, token);
                         if (snapshot.Enabled && agents.GetAgents().Any(a => a.IsConnected
                             && (a.IsCluster ? "cluster:" + a.ClusterId : "server:" + a.UniqueNameKey) == target.Key
                             && a.Snapshot?.Plugins.Any(IsLegacyAuthentication) == true))
@@ -116,7 +117,7 @@ public sealed class PlayerAccessWorker(PlayerAccessService access, PlayerAccessC
                         {
                             if (!NeedsDelivery(snapshot, fingerprint, "gateway")) continue;
                             var cluster = clusters.GetClusters().Single(c => "cluster:" + c.UniqueName == target.Key);
-                            await ApplyClusterAsync(cluster, snapshot, token);
+                            await ApplyClusterAsync(cluster, snapshot, policy.KickDelaySeconds, token);
                             delivered[target.Key] = new(fingerprint, DateTimeOffset.UtcNow, "gateway");
                         }
                         else
@@ -149,7 +150,7 @@ public sealed class PlayerAccessWorker(PlayerAccessService access, PlayerAccessC
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
     }
 
-    private async Task ApplyClusterAsync(ClusterDefinition cluster, PlayerAccessSnapshot snapshot, CancellationToken token)
+    private async Task ApplyClusterAsync(ClusterDefinition cluster, PlayerAccessSnapshot snapshot, int kickDelaySeconds, CancellationToken token)
     {
         if (!snapshot.Enabled && !catalog.GetSettings().Policies.Any(p => p.Target == snapshot.Target)) return;
         var capabilities = (await gateway.GetCapabilitiesAsync(cluster, token)).Data;
@@ -160,8 +161,17 @@ public sealed class PlayerAccessWorker(PlayerAccessService access, PlayerAccessC
             await hosts.SyncPlayerAccessIntentAsync(current, token);
             return true;
         }, token);
-        await gateway.SetPlayerAccessAsync(cluster, snapshot, token);
-        Set(snapshot.Target, AppliedStatus(snapshot, "Cluster player access policy applied."));
+        await gateway.SetPlayerAccessAsync(cluster, new Admin.PlayerAccessPolicy(
+            snapshot.Version, snapshot.Target, snapshot.Revision, snapshot.IssuedAt, snapshot.ExpiresAt,
+            snapshot.Enabled, snapshot.Whitelist, snapshot.Players.Select(p =>
+                new Admin.PlayerAccessGrant(p.SteamId, p.Allowed, p.Confirmed, p.Priority, p.Promotion, p.ExpiresAt)).ToArray(),
+            kickDelaySeconds), token);
+        var status = snapshot.Whitelist && capabilities.Features?.GetValueOrDefault("playerAccessGrace") != "v1"
+            ? "Cluster player access policy applied. Update the Gateway to use the lobby and access kick delay."
+            : snapshot.Whitelist && capabilities.Features?.GetValueOrDefault("playerAccessLobby") != "v1"
+                ? "Cluster player access policy applied. Update the Gateway and game nodes to admit lobby guests."
+                : AppliedStatus(snapshot, "Cluster player access policy applied.");
+        Set(snapshot.Target, status);
     }
 
     private void Set(string target, string value) { lock (sync) status[target] = value; }

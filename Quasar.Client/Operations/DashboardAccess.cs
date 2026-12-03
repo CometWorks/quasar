@@ -11,7 +11,7 @@ public sealed class PlayerAccessPolicy
     public string Target { get; set; } = "";
     public ulong GuildId { get; set; }
     public bool Enabled { get; set; }
-    public bool Whitelist { get; set; }
+    public int KickDelaySeconds { get; set; } = CometWorks.ClusterGateway.AdminContract.V1.PlayerAccessPolicy.DefaultKickDelaySeconds;
     public string Instructions { get; set; } = "";
     public List<ulong> RequiredRoles { get; set; } = [];
     public List<ulong> PriorityRoles { get; set; } = [];

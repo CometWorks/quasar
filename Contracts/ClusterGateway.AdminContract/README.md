@@ -27,3 +27,6 @@ Package `0.13.0` adds `LobbyContract.cs` and capability `lobbyAnchor=v1` for rea
 Package `0.14.0` adds `RollContract.cs`, the optional `Revision` of a managed `NodePlan` and capability `roll=v1`:
 `GET /admin/v1/roll`, `POST /admin/v1/roll` and `POST /admin/v1/roll/abort` start, follow and stop an online roll onto
 a candidate revision (SE-2095). See "Roll" in the cluster repository's `Docs/Gateway/ManagedDeployment.md`.
+
+Package `0.15.0` adds `kickDelaySeconds` to player access policies. Gateways
+advertise support as `playerAccessGrace=v1` and restricted lobby sessions as `playerAccessLobby=v1`. The HTTP wire protocol remains v1.

@@ -329,7 +329,7 @@ Each server's agent connects to the Quasar that launched it, because that Quasar
 - `Quasar/Services/QuasarShutdownService.cs`
 - `Quasar/Services/ClusterCommandService.cs`
 - `Quasar/Services/ClusterReconciler.cs`
-- `Quasar.Client/UiPlugins/QuasarOperationLoader.razor`
+- `Quasar.Ui.Abstractions/Components/Feedback/QuasarOperationLoader.razor`
 - `Docs/QuasarUpdates.md`
 - `Quasar.Updater/QuasarUpdater.cs`
 - `Shared/Updates/GitHubUpdateTokenReader.cs`

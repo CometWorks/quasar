@@ -39,7 +39,7 @@ Choose a server or cluster. Search the required and priority role lists by name 
 Quasar uses its bot's configured guild automatically. Saved roles remain visible
 by ID if the bot is offline or a role is unavailable; refreshing bot and roles
 loads current names without discarding edits. Include a recovery SteamID64 in the explicit allowlist.
-Enable and save, then open the **Enforcement checks** tab on Access, choose the server or cluster and check **Refresh enforcement status**. Servers need the updated
+Turn on **Require player authorization (whitelist)** and save. Open the **Enforcement checks** tab on Access, choose the server or cluster and check **Refresh enforcement status**. Servers need the updated
 Agent; clusters need a compatible connected Gateway and World Authority package,
 a Quasar-managed Gateway and an updated Gateway Host with player access launch fencing.
 Unsupported versions show an update requirement. **Check player authorization** on the same tab
@@ -53,18 +53,37 @@ joining. In-game `!authorize` directs players to that Discord command.
 
 Whitelist requires the account pair, guild membership, any one required role when
 listed, and server authorization. An empty role list still needs membership.
-Explicit Steam allowlist entries bypass these checks. Without whitelist, other
-players can join, but role benefits still need authenticated authorization.
+Explicit Steam allowlist entries bypass these checks. The same switch controls
+Discord-based promotions and priority. After an upgrade, previously enabled
+authentication policies also require authorization, including policies that
+previously granted only role benefits.
 The highest promotion role wins, up to Admin; Owner cannot be assigned. Any
 priority role bypasses the normal cap without kicking another player or creating
 a queue. Bans, cooldowns and the player whitelist remain authoritative.
+
+On standalone servers, **Whitelist group ID** in the assigned config profile
+controls the separate native Steam group check. Use `0` for the Quasar whitelist
+alone. Restart the server to apply profile changes. See [Config profiles](ConfigProfiles.md#access-lists-admins-reserved-slots-banned-users).
 
 Temporary promotions overlay manual roles and restore that baseline on removal.
 Lower manual assignments through Quasar are refused while a higher Discord grant
 is active. Independent manual reserved slots remain. Membership-derived grants
 expire within two minutes; unknown membership does not trigger mass kicks of
-existing sessions. A stale whitelist denies new joins. Confirmed revocations can
+existing sessions. A stale whitelist withholds ordinary world access from new joins. Confirmed revocations can
 disconnect existing players.
+
+On a cluster, players waiting for whitelist authorization enter the existing lobby station
+automatically. They can walk, chat and interact inside its safe zone. The game node
+returns them if they cross the boundary and blocks teleporter departures until access is
+granted. Authorization lifts both restrictions during the same session.
+
+Set **Access kick delay (seconds)** under **Access → Server access**. If the lobby is
+unavailable, the Gateway waits this long before disconnecting the player. The default
+is 30 seconds and the range is 1 to 300. A lobby coming online or an access grant during
+the wait cancels the kick. The same rules apply after a confirmed revocation.
+Configure the station under **Cluster → Partitions → Lobby**. Update the Gateway and
+game nodes together. Worlds using MagnetarMod teleporter pads also need a mod version
+that supports departure checks.
 
 The `!link` and Discord `/link CODE` exchange is removed. Legacy links stay visible
 on **Access → Linked accounts**, but must authenticate both accounts before identifying a player

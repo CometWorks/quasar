@@ -107,7 +107,7 @@ public sealed class ClusterHostClientTests
         try
         {
             var catalog = new Quasar.Services.Players.PlayerAccessCatalog(Path.Combine(directory, "access.json"));
-            await catalog.SaveSettingsAsync(new() { Policies = [new() { Target = "cluster:demo", GuildId = 42, Enabled = true, Whitelist = true }] });
+            await catalog.SaveSettingsAsync(new() { Policies = [new() { Target = "cluster:demo", GuildId = 42, Enabled = true }] });
             var gateway = new GatewaySpec("demo", GatewayGoal.On, "/bundles/gateway.json",
                 new string('a', 64), "config-7", [28016], "/runs/gateway", PlayerAccess: new(0, false, false));
             bool applied = false;
