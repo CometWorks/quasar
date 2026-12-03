@@ -281,6 +281,39 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
             return await PrepareSpecificationAsync(cluster, request, spec, actor, token);
         }, token);
 
+    /// <summary>SE-2198: stages the cluster's region layout (null: one region). Its hosts stay; which of them runs a region
+    /// relay, the reserves and the link settings change, and apply through the stopped-fleet update like any other
+    /// deployment change, which also updates every relay in the same rollout.</summary>
+    public Task<ClusterOperation> StageRegionsAsync(string clusterId, ClusterRegionPlan? plan, string actor, CancellationToken token) =>
+        catalog.WithLifecycleAsync(clusterId, async cluster =>
+        {
+            if (cluster.ActiveDeployment is null || cluster.Update is { Phase: not ClusterUpdatePhase.Complete }
+                || cluster.PendingDeploymentHash is not null || cluster.PendingRestoreHash is not null)
+                throw new InvalidOperationException(cluster.BusyMessage("changing regions"));
+            var request = BasePreparation(cluster) ?? throw new InvalidOperationException("Complete guided setup before changing regions.");
+            var inputs = await dependencies.GetDeploymentInputsAsync(cluster, token);
+            if (ClusterDeploymentFiles.Hash(JsonSerializer.SerializeToUtf8Bytes(inputs, Json)) != request.InputsSha256)
+                throw new InvalidOperationException("Stage the selected release before changing regions.");
+            if (plan is not null) ClusterDeploymentFiles.RequireRegions(inputs.PackageDirectory);
+            var spec = JsonNode.Parse(request.SpecificationJson)!.AsObject();
+            try { ClusterRegions.Apply(spec, plan); }
+            catch (InvalidDataException error) { throw new InvalidOperationException(error.Message); }
+            // A region relay with a Steam entry logs on from its own host, which needs the Steam client library.
+            string gatewayHost = spec["gatewayHost"]!.GetValue<string>();
+            foreach (var relay in plan?.Hosts.Where(h => h.HostId != gatewayHost && h.Relay is not null) ?? [])
+            {
+                var host = request.Hosts.Single(h => h.HostId == relay.HostId);
+                var target = cluster.Clone();
+                target.HostCommandUrl = host.CommandUrl;
+                target.HostCommandTokenEnvironmentVariable = host.TokenEnvironmentVariable;
+                if ((await hosts.GetStatusAsync(target, token)).Data.Relays is null)
+                    throw new InvalidOperationException($"The Host executor on {relay.HostId} cannot run a region relay. Update Quasar.Host there.");
+                if (relay.Relay!.SteamPort is not null)
+                    await ClusterSteamClientLibrary.ProvisionAsync(hosts, target, ClusterTestFrontend.FromEnvironment(), logger, token);
+            }
+            return await PrepareSpecificationAsync(cluster, request, spec, actor, token);
+        }, token);
+
     /// <summary>Stages a deployment with <paramref name="regularNodes"/> regular nodes on <paramref name="hostId"/> (the
     /// only host when null), keeping the world. Like a hot spare change it applies through the stopped-fleet update, and
     /// the Gateway's balancer moves partitions onto new nodes once they serve.</summary>
