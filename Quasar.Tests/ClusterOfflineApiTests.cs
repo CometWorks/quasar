@@ -102,6 +102,23 @@ public sealed class ClusterOfflineApiTests
     }
 
     [Fact]
+    public async Task OlderGatewayRefusesMoveBeforeDispatch()
+    {
+        using var fixture = new OfflineGatewayFixture { LobbySupported = true };
+        await using var app = App(fixture, QuasarRoles.Admin);
+        await app.StartAsync();
+        using var http = app.GetTestClient();
+        using var request = new HttpRequestMessage(HttpMethod.Put, "/api/v1/clusters/demo/lobby")
+        {
+            Content = JsonContent.Create(new { expectedRevision = 1, partition = 7, gridId = 321, position = new { x = 1e7, y = 0, z = 0 } })
+        };
+        request.Headers.Add("Idempotency-Key", "move");
+        using var response = await http.SendAsync(request);
+        Assert.Equal(HttpStatusCode.NotImplemented, response.StatusCode);
+        Assert.DoesNotContain(fixture.Requests, r => r.Method == "PUT");
+    }
+
+    [Fact]
     public async Task IncompleteLobbyCoordinatesAreRejectedBeforePlacement()
     {
         using var fixture = new OfflineGatewayFixture { LobbySupported = true };

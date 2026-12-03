@@ -41,7 +41,7 @@ internal static partial class QuasarClusterDetailOperations
         RegisterCommand(services, "cluster.lobby.set", "Submits a revision-checked lobby update.", Administer, input =>
         {
             var update = input.Arguments<Admin.LobbyUpdate>();
-            if (update.BlueprintXml is not null || update.Position is not null)
+            if (update.Creates)
                 throw new QuasarOperationException(400, "Upload the blueprint file to create a station.");
             return LobbyCommand(update);
         });

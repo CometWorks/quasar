@@ -37,6 +37,26 @@ public sealed class ClusterCliTests
             new() { ProcessId = 456, WorkerId = "original" }));
     }
 
+    [Fact]
+    public async Task LobbyMoveFlagUsesTheRevisionAndExactStationId()
+    {
+        var handler = new Handler((request, _) =>
+        {
+            Assert.Equal(HttpMethod.Put, request.Method);
+            Assert.Equal("/api/v1/clusters/demo/lobby", request.RequestUri!.AbsolutePath);
+            using var json = System.Text.Json.JsonDocument.Parse(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
+            var body = json.RootElement;
+            Assert.Equal(2, body.GetProperty("expectedRevision").GetInt64());
+            Assert.Equal(7UL, body.GetProperty("partition").GetUInt64());
+            Assert.Equal(9007199254740993L, body.GetProperty("gridId").GetInt64());
+            Assert.Equal(-100.5, body.GetProperty("position").GetProperty("z").GetDouble());
+            return Response(HttpStatusCode.OK, """{"protocolVersion":1,"data":{"state":"Succeeded"}}""");
+        });
+        Assert.Equal(0, await ClusterCli.RunAsync(["cluster", "lobby-set", "demo", "--move", "2", "7",
+            "9007199254740993", "10000000", "0", "-100.5", "--url", "http://quasar.test", "--idempotency-key", "move"],
+            handler, new StringWriter(), new StringWriter()));
+    }
+
     [Theory]
     [InlineData("help")]
     [InlineData("--help")]
