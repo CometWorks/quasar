@@ -334,17 +334,29 @@ The **Discord** page (`/discord`) configures one Discord bot for all servers and
 ### Bot setup
 
 1. In the Discord Developer Portal, create an application and a bot, and copy the bot token.
-2. Enable **Message Content Intent** for the bot if you use text commands or chat relay. Quasar connects with the Guilds, Guild Messages and Message Content gateway intents.
+2. Under **Bot → Privileged Gateway Intents**, turn on **Message Content Intent**. Also turn on **Server Members Intent** if you use **Track member and role changes for player authentication**. Discord refuses the connection with close code 4014, "Disallowed intent(s).", if a requested privileged intent is off.
 3. Invite the bot with the `bot` and `applications.commands` scopes and these permissions: View Channel, Send Messages, Read Message History, Attach Files, Embed Links, and Manage Channels (only for `/faction-channel`).
 4. On the Discord page under **Bot settings**: check **Enabled**, paste the **Bot token**, enter the **Guild ID** (your Discord server's ID), click **Save bot settings**.
 
 **Use system/environment proxy** (default on) sends Discord API and gateway traffic through the proxy settings of the Quasar process (`HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`, `NO_PROXY`). Clear it to connect directly. Saving reconnects the bot.
 
-The status chip shows the bot state: Disabled, NotConfigured ("Bot token and guild ID required."), Starting, Running or Faulted with the error. **Console logs** shows the last 256 KiB of `discord.log` and a download button.
+The status chip turns green when the bot is connected and has no reported setup problems. Red notices below the chip explain what to fix.
+
+- Missing privileged intents. After logging in and before connecting, Quasar reads the application's intent settings and names the ones that are off ("Discord has not enabled Message Content Intent for this bot..."). It checks again every minute and connects once they are on.
+- Discord refused the requested intents (close code 4014). A bot in 100 or more servers also needs Discord's approval. Quasar retries every 10 minutes. Save the Discord settings to retry immediately.
+- "Discord rejected the bot token." Reset the token in the Developer Portal and save the new one.
+- The bot needs to join the configured Discord server. Invite it or check the **Guild ID**.
+- The bot has been disconnected from Discord for over a minute.
+
+Users with `CanManageDiscord` also see the first problem as **Discord bot needs attention** on the notification bell, and Quasar admins see the problems on **Access → Server access**. **Console logs** shows the last 256 KiB of `discord.log` and a download button.
 
 ### Bot presence
 
-Under **Bot presence**: **Include all servers** or a selection, one checkbox per server under **Servers shown in presence** (new servers are not added to a selection automatically; each cluster counts as one server), **Status indicator** (Automatic, Online, Idle, Do not disturb, Invisible), **Show activity text**, **Activity type** (Watching, Playing, Listening to, Competing in), and what the activity text includes: **Online server count**, **Player count**, **Issues and warnings**, **Server names**, **Server names and states**. A preview shows the result. Discord limits activity text to 128 characters. Quasar updates presence at most every 5 seconds.
+Under **Bot presence**, choose **Include all servers** or select individual targets under **Servers shown in presence**. Each cluster counts as one target. Add new servers manually when you use a selection. The **Status indicator** can be Automatic, Online, Idle, Do not disturb, or Invisible.
+
+Turn on **Show activity text** and choose an **Activity type**. The activity can show **Online server count**, **Player count**, **Issues and warnings**, **Server names**, **Server names and states**, and **Sim speed (SS)**.
+
+**Sim speed (SS)** is off by default. It shows the latest speed for a standalone server and the mean of fresh readings from a cluster's active regular nodes that are serving partitions. The display uses two decimal places. One target can show `SS 0.98`. With several targets, each available reading includes its name, for example `Alpha SS 0.98`. A target without fresh telemetry omits the reading. The preview shows the activity before you save. Discord limits activity text to 128 characters. Quasar updates presence at most every 5 seconds.
 
 ### Per-server bindings
 
@@ -438,7 +450,8 @@ Settings are stored in `<data dir>/branding.json` and uploads in `<data dir>/Bra
 - **Profiler panels stay empty**: the server's profiler mode is Off, or Extensive panels with Simple mode. Check **Analytics profiles**.
 - **Profiler charts empty after a Quasar restart**: profiler history is memory only.
 - **Discord bot shows NotConfigured**: set both **Bot token** and **Guild ID**, check **Enabled**, save.
-- **Bot online but ignores text commands**: Message Content Intent is off in the Developer Portal, the message is not in the bound **Command channel ID**, or the prefix is missing. Non-admins can only use `help`, `status` and `chat`.
+- **Bot never comes online, `discord.log` shows "close 4014: Disallowed intent(s)"**: a requested privileged intent is off. See [Bot setup](#bot-setup) step 2; the Discord page names the intent.
+- **Bot online but ignores text commands**: the message is not in the bound **Command channel ID**, or the prefix is missing. Non-admins can only use `help`, `status` and `chat`.
 - **Discord commands missing**: check the bot's `applications.commands` scope and **Guild ID**. For plugin commands, check whether the plugin is loaded on **UI Plugins**. Check `discord.log` for "Failed registering Discord application commands."
 - **Whispers or faction chat never reach Discord**: the channel is not admin-only. Look for "Refused to relay private" in `discord.log`.
 - **`/faction-channel` fails**: the bot lacks Manage Channels.
@@ -515,6 +528,9 @@ collisions, limits and the required Magnetar version.
 - `Quasar/Services/HostedPanelService.cs`
 - `Quasar/Services/Updates/InstanceNotificationMonitor.cs`
 - `Quasar/Services/Discord/DiscordBotService.cs`
+- `Quasar/Services/Discord/DiscordPresence.cs`
+- `Quasar/Services/Discord/DiscordClusterBridge.cs`
+- `Quasar/Services/Plugins/QuasarNotificationDashboardOperations.cs`
 - `Quasar.Client/Operations/Discord/DiscordOptions.cs`
 - `Quasar/Services/Discord/DiscordOptionsCatalog.cs`
 - `Quasar/Services/Discord/DiscordCommandRouter.cs`

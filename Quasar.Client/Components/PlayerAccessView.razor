@@ -20,9 +20,20 @@
             {
                 <QuasarInlineNotice Severity="QuasarSeverity.Warning" Variant="QuasarInlineNoticeVariant.Text">Enable Quasar's Discord bot and select its Discord server before enabling player authentication. You can save a disabled policy.</QuasarInlineNotice>
             }
-            @if (!_state.GuildConnected)
+            @if (BotConfigured && _state.BotProblems is { Length: > 0 } problems)
+            {
+                @foreach (var problem in problems)
+                {
+                    <QuasarInlineNotice Severity="QuasarSeverity.Error" Variant="QuasarInlineNoticeVariant.Text" Role="alert">@problem <a href="discord">Open Discord settings</a></QuasarInlineNotice>
+                }
+            }
+            else if (!_state.GuildConnected)
             {
                 <QuasarInlineNotice Severity="QuasarSeverity.Warning" Variant="QuasarInlineNoticeVariant.Text">Connect Quasar's Discord bot to load role names. Saved role IDs remain available and are preserved while the bot is offline.</QuasarInlineNotice>
+            }
+            @if (BotConfigured && !_state.MemberTracking)
+            {
+                <QuasarInlineNotice Severity="QuasarSeverity.Warning" Variant="QuasarInlineNoticeVariant.Text">Member tracking is off. Quasar usually picks up Discord membership and role changes within 30 seconds. To receive changes immediately, enable Server Members Intent in the Discord Developer Portal and turn on member tracking in <a href="discord">Discord settings</a>.</QuasarInlineNotice>
             }
             <QuasarButton StartIcon="@QuasarIcons.Refresh" OnClick="RefreshStatus">Refresh bot and roles</QuasarButton>
             @if (_targets.Count == 0)

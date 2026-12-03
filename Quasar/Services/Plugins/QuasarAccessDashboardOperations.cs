@@ -25,13 +25,15 @@ internal static class QuasarAccessDashboardOperations
             var settings = scope.GetRequiredService<PlayerAccessCatalog>().GetSettings();
             settings.Policies.RemoveAll(p => !InScope(caller, p.Target));
             var bot = scope.GetRequiredService<DiscordOptionsCatalog>().GetOptions();
-            var client = scope.GetService<DiscordBotService>()?.CurrentClient;
+            var botService = scope.GetService<DiscordBotService>();
+            var client = botService?.CurrentClient;
             var guild = bot.Enabled && client?.ConnectionState == ConnectionState.Connected ? client.GetGuild(bot.GuildId) : null;
             var worker = scope.GetRequiredService<PlayerAccessWorker>();
             return Task.FromResult(new AccessDashboard(JsonSerializer.Serialize(settings), bot.GuildId.ToString(), bot.Enabled && bot.GuildId != 0, guild is not null,
                 guild?.Name ?? (bot.GuildId == 0 ? "Not configured" : bot.GuildId.ToString()),
                 guild?.Roles.Where(r => !r.IsEveryone).OrderByDescending(r => r.Position).Select(r => new AccessRole(r.Id.ToString(), r.Name + " (" + r.Id + ")")).ToArray() ?? [],
-                scope.GetRequiredService<PlayerAccessService>().Targets().Where(t => InScope(caller, t.Key)).Select(t => new AccessTarget(t.Key, t.Name, worker.Status(t.Key))).ToArray()));
+                scope.GetRequiredService<PlayerAccessService>().Targets().Where(t => InScope(caller, t.Key)).Select(t => new AccessTarget(t.Key, t.Name, worker.Status(t.Key))).ToArray(),
+                botService?.GetStatus().Problems ?? [], bot.TrackMembers));
         }, read with { Description = "Returns the server access policies and enforcement status." });
         services.AddQuasarOperation<AccessEdit, bool>(PluginId, "access.settings.save", manage, async (caller, input, ct) =>
         {

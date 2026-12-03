@@ -764,7 +764,14 @@ each cluster once and counts it as one server, including clusters spanning Hosts
   online server produces Online, and otherwise the indicator is Idle.
 - **Show activity text** can be disabled independently of the indicator. Choose
   Watching, Playing, Listening to, or Competing in, then select online server count,
-  player count, issues/warnings, server names, or names with lifecycle states.
+  player count, issues/warnings, server names, names with lifecycle states, or
+  **Sim speed (SS)**.
+- **Sim speed (SS)** shows the latest speed for a standalone Magnetar server and
+  the mean of the fresh readings from a cluster's active regular nodes that are
+  serving partitions. The option is off by default. A single target can show
+  `SS 0.98`. With several targets, each available reading includes its server
+  name, for example `Survival SS 0.98`. Targets without fresh simulation telemetry
+  omit the reading.
 - The preview reflects unsaved choices using currently available observations.
   **Save bot settings** applies them. Presence settings do not change chat relays,
   lifecycle notifications, logs, or alert subscriptions.
@@ -788,7 +795,8 @@ These settings live under `presence` in `discord-options.json`. For example:
   "showPlayerCount": true,
   "showHealth": false,
   "showServerNames": true,
-  "showServerStates": false
+  "showServerStates": false,
+  "showSimSpeed": true
 }
 ```
 

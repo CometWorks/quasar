@@ -129,13 +129,35 @@ public sealed class DiscordClusterBridgeTests
         var directory = Path.Combine(Path.GetTempPath(), "discord-presence-" + Guid.NewGuid());
         using var catalog = new ClusterCatalog(NullLogger<ClusterCatalog>.Instance,
             new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Quasar:ClusterCatalogPath"] = directory }).Build());
+        using var metrics = new MetricsStoreService(null!, new AnalyticsStoreOptions(), NullLogger<MetricsStoreService>.Instance);
+        var registry = new AgentRegistry(null!, metrics, new ProfilerStoreService(), new PluginStatsStoreService());
         try
         {
+            foreach (var (state, speed, paused) in new[]
+            {
+                (Agent("wa", 7, "host-1"), 0.1f, false),
+                (Agent("a", 8, "host-1"), 0.9f, false),
+                (Agent("b", 9, "host-2"), 0.7f, false),
+                (Agent("idle", 10, "host-2"), 0.2f, true),
+                (Agent("expired", 11, "host-2"), 0.3f, false),
+            })
+            {
+                var snapshot = state.Snapshot!;
+                snapshot.IsRunning = true;
+                snapshot.TelemetryPaused = paused;
+                snapshot.Metrics.SimSpeed = speed;
+                registry.UpsertHello(new() { AgentId = snapshot.AgentId, UniqueName = snapshot.UniqueName, HostId = snapshot.HostId,
+                    ClusterMode = true, ClusterId = snapshot.ClusterId, ClusterSlot = snapshot.ClusterSlot,
+                    ClusterNodeId = snapshot.ClusterNodeId, ClusterEpoch = snapshot.ClusterEpoch }, state.AgentId, (_, _) => Task.CompletedTask);
+                registry.UpdateSnapshot(snapshot, state.AgentId);
+            }
             await catalog.CreateAsync(new("cluster-a", "Cluster", "http://gateway.test", ""), default);
-            var status = Status(Node("wa", 7, "host-1"), Node("a", 8, "host-1"), Node("b", 9, "host-2"));
+            var status = Status(Node("wa", 7, "host-1") with { Role = Admin.NodeRole.WorldAuthority },
+                Node("a", 8, "host-1"), Node("b", 9, "host-2"), Node("idle", 10, "host-2"),
+                Node("expired", 11, "host-2") with { LeaseExpires = DateTimeOffset.UtcNow.AddSeconds(-1) });
             status = status with { Counts = status.Counts with { ConnectedClients = 12 } };
             using var http = new HttpClient(new GatewayHandler(status));
-            var bridge = new DiscordClusterBridge(catalog, new ClusterGatewayClient(http), null!, null!, null!, null!,
+            var bridge = new DiscordClusterBridge(catalog, new ClusterGatewayClient(http), null!, registry, null!, null!,
                 NullLogger<DiscordClusterBridge>.Instance);
             // No Discord client or relay dependencies are needed for presence-only observation.
             await bridge.PollAsync(null!, new DiscordOptions(), default);
@@ -144,6 +166,8 @@ public sealed class DiscordClusterBridgeTests
             Assert.Equal(12, server.Players);
             Assert.True(server.Online);
             Assert.Equal("1/1 servers online, 12 players", DiscordPresence.Build(new(), [server]).Activity);
+            Assert.Equal(0.8, server.SimSpeed!.Value, 3);
+            Assert.Equal("1/1 servers online, 12 players, SS 0.80", DiscordPresence.Build(new() { ShowSimSpeed = true }, [server]).Activity);
         }
         finally { catalog.Dispose(); if (Directory.Exists(directory)) Directory.Delete(directory, true); }
     }

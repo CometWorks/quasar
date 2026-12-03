@@ -22,6 +22,7 @@ permissions. It contains no tokens, credits, purchases, other rewards or join qu
    Without tracking, bot REST checks normally refresh membership every 30 seconds.
 3. Open **Access** in the main Control plane section. The **Server access** tab
    contains server policies; **Linked accounts** lists player Steam/Discord links.
+   **Server access** also shows Discord bot problems and links to the Discord settings.
    Quasar needs outbound HTTPS to `https://auth.se-servers.net` and its existing
    Discord bot connection. The Discord flow works with a private Quasar panel,
    without Nebula hosting, a public URL or per-panel OAuth credentials.

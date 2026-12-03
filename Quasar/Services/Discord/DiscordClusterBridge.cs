@@ -21,18 +21,21 @@ public sealed class DiscordClusterBridge(
 
     internal IEnumerable<DiscordPresenceServer> PresenceServers()
     {
+        var agents = registry.GetAgents();
+        var now = DateTimeOffset.UtcNow;
         foreach (var cluster in catalog.GetClusters())
         {
             _observations.TryGetValue(cluster.UniqueName, out var observation);
-            var status = observation != null && DateTimeOffset.UtcNow - observation.At <= TimeSpan.FromSeconds(15)
+            var status = observation != null && now - observation.At <= TimeSpan.FromSeconds(15)
                 ? observation.Status : null;
             var stopped = cluster.GoalState == DedicatedServerGoalState.Off && cluster.IsProvenStopped();
-            yield return new("cluster:" + cluster.UniqueName, cluster.UniqueName,
-                status?.Phase is Admin.ClusterPhase.Serving or Admin.ClusterPhase.Degraded,
+            var online = status?.Phase is Admin.ClusterPhase.Serving or Admin.ClusterPhase.Degraded;
+            yield return new("cluster:" + cluster.UniqueName, cluster.UniqueName, online,
                 status?.Counts.ConnectedClients ?? (stopped ? 0 : (int?)null),
                 status?.Phase.ToString() ?? (stopped ? "Stopped" : "Unavailable"),
                 status?.Health == Admin.AdminHealth.Unhealthy,
-                status?.Health == Admin.AdminHealth.Warning || status == null && !stopped);
+                status?.Health == Admin.AdminHealth.Warning || status == null && !stopped,
+                online ? FleetSummary.ClusterSimSpeed(status!, agents, now) : null);
         }
     }
 

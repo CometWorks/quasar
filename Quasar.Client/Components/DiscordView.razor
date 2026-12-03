@@ -44,15 +44,15 @@
                     </QuasarChip>
                 </div>
 
-                @if (!string.IsNullOrWhiteSpace(BotStatus.LastError))
+                @foreach (var problem in BotProblems)
                 {
-                    <QuasarInlineNotice Severity="QuasarSeverity.Error">
-                        @BotStatus.LastError
+                    <QuasarInlineNotice Severity="QuasarSeverity.Error" Role="alert">
+                        @problem
                     </QuasarInlineNotice>
                 }
 
                 <QuasarInlineNotice Severity="QuasarSeverity.Info" Dense="true">
-                    Create a Discord app and bot in the Developer Portal, copy the bot token here, enable Message Content Intent if using text commands, then invite the bot with <code>bot</code> and <code>applications.commands</code> scopes. Required permissions: View Channel, Send Messages, Read Message History, Attach Files, Embed Links, and Manage Channels (for <code>/faction-channel</code>).
+                    Create a Discord app and bot in the Developer Portal, copy the bot token here, and turn on Message Content Intent under Bot → Privileged Gateway Intents (also Server Members Intent when member tracking is on). Then invite the bot with <code>bot</code> and <code>applications.commands</code> scopes. Required permissions: View Channel, Send Messages, Read Message History, Attach Files, Embed Links, and Manage Channels (for <code>/faction-channel</code>).
                     <a href="https://docs.discord.com/developers/docs/getting-started" target="_blank">Bot setup</a>
                     ·
                     <a href="https://docs.discord.com/developers/platform/oauth2-and-permissions" target="_blank">OAuth2 permissions</a>
@@ -71,7 +71,7 @@
                                  Label="Guild ID" />
 
                 <QuasarCheckbox @bind-Value="_options.UseProxy" Label="Use system/environment proxy" />
-                <QuasarCheckbox @bind-Value="_options.TrackMembers" Label="Track member and role changes for player authentication" />
+                <QuasarCheckbox @bind-Value="_options.TrackMembers" Label="Track member and role changes for player authentication" Hint="Needs Server Members Intent under Bot → Privileged Gateway Intents in the Discord Developer Portal." />
                 <p class="quasar-muted">Member tracking requires the Server Members privileged intent in the Discord Developer Portal. Player authentication also checks membership periodically through the bot.</p>
                 <span class="quasar-text quasar-type-caption">Applies to Discord API requests and the gateway connection. Uses the proxy settings available to the Quasar process, including HTTPS_PROXY, HTTP_PROXY, ALL_PROXY, and NO_PROXY. Clear to connect directly. Saving reconnects the bot.</span>
 
@@ -112,6 +112,8 @@
                 <QuasarCheckbox @bind-Value="_options.Presence.ShowHealth" Label="Issues and warnings" Disabled="@(!_options.Presence.ShowActivity)" />
                 <QuasarCheckbox @bind-Value="_options.Presence.ShowServerNames" Label="Server names" Disabled="@(!_options.Presence.ShowActivity || _options.Presence.ShowServerStates)" />
                 <QuasarCheckbox @bind-Value="_options.Presence.ShowServerStates" Label="Server names and states" Disabled="@(!_options.Presence.ShowActivity)" />
+                <QuasarCheckbox @bind-Value="_options.Presence.ShowSimSpeed" Label="Sim speed (SS)" Disabled="@(!_options.Presence.ShowActivity)"
+                                Hint="Shows live speed for standalone servers and the average speed of each cluster's serving nodes." />
                 @{ var presencePreview = _preview; }
                 <span class="quasar-text quasar-type-caption">Preview: @presencePreview.Status · @(presencePreview.Activity is null ? "Activity hidden" : $"{presencePreview.ActivityType}: {presencePreview.Activity}")</span>
                 <span class="quasar-text quasar-type-caption">Discord limits activity text to 128 characters. Save bot settings to apply.</span>
@@ -680,17 +682,16 @@ else if (_loaded)
 
     private QuasarTone GetStatusColor()
     {
-        if (!string.IsNullOrWhiteSpace(BotStatus.LastError))
+        if (BotProblems.Length != 0)
             return QuasarTone.Error;
-
-        if (BotStatus.Enabled && BotStatus.IsRunning)
-            return QuasarTone.Success;
 
         if (!BotStatus.Enabled)
             return QuasarTone.Default;
 
-        return QuasarTone.Warning;
+        return BotStatus.Connected ? QuasarTone.Success : QuasarTone.Warning;
     }
+
+    private string[] BotProblems => BotStatus.Problems;
 
     private string GetStatusLabel()
     {

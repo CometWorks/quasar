@@ -29,7 +29,7 @@ internal static class QuasarDiscordDashboardOperations
             var status = scope.GetRequiredService<DiscordBotService>().GetStatus();
             var options = scope.GetRequiredService<DiscordOptionsCatalog>().GetOptions();
             options.BotToken = "";
-            if (!editor) status = new() { Enabled = status.Enabled, IsRunning = status.IsRunning, StateText = status.StateText };
+            if (!editor) status = new() { Enabled = status.Enabled, IsRunning = status.IsRunning, StateText = status.StateText, Connected = status.Connected };
             var targets = scope.GetRequiredService<DedicatedServerCatalog>().GetServers().Select(s => new DiscordTarget(s.UniqueName, s.UniqueName, s.DisplayName, false))
                 .Concat(scope.GetRequiredService<ClusterCatalog>().GetClusters().Where(c => caller.User.CanQueryCluster(c.UniqueName))
                     .Select(c => new DiscordTarget("cluster:" + c.UniqueName, c.UniqueName, (string.IsNullOrWhiteSpace(c.DisplayName) ? c.UniqueName : c.DisplayName) + " (cluster)", true))).ToArray();

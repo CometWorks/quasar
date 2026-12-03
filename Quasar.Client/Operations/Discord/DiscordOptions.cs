@@ -274,6 +274,8 @@ public sealed class DiscordPresenceOptions
     public bool ShowHealth { get; set; } = true;
     public bool ShowServerNames { get; set; }
     public bool ShowServerStates { get; set; }
+    /// <summary>Adds sim speed: live for a standalone server, averaged over the serving nodes of a cluster.</summary>
+    public bool ShowSimSpeed { get; set; }
 
     public bool Includes(string key) => AllServers || SelectedTargets.Contains(key, StringComparer.OrdinalIgnoreCase);
 
@@ -289,6 +291,7 @@ public sealed class DiscordPresenceOptions
             ActivityType = Enum.IsDefined(value.ActivityType) ? value.ActivityType : DiscordPresenceActivity.Watching,
             ShowActivity = value.ShowActivity, ShowServerCount = value.ShowServerCount, ShowPlayerCount = value.ShowPlayerCount,
             ShowHealth = value.ShowHealth, ShowServerNames = value.ShowServerNames, ShowServerStates = value.ShowServerStates,
+            ShowSimSpeed = value.ShowSimSpeed,
         };
     }
 }

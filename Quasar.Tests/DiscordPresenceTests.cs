@@ -46,6 +46,28 @@ public sealed class DiscordPresenceTests
         Assert.Equal(UserStatus.DoNotDisturb, result.Status);
     }
 
+    [Fact]
+    public void SimSpeedIsShownAloneForOneServerAndPerServerOtherwise()
+    {
+        DiscordPresenceServer[] servers =
+        [
+            new("alpha", "Alpha", true, 3, "Running", SimSpeed: 0.987),
+            new("cluster:beta", "Beta", true, 8, "Serving", SimSpeed: 0.75),
+            new("private", "Private", false, 5, "Stopped"),
+        ];
+        var counts = new DiscordPresenceOptions { ShowSimSpeed = true, ShowHealth = false };
+        Assert.Equal("1/1 servers online, 3 players, SS 0.99",
+            DiscordPresence.Build(new() { AllServers = false, SelectedTargets = ["alpha"], ShowSimSpeed = true }, servers).Activity);
+        Assert.Equal("2/3 servers online, 16 players, Alpha SS 0.99, Beta SS 0.75", DiscordPresence.Build(counts, servers).Activity);
+        Assert.Equal("Alpha: Running SS 0.99, Beta: Serving SS 0.75, Private: Stopped", DiscordPresence.Build(new() { ShowServerCount = false,
+            ShowPlayerCount = false, ShowHealth = false, ShowServerStates = true, ShowSimSpeed = true }, servers).Activity);
+        Assert.Equal("Alpha, Beta, Private", DiscordPresence.Build(new() { ShowServerCount = false, ShowPlayerCount = false,
+            ShowServerNames = true }, servers).Activity);
+        Assert.Null(DiscordPresence.Build(new() { AllServers = false, SelectedTargets = ["private"], ShowServerCount = false,
+            ShowPlayerCount = false, ShowSimSpeed = true }, servers).Activity);
+        Assert.True(DiscordPresenceOptions.Normalize(new() { ShowSimSpeed = true }).ShowSimSpeed);
+    }
+
     [Theory]
     [InlineData(DiscordPresenceStatus.Online, UserStatus.Online)]
     [InlineData(DiscordPresenceStatus.Idle, UserStatus.Idle)]
@@ -72,12 +94,16 @@ public sealed class DiscordPresenceTests
     {
         var server = new DedicatedServerRuntimeSnapshot { UniqueName = "alpha", State = DedicatedServerProcessState.Running };
         var agent = new AgentRuntimeState { IsConnected = true, LastSnapshotReceivedUtc = DateTimeOffset.UtcNow,
-            Snapshot = new AgentSnapshot { UniqueName = "alpha", Metrics = new() { PlayersOnline = 3 } } };
+            Snapshot = new AgentSnapshot { UniqueName = "alpha", IsRunning = true, Metrics = new() { PlayersOnline = 3, SimSpeed = 0.875f } } };
         var cluster = new AgentRuntimeState { IsConnected = true, LastSnapshotReceivedUtc = DateTimeOffset.UtcNow,
             Snapshot = new AgentSnapshot { UniqueName = "alpha", ClusterMode = true, Metrics = new() { PlayersOnline = 99 } } };
-        Assert.Equal(3, DiscordPresence.Standalone([server], [agent, cluster]).Single().Players);
+        var live = DiscordPresence.Standalone([server], [agent, cluster]).Single();
+        Assert.Equal(3, live.Players);
+        Assert.Equal(0.875, live.SimSpeed);
         agent.LastSnapshotReceivedUtc = DateTimeOffset.UtcNow.AddMinutes(-1);
-        Assert.Null(DiscordPresence.Standalone([server], [agent, cluster]).Single().Players);
+        var stale = DiscordPresence.Standalone([server], [agent, cluster]).Single();
+        Assert.Null(stale.Players);
+        Assert.Null(stale.SimSpeed);
     }
 
     [Fact]
@@ -86,8 +112,9 @@ public sealed class DiscordPresenceTests
         var old = DiscordOptions.Normalize(JsonSerializer.Deserialize<DiscordOptions>("{}"));
         Assert.True(old.Presence.AllServers);
         Assert.True(old.Presence.ShowActivity);
+        Assert.False(old.Presence.ShowSimSpeed);
         var options = new DiscordOptions { Presence = new() { AllServers = false, SelectedTargets = ["alpha", "cluster:beta"],
-            Status = DiscordPresenceStatus.Idle, ShowPlayerCount = false } };
+            Status = DiscordPresenceStatus.Idle, ShowPlayerCount = false, ShowSimSpeed = true } };
         var copy = DiscordOptions.Normalize(JsonSerializer.Deserialize<DiscordOptions>(JsonSerializer.Serialize(options)));
         copy.Presence.SelectedTargets.Clear();
         Assert.Equal(2, options.Presence.SelectedTargets.Count);
@@ -96,6 +123,8 @@ public sealed class DiscordPresenceTests
         Assert.Equal(2, options.Presence.SelectedTargets.Count);
         Assert.Equal(DiscordPresenceStatus.Idle, copy.Presence.Status);
         Assert.False(copy.Presence.ShowPlayerCount);
+        Assert.True(copy.Presence.ShowSimSpeed);
+        Assert.True(clone.Presence.ShowSimSpeed);
     }
 
     [Fact]

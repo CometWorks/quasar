@@ -34,6 +34,15 @@ public sealed class DiscordBotService : IHostedService, IDisposable
     private DiscordPresenceSnapshot? _lastPresence;
     private DateTimeOffset _nextPresenceUpdateUtc;
     private bool _statusReady;
+    private string _gatewayProblem = string.Empty;
+    private DateTimeOffset? _disconnectedSinceUtc;
+    private long _generation;
+
+    internal const string TokenRejectedMessage =
+        "Discord rejected the bot token. In the Discord Developer Portal, open the bot's application, choose Bot → Reset Token, and save the new token here.";
+    private static readonly TimeSpan MissingIntentsRetry = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan RefusedIntentsRetry = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan DisconnectedGrace = TimeSpan.FromMinutes(1);
 
     public DiscordBotService(
         DiscordOptionsCatalog optionsCatalog,
@@ -107,14 +116,21 @@ public sealed class DiscordBotService : IHostedService, IDisposable
         DiscordSocketClient? client;
         string stateText;
         string lastError;
+        string gatewayProblem;
+        DateTimeOffset? disconnectedSince;
+        bool ready;
 
         lock (_sync)
         {
             client = _client;
             stateText = _stateText;
             lastError = _lastError;
+            gatewayProblem = _gatewayProblem;
+            disconnectedSince = _disconnectedSinceUtc;
+            ready = _statusReady;
         }
 
+        bool connected = client?.ConnectionState == ConnectionState.Connected;
         return new DiscordBotStatusSnapshot
         {
             Enabled = options.Enabled,
@@ -123,7 +139,61 @@ public sealed class DiscordBotService : IHostedService, IDisposable
             StateText = client is null ? stateText : client.ConnectionState.ToString(),
             LastError = lastError,
             IsRunning = client is not null,
+            Connected = connected,
+            Problems = options.Enabled
+                ? CollectProblems(lastError, gatewayProblem, client is not null, connected,
+                    connected && ready && options.GuildId != 0 && client!.GetGuild(options.GuildId) is null ? options.GuildId : null,
+                    disconnectedSince, DateTimeOffset.UtcNow)
+                : [],
         };
+    }
+
+    internal static string[] CollectProblems(string lastError, string gatewayProblem, bool running, bool connected, ulong? missingGuild,
+        DateTimeOffset? disconnectedSince, DateTimeOffset now)
+    {
+        var problems = new List<string>();
+        if (lastError.Length != 0) problems.Add(lastError);
+        if (gatewayProblem.Length != 0 && gatewayProblem != lastError) problems.Add(gatewayProblem);
+        if (missingGuild is { } guild)
+            problems.Add($"The bot is not a member of the Discord server {guild}. Invite it with the bot and applications.commands scopes, or check the Discord server ID.");
+        if (problems.Count == 0 && running && !connected && disconnectedSince is { } since && now - since >= DisconnectedGrace)
+            problems.Add($"The bot has not been connected to Discord since {since.UtcDateTime:yyyy-MM-dd HH:mm} UTC. It keeps retrying. Console logs show why.");
+        return problems.ToArray();
+    }
+
+    /// <summary>The privileged intents the bot asks Discord for with these settings.</summary>
+    internal static string[] RequestedPrivilegedIntents(DiscordOptions options) =>
+        options.TrackMembers ? ["Message Content Intent", "Server Members Intent"] : ["Message Content Intent"];
+
+    /// <summary>The requested privileged intents the application's flags do not enable.</summary>
+    internal static string[] MissingIntents(ApplicationFlags flags, DiscordOptions options)
+    {
+        var missing = new List<string>();
+        if ((flags & (ApplicationFlags.GatewayMessageContent | ApplicationFlags.GatewayMessageContentLimited)) == 0)
+            missing.Add("Message Content Intent");
+        if (options.TrackMembers && (flags & (ApplicationFlags.GatewayGuildMembers | ApplicationFlags.GatewayGuildMembersLimited)) == 0)
+            missing.Add("Server Members Intent");
+        return missing.ToArray();
+    }
+
+    internal static string MissingIntentsMessage(IReadOnlyList<string> intents) =>
+        $"Discord has not enabled {Join(intents)} for this bot. In the Discord Developer Portal, open the bot's application, go to Bot → Privileged Gateway Intents, "
+        + $"turn {(intents.Count == 1 ? "it" : "them")} on and save. Quasar checks again every minute and connects once {(intents.Count == 1 ? "it is" : "they are")} on.";
+
+    internal static string RefusedIntentsMessage(DiscordOptions options) =>
+        $"Discord refused the bot's privileged intents ({Join(RequestedPrivilegedIntents(options))}). Turn them on under Bot → Privileged Gateway Intents in the Discord Developer Portal; "
+        + "a bot in 100 or more servers also needs Discord's approval. Quasar retries every 10 minutes. Save the Discord settings to retry now.";
+
+    private static string Join(IReadOnlyList<string> items) =>
+        items.Count <= 1 ? string.Concat(items) : string.Join(", ", items.Take(items.Count - 1)) + " and " + items[^1];
+
+    /// <summary>The Discord gateway close code in an exception chain, such as 4014 for disallowed intents.</summary>
+    internal static int? CloseCode(Exception? error)
+    {
+        for (var current = error; current is not null; current = current.InnerException)
+            if (current is global::Discord.Net.WebSocketClosedException closed)
+                return closed.CloseCode;
+        return null;
     }
 
     private void HandleOptionsChanged()
@@ -201,12 +271,16 @@ public sealed class DiscordBotService : IHostedService, IDisposable
         }
     }
 
-    private async Task TryRestartBotAsync(CancellationToken cancellationToken)
+    private async Task TryRestartBotAsync(CancellationToken cancellationToken, long? expectedGeneration = null)
     {
         await _restartGate.WaitAsync(cancellationToken);
 
         try
         {
+            if (_shutdown.IsCancellationRequested || expectedGeneration is { } expected && expected != _generation)
+                return;
+            // A newer start makes every retry scheduled before it obsolete.
+            long generation = ++_generation;
             await StopBotCoreAsync(cancellationToken);
 
             var options = _optionsCatalog.GetOptions();
@@ -229,18 +303,27 @@ public sealed class DiscordBotService : IHostedService, IDisposable
             client.MessageReceived += _commandRouter.HandleAsync;
             client.InteractionCreated += _commandRouter.HandleInteractionAsync;
             client.Ready += HandleClientReadyAsync;
+            client.Connected += () => HandleClientConnectedAsync(client);
+            client.Disconnected += error => HandleClientDisconnectedAsync(client, options, generation, error);
 
             try
             {
-                SetState("Starting", string.Empty);
+                // Keep the last problem visible while a retry starts, so a status poll never sees a healthy gap.
+                lock (_sync) _stateText = "Starting";
+                Changed?.Invoke();
 
                 lock (_sync)
                 {
                     _client = client;
                     _botLifetime = botLifetime;
+                    _disconnectedSinceUtc = DateTimeOffset.UtcNow;
                 }
 
                 await client.LoginAsync(TokenType.Bot, options.BotToken);
+                // Discord closes the gateway with 4014 when a requested privileged intent is off, and Discord.Net
+                // then stops reconnecting. The application flags name the missing intents before that happens.
+                if (await MissingIntentsAsync(client, options, botLifetime.Token) is { Length: > 0 } missing)
+                    throw new DiscordSetupException(MissingIntentsMessage(missing), "Missing intents", MissingIntentsRetry);
                 await client.StartAsync();
 
                 _chatRelayService.Reset();
@@ -288,14 +371,93 @@ public sealed class DiscordBotService : IHostedService, IDisposable
                 client.Dispose();
                 botLifetime.Dispose();
 
-                _logger.LogError(exception, "Failed starting Discord bot.");
-                SetState("Faulted", exception.Message);
+                if (exception is DiscordSetupException setup)
+                {
+                    _logger.LogWarning("Discord bot not started: {Problem}", setup.Message);
+                    SetState(setup.State, setup.Message);
+                    ScheduleRetry(setup.RetryAfter, generation);
+                }
+                else if (exception is global::Discord.Net.HttpException { HttpCode: System.Net.HttpStatusCode.Unauthorized })
+                {
+                    _logger.LogWarning("Discord bot not started: Discord rejected the bot token.");
+                    SetState("Faulted", TokenRejectedMessage);
+                }
+                else
+                {
+                    _logger.LogError(exception, "Failed starting Discord bot.");
+                    SetState("Faulted", exception.Message);
+                }
             }
         }
         finally
         {
             _restartGate.Release();
         }
+    }
+
+    private sealed class DiscordSetupException(string message, string state, TimeSpan retryAfter) : Exception(message)
+    {
+        public string State { get; } = state;
+        public TimeSpan RetryAfter { get; } = retryAfter;
+    }
+
+    /// <summary>The requested privileged intents the bot's application does not enable, or none when the check fails
+    /// (the gateway then reports a refusal itself).</summary>
+    private async Task<string[]> MissingIntentsAsync(DiscordSocketClient client, DiscordOptions options, CancellationToken token)
+    {
+        try
+        {
+            var application = await client.GetApplicationInfoAsync(new RequestOptions { CancelToken = token, Timeout = 10000, RetryMode = RetryMode.AlwaysFail });
+            return MissingIntents(application.Flags, options);
+        }
+        catch (Exception error) when (error is global::Discord.Net.HttpException or global::Discord.Net.RateLimitedException or HttpRequestException or TimeoutException
+            || error is OperationCanceledException && !token.IsCancellationRequested)
+        {
+            _logger.LogDebug(error, "Could not read the Discord application's intent settings.");
+            return [];
+        }
+    }
+
+    /// <summary>Starts the bot again after <paramref name="delay"/> unless another start or a stop came first.</summary>
+    private void ScheduleRetry(TimeSpan delay, long generation) => _ = Task.Run(async () =>
+    {
+        try { await Task.Delay(delay, _shutdown.Token); }
+        catch (OperationCanceledException) { return; }
+        catch (ObjectDisposedException) { return; }
+        if (!_shutdown.IsCancellationRequested)
+            await TryRestartBotAsync(CancellationToken.None, generation);
+    });
+
+    private Task HandleClientConnectedAsync(DiscordSocketClient client)
+    {
+        lock (_sync)
+        {
+            if (!ReferenceEquals(_client, client)) return Task.CompletedTask;
+            _disconnectedSinceUtc = null;
+            _gatewayProblem = string.Empty;
+        }
+        Changed?.Invoke();
+        return Task.CompletedTask;
+    }
+
+    private Task HandleClientDisconnectedAsync(DiscordSocketClient client, DiscordOptions options, long generation, Exception? error)
+    {
+        int? code = CloseCode(error);
+        lock (_sync)
+        {
+            if (!ReferenceEquals(_client, client)) return Task.CompletedTask;
+            _disconnectedSinceUtc ??= DateTimeOffset.UtcNow;
+            if (code == 4014) _gatewayProblem = RefusedIntentsMessage(options);
+            else if (code == 4004) _gatewayProblem = TokenRejectedMessage;
+        }
+        if (code == 4014)
+        {
+            // Discord.Net gives up after 4014; the intents may be switched on later.
+            _logger.LogWarning("Discord refused the bot's privileged intents (close 4014). Retrying in {Minutes} minutes.", RefusedIntentsRetry.TotalMinutes);
+            ScheduleRetry(RefusedIntentsRetry, generation);
+        }
+        Changed?.Invoke();
+        return Task.CompletedTask;
     }
 
     internal static DiscordSocketConfig CreateSocketConfig(DiscordOptions options) => new()
@@ -320,6 +482,8 @@ public sealed class DiscordBotService : IHostedService, IDisposable
             _lastPresence = null;
             _nextPresenceUpdateUtc = DateTimeOffset.MinValue;
             _statusReady = false;
+            _gatewayProblem = string.Empty;
+            _disconnectedSinceUtc = null;
             _statusRelayService.Reset();
         }
 
@@ -490,7 +654,6 @@ public sealed class DiscordBotService : IHostedService, IDisposable
             _stateText = stateText;
             _lastError = lastError;
         }
-
         Changed?.Invoke();
     }
 
