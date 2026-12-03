@@ -278,5 +278,5 @@ Before the prepared-inputs checkpoint exists, resume also re-checks the PluginSd
 - `Quasar/Services/ClusterSteamClientLibrary.cs`
 - `Quasar/Services/ClusterWorkshopModStager.cs`
 - `Quasar/Program.cs`
-- `Quasar.Client/UiPlugins/QuasarOperationLoader.razor`
+- `Quasar.Ui.Abstractions/Components/Feedback/QuasarOperationLoader.razor`
 - `Quasar/wwwroot/quasar-ui.css`

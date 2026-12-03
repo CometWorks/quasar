@@ -48,3 +48,10 @@ Gateways advertising `lobbyMove=v1` accept a destination for an existing grid.
 (SE-2095) byte for byte, SHA-256 `317426c8e890c52c25de866bb13cfb59dfaca6cdcaa9232fc26ee67c6e9fbadf`. `AdminContract.cs`
 adds the three roll operations and the optional `NodePlan.Revision`. The branch has no merged upstream commit yet;
 pin it here once it is merged. Quasar discovers support through `roll=v1`.
+
+## Player access grace contract 0.15.0
+
+`PlayerAccessContract.cs` adds the optional `KickDelaySeconds` field. It matches
+the companion Cluster implementation at `d5d4e102a8c22cfdd3ff3a4e03527ed7470c2e57`.
+Its SHA-256 is `2bdd87706ed7fa250382e82d5bd15320f8103755a0db17b6963e5183e8af4623`.
+Quasar discovers the delay through `playerAccessGrace=v1` and guest admission through `playerAccessLobby=v1`.

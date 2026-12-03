@@ -486,7 +486,7 @@ collisions, limits and the required Magnetar version.
 - `Quasar/Services/ClusterOverview.cs`
 - `Quasar/Services/ClusterCommandService.cs`
 - `Quasar/Services/ClusterReconciler.cs`
-- `Quasar.Client/UiPlugins/QuasarOperationLoader.razor`
+- `Quasar.Ui.Abstractions/Components/Feedback/QuasarOperationLoader.razor`
 - `Quasar.Client/Layout/QuasarControlDialog.razor`
 - `Quasar.Agent/SupervisedLifecycle.cs`
 - `Shared/Updates/QuasarServiceInstallation.cs`

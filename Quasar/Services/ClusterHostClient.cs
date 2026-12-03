@@ -68,7 +68,7 @@ public sealed partial class ClusterHostClient
     {
         var settings = _playerAccess?.GetSettings();
         var policy = settings?.Policies.SingleOrDefault(p => p.Target == "cluster:" + clusterId);
-        return policy is null ? null : new(settings!.Revision, policy.Enabled, policy.Enabled && policy.Whitelist);
+        return policy is null ? null : new(settings!.Revision, policy.Enabled, policy.Enabled);
     }
 
     // Persist before publishing decisions, without changing process goals or recovery settings.

@@ -35,7 +35,7 @@ public sealed class PlayerAccessTests : IDisposable
         var settings = catalog.GetSettings();
         Assert.Equal(42, settings.Revision);
         var policy = Assert.Single(settings.Policies);
-        Assert.True(policy.Whitelist);
+        Assert.True(policy.Enabled);
         await catalog.AuthorizeAsync(policy, "another-link", default);
         await catalog.SaveSettingsAsync(settings);
         await Assert.ThrowsAsync<InvalidOperationException>(() => catalog.SaveSettingsAsync(settings));
@@ -47,6 +47,74 @@ public sealed class PlayerAccessTests : IDisposable
         var stored = document.RootElement.GetProperty("settings");
         Assert.Equal(new[] { "policies", "revision" }, stored.EnumerateObject().Select(p => p.Name).Order());
         if (!OperatingSystem.IsWindows()) Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(path));
+    }
+
+    [Fact]
+    public async Task EnabledLegacyPolicyMigratesToWhitelistWithANewRevision()
+    {
+        Directory.CreateDirectory(directory);
+        var path = Path.Combine(directory, "player-access.json");
+        await File.WriteAllTextAsync(path, """
+            {
+              "settings": {
+                "revision": 42,
+                "policies": [
+                  { "target": "cluster:alpha", "guildId": 77, "enabled": true, "whitelist": false },
+                  { "target": "server:beta", "enabled": false, "whitelist": true }
+                ]
+              },
+              "authorizations": [{ "target": "cluster:alpha", "authenticationId": "existing-link" }]
+            }
+            """);
+
+        var catalog = new PlayerAccessCatalog(path);
+        var settings = catalog.GetSettings();
+        Assert.True(settings.Revision > 42);
+        Assert.True(settings.Policies[0].Enabled);
+        Assert.False(settings.Policies[1].Enabled);
+        Assert.True(catalog.IsAuthorized("cluster:alpha", "existing-link"));
+        Assert.Equal(settings.Revision, new PlayerAccessCatalog(path).GetSettings().Revision);
+        using var document = JsonDocument.Parse(await File.ReadAllTextAsync(path));
+        var policies = document.RootElement.GetProperty("settings").GetProperty("policies");
+        Assert.True(policies[0].GetProperty("whitelist").GetBoolean());
+        Assert.False(policies[1].GetProperty("whitelist").GetBoolean());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AccessToggleControlsStandaloneAdmission(bool enabled)
+    {
+        var links = new QuasarPlayerLinks(Path.Combine(directory, "links.json"));
+        var access = new PlayerAccessService(null!, links, null!, null!, null!);
+        var snapshot = await access.BuildAsync(new()
+        {
+            Target = "server:alpha", Enabled = enabled, AllowedSteamIds = [Steam],
+        }, 42, default);
+
+        Assert.Equal(enabled, snapshot.Enabled);
+        Assert.Equal(enabled, snapshot.Whitelist);
+        Assert.True(PlayerAccessEnforcement.Allows(snapshot, snapshot.Whitelist, ulong.Parse(Steam), snapshot.IssuedAt));
+        Assert.Equal(!enabled, PlayerAccessEnforcement.Allows(snapshot, snapshot.Whitelist, 999, snapshot.IssuedAt));
+    }
+
+    [Fact]
+    public async Task ClusterKickDelayDefaultsAndRoundTripsWithinTheSupportedRange()
+    {
+        var path = Path.Combine(directory, "access.json");
+        var catalog = new PlayerAccessCatalog(path);
+        var settings = new PlayerAccessSettings { Policies = [new() { Target = "cluster:alpha" }] };
+        var policy = Assert.Single(settings.Policies);
+        Assert.Equal(30, policy.KickDelaySeconds);
+        policy.KickDelaySeconds = 45;
+        await catalog.SaveSettingsAsync(settings);
+        var loaded = new PlayerAccessCatalog(path).GetSettings();
+        var savedPolicy = Assert.Single(loaded.Policies);
+        Assert.Equal(45, savedPolicy.KickDelaySeconds);
+        savedPolicy.KickDelaySeconds = 0;
+        await Assert.ThrowsAsync<ArgumentException>(() => catalog.SaveSettingsAsync(loaded));
+        savedPolicy.KickDelaySeconds = 301;
+        await Assert.ThrowsAsync<ArgumentException>(() => catalog.SaveSettingsAsync(loaded));
     }
 
     [Fact]

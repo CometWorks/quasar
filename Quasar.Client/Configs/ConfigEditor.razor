@@ -294,8 +294,8 @@ else
                                         </SummaryContent>
                                         <ChildContent>
                                             <div class="config-option-grid quasar-mt-2">
-                                                <QuasarTooltip Class="config-option-cell" Text="@(GetAccessTooltipText("Limits joining to members of one Steam group. Use 0 to disable the group whitelist."))">
-                                                        <QuasarNumberField T="ulong" Min="0" Value="_editor.RootSettings.GroupId" ValueChanged="SetGroupId" Label="Whitelist group ID" Hint="Dedicated server supports one group ID here. Use 0 to disable." Id="@AccessGroupIdAnchorId"/>
+                                                <QuasarTooltip Class="config-option-cell" Text="@(GetAccessTooltipText("Applies the dedicated server's Steam group restriction to servers using this profile."))">
+                                                        <QuasarNumberField T="ulong" Min="0" Value="_editor.RootSettings.GroupId" ValueChanged="SetGroupId" Label="Whitelist group ID" Hint="Native Steam group restriction. Use 0 to disable it. Manage the Discord whitelist under Server access." Id="@AccessGroupIdAnchorId"/>
                                                     
                                                 </QuasarTooltip>
                                                 <QuasarTooltip Class="config-option-cell" Text="@(GetAccessTooltipText("Steam IDs that receive administrator rights on this server."))">

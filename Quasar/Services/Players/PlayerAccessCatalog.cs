@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Magnetar.Protocol.Runtime;
 using Quasar.Services.Auth;
 
@@ -21,9 +22,22 @@ public sealed class PlayerAccessCatalog
     internal PlayerAccessCatalog(string path)
     {
         this.path = path;
-        file = File.Exists(path) ? JsonSerializer.Deserialize<AccessFile>(File.ReadAllText(path), Json)
-            ?? throw new InvalidDataException("Player access settings are damaged.") : new();
+        if (!File.Exists(path))
+        {
+            file = new();
+            return;
+        }
+
+        var stored = JsonNode.Parse(File.ReadAllText(path), new JsonNodeOptions { PropertyNameCaseInsensitive = true });
+        file = stored?.Deserialize<AccessFile>(Json) ?? throw new InvalidDataException("Player access settings are damaged.");
         Validate(file.Settings);
+        if (stored?["settings"]?["policies"] is JsonArray policies && policies.Any(policy =>
+            policy?["enabled"]?.GetValue<bool>() == true && policy["whitelist"]?.GetValue<bool>() != true))
+        {
+            // The Host rejects a different launch intent at the same revision.
+            file.Settings.Revision = NextRevision(file.Settings.Revision);
+            PersistAsync(file, CancellationToken.None).GetAwaiter().GetResult();
+        }
     }
 
     public event Action? Changed;
@@ -68,11 +82,20 @@ public sealed class PlayerAccessCatalog
             AccessFile next;
             lock (sync) next = Copy(file);
             change(next);
-            await AtomicFileWriter.WritePrivateTextAsync(path, JsonSerializer.Serialize(next, Json), token);
+            await PersistAsync(next, token);
             lock (sync) file = next;
         }
         finally { gate.Release(); }
         Changed?.Invoke();
+    }
+
+    private Task PersistAsync(AccessFile next, CancellationToken token)
+    {
+        var stored = JsonSerializer.SerializeToNode(next, Json)!;
+        // Keep the on-disk flag in sync so an older Quasar version still enforces the whitelist.
+        foreach (var policy in stored["settings"]!["policies"]!.AsArray())
+            policy!["whitelist"] = policy["enabled"]!.GetValue<bool>();
+        return AtomicFileWriter.WritePrivateTextAsync(path, stored.ToJsonString(Json), token);
     }
 
     internal static void Validate(PlayerAccessSettings settings)
@@ -89,6 +112,9 @@ public sealed class PlayerAccessCatalog
                 || policy.Promotions.Any(p => p.RoleId == 0 || p.Level is < 0 or > 4)
                 || policy.AllowedSteamIds.Any(s => !RbacConfigCatalog.IsSteamId64(s)))
                 throw new ArgumentException("Invalid player access policy, role, Steam ID or promotion level.");
+            if (policy.Target.StartsWith("cluster:", StringComparison.Ordinal)
+                && policy.KickDelaySeconds is < 1 or > CometWorks.ClusterGateway.AdminContract.V1.PlayerAccessPolicy.MaxKickDelaySeconds)
+                throw new ArgumentException("Cluster access kick delay must be between 1 and 300 seconds.");
         }
     }
 

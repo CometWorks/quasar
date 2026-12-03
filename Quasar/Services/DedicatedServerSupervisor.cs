@@ -1367,7 +1367,7 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
         var accessPolicy = accessSettings?.Policies.FirstOrDefault(p => p.Target == "server:" + definition.UniqueName);
         if (accessPolicy is not null)
         {
-            process.StartInfo.Environment["QUASAR_PLAYER_WHITELIST"] = accessPolicy.Enabled && accessPolicy.Whitelist ? "true" : "false";
+            process.StartInfo.Environment["QUASAR_PLAYER_WHITELIST"] = accessPolicy.Enabled ? "true" : "false";
             process.StartInfo.Environment["QUASAR_PLAYER_ACCESS_REVISION"] = accessSettings!.Revision.ToString(CultureInfo.InvariantCulture);
         }
         process.StartInfo.Environment["QUASAR_BASE_URL"] = _options.BaseUrl;

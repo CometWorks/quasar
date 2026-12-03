@@ -1,8 +1,7 @@
 # Player authentication
 
-Quasar authenticates players through Steam and Discord, can require authorization
-before joining a whitelist, assign role-based game promotions, and grant priority
-joining through reserved-slot access. The existing Agent enforces standalone
+Quasar's whitelist uses Steam and Discord authentication to authorize players
+and apply role-based promotions and priority joining. The existing Agent enforces standalone
 policies. Compatible cluster packages enforce admission at the Gateway and
 promotions at the World Authority. The feature is opt-in and grants no dashboard
 permissions. It contains no tokens, credits, purchases, other rewards or join queue.
@@ -26,13 +25,13 @@ permissions. It contains no tokens, credits, purchases, other rewards or join qu
    Quasar needs outbound HTTPS to `https://auth.se-servers.net` and its existing
    Discord bot connection. The Discord flow works with a private Quasar panel,
    without Nebula hosting, a public URL or per-panel OAuth credentials.
-4. Select a server or cluster. Configure whitelist, required roles, priority roles
+4. Select a server or cluster. Configure required roles, priority roles
    and promotion mappings using the roles loaded by Quasar's existing bot. Search
    the required and priority lists by role name or ID and select all that apply.
    The policy uses the bot's configured guild automatically. Saved roles remain
    visible by ID when the bot is offline or a role is unavailable. Put a recovery
    administrator's SteamID64 in the explicit Steam allowlist.
-5. Enable the policy, save, then open **Enforcement checks** on Access and check
+5. Turn on **Require player authorization (whitelist)**, save, then open **Enforcement checks** on Access and check
    **Refresh enforcement status**. Saving does
    not prove runtime acceptance. Older Agents and Gateways report an update
    requirement. Enable cluster access only with a compatible connected Gateway.
@@ -89,18 +88,22 @@ shows the verified Discord ID alongside the Steam and Discord names.
   one required role when roles are listed, and server authorization. An empty role
   list still requires membership. Explicit Steam allowlist entries bypass these
   whitelist requirements and provide recovery access without Discord.
-- Without whitelist, other players join normally. Role promotions and priority
-  still require authenticated eligibility and server authorization. Steam
-  allowlist members can receive these benefits after normal browser authorization.
+- The whitelist switch also controls Discord-based promotions and priority.
+  Steam allowlist members can receive these benefits after browser authorization.
 - The highest matching promotion wins: None, Scripter, Moderator, Space Master or
   Admin. Owner cannot be assigned or demoted by this feature.
 - Any priority role bypasses the normal player cap. It does not override bans,
-  kick cooldowns or the player whitelist. Native password and group restrictions
-  retain their normal game/Gateway behavior. No player is evicted to make room.
+  kick cooldowns or the player whitelist. Native passwords still apply.
+  No player is evicted to make room.
 - Role promotions overlay the manual baseline. Removing a grant restores that
   baseline. Explicit manual roles at least as high as an active grant become the
   baseline. Lower assignments through Quasar are rejected until the Discord
   mapping is lowered or removed. Existing manual reserved entries remain.
+
+On standalone servers, the assigned config profile's **Whitelist group ID**
+controls the native Steam group restriction. Use `0` for the Quasar whitelist
+alone. A nonzero group ID adds the native check even when Quasar has authorized
+the player. Changes to the config profile take effect on the next server start.
 
 ## Freshness, restarts and recovery
 
@@ -109,9 +112,22 @@ every 30 seconds. Membership-derived grants last at most two minutes, including
 during outages. Unknown membership differs from a confirmed departure or missing
 role. No network lookup runs on an admission path.
 
-A stale enabled whitelist denies new joins. Infrastructure outages alone do not
-mass-kick existing sessions; confirmed authorization removal can disconnect a
-player. Temporary promotions and priority grants expire. Bans remain authoritative.
+A stale enabled whitelist withholds ordinary world access from new joins. Infrastructure outages alone do not
+mass-kick existing sessions. Temporary promotions and priority grants expire.
+Bans remain authoritative.
+
+On a cluster, players waiting for whitelist authorization enter the existing lobby station
+automatically. They can walk, chat and interact inside its safe zone. The game node
+returns them if they cross the boundary and blocks teleporter departures until access is
+granted. Authorization lifts both restrictions during the same session.
+
+Set **Access kick delay (seconds)** under **Access → Server access**. If the lobby is
+unavailable, the Gateway waits this long before disconnecting the player. The default
+is 30 seconds and the range is 1 to 300. A lobby coming online or an access grant during
+the wait cancels the kick. The same rules apply after a confirmed revocation.
+Configure the station under **Cluster → Partitions → Lobby**. Update the Gateway and
+game nodes together. Worlds using MagnetarMod teleporter pads also need a mod version
+that supports departure checks.
 
 Standalone launch settings close a configured whitelist while the Agent waits for
 its first policy. A configured whitelist refuses startup if its admission hooks
@@ -151,8 +167,10 @@ policy first. Display name changes do not affect authorization.
 
 Private `player-access.json` stores policies and server authorizations. Quasar
 ignores settings from the retired panel-hosted linking flow and drops those
-fields the next time it writes the file. Existing policies and authorizations
-carry over. `player-links.json` stores proved identity pairs and authentication
+fields the next time it writes the file. Existing enabled policies now require
+authorization, including policies previously used only for promotions or
+priority access. Disabled policies stay off. Existing role mappings and
+authorizations carry over. `player-links.json` stores proved identity pairs and authentication
 IDs. Configure policies through **Access** before switching to headless mode.
 The bot can handle linking while the administrator UI is disabled.
 

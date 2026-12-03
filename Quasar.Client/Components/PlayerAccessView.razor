@@ -18,7 +18,7 @@
             <p>Discord server: <strong>@DiscordServerName</strong>. <a href="discord">Manage bot</a></p>
             @if (!BotConfigured)
             {
-                <QuasarInlineNotice Severity="QuasarSeverity.Warning" Variant="QuasarInlineNoticeVariant.Text">Enable Quasar's Discord bot and select its Discord server before enabling player authentication. You can save a disabled policy.</QuasarInlineNotice>
+                <QuasarInlineNotice Severity="QuasarSeverity.Warning" Variant="QuasarInlineNoticeVariant.Text">Enable Quasar's Discord bot and select its Discord server before enabling the whitelist. You can save a disabled policy.</QuasarInlineNotice>
             }
             @if (BotConfigured && _state.BotProblems is { Length: > 0 } problems)
             {
@@ -48,9 +48,14 @@
             }
             @if (_policy is not null)
             {
-                <QuasarCheckbox @bind-Value="_policy.Enabled" Label="Enable player authentication for this server" Disabled="@(!BotConfigured && !_policy.Enabled)" />
-                <QuasarCheckbox @bind-Value="_policy.Whitelist" Label="Require authorization before joining (whitelist)" />
-                <p>Without the whitelist, unlinked players can join; authenticated players can still receive role-based promotions and priority access. Existing bans, passwords and other access restrictions remain in force.</p>
+                <QuasarCheckbox @bind-Value="_policy.Enabled" Label="Require player authorization (whitelist)" Disabled="@(_busy || !BotConfigured && !_policy.Enabled)" />
+                @if (_selected.StartsWith("cluster:", StringComparison.Ordinal) && _policy.Enabled)
+                {
+                    <QuasarNumberField T="int" @bind-Value="_policy.KickDelaySeconds" Label="Access kick delay (seconds)"
+                                       Min="1" Max="@MaxKickDelaySeconds" Step="1" Disabled="_busy"
+                                       Hint="Players waiting for authorization can use the lobby. This delay applies when the lobby is unavailable." />
+                }
+                <p>This setting enables Steam and Discord authorization, role-based promotions, and priority access for the selected server or cluster.</p>
                 <QuasarTextField Multiline Lines="4" @bind-Value="_policy.Instructions" Label="Player instructions" MaxLength="5000" />
                 <div class="quasar-stack" @key="_policy">
                     <DiscordRolePicker Label="Required Discord roles" Roles="_guildRoles" @bind-Value="_policy.RequiredRoles" Disabled="_busy"
@@ -86,6 +91,7 @@
 }
 
 @code {
+    private static string MaxKickDelaySeconds => CometWorks.ClusterGateway.AdminContract.V1.PlayerAccessPolicy.MaxKickDelaySeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
     private AccessDashboard? _state;
     private PlayerAccessSettings _settings = new();
     private IReadOnlyList<AccessTarget> _targets = [];

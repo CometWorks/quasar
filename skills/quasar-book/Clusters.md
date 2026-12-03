@@ -122,6 +122,8 @@ Open **Cluster → Partitions → Lobby** on a Gateway with `lobbyAnchor=v1`. An
 
 On Gateways with `lobbyMove=v1`, choose **Move existing station**, enter its partition and grid ID, and enter the destination X, Y and Z in metres. Choose a site more than 101 km from every partition. Detach other grids, unlock landing gear, empty seats and clear characters from within 250 m of the station. **Move and set lobby** moves the same grid and waits for a save at the new location. The CLI equivalent is `Quasar cluster lobby-set NAME --move REVISION PARTITION GRID X Y Z --idempotency-key KEY`. If confirmation times out, check where the grid is before retrying.
 
+With the cluster whitelist enabled, this station receives players waiting for authorization. Guests can walk, chat and interact inside the safe zone. They gain access to pads and travel outside the zone when authorized. If the station is unavailable, the Gateway uses the delay configured under **Access → Server access**. See [Access control](AccessControl.md).
+
 To build a hall from a local blueprint, choose **Upload grid blueprint**, pick a `bp.sbc` containing one static grid (up to 1 MiB), and enter X, Y and Z in metres. Keep the station within 1 km of its pivot and choose a pivot over 101 km from other partition bounds. The cluster checks world bounds and block definitions. **Create and set lobby** places the station and waits for its save. Use **Refresh lobby** to see the operation and owning node. On an unconfirmed placement, inspect the grid ID in the error before trying a fresh upload. A successful replacement leaves the former station in the world. On Gateways with ordinary lobby offlining, **Partition offline** means the station is saved and awaits an ordinary wake trigger. Refreshing the lobby leaves it asleep. CLI commands are `Quasar cluster lobby NAME` and `Quasar cluster lobby-set NAME request.json --idempotency-key KEY`.
 
 ### Offline partitions and compensation
@@ -611,5 +613,5 @@ collisions, limits and the required Magnetar version.
 - `Magnetar.Protocol/Runtime/MagnetarPaths.cs`
 - `Quasar/Services/QuasarCommandAliases.cs`
 - `Quasar.Agent/CommandAliasConfiguration.cs`
-- `Quasar.Client/UiPlugins/QuasarOperationLoader.razor`
+- `Quasar.Ui.Abstractions/Components/Feedback/QuasarOperationLoader.razor`
 - `Quasar/wwwroot/quasar-ui.css`

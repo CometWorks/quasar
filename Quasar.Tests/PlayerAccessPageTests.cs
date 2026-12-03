@@ -118,6 +118,9 @@ public sealed class PlayerAccessPageTests : IDisposable
         Assert.Contains("Unavailable role (200)", page.Markup);
         Assert.Contains("Unavailable role (300)", page.Markup);
         Assert.Contains("/authorize", page.Markup);
+        Assert.Single(page.FindComponents<QuasarCheckbox>().Where(c => c.Instance.Label == "Require player authorization (whitelist)"));
+        Assert.DoesNotContain("Enable player authentication for this server", page.Markup);
+        Assert.DoesNotContain("Require authorization before joining (whitelist)", page.Markup);
         // Enforcement and player checks have their own tab.
         Assert.DoesNotContain("Check player authorization", page.FindComponents<QuasarTabPanel>().Single(c => c.Instance.Title == "Server access").Markup);
         await page.FindAll("[role=tab]").Single(tab => tab.TextContent.Trim() == "Enforcement checks").ClickAsync();
