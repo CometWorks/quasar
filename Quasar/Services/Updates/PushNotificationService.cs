@@ -126,8 +126,10 @@ public sealed class PushNotificationService(
     internal bool IsCurrent(UpdateNotice notice) => announcements.IsCurrent(notice);
 
     internal static UpdateNotice[] MergeAnnouncements(IEnumerable<UpdateNotice> existing, AnnouncementService announcements) =>
-        existing.Concat(announcements.GetNotices()).OrderByDescending(n => n.Severity switch
-            { "critical" => 2, "warning" => 1, _ => 0 }).ToArray();
+        BySeverity(existing.Concat(announcements.GetNotices()));
+
+    internal static UpdateNotice[] BySeverity(IEnumerable<UpdateNotice> notices) =>
+        notices.OrderByDescending(n => n.Severity switch { "critical" => 2, "warning" => 1, _ => 0 }).ToArray();
 
     private async Task<UpdateNotice[]> NoticesAsync(PushState state, string provider, string subject, ClaimsPrincipal user,
         CancellationToken token)

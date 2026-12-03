@@ -23,6 +23,6 @@ public sealed record PlayerPromotionMapping(ulong RoleId, int Level);
 public sealed record AccessTarget(string Key, string Name, string Enforcement);
 public sealed record AccessRole(string Id, string Name);
 public sealed record AccessDashboard(string Settings, string GuildId, bool Configured, bool GuildConnected, string GuildName, AccessRole[] Roles,
-    AccessTarget[] Targets);
+    AccessTarget[] Targets, string[]? BotProblems = null, bool MemberTracking = true);
 public sealed record AccessRow(string Steam, string Discord, string Reason, int Promotion, bool Priority, DateTimeOffset ExpiresAt);
 public sealed record LinkedPlayer(string SteamId, string DiscordUserId, bool Authenticated, DateTimeOffset LinkedAtUtc, string Name);

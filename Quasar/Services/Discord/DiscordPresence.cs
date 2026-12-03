@@ -1,10 +1,11 @@
+using System.Globalization;
 using Discord;
 using Quasar.Models;
 
 namespace Quasar.Services.Discord;
 
 internal sealed record DiscordPresenceServer(string Key, string Name, bool Online, int? Players,
-    string State, bool Issue = false, bool Warning = false);
+    string State, bool Issue = false, bool Warning = false, double? SimSpeed = null);
 internal readonly record struct DiscordPresenceSnapshot(UserStatus Status, string? Activity, ActivityType ActivityType);
 
 internal static class DiscordPresence
@@ -36,8 +37,15 @@ internal static class DiscordPresence
                 if (issues > 0) parts.Add($"{issues} issues");
                 if (warnings > 0) parts.Add($"{warnings} warnings");
             }
-            if (options.ShowServerStates) parts.AddRange(selected.Select(s => $"{s.Name}: {s.State}"));
-            else if (options.ShowServerNames) parts.AddRange(selected.Select(s => s.Name));
+            foreach (var server in selected)
+            {
+                var speed = options.ShowSimSpeed && server.SimSpeed is { } value
+                    ? "SS " + value.ToString("0.00", CultureInfo.InvariantCulture) : null;
+                var label = options.ShowServerStates ? $"{server.Name}: {server.State}"
+                    : options.ShowServerNames || speed != null && selected.Length > 1 ? server.Name : null;
+                if (label != null && speed != null) parts.Add($"{label} {speed}");
+                else if ((label ?? speed) is { } part) parts.Add(part);
+            }
         }
         var activity = string.Join(", ", parts);
         // Discord's activity limit is 128 UTF-16 code units; don't split a surrogate pair.
@@ -62,12 +70,14 @@ internal static class DiscordPresence
                 && a.UniqueNameKey.Equals(server.UniqueName, StringComparison.OrdinalIgnoreCase)
                 && DateTimeOffset.UtcNow - a.LastSnapshotReceivedUtc <= TimeSpan.FromSeconds(15)).ToArray();
             var online = server.State == DedicatedServerProcessState.Running;
-            int? players = matches.Length == 1 ? matches[0].Snapshot!.Metrics.PlayersOnline
-                : server.State == DedicatedServerProcessState.Stopped ? 0 : null;
+            var snapshot = matches.Length == 1 ? matches[0].Snapshot : null;
+            int? players = snapshot?.Metrics.PlayersOnline
+                ?? (server.State == DedicatedServerProcessState.Stopped ? 0 : null);
+            double? simSpeed = online && snapshot is { IsRunning: true } ? FleetSummary.SimSpeed(snapshot.Metrics) : null;
             yield return new(server.UniqueName, server.UniqueName, online, players, server.State.ToString(),
                 server.State is DedicatedServerProcessState.Crashed or DedicatedServerProcessState.Faulted
                     || server.HealthState == DedicatedServerHealthState.Unhealthy,
-                server.HealthState == DedicatedServerHealthState.Warning);
+                server.HealthState == DedicatedServerHealthState.Warning, simSpeed);
         }
     }
 }

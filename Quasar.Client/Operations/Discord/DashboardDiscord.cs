@@ -19,4 +19,10 @@ public sealed class DiscordBotStatusSnapshot
     public string StateText { get; init; } = string.Empty;
 
     public string LastError { get; init; } = string.Empty;
+
+    /// <summary>The bot holds a live gateway connection to Discord.</summary>
+    public bool Connected { get; init; }
+
+    /// <summary>Setup or connection problems an admin has to fix, most important first. Empty when healthy or disabled.</summary>
+    public string[] Problems { get; init; } = [];
 }

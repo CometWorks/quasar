@@ -26,7 +26,9 @@ can change this policy. Player authentication never grants dashboard roles.
 Configure the existing bot and guild on **Discord**. Enable its **Server Members**
 privileged intent in the Discord Developer Portal and Quasar's **Track member and
 role changes for player authentication** option. Without member tracking, bot REST
-checks normally refresh roles every 30 seconds.
+checks normally refresh roles every 30 seconds, and **Server access** shows a warning.
+**Server access** also shows bot setup and connection problems, such as a missing
+privileged intent, and links to the Discord settings.
 
 Players can link through the existing Quasar bot. Quasar needs outbound HTTPS to
 `https://auth.se-servers.net` and its Discord connection. The panel can stay
@@ -519,6 +521,7 @@ asset transfers continue through the tunnel. Each SDK operation checks current p
 - `Quasar/Services/Players/PlayerAccessService.cs`
 - `Quasar/Services/Players/DiscordPlayerRoles.cs`
 - `Quasar.Client/Components/PlayerAccessView.razor`
+- `Quasar/Services/Plugins/QuasarAccessDashboardOperations.cs`
 - `Quasar.Client/Components/PlayerAccessChecksView.razor`
 - `Quasar.Client/Components/DiscordRolePicker.razor`
 - `Quasar.Client/Components/AccessView.razor`
