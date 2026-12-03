@@ -580,7 +580,7 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
     {
         if (catalog.GetCluster(clusterId)?.PendingRestoreHash is not { } pending) return null;
         return operations.List(clusterId, "cluster.backup.prepare-restore")
-            .Where(o => o.State == ClusterOperationState.Succeeded && o.Result is not null)
+            .Where(o => o.State == ClusterOperationState.Succeeded).Select(operations.WithResult).Where(o => o.Result is not null)
             .Select(o => o.Result!.Value.Deserialize<ClusterRestoreRequest>(Json))
             .FirstOrDefault(r => r is not null && r.SnapshotId == snapshotId && RequestHash(r) == pending);
     }
