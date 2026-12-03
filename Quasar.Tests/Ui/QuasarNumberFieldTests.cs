@@ -1,3 +1,4 @@
+using System.Globalization;
 using Bunit;
 using Microsoft.AspNetCore.Components;
 using Quasar.Ui.Components;
@@ -7,23 +8,42 @@ namespace Quasar.Tests.Ui;
 
 public sealed class QuasarNumberFieldTests
 {
+    // A change whose committed text differs from the typed text (a clamp, a restored value) asks the page script to show the
+    // committed text in the same input, so these tests accept any script call.
+    private static BunitContext Loose()
+    {
+        var context = new BunitContext();
+        context.JSInterop.Mode = JSRuntimeMode.Loose;
+        return context;
+    }
+
     [Fact]
     public void ChangeParsesTheInvariantValue()
     {
-        var value = 1;
+        // The native number input reports an invariant number. Under a culture with a decimal comma and "." as the group
+        // separator, a culture-sensitive parse would read "1.5" as 15; the field must read 1.5.
+        var value = 0d;
+        var before = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = QuasarTestCultures.Get("de-DE");
+        try
+        {
+            using var context = Loose();
+            using var cut = Render<double>(context, value, next => value = next);
 
-        using var context = new BunitContext();
-        using var cut = Render<int>(context, value, next => value = next);
+            cut.Find("input").Change("1.5");
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = before;
+        }
 
-        cut.Find("input").Change("42");
-
-        Assert.Equal(42, value);
+        Assert.Equal(1.5, value);
     }
 
     [Fact]
     public void RendersNumericAttributes()
     {
-        using var context = new BunitContext();
+        using var context = Loose();
         using var cut = context.Render<QuasarNumberField<int>>(parameters => parameters
             .Add(p => p.Value, 5)
             .Add(p => p.Min, "1")
@@ -40,7 +60,7 @@ public sealed class QuasarNumberFieldTests
     [Fact]
     public void WholeNumberFieldMarksItselfAndStepsByOne()
     {
-        using var context = new BunitContext();
+        using var context = Loose();
         using var cut = context.Render<QuasarNumberField<int>>(parameters => parameters
             .Add(p => p.Value, 5));
 
@@ -53,7 +73,7 @@ public sealed class QuasarNumberFieldTests
     [Fact]
     public void WholeNumberFieldKeepsAStepTheCallerSets()
     {
-        using var context = new BunitContext();
+        using var context = Loose();
         using var cut = context.Render<QuasarNumberField<int>>(parameters => parameters
             .Add(p => p.Value, 5)
             .Add(p => p.Step, "10"));
@@ -64,36 +84,38 @@ public sealed class QuasarNumberFieldTests
     [Fact]
     public void EveryWholeNumberTypeIsMarked()
     {
-        Assert.True(IsMarkedWholeNumber<sbyte>());
-        Assert.True(IsMarkedWholeNumber<byte>());
-        Assert.True(IsMarkedWholeNumber<short>());
-        Assert.True(IsMarkedWholeNumber<ushort>());
-        Assert.True(IsMarkedWholeNumber<int>());
-        Assert.True(IsMarkedWholeNumber<uint>());
-        Assert.True(IsMarkedWholeNumber<long>());
-        Assert.True(IsMarkedWholeNumber<ulong>());
-        Assert.True(IsMarkedWholeNumber<int?>());
+        using var context = Loose();
+        Assert.True(IsMarkedWholeNumber<sbyte>(context));
+        Assert.True(IsMarkedWholeNumber<byte>(context));
+        Assert.True(IsMarkedWholeNumber<short>(context));
+        Assert.True(IsMarkedWholeNumber<ushort>(context));
+        Assert.True(IsMarkedWholeNumber<int>(context));
+        Assert.True(IsMarkedWholeNumber<uint>(context));
+        Assert.True(IsMarkedWholeNumber<long>(context));
+        Assert.True(IsMarkedWholeNumber<ulong>(context));
+        Assert.True(IsMarkedWholeNumber<int?>(context));
     }
 
     [Fact]
     public void DecimalTypesAreNotMarkedAndUseTheDecimalKeyboard()
     {
-        Assert.False(IsMarkedWholeNumber<float>());
-        Assert.False(IsMarkedWholeNumber<double>());
-        Assert.False(IsMarkedWholeNumber<decimal>());
-        Assert.False(IsMarkedWholeNumber<double?>());
+        using var context = Loose();
+        Assert.False(IsMarkedWholeNumber<float>(context));
+        Assert.False(IsMarkedWholeNumber<double>(context));
+        Assert.False(IsMarkedWholeNumber<decimal>(context));
+        Assert.False(IsMarkedWholeNumber<double?>(context));
 
-        using var context = new BunitContext();
         using var cut = context.Render<QuasarNumberField<double>>();
         var input = cut.Find("input");
-        Assert.Null(input.GetAttribute("step"));
+        // A decimal field steps from where it is: with no step attribute a browser would use 1 and snap 1.5 to a whole number.
+        Assert.Equal("any", input.GetAttribute("step"));
         Assert.Equal("decimal", input.GetAttribute("inputmode"));
     }
 
     [Fact]
     public void UnsignedTypeOrNonNegativeMinimumBlocksTheMinusSign()
     {
-        using var context = new BunitContext();
+        using var context = Loose();
 
         using var signed = context.Render<QuasarNumberField<int>>(parameters => parameters
             .Add(p => p.Value, 5)
@@ -115,7 +137,7 @@ public sealed class QuasarNumberFieldTests
     {
         var value = 7;
 
-        using var context = new BunitContext();
+        using var context = Loose();
         using var cut = Render<int>(context, value, next => value = next);
 
         cut.Find("input").Change("70.5");
@@ -129,7 +151,7 @@ public sealed class QuasarNumberFieldTests
     {
         var value = 10;
 
-        using var context = new BunitContext();
+        using var context = Loose();
         using var cut = context.Render<QuasarNumberField<int>>(parameters => parameters
             .Add(p => p.Value, value)
             .Add(p => p.ValueChanged, EventCallback.Factory.Create<int>(this, next => value = next))
@@ -148,7 +170,7 @@ public sealed class QuasarNumberFieldTests
     {
         var value = 7;
 
-        using var context = new BunitContext();
+        using var context = Loose();
         using var cut = Render<int>(context, value, next => value = next);
 
         cut.Find("input").Change(string.Empty);
@@ -162,7 +184,7 @@ public sealed class QuasarNumberFieldTests
     {
         int? value = 7;
 
-        using var context = new BunitContext();
+        using var context = Loose();
         using var cut = context.Render<QuasarNumberField<int?>>(parameters => parameters
             .Add(p => p.Value, value)
             .Add(p => p.ValueChanged, EventCallback.Factory.Create<int?>(this, next => value = next)));
@@ -173,11 +195,12 @@ public sealed class QuasarNumberFieldTests
     }
 
     [Fact]
-    public void ImmediateTypingKeepsAHalfTypedValueAndCommitsAfterAPause()
+    public async Task ImmediateTypingKeepsAHalfTypedValueAndCommitsAfterAPause()
     {
         var value = 5;
 
-        using var context = new BunitContext();
+        // The pause runs on a fake clock, so "nothing was committed" is checked after the pause really passed.
+        await using var context = QuasarFieldClock.Context(out var time);
         using var cut = context.Render<QuasarNumberField<int>>(parameters => parameters
             .Add(p => p.Value, value)
             .Add(p => p.ValueChanged, EventCallback.Factory.Create<int>(this, next => value = next))
@@ -185,14 +208,27 @@ public sealed class QuasarNumberFieldTests
             .Add(p => p.Min, "10"));
 
         // A half-typed "-" reads as empty and must neither reach the model nor
-        // rewrite the input.
-        cut.Find("input").Input(string.Empty);
+        // rewrite the input: the drawn value stays as it was.
+        await cut.Find("input").InputAsync(string.Empty);
+        time.Advance(TimeSpan.FromSeconds(1));
+        await QuasarFieldClock.DrainAsync(cut);
         Assert.Equal(5, value);
-        Assert.Equal(string.Empty, cut.Find("input").GetAttribute("value") ?? string.Empty);
+        Assert.Equal("5", cut.Find("input").GetAttribute("value"));
 
-        // A typed value commits after the pause, and is not clamped mid-typing.
-        cut.Find("input").Input("1");
-        Eventually.Until(() => value == 1, "the debounced commit");
+        // A value outside Min and Max is not committed while typing (it is clamped only by the change that ends the edit), and a
+        // value inside them commits after the pause.
+        await cut.Find("input").InputAsync("1");
+        time.Advance(TimeSpan.FromSeconds(1));
+        await QuasarFieldClock.DrainAsync(cut);
+        Assert.Equal(5, value);
+
+        await cut.Find("input").InputAsync("15");
+        time.Advance(TimeSpan.FromMilliseconds(299));
+        await QuasarFieldClock.DrainAsync(cut);
+        Assert.Equal(5, value);
+        time.Advance(TimeSpan.FromMilliseconds(1));
+        await QuasarFieldClock.SettleAsync(cut);
+        Assert.Equal(15, value);
     }
 
     [Fact]
@@ -200,7 +236,7 @@ public sealed class QuasarNumberFieldTests
     {
         var value = 50;
 
-        using var context = new BunitContext();
+        using var context = Loose();
         using var cut = context.Render<QuasarNumberField<int>>(parameters => parameters
             .Add(p => p.Value, value)
             .Add(p => p.ValueChanged, EventCallback.Factory.Create<int>(this, next => value = next))
@@ -216,7 +252,7 @@ public sealed class QuasarNumberFieldTests
     [Fact]
     public void NotImmediateRegistersNoInputHandler()
     {
-        using var context = new BunitContext();
+        using var context = Loose();
         using var cut = context.Render<QuasarNumberField<int>>(parameters => parameters
             .Add(p => p.Value, 5));
 
@@ -227,31 +263,42 @@ public sealed class QuasarNumberFieldTests
     [Fact]
     public void UnsupportedTypeFailsClearly()
     {
-        using var context = new BunitContext();
+        using var context = Loose();
 
         var exception = Assert.ThrowsAny<Exception>(() =>
-            context.Render<QuasarNumberField<string>>(parameters => parameters
-                .Add(p => p.Value, "x")));
+        {
+            using var cut = context.Render<QuasarNumberField<string>>(parameters => parameters
+                .Add(p => p.Value, "x"));
+        });
 
         Assert.Contains("not supported", exception.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]
-    public void RequiredNeverFailsForANonNullableType()
+    public async Task RequiredNeverFailsForANonNullableType()
     {
-        using var context = new BunitContext();
+        await using var context = Loose();
         using var cut = context.Render<QuasarNumberField<int>>(parameters => parameters
             .Add(p => p.Value, 0)
             .Add(p => p.Required, true));
 
-        cut.Find("input").TriggerEvent("onblur", new Microsoft.AspNetCore.Components.Web.FocusEventArgs());
+        await cut.Find("input").BlurAsync(new Microsoft.AspNetCore.Components.Web.FocusEventArgs());
+        await QuasarFieldClock.DrainAsync(cut);
 
         Assert.Empty(cut.FindAll(".quasar-input-error"));
+
+        // The control: the nullable twin with no value, blurred the same way, does show the required message, so the blur is
+        // wired and "no message" above is not "blur did nothing".
+        using var twin = context.Render<QuasarNumberField<int?>>(parameters => parameters
+            .Add(p => p.Value, null)
+            .Add(p => p.Required, true));
+
+        await twin.Find("input").BlurAsync(new Microsoft.AspNetCore.Components.Web.FocusEventArgs());
+        await twin.WaitForAssertionAsync(() => Assert.NotEmpty(twin.FindAll(".quasar-input-error")));
     }
 
-    private static bool IsMarkedWholeNumber<T>()
+    private static bool IsMarkedWholeNumber<T>(BunitContext context)
     {
-        using var context = new BunitContext();
         using var cut = context.Render<QuasarNumberField<T>>();
         return cut.Find("input").HasAttribute("data-quasar-integer");
     }

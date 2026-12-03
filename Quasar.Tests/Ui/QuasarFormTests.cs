@@ -10,28 +10,28 @@ public sealed class QuasarFormTests
     [Fact]
     public async Task CaptureBaselineReportsTheFormAsCleanAgain()
     {
-        var dirtyChanges = new List<bool>();
+        var dirtyChanges = new QuasarSyncList<bool>();
 
         await using var context = new BunitContext();
         using var cut = context.Render<QuasarForm>(parameters => parameters
             .Add(p => p.IsDirtyChanged, EventCallback.Factory.Create<bool>(this, dirtyChanges.Add))
             .Add(p => p.ChildContent, TextField()));
 
-        cut.Find("input").Change("edited");
-        await cut.WaitForAssertionAsync(() => Assert.Equal([true], dirtyChanges));
+        await cut.Find("input").ChangeAsync("edited");
+        await cut.WaitForAssertionAsync(() => Assert.Equal([true], dirtyChanges.Snapshot()));
         Assert.True(cut.Instance.IsDirty);
 
         // A save loads the new values and takes them as the baseline.
         await cut.InvokeAsync(cut.Instance.CaptureBaseline);
 
-        await cut.WaitForAssertionAsync(() => Assert.Equal([true, false], dirtyChanges));
+        await cut.WaitForAssertionAsync(() => Assert.Equal([true, false], dirtyChanges.Snapshot()));
         Assert.False(cut.Instance.IsDirty);
     }
 
     [Fact]
     public async Task ValidityChangesAreReported()
     {
-        var validChanges = new List<bool>();
+        var validChanges = new QuasarSyncList<bool>();
 
         await using var context = new BunitContext();
         using var cut = context.Render<QuasarForm>(parameters => parameters
@@ -43,10 +43,10 @@ public sealed class QuasarFormTests
         await cut.WaitForAssertionAsync(() =>
         {
             Assert.False(cut.Instance.IsValid);
-            Assert.Contains(false, validChanges);
+            Assert.Contains(false, validChanges.Snapshot());
         });
 
-        cut.Find("input").Change("now valid");
+        await cut.Find("input").ChangeAsync("now valid");
 
         await cut.WaitForAssertionAsync(() => Assert.True(cut.Instance.IsValid));
     }
@@ -54,7 +54,7 @@ public sealed class QuasarFormTests
     [Fact]
     public async Task EmptyRequiredFieldMakesTheFormInvalidWithoutAnyInteraction()
     {
-        var validChanges = new List<bool>();
+        var validChanges = new QuasarSyncList<bool>();
 
         await using var context = new BunitContext();
         using var cut = context.Render<QuasarForm>(parameters => parameters
@@ -64,7 +64,7 @@ public sealed class QuasarFormTests
         await cut.WaitForAssertionAsync(() =>
         {
             Assert.False(cut.Instance.IsValid);
-            Assert.Contains(false, validChanges);
+            Assert.Contains(false, validChanges.Snapshot());
         });
 
         // Nothing is shown on the untouched, empty field.
@@ -75,7 +75,7 @@ public sealed class QuasarFormTests
     [Fact]
     public async Task AddingAndRemovingAnInvalidFieldUpdatesTheFormValidity()
     {
-        var validChanges = new List<bool>();
+        var validChanges = new QuasarSyncList<bool>();
         var showRequired = false;
 
         RenderFragment Content() => builder =>
@@ -106,7 +106,7 @@ public sealed class QuasarFormTests
         await cut.WaitForAssertionAsync(() =>
         {
             Assert.False(cut.Instance.IsValid);
-            Assert.Equal(false, validChanges.LastOrDefault(true));
+            Assert.False(validChanges.Snapshot().LastOrDefault(true));
         });
 
         // The item is removed again, and the form must report valid without any other change.
@@ -116,14 +116,14 @@ public sealed class QuasarFormTests
         await cut.WaitForAssertionAsync(() =>
         {
             Assert.True(cut.Instance.IsValid);
-            Assert.True(validChanges[^1]);
+            Assert.True(validChanges[validChanges.Count - 1]);
         });
     }
 
     [Fact]
     public async Task DisabledRequiredFieldDoesNotBlockTheForm()
     {
-        var validChanges = new List<bool>();
+        var validChanges = new QuasarSyncList<bool>();
 
         await using var context = new BunitContext();
         using var cut = context.Render<QuasarForm>(parameters => parameters
@@ -138,11 +138,11 @@ public sealed class QuasarFormTests
 
         await cut.InvokeAsync(() => cut.Instance.ValidateAsync());
 
-        // Give any validation that would wrongly run a chance to report.
-        await Task.Delay(100);
+        // The required check answers at once; a report queued on the renderer would arrive within the drain.
+        await QuasarFieldClock.DrainAsync(cut);
 
         Assert.True(cut.Instance.IsValid);
-        Assert.DoesNotContain(false, validChanges);
+        Assert.DoesNotContain(false, validChanges.Snapshot());
     }
 
     [Fact]

@@ -1,0 +1,371 @@
+@namespace Quasar.Ui.Components
+@typeparam TValue where TValue : struct
+@inherits QuasarInputFieldBase<TValue?>
+@attribute [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+@using System.Globalization
+
+<div class="@FieldClass" aria-busy="@(IsValidating ? "true" : null)">
+    @if (!string.IsNullOrWhiteSpace(Label))
+    {
+        <label class="quasar-input-label" for="@FieldId">
+            @Label
+            @if (Required)
+            {
+                <span class="quasar-input-required" aria-hidden="true">*</span>
+                <span class="quasar-sr-only">@QuasarRequiredText.RequiredWord</span>
+            }
+        </label>
+    }
+
+    @Adorned(TemporalInput)
+
+    <QuasarFieldMessages Hint="@Hint" HintId="@HintId" MessagesId="@MessagesId" Errors="@Errors" Messages="@Messages" ShowMessages="@ShowMessages" Reserve="@ReserveMessages" />
+</div>
+
+@code {
+    internal override string? DrawnInputText => DrawnText;
+
+    // The browser can hand over a date that DateOnly cannot hold (a year above 9999 typed into the date input). It is reported as
+    // an error of the field, so the form is not valid while the old value is still the model's.
+    internal override bool ReportsInputErrors => true;
+
+    private TValue? _lastParameterValue;
+
+    private static string UnreadableMessage => IsDate ? "Enter a date with a year from 0001 to 9999." : "Enter a valid time.";
+
+    // These compare types, which the runtime folds to a constant, and keep no static state per
+    // closed generic type.
+    private static bool IsDate => typeof(TValue) == typeof(DateOnly);
+
+    private static bool IsTime => typeof(TValue) == typeof(TimeOnly);
+
+    private int _resetKey;
+
+    // True while the date range this field belongs to is invalid: the input is marked invalid too, though the message
+    // belongs to the range and is not drawn here.
+    private bool _outerInvalid;
+
+    // Called by the date range field that holds this one.
+    internal void SetOuterInvalid(bool invalid)
+    {
+        if (_outerInvalid == invalid)
+            return;
+
+        _outerInvalid = invalid;
+        StateHasChanged();
+    }
+
+    // True while an emptied field waits for the end of the edit. The input keeps drawing the text it drew before, so the
+    // render does not write an empty value into the browser's input and wipe the parts of the date the user is retyping.
+    private bool _clearHeld;
+    private string? _heldText;
+
+    // True while a complete value outside Min and Max waits for the end of the edit. It is not committed or redrawn while the
+    // user may still be typing (a day "1" on the way to "15" below Min); the end of the edit commits it raised or lowered.
+    private bool _rangeHeld;
+
+    /// <summary>
+    /// Earliest value the picker offers. A typed value before it is raised to it when the edit ends: when the field loses
+    /// focus, or when a validation such as the form's submit runs.
+    /// </summary>
+    [Parameter] public TValue? Min { get; set; }
+
+    /// <summary>
+    /// Latest value the picker offers. A typed value after it is lowered to it when the edit ends: when the field loses
+    /// focus, or when a validation such as the form's submit runs.
+    /// </summary>
+    [Parameter] public TValue? Max { get; set; }
+
+    /// <summary>
+    /// Time fields only: the step in seconds. A step that is not a multiple of 60 shows and keeps
+    /// seconds; the default shows hours and minutes. Values of zero or less are ignored.
+    /// </summary>
+    [Parameter] public int? StepSeconds { get; set; }
+
+    private bool ShowSeconds => IsTime && StepSeconds is { } step && step > 0 && step % 60 != 0;
+
+    private string InputTypeName => IsDate ? "date" : "time";
+
+    /// <inheritdoc />
+    protected override void OnInitialized()
+    {
+        if (!IsDate && !IsTime)
+        {
+            throw new InvalidOperationException(
+                $"QuasarTemporalField<{typeof(TValue).Name}> is not supported. Use QuasarDateField (DateOnly) or QuasarTimeField (TimeOnly).");
+        }
+
+        base.OnInitialized();
+    }
+
+    private RenderFragment? _temporalInput;
+
+    // Built once: the template reads the field's current state each time it is drawn, so one delegate serves every render.
+    private RenderFragment TemporalInput => _temporalInput ??=
+        @<input @key="_resetKey"
+                @attributes="AttributesWithoutStyle"
+                style="@JoinStyle(null)"
+                id="@FieldId"
+                type="@InputTypeName"
+                placeholder="@Placeholder"
+                disabled="@Disabled"
+                readonly="@ReadOnly"
+                min="@MinText"
+                max="@MaxText"
+                step="@StepText"
+                aria-invalid="@(Errors.Count > 0 || _outerInvalid ? "true" : null)"
+                aria-describedby="@DescribedBy"
+                value="@DrawnText"
+                @onchange="OnChangeAsync"
+                @onblur="OnFocusLostAsync" />;
+
+    // Once the held clear is committed (on blur or by a validation) the field draws its value again.
+    private string? DrawnText => _clearHeld && HasPendingEdit ? _heldText : ValueText;
+
+    /// <inheritdoc />
+    protected override Task ClearAsync()
+    {
+        SetInputError(null);
+        _clearHeld = false;
+        _rangeHeld = false;
+        _resetKey++;
+        return SetValueAsync(null);
+    }
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        base.OnParametersSet();
+
+        // A new value from the page makes an earlier typing mistake out of date.
+        if (!EqualityComparer<TValue?>.Default.Equals(Value, _lastParameterValue))
+        {
+            _lastParameterValue = Value;
+            SetInputError(null);
+        }
+    }
+
+    /// <inheritdoc />
+    protected override void OnPendingEditDropped()
+    {
+        _clearHeld = false;
+        _rangeHeld = false;
+        base.OnPendingEditDropped();
+    }
+
+    // A validation (the form's submit, Enter in the field) ends the edit: a held value outside the range is raised or lowered
+    // first, so it is never committed or submitted as typed.
+    internal override Task CommitInnerEditsAsync()
+    {
+        ClampHeldValue();
+        return Task.CompletedTask;
+    }
+
+    private void ClampHeldValue()
+    {
+        if (!_rangeHeld)
+            return;
+
+        _rangeHeld = false;
+        if (!HasPendingEdit || CurrentValue is not { } held)
+            return;
+
+        var clamped = Clamp(held);
+        if (EqualityComparer<TValue>.Default.Equals(clamped, held))
+            return;
+
+        // The browser's input still shows the typed value; it is drawn again with the value that is committed.
+        _resetKey++;
+        HoldEdit(clamped);
+    }
+
+    // A browser raises change for every keystroke that makes a valid value, so
+    // typing a year gives 0002, 0020, 0202 and then 2026. Only a complete value is
+    // committed, and the element is never recreated while the user is typing. A complete value outside Min and Max is held
+    // as it is until the end of the edit, which commits it raised or lowered into the range.
+    // An emptied field (the browser reports "" while any part of the date is missing) is held as an edit: the end of the
+    // edit commits it, which is leaving the field or a validation such as the form's submit, so Enter in a cleared field
+    // never submits the old date. A complete value typed afterwards replaces it.
+    private async Task OnChangeAsync(ChangeEventArgs args)
+    {
+        var text = args.Value?.ToString() ?? string.Empty;
+
+        if (text.Length == 0)
+        {
+            if (Disabled || ReadOnly || (CurrentValue is null && !HasPendingEdit))
+                return;
+
+            SetInputError(null);
+
+            if (!_clearHeld || !HasPendingEdit)
+            {
+                _heldText = DrawnText;
+                _clearHeld = true;
+            }
+
+            _rangeHeld = false;
+            HoldEdit(null);
+            await NotifyMessagesChangedAsync();
+            return;
+        }
+
+        // A locked field takes nothing from the browser.
+        if (Disabled || ReadOnly)
+            return;
+
+        if (!TryParse(text, out var parsed))
+        {
+            // Text the browser accepts but the value type cannot hold: kept on screen, and said, so the old value is not
+            // submitted unnoticed.
+            SetInputError(UnreadableMessage);
+            await NotifyMessagesChangedAsync();
+            return;
+        }
+
+        SetInputError(null);
+
+        // Years below 1000 are the first digits of a year still being typed, so such a value is held, not committed, and the
+        // end of the edit commits it: a year the user really meant (0500) is then kept, as the browser shows it.
+        _clearHeld = false;
+        var clamped = Clamp(parsed);
+        var outsideRange = !EqualityComparer<TValue>.Default.Equals(clamped, parsed);
+        if (outsideRange || parsed is DateOnly { Year: < 1000 })
+        {
+            // Drawn as typed, so the render does not write a raised or lowered value into the input mid-typing.
+            _rangeHeld = outsideRange;
+            HoldEdit(parsed);
+            await NotifyMessagesChangedAsync();
+            return;
+        }
+
+        _rangeHeld = false;
+        await SetValueAsync(parsed);
+        await NotifyMessagesChangedAsync();
+    }
+
+    private async Task OnFocusLostAsync()
+    {
+        // A value outside the range is raised or lowered now that typing is over, and the input is drawn again with it.
+        ClampHeldValue();
+
+        // A held clear or a held value is committed here, as any pending edit is.
+        await OnBlurAsync();
+    }
+
+    private TValue Clamp(TValue value)
+    {
+        var comparer = Comparer<TValue>.Default;
+        if (Min is { } min && comparer.Compare(value, min) < 0)
+            return min;
+        if (Max is { } max && comparer.Compare(value, max) > 0)
+            return max;
+        return value;
+    }
+
+    private string? Format(TValue? value)
+    {
+        if (value is not { } present)
+            return null;
+
+        return present switch
+        {
+            DateOnly date => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            TimeOnly time => time.ToString(ShowSeconds ? "HH:mm:ss" : "HH:mm", CultureInfo.InvariantCulture),
+            _ => null,
+        };
+    }
+
+    // The min, max and value texts are built when the value or the shown precision changes, not on every render.
+    private TValue? _minFor;
+    private bool _minSeconds;
+    private string? _minText;
+    private TValue? _maxFor;
+    private bool _maxSeconds;
+    private string? _maxText;
+    private TValue? _valueFor;
+    private bool _valueSeconds;
+    private string? _valueText;
+
+    private string? MinText
+    {
+        get
+        {
+            var seconds = ShowSeconds;
+            if (EqualityComparer<TValue?>.Default.Equals(Min, _minFor) && seconds == _minSeconds)
+                return _minText;
+
+            _minFor = Min;
+            _minSeconds = seconds;
+            return _minText = Format(Min);
+        }
+    }
+
+    private string? MaxText
+    {
+        get
+        {
+            var seconds = ShowSeconds;
+            if (EqualityComparer<TValue?>.Default.Equals(Max, _maxFor) && seconds == _maxSeconds)
+                return _maxText;
+
+            _maxFor = Max;
+            _maxSeconds = seconds;
+            return _maxText = Format(Max);
+        }
+    }
+
+    private string? ValueText
+    {
+        get
+        {
+            var seconds = ShowSeconds;
+            if (EqualityComparer<TValue?>.Default.Equals(CurrentValue, _valueFor) && seconds == _valueSeconds)
+                return _valueText;
+
+            _valueFor = CurrentValue;
+            _valueSeconds = seconds;
+            return _valueText = Format(CurrentValue);
+        }
+    }
+
+    // The step text is built when the step changes, not on every render.
+    private int? _stepFor;
+    private string? _stepText;
+
+    private string? StepText
+    {
+        get
+        {
+            if (!IsTime || StepSeconds is not > 0)
+                return null;
+
+            if (_stepText is null || StepSeconds != _stepFor)
+            {
+                _stepFor = StepSeconds;
+                _stepText = StepSeconds.Value.ToString(CultureInfo.InvariantCulture);
+            }
+
+            return _stepText;
+        }
+    }
+
+    private static bool TryParse(string text, out TValue value)
+    {
+        if (IsDate
+            && DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
+        {
+            value = (TValue)(object)date;
+            return true;
+        }
+
+        if (IsTime
+            && TimeOnly.TryParseExact(text, QuasarTemporalFormats.Time, CultureInfo.InvariantCulture, DateTimeStyles.None, out var time))
+        {
+            value = (TValue)(object)time;
+            return true;
+        }
+
+        value = default;
+        return false;
+    }
+}
