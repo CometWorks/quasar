@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -230,7 +231,8 @@ internal static class ClusterCli
             "recovery-readiness" when values.Length == 2 => ClusterRoute("recovery-readiness"),
             "config" when values.Length == 2 => ClusterRoute("config"),
             "rotation" when values.Length == 2 => ClusterRoute("rotation"),
-            "lobby-set" when values.Length == 3 => ClusterRoute("lobby"),
+            "lobby-set" when options.Move && values.Length == 8 => ClusterRoute("lobby"),
+            "lobby-set" when !options.Move && values.Length == 3 => ClusterRoute("lobby"),
             "rotation-set" when values.Length == 3 => ClusterRoute("rotation"),
             "client-diagnostics" when values.Length == 3 => ClusterRoute("client-diagnostics?node=" + Uri.EscapeDataString(values[2])),
             "package-release" when values.Length == 2 => ClusterRoute("package-release"),
@@ -335,6 +337,21 @@ internal static class ClusterCli
             body = new { };
             mutation = true;
         }
+        else if (command == "lobby-set" && options.Move)
+        {
+            static bool Coordinate(string text, out double value) =>
+                double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value) && double.IsFinite(value);
+            if (!long.TryParse(values[2], out var revision) || revision < 0
+                || !ulong.TryParse(values[3], out var partition) || partition == 0
+                || !long.TryParse(values[4], out var grid) || grid <= 0
+                || !Coordinate(values[5], out var x) || !Coordinate(values[6], out var y) || !Coordinate(values[7], out var z))
+            {
+                stderr.WriteLine("Use lobby-set NAME --move REVISION PARTITION GRID X Y Z with finite world coordinates in metres.");
+                return false;
+            }
+            body = new LobbyUpdate(revision, grid, partition, Position: new(x, y, z));
+            mutation = true;
+        }
         else if (command is "rotation-set" or "lobby-set" or "command" or "dependencies-stage" or "deployment-activate" or "deployment-prepare" or "create" or "backup" or "restore" or "update" or "recover" or "convert-to-cluster" or "convert-to-server")
         {
             try
@@ -393,11 +410,12 @@ internal static class ClusterCli
         int timeout = 30, limit = 100;
         int? waitTimeout = null;
         long cursor = 0;
-        bool wait = false;
+        bool wait = false, move = false;
         var positionals = new List<string>();
         for (int index = 1; index < args.Length; index++)
         {
             string argument = args[index];
+            if (argument == "--move") { move = true; continue; }
             if (argument == "--wait") { wait = true; continue; }
             if (!argument.StartsWith("--", StringComparison.Ordinal))
             {
@@ -430,10 +448,16 @@ internal static class ClusterCli
                     return false;
             }
         }
+        if (move && !string.Equals(positionals.FirstOrDefault(), "lobby-set", StringComparison.OrdinalIgnoreCase))
+        {
+            stderr.WriteLine("--move is valid only for lobby-set.");
+            options = null!;
+            return false;
+        }
         // A restore copies whole worlds: following one takes hours, not the default 15 minutes (SE-1988).
         bool restore = positionals.Count == 3 && positionals[0].Equals("restore", StringComparison.OrdinalIgnoreCase);
         options = new Options(baseUrl, tokenVariable, idempotencyKey, requestId,
-            timeout, wait, waitTimeout ?? (restore ? 4 * 3600 : 900), positionals.ToArray(), cursor, limit, dependencies);
+            timeout, wait, waitTimeout ?? (restore ? 4 * 3600 : 900), positionals.ToArray(), cursor, limit, dependencies, move);
         return true;
     }
 
@@ -459,11 +483,11 @@ internal static class ClusterCli
     }
 
     private static void WriteUsage(TextWriter writer) => writer.WriteLine(
-        "Usage: Quasar cluster <list|create|conversion-review|conversion-plugins|convert-to-cluster|convert-to-server|conversion-status|deployment-prepare|release-update-prepare|world-files|world-files-prepare|regular-nodes-prepare|backups|backup|restore|update|update-status|update-abandon|roll|roll-start|roll-abort|diagnostics|handover-config|artifacts|artifact|artifact-backup|health|status|lifecycle|plan|recovery-readiness|config|rotation|rotation-set|client-diagnostics|package-release|package-stage|package-selection|package-select|dependency-candidate|dependencies|dependencies-stage|deployment-inputs|deployment|deployment-activate|capabilities|fleet|nodes|world-authority|snapshots|partitions|lobby|lobby-set|clients|events|chat-history|bans|gateway-operations|operation|goal|purge|gateway-restart|gateway-recover|recover|command> [cluster] [value] [--url URL] [--token-env NAME] [--idempotency-key KEY] [--cursor N] [--limit N] [--wait] [--wait-timeout SECONDS] (roll-start rolls the running cluster onto its prepared deployment, one component, node by node; roll-abort takes a reason; restore takes a backup's snapshot ID and runs prepare and restore as one background operation that --wait follows, onto the cluster's current dependency freeze unless --dependencies backup asks for the backup's own, or a prepared restore's JSON file; command, lobby-set, rotation-set, dependencies-stage, deployment-activate, convert-to-cluster and convert-to-server take a JSON file or - for stdin; world-files-prepare takes a folder holding the world's Storage/ files; regular-nodes-prepare takes COUNT [HOST]; package-stage takes VERSION SHA256; package-select takes VERSION SHA256 EXPECTED_REVISION; purge deletes what a deleted cluster left behind so its ID can be set up again)");
+        "Usage: Quasar cluster <list|create|conversion-review|conversion-plugins|convert-to-cluster|convert-to-server|conversion-status|deployment-prepare|release-update-prepare|world-files|world-files-prepare|regular-nodes-prepare|backups|backup|restore|update|update-status|update-abandon|roll|roll-start|roll-abort|diagnostics|handover-config|artifacts|artifact|artifact-backup|health|status|lifecycle|plan|recovery-readiness|config|rotation|rotation-set|client-diagnostics|package-release|package-stage|package-selection|package-select|dependency-candidate|dependencies|dependencies-stage|deployment-inputs|deployment|deployment-activate|capabilities|fleet|nodes|world-authority|snapshots|partitions|lobby|lobby-set|clients|events|chat-history|bans|gateway-operations|operation|goal|purge|gateway-restart|gateway-recover|recover|command> [cluster] [value] [--url URL] [--token-env NAME] [--idempotency-key KEY] [--cursor N] [--limit N] [--wait] [--wait-timeout SECONDS] (roll-start rolls the running cluster onto its prepared deployment, one component, node by node; roll-abort takes a reason; restore takes a backup's snapshot ID and runs prepare and restore as one background operation that --wait follows, onto the cluster's current dependency freeze unless --dependencies backup asks for the backup's own, or a prepared restore's JSON file; command, lobby-set, rotation-set, dependencies-stage, deployment-activate, convert-to-cluster and convert-to-server take a JSON file or - for stdin; lobby-set NAME --move REVISION PARTITION GRID X Y Z relocates an existing station; world-files-prepare takes a folder holding the world's Storage/ files; regular-nodes-prepare takes COUNT [HOST]; package-stage takes VERSION SHA256; package-select takes VERSION SHA256 EXPECTED_REVISION; purge deletes what a deleted cluster left behind so its ID can be set up again)");
 
     private sealed record Options(string? BaseUrl, string TokenEnvironmentVariable,
         string? IdempotencyKey, Guid? RequestId, int TimeoutSeconds, bool Wait,
-        int WaitTimeoutSeconds, string[] Positionals, long Cursor, int Limit, string? Dependencies);
+        int WaitTimeoutSeconds, string[] Positionals, long Cursor, int Limit, string? Dependencies, bool Move);
     private sealed record Response(HttpStatusCode StatusCode, string Json, string? OperationState,
         string? OperationRoute, int ExitCode);
 }

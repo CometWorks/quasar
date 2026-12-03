@@ -41,12 +41,37 @@ public sealed class ClusterOfflineTests
         var panel = Partitions(context, fixture, QuasarRoles.Admin);
         var lobby = panel.Find("section[aria-label='Lobby anchor']");
         Assert.Contains("Hall", lobby.TextContent);
+        Assert.Null(lobby.QuerySelector("option[value='move']"));
         lobby.QuerySelectorAll("select")[1].Change("7");
         lobby.QuerySelector("input")!.Change("321");
         await panel.FindAll("button").Single(b => b.TextContent.Contains("Set lobby station")).ClickAsync(new());
         var request = Assert.Single(fixture.Requests, r => r.Method == "PUT" && r.Uri.AbsolutePath.EndsWith("/lobby"));
         Assert.False(string.IsNullOrEmpty(request.IdempotencyKey));
         Assert.Equal(new LobbyUpdate(1, 321, 7), JsonSerializer.Deserialize<LobbyUpdate>(request.Body, OfflineGatewayFixture.Json));
+    }
+
+    [Fact]
+    public async Task AdminCanMoveOnlyAnExplicitStationToACompletePosition()
+    {
+        using var fixture = new OfflineGatewayFixture { LobbySupported = true, LobbyMoveSupported = true };
+        await using var context = Context(fixture, QuasarRoles.Admin);
+        var panel = Partitions(context, fixture, QuasarRoles.Admin);
+        const string section = "section[aria-label='Lobby anchor']";
+        const string coords = section + " input[type=number]";
+        const string submit = section + " fieldset button";
+        await panel.InvokeAsync(() => panel.Find(section + " select").Change("move"));
+        await panel.InvokeAsync(() => panel.FindAll(section + " select")[1].Change("7"));
+        await panel.InvokeAsync(() => panel.FindAll(coords)[0].Change("20000000"));
+        await panel.InvokeAsync(() => panel.FindAll(coords)[1].Change("0"));
+        Assert.True(panel.Find(submit).HasAttribute("disabled"));
+        await panel.InvokeAsync(() => panel.FindAll(coords)[2].Change("-100"));
+        Assert.True(panel.Find(submit).HasAttribute("disabled"));
+        await panel.InvokeAsync(() => panel.Find(section + " input[inputmode=numeric]").Change("9007199254740993"));
+        Assert.False(panel.Find(submit).HasAttribute("disabled"));
+        await panel.InvokeAsync(() => panel.Find(submit).ClickAsync(new()));
+        var request = Assert.Single(fixture.Requests, r => r.Method == "PUT");
+        Assert.Equal(new LobbyUpdate(1, 9007199254740993, 7, Position: new(20000000, 0, -100)),
+            JsonSerializer.Deserialize<LobbyUpdate>(request.Body, OfflineGatewayFixture.Json));
     }
 
     [Theory]
@@ -327,7 +352,7 @@ internal sealed class OfflineGatewayFixture : HttpMessageHandler
     internal ClusterGatewayClient Gateway { get; }
     internal ClusterCommandService Commands { get; }
     internal ClusterOperationStore Store { get; }
-    internal bool Supported = true, Empty, LobbySupported;
+    internal bool Supported = true, Empty, LobbySupported, LobbyMoveSupported;
     internal string LobbyState = "assigned";
     internal AdminScope Scope = AdminScope.Manage;
     internal int CacheEpoch = 4;
@@ -363,7 +388,7 @@ internal sealed class OfflineGatewayFixture : HttpMessageHandler
         ulong partition = ulong.TryParse(query.GetValueOrDefault("partition"), out var id) ? id : 17;
         object data = request.Uri.AbsolutePath switch
         {
-            "/admin/v1/capabilities" => new AdminCapabilities("registry", Scope, AdminProtocol.Operations, LobbySupported ? new Dictionary<string,string>() { ["lobbyAnchor"] = "v1" } : Supported ? new Dictionary<string, string> { ["offlinePartitions"] = "v1" } : new()),
+            "/admin/v1/capabilities" => new AdminCapabilities("registry", Scope, AdminProtocol.Operations, LobbyMoveSupported ? new Dictionary<string, string> { ["lobbyAnchor"] = "v1", ["lobbyMove"] = "v1" } : LobbySupported ? new Dictionary<string,string>() { ["lobbyAnchor"] = "v1" } : Supported ? new Dictionary<string, string> { ["offlinePartitions"] = "v1" } : new()),
             "/admin/v1/lobby" when request.Method == "GET" => new LobbyStatus(1, new(321, 7, "Hall", new(1000000, 0, 0)), LobbyState == "assigned" ? "node-1" : null, LobbyState),
             "/admin/v1/partitions" => Empty ? Array.Empty<PartitionSummary>() : new[]
             {

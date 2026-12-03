@@ -68,10 +68,10 @@ public sealed class ClusterGatewayClient
         return await GetAsync<Admin.LobbyStatus>(cluster, "lobby", token);
     }
 
-    internal async Task RequireLobbyAsync(ClusterDefinition cluster, CancellationToken token, bool manage = false)
+    internal async Task RequireLobbyAsync(ClusterDefinition cluster, CancellationToken token, bool manage = false, bool move = false)
     {
         var caps = (await GetCapabilitiesAsync(cluster, token)).Data;
-        if (!SupportsLobby(caps, manage))
+        if (!SupportsLobby(caps, manage) || (move && caps.Features?.GetValueOrDefault("lobbyMove") != "v1"))
             throw new ClusterGatewayException(HttpStatusCode.NotImplemented, "lobby_unsupported",
                 "This Gateway package does not support the requested lobby operation.");
         if (manage && caps.Scope != Admin.AdminScope.Manage)

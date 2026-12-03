@@ -254,7 +254,7 @@ public sealed class ClusterCommandService
                 case "lobby-set":
                     var lobby = Read<Admin.LobbyUpdate>();
                     if (lobby.ValidationError() is { } invalid) throw Invalid("invalid_lobby", invalid);
-                    await _client.RequireLobbyAsync(cluster, token, manage: true);
+                    await _client.RequireLobbyAsync(cluster, token, manage: true, move: lobby.Moves);
                     method = "PUT"; route = "lobby"; body = lobby; break;
                 case "offline-cache-clear":
                     var clear = Read<Admin.OfflineCacheClearRequest>();

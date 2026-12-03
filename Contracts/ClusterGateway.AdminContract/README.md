@@ -22,7 +22,7 @@ package ID and namespace retain ClusterGateway.AdminContract for compatibility.
 No neighboring checkout or private package feed is required. Source pinning does
 not publish a Cluster package or change Quasar's application version.
 
-Package `0.13.0` adds `LobbyContract.cs` and capability `lobbyAnchor=v1` for reading the lobby and adopting or creating its station.
+Package `0.13.0` adds `LobbyContract.cs` and capability `lobbyAnchor=v1` for reading the lobby and adopting or creating its station. Gateways advertising the additional `lobbyMove=v1` capability also accept a grid ID, partition and position together to relocate that station.
 
 Package `0.14.0` adds `RollContract.cs`, the optional `Revision` of a managed `NodePlan` and capability `roll=v1`:
 `GET /admin/v1/roll`, `POST /admin/v1/roll` and `POST /admin/v1/roll/abort` start, follow and stop an online roll onto

@@ -29,13 +29,18 @@ are independent; this pin does not change the Quasar application version.
 
 ## Lobby contract 0.13.0
 
-The lobby DTO source matches `CometWorks/cluster@acc16c44ca9b8da726ef9e7f73eb5ca0255a543d` byte for byte.
-Its SHA-256 is `3f2fe2114a29c88f52a0199ef845158a7fa4a4971231c3b42989541f4fdd4b3a`. The operation list adds
+The original lobby DTO source matched `CometWorks/cluster@acc16c44ca9b8da726ef9e7f73eb5ca0255a543d` byte for byte.
+Its SHA-256 was `3f2fe2114a29c88f52a0199ef845158a7fa4a4971231c3b42989541f4fdd4b3a`. The operation list adds
 `GET /admin/v1/lobby` and `PUT /admin/v1/lobby` to the existing Quasar contract.
 The wire protocol is v1. Quasar discovers support through `lobbyAnchor=v1`
 and the individual advertised operations.
 
 [Upstream lobby DTOs](https://github.com/CometWorks/cluster/blob/acc16c44ca9b8da726ef9e7f73eb5ca0255a543d/ClusterRegistry.AdminContract/LobbyContract.cs)
+
+The current `LobbyContract.cs` mirrors the companion Cluster feature commit
+`aa9501e90112e47e6edab3885a8fd2b0f868755d`. Its SHA-256 is
+`ca3803f5b6468622b0281dfb49bf06e8356710a9ed15f9ab24e1c330f7bf96f9`.
+Gateways advertising `lobbyMove=v1` accept a destination for an existing grid.
 
 ## Roll contract 0.14.0
 

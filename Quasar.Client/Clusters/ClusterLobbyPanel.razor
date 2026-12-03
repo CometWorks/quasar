@@ -26,9 +26,13 @@
         <fieldset class="quasar-stack" disabled="@(_busy || _status.PendingOperation != null || _operation?.State == "Running")">
             <legend>@(_status.Anchor == null ? "Configure lobby" : "Change lobby station")</legend>
             <label class="quasar-field">Station source
-                <select @bind="_source" @bind:after="SourceChanged"><option value="existing">Existing station</option><option value="file">Upload grid blueprint</option></select>
+                <select @bind="_source" @bind:after="SourceChanged">
+                    <option value="existing">Use station in place</option>
+                    @if (CanMove) { <option value="move">Move existing station</option> }
+                    <option value="file">Upload grid blueprint</option>
+                </select>
             </label>
-            @if (_source == "existing")
+            @if (_source != "file")
             {
                 <label class="quasar-field">Partition
                     <select @bind="_partition"><option value="0">Choose an online partition</option>
@@ -36,13 +40,20 @@
                         { <option value="@row.Partition">@row.Partition · @row.Node</option> }
                     </select>
                 </label>
-                <label class="quasar-field">Station grid entity ID (optional for a partition with one station) <input @bind="_grid" inputmode="numeric" /></label>
+                <label class="quasar-field">Station grid entity ID @(_source == "existing" ? "(optional for a partition with one station)" : "(required)") <input @bind="_grid" inputmode="numeric" /></label>
             }
             else
             {
                 <label class="quasar-field">Station blueprint (bp.sbc, up to 1 MiB)
                     <InputFile @ref="_fileInput" accept=".sbc" OnChange="ChooseFile" />
                 </label>
+            }
+            @if (_source == "move")
+            {
+                <p>Undock attached grids, empty the seats and move characters at least 250 m from the station.</p>
+            }
+            @if (_source != "existing")
+            {
                 <p>Choose a position inside the world, more than 101 km from other partitions. Enter coordinates in metres.</p>
                 <div class="quasar-row quasar-wrap-wrap">
                     <label>X <input type="number" step="any" @bind="_x" /></label>
@@ -50,7 +61,7 @@
                     <label>Z <input type="number" step="any" @bind="_z" /></label>
                 </div>
             }
-            <button class="quasar-button" type="button" disabled="@(!ValidInput)" @onclick="ApplyAsync">@(_source == "file" ? "Create and set lobby" : "Set lobby station")</button>
+            <button class="quasar-button" type="button" disabled="@(!ValidInput)" @onclick="ApplyAsync">@(_source switch { "file" => "Create and set lobby", "move" => "Move and set lobby", _ => "Set lobby station" })</button>
         </fieldset>
     }
 </section>
@@ -59,6 +70,7 @@
     [Parameter, EditorRequired] public string UniqueName { get; set; } = "";
     [Parameter] public bool CanMaintain { get; set; }
     [Parameter] public bool CanManage { get; set; }
+    [Parameter] public bool CanMove { get; set; }
     private InputFile? _fileInput;
     [Parameter] public Admin.PartitionSummary[] Partitions { get; set; } = [];
     [Parameter] public bool GatewayManage { get; set; }
@@ -72,8 +84,16 @@
     private ulong _partition;
     private double? _x, _y, _z;
     private readonly CancellationTokenSource _lifetime = new();
-    private bool ValidInput => _source == "existing" ? _partition != 0 && (string.IsNullOrWhiteSpace(_grid) || long.TryParse(_grid, out var id) && id > 0)
-        : _file != null && _x.HasValue && _y.HasValue && _z.HasValue;
+    private Admin.LobbyPosition? Target => _x is double x && _y is double y && _z is double z
+        && double.IsFinite(x) && double.IsFinite(y) && double.IsFinite(z) ? new(x, y, z) : null;
+    private bool HasGrid => long.TryParse(_grid, out var id) && id > 0;
+    private bool ValidInput => _source switch
+    {
+        "existing" => _partition != 0 && (string.IsNullOrWhiteSpace(_grid) || HasGrid),
+        "move" => CanMove && _partition != 0 && HasGrid && Target != null,
+        "file" => _file != null && Target != null,
+        _ => false
+    };
 
     protected override async Task OnInitializedAsync() => await RefreshAsync();
 
@@ -112,13 +132,14 @@
             if (!_canEdit) { _error = "Administrator access is required."; return; }
             if (_source == "file" && _fileInput?.Element is { } input && _file is { } file)
             {
-                var target = new LobbyBlueprintTarget(_status.Revision, new(_x!.Value, _y!.Value, _z!.Value));
+                var target = new LobbyBlueprintTarget(_status.Revision, Target!);
                 _operation = await JS.InvokeAsync<PanelOperation>("quasarSdk.uploadFile", _lifetime.Token,
                     "quasar.core", "cluster.lobby.upload", input, file.Name, file.Size, ClusterPanelRequest.For(UniqueName, target));
             }
-            else if (_source == "existing")
+            else if (_source is "existing" or "move")
             {
-                var update = new Admin.LobbyUpdate(_status.Revision, string.IsNullOrWhiteSpace(_grid) ? null : long.Parse(_grid), _partition);
+                var update = new Admin.LobbyUpdate(_status.Revision, string.IsNullOrWhiteSpace(_grid) ? null : long.Parse(_grid),
+                    _partition, Position: _source == "move" ? Target : null);
                 _operation = await Sdk.RequestAsync<PanelOperation>("cluster.lobby.set", ClusterPanelRequest.For(UniqueName, update), _lifetime.Token);
             }
             _status = await Sdk.ReadClusterAsync<Admin.LobbyStatus>("cluster.lobby", UniqueName, _lifetime.Token);
