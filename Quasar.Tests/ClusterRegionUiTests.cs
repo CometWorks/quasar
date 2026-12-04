@@ -177,7 +177,17 @@ public sealed class ClusterRegionUiTests
             Plan(null),
             [
                 new("eu1", "eu", true, "On", "Running", 10, null, null, SteamEntry: true),
-                new("us1", "us", false, "On", "Running", 11, null, null, SteamEntry: false),
+                new(
+                    "us1",
+                    "us",
+                    false,
+                    "Unknown",
+                    "Unknown",
+                    null,
+                    null,
+                    "The Host did not answer within 5 s.",
+                    SteamEntry: false
+                ),
             ],
             new(
                 "eu",
@@ -208,13 +218,18 @@ public sealed class ClusterRegionUiTests
             .JSInterop.Setup<string>("quasarSdk.readText", _ => true)
             .SetResult(JsonSerializer.Serialize(view));
 
-        var panel = context.Render<ClusterRegionsPanel>(p => p.Add(c => c.UniqueName, "demo"));
+        var panel = context.Render<ClusterRegionsPanel>(p =>
+            p.Add(c => c.UniqueName, "demo").Add(c => c.CanManage, true)
+        );
         panel.WaitForAssertion(() => Assert.Contains("Link-loss windows", panel.Markup));
 
         var rows = panel.FindAll("table")[0].QuerySelectorAll("tbody tr");
         Assert.Contains("Not logged on", rows[0].TextContent);
         Assert.Contains("No Steam entry", rows[1].TextContent);
         Assert.DoesNotContain("Not logged on", rows[1].TextContent);
+        // A relay behind a cut link may still run: offer Stop, not Start.
+        Assert.Contains("Stop", rows[1].TextContent);
+        Assert.DoesNotContain("Start", rows[1].TextContent);
 
         var window = panel.FindAll("table")[2];
         var cells = window.QuerySelectorAll("tbody tr")[0].TextContent;

@@ -464,7 +464,7 @@ public sealed class ClusterRegionService(
                     "error",
                     "relay_down",
                     $"The {ClusterRegions.DisplayName(plan, relay.Region)} relay on {relay.HostId} is {relay.Process}"
-                        + (relay.Failure is null ? "" : $" ({relay.Failure})")
+                        + (relay.Failure is null ? "" : $" ({relay.Failure.TrimEnd('.')})")
                         + ": players cannot join through it."
                 )
             );

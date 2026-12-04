@@ -684,6 +684,10 @@ public sealed class ClusterRegionServiceTests : IDisposable
         Assert.Equal("Running", view.Relays[0].Process);
         Assert.Equal("Unknown", view.Relays[1].Process);
         Assert.Contains("did not answer", view.Relays[1].Failure);
+        Assert.Contains(
+            view.Alerts,
+            a => a.Code == "relay_down" && a.Message.Contains("within 0 s):")
+        );
         Assert.NotNull(view.Registry);
         Assert.Contains(view.Alerts, a => a.Code == "link_loss");
     }

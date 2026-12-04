@@ -53,7 +53,7 @@
                             {
                                 <div class="quasar-layout quasar-layout-row quasar-gap-1">
                                     <button type="button" class="quasar-button" disabled="@_busy" @onclick="@(() => RelayAsync(relay.HostId, "restart"))">Restart</button>
-                                    @if (relay.Goal == "On") { <button type="button" class="quasar-button" disabled="@_busy" @onclick="@(() => RelayAsync(relay.HostId, "stop"))">Stop</button> }
+                                    @if (relay.Goal != "Off") { <button type="button" class="quasar-button" disabled="@_busy" @onclick="@(() => RelayAsync(relay.HostId, "stop"))">Stop</button> }
                                     else { <button type="button" class="quasar-button" disabled="@_busy" @onclick="@(() => RelayAsync(relay.HostId, "start"))">Start</button> }
                                 </div>
                             }
