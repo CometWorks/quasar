@@ -430,6 +430,29 @@ internal static partial class ClusterRegions
     /// relay gets its own port from there, up to P+215 (16 regions).</summary>
     internal static int RelayIpcPort(int controlPort) => controlPort + 184;
 
+    /// <summary>SE-2196: regions whose players find every slot of the player cap reserved for the other regions. Those
+    /// reserves stay free while fewer of their players are online, so this region's first player is refused as server
+    /// full until they fill. Allowed, so a warning, like the cluster's own check at start.</summary>
+    internal static string[] ReserveWarnings(JsonObject spec, ClusterRegionPlan plan)
+    {
+        int cap = MemberLimit(spec);
+        if (plan.Regions is not { Count: > 1 } regions || cap <= 0)
+            return [];
+        return regions
+            .Keys.Order(StringComparer.Ordinal)
+            .Select(name =>
+                (
+                    Name: name,
+                    Others: regions.Where(r => r.Key != name).Sum(r => (long)(r.Value?.Reserve ?? 0))
+                )
+            )
+            .Where(r => r.Others >= cap)
+            .Select(r =>
+                $"The other regions reserve {r.Others} of the {cap} player slots, so players of region '{r.Name}' are refused as server full while those reserves are not filled. Lower the reserves or raise the player cap."
+            )
+            .ToArray();
+    }
+
     /// <summary>The SE-2088 check: asks every relay's public address and Steam port for server info (A2S_INFO). An answer
     /// means a server already lists there, and a second Steam entry on the same address and port would drop one of them
     /// from the browser. Warnings only: the operator may be replacing that server.</summary>

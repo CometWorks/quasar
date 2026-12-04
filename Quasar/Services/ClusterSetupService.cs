@@ -498,7 +498,8 @@ public sealed class ClusterSetupService(ClusterCatalog catalog, ClusterHostCatal
         var spec = RegionSkeleton(request, selected, profiles.GetProfile(request.ConfigProfileId ?? "") is { } profile
             ? ClusterConversionService.MemberLimit(profile) : int.MaxValue);
         ClusterRegions.Apply(spec, plan);
-        return (await ClusterRegions.ProbeSteamAsync(plan, spec, token), ClusterRegions.FirewallRules(spec, plan));
+        return ([.. ClusterRegions.ReserveWarnings(spec, plan), .. await ClusterRegions.ProbeSteamAsync(plan, spec, token)],
+            ClusterRegions.FirewallRules(spec, plan));
     }
 
     private static bool RunsRelay(ClusterSetupRequest request, string hostId) => hostId != request.GatewayHost

@@ -178,6 +178,23 @@ public sealed class ClusterRegionsTests
     }
 
     [Fact]
+    public void ReservesThatFillTheCapWarnForTheRegionLeftWithoutASlot()
+    {
+        // mr-rig's three-region run: 8 + 8 of 16 reserved leaves the home region's first player no slot.
+        var spec = Spec();
+        Assert.Empty(ClusterRegions.ReserveWarnings(spec, Plan()));
+        spec["memberLimit"] = 16;
+        var plan = Plan() with
+        {
+            Regions = new() { ["eu"] = new(0), ["us"] = new(8), ["ap"] = new(8) },
+        };
+        string warning = Assert.Single(ClusterRegions.ReserveWarnings(spec, plan));
+        Assert.Contains("region 'eu'", warning);
+        spec["memberLimit"] = 17;
+        Assert.Empty(ClusterRegions.ReserveWarnings(spec, plan));
+    }
+
+    [Fact]
     public async Task TheSteamProbeWarnsAboutAServerAnsweringOnARelayAddress()
     {
         var spec = Spec();
