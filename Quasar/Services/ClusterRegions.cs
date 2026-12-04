@@ -8,8 +8,8 @@ using System.Text.RegularExpressions;
 namespace Quasar.Services;
 
 /// <summary>SE-2198: the region layout of a deployment specification. Reads and writes the fields the cluster takes
-/// from it (clustering-plan MultiRegion.md §3): <c>hosts[].region</c>, <c>regions</c>, <c>gateways</c> and
-/// <c>regionLink</c>. A specification without them is a single-region cluster, exactly as before.</summary>
+/// from it (clustering-plan MultiRegion.md §3): <c>hosts[].region</c>, <c>regions</c>, <c>gateways</c>,
+/// <c>regionLink</c> and <c>regionNotice</c>. A specification without them is a single-region cluster, exactly as before.</summary>
 internal static partial class ClusterRegions
 {
     [GeneratedRegex("^[a-z][a-z0-9-]{0,15}$")]
@@ -69,8 +69,52 @@ internal static partial class ClusterRegions
                 link?["rttMs"]?.GetValue<int>() ?? 0,
                 link?["mtu"]?.GetValue<int>() ?? 0,
                 link?["holdSeconds"]?.GetValue<int>() ?? 180
-            )
+            ),
+            ReadNotice(spec["regionNotice"] as JsonObject)
         );
+    }
+
+    private static ClusterRegionNotice? ReadNotice(JsonObject? notice) =>
+        notice is null
+            ? null
+            : new(
+                notice["enabled"]?.GetValue<bool>(),
+                notice["delaySeconds"]?.GetValue<int>(),
+                notice["repeatSeconds"]?.GetValue<int>(),
+                notice["awayText"]?.GetValue<string>(),
+                notice["backText"]?.GetValue<string>(),
+                notice["pausedText"]?.GetValue<string>(),
+                notice["resumedText"]?.GetValue<string>(),
+                notice["reconnectGraceSeconds"]?.GetValue<int>()
+            );
+
+    /// <summary>SE-2213: <c>regionNotice</c> as the cluster reads it (ClusterRegistry RegionNoticeOptions), with only the
+    /// fields that are set: a missing field, or an empty text, takes the cluster's default. Null when nothing is set.</summary>
+    internal static JsonObject? NoticeJson(ClusterRegionNotice? notice)
+    {
+        if (notice is null)
+            return null;
+        var json = new JsonObject();
+        if (notice.Enabled is { } enabled)
+            json["enabled"] = enabled;
+        if (notice.DelaySeconds is { } delay)
+            json["delaySeconds"] = delay;
+        if (notice.RepeatSeconds is { } repeat)
+            json["repeatSeconds"] = repeat;
+        foreach (
+            var (key, text) in new[]
+            {
+                ("awayText", notice.AwayText),
+                ("backText", notice.BackText),
+                ("pausedText", notice.PausedText),
+                ("resumedText", notice.ResumedText),
+            }
+        )
+            if (!string.IsNullOrWhiteSpace(text))
+                json[key] = text.Trim();
+        if (notice.ReconnectGraceSeconds is { } grace)
+            json["reconnectGraceSeconds"] = grace;
+        return json.Count == 0 ? null : json;
     }
 
     private static int? Port(JsonNode? endpoint) =>
@@ -98,6 +142,7 @@ internal static partial class ClusterRegions
         spec.Remove("regions");
         spec.Remove("gateways");
         spec.Remove("regionLink");
+        spec.Remove("regionNotice");
         if (plan is null)
             return;
         Validate(spec, plan);
@@ -169,6 +214,8 @@ internal static partial class ClusterRegions
             ["mtu"] = link.Mtu,
             ["holdSeconds"] = link.HoldSeconds,
         };
+        if (NoticeJson(plan.Notice) is { } notice)
+            spec["regionNotice"] = notice;
     }
 
     /// <summary>The §3 rules: every host in one known region, one relay per region and at most one per host, the Gateway
@@ -244,6 +291,15 @@ internal static partial class ClusterRegions
         )
             throw new InvalidDataException(
                 "Region link: RTT 0–2000 ms, MTU 576–9000 (0 for the default), hold window 10–3600 seconds."
+            );
+        if (
+            plan.Notice is { } notice
+            && new[] { notice.DelaySeconds, notice.RepeatSeconds, notice.ReconnectGraceSeconds }.Any(
+                seconds => seconds is < 0 or > 86400
+            )
+        )
+            throw new InvalidDataException(
+                "Region notice: delay, repeat and reconnect grace are 0–86400 seconds."
             );
         var entries = new List<(string Host, int Port, string? Address, string Name)>();
         string serverName = spec["serverName"]?.GetValue<string>() ?? "";

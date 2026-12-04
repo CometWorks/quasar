@@ -250,4 +250,98 @@ public sealed class ClusterRegionsTests
         );
         Assert.Contains(rules, r => r.StartsWith("us1: allow UDP and TCP 29100–29201"));
     }
+
+    // SE-2213: the keys ClusterRegistry's RegionPolicy reads from regionNotice, as the cluster's managed deployment
+    // (Cli/managed_deployment.py REGION_NOTICE_KEYS) allows them in a specification.
+    private static readonly string[] ClusterNoticeKeys =
+    [
+        "enabled",
+        "delaySeconds",
+        "repeatSeconds",
+        "awayText",
+        "backText",
+        "pausedText",
+        "resumedText",
+        "reconnectGraceSeconds",
+    ];
+
+    [Fact]
+    public void TheRegionNoticeGoesIntoTheSpecificationAsTheClusterReadsIt()
+    {
+        var spec = Spec();
+        var notice = new ClusterRegionNotice(
+            false,
+            5,
+            null,
+            " Your area runs in {region} now. ",
+            "",
+            "Paused for a moment.",
+            null,
+            60
+        );
+        ClusterRegions.Apply(spec, Plan() with { Notice = notice });
+
+        var written = spec["regionNotice"]!.AsObject();
+        Assert.Equal(
+            ["enabled", "delaySeconds", "awayText", "pausedText", "reconnectGraceSeconds"],
+            written.Select(p => p.Key)
+        );
+        Assert.All(written, p => Assert.Contains(p.Key, ClusterNoticeKeys));
+        Assert.False(written["enabled"]!.GetValue<bool>());
+        Assert.Equal(5, written["delaySeconds"]!.GetValue<int>());
+        Assert.Equal("Your area runs in {region} now.", written["awayText"]!.GetValue<string>());
+        Assert.Equal("Paused for a moment.", written["pausedText"]!.GetValue<string>());
+        Assert.Equal(60, written["reconnectGraceSeconds"]!.GetValue<int>());
+
+        Assert.Equal(
+            notice with
+            {
+                AwayText = "Your area runs in {region} now.",
+                BackText = null,
+            },
+            ClusterRegions.Read(spec)!.Notice
+        );
+
+        var all = new ClusterRegionNotice(true, 1, 2, "a", "b", "c", "d", 3);
+        ClusterRegions.Apply(spec, Plan() with { Notice = all });
+        Assert.Equal(ClusterNoticeKeys.Order(), spec["regionNotice"]!.AsObject().Select(p => p.Key).Order());
+        Assert.Equal(all, ClusterRegions.Read(spec)!.Notice);
+    }
+
+    [Fact]
+    public void AnUnsetRegionNoticeStaysOutOfTheSpecification()
+    {
+        var spec = Spec();
+        ClusterRegions.Apply(spec, Plan() with { Notice = new(DelaySeconds: 10) });
+        Assert.NotNull(spec["regionNotice"]);
+
+        ClusterRegions.Apply(spec, Plan() with { Notice = new(null, null, null, "", "  ", null, "") });
+        Assert.Null(spec["regionNotice"]);
+        Assert.Null(ClusterRegions.Read(spec)!.Notice);
+
+        ClusterRegions.Apply(spec, Plan() with { Notice = new(DelaySeconds: 10) });
+        ClusterRegions.Apply(spec, Plan());
+        Assert.Null(spec["regionNotice"]);
+        ClusterRegions.Apply(spec, Plan() with { Notice = new(DelaySeconds: 10) });
+        ClusterRegions.Apply(spec, null);
+        Assert.Null(spec["regionNotice"]);
+    }
+
+    [Theory]
+    [InlineData(-1, null, null)]
+    [InlineData(null, 86401, null)]
+    [InlineData(null, null, -5)]
+    public void RegionNoticeSecondsMustBeInRange(int? delay, int? repeat, int? grace)
+    {
+        var error = Assert.Throws<InvalidDataException>(() =>
+            ClusterRegions.Apply(
+                Spec(),
+                Plan() with
+                {
+                    Notice = new(DelaySeconds: delay, RepeatSeconds: repeat, ReconnectGraceSeconds: grace),
+                }
+            )
+        );
+        Assert.Contains("0–86400 seconds", error.Message);
+    }
 }

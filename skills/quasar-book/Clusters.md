@@ -164,8 +164,10 @@ Alerts in the view:
 | Link loss (hold) | A region machine lost its link to the Gateway machine and holds its partitions for the rest of the hold window. Balancing pauses meanwhile. |
 | Link lost | The hold window ran out; the Gateway machine took over that machine's partitions from the last saves. |
 | RTT high | A link's p99 RTT stayed above twice the configured RTT for 5 minutes. |
-| Steam | A region relay is not logged on to Steam, so its region is missing from the server list. |
+| Steam | A relay with a Steam entry is not logged on to Steam, so its region is missing from the server list. A relay without a Steam port, and every relay of a cluster without Steam, shows "No Steam entry" in the Steam column and raises no alert. |
 | Relay held or lost | The Registry lost its connection to a region relay. |
+
+While the Registry reports link-loss windows, a second table lists each region machine's node link: up, held (the machine keeps its partitions, with the seconds of the hold window left) or lost (the Gateway machine took them over), and when the last window opened and ended. Balancing stays paused during a window; the reason shows above the tables.
 
 **Change regions** stages a new layout like other deployment changes. It applies with the next cluster update, which stops the cluster and updates every relay with it.
 
