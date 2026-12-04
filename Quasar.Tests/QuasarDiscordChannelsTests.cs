@@ -1,7 +1,9 @@
 using System.Reflection;
-using Discord;
-using Quasar.Services.Players;
+using System.Text.Json;
 using Quasar.Services.Discord;
+using Quasar.Services.Players;
+using SimpleDiscordNet;
+using SimpleDiscordNet.Entities;
 using Xunit;
 
 namespace Quasar.Tests;
@@ -10,101 +12,65 @@ public sealed class QuasarDiscordChannelsTests
 {
     private const ulong Guild = 100;
 
-    private sealed record Sent(string Text, AllowedMentions? Mentions);
-
     [Fact]
     public async Task PostsOnlyToTheConfiguredGuildWithoutMentionsAndSplitsLongText()
     {
-        var sent = new List<Sent>();
-        var limiter = new DiscordRateLimiter();
-        var channel = TextChannel(7, Guild, sent);
+        var discord = new FakeMessenger(Channel(7, Guild, 0), Channel(8, 200, 0), Channel(9, null, 1));
 
-        Assert.True(
-            await QuasarDiscordChannels.PostAsync(
-                channel,
-                Guild,
-                "@everyone approve this",
-                limiter,
-                default
-            )
-        );
-        var post = Assert.Single(sent);
-        Assert.Equal("@everyone approve this", post.Text);
-        Assert.Same(AllowedMentions.None, post.Mentions);
+        Assert.True(await QuasarDiscordChannels.PostAsync(discord, Guild, 7, "@everyone approve this", default));
+        var post = Assert.Single(discord.Sent);
+        Assert.Equal("@everyone approve this", post.Content);
+        Assert.Empty(FakeMessenger.AllowedMentions(post));
 
-        sent.Clear();
+        discord.Sent.Clear();
         var paragraph = new string('a', 1500);
-        Assert.True(
-            await QuasarDiscordChannels.PostAsync(
-                channel,
-                Guild,
-                paragraph + "\n\n" + paragraph,
-                limiter,
-                default
-            )
-        );
-        Assert.Equal(new[] { paragraph, paragraph }, sent.Select(s => s.Text));
-        Assert.All(sent, s => Assert.Same(AllowedMentions.None, s.Mentions));
+        Assert.True(await QuasarDiscordChannels.PostAsync(discord, Guild, 7, paragraph + "\n\n" + paragraph, default));
+        Assert.Equal(new[] { paragraph, paragraph }, discord.Sent.Select(s => s.Content));
+        Assert.All(discord.Sent, s => Assert.Empty(FakeMessenger.AllowedMentions(s)));
 
-        sent.Clear();
-        Assert.False(
-            await QuasarDiscordChannels.PostAsync(
-                TextChannel(8, 200, sent),
-                Guild,
-                "hi",
-                limiter,
-                default
-            )
-        );
-        Assert.False(await QuasarDiscordChannels.PostAsync(channel, 0, "hi", limiter, default));
-        Assert.False(await QuasarDiscordChannels.PostAsync(null, Guild, "hi", limiter, default));
-        Assert.False(
-            await QuasarDiscordChannels.PostAsync(
-                Stub<IDMChannel>((_, _) => 9UL),
-                Guild,
-                "hi",
-                limiter,
-                default
-            )
-        );
-        Assert.False(await QuasarDiscordChannels.PostAsync(channel, Guild, "  ", limiter, default));
-        Assert.Empty(sent);
+        discord.Sent.Clear();
+        Assert.False(await QuasarDiscordChannels.PostAsync(discord, Guild, 8, "hi", default));
+        Assert.False(await QuasarDiscordChannels.PostAsync(discord, 0, 7, "hi", default));
+        Assert.False(await QuasarDiscordChannels.PostAsync(discord, Guild, 404, "hi", default));
+        Assert.False(await QuasarDiscordChannels.PostAsync(discord, Guild, 9, "hi", default));
+        Assert.False(await QuasarDiscordChannels.PostAsync(discord, Guild, 7, "  ", default));
+        Assert.Empty(discord.Sent);
         Assert.Equal(2000, QuasarTextSplitter.DiscordLength);
     }
 
-    private static ITextChannel TextChannel(ulong id, ulong guildId, List<Sent> sent) =>
-        Stub<ITextChannel>(
-            (method, args) =>
-                method.Name switch
-                {
-                    "get_Id" => id,
-                    "get_GuildId" => guildId,
-                    "SendMessageAsync" => Send(method, args!, sent),
-                    _ => throw new NotSupportedException(method.Name),
-                }
-        );
-
-    private static Task<IUserMessage> Send(MethodInfo method, object?[] args, List<Sent> sent)
+    [Fact]
+    public void EscapeShowsGameTextLiterally()
     {
-        var parameters = method.GetParameters();
-        object? Arg(string name) => args[Array.FindIndex(parameters, p => p.Name == name)];
-        sent.Add(new Sent((string)Arg("text")!, (AllowedMentions?)Arg("allowedMentions")));
-        return Task.FromResult<IUserMessage>(null!);
+        Assert.Equal("plain text", DiscordMessenger.Escape("plain text"));
+        Assert.Equal(@"\*\*bold\*\* \_x\_ \`c\` \~\~s\~\~ \|\|p\|\| \> q", DiscordMessenger.Escape("**bold** _x_ `c` ~~s~~ ||p|| > q"));
+        Assert.Equal(@"https\:\/\/evil\.example \[a\]\(b\) \# h \- l \\", DiscordMessenger.Escape(@"https://evil.example [a](b) # h - l \"));
     }
 
-    private static T Stub<T>(Func<MethodInfo, object?[]?, object?> invoke)
-        where T : class
-    {
-        var stub = DispatchProxy.Create<T, Proxy>();
-        ((Proxy)(object)stub).Handler = invoke;
-        return stub;
-    }
+    internal static DiscordChannel Channel(ulong id, ulong? guild, int type) =>
+        JsonSerializer.Deserialize<DiscordChannel>(JsonSerializer.Serialize(new { id, guild_id = guild, type }),
+            new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
 
-    public class Proxy : DispatchProxy
+    /// <summary>Messenger over a fixed channel list that records what it would send.</summary>
+    internal sealed class FakeMessenger(params DiscordChannel[] channels) : DiscordMessenger(null, new DiscordRateLimiter())
     {
-        public Func<MethodInfo, object?[]?, object?> Handler { get; set; } = null!;
+        public List<MessageBuilder> Sent { get; } = [];
 
-        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) =>
-            Handler(targetMethod!, args);
+        public override DiscordChannel? Channel(ulong channelId) =>
+            channels.FirstOrDefault(c => c.Id == channelId) is { Guild_Id: not null } channel && IsMessageChannel(channel) ? channel : null;
+
+        protected override Task PostAsync(ulong channelId, MessageBuilder message, CancellationToken token)
+        {
+            Sent.Add(message);
+            return Task.CompletedTask;
+        }
+
+        /// <summary>The mention types Discord may resolve for the message.</summary>
+        public static string[] AllowedMentions(MessageBuilder message)
+        {
+            var payload = typeof(MessageBuilder).GetMethod("Build", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(message, null)!;
+            var mentions = payload.GetType().GetProperty("allowed_mentions")!.GetValue(payload)
+                ?? throw new InvalidOperationException("The message lets Discord resolve every mention.");
+            return (string[])mentions.GetType().GetProperty("parse")!.GetValue(mentions)!;
+        }
     }
 }

@@ -1,5 +1,5 @@
 using System.Net.WebSockets;
-using Discord;
+using SimpleDiscordNet.Models;
 using Quasar.Services.Discord;
 using Quasar.Services.Plugins;
 using Xunit;
@@ -36,10 +36,9 @@ public sealed class DiscordBotHealthTests
     [Fact]
     public void CloseCodeIsFoundInsideTheWrappedGatewayError()
     {
-        // Discord.Net wraps the gateway close in a WebSocketException before raising Disconnected.
-        var error = new WebSocketException(WebSocketError.ConnectionClosedPrematurely, "WebSocket connection was closed",
-            new global::Discord.Net.WebSocketClosedException(4014, "Disallowed intent(s)."));
-        Assert.Equal(4014, DiscordBotService.CloseCode(error));
+        // SimpleDiscordNet reports the close code as the WebSocketException's native error code.
+        Assert.Equal(4014, DiscordBotService.CloseCode(new WebSocketException(4014, "Close: 4014 - Disallowed intent(s).")));
+        Assert.Equal(4004, DiscordBotService.CloseCode(new InvalidOperationException("wrapped", new WebSocketException(4004, "Close: 4004"))));
         Assert.Null(DiscordBotService.CloseCode(new WebSocketException("closed")));
         Assert.Null(DiscordBotService.CloseCode(null));
     }

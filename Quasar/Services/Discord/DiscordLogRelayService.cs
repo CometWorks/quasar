@@ -1,5 +1,3 @@
-using Discord;
-using Discord.WebSocket;
 using Magnetar.Protocol.Runtime;
 using Quasar.Models;
 using Quasar.Services.PluginSdk;
@@ -15,7 +13,6 @@ public sealed class DiscordLogRelayService
     private readonly Dictionary<string, PluginLogEntry> _clusterCursors = new();
     private readonly DedicatedServerSupervisor _supervisor;
     private readonly DedicatedServerCatalog _catalog;
-    private readonly DiscordRateLimiter _rateLimiter;
     private readonly ILogger<DiscordLogRelayService> _logger;
     private readonly Dictionary<string, LogCursorState> _offsets = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<Task> _tasks = [];
@@ -23,18 +20,16 @@ public sealed class DiscordLogRelayService
     public DiscordLogRelayService(
         DedicatedServerSupervisor supervisor,
         DedicatedServerCatalog catalog,
-        DiscordRateLimiter rateLimiter,
         ILogger<DiscordLogRelayService> logger, DiscordClusterBridge? clusters = null, PluginLogStream? pluginLogs = null)
     {
         _supervisor = supervisor;
         _clusters = clusters;
         _pluginLogs = pluginLogs;
         _catalog = catalog;
-        _rateLimiter = rateLimiter;
         _logger = logger;
     }
 
-    public Task StartAsync(DiscordSocketClient client, DiscordOptions options, CancellationToken cancellationToken)
+    public Task StartAsync(DiscordMessenger discord, DiscordOptions options, CancellationToken cancellationToken)
     {
         lock (_sync)
         {
@@ -45,7 +40,7 @@ public sealed class DiscordLogRelayService
                          server.LogChannelId.HasValue))
             {
                 var cloned = serverOptions.Clone();
-                _tasks.Add(Task.Run(() => RunLoopAsync(client, cloned, cancellationToken), CancellationToken.None));
+                _tasks.Add(Task.Run(() => RunLoopAsync(discord, cloned, cancellationToken), CancellationToken.None));
             }
         }
 
@@ -62,26 +57,26 @@ public sealed class DiscordLogRelayService
         }
     }
 
-    private async Task RunLoopAsync(DiscordSocketClient client, DiscordServerOptions serverOptions, CancellationToken cancellationToken)
+    private async Task RunLoopAsync(DiscordMessenger discord, DiscordServerOptions serverOptions, CancellationToken cancellationToken)
     {
         try
         {
             using var timer = new PeriodicTimer(TimeSpan.FromMinutes(Math.Max(1, serverOptions.LogExportIntervalMinutes)));
             while (await timer.WaitForNextTickAsync(cancellationToken))
-                await ExportAsync(client, serverOptions, cancellationToken);
+                await ExportAsync(discord, serverOptions, cancellationToken);
         }
         catch (OperationCanceledException)
         {
         }
     }
 
-    private async Task ExportAsync(DiscordSocketClient client, DiscordServerOptions serverOptions, CancellationToken cancellationToken)
+    private async Task ExportAsync(DiscordMessenger discord, DiscordServerOptions serverOptions, CancellationToken cancellationToken)
     {
         try
         {
             if (serverOptions.IsCluster)
             {
-                await ExportClusterAsync(client, serverOptions, cancellationToken);
+                await ExportClusterAsync(discord, serverOptions, cancellationToken);
                 return;
             }
             var snapshot = _supervisor.GetSnapshots()
@@ -97,14 +92,9 @@ public sealed class DiscordLogRelayService
             if (string.IsNullOrWhiteSpace(delta))
                 return;
 
-            if (client.GetChannel(serverOptions.LogChannelId!.Value) is not IMessageChannel channel)
-                return;
-
             foreach (var chunk in ChunkText(delta, ChunkSize))
-            {
-                var codeBlock = $"```\n{EscapeCodeBlock(chunk)}\n```";
-                await _rateLimiter.RunAsync(serverOptions.LogChannelId.Value, () => channel.SendMessageAsync(text: codeBlock), cancellationToken);
-            }
+                if (!await discord.SendAsync(serverOptions.LogChannelId!.Value, $"```\n{EscapeCodeBlock(chunk)}\n```", cancellationToken))
+                    return;
         }
         catch (OperationCanceledException)
         {
@@ -116,10 +106,10 @@ public sealed class DiscordLogRelayService
         }
     }
 
-    private async Task ExportClusterAsync(DiscordSocketClient client, DiscordServerOptions settings, CancellationToken token)
+    private async Task ExportClusterAsync(DiscordMessenger discord, DiscordServerOptions settings, CancellationToken token)
     {
         if (_clusters == null || _pluginLogs == null || settings.LogChannelId is not { } channelId
-            || client.GetChannel(channelId) is not IMessageChannel channel) return;
+            || discord.Channel(channelId) is null) return;
         foreach (var agent in _clusters.GetAgents(settings))
         {
             var entries = _pluginLogs.GetEntries(agent.TelemetryKey).ToArray();
@@ -129,8 +119,7 @@ public sealed class DiscordLogRelayService
             var delta = string.Join("\n", entries.Skip(start).Select(e =>
                 $"[{settings.UniqueName}/{agent.ClusterNodeId}/{agent.ClusterEpoch}] {e.TimestampUtc:O} {e.Level} {e.Plugin}: {e.Message} {e.Exception}"));
             foreach (var chunk in ChunkText(delta, ChunkSize))
-                await _rateLimiter.RunAsync(channelId, () => channel.SendMessageAsync(
-                    text: $"```\n{EscapeCodeBlock(chunk)}\n```", allowedMentions: AllowedMentions.None), token);
+                await discord.SendAsync(channelId, $"```\n{EscapeCodeBlock(chunk)}\n```", token);
             if (entries.Length > 0) lock (_sync) _clusterCursors[agent.TelemetryKey] = entries[^1];
         }
     }

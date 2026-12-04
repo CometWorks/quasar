@@ -1,5 +1,4 @@
 using System.Reflection;
-using Discord;
 using Magnetar.Protocol.Runtime;
 using Microsoft.Extensions.Logging.Abstractions;
 using Quasar.Models;
@@ -53,13 +52,11 @@ public sealed class DiscordLifecycleCommandTests
             catalog.Changed += syncDefinitions;
 
             var replies = new List<string>();
-            var channel = Stub<IMessageChannel>((method, args) =>
+            var message = new DiscordCommandMessage(1, 2, 3, "admin", reply =>
             {
-                Assert.Equal("SendMessageAsync", method.Name);
-                replies.Add((string)args![0]!);
-                return Task.FromResult<IUserMessage>(null!);
+                replies.Add(reply.Content!);
+                return Task.CompletedTask;
             });
-            var message = Stub<IMessage>((method, _) => method.Name == "get_Channel" ? channel : 1UL);
             var dispatcher = new DiscordCommandDispatcher(
                 registry, supervisor, catalog, null!, NullLogger<DiscordCommandDispatcher>.Instance);
 
@@ -89,18 +86,5 @@ public sealed class DiscordLifecycleCommandTests
             pathCache.SetValue(null, previousRoot);
             TestDirectory.Delete(root);
         }
-    }
-
-    private static T Stub<T>(Func<MethodInfo, object?[]?, object?> invoke) where T : class
-    {
-        var stub = DispatchProxy.Create<T, DiscordProxy>();
-        ((DiscordProxy)(object)stub).Handler = invoke;
-        return stub;
-    }
-
-    public class DiscordProxy : DispatchProxy
-    {
-        public Func<MethodInfo, object?[]?, object?> Handler { get; set; } = null!;
-        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) => Handler(targetMethod!, args);
     }
 }

@@ -13,7 +13,7 @@
 
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
-    <PackageReference Include="Discord.Net.Core" Version="3.16.0" />
+    <PackageReference Include="CometWorks.SimpleDiscordDotNet" Version="1.11.0-cometworks.1" />
     <!-- Only core builds agent principals. -->
     <InternalsVisibleTo Include="Quasar" />
     <InternalsVisibleTo Include="Quasar.Tests" />

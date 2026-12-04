@@ -1,5 +1,3 @@
-using Discord;
-using Discord.WebSocket;
 using Magnetar.Protocol.Model;
 
 namespace Quasar.Services.Discord;
@@ -10,26 +8,23 @@ public sealed class DiscordDeathRelayService
     private readonly AgentRegistry _registry;
     private readonly DiscordClusterBridge? _clusters;
     private readonly DeathMessagesCatalog _deathMessagesCatalog;
-    private readonly DiscordRateLimiter _rateLimiter;
     private readonly ILogger<DiscordDeathRelayService> _logger;
     private readonly Dictionary<string, DedupState> _dedup = new(StringComparer.OrdinalIgnoreCase);
 
     public DiscordDeathRelayService(
         AgentRegistry registry,
         DeathMessagesCatalog deathMessagesCatalog,
-        DiscordRateLimiter rateLimiter,
         ILogger<DiscordDeathRelayService> logger, DiscordClusterBridge? clusters = null)
     {
         _registry = registry;
         _clusters = clusters;
         _deathMessagesCatalog = deathMessagesCatalog;
-        _rateLimiter = rateLimiter;
         _logger = logger;
     }
 
-    public async Task HandleChangedAsync(DiscordSocketClient client, DiscordOptions options, CancellationToken cancellationToken)
+    public async Task HandleChangedAsync(DiscordMessenger discord, DiscordOptions options, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(client);
+        ArgumentNullException.ThrowIfNull(discord);
         ArgumentNullException.ThrowIfNull(options);
 
         var config = _deathMessagesCatalog.GetConfig();
@@ -52,14 +47,9 @@ public sealed class DiscordDeathRelayService
                 if (deaths.Count == 0)
                     continue;
 
-                if (client.GetChannel(deathChannelId.Value) is not IMessageChannel channel)
-                    continue;
-
                 foreach (var death in deaths)
-                {
-                    var message = BuildMessage(config, serverOptions, death);
-                    await _rateLimiter.RunAsync(deathChannelId.Value, () => channel.SendMessageAsync(text: message, allowedMentions: AllowedMentions.None), cancellationToken);
-                }
+                    if (!await discord.SendAsync(deathChannelId.Value, BuildMessage(config, serverOptions, death), cancellationToken))
+                        break;
             }
         }
     }

@@ -408,6 +408,10 @@ jobs:
       - name: Build diagnostic archive package
         run: scripts/bootstrap-diagnostics.sh diagnostics-source/Diagnostics/CometWorks.Diagnostics.csproj
 
+      # GitHub Packages needs a token even for public packages (CometWorks.SimpleDiscordDotNet).
+      - name: Authenticate the CometWorks package feed
+        run: dotnet nuget update source github --configfile NuGet.Config --username "${{ github.actor }}" --password "${{ secrets.GITHUB_TOKEN }}" --store-password-in-clear-text
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -684,6 +688,10 @@ jobs:
 
       - name: Build diagnostic archive package
         run: ./scripts/bootstrap-diagnostics.ps1 -DiagnosticsProject 'diagnostics-source/Diagnostics/CometWorks.Diagnostics.csproj'
+
+      # GitHub Packages needs a token even for public packages (CometWorks.SimpleDiscordDotNet).
+      - name: Authenticate the CometWorks package feed
+        run: dotnet nuget update source github --configfile NuGet.Config --username "${{ github.actor }}" --password "${{ secrets.GITHUB_TOKEN }}" --store-password-in-clear-text
 
       - uses: actions/setup-python@v5
         with:

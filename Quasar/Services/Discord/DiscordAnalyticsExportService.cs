@@ -1,5 +1,4 @@
-using Discord;
-using Discord.WebSocket;
+using SimpleDiscordNet;
 using Quasar.Models;
 using Quasar.Services.Analytics;
 
@@ -11,24 +10,21 @@ public sealed class DiscordAnalyticsExportService
     private readonly DiscordClusterBridge? _clusters;
     private readonly MetricsStoreService _metricsStore;
     private readonly DedicatedServerSupervisor _supervisor;
-    private readonly DiscordRateLimiter _rateLimiter;
     private readonly ILogger<DiscordAnalyticsExportService> _logger;
     private readonly List<Task> _tasks = [];
 
     public DiscordAnalyticsExportService(
         MetricsStoreService metricsStore,
         DedicatedServerSupervisor supervisor,
-        DiscordRateLimiter rateLimiter,
         ILogger<DiscordAnalyticsExportService> logger, DiscordClusterBridge? clusters = null)
     {
         _metricsStore = metricsStore;
         _clusters = clusters;
         _supervisor = supervisor;
-        _rateLimiter = rateLimiter;
         _logger = logger;
     }
 
-    public Task StartAsync(DiscordSocketClient client, DiscordOptions options, CancellationToken cancellationToken)
+    public Task StartAsync(DiscordMessenger discord, DiscordOptions options, CancellationToken cancellationToken)
     {
         lock (_sync)
         {
@@ -39,7 +35,7 @@ public sealed class DiscordAnalyticsExportService
                          server.AnalyticsChannelId.HasValue))
             {
                 var cloned = serverOptions.Clone();
-                _tasks.Add(Task.Run(() => RunLoopAsync(client, cloned, cancellationToken), CancellationToken.None));
+                _tasks.Add(Task.Run(() => RunLoopAsync(discord, cloned, cancellationToken), CancellationToken.None));
             }
         }
 
@@ -54,20 +50,20 @@ public sealed class DiscordAnalyticsExportService
         }
     }
 
-    private async Task RunLoopAsync(DiscordSocketClient client, DiscordServerOptions serverOptions, CancellationToken cancellationToken)
+    private async Task RunLoopAsync(DiscordMessenger discord, DiscordServerOptions serverOptions, CancellationToken cancellationToken)
     {
         try
         {
             using var timer = new PeriodicTimer(TimeSpan.FromMinutes(Math.Max(1, serverOptions.AnalyticsExportIntervalMinutes)));
             while (await timer.WaitForNextTickAsync(cancellationToken))
-                await ExportAsync(client, serverOptions, cancellationToken);
+                await ExportAsync(discord, serverOptions, cancellationToken);
         }
         catch (OperationCanceledException)
         {
         }
     }
 
-    private async Task ExportAsync(DiscordSocketClient client, DiscordServerOptions serverOptions, CancellationToken cancellationToken)
+    private async Task ExportAsync(DiscordMessenger discord, DiscordServerOptions serverOptions, CancellationToken cancellationToken)
     {
         try
         {
@@ -86,7 +82,7 @@ public sealed class DiscordAnalyticsExportService
                 if (samples.Length == 0)
                     continue;
 
-                if (client.GetChannel(serverOptions.AnalyticsChannelId!.Value) is not IMessageChannel channel)
+                if (discord.Channel(serverOptions.AnalyticsChannelId!.Value) is null)
                     continue;
 
                 var snapshot = serverOptions.IsCluster ? null : _supervisor.GetSnapshots()
@@ -95,7 +91,7 @@ public sealed class DiscordAnalyticsExportService
                 var simCpu = samples.Average(item => item.SimCpuPercent);
                 var embed = new EmbedBuilder()
                     .WithTitle($"{target.Label} analytics")
-                    .WithColor(Color.DarkBlue)
+                    .WithColor(0x206694)
                     .WithTimestamp(DateTimeOffset.FromUnixTimeSeconds(latest.TimestampUnixSeconds))
                     .AddField("Window", $"{intervalMinutes} minute(s)", inline: true)
                     .AddField("Avg SimSpeed", Average(samples, item => item.SimSpeed).ToString("0.000"), inline: true)
@@ -109,7 +105,7 @@ public sealed class DiscordAnalyticsExportService
                     .AddField("Uptime", FormatUptime(snapshot), inline: true)
                     .AddField("State", snapshot?.State.ToString() ?? "Unknown", inline: true);
 
-                await _rateLimiter.RunAsync(serverOptions.AnalyticsChannelId.Value, () => channel.SendMessageAsync(embed: embed.Build()), cancellationToken);
+                await discord.SendAsync(serverOptions.AnalyticsChannelId.Value, embed, cancellationToken);
             }
         }
         catch (OperationCanceledException)

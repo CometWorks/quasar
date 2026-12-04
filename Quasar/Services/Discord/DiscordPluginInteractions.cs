@@ -1,15 +1,17 @@
-using Discord;
 using Quasar.Plugin.Abstractions.Commands;
 using Quasar.Plugin.Abstractions.Discord;
 using Quasar.Services.Players;
+using SimpleDiscordNet.Commands;
+using SimpleDiscordNet.Models;
 
 namespace Quasar.Services.Discord;
 
+/// <summary>Plugin commands and component handlers, checked once and added to the bot's command manifest.</summary>
 internal sealed class DiscordPluginInteractions
 {
-    private readonly Dictionary<(ApplicationCommandType Type, string Name), IQuasarDiscordCommand> _commands = [];
+    // SimpleDiscordNet routes application commands by name, so names are unique across command types.
+    private readonly Dictionary<string, (IQuasarDiscordCommand Command, ApplicationCommandDefinition Definition)> _commands = new(StringComparer.Ordinal);
     private readonly Dictionary<string, IQuasarDiscordInteractionHandler> _handlers = new(StringComparer.Ordinal);
-    private readonly List<ApplicationCommandProperties> _definitions = [];
     private readonly ILogger _logger;
 
     public DiscordPluginInteractions(
@@ -19,40 +21,27 @@ internal sealed class DiscordPluginInteractions
         ILogger logger)
     {
         _logger = logger;
-        var reservedSlashCommands = new HashSet<string>(QuasarChatCommands.Reserved, StringComparer.OrdinalIgnoreCase);
-        reservedSlashCommands.UnionWith(chatCommands.Select(command => command.Name));
+        var reserved = new HashSet<string>(QuasarChatCommands.Reserved, StringComparer.OrdinalIgnoreCase);
+        reserved.UnionWith(chatCommands.Select(command => command.Name));
 
         foreach (var command in commands)
         {
             try
             {
                 var definition = command.BuildCommand();
-                var name = definition.Name.GetValueOrDefault();
-                var type = definition switch
-                {
-                    SlashCommandProperties => ApplicationCommandType.Slash,
-                    UserCommandProperties => ApplicationCommandType.User,
-                    MessageCommandProperties => ApplicationCommandType.Message,
-                    _ => throw new InvalidOperationException("Unsupported Discord command type."),
-                };
+                var name = definition.name;
+                if (definition.type is not (1 or 2 or 3))
+                    throw new InvalidOperationException("Discord command type must be 1 (slash), 2 (user menu) or 3 (message menu).");
                 if (string.IsNullOrWhiteSpace(name) || name.Length > 32)
                     throw new InvalidOperationException("Discord command names must have 1 to 32 characters.");
-                if (definition is SlashCommandProperties slash)
-                {
-                    var description = slash.Description.GetValueOrDefault();
-                    if (string.IsNullOrWhiteSpace(description) || description.Length > 100)
-                        throw new InvalidOperationException("Discord slash command descriptions must have 1 to 100 characters.");
-                }
+                if (definition.type == 1 && (string.IsNullOrWhiteSpace(definition.description) || definition.description.Length > 100))
+                    throw new InvalidOperationException("Discord slash command descriptions must have 1 to 100 characters.");
 
-                if ((type == ApplicationCommandType.Slash && reservedSlashCommands.Contains(name)) ||
-                    !_commands.TryAdd((type, name), command))
+                if (reserved.Contains(name) || !_commands.TryAdd(name, (command, definition)))
                 {
-                    logger.LogWarning("Skipped Discord {Type} command {Name} from {Plugin}: the name is already in use.",
-                        type, name, command.GetType().FullName);
-                    continue;
+                    logger.LogWarning("Skipped Discord command {Name} from {Plugin}: the name is already in use.",
+                        name, command.GetType().FullName);
                 }
-
-                _definitions.Add(definition);
             }
             catch (Exception exception)
             {
@@ -79,81 +68,57 @@ internal sealed class DiscordPluginInteractions
         }
     }
 
-    public IReadOnlyList<ApplicationCommandProperties> Definitions => _definitions;
+    public IEnumerable<ApplicationCommandDefinition> Definitions => _commands.Values.Select(entry => entry.Definition);
 
-    public Task DispatchAsync(IDiscordInteraction interaction, CancellationToken cancellationToken)
+    /// <summary>Adds every plugin command, its subcommands, autocomplete options and component prefixes to a manifest.
+    /// <paramref name="guard"/> runs each handler and returns false for interactions Quasar doesn't serve.</summary>
+    public void AddTo(DiscordManifestBuilder manifest, Func<InteractionContext, bool> guard, CancellationToken stopping)
     {
-        var invoke = FindHandler(interaction);
-        if (invoke is null)
-            return Task.CompletedTask;
-
-        // Discord waits for gateway callbacks before processing the next event.
-        return Task.Run(async () =>
+        foreach (var (name, (command, definition)) in _commands)
         {
-            try
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                await invoke(cancellationToken);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-            }
-            catch (Exception exception)
-            {
-                _logger.LogWarning(exception, "Plugin handling Discord interaction {InteractionId} failed.", interaction.Id);
-                try
+            var handler = new CommandHandler(true, false, false, (context, _) =>
+                guard(context) ? new ValueTask(RunAsync(context, token => command.HandleAsync(context, token), stopping)) : ValueTask.CompletedTask);
+            manifest.AddCommand(definition, handler);
+            foreach (var key in DiscordManifestBuilder.AutocompleteKeys(definition))
+                manifest.Autocomplete[key] = new AutocompleteHandler(async (context, _) =>
                 {
-                    if (interaction is IAutocompleteInteraction autocomplete)
+                    if (!guard(context)) return [];
+                    try { return await command.AutocompleteAsync(context, stopping); }
+                    catch (Exception exception)
                     {
-                        if (!interaction.HasResponded)
-                            await autocomplete.RespondAsync([]);
+                        _logger.LogWarning(exception, "Plugin autocomplete for Discord command {Name} failed.", name);
+                        return [];
                     }
-                    else if (interaction.HasResponded)
-                        await interaction.FollowupAsync("The interaction failed.", ephemeral: true, allowedMentions: AllowedMentions.None);
-                    else
-                        await interaction.RespondAsync("The interaction failed.", ephemeral: true, allowedMentions: AllowedMentions.None);
-                }
-                catch (Exception responseError)
-                {
-                    _logger.LogDebug(responseError, "Could not respond to Discord interaction {InteractionId}.", interaction.Id);
-                }
-            }
-        });
-    }
-
-    private Func<CancellationToken, Task>? FindHandler(IDiscordInteraction interaction)
-    {
-        switch (interaction)
-        {
-            case IAutocompleteInteraction autocomplete:
-                return _commands.TryGetValue((ApplicationCommandType.Slash, autocomplete.Data.CommandName), out var command)
-                    ? token => command.HandleAutocompleteAsync(autocomplete, token)
-                    : null;
-            case IApplicationCommandInteraction application:
-                var type = application switch
-                {
-                    ISlashCommandInteraction => ApplicationCommandType.Slash,
-                    IUserCommandInteraction => ApplicationCommandType.User,
-                    IMessageCommandInteraction => ApplicationCommandType.Message,
-                    _ => (ApplicationCommandType)0,
-                };
-                return _commands.TryGetValue((type, application.Data.Name), out var applicationCommand)
-                    ? token => applicationCommand.HandleAsync(application, token)
-                    : null;
+                });
         }
 
-        var customId = interaction switch
-        {
-            IComponentInteraction component => component.Data.CustomId,
-            IModalInteraction modal => modal.Data.CustomId,
-            _ => null,
-        };
-        if (customId is null)
-            return null;
+        foreach (var (prefix, handler) in _handlers)
+            manifest.Components.Add(new ComponentHandler(prefix + ":", Prefix: true, HasContext: true, AutoDefer: false, DeferEphemeral: false,
+                (context, _) => guard(context) ? new ValueTask(RunAsync(context, token => handler.HandleAsync(context, token), stopping)) : ValueTask.CompletedTask));
+    }
 
-        var separator = customId.IndexOf(':');
-        return separator > 0 && separator < customId.Length - 1 && _handlers.TryGetValue(customId[..separator], out var handler)
-            ? token => handler.HandleAsync(interaction, token)
-            : null;
+    private async Task RunAsync(InteractionContext context, Func<CancellationToken, Task> invoke, CancellationToken stopping)
+    {
+        try
+        {
+            stopping.ThrowIfCancellationRequested();
+            await invoke(stopping);
+        }
+        catch (OperationCanceledException) when (stopping.IsCancellationRequested)
+        {
+        }
+        catch (Exception exception)
+        {
+            _logger.LogWarning(exception, "Plugin handling Discord interaction {InteractionId} failed.", context.InteractionId);
+            try
+            {
+                // After a deferral this becomes a follow-up; after a reply Discord already has an answer.
+                await context.RespondAsync(DiscordMessenger.Text("The interaction failed."), ephemeral: true, CancellationToken.None);
+            }
+            catch (Exception responseError)
+            {
+                _logger.LogDebug(responseError, "Could not respond to Discord interaction {InteractionId}.", context.InteractionId);
+            }
+        }
     }
 }

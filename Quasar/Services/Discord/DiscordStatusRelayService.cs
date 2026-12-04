@@ -1,5 +1,3 @@
-using Discord;
-using Discord.WebSocket;
 using Quasar.Models;
 
 namespace Quasar.Services.Discord;
@@ -7,7 +5,6 @@ namespace Quasar.Services.Discord;
 public sealed class DiscordStatusRelayService(
     AgentRegistry registry,
     DedicatedServerSupervisor supervisor,
-    DiscordRateLimiter rateLimiter,
     ILogger<DiscordStatusRelayService> logger)
 {
     private readonly object _sync = new();
@@ -20,7 +17,7 @@ public sealed class DiscordStatusRelayService(
             _servers.Clear();
     }
 
-    public Task HandleChangedAsync(DiscordSocketClient client, DiscordOptions options, CancellationToken cancellationToken)
+    public Task HandleChangedAsync(DiscordMessenger discord, DiscordOptions options, CancellationToken cancellationToken)
     {
         lock (_sync)
         {
@@ -49,7 +46,7 @@ public sealed class DiscordStatusRelayService(
             if (messages.Count == 0)
                 return Task.CompletedTask;
 
-            return _sending = SendAsync(_sending, client, messages, cancellationToken);
+            return _sending = SendAsync(_sending, discord, messages, cancellationToken);
         }
     }
 
@@ -126,10 +123,10 @@ public sealed class DiscordStatusRelayService(
         if (string.IsNullOrWhiteSpace(clean))
             return "Unknown";
 
-        return Format.Sanitize(clean.Length > 100 ? clean[..100] : clean);
+        return DiscordMessenger.Escape(clean.Length > 100 ? clean[..100] : clean);
     }
 
-    private async Task SendAsync(Task previous, DiscordSocketClient client,
+    private async Task SendAsync(Task previous, DiscordMessenger discord,
         IReadOnlyList<(ulong ChannelId, string Text)> messages, CancellationToken cancellationToken)
     {
         await previous;
@@ -140,9 +137,7 @@ public sealed class DiscordStatusRelayService(
 
             try
             {
-                if (client.GetChannel(channelId) is IMessageChannel channel)
-                    await rateLimiter.RunAsync(channelId, () => channel.SendMessageAsync(
-                        text: message, allowedMentions: AllowedMentions.None), cancellationToken);
+                await discord.SendAsync(channelId, message, cancellationToken);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
