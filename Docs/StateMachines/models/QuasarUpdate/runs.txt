@@ -1,0 +1,6 @@
+# <configuration> <module> <pass|violates:Property> <ci|manual>     (see ../README.md)
+Fixed.cfg             QuasarUpdate.tla pass                               ci
+FixedLive.cfg         QuasarUpdate.tla pass                               ci
+Se1351Restart.cfg     QuasarUpdate.tla violates:NoBackupCutShort          ci
+Se1351Cleanup.cfg     QuasarUpdate.tla violates:BackupTimeOnlyWhenStored  ci
+Se2040OldUpdater.cfg  QuasarUpdate.tla violates:NoBackupCutShort          ci

@@ -3,6 +3,7 @@ Fixed.cfg                QuasarLifecycle.tla pass                       ci
 FixedLive.cfg            QuasarLifecycle.tla pass                       ci
 Main.cfg                 QuasarLifecycle.tla pass                       ci
 MainRestartDeferred.cfg  QuasarLifecycle.tla violates:Converges         ci
+MainRestartStuck.cfg    QuasarLifecycle.tla violates:RestartHasOwner   ci
 MainGoalOverwritten.cfg  QuasarLifecycle.tla violates:GoalKept          ci
 MainBackupLiveWorld.cfg  QuasarLifecycle.tla violates:BackupReadsQuiet  ci
 MainTornRestore.cfg      QuasarLifecycle.tla violates:NoRunOnTornWorld  ci
@@ -10,3 +11,7 @@ MainOrphan.cfg           QuasarLifecycle.tla violates:OneProcess        ci
 MainOrphanStop.cfg       QuasarLifecycle.tla violates:StopFenced        ci
 MainSharedUpdate.cfg     QuasarLifecycle.tla violates:NoUpdateWhileUp   ci
 MainCancelStart.cfg      QuasarLifecycle.tla violates:RestoreExclusive  ci
+FixedNoCrashRestart.cfg      QuasarLifecycle.tla pass                   ci
+FixedLiveNoCrashRestart.cfg  QuasarLifecycle.tla pass                   ci
+FixedLarge.cfg               QuasarLifecycle.tla pass                   manual
+FixedLiveLarge.cfg           QuasarLifecycle.tla pass                   manual

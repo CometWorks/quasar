@@ -516,6 +516,11 @@ NoUpdateWhileUp == ~updatedWhileUp
 \* S7. The goal on disk is the one the operator asked for last.
 GoalKept == goal = wanted
 
+\* S8. A server that waits in Restarting without a process has something that will start it.
+RestartHasOwner ==
+    (qUp /\ st = "Restarting" /\ proc = 0 /\ goal = "On" /\ GateFree)
+        => (startInProgress \/ relaunch \/ restartStage = "stopping")
+
 \* L1. Once failures and operator actions stop, the server reaches its goal: no process
 \* for Off; for On a running one, or an error state that waits for the operator.
 Converges ==
