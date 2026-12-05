@@ -25,7 +25,8 @@ CONSTANTS
     FixBackupQuiet,     \* SE-2351: no archive of the live world folder of an active server
     FixRestoreMarker,   \* SE-2352: an interrupted restore is remembered and blocks the start
     FixLaunchIntent,    \* SE-2353: no Quasar crash between a launch and its saved pid
-    FixUpdateGate       \* SE-2354: no launch-time update while another server runs
+    FixUpdateGate,      \* SE-2354: no launch-time update while another server runs
+    FixCancelStart      \* SE-2355: reconcile and the exit handler leave a claimed start alone
 
 VARIABLES
     \* durable (files)
@@ -214,7 +215,10 @@ HandleProcessExited ==
            clean == proc \notin crashed
        IN  /\ proc' = 0
            /\ watch' = IF watch = proc THEN 0 ELSE watch
-           /\ IF ~stopReq /\ restartExit /\ goal = "On"
+           /\ IF FixCancelStart /\ startInProgress
+              THEN \* a start is claimed: the old exit must not touch its state
+                   UNCHANGED <<st, restartPending, relaunch, restartRec, restartOf>>
+              ELSE IF ~stopReq /\ restartExit /\ goal = "On"
               THEN /\ st' = "Restarting" /\ restartPending' = TRUE /\ relaunch' = TRUE
                    /\ UNCHANGED <<restartRec, restartOf>>
               ELSE IF ~stopReq /\ goal = "On" /\ RestartOnCrash
@@ -247,6 +251,7 @@ RcStoppingDone ==
 
 RcRestartCancelled ==
     /\ Reconciling /\ ~Active /\ goal = "Off" /\ st = "Restarting"
+    /\ FixCancelStart => ~startInProgress
     /\ st' = "Stopped" /\ stopReq' = FALSE /\ restartPending' = FALSE
     /\ UNCHANGED <<dur, os, proc, startInProgress, rst, agt, hist, cnt, qUp, gate, persistDue>>
 
