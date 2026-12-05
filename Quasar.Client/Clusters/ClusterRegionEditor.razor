@@ -1,0 +1,146 @@
+@using Quasar.Services
+@* SE-2198: the region layout of a cluster, for guided setup and for staging a change. One region needs nothing here. *@
+
+<div class="quasar-layout quasar-gap-2 cluster-region-editor">
+    <QuasarCheckbox Value="_enabled" ValueChanged="@((bool on) => SetEnabledAsync(on))" Disabled="Disabled"
+                    Label="Run host machines in more than one region (multi-region cluster)" />
+    @if (_enabled)
+    {
+        <p class="quasar-text quasar-type-body2">Each host machine belongs to a region. The Gateway host machine is in the home region and runs its relay. Every other region needs one host machine that runs a relay: the place its players connect to, with its own server list entry. The region host machines reach the Gateway host over your VPN.</p>
+        <div class="quasar-table-scroll" tabindex="0" role="region" aria-label="Regions of the host machines">
+            <table class="quasar-server-table">
+                <caption>Host machines and their regions</caption>
+                <thead><tr><th scope="col">Host machine</th><th scope="col">Region</th><th scope="col">Relay</th><th scope="col">Steam port</th><th scope="col">Public address</th><th scope="col">Server name</th></tr></thead>
+                <tbody>
+                @foreach (var row in _rows)
+                {
+                    bool main = row.HostId == GatewayHost;
+                    <tr @key="row.HostId">
+                        <th scope="row">@Label(row.HostId)@(main ? " (Gateway)" : "")</th>
+                        <td><input class="quasar-input" aria-label="@($"Region of {row.HostId}")" value="@row.Region" disabled="@Disabled" size="8"
+                                   @onchange="@(e => ChangeAsync(() => row.Region = (e.Value as string ?? "").Trim().ToLowerInvariant()))" /></td>
+                        <td>
+                            @if (main) { <span>Main relay</span> }
+                            else
+                            {
+                                <input type="checkbox" aria-label="@($"{row.HostId} runs its region's relay")" checked="@row.Relay" disabled="@Disabled"
+                                       @onchange="@(e => ChangeAsync(() => row.Relay = e.Value is true))" />
+                            }
+                        </td>
+                        <td>
+                            @if (main) { <span>@(PlayerPort?.ToString() ?? "player port")</span> }
+                            else if (row.Relay)
+                            {
+                                <input class="quasar-input" type="number" min="1024" max="65535" aria-label="@($"Steam port of the relay on {row.HostId}")" value="@row.SteamPort" disabled="@Disabled"
+                                       @onchange="@(e => ChangeAsync(() => row.SteamPort = int.TryParse(e.Value as string, out int port) ? port : null))" />
+                            }
+                        </td>
+                        <td>
+                            @if (main || row.Relay)
+                            {
+                                <input class="quasar-input" aria-label="@($"Public address of the relay on {row.HostId}")" value="@row.PublicAddress" placeholder="203.0.113.10" disabled="@Disabled" size="15"
+                                       @onchange="@(e => ChangeAsync(() => row.PublicAddress = (e.Value as string ?? "").Trim()))" />
+                            }
+                        </td>
+                        <td>
+                            @if (main || row.Relay)
+                            {
+                                <input class="quasar-input" aria-label="@($"Server name of the relay on {row.HostId}")" value="@row.ServerName" placeholder="@(main ? "server name" : "server name + REGION")" disabled="@Disabled"
+                                       @onchange="@(e => ChangeAsync(() => row.ServerName = (e.Value as string ?? "").Trim()))" />
+                            }
+                        </td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+        <h3 class="quasar-text quasar-type-subtitle1">Reserved player slots</h3>
+        <p class="quasar-text quasar-type-body2">All regions share the cluster's player cap. Slots reserved for a region stay free for players who join through its relay; together they must fit the cap.</p>
+        <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-gap-3">
+            @foreach (string region in Regions)
+            {
+                <QuasarNumberField T="int" Min="0" Max="1000" Label="@($"Reserved for {region.ToUpperInvariant()}")" Disabled="Disabled"
+                                   Value="@_reserves.GetValueOrDefault(region)" ValueChanged="@((int value) => ChangeAsync(() => _reserves[region] = value))" />
+            }
+        </div>
+        <h3 class="quasar-text quasar-type-subtitle1">Region link</h3>
+        <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-gap-3">
+            <QuasarNumberField T="int" Min="0" Max="2000" Label="RTT between regions (ms)" Disabled="Disabled" Value="_rtt" ValueChanged="@((int value) => ChangeAsync(() => _rtt = value))"
+                               Hint="The cluster sizes its cross-host timeouts on at least this. 0 for a LAN." />
+            <QuasarNumberField T="int" Min="0" Max="9000" Label="VPN MTU" Disabled="Disabled" Value="_mtu" ValueChanged="@((int value) => ChangeAsync(() => _mtu = value))"
+                               Hint="Of the VPN path between the hosts, like 1380 for WireGuard. 0 keeps the cluster's default." />
+            <QuasarNumberField T="int" Min="10" Max="3600" Label="Link-loss hold (s)" Disabled="Disabled" Value="_hold" ValueChanged="@((int value) => ChangeAsync(() => _hold = value))"
+                               Hint="How long a region host keeps its partitions while the link is down. After that the main host takes them over from the last saves." />
+        </div>
+    }
+</div>
+
+@code {
+    /// <summary>The cluster's host machines, with a label to show for each.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<KeyValuePair<string, string>> Hosts { get; set; } = [];
+    [Parameter, EditorRequired] public string GatewayHost { get; set; } = "";
+    [Parameter] public int? PlayerPort { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public ClusterRegionPlan? Value { get; set; }
+    [Parameter] public EventCallback<ClusterRegionPlan?> ValueChanged { get; set; }
+
+    private bool _enabled;
+    private readonly List<Row> _rows = [];
+    private readonly Dictionary<string, int> _reserves = new(StringComparer.Ordinal);
+    private int _rtt, _mtu, _hold = 180;
+    private ClusterRegionPlan? _shown;
+
+    private IEnumerable<string> Regions => _rows.Select(r => r.Region).Where(r => r.Length > 0).Distinct().Order(StringComparer.Ordinal);
+    private string Label(string hostId) => Hosts.FirstOrDefault(h => h.Key == hostId).Value ?? hostId;
+
+    protected override void OnParametersSet()
+    {
+        // Rows follow the host list; a changed value from outside (a shared draft, a saved request) replaces them.
+        bool hostsChanged = !_rows.Select(r => r.HostId).SequenceEqual(Hosts.Select(h => h.Key));
+        if (!hostsChanged && Equals(Value, _shown)) return;
+        _shown = Value;
+        _enabled = Value is not null;
+        _rows.Clear();
+        foreach (var (id, _) in Hosts)
+        {
+            var host = Value?.Hosts.FirstOrDefault(h => h.HostId == id);
+            _rows.Add(new(id) { Region = host?.Region ?? (id == GatewayHost ? "eu" : ""), Relay = host?.Relay is not null,
+                SteamPort = host?.Relay?.SteamPort ?? 27016, PublicAddress = host?.Relay?.PublicAddress ?? "", ServerName = host?.Relay?.ServerName ?? "" });
+        }
+        _reserves.Clear();
+        foreach (var (name, region) in Value?.Regions ?? []) _reserves[name] = region.Reserve;
+        _rtt = Value?.Link?.RttMs ?? 0; _mtu = Value?.Link?.Mtu ?? 0; _hold = Value?.Link?.HoldSeconds ?? 180;
+    }
+
+    private Task SetEnabledAsync(bool on) { _enabled = on; return PublishAsync(); }
+
+    private Task ChangeAsync(Action change) { change(); return PublishAsync(); }
+
+    private Task PublishAsync()
+    {
+        _shown = Build();
+        return ValueChanged.InvokeAsync(_shown);
+    }
+
+    private ClusterRegionPlan? Build()
+    {
+        if (!_enabled) return null;
+        var hosts = _rows.Select(r => new ClusterRegionHost(r.HostId, r.Region,
+            r.HostId == GatewayHost ? (r.PublicAddress.Length > 0 || r.ServerName.Length > 0 ? new(null, Blank(r.PublicAddress), Blank(r.ServerName)) : null)
+            : r.Relay ? new(r.SteamPort, Blank(r.PublicAddress), Blank(r.ServerName)) : null)).ToArray();
+        return new(hosts, Regions.ToDictionary(r => r, r => new ClusterRegionDefinition(_reserves.GetValueOrDefault(r))),
+            new(_rtt, _mtu, _hold));
+    }
+
+    private static string? Blank(string value) => value.Length == 0 ? null : value;
+
+    private sealed class Row(string hostId)
+    {
+        public string HostId { get; } = hostId;
+        public string Region { get; set; } = "";
+        public bool Relay { get; set; }
+        public int? SteamPort { get; set; } = 27016;
+        public string PublicAddress { get; set; } = "";
+        public string ServerName { get; set; } = "";
+    }
+}

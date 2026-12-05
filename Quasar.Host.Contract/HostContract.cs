@@ -45,6 +45,11 @@ public static class HostProtocol
     public static string GatewayRoute(string clusterId) =>
         $"{RoutePrefix}/gateways/{Uri.EscapeDataString(clusterId)}";
 
+    /// <summary>SE-2198: PUT a <see cref="GatewaySpec"/> for the cluster's region relay on this Host. It takes the
+    /// same goal, fence and start generation rules as the Gateway, without player access intent.</summary>
+    public static string RelayRoute(string clusterId) =>
+        $"{RoutePrefix}/relays/{Uri.EscapeDataString(clusterId)}";
+
     /// <summary>DELETE detaches a deleted cluster from the Host; <c>?sha256=</c> fences it to the active bundle.</summary>
     public static string ClusterRoute(string clusterId) =>
         $"{RoutePrefix}/clusters/{Uri.EscapeDataString(clusterId)}";
@@ -75,7 +80,10 @@ public sealed record HostStatus(
     string[]? Warnings = null,
     bool ClusterDetach = false,
     HostNodeFailure[]? NodeFailures = null,
-    bool PlayerAccessFencing = false);
+    bool PlayerAccessFencing = false,
+    // SE-2198: the region relays (gateway-rs) of clusters whose bundle on this Host has one. Null from a Host
+    // that cannot run them; such a Host cannot serve as a region host.
+    GatewayStatus[]? Relays = null);
 
 /// <summary>Why a node slot's last launch on this Host failed. <c>Cause</c> is the exception the node reported, when it
 /// reported one; <c>LogPath</c> is the node's own log on this Host. Null when there is none.</summary>
@@ -165,7 +173,9 @@ public sealed record GatewayProcessMetrics(DateTimeOffset CapturedAt, double? Cp
 public sealed record HostDeploymentActivation(string ClusterId, string? ExpectedBundleManifestSha256,
     string BundleManifestPath, string BundleManifestSha256, string GatewayUrl, string ExecutorTokenEnvironmentVariable);
 public sealed record HostActiveDeployment(string ClusterId, string Revision, string BundleManifestSha256,
-    HostAttachmentSpec Attachment, GatewaySpec? Gateway, string[]? RequiredHosts = null);
+    HostAttachmentSpec Attachment, GatewaySpec? Gateway, string[]? RequiredHosts = null,
+    // SE-2198: the region relay this Host runs for the deployment (goal Off at activation), when the bundle has one.
+    GatewaySpec? Relay = null);
 
 public sealed record HostDeploymentPreparation(string ClusterId, string InstallationDirectory,
     string InputsSha256, string SpecificationJson, string SpecificationSha256, string WorldDirectory,

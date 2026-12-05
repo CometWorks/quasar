@@ -22,11 +22,14 @@ internal sealed class GatewayActualizer : IDisposable
     private readonly string _hostId;
     private readonly DiagnosticCollector _diagnostics;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly GatewayProcessRole _role;
 
-    public GatewayActualizer(string stateDirectory, string hostId, DiagnosticCollector? diagnostics = null)
+    public GatewayActualizer(string stateDirectory, string hostId, DiagnosticCollector? diagnostics = null,
+        GatewayProcessRole? role = null)
     {
         _stateDirectory = Path.GetFullPath(stateDirectory);
         _hostId = hostId;
+        _role = role ?? GatewayProcessRole.Gateway;
         _diagnostics = diagnostics ?? DiagnosticStorage.Create(Path.Combine(_stateDirectory, "diagnostics"), hostId,
             Environment.GetEnvironmentVariable("QUASAR_HOST_DIAGNOSTICS_DIRECTORY"));
     }
@@ -49,7 +52,7 @@ internal sealed class GatewayActualizer : IDisposable
         var match = Inspect(record);
         match.Process?.Dispose();
         if (match.State != ProcessMatchState.Missing || record?.Status == GatewayLaunchStatus.Launching)
-            throw new InvalidOperationException("Gateway must be verifiably stopped before activation.");
+            throw new InvalidOperationException($"{_role.Name} must be verifiably stopped before activation.");
         lock (_preparations)
             if (_preparations.TryGetValue(clusterId, out Preparation? preparation) && !preparation.Task.IsCompleted)
                 throw new InvalidOperationException("The Gateway's start is still preparing its runtime data; try again when it has started.");
@@ -234,7 +237,7 @@ internal sealed class GatewayActualizer : IDisposable
     private async Task<string?> ControlUnhealthyAsync(HostContract.GatewaySpec spec, GatewayLaunchRecord record,
         CancellationToken cancellationToken)
     {
-        if (UnhealthyRestartAfter <= TimeSpan.Zero || Control(spec) is not ({ } url, var tokenVariable)) return null;
+        if (!_role.ProbesControl || UnhealthyRestartAfter <= TimeSpan.Zero || Control(spec) is not ({ } url, var tokenVariable)) return null;
         bool failed;
         try
         {
@@ -381,11 +384,11 @@ internal sealed class GatewayActualizer : IDisposable
             tail.Dispose();
     }
 
-    private static string OutputPrefix(HostContract.GatewaySpec spec) => $"[gateway {spec.ClusterId}] ";
+    private string OutputPrefix(HostContract.GatewaySpec spec) => $"[{_role.LogName} {spec.ClusterId}] ";
 
     /// <summary>The file the Gateway appends its stdout and stderr to; null where it writes into pipes (not Linux).</summary>
-    private static string? OutputLogPath(HostContract.GatewaySpec spec) =>
-        OperatingSystem.IsLinux() ? Path.Combine(spec.RunRoot, "gateway.log") : null;
+    private string? OutputLogPath(HostContract.GatewaySpec spec) =>
+        OperatingSystem.IsLinux() ? Path.Combine(spec.RunRoot, _role.LogName + ".log") : null;
 
     // The Gateway outlives a Host restart; a pipe would lose its output with the Host that reads it.
     // The shell opens the log for appending and execs the Gateway in place, so the PID stays the Gateway's.
@@ -437,9 +440,9 @@ internal sealed class GatewayActualizer : IDisposable
             }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
-        Console.Error.WriteLine($"{OutputPrefix(spec)}The Gateway (PID {processId}) was started by an earlier Host and "
+        Console.Error.WriteLine($"{OutputPrefix(spec)}The {_role.Name} (PID {processId}) was started by an earlier Host and "
             + $"writes its output to {target ?? "an unknown target"}, not {log}. This Host can't show it; "
-            + "a restart of the Gateway fixes that.");
+            + $"a restart of the {_role.Name} fixes that.");
     }
 
     // 5 s, 10 s, 20 s ... capped at 5 minutes.
@@ -497,8 +500,8 @@ internal sealed class GatewayActualizer : IDisposable
         try
         {
             VerifiedBundle bundle = preparation.GetAwaiter().GetResult();
-            GatewaySpawnSpec spawn = bundle.Manifest.Gateway
-                ?? throw new InvalidDataException("Bundle manifest has no Gateway spawn specification");
+            GatewaySpawnSpec spawn = _role.Select(bundle.Manifest)
+                ?? throw new InvalidDataException($"Bundle manifest has no {_role.Name} spawn specification");
             ValidateSpawn(spawn, bundle);
             if (spec.PlayerAccess?.Enabled == true)
             {
@@ -534,7 +537,7 @@ internal sealed class GatewayActualizer : IDisposable
             };
             string? diagnosticDirectory = _diagnostics.Configure(process.StartInfo, new()
             {
-                ["clusterId"] = spec.ClusterId, ["role"] = "gateway-registry",
+                ["clusterId"] = spec.ClusterId, ["role"] = _role.DiagnosticsRole,
                 ["deploymentRevision"] = spec.ConfigRevision, ["launchAttempt"] = Guid.NewGuid().ToString("N"),
             }, native: false);
             record = record with { DiagnosticDirectory = diagnosticDirectory };
@@ -641,13 +644,14 @@ internal sealed class GatewayActualizer : IDisposable
     {
         string executable = NormalizeRelativePath(spawn.Executable);
         if (!bundle.Files.ContainsKey(executable))
-            throw new InvalidDataException("Gateway executable is not covered by the bundle manifest");
+            throw new InvalidDataException("Gateway or relay executable is not covered by the bundle manifest");
     }
 
     private VerifiedBundle LoadAndVerifyBundle(HostContract.GatewaySpec spec)
     {
         var verified = ExecutionBundle.Load(spec.BundleManifestPath, spec.BundleManifestSha256);
-        verified.InitializeData(spec.ClusterId);
+        // A relay keeps no cluster data; seeding the node data stays with the nodes and the Gateway.
+        if (_role == GatewayProcessRole.Gateway) verified.InitializeData(spec.ClusterId);
         return new(verified.Root, verified.Manifest, verified.Files);
     }
 
@@ -663,7 +667,7 @@ internal sealed class GatewayActualizer : IDisposable
                 File.ReadAllText(path), JsonOptions)
                 ?? throw new InvalidDataException("Gateway run-root provenance is empty");
             if (existing != expected)
-                throw new UnmanagedConflictException("Gateway run-root provenance does not match this cluster and host");
+                throw new UnmanagedConflictException($"{_role.Name} run-root provenance does not match this cluster and host");
         }
         else
             WriteAtomic(path, expected);
@@ -749,16 +753,16 @@ internal sealed class GatewayActualizer : IDisposable
             return null;
         GatewayLaunchRecord record = JsonSerializer.Deserialize<GatewayLaunchRecord>(
             File.ReadAllText(path), JsonOptions)
-            ?? throw new InvalidDataException("Gateway launch record is empty");
+            ?? throw new InvalidDataException($"{_role.Name} launch record is empty");
         if (record.SchemaVersion != SchemaVersion
             || !record.ClusterId.Equals(clusterId, StringComparison.Ordinal))
-            throw new InvalidDataException("Gateway launch record provenance does not match its cluster");
+            throw new InvalidDataException($"{_role.Name} launch record provenance does not match its cluster");
         return record;
     }
 
     private void WriteRecord(GatewayLaunchRecord record) => WriteAtomic(RecordPath(record.ClusterId), record);
 
-    private string RecordPath(string clusterId) => Path.Combine(_stateDirectory, "gateway-launch-records",
+    private string RecordPath(string clusterId) => Path.Combine(_stateDirectory, _role.LogName + "-launch-records",
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(clusterId))).ToLowerInvariant() + ".json");
 
     private static bool RecordMatchesSpec(GatewayLaunchRecord record, HostContract.GatewaySpec spec) =>
@@ -863,6 +867,16 @@ internal sealed class GatewayActualizer : IDisposable
         IReadOnlyDictionary<string, string> Files);
     private sealed record ProcessMatch(ProcessMatchState State, Process? Process);
     private enum ProcessMatchState { Missing, Alive, Conflict }
+}
+
+/// <summary>What a <see cref="GatewayActualizer"/> supervises: the cluster's Gateway (the Registry) or, on a region
+/// host, its region relay (SE-2198, gateway-rs talking to the Registry over TCP). Both follow the same goal, fence and
+/// respawn rules; only the relay has no control endpoint and no cluster data of its own.</summary>
+internal sealed record GatewayProcessRole(string Name, string LogName, string DiagnosticsRole, bool ProbesControl,
+    Func<BundleManifest, GatewaySpawnSpec?> Select)
+{
+    public static readonly GatewayProcessRole Gateway = new("Gateway", "gateway", "gateway-registry", true, m => m.Gateway);
+    public static readonly GatewayProcessRole Relay = new("Relay", "relay", "gateway-relay", false, m => m.Relay);
 }
 
 internal sealed record GatewaySpawnSpec(
