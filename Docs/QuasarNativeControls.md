@@ -1,6 +1,6 @@
 # Native controls: page-parity set
 
-The native display controls come with `Quasar.Ui.Abstractions`. Add these lines to a component:
+The native display and form controls come with `Quasar.Ui.Abstractions`. Add these lines to a component:
 
 ```razor
 @using Quasar.Ui
@@ -12,9 +12,9 @@ The enums and value types such as `QuasarTone`, `QuasarVariant`, `QuasarSize`,
 `Quasar.Ui.Components`. A plugin needs nothing else: the host already loads
 `quasar-ui.css` and `quasar-ui.js`.
 
-This first slice replaces the display controls that every dashboard page already uses.
-The form, navigation and table controls are still the ones the page migration in #477
-shipped; they move to this library in the following slices.
+These first slices replace the display controls every dashboard page already uses and the
+form controls its pages bind. The navigation and table controls are still the ones the page
+migration in #477 shipped; they move to this library in the following slices.
 
 ## Rules every control follows
 
@@ -49,6 +49,20 @@ shipped; they move to this library in the following slices.
 | `QuasarInlineNotice` | Inline page or form notice with `Severity`, `Variant`, `Dense`, `Icon`, `ShowSeverityIcon`, `ActionContent`, `OnClose` and `CloseLabel`. |
 | `QuasarProgress` | Progress bar with `Value`, `Min`, `Max`, `Indeterminate`, `Tone`, `Bands` and `ShowValueText`. A band list changes the tone at thresholds. |
 | `QuasarOperationLoader` | Named long-operation panel with `Title`, `Message` and `Percent`. It shows elapsed time, never invents a percentage, and adds a note after 30 seconds. |
+
+## Form controls in this slice
+
+| Control | What it does |
+| --- | --- |
+| `QuasarTextField` | Native text input or textarea with `Multiline`, `Lines`, `MaxLength`, counters, `AutoGrow`, `Immediate`, `StartIcon`, `EndIcon`, `Clearable`, `OnBlur` and `OnKeyDown`. |
+| `QuasarNumberField` | Number input with culture, `Min`, `Max`, `Step` and `Format`. |
+| `QuasarSelect` | Native select with `Items` or child `QuasarSelectItem` options, groups, `Clearable` and `EmptyText`. |
+| `QuasarCheckbox` | Checkbox with `Indeterminate` and `Tone`. |
+| `QuasarSwitch` | `role="switch"` toggle with label placement. |
+| `QuasarRadioGroup` | Fieldset of radio options. |
+| `QuasarForm` | Form with `Model`, `OnSubmit`, a validation summary and `QuasarFormScope`. |
+| `QuasarDateOnlyField` / `QuasarTimeOnlyField` | Native `DateOnly` / `TimeOnly` inputs. |
+| `QuasarDateField` / `QuasarTimeField` | `DateTime?` / `TimeSpan?` convenience inputs kept for the #477 pages. |
 
 `QuasarOperationLoader` and `QuasarProgress` replace the old
 `Quasar.Components.Shared` copies. A plugin built against the old namespace has to be
@@ -93,3 +107,74 @@ name, that name stays and the text is its description.
 
 The bar is indeterminate until `Percent` is a finite number. A percentage outside 0–100 is
 clamped. After 30 seconds the panel adds a note that some operations take several minutes.
+
+## Form fields
+
+All fields share the same base: `Value`/`ValueChanged`, `Label`, `Hint`, `ErrorText`,
+`Required`, `Disabled`, `ReadOnly`, `Validation`, `ShowMessages`, `OnBlur` and the extra
+attributes. `@bind-Value` works as with the #477 fields. A field with `Immediate` commits
+after a short pause in typing; Enter commits at once and then calls `OnKeyDown`.
+
+```razor
+<QuasarTextField @bind-Value="_name" Label="Name" Required="true" Hint="Shown to players." />
+<QuasarNumberField @bind-Value="_slots" Label="Slots" Min="1" Max="64" />
+<QuasarCheckbox @bind-Value="_public" Label="Public listing" />
+```
+
+`Validation` takes a `QuasarValidator<T>`; `QuasarValidators.From<T>(rule)` wraps a
+synchronous rule that returns an error message or `null`:
+
+```razor
+<QuasarTextField @bind-Value="_name"
+                 Validation="@QuasarValidators.From<string>(name => name.Length < 3 ? "Too short." : null)" />
+```
+
+The required marker is a `*`; the field also exposes `aria-required`. The date and time
+fields add a screen-reader word for the marker. A validation message appears in the
+field's message region and the field is marked invalid. `ShowMessages="false"` hides the
+region (the form summary still sees the errors).
+
+## Select options
+
+Both forms work and can be mixed:
+
+```razor
+<QuasarSelect @bind-Value="_mode" Label="Mode" Items="@Modes" />
+
+<QuasarSelect @bind-Value="_mode" Label="Mode">
+    <QuasarSelectItem Value="Mode.Survival">Survival</QuasarSelectItem>
+    <QuasarSelectItem Value="Mode.Creative">Creative</QuasarSelectItem>
+</QuasarSelect>
+```
+
+A child `QuasarSelectItem` registers its value with the select, so the selected option and
+the change event use the same identity as an `Items` entry. `Clearable` adds an empty
+choice for a nullable value type; on a non-nullable type the empty choice is not drawn and
+a warning is logged. `EmptyText` names it.
+
+## Date and time fields
+
+- `QuasarDateOnlyField` / `QuasarTimeOnlyField` bind `DateOnly?` / `TimeOnly?` and are the
+  types for new code.
+- `QuasarDateField` / `QuasarTimeField` bind `DateTime?` / `TimeSpan?` and keep the #477
+  pages source-compatible. A page that used our old `QuasarDateField`/`QuasarTimeField`
+  names for the DateOnly/TimeOnly types must switch to the `*Only` names.
+
+`Min`, `Max` and `StepSeconds` (time fields) clamp or format the value; the date input
+uses the invariant `yyyy-MM-dd` representation and the time input uses `HH:mm` (or
+`HH:mm:ss` with a sub-minute step).
+
+## Form submission
+
+```razor
+<QuasarForm Model="_model" OnSubmit="SaveAsync">
+    ...
+</QuasarForm>
+```
+
+`QuasarForm` validates the fields, focuses the first invalid one, and lists the errors in
+its summary. It cascades its `EditContext` to the fields inside it (from `Model`, an
+explicit `EditContext`, or a surrounding `EditForm`); `QuasarFormScope` only lets a
+container find the forms in its content. `OnSubmit` is raised with no arguments — read the
+model from the page field. The form does not replace the page's own checks: a disabled or
+busy submit button is not a gate.

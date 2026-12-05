@@ -2,16 +2,18 @@
 @inherits QuasarFieldBase<bool>
 
 <div class="@FieldClass" aria-busy="@(IsValidating ? "true" : null)">
-    <label class="quasar-choice quasar-switch">
-        <input type="checkbox"
+    <label class="@_choiceClass">
+        <input @attributes="OwnAttributes"
+               style="@JoinStyle(null)"
+               type="checkbox"
                role="switch"
                id="@FieldId"
                checked="@CurrentValue"
                disabled="@(Disabled || ReadOnly)"
                aria-invalid="@(Errors.Count > 0 ? "true" : null)"
+               aria-required="@AriaRequired"
                aria-describedby="@DescribedBy"
-               @onchange="OnChangeAsync"
-               @attributes="AdditionalAttributes" />
+               @onchange="OnChangeAsync" />
         <span class="quasar-switch-track" aria-hidden="true"></span>
         <span class="quasar-choice-label">@Label</span>
         @if (Required)
@@ -20,13 +22,49 @@
         }
     </label>
 
-    <QuasarFieldMessages Hint="@Hint" HintId="@HintId" MessagesId="@MessagesId" Errors="@Errors" />
+    <QuasarFieldMessages Hint="@Hint" HintId="@HintId" MessagesId="@MessagesId" Errors="@Errors" Messages="@Messages" ShowMessages="@ShowMessages" Reserve="@ReserveMessages" />
 </div>
 
 @code {
+    private string _choiceClass = "quasar-choice quasar-switch";
+
+    // The switch owns these names: a page's extra cannot draw a state the bound value does not have.
+    private static readonly string[] OwnedNames =
+        ["type", "role", "id", "checked", "disabled", "aria-invalid", "aria-required", "aria-describedby"];
+
+    private IReadOnlyDictionary<string, object>? OwnAttributes =>
+        QuasarAttributes.WithoutNames(AttributesWithoutStyle, OwnedNames);
+
+    /// <summary>
+    /// The colour of the track when the switch is on, from the palette. It sets only this control's own token,
+    /// <c language="css">--quasar-switch-color</c>, so nothing else on the page changes. Leave it unset to follow the
+    /// section's tone (<c language="css">--quasar-accent</c>) or the primary colour.
+    /// </summary>
+    [Parameter] public QuasarTone? Tone { get; set; }
+
+    /// <summary>
+    /// Where the label sits: after the switch (the default), before it, above it or below it. The values are logical, so
+    /// <see cref="QuasarLabelPlacement.Start"/> flips in a right-to-left language. The markup order does not change, only the
+    /// look, so the reading and tab order stay the same.
+    /// </summary>
+    [Parameter] public QuasarLabelPlacement LabelPlacement { get; set; }
+
+    /// <summary>
+    /// Makes the control fill its row. With <see cref="QuasarLabelPlacement.Start"/> the label sits at the start and the
+    /// switch at the far end, the usual layout of a settings row.
+    /// </summary>
+    [Parameter] public bool FullWidth { get; set; }
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        base.OnParametersSet();
+        _choiceClass = QuasarChoiceClasses.Build("switch", LabelPlacement, FullWidth, ToneClass("switch", Tone));
+    }
     /// <summary>A required switch must be on.</summary>
     protected override bool IsEmpty(bool value) => !value;
 
     private Task OnChangeAsync(ChangeEventArgs args) =>
         SetValueAsync(args.Value is bool value && value);
 }
+

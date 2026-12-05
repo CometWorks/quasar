@@ -1,46 +1,151 @@
 @namespace Quasar.Ui.Components
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.JSInterop
+@inherits QuasarStyledComponent
 @implements IDisposable
+@inject IJSRuntime Js
 
 <CascadingValue Value="this" IsFixed="true">
-    <div class="quasar-form @Class" @attributes="AdditionalAttributes">
-        @ChildContent
-        @if (Errors.Count > 0)
-        {
-            <div class="quasar-form-errors" role="alert">
-                @if (Errors.Count == 1)
-                {
-                    <p>@Errors[0]</p>
-                }
-                else
-                {
-                    <ul>
-                        @foreach (var error in Errors)
-                        {
-                            <li>@error</li>
-                        }
-                    </ul>
-                }
-            </div>
-        }
-    </div>
+    @* One cascade of the edit context in every case, so the content keeps its place when a model or context arrives later. *@
+    @* Keyed on the active context: when the model or the edit context is replaced, the content is built again, as EditForm
+       does, because DataAnnotationsValidator and native inputs refuse a changed EditContext (and the fields reconnect). *@
+    <CascadingValue Value="ActiveContext" TValue="EditContext" @key="ContextKey">
+        @Root
+    </CascadingValue>
 </CascadingValue>
 
 @code {
+    // Form-level submission names are the form's own: the page's extra attributes cannot choose
+    // where or how the form submits, even in a static render or through script.
+    private static readonly string[] FormOwned = ["action", "method", "enctype", "target", "accept-charset"];
+
+    private IReadOnlyDictionary<string, object>? RootAttributes =>
+        QuasarAttributes.WithoutNames(AttributesWithoutStyle, FormOwned);
+
+    // The fragments read the form's state when they run, so each is built once and kept.
+    private RenderFragment Root => _root ??= @<text>
+        @if (RenderAsForm)
+        {
+            <form @attributes="RootAttributes" style="@JoinStyle(null)" class="@_rootClass" novalidate @onsubmit="HandleSubmitAsync" @onsubmit:preventDefault="true" @onsubmit:stopPropagation="true">@Body</form>
+        }
+        else
+        {
+            <div @attributes="RootAttributes" style="@JoinStyle(null)" class="@_rootClass">@Body</div>
+        }
+    </text>;
+
+    private RenderFragment Body => _body ??= @<text>
+        @ChildContent
+        @if (ShowSummary && _summaryArmed && FieldsWithErrors() is { Count: > 0 } failing)
+        {
+            @* An alert is read out whole (aria-atomic is true) each time its content changes, so after every field that is fixed
+               the whole list would be read again. aria-atomic false reads out only what was added or reworded: the whole
+               summary when it appears, and a field that starts failing afterwards. *@
+            <div class="quasar-form-summary" role="alert" aria-atomic="false">
+                <p>@SummaryTitle</p>
+                <ul>
+                    @foreach (var failingField in failing)
+                    {
+                        var target = failingField;
+                        <li>
+                            <button type="button" class="quasar-form-summary-link" @onclick="FocusLink(target)">
+                                @(string.IsNullOrWhiteSpace(target.Label) ? string.Empty : target.Label + ": ")@target.Errors[0]
+                            </button>
+                        </li>
+                    }
+                </ul>
+            </div>
+        }
+
+        @* Messages that are not errors go into a status region that is always there, because a live region that is
+           created together with its text is often not announced. An error is an alert, which is announced when it appears. *@
+        <div class="quasar-form-live" role="status" aria-live="polite">
+            @if (_formMessages.Length > 0 && !_formHasError)
+            {
+                <div class="quasar-form-errors">@FormMessageList</div>
+            }
+        </div>
+        @if (_formMessages.Length > 0 && _formHasError)
+        {
+            <div class="quasar-form-errors" role="alert">@FormMessageList</div>
+        }
+    </text>;
+
+    private RenderFragment FormMessageList => _messageList ??= @<text>
+        @if (_formMessages.Length == 1)
+        {
+            <p class="@FormMessageClass(_formMessages[0])">@_formMessages[0].Text</p>
+        }
+        else
+        {
+            <ul>
+                @foreach (var message in _formMessages)
+                {
+                    <li class="@FormMessageClass(message)">@message.Text</li>
+                }
+            </ul>
+        }
+    </text>;
+
     private readonly List<IQuasarField> _fields = new();
-    private readonly List<string> _errors = new();
+    private readonly List<string> _added = new();
+    private QuasarValidationResult _rule;
+    private QuasarValidationMessage[] _formMessages = [];
+
+    // The read-only views the public lists hand out, made when the messages change and not on every read.
+    private IReadOnlyList<QuasarValidationMessage> _formMessagesView = Array.Empty<QuasarValidationMessage>();
+    private IReadOnlyList<string> _formErrorsView = Array.Empty<string>();
+    private bool _formHasError;
+    private CancellationTokenSource? _ruleSource;
+    private EditContext? _ownContext;
+    private object? _modelOfContext;
+    private bool _contextIsExplicit;
+    private string _rootClass = "quasar-form";
+    private string? _rootClassFor;
+    private QuasarTone? _rootToneFor;
     private bool _lastValid = true;
     private bool _lastDirty;
+    private bool _summaryArmed;
+    private bool _submitting;
+    private int _editVersion;
+    private int _ruleRuns;
     private bool _disposed;
+    private bool _rendered;
+    private bool _asForm;
+    private RenderFragment? _root;
+    private RenderFragment? _body;
+    private RenderFragment? _messageList;
+    private readonly List<IQuasarField> _failing = [];
+
+    /// <summary>
+    /// The scope of a stepper or tab strip that shows this form, when there is one. The form registers with it while it
+    /// is on the page, so the container can validate it or ask whether it has unsaved changes.
+    /// </summary>
+    [CascadingParameter] public QuasarFormScope? Scope { get; set; }
+
+    /// <summary>The edit context of a native <c language="text">EditForm</c> around this form, when there is one.</summary>
+    [CascadingParameter] public EditContext? CascadedEditContext { get; set; }
+
+    // The QuasarForm around this one, when there is one. This form is part of it: it stands in that form's list of fields,
+    // so that form's validity, dirty state, submit and ValidateAsync include the fields in here.
+    [CascadingParameter] internal QuasarForm? ParentForm { get; set; }
+
+    private NestedForm? _asNested;
 
     /// <summary>The form content, including the fields.</summary>
     [Parameter] public RenderFragment? ChildContent { get; set; }
 
-    /// <summary>Additional class applied to the form wrapper.</summary>
-    [Parameter] public string? Class { get; set; }
+    /// <summary>
+    /// Lists every field that has an error under the fields, where the Save button usually is, each as a button that moves focus
+    /// to that field. It appears after <see cref="ValidateAsync"/> is first called, for example when the
+    /// user presses Save, and then follows the fields. Use it on a long form, where an error can be out
+    /// of sight. Assistive technology is told the whole summary when it appears and afterwards only what is added or reworded,
+    /// not the whole list again after each fixed field.
+    /// </summary>
+    [Parameter] public bool ShowSummary { get; set; }
 
-    /// <summary>Additional attributes forwarded to the form wrapper.</summary>
-    [Parameter(CaptureUnmatchedValues = true)]
-    public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+    /// <summary>Heading of the summary.</summary>
+    [Parameter] public string SummaryTitle { get; set; } = "Please fix these before saving:";
 
     /// <summary>Raised when the aggregate validity changes.</summary>
     [Parameter] public EventCallback<bool> IsValidChanged { get; set; }
@@ -48,8 +153,76 @@
     /// <summary>Raised when the aggregate dirty state changes.</summary>
     [Parameter] public EventCallback<bool> IsDirtyChanged { get; set; }
 
-    /// <summary>True when every registered field is valid and none is validating.</summary>
-    public bool IsValid => _fields.All(formField => formField.IsValid);
+    /// <summary>
+    /// Raised when the form is submitted (a submit button, or Enter in a field) and everything is valid. The form waits for
+    /// every field's asynchronous rule and for <see cref="Validation"/> first, which a native
+    /// <c language="text">EditForm</c> cannot do. Setting this, <see cref="OnInvalidSubmit"/>, <see cref="Model"/> or
+    /// <see cref="EditContext"/> makes the form a real <c language="html">&lt;form&gt;</c> element; without them it stays a
+    /// plain container, so it can sit inside another form, for example to give a group of fields a <see cref="Tone"/> or a
+    /// summary of its own. A form inside another form is part of it: the outer form's submit, <see cref="ValidateAsync"/>,
+    /// <see cref="IsValid"/> and <see cref="IsDirty"/> include the inner form's fields and its <see cref="Validation"/>.
+    /// </summary>
+    /// <remarks>
+    /// A disabled submit button is not a gate: the browser can still send a submit event for the form (for example a
+    /// forged one, or Enter in a field). When the page must refuse a submit, check its own state in this handler.
+    /// </remarks>
+    [Parameter] public EventCallback OnSubmit { get; set; }
+
+    /// <summary>
+    /// Raised when the form is submitted and something is invalid. By then focus has moved to the first invalid field and
+    /// the summary, when it is on, lists what to fix.
+    /// </summary>
+    [Parameter] public EventCallback OnInvalidSubmit { get; set; }
+
+    /// <summary>
+    /// The model the form edits. The form builds an edit context for it and cascades it, so a native
+    /// <c language="text">DataAnnotationsValidator</c> placed inside the form turns the model's attributes
+    /// (<c language="text">[Required]</c>, <c language="text">[Range]</c>) into messages on the matching fields. Use either
+    /// this or <see cref="EditContext"/>.
+    /// </summary>
+    [Parameter] public object? Model { get; set; }
+
+    /// <summary>
+    /// An edit context you built. Use either this or <see cref="Model"/>. A form inside a native
+    /// <c language="text">EditForm</c> needs neither: it uses that form's context.
+    /// </summary>
+    [Parameter] public EditContext? EditContext { get; set; }
+
+    /// <summary>
+    /// A rule across fields, for example "the end must be after the start". It runs after every field has validated, on
+    /// submit and on <see cref="ValidateAsync"/>, and returns messages with a severity like a field rule. Only an error makes
+    /// the form invalid. Its result clears when the user edits a field. The rule gets a token that is cancelled when the user
+    /// edits a field or the form goes away, and it must honour it: a rule that never ends keeps a submit, and a stepper's step
+    /// check, waiting, and nothing times it out.
+    /// </summary>
+    [Parameter] public QuasarFormValidator? Validation { get; set; }
+
+    /// <summary>
+    /// The text every required field in the form shows when it is empty, unless the field sets its own. It can contain
+    /// <c language="text">{0}</c>, which becomes the field's label. Set it once to word or translate all of them.
+    /// </summary>
+    [Parameter] public string? RequiredMessage { get; set; }
+
+    /// <summary>
+    /// The text shown when a validation rule throws instead of answering, for the form's own rule and for every field in the
+    /// form that does not set its own. The default is "Validation failed. Try again.". Set it once to word or translate it.
+    /// </summary>
+    [Parameter] public string? ValidationFailedMessage { get; set; }
+
+    /// <summary>
+    /// The short words that introduce each severity of message for assistive technology. Set it once to translate them
+    /// for the whole form.
+    /// </summary>
+    [Parameter] public QuasarMessageLabels? MessageLabels { get; set; }
+
+    /// <summary>
+    /// A tone for the whole section: checkboxes, switches, radios and progress bars inside that have no tone of their own
+    /// take it. It sets only the section colour and never recolours text.
+    /// </summary>
+    [Parameter] public QuasarTone? Tone { get; set; }
+
+    /// <summary>True when every registered field is valid, none is validating and <see cref="Validation"/> found no error.</summary>
+    public bool IsValid => _fields.All(formField => formField.IsValid) && _rule.IsValid;
 
     /// <summary>True while any registered field is validating.</summary>
     public bool IsValidating => _fields.Any(formField => formField.IsValidating);
@@ -57,15 +230,34 @@
     /// <summary>True when any registered field differs from its baseline.</summary>
     public bool IsDirty => _fields.Any(formField => formField.IsDirty);
 
-    /// <summary>Form-level errors added by the caller, for example a failed save.</summary>
-    public IReadOnlyList<string> Errors => _errors;
+    /// <summary>
+    /// Form-level errors: those added by the caller, for example a failed save, and the errors of
+    /// <see cref="Validation"/>.
+    /// </summary>
+    public IReadOnlyList<string> Errors => _formErrorsView;
 
-    /// <summary>Validates every registered field, including fields the user did not touch.</summary>
-    public async Task ValidateAsync()
-    {
-        foreach (var field in _fields.ToArray())
-            await field.ValidateAsync();
-    }
+    /// <summary>Every form-level message, whatever its severity, in the order they are shown.</summary>
+    public IReadOnlyList<QuasarValidationMessage> Messages => _formMessagesView;
+
+    // The context the fields use: the one this form owns, or the one of a native EditForm around it.
+    internal EditContext? ActiveContext => _ownContext ?? CascadedEditContext;
+
+    // The key of the content region: the active context, or one fixed object while there is none.
+    private object ContextKey => (object?)ActiveContext ?? _noContextKey;
+
+    private readonly object _noContextKey = new();
+
+    // Once the form has been a <form> element it stays one, so taking a handler away later does not draw the content again.
+    private bool RenderAsForm => _asForm;
+
+    /// <summary>
+    /// Validates every registered field, including fields the user did not touch, then the model's attributes when there is
+    /// an edit context, then <see cref="Validation"/>. It returns when the checks end, with the answer:
+    /// <see langword="true"/> when the form is valid, <see langword="false"/> when it is not, and <see langword="null"/> when
+    /// the user kept changing fields during every attempt (three are made), so the form is not known to be valid or invalid
+    /// and the caller asks again. <see cref="IsValid"/> still gives the current state afterwards.
+    /// </summary>
+    public Task<bool?> ValidateAsync() => ValidateSettledAsync();
 
     /// <summary>
     /// Records the current value of every field as the clean baseline. Call it
@@ -77,24 +269,227 @@
         NotifyFieldChanged();
     }
 
-    /// <summary>Adds a form-level error and re-renders the form.</summary>
+    /// <summary>
+    /// Adds a form-level error and re-renders the form. The error is only shown: it does not make <see cref="IsValid"/> false,
+    /// and an edit or a new submit does not remove it. Call <see cref="ClearErrors"/> when it no longer applies, for example
+    /// when the user starts to fix what it names. An error that is already shown is not added again, so a page that reports the
+    /// same failure on every attempt keeps one line.
+    /// </summary>
     public void AddError(string error)
     {
-        if (string.IsNullOrWhiteSpace(error))
+        if (string.IsNullOrWhiteSpace(error) || _added.Contains(error))
             return;
 
-        _errors.Add(error);
+        _added.Add(error);
+        RebuildFormMessages();
         _ = InvokeAsync(StateHasChanged);
     }
 
-    /// <summary>Clears form-level errors and re-renders the form.</summary>
+    /// <summary>Clears form-level errors, including the result of <see cref="Validation"/>, and re-renders the form.</summary>
     public void ClearErrors()
     {
-        if (_errors.Count == 0)
+        // A rule still running is cancelled even when nothing is shown yet, and counts as a run that changed the result, so a
+        // submit waiting on it checks again instead of treating the cleared form as settled.
+        if (TakeRuleSource() is { } running)
+        {
+            _ruleRuns++;
+            _ = CancelRuleAsync(running);
+        }
+
+        if (_added.Count == 0 && !_rule.HasMessages)
             return;
 
-        _errors.Clear();
+        _added.Clear();
+        _rule = default;
+        RebuildFormMessages();
         _ = InvokeAsync(StateHasChanged);
+        NotifyFieldChanged();
+    }
+
+    private static string FormMessageClass(QuasarValidationMessage message) => message.Severity switch
+    {
+        QuasarSeverity.Error => string.Empty,
+        QuasarSeverity.Warning => "is-warning",
+        QuasarSeverity.Info => "is-info",
+        QuasarSeverity.Success => "is-success",
+        _ => "is-normal",
+    };
+
+    // Filled into one list that is reused, so drawing the summary allocates nothing. The fields of a form inside this one are
+    // listed too, unless that form shows a summary of its own.
+    private List<IQuasarField> FieldsWithErrors()
+    {
+        _failing.Clear();
+        CollectFailing(_fields, _failing);
+        return _failing;
+    }
+
+    private static void CollectFailing(List<IQuasarField> fields, List<IQuasarField> into)
+    {
+        foreach (var field in fields)
+        {
+            if (field is NestedForm nested)
+            {
+                if (!nested.Form.ShowSummary)
+                    CollectFailing(nested.Form._fields, into);
+            }
+            else if (field.Errors.Count > 0)
+            {
+                into.Add(field);
+            }
+        }
+    }
+
+    // The first field that is not valid, looking inside the forms within this one, in the order they appear.
+    private static IQuasarField? FirstInvalid(List<IQuasarField> fields)
+    {
+        foreach (var field in fields)
+        {
+            if (field.IsValid)
+                continue;
+
+            if (field is not NestedForm nested)
+                return field;
+
+            if (FirstInvalid(nested.Form._fields) is { } inner)
+                return inner;
+        }
+
+        return null;
+    }
+
+    // Every field of this form and of the forms inside it.
+    private static IEnumerable<IQuasarField> AllFields(List<IQuasarField> fields)
+    {
+        foreach (var field in fields.ToArray())
+        {
+            if (field is NestedForm nested)
+            {
+                foreach (var inner in AllFields(nested.Form._fields))
+                    yield return inner;
+            }
+            else
+            {
+                yield return field;
+            }
+        }
+    }
+
+    // The form whose fields are checked against the active context: the outermost form around this one that uses the same
+    // context. A form inside another one inherits that form's context through the cascade, and only the outer form knows
+    // every field that edits it, including fields outside this inner form.
+    private QuasarForm ContextOwner
+    {
+        get
+        {
+            var owner = this;
+            while (owner.ParentForm is { } parent && parent.ActiveContext is { } shared
+                && ReferenceEquals(shared, owner.ActiveContext))
+            {
+                owner = parent;
+            }
+
+            return owner;
+        }
+    }
+
+    // Validate() is false while the context holds any message. A message about a property whose only fields here are
+    // disabled does not stop the submit: those fields, and this form, do not count it (QuasarFieldBase.IsValid), the user
+    // cannot fix it, and nothing would say why the submit failed. A message about a property no field shows still does.
+    // The fields are those of the form that owns the context (ContextOwner), so a disabled field outside an inner form
+    // still counts when the inner form is validated.
+    private bool ContextIsValid(EditContext context)
+    {
+        if (context.Validate())
+            return true;
+
+        HashSet<FieldIdentifier>? disabled = null;
+        HashSet<FieldIdentifier>? enabled = null;
+        foreach (var field in AllFields(_fields))
+        {
+            if (field is not IQuasarModelField model || !model.TryGetModelField(context, out var identifier, out var off))
+                continue;
+
+            if (off)
+                (disabled ??= []).Add(identifier);
+            else
+                (enabled ??= []).Add(identifier);
+        }
+
+        WarnAboutUnclaimedMessages(context, disabled, enabled);
+        if (disabled is null)
+            return false;
+
+        if (enabled is not null)
+            disabled.ExceptWith(enabled);
+
+        var ignored = 0;
+        foreach (var identifier in disabled)
+            ignored += context.GetValidationMessages(identifier).Count();
+
+        return context.GetValidationMessages().Count() <= ignored;
+    }
+
+    // A message of the edit context about a property that no field of the form edits (a field without @bind-Value,
+    // a QuasarCombobox included) stops the submit and shows nowhere, so the log names it, once.
+    private void WarnAboutUnclaimedMessages(EditContext context, HashSet<FieldIdentifier>? disabled, HashSet<FieldIdentifier>? enabled)
+    {
+        // A property bound by one enabled and one disabled field is one property: its messages are counted once.
+        var claimed = new List<string>();
+        if (enabled is not null)
+        {
+            foreach (var identifier in enabled)
+                claimed.AddRange(context.GetValidationMessages(identifier));
+        }
+
+        if (disabled is not null)
+        {
+            foreach (var identifier in disabled)
+            {
+                if (enabled is null || !enabled.Contains(identifier))
+                    claimed.AddRange(context.GetValidationMessages(identifier));
+            }
+        }
+
+        var unclaimed = context.GetValidationMessages().Count() - claimed.Count;
+        if (unclaimed <= 0)
+            return;
+
+        // Only to name one: the first message that is not one of the fields'.
+        var first = context.GetValidationMessages().FirstOrDefault(message => !claimed.Contains(message)) ?? string.Empty;
+        if (Warnings.Claim("unclaimed-message", first))
+        {
+            Warnings.Warning(
+                "Quasar QuasarForm: the edit context holds a message that no field of the form shows (\"" + QuasarWarnings.Clean(first)
+                + "\"), so the submit is refused and nothing on the page says why. A field shows the messages of its property only when it "
+                + "is bound with @bind-Value (a QuasarCombobox included); put the rule in the field's own Validation.");
+        }
+    }
+
+    // One callback for each field in the summary, made the first time and kept, so drawing the summary allocates nothing.
+    private readonly Dictionary<IQuasarField, EventCallback> _focusLinks = [];
+
+    private EventCallback FocusLink(IQuasarField field)
+    {
+        if (!_focusLinks.TryGetValue(field, out var link))
+            _focusLinks[field] = link = EventCallback.Factory.Create(this, () => FocusAsync(field));
+
+        return link;
+    }
+
+    private async Task FocusAsync(IQuasarField field)
+    {
+        if (string.IsNullOrWhiteSpace(field.ElementId))
+            return;
+
+        try
+        {
+            await Js.InvokeVoidAsync("quasarUi.focus", CancellationToken.None, field.ElementId);
+        }
+        catch (Exception ex) when (ex is JSException or InvalidOperationException or JSDisconnectedException or OperationCanceledException)
+        {
+            // Focus is a courtesy. Prerendering and a lost circuit have no DOM to focus.
+        }
     }
 
     private void CaptureFieldBaselines()
@@ -103,37 +498,393 @@
             field.CaptureBaseline();
     }
 
-    internal void RegisterField(IQuasarField field)
+    // The same pass the submit uses. Returns false when an edit context checked in this pass holds a message after
+    // validating, which can be about a property no field on this form shows. fromParent: the form around this one runs the
+    // pass and checks a context it shares with this form itself, with every field it knows, so this form leaves that check to it.
+    private async Task<bool> RunValidationAsync(bool fromParent = false)
     {
-        if (!_fields.Contains(field))
-            _fields.Add(field);
+        // The summary waits for the first attempt to validate the whole form, so it does not appear
+        // and disappear under the pointer while the user is still filling fields in.
+        _summaryArmed = true;
+
+        // The fields go first: validating a field commits an edit the user is still typing, which writes the model, and the
+        // model's attributes must be checked against the value that edit left there, not the one before it.
+        // A form inside this one is in the list at its place, and validates its own fields, its own context and its rule. Its
+        // answer about a context of its own is part of this pass's answer; it is not kept, so it cannot go stale.
+        var nestedContextsValid = true;
+        foreach (var field in _fields.ToArray())
+        {
+            if (field is NestedForm nested)
+                nestedContextsValid &= await nested.Form.RunValidationAsync(fromParent: true);
+            else
+                await field.ValidateAsync();
+        }
+
+        var contextValid = nestedContextsValid && ContextValidForPass(fromParent);
+
+        await RunRuleAsync();
+
+        // Arming the summary changes what the form shows even when no field's messages changed, for example when the
+        // only error is an ErrorText the page set, so draw it again.
+        if (!_disposed)
+            await InvokeAsync(StateHasChanged);
+
+        return contextValid;
     }
 
-    // A field that leaves the form can be the one that made it invalid, so the form
-    // checks again. While the form itself is being torn down there is nothing to report.
+    // The context check of one pass. A context shared with the form around this one is checked by that form when it runs
+    // the pass; otherwise the form that owns the context checks it with all of its fields.
+    private bool ContextValidForPass(bool fromParent)
+    {
+        if (ActiveContext is not { } context)
+            return true;
+
+        if (fromParent && ParentForm is { } parent && ReferenceEquals(parent.ActiveContext, context))
+            return true;
+
+        return ContextOwner.ContextIsValid(context);
+    }
+
+    // Validates, and checks again, a few times at most, when the user typed or another validation overlapped the form
+    // rule while it ran: values that were not the ones checked are never reported as valid. True only for a settled,
+    // fully valid form, including the edit context.
+    // Null when the values kept changing during every attempt: nothing is known about them, and the caller asks again.
+    // Overlapping callers (a submit and a stepper or tab check) share one pass instead of cancelling each other's form rule
+    // until both give up: the second caller waits for the pass already running and gets its answer.
+    internal Task<bool?> ValidateSettledAsync()
+    {
+        if (_settling is { IsCompleted: false } running)
+            return running;
+
+        return _settling = ValidateSettledCoreAsync();
+    }
+
+    private Task<bool?>? _settling;
+
+    private async Task<bool?> ValidateSettledCoreAsync()
+    {
+        var attempts = 0;
+        while (true)
+        {
+            var edits = _editVersion;
+            var ruleRuns = _ruleRuns;
+            var contextValid = await RunValidationAsync();
+            var settled = edits == _editVersion && _ruleRuns == ruleRuns + 1;
+            if (settled)
+                return contextValid && IsValid;
+
+            if (++attempts >= 3)
+                return null;
+        }
+    }
+
+    private async Task HandleSubmitAsync()
+    {
+        // A second Enter or click while the first submit is still validating does nothing.
+        if (_submitting)
+            return;
+
+        _submitting = true;
+        try
+        {
+            var settled = await ValidateSettledAsync();
+
+            // A form that was removed while the checks ran raises nothing, and a submit whose values kept changing is
+            // ignored: the user presses Save again.
+            if (_disposed || settled is null)
+                return;
+
+            if (settled == true)
+            {
+                await OnSubmit.InvokeAsync();
+                return;
+            }
+
+            var first = FirstInvalid(_fields);
+            if (first is not null)
+                await FocusAsync(first);
+
+            await OnInvalidSubmit.InvokeAsync();
+        }
+        finally
+        {
+            _submitting = false;
+        }
+    }
+
+    private async Task RunRuleAsync()
+    {
+        // A form that is gone runs no rule: Dispose has already cancelled the last one, and nothing would cancel a new one.
+        if (_disposed)
+            return;
+
+        var rule = Validation;
+        _ruleRuns++;
+        if (TakeRuleSource() is { } previous)
+            _ = CancelRuleAsync(previous);
+
+        if (rule is null)
+        {
+            if (_rule.HasMessages)
+            {
+                _rule = default;
+                RebuildFormMessages();
+                await NotifyFieldChangedAsync(redraw: true);
+            }
+
+            return;
+        }
+
+        using var source = new CancellationTokenSource();
+        _ruleSource = source;
+
+        QuasarValidationResult result;
+        try
+        {
+            result = await rule(source.Token);
+        }
+        catch (OperationCanceledException) when (source.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (Exception ex)
+        {
+            Warnings.Error("Quasar QuasarForm: its Validation rule threw.", ex);
+            result = string.IsNullOrWhiteSpace(ValidationFailedMessage) ? QuasarRequiredText.ValidationFailed : ValidationFailedMessage;
+        }
+
+        if (source.IsCancellationRequested || _disposed)
+            return;
+
+        _ruleSource = null;
+        _rule = result;
+        RebuildFormMessages();
+        await NotifyFieldChangedAsync(redraw: true);
+    }
+
+    // Takes the running rule's source out of the field. The run that made it disposes it; the caller only cancels it.
+    private CancellationTokenSource? TakeRuleSource()
+    {
+        var source = _ruleSource;
+        _ruleSource = null;
+        return source;
+    }
+
+    // Cancels a source taken out of _ruleSource, without waiting for it: CancelAsync marks the token cancelled before it
+    // returns, so the old run is cancelled before the caller goes on, and the token's callbacks then run on their own. A
+    // callback that throws reaches the renderer like a handler's. Dispose uses the synchronous Cancel instead.
+    private async Task CancelRuleAsync(CancellationTokenSource source)
+    {
+        try
+        {
+            await source.CancelAsync();
+        }
+        catch (ObjectDisposedException)
+        {
+            // The run has already finished and released its source.
+        }
+        catch (AggregateException ex)
+        {
+            await DispatchExceptionAsync(ex);
+        }
+    }
+
+    // Built when something changes, never per render.
+    private void RebuildFormMessages()
+    {
+        var rule = _rule.Messages;
+        var count = _added.Count + rule.Count;
+        if (count == 0)
+        {
+            _formMessages = [];
+            _formMessagesView = Array.Empty<QuasarValidationMessage>();
+            _formErrorsView = Array.Empty<string>();
+            _formHasError = false;
+            return;
+        }
+
+        var messages = new QuasarValidationMessage[count];
+        var index = 0;
+        var errorCount = 0;
+        foreach (var added in _added)
+        {
+            messages[index++] = new QuasarValidationMessage(added);
+            errorCount++;
+        }
+
+        for (var position = 0; position < rule.Count; position++)
+        {
+            messages[index++] = rule[position];
+            if (rule[position].IsBlocking)
+                errorCount++;
+        }
+
+        var errors = errorCount == 0 ? Array.Empty<string>() : new string[errorCount];
+        var errorIndex = 0;
+        foreach (var message in messages)
+        {
+            if (message.IsBlocking)
+                errors[errorIndex++] = message.Text;
+        }
+
+        _formMessages = messages;
+        _formMessagesView = Array.AsReadOnly(messages);
+        _formErrorsView = errorCount == 0 ? Array.Empty<string>() : Array.AsReadOnly(errors);
+        _formHasError = errorCount > 0;
+    }
+
+    internal void RegisterField(IQuasarField field)
+    {
+        if (_fields.Contains(field))
+            return;
+
+        _fields.Add(field);
+
+        // A field that appears after the form's first draw (inside an @if, or after data loads) starts clean as it arrives.
+        if (_rendered)
+            field.CaptureBaseline();
+    }
+
     internal void UnregisterField(IQuasarField field)
     {
+        ForgetFocusLink(field);
+
+        // A field that goes away, for example inside an @if, can change whether the form is valid or dirty.
         if (_fields.Remove(field) && !_disposed)
             NotifyFieldChanged();
     }
 
-    internal void NotifyFieldChanged() => _ = NotifyFieldChangedAsync();
+    // The summary of a form around this one can hold a link to a field of this form.
+    private void ForgetFocusLink(IQuasarField field)
+    {
+        _focusLinks.Remove(field);
+        ParentForm?.ForgetFocusLink(field);
+    }
+
+    // A field's state changed. The form draws itself again only when it shows something made from the fields' state, which
+    // is the summary; the fields draw their own messages, so an edit does not draw the whole form and every field in it.
+    internal void NotifyFieldChanged() => _ = NotifyFieldChangedAsync(redraw: false);
+
+    // The user changed a field, so what the form-level rule said about the old values is out of date. A form around this
+    // one hears of it too: its own rule is out of date as well, and a submit it is checking must check again.
+    internal void NotifyFieldEdited()
+    {
+        ParentForm?.NotifyFieldEdited();
+        _editVersion++;
+        if (!_rule.HasMessages && _ruleSource is null)
+            return;
+
+        if (TakeRuleSource() is { } running)
+            _ = CancelRuleAsync(running);
+
+        if (!_rule.HasMessages)
+            return;
+
+        _rule = default;
+        RebuildFormMessages();
+        _ = InvokeAsync(StateHasChanged);
+    }
 
     /// <inheritdoc />
-    public void Dispose() => _disposed = true;
+    protected override void OnInitialized()
+    {
+        Scope?.Register(this);
+
+        // Registered before this form's own fields, so the form around it lists them at the place this form appears.
+        if (ParentForm is { } parent)
+            parent.RegisterField(_asNested ??= new NestedForm(this));
+    }
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        // Both is a mistake in the page: the edit context is used, Model is ignored, and the log says so (a throw while drawing
+        // would end a Blazor Server user's connection).
+        if (Model is not null && EditContext is not null)
+        {
+            Warnings.Once("both",
+                "Quasar QuasarForm: Model and EditContext are both set. EditContext is used and Model is ignored. Set one of them.");
+        }
+
+        if (EditContext is not null)
+        {
+            _ownContext = EditContext;
+            _contextIsExplicit = true;
+            _modelOfContext = null;
+        }
+        else if (Model is not null)
+        {
+            if (_contextIsExplicit || _ownContext is null || !ReferenceEquals(Model, _modelOfContext))
+            {
+                _ownContext = new EditContext(Model);
+                _modelOfContext = Model;
+                _contextIsExplicit = false;
+            }
+        }
+        else
+        {
+            _ownContext = null;
+            _modelOfContext = null;
+            _contextIsExplicit = false;
+        }
+
+        if (OnSubmit.HasDelegate || OnInvalidSubmit.HasDelegate || _ownContext is not null)
+            _asForm = true;
+
+        if (!string.Equals(_rootClassFor, Class, StringComparison.Ordinal) || _rootToneFor != Tone)
+        {
+            _rootClassFor = Class;
+            _rootToneFor = Tone;
+            var tone = ToneClass("section", Tone);
+            _rootClass = string.Join(' ', new[] { "quasar-form", tone, Class }.Where(part => !string.IsNullOrWhiteSpace(part)));
+        }
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        _disposed = true;
+
+        // Dispose cannot wait, so the cancel is the synchronous one: the running rule's token is cancelled when Dispose returns.
+        if (TakeRuleSource() is { } running)
+        {
+            try
+            {
+                running.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // The run has already finished and released its source.
+            }
+        }
+
+        Scope?.Unregister(this);
+        if (_asNested is not null)
+            ParentForm?.UnregisterField(_asNested);
+    }
 
     /// <inheritdoc />
     protected override void OnAfterRender(bool firstRender)
     {
         if (firstRender)
+        {
+            _rendered = true;
             CaptureFieldBaselines();
+        }
     }
 
-    private async Task NotifyFieldChangedAsync()
+    // redraw: the form's own messages changed, so it draws itself again whatever it shows.
+    private async Task NotifyFieldChangedAsync(bool redraw)
     {
+        if (_disposed)
+            return;
+
+        // This form's state is part of the form around it.
+        ParentForm?.NotifyFieldChanged();
+
         try
         {
-            await InvokeAsync(HandleFieldChangedAsync);
+            await InvokeAsync(() => HandleFieldChangedAsync(redraw));
         }
         catch (Exception ex)
         {
@@ -143,12 +894,14 @@
         }
     }
 
-    private async Task HandleFieldChangedAsync()
+    private async Task HandleFieldChangedAsync(bool redraw)
     {
+        // Queued work can arrive after the form has gone, for example when a whole form is removed.
         if (_disposed)
             return;
 
-        StateHasChanged();
+        if (redraw || (ShowSummary && _summaryArmed))
+            StateHasChanged();
 
         var valid = IsValid;
         if (valid != _lastValid)
@@ -157,11 +910,32 @@
             await IsValidChanged.InvokeAsync(valid);
         }
 
+        if (_disposed)
+            return;
+
         var dirty = IsDirty;
         if (dirty != _lastDirty)
         {
             _lastDirty = dirty;
             await IsDirtyChanged.InvokeAsync(dirty);
         }
+    }
+
+    // How a form inside another one stands in the outer form's list of fields. Validating it validates the inner form's
+    // fields, its model and its rule. It is valid while its fields and its rule are, the same as IsValid of any form; a
+    // message of an edit context about a property no field shows is part of the submit's answer, not of IsValid.
+    private sealed class NestedForm(QuasarForm form) : IQuasarField
+    {
+        public QuasarForm Form { get; } = form;
+
+        public bool IsValid => Form.IsValid;
+
+        public bool IsValidating => Form.IsValidating;
+
+        public bool IsDirty => Form.IsDirty;
+
+        public Task ValidateAsync() => Form.RunValidationAsync(fromParent: true);
+
+        public void CaptureBaseline() => Form.CaptureFieldBaselines();
     }
 }

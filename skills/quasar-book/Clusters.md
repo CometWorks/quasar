@@ -136,6 +136,14 @@ Older Gateways that advertise `lobbyAnchor=v1` but not `lobbyPartition=v1` keep 
 
 With the cluster whitelist enabled, this station receives players waiting for authorization. Guests can walk, chat and interact inside the safe zone. They gain access to pads and travel outside the zone when authorized. If the station is unavailable, the Gateway uses the delay configured under **Access → Server access**. See [Access control](AccessControl.md).
 
+#### Guest spawn point
+
+Guests always spawn at a working respawn block on the lobby station, such as a medical room, cryo chamber or survival kit. This includes their first join, every death and `/suicide`, and they never see the respawn screen. Approved players keep the world's normal respawn screen or auto-respawn, and reconnect into their living body.
+
+If the station has more than one working respawn block, put a line `[lobby-spawn]` in the Custom Data of the one guests should use. Without a marker, or with several, the block with the lowest entity ID is used. The block's owner, share setting and faction do not matter. With no working respawn block, guests wait until one works.
+
+On a Gateway advertising `lobbySpawn=v1`, the Lobby panel shows **Guest spawn** with the block in use and why it was chosen. It warns when several blocks are unmarked, several are marked, the marked block is damaged, off or unpowered, or there is no working block. When the station has several respawn blocks, the panel lists them with their state. The game node reports changes to Custom Data, power and blocks within about a second; select **Refresh lobby** to see them. Setting the lobby never fails because of the spawn point. `Quasar cluster lobby NAME` returns the same details as `spawn`.
+
 Use **Refresh lobby** to see the operation and owning node. **Partition offline** means the station is saved and waiting for an ordinary wake trigger. Refreshing the lobby does not wake it. CLI commands are `Quasar cluster lobby NAME` and `Quasar cluster lobby-set NAME request.json --idempotency-key KEY`.
 
 ### Offline partitions and compensation
