@@ -467,6 +467,18 @@ public sealed class ClusterContentStorageTests : IDisposable
         Assert.NotEqual(identity, ClusterStorageMaintenance.ReferenceIdentity([Cluster("{}")]));
     }
 
+    // SE-2229: one cluster definition held its 1.4 MB specification four times, each backup's definition again.
+    [Fact]
+    public void DeserializedPreparationsShareTheSpecificationString()
+    {
+        string json = System.Text.Json.JsonSerializer.Serialize(new ClusterPreparationRequest(new string('a', 64),
+            "{\"pad\":\"" + new string('x', 8192) + "\"}", "", []));
+        var first = System.Text.Json.JsonSerializer.Deserialize<ClusterPreparationRequest>(json)!;
+        var second = System.Text.Json.JsonSerializer.Deserialize<ClusterPreparationRequest>(json)!;
+        Assert.Same(first.SpecificationJson, second.SpecificationJson);
+        Assert.Equal(first, second);
+    }
+
     [Fact]
     public void ReferencesIncludeActivePreparedRollbackAndInterruptedUpdate()
     {
