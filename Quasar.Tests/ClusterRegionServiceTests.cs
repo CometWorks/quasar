@@ -37,6 +37,7 @@ public sealed class ClusterRegionServiceTests : IDisposable
     private string _linkState = "up";
     private double _p99 = 230;
     private bool _steam = true;
+    private string? _regionsJson;
     private Admin.ClusterPhase _phase = Admin.ClusterPhase.Serving;
 
     public ClusterRegionServiceTests()
@@ -90,10 +91,14 @@ public sealed class ClusterRegionServiceTests : IDisposable
             StartGeneration: generation
         );
 
-    private ClusterDefinition Cluster(DedicatedServerGoalState goal)
+    private ClusterDefinition Cluster(
+        DedicatedServerGoalState goal,
+        bool steam = true,
+        int? usPort = 27016
+    )
     {
         var plan = new ClusterRegionPlan(
-            [new("eu1", "eu"), new("us1", "us", new(27016, "198.51.100.7"))],
+            [new("eu1", "eu"), new("us1", "us", new(usPort, "198.51.100.7"))],
             new() { ["eu"] = new(2), ["us"] = new(2) },
             new(100, 0, 30)
         );
@@ -103,7 +108,6 @@ public sealed class ClusterRegionServiceTests : IDisposable
             ["memberLimit"] = 8,
             ["gatewayHost"] = "eu1",
             ["gatewayControl"] = "10.8.0.1:28016",
-            ["steamListen"] = "0.0.0.0:28000",
             ["hosts"] = new System.Text.Json.Nodes.JsonArray(
                 new System.Text.Json.Nodes.JsonObject { ["id"] = "eu1" },
                 new System.Text.Json.Nodes.JsonObject { ["id"] = "us1" }
@@ -123,6 +127,8 @@ public sealed class ClusterRegionServiceTests : IDisposable
                 }
             ),
         };
+        if (steam)
+            spec["steamListen"] = "0.0.0.0:28000";
         ClusterRegions.Apply(spec, plan);
         var gatewaySpec = new GatewaySpec(
             "demo",
@@ -272,6 +278,12 @@ public sealed class ClusterRegionServiceTests : IDisposable
     private HttpResponseMessage Registry(HttpRequestMessage request)
     {
         string path = request.RequestUri!.AbsolutePath;
+        if (path.EndsWith("/regions") && _regionsJson is not null)
+            return Envelope(
+                JsonDocument.Parse(_regionsJson).RootElement,
+                "X-Cluster-Gateway-Protocol",
+                Admin.AdminProtocol.Version
+            );
         if (path.EndsWith("/regions"))
             return Envelope(
                 new ClusterRegionReport(
@@ -565,5 +577,134 @@ public sealed class ClusterRegionServiceTests : IDisposable
         await reconciler.ReconcileAllAsync(CancellationToken.None);
         Assert.Equal(["relay On", "relay Off", "gateway Off"], _order);
         Assert.Equal(GatewayObservedState.Missing, _relay!.Observed);
+    }
+
+    [Fact]
+    public async Task AClusterWithoutSteamRaisesNoSteamAlert()
+    {
+        // SE-2210: a test cluster without steamListen runs every relay off Steam, the main one too.
+        var service = Service();
+        var cluster = Cluster(DedicatedServerGoalState.On, steam: false);
+        await service.EnsureRelaysAsync(cluster, true, CancellationToken.None);
+        _steam = false;
+
+        var view = await service.GetViewAsync(cluster, CancellationToken.None);
+        Assert.NotNull(view.Registry);
+        Assert.DoesNotContain(view.Alerts, a => a.Code == "relay_steam");
+        Assert.All(view.Relays, r => Assert.False(r.SteamEntry));
+    }
+
+    [Fact]
+    public async Task ARelayWithoutASteamPortHasNoSteamEntry()
+    {
+        var service = Service();
+        var cluster = Cluster(DedicatedServerGoalState.On, usPort: null);
+        await service.EnsureRelaysAsync(cluster, true, CancellationToken.None);
+        _steam = false;
+
+        var view = await service.GetViewAsync(cluster, CancellationToken.None);
+        Assert.Equal([true, false], view.Relays.Select(r => r.SteamEntry));
+        var steam = Assert.Single(view.Alerts, a => a.Code == "relay_steam");
+        Assert.Contains("EU relay on eu1", steam.Message);
+    }
+
+    [Fact]
+    public async Task TheViewCarriesTheRegistryLinkLossWindowsAndTheBalancingPause()
+    {
+        // The shape of ClusterRegistry's GET /admin/v1/regions (DirectGateway.Regions.cs RegionsStatus) while the link
+        // to us1 is cut: the window held with 17 s left, the balancer paused.
+        _regionsJson = """
+            {
+              "homeRegion": "eu",
+              "regions": [
+                {"name": "eu", "playersOnline": 1, "crossRegionPlayers": 0, "regionMovesPerHour": 0, "reserve": 0,
+                 "relay": {"host": "eu1", "main": true, "ipc": "up", "holdSecondsLeft": null, "steamLoggedOn": false,
+                           "steamServerId": null, "clients": 1}},
+                {"name": "us", "playersOnline": 1, "crossRegionPlayers": 0, "regionMovesPerHour": 0, "reserve": 1,
+                 "relay": {"host": "us1", "main": false, "ipc": "held", "holdSecondsLeft": 17, "steamLoggedOn": false,
+                           "steamServerId": null, "clients": 1}}
+              ],
+              "links": [{"hostA": "eu1", "hostB": "us1", "rttP50Ms": null, "rttP99Ms": null, "state": "hold",
+                         "holdSecondsLeft": 17}],
+              "linkLoss": [{"host": "us1", "state": "held", "holdSeconds": 30.0, "holdSecondsLeft": 17,
+                            "openedAt": "2026-12-04T06:00:13.5+00:00", "resumedAt": null}],
+              "balancingPaused": "link-loss us1",
+              "regionMoves": 0,
+              "regionMovesWithPlayers": 0,
+              "crossRegionPairs": null,
+              "regionNotices": {"sent": 0, "held": 0}
+            }
+            """;
+        var service = Service();
+        var cluster = Cluster(DedicatedServerGoalState.On);
+        await service.EnsureRelaysAsync(cluster, true, CancellationToken.None);
+
+        var view = await service.GetViewAsync(cluster, CancellationToken.None);
+        Assert.Equal("link-loss us1", view.Registry!.BalancingPaused);
+        var window = Assert.Single(view.Registry.LinkLoss!);
+        Assert.Equal(
+            new ClusterRegionLinkLoss(
+                "us1",
+                "held",
+                30,
+                17,
+                new DateTimeOffset(2026, 12, 4, 6, 0, 13, 500, TimeSpan.Zero),
+                null
+            ),
+            window
+        );
+        Assert.Contains(view.Alerts, a => a.Code == "link_loss" && a.Message.Contains("17 s more"));
+    }
+
+    [Fact]
+    public async Task AHostBehindACutLinkDoesNotHoldUpTheView()
+    {
+        // During a link loss the region host's Host does not answer; the view still shows the Registry's report.
+        var service = new ClusterRegionService(
+            new ClusterHostClient(
+                new HttpClient(
+                    new SilentHost(request =>
+                        request.RequestUri!.Host == "us1.test" ? null : Host(request)
+                    )
+                )
+            ),
+            new ClusterGatewayClient(new HttpClient(new Handler(Registry))),
+            null,
+            _directory
+        )
+        {
+            ViewStatusTimeout = TimeSpan.FromMilliseconds(300),
+        };
+        var cluster = Cluster(DedicatedServerGoalState.On);
+        _linkState = "hold";
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var view = await service.GetViewAsync(cluster, CancellationToken.None);
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(10), $"took {watch.Elapsed}");
+        Assert.Equal("Running", view.Relays[0].Process);
+        Assert.Equal("Unknown", view.Relays[1].Process);
+        Assert.Contains("did not answer", view.Relays[1].Failure);
+        Assert.Contains(
+            view.Alerts,
+            a => a.Code == "relay_down" && a.Message.Contains("within 0 s):")
+        );
+        Assert.NotNull(view.Registry);
+        Assert.Contains(view.Alerts, a => a.Code == "link_loss");
+    }
+
+    // A Host that never answers when respond gives null, like one behind a cut link.
+    private sealed class SilentHost(Func<HttpRequestMessage, HttpResponseMessage?> respond)
+        : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken token
+        )
+        {
+            if (respond(request) is { } response)
+                return response;
+            await Task.Delay(Timeout.Infinite, token);
+            throw new OperationCanceledException(token);
+        }
     }
 }

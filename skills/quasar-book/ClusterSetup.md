@@ -157,13 +157,14 @@ With more than one host machine selected, step 2 shows **Run host machines in mo
 | --- | --- |
 | Region | Per host machine. 1 to 16 lowercase letters, digits or hyphens, starting with a letter, like `eu` or `us-east`. The Gateway machine's region is the home region. |
 | Relay | Every region outside the home region needs exactly one machine that runs its relay. The Gateway machine runs the home region's relay (the Gateway itself); no other machine there runs one. |
-| Steam port | Of a region relay, 1024 to 65535, default 27016. Not a node port of that machine. The Gateway keeps the public server port P. |
+| Steam port | Of a region relay, 1024 to 65535, default 27016. Not a node port of that machine. Empty for a relay without a Steam entry, which players reach over Direct Transport only. The Gateway keeps the public server port P. |
 | Public address | Optional. The relay's public IP address, used for the duplicate check below. |
 | Server name | Optional. Defaults to the server name for the Gateway and to "<Server name> <REGION>" for a region relay. Two relays cannot use the same name. |
 | Reserved for <REGION> | Player slots kept free for players who join through that region's relay. All reserves together must fit the player cap. |
 | RTT between regions (ms) | 0 to 2000. The cluster sizes its cross-host timeouts on at least this. 0 for a LAN. |
 | VPN MTU | 576 to 9000, or 0 for the cluster's default. |
 | Link-loss hold (s) | 10 to 3600, default 180. How long a region machine keeps its partitions while its link to the Gateway machine is down. After that the Gateway machine takes them over from the last saves. |
+| Region notice | Optional. **Send region notices to players** (on by default), the notice delay (30 s), the repeat interval (600 s), the reconnect grace (120 s) and the away, back, paused and resumed chat texts. The away text may name the region with `{region}`. An empty field keeps the cluster's default and stays out of the specification's `regionNotice`. |
 
 Two Steam entries on the same public address and port drop each other from the server browser (SE-2088). Setup refuses two relays with the same Steam port unless both have different public addresses. **Check regions** also asks each relay's public address and Steam port for server info. If a server already answers there, it shows a warning; setup can still continue, for example when that server is the one being replaced.
 

@@ -29,6 +29,10 @@ public sealed class ClusterRegionService(
     /// <summary>How long the link RTT p99 must stay above twice the configured RTT before Quasar raises an alert.</summary>
     internal TimeSpan RttAlertAfter { get; init; } = TimeSpan.FromMinutes(5);
 
+    /// <summary>How long the view waits for a Host's status. A region host behind a cut link does not answer at all, and
+    /// the view must still show the Registry's link-loss window while it counts down.</summary>
+    internal TimeSpan ViewStatusTimeout { get; init; } = TimeSpan.FromSeconds(5);
+
     /// <summary>The deployment specification the running cluster was prepared from (the last staged one before that).</summary>
     internal static string? ActiveSpecification(ClusterDefinition cluster) =>
         cluster.ActiveDeployment?.Provenance?.Preparation.SpecificationJson
@@ -36,6 +40,26 @@ public sealed class ClusterRegionService(
 
     internal static ClusterRegionPlan? Plan(ClusterDefinition cluster) =>
         ClusterRegions.Read(ActiveSpecification(cluster));
+
+    /// <summary>Whether the relay on <paramref name="hostId"/> has a Steam frontend: the main relay when the specification
+    /// has a <c>steamListen</c>, a region relay when it also has a Steam port (ClusterRegions.Apply leaves every relay off
+    /// Steam in a cluster without one). SE-2210: only those are expected to log on to Steam.</summary>
+    internal static bool SteamEntry(
+        ClusterDefinition cluster,
+        ClusterRegionPlan plan,
+        string hostId,
+        bool main
+    )
+    {
+        string? spec = ActiveSpecification(cluster);
+        if (spec is null)
+            return false;
+        var json = System.Text.Json.Nodes.JsonNode.Parse(spec)!.AsObject();
+        if (json["steamListen"]?.GetValue<string>() is null)
+            return false;
+        return main
+            || plan.Hosts.FirstOrDefault(h => h.HostId == hostId)?.Relay?.SteamPort is not null;
+    }
 
     internal static ClusterHostRevision[] RelayHosts(ClusterDefinition cluster) =>
         cluster.ActiveDeployment?.Hosts.Where(h => h.Deployment.Relay is not null).ToArray() ?? [];
@@ -285,6 +309,7 @@ public sealed class ClusterRegionService(
             ?? cluster
                 .ActiveDeployment?.Hosts.FirstOrDefault(h => h.Deployment.Gateway is not null)
                 ?.HostId;
+        var reportTask = ReportAsync(cluster, plan, token);
         ClusterRelayView[] relays = [];
         if (plan is not null)
         {
@@ -300,26 +325,7 @@ public sealed class ClusterRegionService(
                 )
             );
         }
-        ClusterRegionReport? report = null;
-        string? error = null;
-        if (plan is null)
-            error = "This cluster runs in one region.";
-        else if (cluster.GoalState != DedicatedServerGoalState.On)
-            error = "The cluster is stopped.";
-        else
-        {
-            try
-            {
-                report = (await gateway.GetRegionsAsync(cluster, token)).Data;
-            }
-            catch (ClusterGatewayException failure)
-            {
-                error =
-                    failure.StatusCode == System.Net.HttpStatusCode.NotFound
-                        ? "This cluster release does not report regions. Update the cluster to see players and latency per region."
-                        : failure.Message;
-            }
-        }
+        var (report, error) = await reportTask;
         var alerts = plan is null ? [] : Alerts(cluster, plan, relays, report);
         foreach (var alert in alerts)
             if (
@@ -359,6 +365,31 @@ public sealed class ClusterRegionService(
         );
     }
 
+    private async Task<(ClusterRegionReport? Report, string? Error)> ReportAsync(
+        ClusterDefinition cluster,
+        ClusterRegionPlan? plan,
+        CancellationToken token
+    )
+    {
+        if (plan is null)
+            return (null, "This cluster runs in one region.");
+        if (cluster.GoalState != DedicatedServerGoalState.On)
+            return (null, "The cluster is stopped.");
+        try
+        {
+            return ((await gateway.GetRegionsAsync(cluster, token)).Data, null);
+        }
+        catch (ClusterGatewayException failure)
+        {
+            return (
+                null,
+                failure.StatusCode == System.Net.HttpStatusCode.NotFound
+                    ? "This cluster release does not report regions. Update the cluster to see players and latency per region."
+                    : failure.Message
+            );
+        }
+    }
+
     private async Task<ClusterRelayView> ProcessViewAsync(
         ClusterDefinition cluster,
         ClusterHostRevision host,
@@ -368,9 +399,11 @@ public sealed class ClusterRegionService(
     )
     {
         string region = plan.Hosts.FirstOrDefault(h => h.HostId == host.HostId)?.Region ?? "";
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(ViewStatusTimeout);
         try
         {
-            var status = (await hosts.GetStatusAsync(Target(cluster, host), token)).Data;
+            var status = (await hosts.GetStatusAsync(Target(cluster, host), deadline.Token)).Data;
             // The main relay is the Gateway's in-process relay, or a relay process of its own beside the Gateway.
             var process = (
                 main && host.Deployment.Relay is null ? status.Gateways : status.Relays
@@ -385,12 +418,28 @@ public sealed class ClusterRegionService(
                 process?.Observed.ToString() ?? "Missing",
                 process?.ProcessId,
                 process?.LaunchedAt,
-                process?.Failure
+                process?.Failure,
+                SteamEntry(cluster, plan, host.HostId, main)
             );
         }
-        catch (Exception error) when (error is ClusterHostException or InvalidOperationException)
+        catch (Exception error)
+            when (error is ClusterHostException or InvalidOperationException
+                || error is OperationCanceledException && !token.IsCancellationRequested
+            )
         {
-            return new(host.HostId, region, main, "Unknown", "Unknown", null, null, error.Message);
+            return new(
+                host.HostId,
+                region,
+                main,
+                "Unknown",
+                "Unknown",
+                null,
+                null,
+                error is OperationCanceledException
+                    ? $"The Host did not answer within {ViewStatusTimeout.TotalSeconds:0} s."
+                    : error.Message,
+                SteamEntry(cluster, plan, host.HostId, main)
+            );
         }
     }
 
@@ -415,7 +464,7 @@ public sealed class ClusterRegionService(
                     "error",
                     "relay_down",
                     $"The {ClusterRegions.DisplayName(plan, relay.Region)} relay on {relay.HostId} is {relay.Process}"
-                        + (relay.Failure is null ? "" : $" ({relay.Failure})")
+                        + (relay.Failure is null ? "" : $" ({relay.Failure.TrimEnd('.')})")
                         + ": players cannot join through it."
                 )
             );
@@ -463,9 +512,11 @@ public sealed class ClusterRegionService(
         {
             if (region.Relay is not { } relay)
                 continue;
-            var configured = plan.Hosts.FirstOrDefault(h => h.HostId == relay.Host);
-            bool steam = relay.Main || configured?.Relay?.SteamPort is not null;
-            if (steam && relay.SteamLoggedOn == false && relay.Ipc != "lost")
+            if (
+                SteamEntry(cluster, plan, relay.Host, relay.Main)
+                && relay.SteamLoggedOn == false
+                && relay.Ipc != "lost"
+            )
                 alerts.Add(
                     new(
                         "warning",

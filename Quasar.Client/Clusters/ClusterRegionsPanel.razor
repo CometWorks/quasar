@@ -47,13 +47,13 @@
                             @if (relay.Failure is { } failure) { <p class="quasar-muted quasar-caption">@failure</p> }
                         </td>
                         <td>@(live is null ? "–" : live.Ipc + (live.HoldSecondsLeft is { } left ? $" ({left} s)" : ""))</td>
-                        <td>@(live?.SteamLoggedOn switch { true => "Listed" + (live.SteamServerId is { } id ? " · " + id : ""), false => "Not logged on", null => "–" })</td>
+                        <td>@(!relay.SteamEntry ? "No Steam entry" : live?.SteamLoggedOn switch { true => "Listed" + (live.SteamServerId is { } id ? " · " + id : ""), false => "Not logged on", null => "–" })</td>
                         <td>
                             @if (!relay.Main && CanManage)
                             {
                                 <div class="quasar-layout quasar-layout-row quasar-gap-1">
                                     <button type="button" class="quasar-button" disabled="@_busy" @onclick="@(() => RelayAsync(relay.HostId, "restart"))">Restart</button>
-                                    @if (relay.Goal == "On") { <button type="button" class="quasar-button" disabled="@_busy" @onclick="@(() => RelayAsync(relay.HostId, "stop"))">Stop</button> }
+                                    @if (relay.Goal != "Off") { <button type="button" class="quasar-button" disabled="@_busy" @onclick="@(() => RelayAsync(relay.HostId, "stop"))">Stop</button> }
                                     else { <button type="button" class="quasar-button" disabled="@_busy" @onclick="@(() => RelayAsync(relay.HostId, "start"))">Start</button> }
                                 </div>
                             }
@@ -78,6 +78,27 @@
                 @if (view.Registry is null) { <tr><td colspan="4">Unavailable</td></tr> }
                 </tbody>
             </table></div>
+            @if (view.Registry?.LinkLoss is { Length: > 0 } windows)
+            {
+                <div class="quasar-table-scroll" tabindex="0" role="region" aria-label="Link-loss windows of the region hosts"><table class="quasar-server-table">
+                    <caption>Link-loss windows of the region hosts</caption>
+                    <thead><tr><th scope="col">Region host</th><th scope="col">Node link</th><th scope="col">Hold left</th><th scope="col">Window opened</th><th scope="col">Resumed</th></tr></thead>
+                    <tbody>
+                    @foreach (var window in windows)
+                    {
+                        <tr @key="window.Host">
+                            <th scope="row" class="mono">@window.Host</th>
+                            <td>
+                                <QuasarChip Size="QuasarSize.Small" Variant="QuasarVariant.Filled" Tone="@(window.State switch { "up" => QuasarTone.Success, "held" => QuasarTone.Warning, _ => QuasarTone.Error })">@(window.State switch { "up" => "Up", "held" => "Held, partitions kept", "lost" => "Lost, taken over", var other => other })</QuasarChip>
+                            </td>
+                            <td>@(window.HoldSecondsLeft is { } left ? $"{left} s of {window.HoldSeconds:0} s" : "–")</td>
+                            <td>@ViewerTime.Format(window.OpenedAt, "–")</td>
+                            <td>@ViewerTime.Format(window.ResumedAt, "–")</td>
+                        </tr>
+                    }
+                    </tbody>
+                </table></div>
+            }
             <p class="quasar-muted quasar-caption">Configured RTT @(view.Plan.Link?.RttMs ?? 0) ms · MTU @(view.Plan.Link?.Mtu is > 0 and var mtu ? mtu.ToString() : "default") · link-loss hold @(view.Plan.Link?.HoldSeconds ?? 180) s · read @ViewerTime.Format(view.CapturedAt)</p>
             @if (view.FirewallRules is { Length: > 0 } rules)
             {
