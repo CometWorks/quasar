@@ -14,9 +14,8 @@ by hand.
 | --- | --- |
 | [QuasarLifecycle](QuasarLifecycle/README.md) | One dedicated server: goal, reconcile, process, agent connection, the maintenance slot with world backup and restore, automatic restarts, the operator, Quasar stopping and starting |
 | [QuasarUpdate](QuasarUpdate/README.md) | Quasar's own update against an online cluster backup and the lock between them (SE-1351, SE-2040) |
+| [QuasarCluster](QuasarCluster/README.md) | Quasar and a managed cluster: reconciler, Host executor, shutdown journal, clean-Down evidence, activation and update, a region host that can be unreachable |
 
-The cluster side of Quasar (Host executor, cluster lifecycle, regions) is not here yet. It builds
-on QuasarLifecycle's gate and job set, see "The interface for other models" in its README.
 
 ## Running
 
@@ -135,8 +134,11 @@ On sirius (8 workers, 8 GB heap), 2026-12-05:
 | QuasarLifecycle, 4 launches, 3 operator actions, 2 Quasar stops, 2 process crashes | 1,590,000 | 4 s | |
 | QuasarLifecycle, 4 launches, 3 operator actions, 2 Quasar stops | 650,000 | | 16 s |
 | QuasarUpdate, 2 backups, 2 updates, 1 of each failure | 729 | under 1 s | 1 s |
+| QuasarCluster, one host, 3 operator actions, 1 update, 1 of each failure | 1,420,000 | 4 s | |
+| QuasarCluster, region host, 3 operator actions, 1 update, 1 cut, 1 kill, 1 Quasar stop | 2,750,000 | 8 s | |
+| QuasarCluster, region host, 2 operator actions, 1 update, 1 cut | 18,000 | | 2 s |
 
-The whole CI set (19 runs) takes about 25 s there. On a 4-core CI runner expect two to three times
+The whole CI set (35 runs) takes about 65 s there. On a 4-core CI runner expect two to three times
 that.
 
 ## A new model
