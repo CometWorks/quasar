@@ -365,6 +365,9 @@ public class Program
             builder.Services.AddSingleton<QuasarBackupService>();
             builder.Services.AddSingleton<AutomaticBackupService>();
             builder.Services.AddHostedService(serviceProvider => serviceProvider.GetRequiredService<AutomaticBackupService>());
+            builder.Services.AddSingleton<Quasar.Services.Restart.RestartScheduleStore>();
+            builder.Services.AddSingleton<Quasar.Services.Restart.ScheduledRestartService>();
+            builder.Services.AddHostedService(serviceProvider => serviceProvider.GetRequiredService<Quasar.Services.Restart.ScheduledRestartService>());
             if (uiPluginCatalog != null)
             {
                 builder.Services.AddScoped<WorldTemplateImportLocationService>();

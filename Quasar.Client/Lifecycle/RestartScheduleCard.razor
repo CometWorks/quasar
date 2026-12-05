@@ -1,0 +1,209 @@
+@namespace Quasar.Client.Lifecycle
+@using System.Globalization
+@using Microsoft.JSInterop
+@using Quasar.Models
+@using Quasar.Services
+@implements IDisposable
+@inject DashboardSdk Sdk
+@inject IQuasarToastService Toasts
+@inject ViewerTimeZone ViewerTime
+
+<section class="quasar-panel quasar-section quasar-card-content" aria-label="Daily restart">
+    <h2>Daily restart</h2>
+    <p class="quasar-muted">
+        Restarts this @Noun every day: reminders in game chat, the same clean stop as the Stop button, then a start once the
+        earliest start time has come and the network answers.
+    </p>
+    @if (_loadError is not null)
+    {
+        <p class="quasar-text-warning" role="alert">@_loadError</p>
+    }
+    @if (_view is { } view)
+    {
+        <div class="quasar-detail-metrics" role="status">
+            <div>
+                <p class="quasar-eyebrow">Next stop</p>
+                <strong>@(view.NextStopUtc is { } stop ? ViewerTime.Format(stop) : "Not scheduled")</strong>
+            </div>
+            <div>
+                <p class="quasar-eyebrow">Expected back</p>
+                <strong>@(view.NextBackUtc is { } back ? ViewerTime.Format(back) : "-")</strong>
+            </div>
+            <div>
+                <p class="quasar-eyebrow">Expected startup</p>
+                <strong>@Minutes(view.ExpectedStartupSeconds)</strong>
+                <span class="quasar-muted quasar-caption">@(view.MeasuredStarts > 0 ? $"median of {view.MeasuredStarts} measured" : "assumed, nothing measured yet")</span>
+            </div>
+        </div>
+        @if (view.Run is { } run)
+        {
+            <p class="quasar-text-info" role="status"><strong>@run.Phase:</strong> @run.Message</p>
+        }
+        @if (view.LastResult is { } last)
+        {
+            <p class="@(last.Success ? "quasar-muted" : "quasar-text-warning")">
+                Last run (@ViewerTime.Format(last.StopAtUtc)): @last.Message
+            </p>
+        }
+        <div class="quasar-layout quasar-gap-3">
+            <QuasarSwitch @bind-Value="_draft.Enabled" Label="Restart every day" Disabled="@(!CanManage)" />
+            <div class="quasar-grid quasar-align-fields">
+                <div class="quasar-col-12 quasar-col-sm-6 quasar-col-md-3">
+                    <QuasarTimeField Label="Stop at" @bind-Value="_timeOfDay" Disabled="@(!CanManage)" />
+                </div>
+                <div class="quasar-col-12 quasar-col-sm-6 quasar-col-md-3">
+                    <QuasarTextField @bind-Value="_draft.TimeZone" Label="Time zone (IANA)" Placeholder="@view.TimeZoneId"
+                                     Hint="Such as Europe/Stockholm. Blank uses the Quasar machine's." Disabled="@(!CanManage)" />
+                </div>
+                <div class="quasar-col-12 quasar-col-sm-6 quasar-col-md-3">
+                    <QuasarTimeField Label="Start no earlier than" @bind-Value="_earliestStart" Disabled="@(!CanManage)" />
+                </div>
+                <div class="quasar-col-12 quasar-col-sm-6 quasar-col-md-3">
+                    <QuasarTextField @bind-Value="_reminders" Label="Reminders (minutes before)" Placeholder="10 5 2 1" Disabled="@(!CanManage)" />
+                </div>
+                <div class="quasar-col-12 quasar-col-md-6">
+                    <QuasarTextField @bind-Value="_draft.ReminderTemplate" Label="Reminder message" Disabled="@(!CanManage)"
+                                     Hint="{in} time until the stop, {back} expected time back, {backIn} time until then." />
+                </div>
+                <div class="quasar-col-12 quasar-col-md-6">
+                    <QuasarTextField @bind-Value="_draft.ShutdownTemplate" Label="Message when the stop starts" Disabled="@(!CanManage)"
+                                     Hint="Same placeholders as the reminder." />
+                </div>
+                <div class="quasar-col-12 quasar-col-md-6">
+                    <QuasarTextField @bind-Value="_network" Label="Network check before the start" Placeholder="gateway 1.1.1.1" Disabled="@(!CanManage)"
+                                     Hint="Each must answer: gateway (the default gateway), a host to ping, or host:port to connect to. Blank skips the check." />
+                </div>
+                <div class="quasar-col-12 quasar-col-sm-6 quasar-col-md-3">
+                    <QuasarNumberField T="int" Min="0" Max="3600" @bind-Value="_draft.NetworkStableSeconds" Label="Network up for (seconds)" Disabled="@(!CanManage)" />
+                </div>
+                <div class="quasar-col-12 quasar-col-sm-6 quasar-col-md-3">
+                    <QuasarNumberField T="int" Min="0" Max="86400" @bind-Value="_draft.ExpectedStartupSeconds" Label="Assumed startup (seconds)" Disabled="@(!CanManage)"
+                                       Hint="Until Quasar has measured a start." />
+                </div>
+            </div>
+            @if (CanManage)
+            {
+                <div>
+                    <QuasarButton Tone="QuasarTone.Primary" StartIcon="@QuasarIcons.Save" OnClick="SaveAsync" Disabled="_busy">Save daily restart</QuasarButton>
+                </div>
+            }
+        </div>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public RestartTargetKind Kind { get; set; }
+    [Parameter, EditorRequired] public string UniqueName { get; set; } = string.Empty;
+    [Parameter] public bool CanManage { get; set; }
+
+    private readonly CancellationTokenSource _lifetime = new();
+    private RestartScheduleView? _view;
+    private RestartSchedule _draft = new();
+    private TimeSpan? _timeOfDay;
+    private TimeSpan? _earliestStart;
+    private string _reminders = string.Empty;
+    private string _network = string.Empty;
+    private string? _loadError;
+    private bool _busy;
+
+    private string Noun => Kind == RestartTargetKind.Cluster ? "cluster" : "server";
+
+    private string? _loaded;
+
+    protected override void OnInitialized() => _ = PollAsync(_lifetime.Token);
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_loaded == Kind + "/" + UniqueName)
+            return;
+        _loaded = Kind + "/" + UniqueName;
+        _view = null;
+        await ReloadAsync(resetDraft: true);
+    }
+
+    private async Task PollAsync(CancellationToken token)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(5));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(token))
+                await InvokeAsync(async () => { await ReloadAsync(resetDraft: false); StateHasChanged(); });
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+    }
+
+    public void Dispose() { _lifetime.Cancel(); _lifetime.Dispose(); }
+
+    private async Task ReloadAsync(bool resetDraft)
+    {
+        try
+        {
+            _view = await Sdk.RequestAsync<RestartScheduleView>("restart.schedule.get", new { kind = Kind.ToString(), uniqueName = UniqueName }, _lifetime.Token);
+            if (resetDraft)
+                SetDraft(_view.Schedule);
+            _loadError = null;
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+        catch (JSException error) { _loadError = error.Message; }
+    }
+
+    private void SetDraft(RestartSchedule schedule)
+    {
+        _draft = schedule.Clone();
+        _timeOfDay = schedule.TimeOfDay.ToTimeSpan();
+        _earliestStart = schedule.EarliestStart?.ToTimeSpan();
+        _reminders = string.Join(" ", schedule.ReminderMinutes.Select(minutes => minutes.ToString("0.##", CultureInfo.InvariantCulture)));
+        _network = string.Join(" ", schedule.NetworkCheck);
+    }
+
+    private async Task SaveAsync()
+    {
+        var reminders = new List<double>();
+        foreach (var part in Split(_reminders))
+        {
+            if (!double.TryParse(part, NumberStyles.Float, CultureInfo.InvariantCulture, out var minutes))
+            {
+                Toasts.Add($"'{part}' is not a number of minutes.", QuasarSeverity.Error);
+                return;
+            }
+            reminders.Add(minutes);
+        }
+        var schedule = _draft.Clone();
+        // The time field shows minutes; seconds set through the API stay while the minute is unchanged.
+        schedule.TimeOfDay = KeepSeconds(_timeOfDay ?? new TimeSpan(3, 55, 0), _view!.Schedule.TimeOfDay);
+        schedule.EarliestStart = _earliestStart is { } earliest
+            ? KeepSeconds(earliest, _view.Schedule.EarliestStart ?? TimeOnly.MinValue)
+            : null;
+        schedule.ReminderMinutes = [.. reminders];
+        schedule.NetworkCheck = [.. Split(_network)];
+        _busy = true;
+        try
+        {
+            _view = await Sdk.RequestAsync<RestartScheduleView>("restart.schedule.save",
+                new { kind = Kind.ToString(), uniqueName = UniqueName, schedule }, _lifetime.Token);
+            SetDraft(_view.Schedule);
+            Toasts.Add("Daily restart saved.", QuasarSeverity.Success);
+        }
+        catch (JSException error)
+        {
+            Toasts.Add($"Failed to save the daily restart: {error.Message}", QuasarSeverity.Error);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private static TimeOnly KeepSeconds(TimeSpan edited, TimeOnly stored)
+    {
+        var time = TimeOnly.FromTimeSpan(new TimeSpan(edited.Hours, edited.Minutes, 0));
+        return time.Hour == stored.Hour && time.Minute == stored.Minute ? stored : time;
+    }
+
+    private static IEnumerable<string> Split(string text) =>
+        text.Split([' ', ',', ';', '\n', '\t'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    private static string Minutes(int seconds) => seconds < 120
+        ? $"{seconds} s"
+        : $"{Math.Ceiling(seconds / 60.0).ToString(CultureInfo.InvariantCulture)} min";
+}

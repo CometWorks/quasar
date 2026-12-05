@@ -1,0 +1,18 @@
+@namespace Quasar.Client.Lifecycle
+@using Quasar.Components.Shared
+@using Quasar.Models
+<QuasarDialogFrame ShowClose="true">
+    <ChildContent>
+        <RestartScheduleCard Kind="Kind" UniqueName="@UniqueName" CanManage="CanManage" />
+    </ChildContent>
+    <Actions>
+        <QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary" OnClick="@(() => Dialog.Close(QuasarDialogResult.Ok(true)))">Close</QuasarButton>
+    </Actions>
+</QuasarDialogFrame>
+
+@code {
+    [CascadingParameter] private IQuasarDialogInstance Dialog { get; set; } = default!;
+    [Parameter] public RestartTargetKind Kind { get; set; }
+    [Parameter] public string UniqueName { get; set; } = string.Empty;
+    [Parameter] public bool CanManage { get; set; }
+}

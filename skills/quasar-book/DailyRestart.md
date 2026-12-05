@@ -1,0 +1,82 @@
+# Daily restart
+
+A daily restart stops a server or a cluster at a set time of day and starts it again. The players get reminders in game chat first, and each one says when the server should be back. The stop is the same clean stop as the **Stop** button. The start can wait for a time of day and for the network. Quasar runs it on its own; nothing else needs to be running.
+
+It's set per server or per cluster:
+
+- Cluster: the cluster page, **Settings** view, the **Daily restart** card.
+- Standalone server: the server's **More actions** menu, **Daily restart...**.
+
+A standalone server also has the older **Restart schedule (HH:mm, server local time)** field (see [Servers](Servers.md#crash-detection-and-automatic-restart)). That one restarts the process at once, without reminders or a network check. Use one or the other, not both.
+
+## Settings
+
+| Field | Meaning |
+|---|---|
+| **Restart every day** | Turns the schedule on or off. Turning it off during the reminders calls the restart off and tells the players. Turning it off while the target is stopped and waiting leaves it stopped; start it yourself. |
+| **Stop at** | Time of day the stop starts, in the time zone below. |
+| **Time zone (IANA)** | Such as `Europe/Stockholm`. Daylight saving time is handled: 03:55 stays 03:55 local in summer and winter. Blank uses the Quasar machine's time zone. A time that doesn't exist on the day the clocks go forward moves an hour later. |
+| **Start no earlier than** | The start waits until this time of day, the first one at or after the stop. Blank starts as soon as the stop is done. |
+| **Reminders (minutes before)** | Minutes before the stop at which the players are reminded, such as `10 5 2 1`. Fractions work (`0.5` is 30 seconds). |
+| **Reminder message** | Placeholders: `{in}` time until the stop ("10 min"), `{back}` the time the target is expected back ("04:07 UTC+1"), `{backIn}` time until then ("22 min"). |
+| **Message when the stop starts** | Sent at the stop. Same placeholders. |
+| **Network check before the start** | Each target must answer before the start: `gateway` pings the machine's default gateway, a host name or address is pinged, `host:port` opens a TCP connection. Blank skips the check. |
+| **Network up for (seconds)** | How long the check must keep passing before the start, so a network that flaps right after a router restart doesn't start the target too early. Default 30. |
+| **Assumed startup (seconds)** | The startup time the messages promise until Quasar has measured a start. Default 300. |
+
+The card also shows the next stop, the expected time back, the expected startup time, the run in progress and how the last run ended.
+
+## What happens
+
+1. At the first reminder Quasar checks that the target is running and not busy. If it is stopped, or a cluster has an update, roll-out, pending deployment or restore, a recovery or a guided setup in progress, that day's restart is skipped. The **Last run** line says why.
+2. It sends each reminder at its time. If an update starts during the reminders, Quasar tells the players "The scheduled server restart is called off." and skips the day.
+3. At the stop time it sends the stop message and sets the goal Off, as **Stop** does. A cluster saves and drains, Quasar records the clean-shutdown proof, and the Host stops the Gateway. If a cluster backup is copying the cluster's files right then, the stop waits for it, at most 10 minutes.
+4. Once the target is cleanly stopped, Quasar waits for **Start no earlier than**, then for the network check to pass for **Network up for** seconds, then sets the goal On. A cluster's start still needs Quasar's usual proof of a stable stopped state; Quasar tries again every 5 seconds until it can start.
+5. The run ends when the target serves again. **Last run** says when it was back and how much later than promised, if it was.
+
+If the stop isn't clean (a cluster that needs a recovery, a server that crashed), Quasar doesn't start it again; the run ends with the reason. If someone starts the target by hand while Quasar waits, the run ends there. A stop or start that takes longer than an hour ends the run as failed.
+
+While a cluster's restart runs, from the first reminder to the start, the automatic cluster backup waits. So a backup due at 04:00 doesn't hold up a 03:55 restart, and Quasar doesn't take an offline backup of the stopped cluster that would delay the start.
+
+If Quasar itself restarts in the middle, it picks the run up where it was: the reminders not yet sent, the stop, or the wait for the start. A stop missed by more than 5 minutes, such as while Quasar was down, is skipped.
+
+## When it's back
+
+The messages promise: the stop, or **Start no earlier than** if that's later, plus the expected startup time. Quasar measures every start and stop of a target that has a schedule, scheduled or not: a start from the start request until the cluster serves (the server runs), a stop from the stop request until it is cleanly stopped. It keeps the last 5 of each and uses their median. Until a start has been measured it uses **Assumed startup**, and 60 seconds for the stop. The clock time is rounded up to the minute and shown in the schedule's time zone with its UTC offset.
+
+Example: a cluster stops at 03:55 with **Start no earlier than** 04:02. Its last stops took about 30 seconds and its starts about 4 minutes, so the reminders say "Back at about 04:06 UTC+1".
+
+## API
+
+Three SDK operations, which the card uses too:
+
+| Operation | Input | Returns |
+|---|---|---|
+| `restart.schedule.get` | `{ "kind": "Cluster" or "Server", "uniqueName": ... }` | The schedule, next stop, expected back, expected startup and stop seconds, how many starts were measured, the run in progress and the last result. |
+| `restart.schedule.list` | `{}` | The same for every target that has a schedule. |
+| `restart.schedule.save` | `{ "kind", "uniqueName", "schedule": { ... } }` | Saves the whole schedule. Times are `"HH:mm:ss"`. Saving needs `ClusterManage` for a cluster or `CanControlServers` for a server. |
+
+From a script on the Quasar machine (loopback needs no login), get a session and its antiforgery header first:
+
+```bash
+curl -s -c jar http://127.0.0.1:8080/_quasar/sdk/v1/session   # {"requestToken": ..., "headerName": ...}
+curl -s -b jar -H "Content-Type: application/json" -H "<headerName>: <requestToken>" \
+  -d '{"kind":"Cluster","uniqueName":"octahedron-test"}' \
+  http://127.0.0.1:8080/_quasar/sdk/v1/operations/quasar.core/restart.schedule.get
+```
+
+## Files
+
+`restart-schedules.json` in the Quasar install directory holds every schedule, the run in progress, the measured start and stop times, and the last result. Quasar writes it on every change. Edit schedules in the UI or through the API, not in the file, while Quasar runs. A Quasar config backup doesn't include it: restoring a run in progress could start a target nobody expects to start.
+
+## Sources
+
+- `Quasar.Client/Lifecycle/RestartSchedule.cs`
+- `Quasar.Client/Lifecycle/RestartScheduleCard.razor`
+- `Quasar.Client/Lifecycle/RestartScheduleDialog.razor`
+- `Quasar/Services/Restart/ScheduledRestartService.cs`
+- `Quasar/Services/Restart/RestartTargets.cs`
+- `Quasar/Services/Restart/NetworkProbe.cs`
+- `Quasar/Services/Restart/RestartScheduleStore.cs`
+- `Quasar/Services/Plugins/QuasarRestartScheduleOperations.cs`
+- `Quasar/Services/ClusterBackupService.cs`
