@@ -93,8 +93,14 @@ internal static class ProfilerSnapshotValidator
             return string.Empty;
 
         value = value.Trim();
-        return value.Length <= 240 ? value : value[..240];
+        // The same grid, block and method names come back in every snapshot, 720 kept for each server:
+        // most of the store's memory was copies of them (SE-2229).
+        // ponytail: the pool starts over when full; an LRU only if renamed grids ever fill it often.
+        if (Names.Count > 50_000) Names.Clear();
+        return Names.GetOrAdd(value.Length <= 240 ? value : value[..240], name => name);
     }
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> Names = new(StringComparer.Ordinal);
 
     private static double ClampMs(double value)
     {

@@ -49,82 +49,7 @@ public sealed class ClusterStorageMaintenance(ClusterCatalog catalog, ClusterDep
                 if (DateTimeOffset.UtcNow < retryAfter) continue;
                 try
                 {
-                    using var collection = await ClusterStorageActivity.CollectAsync(stoppingToken);
-                    if (!swept) { SweepStaging(); swept = true; }
-                    // Before the backups are read: what they pinned goes in this same pass.
-                    var expired = ExpiredDeletedClusters();
-                    foreach (var cluster in expired) RemoveLocalData(cluster);
-                    var definitions = await RetainedDefinitionsAsync(catalog, options.BackupDirectory, stoppingToken);
-                    var retained = DependencyReferences(definitions);
-                    string identity = ReferenceIdentity(definitions);
-                    var named = definitions.Select(c => c.UniqueName).ToHashSet(StringComparer.OrdinalIgnoreCase);
-                    var releasing = expired.Select(c => c.UniqueName).Where(n => !named.Contains(n)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-                    if (releasing.Count == 0 && identity == previousReferences && previousStorageRevision == ClusterStorageActivity.Revision)
-                    { Volatile.Write(ref deferred, false); continue; }
-                    long started = Stopwatch.GetTimestamp();
-                    CleanupWorkspaces(catalog.GetClusters());
-                    if (packages is not null) await packages.CollectAsync(PackageReferences(definitions), stoppingToken);
-                    await dependencies.CollectAsync(retained, stoppingToken);
-                    TimeSpan dependencyTime = Stopwatch.GetElapsedTime(started);
-                    await CollectModVersionsAsync(definitions.SelectMany(Preparations), stoppingToken);
-                    TimeSpan localTime = Stopwatch.GetElapsedTime(started);
-                    int hostRequests = 0;
-                    foreach (var group in definitions.GroupBy(c => c.UniqueName))
-                    {
-                        var preparations = group.SelectMany(Preparations).Distinct().ToArray();
-                        var endpoints = preparations.SelectMany(p => p.Hosts).DistinctBy(h => (h.HostId, h.CommandUrl));
-                        foreach (var endpoint in endpoints)
-                        {
-                            var target = group.First().Clone();
-                            target.HostCommandUrl = endpoint.CommandUrl;
-                            target.HostCommandTokenEnvironmentVariable = endpoint.TokenEnvironmentVariable;
-                            string[] hashes = preparations.Where(p => p.Hosts.Any(h => h.HostId == endpoint.HostId
-                                    && h.CommandUrl == endpoint.CommandUrl)).Select(p => p.InputsSha256).Distinct().ToArray();
-                            var inputs = preparations.SelectMany(p => p.Hosts).Where(h => h.HostId == endpoint.HostId
-                                && h.CommandUrl == endpoint.CommandUrl).ToArray();
-                            static string[] HashNames(IEnumerable<string?> paths) => paths.Select(Path.GetFileName)
-                                .Where(h => ClusterPackageService.IsHash(h, 64)).Select(h => h!).Distinct().ToArray();
-                            await hosts.RetainDeploymentInputsAsync(target, new(hashes,
-                                HashNames(inputs.Select(h => h.ModDirectory)), HashNames(inputs.Select(h => h.WorldDirectory)),
-                                inputs.Select(h => h.ConfigurationDirectory).Distinct().ToArray()), stoppingToken);
-                            hostRequests++;
-                        }
-                    }
-                    // Deleting a cluster keeps its definition in History only, so nothing above names it and its
-                    // Host kept the cluster's configurations and input claims forever (SE-775). Release them unless
-                    // a backup still references the cluster. Best effort: a gone Host must not block collection.
-                    var kept = definitions.SelectMany(Preparations).SelectMany(p => Workspaces(p)).ToHashSet(StringComparer.Ordinal);
-                    foreach (var (deleted, _) in catalog.GetDeletedClusters().Where(c => !named.Contains(c.Cluster.UniqueName)))
-                    {
-                        bool release = releasing.Contains(deleted.UniqueName), released = true;
-                        foreach (var (url, token) in DeletedEndpoints(deleted))
-                        {
-                            var target = deleted.Clone();
-                            target.HostCommandUrl = url;
-                            target.HostCommandTokenEnvironmentVariable = token;
-                            try
-                            {
-                                await hosts.RetainDeploymentInputsAsync(target, new([], [], [], []), stoppingToken);
-                                if (!release) continue;
-                                string[] workspaces = Preparations(deleted).SelectMany(p => Workspaces(p, url)).Distinct().Where(w => !kept.Contains(w)).ToArray();
-                                string[] removed = await hosts.ReleaseDeletedClusterAsync(target, new(workspaces), stoppingToken);
-                                logger.LogInformation("Retention of deleted cluster {Cluster} ended; {Host} removed {Count} workspaces.", deleted.UniqueName, url, removed.Length);
-                            }
-                            catch (Exception error) when (error is ClusterHostException or JsonException)
-                            {
-                                released = false;
-                                logger.LogWarning(error, "Host inputs of deleted cluster {Cluster} not released.", deleted.UniqueName);
-                            }
-                        }
-                        if (release) nextRelease[deleted.UniqueName] = released ? DateTimeOffset.MaxValue : DateTimeOffset.UtcNow + ReleaseRetry;
-                    }
-                    previousReferences = identity;
-                    Volatile.Write(ref previousStorageRevision, ClusterStorageActivity.Revision);
-                    Volatile.Write(ref deferred, false);
-                    logger.LogInformation("Cluster content references reconciled; unused snapshot content pruned in {Seconds:0.0} s, "
-                        + "while every lifecycle operation waited (dependencies {Dependencies:0.0} s, mods {Mods:0.0} s, {Requests} Host requests {Hosts:0.0} s).",
-                        Stopwatch.GetElapsedTime(started).TotalSeconds, dependencyTime.TotalSeconds, (localTime - dependencyTime).TotalSeconds,
-                        hostRequests, (Stopwatch.GetElapsedTime(started) - localTime).TotalSeconds);
+                    await CollectAsync(stoppingToken);
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
                 catch (Exception error)
@@ -136,6 +61,88 @@ public sealed class ClusterStorageMaintenance(ClusterCatalog catalog, ClusterDep
             }
         }
         finally { catalog.Changed -= Changed; ClusterStorageActivity.Idle -= StorageIdle; }
+    }
+
+    // Its own method: the definitions of a pass, megabytes for each backup, must not stay reachable from
+    // ExecuteAsync while it waits for the next change (SE-2229).
+    private async Task CollectAsync(CancellationToken stoppingToken)
+    {
+        using var collection = await ClusterStorageActivity.CollectAsync(stoppingToken);
+        if (!swept) { SweepStaging(); swept = true; }
+        // Before the backups are read: what they pinned goes in this same pass.
+        var expired = ExpiredDeletedClusters();
+        foreach (var cluster in expired) RemoveLocalData(cluster);
+        var definitions = await RetainedDefinitionsAsync(catalog, options.BackupDirectory, stoppingToken);
+        var retained = DependencyReferences(definitions);
+        string identity = ReferenceIdentity(definitions);
+        var named = definitions.Select(c => c.UniqueName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var releasing = expired.Select(c => c.UniqueName).Where(n => !named.Contains(n)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (releasing.Count == 0 && identity == previousReferences && previousStorageRevision == ClusterStorageActivity.Revision)
+        { Volatile.Write(ref deferred, false); return; }
+        long started = Stopwatch.GetTimestamp();
+        CleanupWorkspaces(catalog.GetClusters());
+        if (packages is not null) await packages.CollectAsync(PackageReferences(definitions), stoppingToken);
+        await dependencies.CollectAsync(retained, stoppingToken);
+        TimeSpan dependencyTime = Stopwatch.GetElapsedTime(started);
+        await CollectModVersionsAsync(definitions.SelectMany(Preparations), stoppingToken);
+        TimeSpan localTime = Stopwatch.GetElapsedTime(started);
+        int hostRequests = 0;
+        foreach (var group in definitions.GroupBy(c => c.UniqueName))
+        {
+            var preparations = group.SelectMany(Preparations).Distinct().ToArray();
+            var endpoints = preparations.SelectMany(p => p.Hosts).DistinctBy(h => (h.HostId, h.CommandUrl));
+            foreach (var endpoint in endpoints)
+            {
+                var target = group.First().Clone();
+                target.HostCommandUrl = endpoint.CommandUrl;
+                target.HostCommandTokenEnvironmentVariable = endpoint.TokenEnvironmentVariable;
+                string[] hashes = preparations.Where(p => p.Hosts.Any(h => h.HostId == endpoint.HostId
+                        && h.CommandUrl == endpoint.CommandUrl)).Select(p => p.InputsSha256).Distinct().ToArray();
+                var inputs = preparations.SelectMany(p => p.Hosts).Where(h => h.HostId == endpoint.HostId
+                    && h.CommandUrl == endpoint.CommandUrl).ToArray();
+                static string[] HashNames(IEnumerable<string?> paths) => paths.Select(Path.GetFileName)
+                    .Where(h => ClusterPackageService.IsHash(h, 64)).Select(h => h!).Distinct().ToArray();
+                await hosts.RetainDeploymentInputsAsync(target, new(hashes,
+                    HashNames(inputs.Select(h => h.ModDirectory)), HashNames(inputs.Select(h => h.WorldDirectory)),
+                    inputs.Select(h => h.ConfigurationDirectory).Distinct().ToArray()), stoppingToken);
+                hostRequests++;
+            }
+        }
+        // Deleting a cluster keeps its definition in History only, so nothing above names it and its
+        // Host kept the cluster's configurations and input claims forever (SE-775). Release them unless
+        // a backup still references the cluster. Best effort: a gone Host must not block collection.
+        var kept = definitions.SelectMany(Preparations).SelectMany(p => Workspaces(p)).ToHashSet(StringComparer.Ordinal);
+        foreach (var (deleted, _) in catalog.GetDeletedClusters().Where(c => !named.Contains(c.Cluster.UniqueName)))
+        {
+            bool release = releasing.Contains(deleted.UniqueName), released = true;
+            foreach (var (url, token) in DeletedEndpoints(deleted))
+            {
+                var target = deleted.Clone();
+                target.HostCommandUrl = url;
+                target.HostCommandTokenEnvironmentVariable = token;
+                try
+                {
+                    await hosts.RetainDeploymentInputsAsync(target, new([], [], [], []), stoppingToken);
+                    if (!release) continue;
+                    string[] workspaces = Preparations(deleted).SelectMany(p => Workspaces(p, url)).Distinct().Where(w => !kept.Contains(w)).ToArray();
+                    string[] removed = await hosts.ReleaseDeletedClusterAsync(target, new(workspaces), stoppingToken);
+                    logger.LogInformation("Retention of deleted cluster {Cluster} ended; {Host} removed {Count} workspaces.", deleted.UniqueName, url, removed.Length);
+                }
+                catch (Exception error) when (error is ClusterHostException or JsonException)
+                {
+                    released = false;
+                    logger.LogWarning(error, "Host inputs of deleted cluster {Cluster} not released.", deleted.UniqueName);
+                }
+            }
+            if (release) nextRelease[deleted.UniqueName] = released ? DateTimeOffset.MaxValue : DateTimeOffset.UtcNow + ReleaseRetry;
+        }
+        previousReferences = identity;
+        Volatile.Write(ref previousStorageRevision, ClusterStorageActivity.Revision);
+        Volatile.Write(ref deferred, false);
+        logger.LogInformation("Cluster content references reconciled; unused snapshot content pruned in {Seconds:0.0} s, "
+            + "while every lifecycle operation waited (dependencies {Dependencies:0.0} s, mods {Mods:0.0} s, {Requests} Host requests {Hosts:0.0} s).",
+            Stopwatch.GetElapsedTime(started).TotalSeconds, dependencyTime.TotalSeconds, (localTime - dependencyTime).TotalSeconds,
+            hostRequests, (Stopwatch.GetElapsedTime(started) - localTime).TotalSeconds);
     }
 
     // The definitions whose content collection keeps: the catalog's and those that backups still reference.
@@ -243,7 +250,9 @@ public sealed class ClusterStorageMaintenance(ClusterCatalog catalog, ClusterDep
             Preparations = clusters.Select(c => new
             {
                 c.UniqueName,
-                Retained = Preparations(c).Select(p => JsonSerializer.Serialize(p, Json)).Distinct().Order(StringComparer.Ordinal).ToArray(),
+                // Hashes: a preparation holds its whole specification, and this string stays until the next pass.
+                Retained = Preparations(c).Select(p => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+                    JsonSerializer.SerializeToUtf8Bytes(p, Json)))).Distinct().Order(StringComparer.Ordinal).ToArray(),
             }).ToArray(),
         }, Json);
     }

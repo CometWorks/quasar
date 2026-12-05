@@ -237,6 +237,39 @@ public sealed class ClusterOperationStoreTests
     }
 
     [Fact]
+    public async Task LargeResultStaysOnDiskAndIsReadOnDemand()
+    {
+        string directory = Path.Combine(Path.GetTempPath(), "quasar-cluster-operation-" + Guid.NewGuid());
+        string large = new('x', ClusterOperationStore.InlineResultBytes + 1);
+        try
+        {
+            var store = new ClusterOperationStore(directory);
+            ClusterOperation first = await store.ExecuteAsync("demo", "cluster.backup.create", "backup-1", "factory", "request",
+                _ => Task.FromResult(new AdminEnvelope<string>(AdminProtocol.Version, DateTimeOffset.UtcNow, large)), CancellationToken.None);
+            await store.ExecuteAsync("demo", "cluster.goal.set", "goal-1", "factory", "request",
+                _ => Task.FromResult(new AdminEnvelope<string>(AdminProtocol.Version, DateTimeOffset.UtcNow, "On")), CancellationToken.None);
+            Assert.Equal(large, first.Result?.GetString());
+
+            foreach (var current in new[] { store, new ClusterOperationStore(directory) })
+            {
+                Assert.Null(current.Find("demo", "cluster.backup.create", "backup-1")!.Result);
+                Assert.Null(Assert.Single(current.List("demo", "cluster.backup.create")).Result);
+                Assert.Equal("On", current.Find("demo", "cluster.goal.set", "goal-1")!.Result?.GetString());
+                Assert.Equal(large, current.Get(first.OperationId)!.Result?.GetString());
+                Assert.Equal(large, current.WithResult(current.List("demo", "cluster.backup.create").Single()).Result?.GetString());
+                ClusterOperation replay = await current.ExecuteAsync<string, string>("demo", "cluster.backup.create", "backup-1", "factory",
+                    "request", _ => throw new InvalidOperationException("must not repeat"), CancellationToken.None);
+                Assert.Equal(large, replay.Result?.GetString());
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+                Directory.Delete(directory, true);
+        }
+    }
+
+    [Fact]
     public async Task PersistsAndReplaysIdempotentOperation()
     {
         string directory = Path.Combine(Path.GetTempPath(), "quasar-cluster-operation-" + Guid.NewGuid());

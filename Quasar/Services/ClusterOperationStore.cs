@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -17,7 +18,11 @@ public sealed class ClusterOperationStore
     private readonly string _directory;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly ConcurrentDictionary<(string Cluster, string Kind, string Key), SemaphoreSlim> _localExecutionGates = new();
+    // Every record stays in memory for its retention, so a large result stays in its file only (SE-2229):
+    // a backup's result holds the whole cluster definition, megabytes of it, once an hour.
     private readonly ConcurrentDictionary<string, ClusterOperation> _operations = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, byte> _resultsOnDisk = new(StringComparer.Ordinal);
+    internal const int InlineResultBytes = 64 * 1024;
     private readonly ILogger<ClusterOperationStore>? _logger;
     private volatile bool _ready = true;
 
@@ -42,7 +47,7 @@ public sealed class ClusterOperationStore
                 var failed = orphan with { State = ClusterOperationState.Failed, UpdatedAt = DateTimeOffset.UtcNow,
                     Error = new("interrupted_by_restart", "Quasar stopped before this operation completed. Check the cluster state and submit it again with a new Idempotency-Key.") };
                 File.WriteAllText(Path.Combine(_directory, failed.OperationId + ".json"), JsonSerializer.Serialize(failed, JsonOptions));
-                _operations[failed.OperationId] = failed;
+                Remember(failed);
                 _logger?.LogWarning("Cluster operation {OperationId} ({Kind}) of {Cluster} was interrupted by a restart and is now Failed.",
                     failed.OperationId, failed.Kind, failed.Cluster);
             }
@@ -88,10 +93,10 @@ public sealed class ClusterOperationStore
     {
         try
         {
-            ClusterOperation? operation = JsonSerializer.Deserialize<ClusterOperation>(File.ReadAllText(path), JsonOptions);
+            ClusterOperation? operation = JsonSerializer.Deserialize<ClusterOperation>(File.ReadAllBytes(path), JsonOptions);
             if (operation == null || string.IsNullOrEmpty(operation.OperationId))
                 throw new InvalidDataException("The record has no operation ID.");
-            _operations[operation.OperationId] = operation;
+            Remember(operation);
         }
         catch (Exception exception) when (exception is JsonException or InvalidDataException)
         {
@@ -133,7 +138,34 @@ public sealed class ClusterOperationStore
     }
 
     public ClusterOperation? Get(string operationId) =>
-        _operations.GetValueOrDefault(operationId);
+        _operations.GetValueOrDefault(operationId) is { } operation ? WithResult(operation) : null;
+
+    private void Remember(ClusterOperation operation)
+    {
+        if (operation.Result is { } result && JsonMarshal.GetRawUtf8Value(result).Length > InlineResultBytes)
+        {
+            _resultsOnDisk[operation.OperationId] = 0;
+            operation = operation with { Result = null };
+        }
+        else _resultsOnDisk.TryRemove(operation.OperationId, out _);
+        _operations[operation.OperationId] = operation;
+    }
+
+    /// <summary>The record with its result. Records that Find, List and GetRecent return lack a large result.</summary>
+    internal ClusterOperation WithResult(ClusterOperation operation)
+    {
+        if (operation.Result is not null || !_resultsOnDisk.ContainsKey(operation.OperationId)) return operation;
+        string path = Path.Combine(_directory, operation.OperationId + ".json");
+        try
+        {
+            return operation with { Result = JsonSerializer.Deserialize<ClusterOperation>(File.ReadAllBytes(path), JsonOptions)?.Result };
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
+        {
+            _logger?.LogError(exception, "The result of cluster operation {OperationId} could not be read from {Path}.", operation.OperationId, path);
+            return operation;
+        }
+    }
 
     public event Action? Changed;
 
@@ -265,7 +297,7 @@ public sealed class ClusterOperationStore
                     throw new ClusterOperationConflictException(StatusCodes.Status409Conflict, "idempotency_key_conflict",
                         "Idempotency-Key is already bound to different request content.");
                 if (existing.State != ClusterOperationState.Running)
-                    return existing;
+                    return WithResult(existing);
             }
             else
             {
@@ -273,7 +305,7 @@ public sealed class ClusterOperationStore
                 existing = new ClusterOperation(Guid.NewGuid().ToString("N"), cluster, kind, key,
                     requestHash, actor, ClusterOperationState.Running, now, now, null, null);
                 await PersistAsync(existing, cancellationToken);
-                _operations[existing.OperationId] = existing;
+                Remember(existing);
                 Changed?.Invoke();
             }
 
@@ -337,12 +369,12 @@ public sealed class ClusterOperationStore
                         ? new ClusterOperationError(CancelledCode, "The operation was cancelled before it completed.")
                         : new ClusterOperationError("operation_failed", exception.Message),
                 };
-                _operations[existing.OperationId] = existing;
+                Remember(existing);
                 await PersistAsync(existing, CancellationToken.None);
                 Changed?.Invoke();
                 throw;
             }
-            _operations[existing.OperationId] = existing;
+            Remember(existing);
             await PersistAsync(existing, CancellationToken.None);
             Changed?.Invoke();
             return existing;
@@ -513,7 +545,7 @@ public sealed class ClusterOperationStore
     private async Task<ClusterOperation> SaveAsync(ClusterOperation operation, CancellationToken token)
     {
         await PersistAsync(operation, token);
-        _operations[operation.OperationId] = operation;
+        Remember(operation);
         Changed?.Invoke();
         return operation;
     }
@@ -523,7 +555,8 @@ public sealed class ClusterOperationStore
         try
         {
             await AtomicFileWriter.WriteTextAsync(Path.Combine(_directory, operation.OperationId + ".json"),
-                JsonSerializer.Serialize(operation, JsonOptions), cancellationToken);
+                // A record taken from memory lacks its large result; the file must keep it.
+                JsonSerializer.Serialize(WithResult(operation), JsonOptions), cancellationToken);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

@@ -55,7 +55,7 @@ public class Program
         try
         {
             string[] workerArgs = NormalizeWorkerArguments(args);
-            var builder = WebApplication.CreateBuilder(workerArgs);
+            var builder = CreateBuilder(workerArgs);
             if (OperatingSystem.IsWindows() && QuasarServiceInstallation.Current is { } serviceInstallation)
                 {
                 builder.Services.AddWindowsService(options => options.ServiceName = serviceInstallation.MainService);
@@ -772,6 +772,12 @@ public class Program
                string.Equals(host, "*", StringComparison.Ordinal) ||
                string.Equals(host, "+", StringComparison.Ordinal);
     }
+
+    // The default appsettings.json sources reload on change, and that watch covers the whole content root:
+    // the data directory, with every server and cluster under it (SE-2229). Settings are read once at start.
+    internal static WebApplicationBuilder CreateBuilder(string[] args, string? contentRoot = null) =>
+        WebApplication.CreateBuilder(new WebApplicationOptions
+            { Args = [.. args, "--hostBuilder:reloadConfigOnChange=false"], ContentRootPath = contentRoot });
 
     private static void AddDeploymentConfigurationSources(ConfigurationManager configuration, string environmentName, string[] args)
     {

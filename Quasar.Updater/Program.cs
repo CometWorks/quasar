@@ -8,7 +8,8 @@ if (args.FirstOrDefault() == "configure") return ConfigureInstallation.Run(args.
 var index = Array.IndexOf(args, "--installation");
 if (index < 0 || index + 1 >= args.Length) { Console.Error.WriteLine("Quasar.Updater --installation <protected service-installation.json>"); return 2; }
 var installation = QuasarServiceInstallation.Load(args[index + 1], applyEnvironment: true) ?? throw new InvalidDataException("Service installation is missing.");
-var builder = Host.CreateApplicationBuilder();
+// No reload watch on appsettings.json: it covers the whole working directory, the Quasar data tree (SE-2229).
+var builder = Host.CreateApplicationBuilder(["--hostBuilder:reloadConfigOnChange=false"]);
 builder.Services.AddSingleton(installation);
 if (OperatingSystem.IsWindows())
 {
