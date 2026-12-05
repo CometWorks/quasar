@@ -176,17 +176,26 @@ NodeLaunch(h) ==
     /\ hUp[h] /\ Reach(h) /\ GwApi /\ rPhase \in {"Boot", "Serving"}
     /\ ~nUp[h] /\ nSt[h] \in {"None", "Dead", "Empty"}
     /\ nUp' = [nUp EXCEPT ![h] = TRUE] /\ nRev' = [nRev EXCEPT ![h] = hRev[h]]
-    /\ UNCHANGED <<cat, jrn, qm, hst, gwPid, nextPid, gwRev, gopLive, relUp, reg, cut, hist, cnt>>
+    /\ nSt' = [nSt EXCEPT ![h] = "None"]
+    /\ UNCHANGED <<cat, jrn, qm, hst, gwPid, nextPid, gwRev, gopLive, relUp,
+                   rPhase, rMarker, rGen, rRev, gop, cut, hist, cnt>>
 
 \* GatewayRegistry.RegisterNode with NodeAdmission.Validate: a node of another revision is
-\* refused and exits, and so is any node while the cluster drains or is Down.
+\* refused and exits, and so is any node while the cluster drains or is Down (a definitive
+\* rejection, ClusterRuntime.IsDefinitiveRejection).
 NodeRegister(h) ==
-    /\ nUp[h] /\ Reach(h) /\ GwApi /\ nSt[h] \in {"None", "Dead", "Empty"}
+    /\ nUp[h] /\ Reach(h) /\ GwApi /\ nSt[h] \in {"None", "Empty"}
     /\ IF rPhase \in {"Boot", "Serving"} /\ nRev[h] = rRev
        THEN nSt' = [nSt EXCEPT ![h] = "Active"] /\ UNCHANGED nUp
        ELSE nUp' = [nUp EXCEPT ![h] = FALSE] /\ UNCHANGED nSt
     /\ UNCHANGED <<cat, jrn, qm, hst, gwPid, nextPid, gwRev, gopLive, relUp, nRev,
                    rPhase, rMarker, rGen, rRev, gop, cut, hist, cnt>>
+
+\* A node that never registered gives up at its registration deadline when no Gateway answers.
+NodeGiveUp(h) ==
+    /\ nUp[h] /\ nSt[h] \in {"None", "Empty"} /\ ~(GwApi /\ Reach(h))
+    /\ nUp' = [nUp EXCEPT ![h] = FALSE]
+    /\ UNCHANGED <<cat, jrn, qm, hst, gwPid, nextPid, gwRev, gopLive, relUp, nRev, reg, cut, hist, cnt>>
 
 \* AdvanceManagedReadiness: every slot's node is registered and ready.
 ManagedServing ==
@@ -218,8 +227,7 @@ RegionExpire ==
 
 \* A node whose row is Dead gets a 409 at its next heartbeat and exits.
 NodeFenced(h) ==
-    /\ nUp[h] /\ Reach(h) /\ GwApi /\ nSt[h] = "Dead" /\ nRev[h] = rRev
-    /\ rPhase \in {"Draining", "Down"}
+    /\ nUp[h] /\ Reach(h) /\ GwApi /\ nSt[h] = "Dead"
     /\ nUp' = [nUp EXCEPT ![h] = FALSE]
     /\ UNCHANGED <<cat, jrn, qm, hst, gwPid, nextPid, gwRev, gopLive, relUp, nRev, reg, cut, hist, cnt>>
 
@@ -286,7 +294,9 @@ RcApplyOn ==
     /\ ~(hGoal = "On" /\ hGen = gen /\ hRecover = recover)
     /\ hRev["gw"] = active      \* the Host refuses a spec of another bundle (409)
     /\ hGoal' = "On" /\ hGen' = gen /\ hRecover' = recover /\ hFence' = 0
-    /\ UNCHANGED <<cat, jrn, qm, hUp, hRev, hBoot, relGoal, prc, reg, cut, hist, cnt>>
+    /\ cleanIdle' = FALSE
+    /\ UNCHANGED <<cat, jrn, qm, hUp, hRev, hBoot, relGoal, prc, reg, cut, cnt,
+                   killedLive, launchedPending, stoppedRunning, activatedUnclean>>
 
 \* Goal On over a Gateway of another generation that serves: "Off was cancelled before
 \* shutdown started", the running generation is adopted.
@@ -420,7 +430,7 @@ RcCompleteStop ==
 \* FixKeepEvidence: goal Off, no evidence in the catalog, but the Host still shows the stopped
 \* Gateway of the last proven stop and nothing was applied since. The evidence is bound again.
 RcRebind ==
-    /\ FixKeepEvidence /\ Pass /\ goal = "Off" /\ upd = "none" /\ ~Proven /\ KeptValid
+    /\ FixKeepEvidence /\ Pass /\ goal = "Off" /\ ~Proven /\ KeptValid
     /\ gen' = hGen /\ lid' = lid + 1
     /\ IF kept.pid = 0 THEN act' = lid + 1 /\ proof' = NoProof
        ELSE proof' = [lid |-> lid + 1, pid |-> kept.pid] /\ act' = 0
@@ -644,6 +654,7 @@ Launch == \E h \in Hosts : NodeLaunch(h)
 Register == \E h \in Hosts : NodeRegister(h)
 Drain == \E h \in Hosts : NodeDrain(h)
 Fenced == \E h \in Hosts : NodeFenced(h)
+GiveUp == \E h \in Hosts : NodeGiveUp(h)
 NodeCrashes == \E h \in Hosts : NodeCrash(h)
 Activate == \E h \in Hosts : HostActivate(h)
 HostCrashes == \E h \in Hosts : HostCrash(h)
@@ -654,14 +665,15 @@ FencedStop == RcFencedStop(FALSE)
 FencedStopLost == RcFencedStop(TRUE)
 Kill == \E lost \in BOOLEAN : GatewayKill(lost)
 
-System ==
+SystemCore ==
     \/ HostSpawnGateway \/ HostSpawnRelay \/ Launch \/ Register \/ ManagedServing \/ Drain
-    \/ RegionExpire \/ Fenced \/ GwCompleteShutdown
+    \/ RegionExpire \/ Fenced \/ GiveUp \/ GwCompleteShutdown
     \/ RcApplyOn \/ RcAdopt \/ RcWarmStop \/ RcDownUnderOn \/ RcRelayOn \/ RcRelayOff
     \/ RcJournalShutdown \/ OpDeliver \/ RcOpPoll \/ RcRecordProof \/ FencedStop
     \/ RcCompleteStop \/ RcRebind \/ RcHaltRespawn \/ RelayStartApply
     \/ UpdStopped \/ UpdActivate \/ Activate \/ ActCommit \/ UpdStart \/ UpdDone
-    \/ QuasarStart \/ HostStarts \/ Heal
+    \/ HostStarts \/ Heal
+System == SystemCore \/ QuasarStart
 
 Environment ==
     \/ OpStart \/ OpStop \/ OpRecover \/ OpRecoverGateway \/ RelayStartCheck \/ UpdBegin
@@ -677,7 +689,7 @@ FairSpec ==
     /\ Spec
     /\ WF_vars(HostSpawnGateway) /\ WF_vars(HostSpawnRelay) /\ WF_vars(Launch) /\ WF_vars(Register)
     /\ WF_vars(ManagedServing) /\ WF_vars(Drain) /\ WF_vars(RegionExpire) /\ WF_vars(Fenced)
-    /\ WF_vars(GwCompleteShutdown)
+    /\ WF_vars(GiveUp) /\ WF_vars(GwCompleteShutdown)
     /\ WF_vars(RcApplyOn) /\ WF_vars(RcAdopt) /\ WF_vars(RcWarmStop) /\ WF_vars(RcDownUnderOn)
     /\ WF_vars(RcRelayOn) /\ WF_vars(RcRelayOff) /\ WF_vars(RcJournalShutdown) /\ WF_vars(OpDeliver)
     /\ WF_vars(RcOpPoll) /\ WF_vars(RcRecordProof) /\ WF_vars(FencedStop) /\ WF_vars(RcCompleteStop)
@@ -688,10 +700,10 @@ FairSpec ==
 
 \* The same without Quasar coming back: what the cluster and its Hosts do alone.
 NoQuasarSpec ==
-    /\ Init /\ [][Next /\ ~QuasarStart]_vars
+    /\ Init /\ [][SystemCore \/ Environment]_vars
     /\ WF_vars(HostSpawnGateway) /\ WF_vars(HostSpawnRelay) /\ WF_vars(Launch) /\ WF_vars(Register)
     /\ WF_vars(ManagedServing) /\ WF_vars(Drain) /\ WF_vars(RegionExpire) /\ WF_vars(Fenced)
-    /\ WF_vars(GwCompleteShutdown) /\ WF_vars(HostStarts) /\ WF_vars(Heal)
+    /\ WF_vars(GiveUp) /\ WF_vars(GwCompleteShutdown) /\ WF_vars(HostStarts) /\ WF_vars(Heal)
 
 -----------------------------------------------------------------------------
 NodeStates == {"None", "Active", "Closed", "Empty", "Dead"}
@@ -746,6 +758,13 @@ NoMixedProcesses == \A h \in Hosts : nUp[h] => nRev[h] = hRev["gw"]
 EvidenceKept ==
     cleanIdle /\ goal = "Off" /\ upd = "none" => Proven \/ (FixKeepEvidence /\ KeptValid)
 
+\* A pending activation that a Host refuses because the Gateway runs again: the reconciler
+\* stands back for the pending hash, so nothing stops that Gateway (SE-2370).
+Stalled == pending # 0 /\ gwPid # 0
+
+\* S9. No activation is left pending with the Gateway running and no pass at work on it.
+NoStalledActivation == ~(Stalled /\ gate = "free" /\ qUp)
+
 \* What an operator has to resolve by hand, by design: a dirty Down, and a Gateway that is
 \* absent or does not start without evidence of a clean stop (explicit recovery).
 NeedsRecovery ==
@@ -753,6 +772,7 @@ NeedsRecovery ==
     \/ gwPid = 0 /\ hGoal = "Off" /\ ~Proven /\ ~(FixKeepEvidence /\ KeptValid) /\ ~cleanIdle
     \/ gwPid = 0 /\ hGoal = "On" /\ ~ManagedOk
     \/ hRev["gw"] # active
+    \/ goal = "Off" /\ gwPid # 0 /\ hGen # gen
 OutsideDown == goal = "On" /\ gwPid # 0 /\ rPhase = "Down" /\ ~hBoot /\ hGen = gen
 Stopped == goal = "Off" /\ gwPid = 0 /\ Proven /\ ~PendingShutdown
 
@@ -765,12 +785,13 @@ OffConverges ==
     (goal = "Off" /\ upd = "none") ~> (Stopped \/ goal = "On" \/ upd # "none" \/ NeedsRecovery)
 
 \* L3. An update ends: the new revision is active and the goal is what it was before.
-UpdateEnds == (upd # "none") ~> (upd = "none" \/ NeedsRecovery \/ OutsideDown)
+UpdateEnds == (upd # "none") ~> (upd = "none" \/ NeedsRecovery \/ OutsideDown \/ Stalled)
 
 \* L4. Non-dependency: with Quasar gone for good, a cluster that is wanted on its Host comes
 \* back to Serving after a Gateway or node crash.
 ServesWithoutQuasar ==
     (hGoal = "On" /\ rPhase \in {"Boot", "Serving"}) ~>
-        (Serving \/ rPhase \in {"Draining", "Down"} \/ hGoal = "Off" \/ ~ManagedOk)
+        ((Serving /\ \A h \in Hosts : nSt[h] = "Active")
+            \/ rPhase \in {"Draining", "Down"} \/ hGoal = "Off" \/ ~ManagedOk)
 
 =============================================================================
