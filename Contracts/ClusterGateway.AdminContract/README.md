@@ -30,3 +30,7 @@ a candidate revision (SE-2095). See "Roll" in the cluster repository's `Docs/Gat
 
 Package `0.15.0` adds `kickDelaySeconds` to player access policies. Gateways
 advertise support as `playerAccessGrace=v1` and restricted lobby sessions as `playerAccessLobby=v1`. The HTTP wire protocol remains v1.
+
+Package `0.17.0` adds capability `lobbySpawn=v1`: `LobbySpawn` and `LobbySpawnBlock`, the optional
+`LobbyStatus.Spawn`, and `spawn*` keys in the `PUT /admin/v1/lobby` operation result. Guests land at a working respawn
+block on the lobby station; an administrator marks the primary one with `[lobby-spawn]` in its Custom Data.

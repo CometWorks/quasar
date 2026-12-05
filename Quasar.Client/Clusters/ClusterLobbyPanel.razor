@@ -19,6 +19,20 @@
         <p>World position (m) · @station.Position.X, @station.Position.Y, @station.Position.Z</p>
         @if (station.Dedicated) { <p>Dedicated lobby partition</p> }
         else if (CanCreatePartition) { <p>This station shares an ordinary partition. Set the lobby again to move it into a dedicated lobby partition.</p> }
+        @if (_status.Spawn is { } spawn)
+        {
+            <p data-lobby-spawn>Guest spawn · @(spawn.Block is { } chosen ? $"{BlockLabel(chosen)} · {SelectionText(spawn)}" : "No working respawn block")</p>
+            @if (spawn.Warning is { } warning) { <p class="quasar-notice quasar-notice-warning" role="status">@warning</p> }
+            @if (spawn.Blocks is { Length: > 1 } blocks)
+            {
+                <ul class="quasar-text quasar-type-body2" aria-label="Respawn blocks on the lobby station">
+                    @foreach (var block in blocks)
+                    {
+                        <li>@BlockLabel(block)@(block.Marked ? " · marked" : "")@(block.Working ? "" : $" · {block.Fault ?? "not working"}")@(block.EntityId == spawn.Block?.EntityId ? " · used" : "")</li>
+                    }
+                </ul>
+            }
+        }
     }
     else if (_status != null) { <p>No lobby station configured.</p> }
     @if (_status?.PendingOperation is { } pending) { <p role="status">Applying lobby change · @pending</p> }
@@ -134,6 +148,17 @@
     private string? _error;
     private ulong _partition;
     private string _position = "";
+
+    private static string BlockLabel(Admin.LobbySpawnBlock block) =>
+        string.IsNullOrWhiteSpace(block.Name) ? $"{block.BlockType} {block.EntityId}" : $"{block.Name} ({block.BlockType})";
+
+    private static string SelectionText(Admin.LobbySpawn spawn) => spawn.Selection switch
+    {
+        Admin.LobbySpawn.ByMarker => $"marked with {Admin.LobbySpawn.Marker}",
+        Admin.LobbySpawn.OnlyBlock => "the only working respawn block",
+        Admin.LobbySpawn.ByDefault => "default choice",
+        _ => spawn.Selection,
+    };
     private readonly CancellationTokenSource _lifetime = new();
     private Admin.LobbyPosition? Target => LobbyPositionText.Parse(_position);
 

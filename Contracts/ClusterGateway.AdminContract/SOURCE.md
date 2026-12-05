@@ -66,3 +66,13 @@ It adds `LobbyAnchor.Dedicated` and `LobbySite`, makes the position optional and
 Quasar discovers support through `lobbyPartition=v1`. With older Gateways it still sends the in-place and move forms.
 
 [Upstream lobby DTOs](https://github.com/CometWorks/cluster/blob/733b98ba/ClusterRegistry.AdminContract/LobbyContract.cs)
+
+## Lobby spawn contract 0.17.0
+
+`LobbyContract.cs` matches `ClusterRegistry.AdminContract/LobbyContract.cs` at
+`CometWorks/cluster@c63ea4534d8fb1c221daa89bf60f333f8a782b57` (#301, Cluster 0.3.49) byte for byte. Its SHA-256 is
+`8494e0f6d94b5a156de594c9fc2ebf4a06e7003df2306f4f9977257edf7e5f34`.
+It adds `LobbySpawn`, `LobbySpawnBlock` and the optional `LobbyStatus.Spawn`. `AdminContract.cs` is unchanged.
+Quasar discovers support through `lobbySpawn=v1`; older Gateways omit `spawn`.
+
+[Upstream lobby DTOs](https://github.com/CometWorks/cluster/blob/c63ea4534d8fb1c221daa89bf60f333f8a782b57/ClusterRegistry.AdminContract/LobbyContract.cs)
