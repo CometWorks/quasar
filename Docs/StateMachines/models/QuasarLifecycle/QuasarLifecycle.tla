@@ -20,13 +20,13 @@ CONSTANTS
     RestartOnCrash,     \* the server definition's RestartOnCrash
     HasSnapshot,        \* the world has a game-made Backup snapshot to archive
     OtherServerRuns,    \* another server runs from the shared Dedicated Server install
-    FixDeferredRestart, \* SE-2349: a restart deferred by the gate is retried
-    FixRestartKeepsGoal,\* SE-2350: an automatic restart does not write the goal
-    FixBackupQuiet,     \* SE-2351: no archive of the live world folder of an active server
-    FixRestoreMarker,   \* SE-2352: an interrupted restore is remembered and blocks the start
-    FixLaunchIntent,    \* SE-2353: no Quasar crash between a launch and its saved pid
-    FixUpdateGate,      \* SE-2354: no launch-time update while another server runs
-    FixCancelStart      \* SE-2355: reconcile and the exit handler leave a claimed start alone
+    FixDeferredRestart, \* SE-2355: a restart deferred by the gate is retried
+    FixRestartKeepsGoal,\* SE-2356: an automatic restart does not write the goal
+    FixBackupQuiet,     \* SE-2357: no archive of the live world folder of an active server
+    FixRestoreMarker,   \* SE-2358: an interrupted restore is remembered and blocks the start
+    FixLaunchIntent,    \* SE-2359: no Quasar crash between a launch and its saved pid
+    FixUpdateGate,      \* SE-2360: no launch-time update while another server runs
+    FixCancelStart      \* SE-2361: reconcile and the exit handler leave a claimed start alone
 
 VARIABLES
     \* durable (files)

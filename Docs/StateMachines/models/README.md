@@ -1,26 +1,32 @@
 # Models
 
-Formal models of the cluster's protocols, written in TLA+ and checked with TLC. A model describes a
-protocol: partitions, nodes, leases, generations, messages, saves. It has no entities, physics or
-serialization. TLC then walks every reachable state of a small configuration (two or three nodes, one
-or two transfers, a few crashes) and reports the shortest sequence of steps that breaks a property.
-The rigs sample such sequences; TLC enumerates them.
+Formal models of Quasar's state machines, written in TLA+ and checked with TLC. A model describes
+a protocol: goals, processes, connections, locks, jobs. It has no game, files or HTTP. TLC then
+walks every reachable state of a small configuration (one server, a few launches, crashes and
+operator actions) and reports the shortest sequence of steps that breaks a property. The lifecycle
+tests sample such sequences; TLC enumerates them.
 
-The models are documentation and tests. Nothing here changes how the cluster or Quasar behaves.
+The models are documentation and tests. Nothing here changes how Quasar behaves. The toolchain and
+the conventions are a copy of the cluster repository's `Models/` (CometWorks/cluster), kept in step
+by hand.
 
 | Model | Covers |
 | --- | --- |
-| [Handover](Handover/README.md) | The partition handover transaction, its abort and reconciliation paths, and partition ownership |
+| [QuasarLifecycle](QuasarLifecycle/README.md) | One dedicated server: goal, reconcile, process, agent connection, the maintenance slot with world backup and restore, automatic restarts, the operator, Quasar stopping and starting |
+| [QuasarUpdate](QuasarUpdate/README.md) | Quasar's own update against an online cluster backup and the lock between them (SE-1351, SE-2040) |
+
+The cluster side of Quasar (Host executor, cluster lifecycle, regions) is not here yet. It builds
+on QuasarLifecycle's gate and job set, see "The interface for other models" in its README.
 
 ## Running
 
 Java 17 or newer is the only requirement. The TLA+ tools are downloaded on first use.
 
 ```
-Models/check.sh                      # every CI run of every model
-Models/check.sh --all                # the manual (larger) runs too
-Models/check.sh Handover             # one model
-Models/check.sh Handover/Main.cfg    # one configuration
+Docs/StateMachines/models/check.sh                      # every CI run of every model
+Docs/StateMachines/models/check.sh --all                # the manual (larger) runs too
+Docs/StateMachines/models/check.sh QuasarLifecycle      # one model
+Docs/StateMachines/models/check.sh QuasarLifecycle/Main.cfg   # one configuration
 ```
 
 Each run prints one line: `PASS` or `FAIL`, the configuration, what was expected, the states TLC
@@ -29,14 +35,14 @@ expected. A run expects either no error or the violation of one named property. 
 keeps a known defect reproducible: it fails when the model stops finding it.
 
 TLC's log of each run, with the counterexample, is at `$MODELS_STATE_DIR/<Model>/<configuration>/tlc.log`.
-`Models/trace.py <tlc.log>` prints it as one line per step with the variables that step changed.
-`MODELS_STATE_DIR` defaults to `${TMPDIR:-/tmp}/cluster-models`, `MODELS_HEAP` to `4g` and
+`Docs/StateMachines/models/trace.py <tlc.log>` prints it as one line per step with the variables that step changed.
+`MODELS_STATE_DIR` defaults to `${TMPDIR:-/tmp}/quasar-models`, `MODELS_HEAP` to `4g` and
 `MODELS_WORKERS` to `4`. TLC's state files never go into the repository.
 
-`get-tlc.sh` downloads `tla2tools.jar` into `Models/.tools/` (ignored by git) and checks its SHA-256.
+`get-tlc.sh` downloads `tla2tools.jar` into `.tools/` in this folder (ignored by git) and checks its SHA-256.
 The version and the hash are pinned at the top of that script; change both to upgrade.
 
-CI runs `Models/check.sh` on every pull request that touches `Models/` (`.github/workflows/models.yml`).
+CI runs `Docs/StateMachines/models/check.sh` on every pull request that touches this folder (`.github/workflows/models.yml`).
 
 ## Conventions
 
@@ -49,8 +55,9 @@ Layout:
 
 Sources:
 
-- A model follows the design documents (`clustering-plan/Plan`, `Docs/`) and the code. Where they
-  disagree, the model follows the code and its README lists the difference.
+- A model follows the state machine pages one folder up and the code. Where they disagree, the
+  model follows the code and its README lists the difference; the page is corrected when the code
+  is right.
 - The README maps every variable and every action to a document section and a code location
   (file and member, no line numbers: they go stale).
 
@@ -76,7 +83,7 @@ Variants:
 Properties:
 
 - `TypeOK` in every configuration.
-- Safety as invariants, named after what they promise (`OneSimulating`), numbered S1, S2, ... in the
+- Safety as invariants, named after what they promise (`OneProcess`), numbered S1, S2, ... in the
   README. Liveness as temporal properties under `FairSpec`, numbered L1, L2, ...
 - Fairness only on what the system keeps doing by itself (its loops and handlers). Failures and
   operator actions carry none.
@@ -101,51 +108,41 @@ Style:
 
 ## Idioms that worked
 
-From the Handover model; `Handover/Handover.tla` shows each of them.
-
-- Read the code before the plan documents and write the differences into the model's README. The
-  handover differs from Partitioning.md §6.2 in who drives the steps and in what is durable.
-- Requests are records in a set that only grows. A handler is enabled for any request in the set
-  whose addressee is up, so every request can be handled late and more than once.
-- Answers are "the newest answer to this kind of call": sending a call removes the old answer, and a
-  handler replaces it. The caller's step waits for an answer; a separate, unfair step lets it give up.
-  This needs no call ids, so the state space stays finite however often a call is retried.
-- Give each handler and each protocol step its own named action (`OnCapture`, `GwCommit`). TLC names
-  the steps of a counterexample after them.
-- A process that runs one thing at a time gets one record with a `phase` field (`gw`, `rc`), reset to
-  an idle value by its crash action.
-- Bound every failure with a constant and count it in a variable (`nodeCrashes`, `spurious`).
-  A failure that the system cannot tell from slowness (a timeout of a running node) is counted; a
-  failure with a visible cause (the node is down, the call was refused) is not, and gets fairness.
-- State what another model owns as an assumption in the README and keep it out of the actions
-  (Handover: a node whose lease lapsed has stopped).
+- Read the code before the pages and write the differences into the model's README.
+- Give each handler and each protocol step its own named action (`RcStart`, `HandleProcessExited`).
+  TLC names the steps of a counterexample after them. A quantifier over a set goes into a named
+  definition (`Connect == \E p \in Pids : AgentConnect(p)`), or TLC calls the step `Next`.
+- A locked block of the code that several callers enter (`StartServerAsync`, `StopServerAsync`) is
+  one definition that sets the primed variables (`Claim`, `Stop`), used inside each caller's action.
+- What a process keeps in memory is reset by its crash action; what is on disk is not.
+- Bound every failure and every job with a constant and count it in a variable. Liveness then means
+  "after the failures and the operator stop".
+- A property about the past gets a history variable that no action reads (`misdelivered`).
+- A liveness counterexample is not the shortest one. Where a stuck state can be written as an
+  invariant (`RestartHasOwner`), add it: its trace is the one to attach to a ticket.
 - While exploring, check one invariant per run: TLC stops at the first violation it meets. A run
   with a single switch off shows which properties that fix carries.
-- Declare `NodeSymmetry == Permutations(Nodes)` and use `SYMMETRY` in safety configurations. Never
-  in a configuration that checks liveness: TLC can miss violations there.
-- Name configurations after the variant and what they show: `Fixed.cfg`, `FixedLive.cfg`, `Main.cfg`,
-  `Main<Defect>.cfg` for a run that expects a violation, and a suffix such as `ThreeNodes` or
-  `TwoTransfers` for the larger manual ones.
+- Name configurations after the variant and what they show: `Fixed.cfg`, `FixedLive.cfg`,
+  `Main.cfg`, `Main<Defect>.cfg` for a run that expects a violation.
 
 ## Run times
 
-Handover model on sirius (8 workers, 8 GB heap), as a guide for sizing a configuration:
+On sirius (8 workers, 8 GB heap), 2026-12-05:
 
-| Bounds | Distinct states | Safety | Liveness |
+| Model, bounds | Distinct states | Safety | Liveness |
 | --- | --- | --- | --- |
-| 2 nodes, 1 transfer, 1 node crash, 1 Gateway crash, 1 spurious failure | 160,000 | 2 s | 20 s |
-| 2 nodes, 1 transfer, 2 node crashes, 1 Gateway crash, 1 spurious failure (symmetry) | 730,000 | 4 s | |
-| 3 nodes, same (symmetry) | 1,700,000 | 11 s | |
-| 2 nodes, 2 transfers, 1 node crash, 1 Gateway crash, 1 spurious failure (symmetry) | 16,300,000 | 155 s | |
+| QuasarLifecycle, 3 launches, 2 operator actions, 1 of each failure and job | 146,000 | 1 s | 5 s |
+| QuasarLifecycle, 4 launches, 3 operator actions, 2 Quasar stops, 2 process crashes | 1,590,000 | 4 s | |
+| QuasarLifecycle, 4 launches, 3 operator actions, 2 Quasar stops | 650,000 | | 16 s |
+| QuasarUpdate, 2 backups, 2 updates, 1 of each failure | 729 | under 1 s | 1 s |
 
-A second transfer costs a factor of about 100, a second crash about 5. Liveness takes about ten times
-as long as safety on the same bounds and cannot use symmetry, so its CI configuration stays at the
-smallest bounds. On a 4-core CI runner expect two to three times these times.
+The whole CI set (19 runs) takes about 25 s there. On a 4-core CI runner expect two to three times
+that.
 
 ## A new model
 
 Copy `Template/` to `<Name>/`, rename the files and the module, fill in the README sections, write
-`runs.txt` and add the model to the table at the top. `check.sh` finds every `Models/*/runs.txt` by
+`runs.txt` and add the model to the table at the top. `check.sh` finds every `*/runs.txt` here by
 itself; the lines marked `ci` are the CI set.
 Start with the smallest configuration that shows the protocol's normal run, add the failure actions
 one at a time, and keep an eye on the state count after each: a constant raised by one usually

@@ -42,6 +42,17 @@ stop/start so main shutdown can persist game-server adoption state. A durable
 maintenance marker preserves game servers even if ordinary shutdown is configured
 to stop them. Intentional application exit remains a successful stop.
 
+A cluster backup and the updater's restart of Quasar are kept apart by a second,
+OS-owned lock, `cluster-backup.lock` ([`ClusterBackupLease`](../../Shared/Updates/ClusterBackupLease.cs)).
+Quasar holds it while it backs up clusters. The updater takes it before it stops
+Quasar, waiting up to 30 minutes for a running backup, and keeps it until the new
+release is healthy; a scheduled backup that comes due meanwhile is skipped for
+that pass and a manual one is refused. If the wait runs out, the restart cancels
+the backup, which releases its Gateway hold without counting as done and is
+retried as soon as Quasar is back. The updater is not replaced by an in-place
+update, so an install whose updater predates this lock still restarts Quasar in
+the middle of a backup.
+
 Before replacement, the updater keeps a complete manifest-owned application and
 configuration snapshot. `installing`, `attempted`, `committed` and `rolled-back`
 transaction phases let the updater recover actual files after process or machine
