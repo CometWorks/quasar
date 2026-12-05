@@ -79,13 +79,128 @@ public sealed record LobbyAnchor(long GridId, ulong Partition, string Name, Lobb
     public bool Dedicated { get; init; }
 }
 
+/// <param name="Spawn">Capability <c>lobbySpawn=v1</c>: where waiting guests land, as the node that owns the lobby
+/// partition last reported it. Null when the lobby is unconfigured, has no serving owner, or that node predates
+/// <c>lobbySpawn=v1</c>.</param>
 public sealed record LobbyStatus(
     long Revision,
     LobbyAnchor? Anchor,
     string? Owner,
     string State,
-    string? PendingOperation = null
+    string? PendingOperation = null,
+    LobbySpawn? Spawn = null
 );
+
+/// <summary>A respawn block (medical room, cryo chamber, survival kit or any block with a respawn component) on the
+/// lobby station. <see cref="Fault"/> is null for a working block, otherwise <c>damaged</c>, <c>off</c> or
+/// <c>unpowered</c>.</summary>
+public sealed record LobbySpawnBlock(
+    [property: JsonRequired] long EntityId,
+    string Name,
+    string BlockType,
+    bool Working,
+    bool Marked,
+    string? Fault = null
+);
+
+/// <summary>
+/// Capability <c>lobbySpawn=v1</c>: the respawn block guests waiting for whitelist approval spawn at. The landing is
+/// always a working respawn block on the lobby station; without one the lobby has no landing and guests wait.
+/// </summary>
+/// <param name="Selection"><see cref="ByMarker"/>, <see cref="OnlyBlock"/>, <see cref="ByDefault"/> or
+/// <see cref="NoBlock"/>.</param>
+/// <param name="Block">The chosen block, null for <see cref="NoBlock"/>.</param>
+/// <param name="Candidates">Working respawn blocks on the station.</param>
+/// <param name="Marked">Working respawn blocks whose Custom Data carries <see cref="Marker"/>.</param>
+/// <param name="Warning">What the administrator should fix, or null.</param>
+/// <param name="Blocks">Every respawn block on the station, working or not, by entity ID (at most
+/// <see cref="MaxBlocks"/>).</param>
+public sealed record LobbySpawn(
+    [property: JsonRequired] string Selection,
+    LobbySpawnBlock? Block,
+    int Candidates,
+    int Marked,
+    string? Warning,
+    LobbySpawnBlock[]? Blocks = null
+)
+{
+    /// <summary>A line of the block's Custom Data equal to this, ignoring case and surrounding whitespace, marks the
+    /// primary spawn point.</summary>
+    public const string Marker = "[lobby-spawn]";
+
+    /// <summary>Several working blocks; exactly one carries the marker.</summary>
+    public const string ByMarker = "marker";
+
+    /// <summary>The only working respawn block; no marker needed.</summary>
+    public const string OnlyBlock = "only";
+
+    /// <summary>Several working blocks and none or several marked: the lowest entity ID (among the marked ones, if
+    /// any) is used, with a warning.</summary>
+    public const string ByDefault = "default";
+
+    /// <summary>No working respawn block: the lobby has no landing and guests wait.</summary>
+    public const string NoBlock = "none";
+
+    public const int MaxBlocks = 64;
+
+    /// <summary>The keys a <c>PUT /lobby</c> operation's <c>result</c> carries when the node reported the spawn.</summary>
+    public static class ResultKeys
+    {
+        public const string Selection = "spawnSelection";
+        public const string BlockId = "spawnBlockId";
+        public const string BlockName = "spawnBlockName";
+        public const string BlockType = "spawnBlockType";
+        public const string Candidates = "spawnCandidates";
+        public const string Marked = "spawnMarked";
+        public const string Warning = "spawnWarning";
+    }
+
+    /// <summary>The flat operation-result form (<see cref="ResultKeys"/>). <see cref="Blocks"/> is not carried.</summary>
+    public void WriteTo(IDictionary<string, string> result)
+    {
+        var invariant = System.Globalization.CultureInfo.InvariantCulture;
+        result[ResultKeys.Selection] = Selection;
+        result[ResultKeys.Candidates] = Candidates.ToString(invariant);
+        result[ResultKeys.Marked] = Marked.ToString(invariant);
+        if (Block != null)
+        {
+            result[ResultKeys.BlockId] = Block.EntityId.ToString(invariant);
+            result[ResultKeys.BlockName] = Block.Name;
+            result[ResultKeys.BlockType] = Block.BlockType;
+        }
+        if (Warning != null)
+            result[ResultKeys.Warning] = Warning;
+    }
+
+    /// <summary>Reads <see cref="WriteTo"/>'s form back, or null when the result has no spawn (an older node or
+    /// Gateway). The chosen block reads as working and <see cref="Blocks"/> as null.</summary>
+    public static LobbySpawn? FromOperationResult(IReadOnlyDictionary<string, string>? result)
+    {
+        if (result == null || !result.TryGetValue(ResultKeys.Selection, out var selection))
+            return null;
+        var invariant = System.Globalization.CultureInfo.InvariantCulture;
+        int Count(string key) =>
+            result.TryGetValue(key, out var text) && int.TryParse(text, System.Globalization.NumberStyles.Integer, invariant, out int n) ? n : 0;
+        LobbySpawnBlock? block =
+            result.TryGetValue(ResultKeys.BlockId, out var id)
+            && long.TryParse(id, System.Globalization.NumberStyles.Integer, invariant, out long entity)
+                ? new(
+                    entity,
+                    result.GetValueOrDefault(ResultKeys.BlockName) ?? "",
+                    result.GetValueOrDefault(ResultKeys.BlockType) ?? "",
+                    true,
+                    selection == ByMarker || (selection == ByDefault && Count(ResultKeys.Marked) > 1)
+                )
+                : null;
+        return new(
+            selection,
+            block,
+            Count(ResultKeys.Candidates),
+            Count(ResultKeys.Marked),
+            result.GetValueOrDefault(ResultKeys.Warning)
+        );
+    }
+}
 
 /// <summary><c>GET /lobby/site</c>: the site an automatically placed lobby would take now, or null with the reason.
 /// A preview only; the write runs the same deterministic selection again when it dispatches.</summary>

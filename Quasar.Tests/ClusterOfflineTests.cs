@@ -100,6 +100,39 @@ public sealed class ClusterOfflineTests
         Assert.Equal(new LobbyUpdate(1, BlueprintXml: blueprint), JsonSerializer.Deserialize<LobbyUpdate>(request.Body, OfflineGatewayFixture.Json));
     }
 
+    [Fact]
+    public async Task LobbyShowsTheGuestSpawnBlockAndItsWarning()
+    {
+        using var fixture = new OfflineGatewayFixture
+        {
+            LobbySupported = true, LobbyPartitionSupported = true,
+            LobbySpawn = new(LobbySpawn.ByDefault, new(11, "Med A", "MedicalRoom", true, false), 2, 0,
+                "Mark the primary spawn point with [lobby-spawn] in its Custom Data; otherwise Med A is used.",
+                [new(11, "Med A", "MedicalRoom", true, false), new(12, "", "CryoChamber", false, false, "unpowered")]),
+        };
+        await using var context = Context(fixture, QuasarRoles.Admin);
+        var lobby = Partitions(context, fixture, QuasarRoles.Admin).Find("section[aria-label='Lobby anchor']");
+        Assert.Equal("Guest spawn · Med A (MedicalRoom) · default choice", lobby.QuerySelector("[data-lobby-spawn]")!.TextContent);
+        Assert.Contains("Mark the primary spawn point with [lobby-spawn]", lobby.TextContent);
+        var blocks = lobby.QuerySelectorAll("li").Select(li => li.TextContent).ToArray();
+        Assert.Equal(["Med A (MedicalRoom) · used", "CryoChamber 12 · unpowered"], blocks);
+    }
+
+    [Fact]
+    public async Task LobbyWithoutARespawnBlockSaysGuestsHaveNoLanding()
+    {
+        using var fixture = new OfflineGatewayFixture
+        {
+            LobbySupported = true, LobbyPartitionSupported = true,
+            LobbySpawn = new(LobbySpawn.NoBlock, null, 0, 0, "Build or repair a respawn block; guests wait until one works."),
+        };
+        await using var context = Context(fixture, QuasarRoles.Admin);
+        var lobby = Partitions(context, fixture, QuasarRoles.Admin).Find("section[aria-label='Lobby anchor']");
+        Assert.Equal("Guest spawn · No working respawn block", lobby.QuerySelector("[data-lobby-spawn]")!.TextContent);
+        Assert.Contains("guests wait until one works", lobby.TextContent);
+        Assert.Empty(lobby.QuerySelectorAll("li"));
+    }
+
     [Theory]
     [InlineData("GPS:Lobby:20000000:0:-100.5:#FF75C9F1:", 20000000, 0, -100.5)]
     [InlineData("GPS:Old marker:1e7:-2:3:", 10000000, -2, 3)]
@@ -410,6 +443,7 @@ internal sealed class OfflineGatewayFixture : HttpMessageHandler
     internal ClusterCommandService Commands { get; }
     internal ClusterOperationStore Store { get; }
     internal bool Supported = true, Empty, LobbySupported, LobbyMoveSupported, LobbyPartitionSupported;
+    internal LobbySpawn? LobbySpawn;
     internal string LobbyState = "assigned";
     internal AdminScope Scope = AdminScope.Manage;
     internal int CacheEpoch = 4;
@@ -447,7 +481,7 @@ internal sealed class OfflineGatewayFixture : HttpMessageHandler
         {
             "/admin/v1/capabilities" => new AdminCapabilities("registry", Scope, AdminProtocol.Operations, LobbyPartitionSupported ? new Dictionary<string, string> { ["lobbyAnchor"] = "v1", ["lobbyPartition"] = "v1" } : LobbyMoveSupported ? new Dictionary<string, string> { ["lobbyAnchor"] = "v1", ["lobbyMove"] = "v1" } : LobbySupported ? new Dictionary<string,string>() { ["lobbyAnchor"] = "v1" } : Supported ? new Dictionary<string, string> { ["offlinePartitions"] = "v1" } : new()),
             "/admin/v1/lobby/site" => new LobbySite(new(30000000, 0, -250), null),
-            "/admin/v1/lobby" when request.Method == "GET" => new LobbyStatus(1, new(321, 7, "Hall", new(1000000, 0, 0)), LobbyState == "assigned" ? "node-1" : null, LobbyState),
+            "/admin/v1/lobby" when request.Method == "GET" => new LobbyStatus(1, new(321, 7, "Hall", new(1000000, 0, 0)), LobbyState == "assigned" ? "node-1" : null, LobbyState, Spawn: LobbySpawn),
             "/admin/v1/partitions" => Empty ? Array.Empty<PartitionSummary>() : new[]
             {
                 new PartitionSummary(7, "node-1", 1, 1, DateTimeOffset.UtcNow.AddMinutes(1), false, false, false, ProfileGroups: [Group(7)], RemoteUsers: [81], Lobby: LobbyPartitionSupported),
