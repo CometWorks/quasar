@@ -118,13 +118,25 @@ unavailable. Progress since the last save can be lost even when recovery is read
 
 ### Configure the lobby station
 
-Open **Cluster → Partitions → Lobby** on a Gateway with `lobbyAnchor=v1`. An administrator can choose an online partition with a single static grid, or enter the station grid entity ID if it contains several. Choose **Use station in place**, then **Set lobby station** to keep it at its current coordinates.
+Open **Cluster → Partitions → Lobby**. On a Gateway with `lobbyPartition=v1`, every lobby station gets its own new partition in lobby mode. The partitions table marks it with a **Lobby** badge.
 
-On Gateways with `lobbyMove=v1`, choose **Move existing station**, enter its partition and grid ID, and enter the destination X, Y and Z in metres. Choose a site more than 101 km from every partition. Detach other grids, unlock landing gear, empty seats and clear characters from within 250 m of the station. **Move and set lobby** moves the same grid and waits for a save at the new location. The CLI equivalent is `Quasar cluster lobby-set NAME --move REVISION PARTITION GRID X Y Z --idempotency-key KEY`. If confirmation times out, check where the grid is before retrying.
+1. Under **Station source**, choose **Existing grid** or **Upload grid blueprint**.
+2. For an existing grid, select **Choose grid…**. The dialog lists the cluster's loaded grids, like the **Entities** page filtered to grids. Search by name, ID or owner, filter stations or ships, then select a row and **Use this grid**. Ships are converted to stations automatically. Grids in offline partitions or on nodes that do not respond are not listed.
+3. For a blueprint, pick a `bp.sbc` with one grid, up to 1 MiB.
+4. Leave **Choose a site automatically** on to let the cluster pick a clear site more than 101 km from every partition. The panel shows the site it would currently use. To choose the site yourself, clear the box and paste a GPS marker copied in game (for example `GPS:Lobby:20000000:0:-100:#FF75C9F1:`), or type X, Y and Z in metres separated by commas or spaces. The panel shows the coordinates it read.
+5. Select **Create lobby partition**.
+
+Before moving an existing grid, detach other grids, unlock landing gear, empty seats and move characters at least 250 m away. The station keeps its grid ID and blocks. If a station was adopted in place before this change, the panel says it shares an ordinary partition. Set the lobby again to move it into a dedicated partition.
+
+The CLI equivalent is `Quasar cluster lobby-set NAME --grid REVISION GRID [POSITION] --idempotency-key KEY`. POSITION is a quoted GPS marker, such as `"GPS:Lobby:20000000:0:-100:#FF75C9F1:"`, or X Y Z in metres. Leave it out for an automatic site. `Quasar cluster lobby-site NAME` previews the automatic site.
+
+If the operation fails, the panel shows the cluster's reason, for example a grid in an offline partition, connected grids, or no clear site. If placement is unconfirmed, check where the grid is before retrying. A successful replacement leaves the former station in the world.
+
+Older Gateways that advertise `lobbyAnchor=v1` but not `lobbyPartition=v1` keep the earlier form. It offers **Use station in place** with a partition and an optional grid entity ID. With `lobbyMove=v1`, it also offers **Move existing station** with explicit coordinates (`lobby-set NAME --move REVISION PARTITION GRID POSITION`). **Upload grid blueprint** needs a position on these Gateways. Positions take a GPS marker or X, Y and Z, as above. Update the Gateway and game nodes together to get the dedicated lobby partition.
 
 With the cluster whitelist enabled, this station receives players waiting for authorization. Guests can walk, chat and interact inside the safe zone. They gain access to pads and travel outside the zone when authorized. If the station is unavailable, the Gateway uses the delay configured under **Access → Server access**. See [Access control](AccessControl.md).
 
-To build a hall from a local blueprint, choose **Upload grid blueprint**, pick a `bp.sbc` containing one static grid (up to 1 MiB), and enter X, Y and Z in metres. Keep the station within 1 km of its pivot and choose a pivot over 101 km from other partition bounds. The cluster checks world bounds and block definitions. **Create and set lobby** places the station and waits for its save. Use **Refresh lobby** to see the operation and owning node. On an unconfirmed placement, inspect the grid ID in the error before trying a fresh upload. A successful replacement leaves the former station in the world. On Gateways with ordinary lobby offlining, **Partition offline** means the station is saved and awaits an ordinary wake trigger. Refreshing the lobby leaves it asleep. CLI commands are `Quasar cluster lobby NAME` and `Quasar cluster lobby-set NAME request.json --idempotency-key KEY`.
+Use **Refresh lobby** to see the operation and owning node. **Partition offline** means the station is saved and waiting for an ordinary wake trigger. Refreshing the lobby does not wake it. CLI commands are `Quasar cluster lobby NAME` and `Quasar cluster lobby-set NAME request.json --idempotency-key KEY`.
 
 ### Offline partitions and compensation
 
@@ -532,6 +544,7 @@ collisions, limits and the required Magnetar version.
 - `Docs/ClusterOfflineCompensation.md`
 - `Quasar.Client/Clusters/ClusterPartitionsPanel.razor`
 - `Quasar.Client/Clusters/ClusterLobbyPanel.razor`
+- `Quasar.Client/Clusters/ClusterGridPickerDialog.razor`
 - `Contracts/ClusterGateway.AdminContract/LobbyContract.cs`
 - `Quasar.Client/Clusters/ClusterOfflineResults.razor`
 - `Contracts/ClusterGateway.AdminContract/OfflineContract.cs`

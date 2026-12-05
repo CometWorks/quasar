@@ -6,6 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Contracts/ClusterGateway.AdminContract/ClusterGateway.AdminContract.csproj" />
+    <Compile Include="../Shared/Lobby/*.cs" Link="Lobby/%(Filename)%(Extension)" />
     <ProjectReference Include="../Quasar.Ui.Abstractions/Quasar.Ui.Abstractions.csproj" />
     <PackageReference Include="Microsoft.AspNetCore.Components.Web" Version="10.0.14" />
     <InternalsVisibleTo Include="Quasar" />

@@ -58,6 +58,30 @@ public sealed class ClusterCliTests
     }
 
     [Theory]
+    [InlineData(new[] { "2", "9007199254740993" }, false)]
+    [InlineData(new[] { "2", "9007199254740993", "10000000", "0", "-100.5" }, true)]
+    [InlineData(new[] { "2", "9007199254740993", "GPS:Lobby site:10000000:0:-100.5:#FF75C9F1:" }, true)]
+    public async Task LobbyGridFlagSendsOnlyTheGridAndAnOptionalSite(string[] values, bool site)
+    {
+        var handler = new Handler((request, _) =>
+        {
+            using var json = System.Text.Json.JsonDocument.Parse(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
+            var body = json.RootElement;
+            Assert.Equal(9007199254740993L, body.GetProperty("gridId").GetInt64());
+            Assert.Equal(System.Text.Json.JsonValueKind.Null, body.GetProperty("partition").ValueKind);
+            Assert.Equal(site, body.GetProperty("position").ValueKind == System.Text.Json.JsonValueKind.Object);
+            if (site) Assert.Equal(-100.5, body.GetProperty("position").GetProperty("z").GetDouble());
+            return Response(HttpStatusCode.OK, """{"protocolVersion":1,"data":{"state":"Succeeded"}}""");
+        });
+        Assert.Equal(0, await ClusterCli.RunAsync(["cluster", "lobby-set", "demo", "--grid", .. values,
+            "--url", "http://quasar.test", "--idempotency-key", "grid"], handler, new StringWriter(), new StringWriter()));
+        Assert.Equal(2, await ClusterCli.RunAsync(["cluster", "lobby-set", "demo", "--grid", "2", "9007199254740993", "GPS:Lobby:1:2:",
+            "--url", "http://quasar.test"], handler, new StringWriter(), new StringWriter()));
+        Assert.Equal(2, await ClusterCli.RunAsync(["cluster", "lobby-set", "demo", "--grid", "--move", .. values,
+            "--url", "http://quasar.test"], handler, new StringWriter(), new StringWriter()));
+    }
+
+    [Theory]
     [InlineData("help")]
     [InlineData("--help")]
     [InlineData("-h")]

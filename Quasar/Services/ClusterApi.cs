@@ -133,6 +133,7 @@ internal static class ClusterApi
         MapRead("world-authority", (c, d, t) => c.GetWorldAuthorityAsync(d, t));
         MapRead("snapshots", (c, d, t) => c.GetSnapshotsAsync(d, t));
         MapRead("lobby", (c, d, t) => c.GetLobbyAsync(d, t));
+        MapRead("lobby/site", (c, d, t) => c.GetLobbySiteAsync(d, t));
         MapRead("partitions", (c, d, t) => c.GetPartitionsAsync(d, t));
         MapRead("offline/partitions", (c, d, t) => c.GetOfflinePartitionsAsync(d, t));
         MapRead("offline/cache", (c, d, t) => c.GetOfflineCacheAsync(d, t));

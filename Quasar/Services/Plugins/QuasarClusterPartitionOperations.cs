@@ -20,6 +20,7 @@ internal static partial class QuasarClusterDetailOperations
         RegisterRead(services, "cluster.offline.catalog", "Lists offline partitions known to the cluster gateway.", Query, (g, c, _, t) => g.GetOfflinePartitionsAsync(c, t));
         RegisterRead(services, "cluster.offline.cache", "Returns cached offline partition data.", Query, (g, c, _, t) => g.GetOfflineCacheAsync(c, t));
         RegisterRead(services, "cluster.lobby", "Returns the configured lobby and its revision.", Query, (g, c, _, t) => g.GetLobbyAsync(c, t));
+        RegisterRead(services, "cluster.lobby.site", "Previews the site an automatically placed lobby would use.", Query, (g, c, _, t) => g.GetLobbySiteAsync(c, t));
         RegisterRead(services, "cluster.offline.details", "Returns details of the selected offline partition.", Query, (gateway, cluster, input, token) =>
         {
             var target = input.Arguments<PartitionTarget>();
@@ -98,7 +99,7 @@ internal static partial class QuasarClusterDetailOperations
             Submit(caller, Cluster(caller, input.UniqueName), command(input), token), Change with { Description = description });
 
     private static ClusterAdminCommand LobbyCommand(Admin.LobbyUpdate update) =>
-        update.ValidationError() is { } error ? throw new QuasarOperationException(400, error) : ClusterAdminCommand.Create("lobby-set", update);
+        ClusterCommandService.LobbyError(update) is { } error ? throw new QuasarOperationException(400, error) : ClusterAdminCommand.Create("lobby-set", update);
 
     private static async Task<PanelOperation> Submit(QuasarOperationContext caller, ClusterDefinition cluster, ClusterAdminCommand command, CancellationToken token)
     {
