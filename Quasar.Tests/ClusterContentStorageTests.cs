@@ -456,6 +456,29 @@ public sealed class ClusterContentStorageTests : IDisposable
         Assert.NotEqual(before, ClusterStorageMaintenance.ReferenceIdentity([cluster]));
     }
 
+    // SE-2229: the identity stays in memory between passes, 225 MB of it when it carried the specifications.
+    [Fact]
+    public void ReferenceIdentityDoesNotCarryTheSpecifications()
+    {
+        ClusterDefinition Cluster(string specification) => new()
+        { UniqueName = "c", Preparation = new(new string('a', 64), specification, "", []) };
+        string identity = ClusterStorageMaintenance.ReferenceIdentity([Cluster("{\"pad\":\"" + new string('x', 1 << 20) + "\"}")]);
+        Assert.InRange(identity.Length, 1, 1024);
+        Assert.NotEqual(identity, ClusterStorageMaintenance.ReferenceIdentity([Cluster("{}")]));
+    }
+
+    // SE-2229: one cluster definition held its 1.4 MB specification four times, each backup's definition again.
+    [Fact]
+    public void DeserializedPreparationsShareTheSpecificationString()
+    {
+        string json = System.Text.Json.JsonSerializer.Serialize(new ClusterPreparationRequest(new string('a', 64),
+            "{\"pad\":\"" + new string('x', 8192) + "\"}", "", []));
+        var first = System.Text.Json.JsonSerializer.Deserialize<ClusterPreparationRequest>(json)!;
+        var second = System.Text.Json.JsonSerializer.Deserialize<ClusterPreparationRequest>(json)!;
+        Assert.Same(first.SpecificationJson, second.SpecificationJson);
+        Assert.Equal(first, second);
+    }
+
     [Fact]
     public void ReferencesIncludeActivePreparedRollbackAndInterruptedUpdate()
     {
