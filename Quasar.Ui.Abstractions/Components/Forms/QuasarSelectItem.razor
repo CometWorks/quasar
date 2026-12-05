@@ -2,7 +2,7 @@
 @typeparam T
 @implements IDisposable
 
-@if (Select is not null)
+@if (Select is not null && _key is not null)
 {
     <option value="@_key" disabled="@Disabled">@(ChildContent ?? (RenderFragment)(builder => builder.AddContent(0, Text ?? Value?.ToString())))</option>
 }

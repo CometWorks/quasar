@@ -1,5 +1,5 @@
 @namespace Quasar.Ui.Components
-@inherits QuasarFieldBase<string>
+@inherits QuasarInputFieldBase<string>
 
 <div class="@FieldClass" aria-busy="@(IsValidating ? "true" : null)">
     @if (!string.IsNullOrWhiteSpace(Label))
@@ -15,37 +15,37 @@
 
     @if (Multiline)
     {
-        <textarea id="@FieldId"
+        <textarea
+                  @attributes="AttributesWithoutStyle"
+                  id="@FieldId"
                   rows="@Lines"
                   placeholder="@Placeholder"
                   disabled="@Disabled"
                   readonly="@ReadOnly"
                   maxlength="@MaxLength"
+                  autocomplete="@Autocomplete"
+                  class="@(AutoGrow ? "quasar-input-autogrow" : null)"
+                  style="@JoinStyle(MaxLinesStyle)"
                   aria-invalid="@(Errors.Count > 0 ? "true" : null)"
+                  aria-required="@AriaRequired"
                   aria-describedby="@DescribedBy"
                   value="@CurrentValue"
                   @oninput="InputHandler"
-                  @onchange="OnChangeAsync"
-                  @onblur="OnBlurAsync"
                   @onkeydown="KeyDownHandler"
-                  @attributes="AdditionalAttributes"></textarea>
+                  @onchange="OnChangeAsync"
+                  @onblur="OnBlurAsync"></textarea>
     }
     else
     {
-        @if (string.IsNullOrWhiteSpace(StartIcon))
-        {
-            @SingleLineInput
-        }
-        else
-        {
-            <div class="quasar-input-adorned">
-                <QuasarIcon Icon="@StartIcon" Class="quasar-input-adornment" />
-                @SingleLineInput
-            </div>
-        }
+        @Adorned(SingleLineInput)
     }
 
-    <QuasarFieldMessages Hint="@Hint" HintId="@HintId" MessagesId="@MessagesId" Errors="@Errors" />
+    @if (ShowCounter)
+    {
+        <span class="quasar-input-counter">@CounterText</span>
+    }
+
+    <QuasarFieldMessages Hint="@Hint" HintId="@HintId" MessagesId="@MessagesId" Errors="@Errors" Messages="@Messages" ShowMessages="@ShowMessages" Reserve="@ReserveMessages" />
 </div>
 
 @code {
@@ -65,6 +65,72 @@
     [Parameter] public int? MaxLength { get; set; }
 
     /// <summary>
+    /// Shows the number of characters typed, as "12 / 50" when <see cref="MaxLength"/> is set. The
+    /// count is not announced on every key press; the native limit stops typing at the maximum. The count follows each key
+    /// press, so under Blazor Server every key press is one round trip to the server and one render, even without
+    /// <see cref="Immediate"/>: a field that does not need the count should leave it off.
+    /// </summary>
+    [Parameter] public bool ShowCounter { get; set; }
+
+    /// <summary>
+    /// Lets a <see cref="Multiline"/> field grow with its text, up to <see cref="MaxLines"/> when that
+    /// is set. It uses the browser's own sizing and needs no script; a browser without it keeps
+    /// the fixed number of <see cref="Lines"/> and scrolls.
+    /// </summary>
+    [Parameter] public bool AutoGrow { get; set; }
+
+    /// <summary>The tallest an auto-growing field gets, in lines. 0 means no limit.</summary>
+    [Parameter] public int MaxLines { get; set; }
+
+    private string CounterText
+    {
+        get
+        {
+            var length = Length;
+            var max = MaxLength;
+            if (_counterBuilt && length == _counterLength && max == _counterMax)
+                return _counterText!;
+
+            _counterBuilt = true;
+            _counterLength = length;
+            _counterMax = max;
+            return _counterText = max is { } limit
+                ? string.Create(System.Globalization.CultureInfo.CurrentCulture, $"{length} / {limit}")
+                : length.ToString(System.Globalization.CultureInfo.CurrentCulture);
+        }
+    }
+
+    private string? _counterText;
+    private int _counterLength;
+    private int? _counterMax;
+    private bool _counterBuilt;
+
+    // The tallest-lines style is built when the flag or the number changes, not on every render.
+    private string? MaxLinesStyle
+    {
+        get
+        {
+            var max = MaxLines;
+            if (_maxLinesBuilt && max == _maxLinesFor && AutoGrow == _maxLinesGrow)
+                return _maxLinesStyle;
+
+            _maxLinesBuilt = true;
+            _maxLinesFor = max;
+            _maxLinesGrow = AutoGrow;
+            return _maxLinesStyle = AutoGrow && max > 0
+                ? "--quasar-input-max-lines:" + max.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                : null;
+        }
+    }
+
+    private string? _maxLinesStyle;
+    private int _maxLinesFor;
+    private bool _maxLinesGrow;
+    private bool _maxLinesBuilt;
+
+    private int Length => _typedLength ?? CurrentValue?.Length ?? 0;
+
+    /// <summary>
     /// Commits the value while the user types, after a short pause in typing,
     /// instead of only when the field loses focus or Enter is pressed. Use it for
     /// search and filter boxes.
@@ -72,50 +138,116 @@
     [Parameter] public bool Immediate { get; set; }
 
     /// <summary>
-    /// Raised on key down. An <c>Immediate</c> field commits what was typed before Enter is
-    /// reported, so the handler sees the current value.
+    /// Called when a key is pressed in the input, after the field's own handling.
+    /// Enter commits a pending edit first; the upstream pages use the callback to
+    /// submit or act on Enter themselves.
     /// </summary>
     [Parameter] public EventCallback<KeyboardEventArgs> OnKeyDown { get; set; }
 
-    // No handler, no event: a field without OnKeyDown sends nothing per key press.
-    private EventCallback<KeyboardEventArgs> KeyDownHandler => OnKeyDown.HasDelegate
-        ? EventCallback.Factory.Create<KeyboardEventArgs>(this, OnKeyDownAsync)
-        : default;
+    /// <inheritdoc />
+    protected override bool HasClearableValue => !string.IsNullOrEmpty(CurrentValue);
 
-    private async Task OnKeyDownAsync(KeyboardEventArgs args)
+    /// <inheritdoc />
+    protected override Task ClearAsync()
     {
-        if (args.Key is "Enter" or "NumpadEnter")
-            await FlushPendingAsync();
-
-        await OnKeyDown.InvokeAsync(args);
+        _typedLength = null;
+        return SetValueAsync(string.Empty);
     }
 
-    /// <summary>A decorative icon shown inside the start of a single-line field, such as a search glyph.</summary>
-    [Parameter] public string? StartIcon { get; set; }
+    private RenderFragment? _singleLineInput;
+
+    // Built once: the template reads the field's current state each time it is drawn, so one delegate serves every render.
+    private RenderFragment SingleLineInput => _singleLineInput ??=
+        @<input
+                @attributes="AttributesWithoutStyle"
+                style="@JoinStyle(null)"
+                id="@FieldId"
+                type="@TypeAttribute"
+                placeholder="@Placeholder"
+                disabled="@Disabled"
+                readonly="@ReadOnly"
+                maxlength="@MaxLength"
+                autocomplete="@Autocomplete"
+                aria-invalid="@(Errors.Count > 0 ? "true" : null)"
+                aria-required="@AriaRequired"
+                aria-describedby="@DescribedBy"
+                value="@CurrentValue"
+                @oninput="InputHandler"
+                @onkeydown="KeyDownHandler"
+                @onchange="OnChangeAsync"
+                @onblur="OnBlurAsync" />;
 
     // An empty callback registers no event, so a field that is not Immediate sends
     // nothing to the server while the user types.
-    private EventCallback<ChangeEventArgs> InputHandler => Immediate
-        ? EventCallback.Factory.Create<ChangeEventArgs>(this, OnInputAsync)
-        : default;
+    // The callback is made once and kept, so an Immediate field allocates none on each render.
+    private EventCallback<ChangeEventArgs> _inputHandler;
 
-    private RenderFragment SingleLineInput => @<text>
-        <input id="@FieldId"
-               type="@TypeAttribute"
-               placeholder="@Placeholder"
-               disabled="@Disabled"
-               readonly="@ReadOnly"
-               maxlength="@MaxLength"
-               autocomplete="@Autocomplete"
-               aria-invalid="@(Errors.Count > 0 ? "true" : null)"
-               aria-describedby="@DescribedBy"
-               value="@CurrentValue"
-               @oninput="InputHandler"
-               @onchange="OnChangeAsync"
-               @onblur="OnBlurAsync"
-                  @onkeydown="KeyDownHandler"
-               @attributes="AdditionalAttributes" />
-    </text>;
+    private EventCallback<ChangeEventArgs> InputHandler
+    {
+        get
+        {
+            if (!(Immediate || ShowCounter))
+                return default;
+
+            if (!_inputHandler.HasDelegate)
+                _inputHandler = EventCallback.Factory.Create<ChangeEventArgs>(this, OnInputAsync);
+
+            return _inputHandler;
+        }
+    }
+
+    // Enter only needs a handler when a pending edit can be committed or the page asked for keys.
+    private EventCallback<KeyboardEventArgs> _keyDownHandler;
+
+    private EventCallback<KeyboardEventArgs> KeyDownHandler
+    {
+        get
+        {
+            if (!(Immediate || OnKeyDown.HasDelegate))
+                return default;
+
+            if (!_keyDownHandler.HasDelegate)
+                _keyDownHandler = EventCallback.Factory.Create<KeyboardEventArgs>(this, HandleKeyDown);
+
+            return _keyDownHandler;
+        }
+    }
+
+    private async Task HandleKeyDown(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter")
+            await CommitPendingEditAsync();
+
+        if (OnKeyDown.HasDelegate)
+            await OnKeyDown.InvokeAsync(args);
+    }
+
+    // The length of what is typed so far, which the counter shows before the text is committed.
+    private int? _typedLength;
+
+    /// <inheritdoc />
+    protected override void OnPendingEditDropped()
+    {
+        _typedLength = null;
+        base.OnPendingEditDropped();
+    }
+
+    internal override string? DrawnInputText => CurrentValue;
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        base.OnParametersSet();
+
+        // A draw by the parent while the user types must not reset the count; a new value from the parent does.
+        if (!string.Equals(Value, _lastValue, StringComparison.Ordinal))
+        {
+            _lastValue = Value;
+            _typedLength = null;
+        }
+    }
+
+    private string? _lastValue;
 
     private string TypeAttribute => InputType switch
     {
@@ -129,10 +261,29 @@
 
     private Task OnInputAsync(ChangeEventArgs args)
     {
-        EditValue(args.Value?.ToString() ?? string.Empty);
+        var text = Limit(args.Value?.ToString() ?? string.Empty);
+        _typedLength = text.Length;
+        if (Immediate)
+            EditValue(text);
+
         return Task.CompletedTask;
     }
 
-    private Task OnChangeAsync(ChangeEventArgs args) =>
-        SetValueAsync(args.Value?.ToString() ?? string.Empty);
+    private Task OnChangeAsync(ChangeEventArgs args)
+    {
+        _typedLength = null;
+        return SetValueAsync(Limit(args.Value?.ToString() ?? string.Empty));
+    }
+
+    // The browser stops typing at maxlength, but a forged or scripted value can be longer, so the limit also holds here.
+    // Cut to MaxLength without splitting a surrogate pair (one character outside the basic plane is two chars).
+    private string Limit(string text)
+    {
+        if (MaxLength is not { } max || max < 0 || text.Length <= max)
+            return text;
+
+        var cut = max > 0 && char.IsHighSurrogate(text[max - 1]) ? max - 1 : max;
+        return text[..cut];
+    }
 }
+

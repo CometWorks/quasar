@@ -70,8 +70,8 @@ public sealed class QuasarKitMigrationTests
             .Add(p => p.Label, "Search")
             .Add(p => p.StartIcon, QuasarIcons.Search));
 
-        var wrapper = cut.Find(".quasar-input-adorned");
-        Assert.NotNull(wrapper.QuerySelector("svg.quasar-input-adornment[aria-hidden='true']"));
+        var wrapper = cut.Find(".quasar-input-control");
+        Assert.NotNull(wrapper.QuerySelector(".quasar-input-adornment[aria-hidden='true'] svg"));
         Assert.NotNull(wrapper.QuerySelector("input"));
     }
 

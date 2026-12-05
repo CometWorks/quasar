@@ -38,12 +38,17 @@ extra `aria-*`; `Class`, `Style`, `role`, and `aria-atomic` stay component-owned
 that should not interrupt. The component renders its live region before the
 content, so a dynamically inserted notice can be announced.
 
-The page-parity slice adds the native display controls `QuasarButton`,
+The page-parity slices add the native display controls `QuasarButton`,
 `QuasarIconButton`, `QuasarChip`, `QuasarTooltip`, `QuasarInlineNotice`,
-`QuasarProgress` and `QuasarOperationLoader` in `Quasar.Ui.Components`. See
+`QuasarProgress` and `QuasarOperationLoader`, and the native form controls
+`QuasarForm`, `QuasarTextField`, `QuasarNumberField`, `QuasarSelect` (with `Items` or
+`QuasarSelectItem`), `QuasarCheckbox`, `QuasarSwitch`, `QuasarRadioGroup`,
+`QuasarDateField`/`QuasarTimeField` (`DateTime?`/`TimeSpan?`, kept for the #477 pages)
+and `QuasarDateOnlyField`/`QuasarTimeOnlyField` (`DateOnly`/`TimeOnly`), all in
+`Quasar.Ui.Components`. See
 [Native controls](https://github.com/CometWorks/quasar/blob/main/Docs/QuasarNativeControls.md)
-for their parameters. The form, navigation and table controls are still the #477
-versions in this slice.
+for their parameters. The navigation and table controls are still the #477 versions in
+these slices.
 
 `Modal = false` gives a modeless dialog that leaves
 the page interactive and shows a keyboard-operable drag handle by default;
@@ -305,7 +310,7 @@ The QuasarHub installer always writes to `{install}/Plugins`. If you point `Quas
 
 ## Native UI kit for plugins
 
-The dashboard's native controls ship in `Quasar.Ui.Abstractions.dll`, so a browser plugin can use the same buttons, fields, tables, tabs and menus as the dashboard without MudBlazor, and the same notices from `Quasar.Ui.Components`. Controls are in `Quasar.Ui.Components`; shared vocabulary (`QuasarTone`, `QuasarVariant`, `QuasarSize`) is in `Quasar.Ui`. Text and number fields commit on change; set `Immediate` to commit while typing, after a short pause. Field validation is asynchronous and can return several messages; `QuasarForm` aggregates validity and dirty state. Tables take in-memory `Items` or a `LoadData` callback, scroll sideways on narrow screens, and can stack rows into labelled cards instead. Styles come from the host's `quasar-ui.css`, and its `quasar-ui.js` adds keyboard handling for tabs, menus and tooltips. See the "Native controls" section of `Docs/QuasarPluginSystem.md`.
+The dashboard's native controls ship in `Quasar.Ui.Abstractions.dll`, so a browser plugin can use the same buttons, fields, tables, tabs and menus as the dashboard without MudBlazor, and the same notices from `Quasar.Ui.Components`. Controls are in `Quasar.Ui.Components`; shared vocabulary (`QuasarTone`, `QuasarVariant`, `QuasarSize`) is in `Quasar.Ui`. Text and number fields commit on change; set `Immediate` to commit while typing, after a short pause. Field validation is asynchronous and can return several messages; `QuasarForm` aggregates validity and dirty state. Date and time fields come in the `DateOnly`/`TimeOnly` types and the upstream `DateTime?`/`TimeSpan?` convenience types. Tables take in-memory `Items` or a `LoadData` callback, scroll sideways on narrow screens, and can stack rows into labelled cards instead. Styles come from the host's `quasar-ui.css`, and its `quasar-ui.js` adds keyboard handling for tabs, menus and tooltips. See the "Native controls" section of `Docs/QuasarPluginSystem.md`.
 
 ## Common problems
 
