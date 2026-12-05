@@ -27,8 +27,8 @@ rendered `.png` (regenerate with the [command below](#regenerating-the-pngs)).
 ## Checked models
 
 [`models/`](models/README.md) holds TLA+ models of the dedicated server lifecycle with its
-backup and restore jobs, and of Quasar's own update against a cluster backup. TLC checks
-them in CI; each model's README maps its states and actions to these pages and to the code.
+backup and restore jobs, of Quasar's own update against a cluster backup, and of the cluster
+lifecycle between Quasar, the Host executors and the Gateway. TLC checks them in CI; each model's README maps its states and actions to these pages and to the code.
 
 ## How these relate
 

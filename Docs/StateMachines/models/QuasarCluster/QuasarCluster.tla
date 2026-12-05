@@ -78,7 +78,8 @@ VARIABLES
     cleanIdle,          \* proven stopped and no Gateway was started or stopped by hand since
     cnt
 
-cat == <<goal, gen, recover, lid, proof, act, actGen, active, pending, upd, updBefore, kept, nextGen>>
+cat == <<goal, gen, recover, lid, proof, act, actGen, active, pending, upd, updBefore, kept,
+         nextGen>>
 jrn == <<op, opKey, opAck, opLid>>
 qm == <<qUp, gate, relIntent>>
 hst == <<hUp, hRev, hGoal, hGen, hFence, hRecover, hBoot, relGoal>>
@@ -91,7 +92,8 @@ Hosts == IF Region THEN {"gw", "rg"} ELSE {"gw"}
 Reach(h) == h = "gw" \/ ~cut
 NoProof == [lid |-> 0, pid |-> 0]
 NoGop == [key |-> 0, st |-> "none"]
-Budget == [ops |-> MaxOps, updates |-> MaxUpdates, qcrash |-> MaxQCrashes, hcrash |-> MaxHostCrashes,
+Budget == [ops |-> MaxOps, updates |-> MaxUpdates, qcrash |-> MaxQCrashes,
+           hcrash |-> MaxHostCrashes,
            kills |-> MaxKills, ncrash |-> MaxNodeCrashes, cuts |-> MaxCuts, lost |-> MaxLost,
            timeouts |-> MaxTimeouts, manual |-> MaxManual]
 Left(k) == cnt[k] < Budget[k]
@@ -168,7 +170,8 @@ HostSpawnGateway ==
 HostSpawnRelay ==
     /\ Region /\ hUp["rg"] /\ relGoal = "On" /\ ~relUp
     /\ relUp' = TRUE
-    /\ UNCHANGED <<cat, jrn, qm, hst, gwPid, nextPid, gwRev, gopLive, nUp, nRev, reg, cut, hist, cnt>>
+    /\ UNCHANGED <<cat, jrn, qm, hst, gwPid, nextPid, gwRev, gopLive, nUp, nRev, reg, cut, hist,
+                   cnt>>
 
 \* ExecutorSession.PollAsync and NodeActualizer: a Wanted slot without a process is spawned
 \* from the Host's active bundle. The plan comes from the Gateway, so the Host needs to reach it.
@@ -195,7 +198,8 @@ NodeRegister(h) ==
 NodeGiveUp(h) ==
     /\ nUp[h] /\ nSt[h] \in {"None", "Empty"} /\ ~(GwApi /\ Reach(h))
     /\ nUp' = [nUp EXCEPT ![h] = FALSE]
-    /\ UNCHANGED <<cat, jrn, qm, hst, gwPid, nextPid, gwRev, gopLive, relUp, nRev, reg, cut, hist, cnt>>
+    /\ UNCHANGED <<cat, jrn, qm, hst, gwPid, nextPid, gwRev, gopLive, relUp, nRev, reg, cut, hist,
+                   cnt>>
 
 \* AdvanceManagedReadiness: every slot's node is registered and ready.
 ManagedServing ==
@@ -229,7 +233,8 @@ RegionExpire ==
 NodeFenced(h) ==
     /\ nUp[h] /\ Reach(h) /\ GwApi /\ nSt[h] = "Dead"
     /\ nUp' = [nUp EXCEPT ![h] = FALSE]
-    /\ UNCHANGED <<cat, jrn, qm, hst, gwPid, nextPid, gwRev, gopLive, relUp, nRev, reg, cut, hist, cnt>>
+    /\ UNCHANGED <<cat, jrn, qm, hst, gwPid, nextPid, gwRev, gopLive, relUp, nRev, reg, cut, hist,
+                   cnt>>
 
 -----------------------------------------------------------------------------
 \* The Gateway
@@ -334,7 +339,8 @@ RcRelayOn ==
     /\ gwPid # 0 /\ hGoal = "On" /\ MatchH /\ rPhase # "Down"
     /\ hUp["rg"] /\ ~cut /\ relGoal = "Off" /\ hRev["rg"] = active
     /\ relGoal' = "On"
-    /\ UNCHANGED <<cat, jrn, qm, hUp, hRev, hGoal, hGen, hFence, hRecover, hBoot, prc, reg, cut, hist, cnt>>
+    /\ UNCHANGED <<cat, jrn, qm, hUp, hRev, hGoal, hGen, hFence, hRecover, hBoot, prc, reg, cut,
+                   hist, cnt>>
 
 \* Goal Off: the relay is turned Off while the Gateway is absent or the cluster is Down.
 RcRelayOff ==
@@ -345,6 +351,14 @@ RcRelayOff ==
     /\ UNCHANGED <<cat, jrn, qm, hUp, hRev, hGoal, hGen, hFence, hRecover, hBoot,
                    gwPid, nextPid, gwRev, gopLive, nUp, nRev, reg, cut, hist, cnt>>
 
+\* EnsureRelaysAsync(off) inside a pass: the relay is stopped when its Host answers. A Host that
+\* does not answer is logged and the pass goes on; with FixRelayStop the pass waits for it.
+RelayReachable == hUp["rg"] /\ ~cut
+RelayOffInPass ==
+    IF Region /\ RelayReachable THEN relGoal' = "Off" /\ relUp' = FALSE
+    ELSE /\ FixRelayStop /\ Region => relGoal = "Off" /\ ~relUp
+         /\ UNCHANGED <<relGoal, relUp>>
+
 \* Goal Off over a running cluster: the shutdown request is journaled before it is sent
 \* (ExecuteGatewayAsync). A failed attempt is tried again under a new key while a node is left.
 RcJournalShutdown ==
@@ -353,7 +367,8 @@ RcJournalShutdown ==
        \/ opLid = lid /\ op = "Failed" /\ \E h \in Hosts : NodeWaited(h)
     /\ op' = "Running" /\ opKey' = opKey + 1 /\ opAck' = FALSE /\ opLid' = lid
     /\ proof' = NoProof
-    /\ UNCHANGED <<goal, gen, recover, lid, act, actGen, active, pending, upd, updBefore, kept, nextGen,
+    /\ UNCHANGED <<goal, gen, recover, lid, act, actGen, active, pending, upd, updBefore, kept,
+                   nextGen,
                    qm, hst, prc, reg, cut, hist, cnt>>
 
 \* ResumeGatewayAsync, the request not acknowledged yet: it is sent (again) under its key.
@@ -384,11 +399,13 @@ RcOpExpire ==
 RcRecordProof ==
     /\ Pass /\ goal = "Off" /\ gwPid # 0 /\ hGoal = "On" /\ MatchH
     /\ rPhase = "Down" /\ rMarker = "clean"
-    /\ FixRelayStop /\ Region => relGoal = "Off" /\ ~relUp
+    /\ RelayOffInPass
     /\ proof' = [lid |-> lid, pid |-> gwPid]
     /\ gate' = "teardown"
-    /\ UNCHANGED <<goal, gen, recover, lid, act, actGen, active, pending, upd, updBefore, kept, nextGen,
-                   jrn, qUp, relIntent, hst, prc, reg, cut, hist, cnt>>
+    /\ UNCHANGED <<goal, gen, recover, lid, act, actGen, active, pending, upd, updBefore, kept,
+                   nextGen,
+                   jrn, qUp, relIntent, hUp, hRev, hGoal, hGen, hFence, hRecover, hBoot,
+                   gwPid, nextPid, gwRev, gopLive, nUp, nRev, reg, cut, hist, cnt>>
 
 \* CompleteShutdownAsync: the journal's shutdown is settled by the evidence.
 Settled == IF op = "Running" THEN "Succeeded" ELSE op
@@ -411,7 +428,8 @@ RcFencedStop(lostReply) ==
                     /\ kept' = [gen |-> hGen, pid |-> proof.pid]
                     /\ UNCHANGED <<goal, gen, recover, lid, proof, act, actGen, active, pending,
                                    upd, updBefore, nextGen, opKey, opAck, opLid, cnt>>
-            /\ UNCHANGED <<hUp, hRev, hGen, hRecover, hBoot, relGoal, nextPid, gwRev, relUp, nUp, nRev,
+            /\ UNCHANGED <<hUp, hRev, hGen, hRecover, hBoot, relGoal, nextPid, gwRev, relUp, nUp,
+                           nRev,
                            launchedPending, activatedUnclean>>
     /\ UNCHANGED <<qUp, relIntent, reg, cut>>
 
@@ -420,11 +438,14 @@ RcCompleteStop ==
     /\ Pass /\ goal = "Off" /\ gwPid = 0 /\ hGoal = "Off" /\ MatchH
     /\ ProofValid /\ hFence # 0 /\ hFence = proof.pid
     /\ op = "Running" \/ ~cleanIdle
-    /\ FixRelayStop /\ Region => relGoal = "Off" /\ ~relUp
-    /\ op' = Settled /\ StopDeclared /\ cleanIdle' = TRUE
+    /\ RelayOffInPass
+    /\ op' = Settled /\ cleanIdle' = TRUE
+    /\ stoppedRunning' = (stoppedRunning \/ relUp' \/ \E h \in Hosts : nUp[h] /\ NodeWaited(h))
     /\ kept' = [gen |-> hGen, pid |-> proof.pid]
-    /\ UNCHANGED <<goal, gen, recover, lid, proof, act, actGen, active, pending, upd, updBefore, nextGen,
-                   opKey, opAck, opLid, qm, hst, prc, reg, cut, cnt,
+    /\ UNCHANGED <<goal, gen, recover, lid, proof, act, actGen, active, pending, upd, updBefore,
+                   nextGen,
+                   opKey, opAck, opLid, qm, hUp, hRev, hGoal, hGen, hFence, hRecover, hBoot,
+                   gwPid, nextPid, gwRev, gopLive, nUp, nRev, reg, cut, cnt,
                    killedLive, launchedPending, activatedUnclean>>
 
 \* FixKeepEvidence: goal Off, no evidence in the catalog, but the Host still shows the stopped
@@ -444,7 +465,8 @@ RcHaltRespawn ==
     /\ \A h \in Hosts : hUp[h] /\ Reach(h) /\ ~nUp[h]
     /\ hGoal' = "Off" /\ hFence' = 0
     /\ kept' = [gen |-> 0, pid |-> 0]
-    /\ UNCHANGED <<goal, gen, recover, lid, proof, act, actGen, active, pending, upd, updBefore, nextGen,
+    /\ UNCHANGED <<goal, gen, recover, lid, proof, act, actGen, active, pending, upd, updBefore,
+                   nextGen,
                    jrn, qm, hUp, hRev, hGen, hRecover, hBoot, relGoal, prc, reg, cut, hist, cnt>>
 
 -----------------------------------------------------------------------------
@@ -464,7 +486,8 @@ OpStart ==
     /\ Idle /\ goal = "Off" /\ ~PendingShutdown /\ CanStart
     /\ Left("ops") /\ Use("ops")
     /\ goal' = "On" /\ gen' = nextGen /\ nextGen' = nextGen + 1 /\ recover' = FALSE /\ NewLife
-    /\ UNCHANGED <<actGen, active, pending, upd, updBefore, kept, jrn, qm, hst, prc, reg, cut, hist>>
+    /\ UNCHANGED <<actGen, active, pending, upd, updBefore, kept, jrn, qm, hst, prc, reg, cut,
+                   hist>>
 
 \* cluster.stop
 OpStop ==
@@ -487,7 +510,8 @@ OpRecover ==
     /\ goal' = "On" /\ gen' = nextGen /\ nextGen' = nextGen + 1 /\ recover' = TRUE /\ NewLife
     /\ kept' = [gen |-> 0, pid |-> 0] /\ cleanIdle' = FALSE
     /\ UNCHANGED <<actGen, active, pending, upd, updBefore, opKey, opAck, opLid, qm,
-                   hUp, hRev, hGen, hRecover, hBoot, relGoal, nextPid, gwRev, relUp, nUp, nRev, reg, cut,
+                   hUp, hRev, hGen, hRecover, hBoot, relGoal, nextPid, gwRev, relUp, nUp, nRev,
+                   reg, cut,
                    killedLive, launchedPending, stoppedRunning, activatedUnclean>>
 
 \* cluster.gateway.recover (RecoverGatewayAsync): the recorded Gateway generation is started
@@ -499,7 +523,8 @@ OpRecoverGateway ==
     /\ Left("ops") /\ Use("ops")
     /\ hGoal' = "On" /\ hGen' = gen /\ hRecover' = recover /\ hFence' = 0
     /\ kept' = [gen |-> 0, pid |-> 0] /\ cleanIdle' = FALSE
-    /\ UNCHANGED <<goal, gen, recover, lid, proof, act, actGen, active, pending, upd, updBefore, nextGen,
+    /\ UNCHANGED <<goal, gen, recover, lid, proof, act, actGen, active, pending, upd, updBefore,
+                   nextGen,
                    jrn, qm, hUp, hRev, hBoot, relGoal, prc, reg, cut,
                    killedLive, launchedPending, stoppedRunning, activatedUnclean>>
 
@@ -519,7 +544,8 @@ RelayStartApply ==
        THEN /\ relGoal' = "On"
             /\ launchedPending' = (launchedPending \/ goal = "Off" \/ PendingShutdown)
        ELSE UNCHANGED <<relGoal, launchedPending>>
-    /\ UNCHANGED <<cat, jrn, qUp, gate, hUp, hRev, hGoal, hGen, hFence, hRecover, hBoot, prc, reg, cut,
+    /\ UNCHANGED <<cat, jrn, qUp, gate, hUp, hRev, hGoal, hGen, hFence, hRecover, hBoot, prc, reg,
+                   cut,
                    killedLive, stoppedRunning, activatedUnclean, cleanIdle, cnt>>
 
 -----------------------------------------------------------------------------
@@ -531,7 +557,8 @@ UpdBegin ==
     /\ Idle /\ Left("updates") /\ Use("updates")
     /\ upd' = "Stopping" /\ updBefore' = goal
     /\ IF goal = "On" THEN goal' = "Off" /\ NewLife ELSE UNCHANGED <<goal, lid, proof, act>>
-    /\ UNCHANGED <<gen, recover, actGen, active, pending, kept, nextGen, jrn, qm, hst, prc, reg, cut, hist>>
+    /\ UNCHANGED <<gen, recover, actGen, active, pending, kept, nextGen, jrn, qm, hst, prc, reg,
+                   cut, hist>>
 
 AllPreview == \A h \in Hosts : hUp[h] /\ Reach(h) /\ HostStopped(h)
 
@@ -539,7 +566,8 @@ AllPreview == \A h \in Hosts : hUp[h] /\ Reach(h) /\ HostStopped(h)
 UpdStopped ==
     /\ qUp /\ gate = "free" /\ upd = "Stopping" /\ Proven /\ AllPreview
     /\ upd' = "Activating"
-    /\ UNCHANGED <<goal, gen, recover, lid, proof, act, actGen, active, pending, updBefore, kept, nextGen,
+    /\ UNCHANGED <<goal, gen, recover, lid, proof, act, actGen, active, pending, updBefore, kept,
+                   nextGen,
                    jrn, qm, hst, prc, reg, cut, hist, cnt>>
 
 \* ActivateCoreAsync: goal Off, no pending shutdown, proven stopped, every Host previewed; then
@@ -549,7 +577,8 @@ UpdActivate ==
     /\ \/ pending = 0 /\ Proven /\ AllPreview /\ pending' = active + 1
        \/ pending # 0 /\ UNCHANGED pending
     /\ gate' = "activating"
-    /\ UNCHANGED <<goal, gen, recover, lid, proof, act, actGen, active, upd, updBefore, kept, nextGen,
+    /\ UNCHANGED <<goal, gen, recover, lid, proof, act, actGen, active, upd, updBefore, kept,
+                   nextGen,
                    jrn, qUp, relIntent, hst, prc, reg, cut, hist, cnt>>
 
 \* DeploymentActivation.Apply on one Host, under its execution gate: nothing of the cluster
@@ -563,7 +592,8 @@ HostActivate(h) ==
             /\ hFence' = 0 /\ hRecover' = FALSE /\ UNCHANGED relGoal
        ELSE relGoal' = "Off" /\ UNCHANGED <<hGoal, hGen, hFence, hRecover, nextGen>>
     /\ activatedUnclean' = (activatedUnclean \/ ~CleanDown)
-    /\ UNCHANGED <<goal, gen, recover, lid, proof, act, actGen, active, pending, upd, updBefore, kept,
+    /\ UNCHANGED <<goal, gen, recover, lid, proof, act, actGen, active, pending, upd, updBefore,
+                   kept,
                    jrn, qm, hUp, hBoot, prc, reg, cut, cnt,
                    killedLive, launchedPending, stoppedRunning, cleanIdle>>
 
@@ -588,14 +618,16 @@ ActCommit ==
 UpdStart ==
     /\ qUp /\ gate = "free" /\ upd = "Starting" /\ goal = "Off"
     /\ goal' = "On" /\ gen' = nextGen /\ nextGen' = nextGen + 1 /\ recover' = FALSE /\ NewLife
-    /\ UNCHANGED <<actGen, active, pending, upd, updBefore, kept, jrn, qm, hst, prc, reg, cut, hist, cnt>>
+    /\ UNCHANGED <<actGen, active, pending, upd, updBefore, kept, jrn, qm, hst, prc, reg, cut,
+                   hist, cnt>>
 
 \* NotServingAsync: Serving on the new revision and every Host on the activated bundle.
 UpdDone ==
     /\ qUp /\ gate = "free" /\ upd = "Starting" /\ goal = "On"
     /\ Serving /\ rRev = active /\ \A h \in Hosts : hUp[h] /\ Reach(h) /\ hRev[h] = active
     /\ upd' = "none"
-    /\ UNCHANGED <<goal, gen, recover, lid, proof, act, actGen, active, pending, updBefore, kept, nextGen,
+    /\ UNCHANGED <<goal, gen, recover, lid, proof, act, actGen, active, pending, updBefore, kept,
+                   nextGen,
                    jrn, qm, hst, prc, reg, cut, hist, cnt>>
 
 -----------------------------------------------------------------------------
@@ -615,13 +647,15 @@ QuasarStart ==
 HostCrash(h) ==
     /\ hUp[h] /\ Left("hcrash") /\ Use("hcrash")
     /\ hUp' = [hUp EXCEPT ![h] = FALSE]
-    /\ UNCHANGED <<cat, jrn, qm, hRev, hGoal, hGen, hFence, hRecover, hBoot, relGoal, prc, reg, cut, hist>>
+    /\ UNCHANGED <<cat, jrn, qm, hRev, hGoal, hGen, hFence, hRecover, hBoot, relGoal, prc, reg,
+                   cut, hist>>
 
 HostStart(h) ==
     /\ ~hUp[h]
     /\ hUp' = [hUp EXCEPT ![h] = TRUE]
     /\ hBoot' = IF h = "gw" THEN TRUE ELSE hBoot
-    /\ UNCHANGED <<cat, jrn, qm, hRev, hGoal, hGen, hFence, hRecover, relGoal, prc, reg, cut, hist, cnt>>
+    /\ UNCHANGED <<cat, jrn, qm, hRev, hGoal, hGen, hFence, hRecover, relGoal, prc, reg, cut, hist,
+                   cnt>>
 
 \* The region host becomes unreachable, and returns.
 Cut ==
@@ -639,7 +673,8 @@ ManualStopClusters ==
     /\ Left("manual") /\ Use("manual")
     /\ rPhase' = "Draining" /\ gopLive' = TRUE /\ gop' = [key |-> 0, st |-> "Running"]
     /\ nSt' = [h \in Hosts |-> IF nSt[h] = "Active" THEN "Closed" ELSE nSt[h]]
-    /\ UNCHANGED <<cat, jrn, qm, hst, gwPid, nextPid, gwRev, relUp, nUp, nRev, rMarker, rGen, rRev, cut, hist>>
+    /\ UNCHANGED <<cat, jrn, qm, hst, gwPid, nextPid, gwRev, relUp, nUp, nRev, rMarker, rGen, rRev,
+                   cut, hist>>
 
 \* "gateway apply" on the Host's command line with the recorded spec and goal On.
 ManualHostOn ==
@@ -778,7 +813,8 @@ Stopped == goal = "Off" /\ gwPid = 0 /\ Proven /\ ~PendingShutdown
 
 \* L1. Goal On converges to Serving.
 OnConverges ==
-    (goal = "On" /\ upd = "none") ~> (Serving \/ goal = "Off" \/ upd # "none" \/ NeedsRecovery \/ OutsideDown)
+    (goal = "On" /\ upd = "none") ~>
+        (Serving \/ goal = "Off" \/ upd # "none" \/ NeedsRecovery \/ OutsideDown)
 
 \* L2. Goal Off converges to a stopped cluster with evidence.
 OffConverges ==

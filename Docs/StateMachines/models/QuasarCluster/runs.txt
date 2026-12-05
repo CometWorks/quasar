@@ -3,7 +3,7 @@ Main.cfg                     QuasarCluster.tla pass                             
 MainEvidenceLost.cfg         QuasarCluster.tla violates:EvidenceKept              ci
 Fixed.cfg                    QuasarCluster.tla pass                               ci
 FixedManual.cfg              QuasarCluster.tla pass                               ci
-MainLiveStuck.cfg            QuasarCluster.tla violates:OffConverges              ci
+MainOffStuck.cfg             QuasarCluster.tla violates:OffConverges              ci
 FixedLive.cfg                QuasarCluster.tla pass                               ci
 FixedLiveFailures.cfg        QuasarCluster.tla pass                               ci
 NoQuasar.cfg                 QuasarCluster.tla pass                               ci
@@ -14,3 +14,7 @@ RegionRelayStart.cfg         QuasarCluster.tla violates:NoLaunchWhilePending    
 RegionFixed.cfg              QuasarCluster.tla pass                               ci
 RegionFixedLive.cfg          QuasarCluster.tla pass                               ci
 RegionNoQuasar.cfg           QuasarCluster.tla pass                               ci
+RegionMainLive.cfg           QuasarCluster.tla pass                               ci
+FixedLarge.cfg               QuasarCluster.tla pass                               manual
+RegionFixedLarge.cfg         QuasarCluster.tla pass                               manual
+RegionFixedLiveLarge.cfg     QuasarCluster.tla pass                               manual
