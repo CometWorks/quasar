@@ -11,7 +11,7 @@ public sealed record ClusterPanelRequest(string UniqueName, string? Data = null)
 }
 
 public sealed record PartitionTarget(string Node, ulong Partition, double Hours = 0);
-public sealed record LobbyBlueprintTarget(long ExpectedRevision, Admin.LobbyPosition Position);
+public sealed record LobbyBlueprintTarget(long ExpectedRevision, Admin.LobbyPosition? Position);
 public sealed record PanelOperation(string OperationId, string Kind, string State, PanelOperationError? Error);
 public sealed record PanelOperationError(string Code, string Message);
 
@@ -27,6 +27,9 @@ internal static class ClusterPanelSdk
     internal static bool SupportsLobby(Admin.AdminCapabilities capabilities, bool manage = false) =>
         capabilities.Features?.TryGetValue("lobbyAnchor", out var version) == true && version == "v1"
         && capabilities.Operations?.Contains(manage ? "PUT /admin/v1/lobby" : "GET /admin/v1/lobby", StringComparer.Ordinal) == true;
+
+    internal static bool SupportsLobbyPartition(Admin.AdminCapabilities capabilities) =>
+        capabilities.Features?.TryGetValue("lobbyPartition", out var version) == true && version == "v1";
 
     internal static bool SupportsOffline(Admin.AdminCapabilities capabilities) =>
         capabilities.Features?.TryGetValue("offlinePartitions", out var version) == true && version == "v1";

@@ -1,7 +1,10 @@
 @using System.Text
+@using System.Globalization
+@using Quasar.Shared.Lobby
 @using Admin = CometWorks.ClusterGateway.AdminContract.V1
 @inject DashboardSdk Sdk
 @inject IJSRuntime JS
+@inject IQuasarDialogService Dialogs
 @implements IDisposable
 
 <section class="quasar-panel quasar-card-content quasar-stack" aria-label="Lobby anchor">
@@ -14,6 +17,8 @@
     {
         <p>@station.Name · Grid @station.GridId · Partition @station.Partition · @(_status.State == "offline" ? "Partition offline" : _status.Owner ?? "Owner unavailable")</p>
         <p>World position (m) · @station.Position.X, @station.Position.Y, @station.Position.Z</p>
+        @if (station.Dedicated) { <p>Dedicated lobby partition</p> }
+        else if (CanCreatePartition) { <p>This station shares an ordinary partition. Set the lobby again to move it into a dedicated lobby partition.</p> }
     }
     else if (_status != null) { <p>No lobby station configured.</p> }
     @if (_status?.PendingOperation is { } pending) { <p role="status">Applying lobby change · @pending</p> }
@@ -21,7 +26,53 @@
     {
         <p role="status">Lobby update · @_operation.State @(_operation.Error?.Message)</p>
     }
-    @if (_canEdit && _status != null)
+    @if (_canEdit && _status != null && CanCreatePartition)
+    {
+        <fieldset class="quasar-stack" disabled="@(_busy || _status.PendingOperation != null || _operation?.State == "Running")">
+            <legend>@(_status.Anchor == null ? "Configure lobby" : "Change lobby station")</legend>
+            <p>The cluster creates a new lobby partition for the station and moves it there.</p>
+            <label class="quasar-field">Station source
+                <select @bind="_source" @bind:after="SourceChanged">
+                    <option value="grid">Existing grid</option>
+                    <option value="file">Upload grid blueprint</option>
+                </select>
+            </label>
+            @if (_source == "grid")
+            {
+                <div class="quasar-row quasar-wrap-wrap quasar-align-center quasar-gap-2">
+                    <button type="button" class="quasar-button" @onclick="ChooseGridAsync">@(_chosen == null ? "Choose grid…" : "Change grid…")</button>
+                    @if (_chosen is { } grid)
+                    {
+                        <span>@grid.Name · @grid.Details · Grid @grid.EntityId</span>
+                    }
+                </div>
+                @if (_chosen is { } ship && !ClusterGridPickerDialog.IsStation(ship))
+                {
+                    <p>This ship is converted to a station.</p>
+                }
+                <p>Undock attached grids, empty the seats and move characters at least 250 m from the grid.</p>
+            }
+            else
+            {
+                <label class="quasar-field">Station blueprint (bp.sbc, up to 1 MiB)
+                    <InputFile @ref="_fileInput" accept=".sbc" OnChange="ChooseFile" />
+                </label>
+            }
+            <label class="quasar-check"><input type="checkbox" @bind="_autoSite" />Choose a site automatically</label>
+            @if (_autoSite)
+            {
+                <p role="status">@(_site?.Position is { } auto ? $"Automatic site (m) · {auto.X:0}, {auto.Y:0}, {auto.Z:0}"
+                    : _site?.Reason ?? "The cluster picks a clear site when the lobby is set.")</p>
+            }
+            else
+            {
+                <p>Choose a position inside the world, more than 101 km from other partitions.</p>
+                @PositionField
+            }
+            <button class="quasar-button" type="button" disabled="@(!ValidInput)" @onclick="ApplyAsync">Create lobby partition</button>
+        </fieldset>
+    }
+    else if (_canEdit && _status != null)
     {
         <fieldset class="quasar-stack" disabled="@(_busy || _status.PendingOperation != null || _operation?.State == "Running")">
             <legend>@(_status.Anchor == null ? "Configure lobby" : "Change lobby station")</legend>
@@ -54,12 +105,8 @@
             }
             @if (_source != "existing")
             {
-                <p>Choose a position inside the world, more than 101 km from other partitions. Enter coordinates in metres.</p>
-                <div class="quasar-row quasar-wrap-wrap">
-                    <label>X <input type="number" step="any" @bind="_x" /></label>
-                    <label>Y <input type="number" step="any" @bind="_y" /></label>
-                    <label>Z <input type="number" step="any" @bind="_z" /></label>
-                </div>
+                <p>Choose a position inside the world, more than 101 km from other partitions.</p>
+                @PositionField
             }
             <button class="quasar-button" type="button" disabled="@(!ValidInput)" @onclick="ApplyAsync">@(_source switch { "file" => "Create and set lobby", "move" => "Move and set lobby", _ => "Set lobby station" })</button>
         </fieldset>
@@ -71,31 +118,69 @@
     [Parameter] public bool CanMaintain { get; set; }
     [Parameter] public bool CanManage { get; set; }
     [Parameter] public bool CanMove { get; set; }
+    [Parameter] public bool CanCreatePartition { get; set; }
     private InputFile? _fileInput;
     [Parameter] public Admin.PartitionSummary[] Partitions { get; set; } = [];
     [Parameter] public bool GatewayManage { get; set; }
     private Admin.LobbyStatus? _status;
     private PanelOperation? _operation;
     private IBrowserFile? _file;
+    private Quasar.Client.Operations.EntitySummary? _chosen;
+    private bool _autoSite = true;
+    private Admin.LobbySite? _site;
     private bool _busy;
     private bool _canEdit => CanMaintain && CanManage && GatewayManage;
     private string _source = "existing", _grid = "";
     private string? _error;
     private ulong _partition;
-    private double? _x, _y, _z;
+    private string _position = "";
     private readonly CancellationTokenSource _lifetime = new();
-    private Admin.LobbyPosition? Target => _x is double x && _y is double y && _z is double z
-        && double.IsFinite(x) && double.IsFinite(y) && double.IsFinite(z) ? new(x, y, z) : null;
+    private Admin.LobbyPosition? Target => LobbyPositionText.Parse(_position);
+
+    private RenderFragment PositionField => @<text>
+        <label class="quasar-field">Position: paste a GPS marker, or enter X, Y, Z in metres
+            <input name="lobby-position" class="mono" @bind="_position" @bind:event="oninput" autocomplete="off" spellcheck="false"
+                   placeholder="GPS:Lobby:20000000:0:-100:#FF75C9F1:" />
+        </label>
+        @if (Target is { } site)
+        {
+            <p role="status">Position (m) · @site.X.ToString("0.##", CultureInfo.InvariantCulture), @site.Y.ToString("0.##", CultureInfo.InvariantCulture), @site.Z.ToString("0.##", CultureInfo.InvariantCulture)</p>
+        }
+        else if (!string.IsNullOrWhiteSpace(_position))
+        {
+            <p role="status">Paste a GPS marker copied in game, or three numbers such as 20000000, 0, -100.</p>
+        }
+    </text>;
     private bool HasGrid => long.TryParse(_grid, out var id) && id > 0;
+    private bool SiteReady => CanCreatePartition && _autoSite || Target != null;
+    private Admin.LobbyPosition? Site => CanCreatePartition && _autoSite ? null : Target;
     private bool ValidInput => _source switch
     {
+        "grid" => CanCreatePartition && _chosen != null && SiteReady,
         "existing" => _partition != 0 && (string.IsNullOrWhiteSpace(_grid) || HasGrid),
         "move" => CanMove && _partition != 0 && HasGrid && Target != null,
-        "file" => _file != null && Target != null,
+        "file" => _file != null && SiteReady,
         _ => false
     };
 
-    protected override async Task OnInitializedAsync() => await RefreshAsync();
+    protected override async Task OnInitializedAsync()
+    {
+        if (CanCreatePartition) _source = "grid";
+        await RefreshAsync();
+    }
+
+    private async Task ChooseGridAsync()
+    {
+        var dialog = await Dialogs.ShowAsync<ClusterGridPickerDialog>("Choose lobby grid",
+            new QuasarDialogParameters<ClusterGridPickerDialog>
+            {
+                { p => p.UniqueName, UniqueName },
+                { p => p.CurrentGridId, _status?.Anchor?.GridId },
+            },
+            new QuasarDialogOptions { CloseOnEscapeKey = true, FullWidth = true, MaxWidth = QuasarDialogWidth.Large });
+        if (await dialog.Result is { Canceled: false, Data: Quasar.Client.Operations.EntitySummary grid })
+            _chosen = grid;
+    }
 
     private void SourceChanged() { _file = null; _error = null; }
 
@@ -115,6 +200,11 @@
         try
         {
             _status = await Sdk.ReadClusterAsync<Admin.LobbyStatus>("cluster.lobby", UniqueName, _lifetime.Token);
+            if (_canEdit && CanCreatePartition)
+            {
+                try { _site = await Sdk.ReadClusterAsync<Admin.LobbySite>("cluster.lobby.site", UniqueName, _lifetime.Token); }
+                catch (JSException) { _site = null; }
+            }
             if (_operation != null) _operation = await Sdk.RequestAsync<PanelOperation>("cluster.panel.operation", ClusterPanelRequest.For(UniqueName, _operation.OperationId), _lifetime.Token);
         }
         catch (JSException error) { _status = null; _error = error.Message; }
@@ -132,9 +222,14 @@
             if (!_canEdit) { _error = "Administrator access is required."; return; }
             if (_source == "file" && _fileInput?.Element is { } input && _file is { } file)
             {
-                var target = new LobbyBlueprintTarget(_status.Revision, Target!);
+                var target = new LobbyBlueprintTarget(_status.Revision, Site);
                 _operation = await JS.InvokeAsync<PanelOperation>("quasarSdk.uploadFile", _lifetime.Token,
                     "quasar.core", "cluster.lobby.upload", input, file.Name, file.Size, ClusterPanelRequest.For(UniqueName, target));
+            }
+            else if (_source == "grid" && _chosen is { } grid)
+            {
+                var update = new Admin.LobbyUpdate(_status.Revision, grid.EntityId, Position: Site);
+                _operation = await Sdk.RequestAsync<PanelOperation>("cluster.lobby.set", ClusterPanelRequest.For(UniqueName, update), _lifetime.Token);
             }
             else if (_source is "existing" or "move")
             {

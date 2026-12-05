@@ -8,6 +8,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Quasar.Client.Clusters;
+using Quasar.Shared.Lobby;
 using Quasar.Models;
 using Quasar.Services;
 using Quasar.Services.Auth;
@@ -57,14 +58,14 @@ public sealed class ClusterOfflineTests
         await using var context = Context(fixture, QuasarRoles.Admin);
         var panel = Partitions(context, fixture, QuasarRoles.Admin);
         const string section = "section[aria-label='Lobby anchor']";
-        const string coords = section + " input[type=number]";
+        const string position = section + " input[name=lobby-position]";
         const string submit = section + " fieldset button";
         await panel.InvokeAsync(() => panel.Find(section + " select").Change("move"));
         await panel.InvokeAsync(() => panel.FindAll(section + " select")[1].Change("7"));
-        await panel.InvokeAsync(() => panel.FindAll(coords)[0].Change("20000000"));
-        await panel.InvokeAsync(() => panel.FindAll(coords)[1].Change("0"));
+        await panel.InvokeAsync(() => panel.Find(position).Input("20000000, 0"));
         Assert.True(panel.Find(submit).HasAttribute("disabled"));
-        await panel.InvokeAsync(() => panel.FindAll(coords)[2].Change("-100"));
+        await panel.InvokeAsync(() => panel.Find(position).Input("GPS:Lobby site:20000000:0:-100:#FF75C9F1:"));
+        Assert.Contains("Position (m) · 20000000, 0, -100", panel.Find(section).TextContent);
         Assert.True(panel.Find(submit).HasAttribute("disabled"));
         await panel.InvokeAsync(() => panel.Find(section + " input[inputmode=numeric]").Change("9007199254740993"));
         Assert.False(panel.Find(submit).HasAttribute("disabled"));
@@ -72,6 +73,65 @@ public sealed class ClusterOfflineTests
         var request = Assert.Single(fixture.Requests, r => r.Method == "PUT");
         Assert.Equal(new LobbyUpdate(1, 9007199254740993, 7, Position: new(20000000, 0, -100)),
             JsonSerializer.Deserialize<LobbyUpdate>(request.Body, OfflineGatewayFixture.Json));
+    }
+
+    [Fact]
+    public async Task LobbyPartitionGatewayOffersOnlyNewPartitionFormsWithAnAutomaticSite()
+    {
+        const string blueprint = "<Definitions><ShipBlueprints/></Definitions>";
+        using var fixture = new OfflineGatewayFixture { LobbySupported = true, LobbyPartitionSupported = true };
+        await using var context = Context(fixture, QuasarRoles.Admin, _ => new MemoryStream(System.Text.Encoding.UTF8.GetBytes(blueprint)));
+        var panel = Partitions(context, fixture, QuasarRoles.Admin);
+        const string section = "section[aria-label='Lobby anchor']";
+        var options = panel.FindAll(section + " select option").Select(o => o.GetAttribute("value")).ToArray();
+        Assert.Equal(["grid", "file"], options);
+        Assert.Contains("Choose grid", panel.Find(section).TextContent);
+        Assert.Empty(panel.FindAll(section + " input[name=lobby-position]"));
+        Assert.Contains("Automatic site (m) · 30000000, 0, -250", panel.Find(section).TextContent);
+        Assert.Contains("shares an ordinary partition", panel.Find(section).TextContent);
+        Assert.Contains("Lobby", panel.Find("tr th[scope=row]").TextContent);
+        Assert.True(panel.Find(section + " fieldset > button.quasar-button:last-child").HasAttribute("disabled"));
+
+        await panel.InvokeAsync(() => panel.Find(section + " select").Change("file"));
+        await panel.InvokeAsync(() => panel.FindComponent<Microsoft.AspNetCore.Components.Forms.InputFile>().UploadFiles(
+            InputFileContent.CreateFromBinary(System.Text.Encoding.UTF8.GetBytes(blueprint), "bp.sbc")));
+        await panel.InvokeAsync(() => panel.FindAll("button").Single(b => b.TextContent.Contains("Create lobby partition")).ClickAsync(new()));
+        var request = Assert.Single(fixture.Requests, r => r.Method == "PUT");
+        Assert.Equal(new LobbyUpdate(1, BlueprintXml: blueprint), JsonSerializer.Deserialize<LobbyUpdate>(request.Body, OfflineGatewayFixture.Json));
+    }
+
+    [Theory]
+    [InlineData("GPS:Lobby:20000000:0:-100.5:#FF75C9F1:", 20000000, 0, -100.5)]
+    [InlineData("GPS:Old marker:1e7:-2:3:", 10000000, -2, 3)]
+    [InlineData("  20000000, 0, -100.5 ", 20000000, 0, -100.5)]
+    [InlineData("1;2;3", 1, 2, 3)]
+    [InlineData("Station\nGPS:Hall:4:5:6:#FF000000:\nGPS:Other:7:8:9:", 4, 5, 6)]
+    public void LobbyPositionReadsGpsMarkersAndPlainCoordinates(string text, double x, double y, double z) =>
+        Assert.Equal(new LobbyPosition(x, y, z), LobbyPositionText.Parse(text));
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("GPS:Lobby:1:2:")]
+    [InlineData("1, 2")]
+    [InlineData("1, 2, NaN")]
+    [InlineData("1,5 2,5 3,5")]
+    public void LobbyPositionRejectsIncompleteOrNonFiniteText(string text) => Assert.Null(LobbyPositionText.Parse(text));
+
+    [Fact]
+    public async Task GridOnlyLobbyRequestNeedsALobbyPartitionGateway()
+    {
+        using var fixture = new OfflineGatewayFixture { LobbySupported = true, LobbyMoveSupported = true };
+        var error = await Assert.ThrowsAsync<ClusterGatewayException>(() => fixture.Commands.SubmitAsync("demo",
+            ClusterAdminCommand.Create("lobby-set", new LobbyUpdate(1, 321)), "grid-only", "admin"));
+        Assert.Equal("lobby_unsupported", error.Code);
+        Assert.DoesNotContain(fixture.Requests, r => r.Method == "PUT");
+
+        using var current = new OfflineGatewayFixture { LobbySupported = true, LobbyPartitionSupported = true };
+        var operation = await current.Commands.SubmitAsync("demo",
+            ClusterAdminCommand.Create("lobby-set", new LobbyUpdate(1, 9007199254740993, Position: new(1, 2, 3))), "grid", "admin");
+        Assert.Equal(ClusterOperationState.Succeeded, operation.State);
+        var sent = Assert.Single(current.Requests, r => r.Method == "PUT");
+        Assert.Equal(new LobbyUpdate(1, 9007199254740993, Position: new(1, 2, 3)), JsonSerializer.Deserialize<LobbyUpdate>(sent.Body, OfflineGatewayFixture.Json));
     }
 
     [Theory]
@@ -103,10 +163,7 @@ public sealed class ClusterOfflineTests
 
         panel.FindComponent<Microsoft.AspNetCore.Components.Forms.InputFile>().UploadFiles(
             InputFileContent.CreateFromBinary(System.Text.Encoding.UTF8.GetBytes(blueprint), "bp.sbc"));
-        const string coords = "section[aria-label='Lobby anchor'] input[type=number]";
-        panel.FindAll(coords)[0].Change("20000000");
-        panel.FindAll(coords)[1].Change("0");
-        panel.FindAll(coords)[2].Change("100");
+        panel.Find("section[aria-label='Lobby anchor'] input[name=lobby-position]").Input("20000000 0 100");
         await panel.FindAll("button").Single(b => b.TextContent.Contains("Create and set lobby")).ClickAsync(new());
         var request = Assert.Single(fixture.Requests, r => r.Method == "PUT");
         Assert.Equal(new LobbyUpdate(1, BlueprintXml: blueprint, Position: new(20000000, 0, 100)),
@@ -352,7 +409,7 @@ internal sealed class OfflineGatewayFixture : HttpMessageHandler
     internal ClusterGatewayClient Gateway { get; }
     internal ClusterCommandService Commands { get; }
     internal ClusterOperationStore Store { get; }
-    internal bool Supported = true, Empty, LobbySupported, LobbyMoveSupported;
+    internal bool Supported = true, Empty, LobbySupported, LobbyMoveSupported, LobbyPartitionSupported;
     internal string LobbyState = "assigned";
     internal AdminScope Scope = AdminScope.Manage;
     internal int CacheEpoch = 4;
@@ -388,11 +445,12 @@ internal sealed class OfflineGatewayFixture : HttpMessageHandler
         ulong partition = ulong.TryParse(query.GetValueOrDefault("partition"), out var id) ? id : 17;
         object data = request.Uri.AbsolutePath switch
         {
-            "/admin/v1/capabilities" => new AdminCapabilities("registry", Scope, AdminProtocol.Operations, LobbyMoveSupported ? new Dictionary<string, string> { ["lobbyAnchor"] = "v1", ["lobbyMove"] = "v1" } : LobbySupported ? new Dictionary<string,string>() { ["lobbyAnchor"] = "v1" } : Supported ? new Dictionary<string, string> { ["offlinePartitions"] = "v1" } : new()),
+            "/admin/v1/capabilities" => new AdminCapabilities("registry", Scope, AdminProtocol.Operations, LobbyPartitionSupported ? new Dictionary<string, string> { ["lobbyAnchor"] = "v1", ["lobbyPartition"] = "v1" } : LobbyMoveSupported ? new Dictionary<string, string> { ["lobbyAnchor"] = "v1", ["lobbyMove"] = "v1" } : LobbySupported ? new Dictionary<string,string>() { ["lobbyAnchor"] = "v1" } : Supported ? new Dictionary<string, string> { ["offlinePartitions"] = "v1" } : new()),
+            "/admin/v1/lobby/site" => new LobbySite(new(30000000, 0, -250), null),
             "/admin/v1/lobby" when request.Method == "GET" => new LobbyStatus(1, new(321, 7, "Hall", new(1000000, 0, 0)), LobbyState == "assigned" ? "node-1" : null, LobbyState),
             "/admin/v1/partitions" => Empty ? Array.Empty<PartitionSummary>() : new[]
             {
-                new PartitionSummary(7, "node-1", 1, 1, DateTimeOffset.UtcNow.AddMinutes(1), false, false, false, ProfileGroups: [Group(7)], RemoteUsers: [81]),
+                new PartitionSummary(7, "node-1", 1, 1, DateTimeOffset.UtcNow.AddMinutes(1), false, false, false, ProfileGroups: [Group(7)], RemoteUsers: [81], Lobby: LobbyPartitionSupported),
                 new PartitionSummary(17, null, 1, 2, DateTimeOffset.UtcNow.AddMinutes(1), false, false, false, Offline: true, ProfileGroups: [Group(17)], RemoteUsers: []),
             },
             "/admin/v1/offline/partitions" => new OfflinePartitionCatalog([new(17, "17:2:3", "node-1", DateTimeOffset.UtcNow, 225000, 1024, null, null, ["holder-1"], [Group(17)])]),
