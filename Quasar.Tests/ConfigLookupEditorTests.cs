@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Bunit;
 using Quasar.Client.Components;
 using Quasar.Client.Fleet;
@@ -15,10 +16,11 @@ public sealed class ConfigLookupEditorTests
             {"name":"Default","type":"string","lookup":"blocks"}],
           "structs":{"LimitRule":{"captionMember":"Name","members":[
             {"name":"Name","type":"string"},
+            {"name":"Limit","type":"int"},
             {"name":"BlockList","type":"list","elementType":"string","lookup":"blocks"}]}},
           "enums":{}},
          "defaults":{"limits":[],"default":""},
-         "values":{"limits":[{"name":"Reactors","blockList":["LargeBlockSmallGenerator"]}],"default":""}}
+         "values":{"limits":[{"name":"Reactors","limit":4,"blockList":["LargeBlockSmallGenerator"]}],"default":""}}
         """;
 
     private static readonly PluginLookupItem[] Blocks =
@@ -43,8 +45,10 @@ public sealed class ConfigLookupEditorTests
             .ToArray());
     }
 
-    [Fact]
-    public async Task PickingASearchResultAddsItToTheListOnce()
+    [Theory]
+    [InlineData(12)]
+    [InlineData(0)]
+    public async Task PickingASearchResultAddsItOnceAndPreservesTheEditedLimit(int limit)
     {
         await using var context = Context();
         var calls = new List<(string Source, string Query)>();
@@ -59,6 +63,10 @@ public sealed class ConfigLookupEditorTests
         // One box for the list member, one for the top-level string.
         Assert.Equal(2, editor.FindAll("input[type=search]").Count);
 
+        Assert.Equal("4", editor.Find("input[type=number]").GetAttribute("value"));
+        var limitText = limit.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        editor.Find("input[type=number]").Change(limitText);
+
         editor.FindAll("input[type=search]")[0].Change("reactor");
         Assert.Equal(("blocks", "reactor"), calls.Single());
         Assert.Contains("Fusion Reactor", editor.Markup);
@@ -70,9 +78,12 @@ public sealed class ConfigLookupEditorTests
 
         editor.FindAll("button").Single(b => b.TextContent.Contains("Fusion Reactor")).Click();
         Assert.True(editor.FindAll("button").Single(b => b.TextContent.Contains("Fusion Reactor")).HasAttribute("disabled"));
+        Assert.Equal(limitText, editor.Find("input[type=number]").GetAttribute("value"));
 
         editor.FindAll("button").Single(b => b.TextContent.Contains("Apply changes")).Click();
         Assert.NotNull(saved);
+        using var values = JsonDocument.Parse(saved);
+        Assert.Equal(limit, values.RootElement.GetProperty("limits")[0].GetProperty("limit").GetInt32());
         Assert.Contains("\"blockList\":[\"LargeBlockSmallGenerator\",\"ModdedFusionReactor\"]", saved);
     }
 

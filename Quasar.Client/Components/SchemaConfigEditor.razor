@@ -649,11 +649,16 @@ else
 
     private static double? GetNumber(JsonNode? value)
     {
-        if (value is null)
-            return null;
-
-        try { return value.GetValue<double>(); }
-        catch { return null; }
+        // Loaded numbers are backed by JsonElement. Edits and defaults retain the schema's CLR type.
+        return (value as JsonValue)?.GetValue<object>() switch
+        {
+            JsonElement { ValueKind: JsonValueKind.Number } element when element.TryGetDouble(out var number) => number,
+            int number => number,
+            long number => number,
+            float number => number,
+            double number => number,
+            _ => null,
+        };
     }
 
     private static string GetString(JsonNode? value)
