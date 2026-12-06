@@ -385,16 +385,18 @@ public sealed class QuasarFieldBaseTests
             .Add(p => p.Immediate, true)
             .Add(p => p.Validation, validator));
 
-        // The check of the loaded value is still running when the user starts typing. The input event may last through the
-        // pause, so its task is kept, the clock is moved past the pause, and only then is the task awaited.
+        // Input cancels the old validation immediately. The new value is validated after the debounce.
         await cut.WaitForAssertionAsync(() => Assert.Single(tokens.Snapshot()));
-        var typing = cut.Find("input").InputAsync("typing");
-        await QuasarFieldClock.SettleAsync(cut);
-        time.Advance(TimeSpan.FromMinutes(1));
-        await typing.WaitAsync(QuasarTestWait.Gate, TimeProvider.System);
-
+        await cut.Find("input").InputAsync("typing");
         Assert.True(tokens[0].IsCancellationRequested);
         Assert.False(cut.Instance.IsValidating);
+
+        time.Advance(TimeSpan.FromMinutes(1));
+        await cut.WaitForAssertionAsync(() =>
+        {
+            Assert.Equal(2, tokens.Count);
+            Assert.False(cut.Instance.IsValidating);
+        });
 
         // The slow check of the old value finishes late. It no longer applies.
         slowLoadCheck.SetResult("The loaded value is not allowed.");

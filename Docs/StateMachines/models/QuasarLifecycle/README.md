@@ -6,8 +6,9 @@ per-server maintenance slot with the world backup and restore jobs that take it,
 restarts, and Quasar itself stopping and coming back while the server keeps running. The model
 looks for interleavings between these that the per-machine pages do not cover.
 
-Left to other models: Quasar's own update and cluster backups ([QuasarUpdate](../QuasarUpdate/README.md)),
-and clusters, the Host executor and regions (the integration model, SE-2324).
+Left to other models: Quasar's own update, cluster backups and the daily restart of a cluster
+([QuasarUpdate](../QuasarUpdate/README.md)), and clusters, the Host executor and regions
+([QuasarCluster](../QuasarCluster/README.md)).
 
 ## Sources
 
@@ -18,6 +19,12 @@ and clusters, the Host executor and regions (the integration model, SE-2324).
   `Quasar/Services/Backup/QuasarBackupService.cs`, `Quasar/Services/Backup/AutomaticBackupService.cs`,
   `Quasar/Services/AgentRegistry.cs`, `Quasar/Services/AgentSocketHandler.cs`,
   `Quasar/Services/DedicatedServerCatalog.cs`, `Quasar/Services/ManagedDedicatedServerRuntimeResolver.cs`.
+
+Last compared with the code on 2026-12-06, Quasar `main` at `3463911e`. None of the files above
+changed since the model was written (`44969f4b`), so the model, its maps and its findings stand.
+The daily restart added meanwhile (`Quasar/Services/Restart/ScheduledRestartService.cs`, SE-2377)
+sends no stop or start to a standalone server: `RestartTargets` resolves clusters only and the
+API refuses kind `Server`. It is modeled in QuasarUpdate.
 
 Where the pages and the code differed (the model follows the code; the pages were corrected with
 this model unless noted):
@@ -90,7 +97,9 @@ SE-2324 (Quasar and cluster integration) builds on these names in `QuasarLifecyc
 
 ## Simplifications and assumptions
 
-- One server. The stagger of scheduled restarts across servers is left out; another server on the
+- One server. A standalone server's own schedule (`DailyRestartTimeLocal`), maximum uptime and the
+  health policy are the three causes behind `RcDecideRestart`; the model does not tell them apart.
+  The stagger of these restarts across servers is left out; another server on the
   shared Dedicated Server install is the constant `OtherServerRuns`.
 - `Faulted` is `Crashed`: both wait for the operator. Restart budgets and the health-restart cap
   are left out; the failure bounds stand in for them.
