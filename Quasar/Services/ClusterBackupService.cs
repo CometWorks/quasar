@@ -14,7 +14,7 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
     ClusterDeploymentService deployments, WebServiceOptions options, QuasarBackupSettingsService settings, ClusterGatewayClient gateway,
     ILogger<ClusterBackupService>? logger = null, ClusterDependencyService? dependencies = null,
     ClusterCredentialStore? credentials = null, QuasarConfigProfileCatalog? profiles = null,
-    IHostApplicationLifetime? lifetime = null)
+    IHostApplicationLifetime? lifetime = null, Restart.ScheduledRestartService? restarts = null)
 {
     // A failed scheduled capture is tried again this long after its failure. One a Quasar stop interrupted
     // is tried again as soon as Quasar is back.
@@ -206,6 +206,12 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
         {
             if (cluster.ActiveDeployment is null || cluster.PendingDeploymentHash is not null || cluster.PendingRestoreHash is not null
                 || cluster.Update is { Phase: not ClusterUpdatePhase.Complete }) continue;
+            // SE-2377: a scheduled restart neither waits behind a backup nor starts late because of an offline one.
+            if (restarts?.IsRestarting(RestartTargetKind.Cluster, cluster.UniqueName) == true)
+            {
+                logger?.LogInformation("Scheduled backup of cluster {Cluster} waits: a scheduled restart is under way.", cluster.UniqueName);
+                continue;
+            }
             // A proven stopped cluster gets an offline backup. A running one gets an online backup, which is
             // crash-consistent: without it a cluster that never stops would never be backed up.
             bool offline = cluster.GoalState == DedicatedServerGoalState.Off && cluster.IsProvenStopped();
