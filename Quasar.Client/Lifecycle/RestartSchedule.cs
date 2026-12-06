@@ -2,7 +2,7 @@ using System.Text.Json.Serialization;
 
 namespace Quasar.Models;
 
-/// <summary>What a restart schedule restarts.</summary>
+/// <summary>What a restart schedule restarts. Only clusters have one: the API refuses a standalone server.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<RestartTargetKind>))]
 public enum RestartTargetKind
 {
@@ -11,7 +11,7 @@ public enum RestartTargetKind
 }
 
 /// <summary>
-/// A daily restart of one server or cluster: reminders in game chat, a clean stop, and a start that waits
+/// A daily restart of one cluster: reminders in game chat, a clean stop, and a start that waits
 /// for an earliest time of day and for the network. Stored in <c>restart-schedules.json</c>.
 /// </summary>
 public sealed class RestartSchedule
@@ -200,7 +200,7 @@ public sealed record RestartRunResult(
     DateTimeOffset? BackAtUtc = null
 );
 
-/// <summary>One server's or cluster's schedule and what Quasar keeps for it.</summary>
+/// <summary>One cluster's schedule and what Quasar keeps for it.</summary>
 public sealed class RestartScheduleEntry
 {
     public RestartTargetKind Kind { get; set; }

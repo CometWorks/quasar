@@ -6,7 +6,7 @@ using Quasar.Models;
 namespace Quasar.Services.Restart;
 
 /// <summary>
-/// The restart schedules of all servers and clusters with the runs in progress and the measured start and stop
+/// The restart schedules of all clusters with the runs in progress and the measured start and stop
 /// times, in <c>restart-schedules.json</c> in the Quasar directory. Every change is written at once, so a Quasar
 /// restart resumes a run where it was.
 /// </summary>

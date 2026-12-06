@@ -1,11 +1,16 @@
+using System.Security.Claims;
+using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Quasar.Models;
+using Quasar.Plugin.Abstractions.Operations;
+using Quasar.Services.Plugins;
 using Quasar.Services.Restart;
 using Xunit;
 
 namespace Quasar.Tests;
 
-// SE-2377: the daily restart of a server or cluster, driven second by second on a fake clock.
+// SE-2377: the daily restart of a cluster, driven second by second on a fake clock.
 public sealed class ScheduledRestartTests : IDisposable
 {
     private static readonly TimeZoneInfo Stockholm = TimeZoneInfo.FindSystemTimeZoneById(
@@ -429,9 +434,39 @@ public sealed class ScheduledRestartTests : IDisposable
         Assert.Null(NetworkProbe.SplitPort("fe80::1"));
     }
 
+    [Theory]
+    [InlineData("restart.schedule.get")]
+    [InlineData("restart.schedule.save")]
+    public async Task AStandaloneServerIsRefused(string operation)
+    {
+        var services = new ServiceCollection();
+        services.AddQuasarRestartScheduleOperations();
+        await using var provider = services.BuildServiceProvider();
+        var error = await Assert.ThrowsAsync<QuasarOperationException>(() =>
+            provider
+                .GetServices<QuasarOperation>()
+                .Single(candidate => candidate.OperationId == operation)
+                .InvokeAsync(
+                    new QuasarOperationContext(new ClaimsPrincipal(), provider),
+                    JsonSerializer.SerializeToElement(
+                        new
+                        {
+                            kind = "Server",
+                            uniqueName = "lobby",
+                            schedule = new RestartSchedule(),
+                        },
+                        QuasarCoreOperations.Json
+                    ),
+                    default
+                )
+        );
+        Assert.Equal(400, error.StatusCode);
+        Assert.Equal(QuasarRestartScheduleOperations.ServersRefused, error.Message);
+    }
+
     private sealed class FakeTargets(FakeTarget target) : IRestartTargets
     {
-        public IRestartTarget Resolve(RestartTargetKind kind, string uniqueName) => target;
+        public IRestartTarget Resolve(string uniqueName) => target;
     }
 
     private sealed class FakeNetwork : INetworkProbe

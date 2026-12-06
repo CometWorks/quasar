@@ -6,18 +6,18 @@ using Quasar.Services.Restart;
 
 namespace Quasar.Services.Plugins;
 
-/// <summary>The daily restart schedule of a server or cluster: read, list and save, for the UI and for scripts.</summary>
+/// <summary>The daily restart schedule of a cluster: read, list and save, for the UI and for scripts.</summary>
 public static class QuasarRestartScheduleOperations
 {
-    /// <param name="Kind">Server or Cluster.</param>
+    /// <param name="Kind">Cluster; a standalone server is refused.</param>
     public sealed record RestartScheduleRequest(
-        RestartTargetKind Kind = RestartTargetKind.Server,
+        RestartTargetKind Kind = RestartTargetKind.Cluster,
         string UniqueName = ""
     );
 
     /// <param name="Schedule">The whole schedule; what Quasar measured and the run in progress are kept.</param>
     public sealed record RestartScheduleSaveRequest(
-        RestartTargetKind Kind = RestartTargetKind.Server,
+        RestartTargetKind Kind = RestartTargetKind.Cluster,
         string UniqueName = "",
         RestartSchedule? Schedule = null
     );
@@ -40,7 +40,7 @@ public static class QuasarRestartScheduleOperations
             read with
             {
                 Description =
-                    "Returns the daily restart schedule of a server or cluster: its settings, the next stop and when it is expected back, the measured start and stop times, the run in progress and the last result.",
+                    "Returns the daily restart schedule of a cluster: its settings, the next stop and when it is expected back, the measured start and stop times, the run in progress and the last result.",
             }
         );
         services.AddQuasarOperation<QuasarCoreOperations.EmptyRequest, RestartScheduleView[]>(
@@ -62,7 +62,7 @@ public static class QuasarRestartScheduleOperations
             },
             read with
             {
-                Description = "Lists the servers and clusters that have a daily restart schedule.",
+                Description = "Lists the clusters that have a daily restart schedule.",
             }
         );
         services.AddQuasarOperation<RestartScheduleSaveRequest, RestartScheduleView>(
@@ -72,20 +72,16 @@ public static class QuasarRestartScheduleOperations
             async (caller, input, token) =>
             {
                 var name = Require(caller, input.Kind, input.UniqueName);
-                var policy =
-                    input.Kind == RestartTargetKind.Cluster
-                        ? QuasarPolicyNames.ClusterManage
-                        : QuasarPolicyNames.CanControlServers;
                 if (
                     !(
                         await caller
                             .Services.GetRequiredService<IAuthorizationService>()
-                            .AuthorizeAsync(caller.User, null, policy)
+                            .AuthorizeAsync(caller.User, null, QuasarPolicyNames.ClusterManage)
                     ).Succeeded
                 )
                     throw new QuasarOperationException(
                         403,
-                        "Changing the restart schedule needs the right to start and stop it."
+                        "Changing the restart schedule needs the right to manage the cluster."
                     );
                 var schedule = (
                     input.Schedule
@@ -103,10 +99,13 @@ public static class QuasarRestartScheduleOperations
             {
                 Reversal = QuasarReversal.NothingToReverse,
                 Description =
-                    "Saves the daily restart schedule of a server or cluster: on/off, time and IANA time zone, reminder minutes, message templates ({in}, {back}, {backIn}), earliest start time, network check targets (gateway, host, host:port) and the startup time to assume before one is measured. A run in progress picks up the change; turning the schedule off calls it off.",
+                    "Saves the daily restart schedule of a cluster (standalone servers are refused): on/off, time and IANA time zone, reminder minutes, message templates ({in}, {back}, {backIn}), earliest start time, network check targets (gateway, host, host:port) and the startup time to assume before one is measured. A run in progress picks up the change; turning the schedule off calls it off.",
             }
         );
     }
+
+    internal const string ServersRefused =
+        "The daily restart is for clusters only. For a standalone server, use Essentials' scheduled auto commands or the server's Restart schedule (HH:mm) field.";
 
     private static ScheduledRestartService Service(QuasarOperationContext caller) =>
         caller.Services.GetRequiredService<ScheduledRestartService>();
@@ -118,21 +117,17 @@ public static class QuasarRestartScheduleOperations
     )
     {
         var name = uniqueName?.Trim() ?? string.Empty;
-        if (!Enum.IsDefined(kind))
-            throw new QuasarOperationException(400, "Kind must be Server or Cluster.");
-        if (kind == RestartTargetKind.Cluster)
-        {
-            var cluster = caller.Services.GetService<ClusterCatalog>()?.GetCluster(name);
-            if (cluster is null || !caller.User.CanQueryCluster(cluster.UniqueName))
-                throw new QuasarOperationException(404, $"Cluster '{name}' not found.");
-            return cluster.UniqueName;
-        }
-        return QuasarCoreOperations.RequireServer(caller.Services, name).UniqueName;
+        if (kind != RestartTargetKind.Cluster)
+            throw new QuasarOperationException(400, ServersRefused);
+        var cluster = caller.Services.GetService<ClusterCatalog>()?.GetCluster(name);
+        if (cluster is null || !caller.User.CanQueryCluster(cluster.UniqueName))
+            throw new QuasarOperationException(404, $"Cluster '{name}' not found.");
+        return cluster.UniqueName;
     }
 
     private static bool Visible(
         QuasarOperationContext caller,
         RestartTargetKind kind,
         string uniqueName
-    ) => kind != RestartTargetKind.Cluster || caller.User.CanQueryCluster(uniqueName);
+    ) => kind == RestartTargetKind.Cluster && caller.User.CanQueryCluster(uniqueName);
 }

@@ -4,7 +4,7 @@ using Quasar.Models;
 namespace Quasar.Services.Restart;
 
 /// <summary>
-/// Runs the daily restart schedules of servers and clusters: reminders in game chat, the clean stop the Stop button
+/// Runs the daily restart schedules of clusters: reminders in game chat, the clean stop the Stop button
 /// does, and a start once the earliest start time has come and the network answers. It also measures how long the
 /// starts and stops of scheduled targets take, which the reminders use to say when the server is back.
 /// Plain code on a one-second tick; a run in progress is kept in the store, so a Quasar restart resumes it.
@@ -95,7 +95,7 @@ public sealed class ScheduledRestartService : BackgroundService
     {
         foreach (var entry in _store.GetAll())
         {
-            var target = _targets.Resolve(entry.Kind, entry.UniqueName);
+            var target = _targets.Resolve(entry.UniqueName);
             try
             {
                 if (entry.Run is not null)

@@ -11,7 +11,7 @@
 <section class="quasar-panel quasar-section quasar-card-content" aria-label="Daily restart">
     <h2>Daily restart</h2>
     <p class="quasar-muted">
-        Restarts this @Noun every day: reminders in game chat, the same clean stop as the Stop button, then a start once the
+        Restarts this cluster every day: reminders in game chat, the same clean stop as the Stop button, then a start once the
         earliest start time has come and the network answers.
     </p>
     @if (_loadError is not null)
@@ -92,7 +92,6 @@
 </section>
 
 @code {
-    [Parameter, EditorRequired] public RestartTargetKind Kind { get; set; }
     [Parameter, EditorRequired] public string UniqueName { get; set; } = string.Empty;
     [Parameter] public bool CanManage { get; set; }
 
@@ -106,7 +105,6 @@
     private string? _loadError;
     private bool _busy;
 
-    private string Noun => Kind == RestartTargetKind.Cluster ? "cluster" : "server";
 
     private string? _loaded;
 
@@ -114,9 +112,9 @@
 
     protected override async Task OnParametersSetAsync()
     {
-        if (_loaded == Kind + "/" + UniqueName)
+        if (_loaded == UniqueName)
             return;
-        _loaded = Kind + "/" + UniqueName;
+        _loaded = UniqueName;
         _view = null;
         await ReloadAsync(resetDraft: true);
     }
@@ -138,7 +136,7 @@
     {
         try
         {
-            _view = await Sdk.RequestAsync<RestartScheduleView>("restart.schedule.get", new { kind = Kind.ToString(), uniqueName = UniqueName }, _lifetime.Token);
+            _view = await Sdk.RequestAsync<RestartScheduleView>("restart.schedule.get", new { kind = "Cluster", uniqueName = UniqueName }, _lifetime.Token);
             if (resetDraft)
                 SetDraft(_view.Schedule);
             _loadError = null;
@@ -180,7 +178,7 @@
         try
         {
             _view = await Sdk.RequestAsync<RestartScheduleView>("restart.schedule.save",
-                new { kind = Kind.ToString(), uniqueName = UniqueName, schedule }, _lifetime.Token);
+                new { kind = "Cluster", uniqueName = UniqueName, schedule }, _lifetime.Token);
             SetDraft(_view.Schedule);
             Toasts.Add("Daily restart saved.", QuasarSeverity.Success);
         }

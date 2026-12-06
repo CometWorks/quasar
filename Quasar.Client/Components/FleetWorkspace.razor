@@ -254,7 +254,6 @@ else
                     <QuasarIconButton Label="Import world..." ShowLabel="true" ClosePopover="@Menu(r)" Icon="@QuasarIcons.Public" Disabled="@(!r.Importable)" OnClick="@(()=>Navigation.NavigateTo("worlds?server="+Uri.EscapeDataString(r.UniqueName)))" />
                     <QuasarIconButton Label="Clone server" ShowLabel="true" ClosePopover="@Menu(r)" Icon="@QuasarIcons.ContentCopy" OnClick="@(()=>Editor(r,true))" />
                     <QuasarIconButton Label="Edit server" ShowLabel="true" ClosePopover="@Menu(r)" Icon="@QuasarIcons.Edit" OnClick="@(()=>Editor(r,false))" />
-                    <QuasarIconButton Label="Daily restart..." ShowLabel="true" ClosePopover="@Menu(r)" Icon="@QuasarIcons.RestartAlt" OnClick="@(()=>RestartSchedule(r))" />
                     <QuasarIconButton Label="Delete server" Class="quasar-text-error" ShowLabel="true" ClosePopover="@Menu(r)" Icon="@QuasarIcons.Delete" Disabled="@(r.Active||r.Goal!="Off"||_busy)" OnClick="@(()=>ExistingAction(r,true))" /> }
                 @if(Dashboard.EditConfigs){<QuasarIconButton Label="Create world template" ShowLabel="true" ClosePopover="@Menu(r)" Icon="@QuasarIcons.Public" Disabled="@(!r.Importable||!r.LaunchReady||_busy)" OnClick="@(()=>ExistingAction(r,false))" />}
             </div>
@@ -271,9 +270,6 @@ else
             new QuasarDialogOptions{FullWidth=true,MaxWidth=QuasarDialogWidth.Large,CloseOnEscapeKey=true});
         if(await d.Result is {Canceled:false}) await Changed.InvokeAsync();
     }
-    private Task RestartSchedule(FleetRow r)=>Dialogs.ShowAsync<RestartScheduleDialog>($"Daily restart — {r.DisplayName}",
-        new QuasarDialogParameters<RestartScheduleDialog>{{d=>d.Kind,Quasar.Models.RestartTargetKind.Server},{d=>d.UniqueName,r.UniqueName},{d=>d.CanManage,Dashboard.Control}},
-        new QuasarDialogOptions{FullWidth=true,MaxWidth=QuasarDialogWidth.Large,CloseOnEscapeKey=true});
     private async Task Lifecycle(FleetRow r,string operation)
     {
         if(_busy)return;

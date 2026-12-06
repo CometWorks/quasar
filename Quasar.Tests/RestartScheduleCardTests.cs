@@ -24,7 +24,6 @@ public sealed class RestartScheduleCardTests
 
         var card = context.Render<RestartScheduleCard>(parameters =>
             parameters
-                .Add(p => p.Kind, RestartTargetKind.Cluster)
                 .Add(p => p.UniqueName, "octahedron-test")
                 .Add(p => p.CanManage, true)
         );

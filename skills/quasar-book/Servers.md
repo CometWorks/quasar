@@ -189,7 +189,7 @@ How it works:
 
 - After a crash or fault, Quasar captures the newest error line from the DS and Magnetar logs and shows it on the Dashboard. After a failed start it takes the line from the DS log when it has one, since that's where the DS writes why the world didn't load.
 - A scheduled restart fires within 5 minutes after the scheduled time, and only if the process has been up for at least 5 minutes.
-- For a restart with reminders in game chat and a start that waits for a time of day or the network, use [Daily restart](DailyRestart.md) instead.
+- For reminders in game chat before the restart, use Essentials' scheduled auto commands. A cluster has its own [Daily restart](DailyRestart.md).
 - While the global setting `Quasar:AvoidSimultaneousScheduledRestarts` (or `QUASAR_AVOID_SIMULTANEOUS_SCHEDULED_RESTARTS`, default `true`) is on, scheduled and maximum-uptime restarts wait while another server is starting, stopping or restarting. The card then says "Scheduled restart delayed; another server is stopping or restarting."
 
 Every restart records its cause (Health policy, Agent attach recovery, Scheduled, Maximum uptime, Manual, In-game, Crash recovery), the reason, times and outcome (pending, recovered, failed). The latest record stays on the Dashboard across Quasar restarts.

@@ -1,5 +1,4 @@
 using Magnetar.Protocol.Model;
-using Magnetar.Protocol.Transport;
 using Quasar.Models;
 using Admin = CometWorks.ClusterGateway.AdminContract.V1;
 
@@ -17,7 +16,7 @@ internal enum RestartTargetState
     Failed,
 }
 
-/// <summary>What the scheduled restart needs of a server or a cluster.</summary>
+/// <summary>What the scheduled restart needs of a cluster.</summary>
 internal interface IRestartTarget
 {
     RestartTargetState State { get; }
@@ -42,17 +41,14 @@ internal interface IRestartTarget
 
 internal interface IRestartTargets
 {
-    IRestartTarget Resolve(RestartTargetKind kind, string uniqueName);
+    IRestartTarget Resolve(string uniqueName);
 }
 
 internal sealed class RestartTargets(IServiceProvider services) : IRestartTargets
 {
     internal const string Actor = "restart-schedule";
 
-    public IRestartTarget Resolve(RestartTargetKind kind, string uniqueName) =>
-        kind == RestartTargetKind.Cluster
-            ? new ClusterTarget(services, uniqueName)
-            : new ServerTarget(services, uniqueName);
+    public IRestartTarget Resolve(string uniqueName) => new ClusterTarget(services, uniqueName);
 
     /// <summary>
     /// A cluster's restart goes through its goal like the Stop and Start buttons: goal Off drains, saves and
@@ -199,87 +195,6 @@ internal sealed class RestartTargets(IServiceProvider services) : IRestartTarget
                 token
             );
             return operation.Error?.Message;
-        }
-    }
-
-    /// <summary>A single server goes through its goal like the Stop and Start buttons: goal Off saves and stops.</summary>
-    private sealed class ServerTarget(IServiceProvider services, string uniqueName) : IRestartTarget
-    {
-        private DedicatedServerSupervisor Supervisor =>
-            services.GetRequiredService<DedicatedServerSupervisor>();
-
-        private DedicatedServerRuntimeSnapshot? Snapshot =>
-            Supervisor
-                .GetSnapshots()
-                .FirstOrDefault(snapshot =>
-                    string.Equals(
-                        snapshot.UniqueName,
-                        uniqueName,
-                        StringComparison.OrdinalIgnoreCase
-                    )
-                );
-
-        public RestartTargetState State =>
-            services.GetRequiredService<DedicatedServerCatalog>().GetServer(uniqueName) is null
-                ? RestartTargetState.Missing
-                : Snapshot?.State switch
-                {
-                    DedicatedServerProcessState.Running => RestartTargetState.Running,
-                    DedicatedServerProcessState.Starting
-                    or DedicatedServerProcessState.Restarting => RestartTargetState.Starting,
-                    DedicatedServerProcessState.Stopping => RestartTargetState.Stopping,
-                    DedicatedServerProcessState.Crashed or DedicatedServerProcessState.Faulted =>
-                        RestartTargetState.Failed,
-                    _ => RestartTargetState.Stopped,
-                };
-
-        public string? Busy =>
-            Snapshot?.State == DedicatedServerProcessState.Restarting ? "it is restarting" : null;
-
-        public string? Hold => null;
-
-        public string Detail => Snapshot?.LastMessage ?? string.Empty;
-
-        public async Task SendChatAsync(string text, CancellationToken token)
-        {
-            var agent =
-                services
-                    .GetRequiredService<AgentRegistry>()
-                    .GetAgents()
-                    .FirstOrDefault(agent =>
-                        agent.IsConnected
-                        && !agent.IsCluster
-                        && agent.UniqueNameKey.Equals(
-                            uniqueName,
-                            StringComparison.OrdinalIgnoreCase
-                        )
-                    )
-                ?? throw new InvalidOperationException($"Server '{uniqueName}' is not connected.");
-            var result = await services
-                .GetRequiredService<AgentRegistry>()
-                .SendCommandAndWaitAsync(
-                    new ServerCommandEnvelope
-                    {
-                        UniqueName = agent.UniqueNameKey,
-                        AgentId = agent.AgentId,
-                        ServerId = agent.ServerKey,
-                        CommandType = ServerCommandType.SendChat,
-                        Text = text,
-                    },
-                    TimeSpan.FromSeconds(15),
-                    token
-                );
-            if (!result.Success)
-                throw new InvalidOperationException(result.Message);
-        }
-
-        public Task StopAsync(CancellationToken token) =>
-            Supervisor.SetGoalStateAsync(uniqueName, DedicatedServerGoalState.Off, token);
-
-        public async Task<string?> StartAsync(CancellationToken token)
-        {
-            await Supervisor.SetGoalStateAsync(uniqueName, DedicatedServerGoalState.On, token);
-            return null;
         }
     }
 }

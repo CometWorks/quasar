@@ -88,7 +88,7 @@ else
             <ClusterAdminPanel @ref="_admin" Changed="RefreshAsync" Cluster="Cluster" Capabilities="_runtime?.Capabilities" CapabilityError="@_runtimeError" Compact="@(_view != "settings")" GatewayAvailable="@(_gatewayAvailable == true)" />
             @if (_view == "settings")
             {
-                <RestartScheduleCard Kind="Quasar.Models.RestartTargetKind.Cluster" UniqueName="@Cluster.UniqueName" CanManage="@Cluster.CanManage" />
+                <RestartScheduleCard UniqueName="@Cluster.UniqueName" CanManage="@Cluster.CanManage" />
                 @if (Cluster.CanManage) {
                     <details class="quasar-details"><summary>Remove cluster</summary><p>Stop the cluster before removing it. Review the removal dialog before continuing.</p><ClusterDeleteButton UniqueName="@Cluster.UniqueName" DisplayName="@Cluster.DisplayName" ReturnToServers="true" /></details>
                 } else { <p>Cluster management permission is required to edit settings.</p> }
