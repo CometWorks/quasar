@@ -307,6 +307,15 @@ internal static partial class ClusterDeploymentFiles
             throw new InvalidDataException("This cluster release does not support hot spares. Set Hot spares to 0, or resume once a cluster release with hot spare support is published.");
     }
 
+    /// <summary>SE-2198: a release older than <c>regions</c> ignores the region layout and would run one Gateway only.</summary>
+    internal static void RequireRegions(string package)
+    {
+        ValidateCapabilities(package);
+        using var capabilities = JsonDocument.Parse(File.ReadAllBytes(Resolve(package, "cli/deployment-capabilities.json")));
+        if (!capabilities.RootElement.TryGetProperty("regions", out var version) || version.GetInt32() < 1)
+            throw new InvalidDataException("This cluster release cannot run region relays. Select a cluster release with multi-region support, or set the cluster up in one region.");
+    }
+
     /// <summary>A release older than <c>managedRecoveryUpdate</c> refuses a recovery start with a new revision or slots.</summary>
     internal static void RequireRecoveryUpdate(string package)
     {

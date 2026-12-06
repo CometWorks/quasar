@@ -54,6 +54,11 @@ public sealed partial class ClusterHostClient
             HttpMethod.Put, HostContract.HostProtocol.GatewayRoute(gateway.ClusterId), gateway, cancellationToken);
     }
 
+    /// <summary>SE-2198: the goal of the cluster's region relay on the Host <paramref name="target"/> points at.</summary>
+    public Task<HostContract.HostEnvelope<HostContract.GatewayStatus>> ApplyRelayAsync(ClusterDefinition target,
+        HostContract.GatewaySpec relay, CancellationToken cancellationToken) => SendAsync<HostContract.GatewayStatus>(target,
+        HttpMethod.Put, HostContract.HostProtocol.RelayRoute(relay.ClusterId), relay with { PlayerAccess = null }, cancellationToken);
+
     internal async Task<HostContract.HostStatus> RequirePlayerAccessHostAsync(ClusterDefinition cluster, CancellationToken token)
     {
         if (cluster.Gateway is null)

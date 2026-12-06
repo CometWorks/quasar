@@ -119,6 +119,12 @@ else
                 <ClusterFleetPanel Runtime="_runtime" Cluster="Cluster" ShowEvents="true" />
             }
         </section>
+        <section id="cluster-regions" aria-label="Cluster regions" hidden="@(_view != "regions")">
+            @if (_visited.Contains("regions"))
+            {
+                <ClusterRegionsPanel UniqueName="@Cluster.UniqueName" CanManage="@Cluster.CanManage" CanEdit="@Cluster.CanEdit" Changed="RefreshAsync" @key="Cluster.UniqueName" />
+            }
+        </section>
         <section id="cluster-configuration" aria-label="Cluster maintenance" hidden="@(_view != "configuration")" class="quasar-stack">
             @if (_visited.Contains("configuration"))
             {
@@ -159,12 +165,12 @@ else
 
     private ClusterDashboard? Cluster { get; set; }
     private ClusterAdminPanel? _admin;
-    private static readonly (string Key, string Label)[] Views = [("overview", "Overview"), ("nodes", "Nodes"), ("partitions", "Partitions"), ("events", "Events"), ("configuration", "Maintenance"), ("settings", "Settings")];
+    private static readonly (string Key, string Label)[] Views = [("overview", "Overview"), ("nodes", "Nodes"), ("partitions", "Partitions"), ("events", "Events"), ("regions", "Regions"), ("configuration", "Maintenance"), ("settings", "Settings")];
     private string _requestedView = "overview";
     private string _view => CanSelectView(_requestedView) ? _requestedView : "overview";
     private bool? _gatewayAvailable;
     private readonly HashSet<string> _visited = ["overview"];
-    private bool CanSelectView(string view) => view is "overview" or "configuration" or "settings" || _gatewayAvailable == true;
+    private bool CanSelectView(string view) => view is "overview" or "regions" or "configuration" or "settings" || _gatewayAvailable == true;
     private void SelectView(string view)
     {
         if (!CanSelectView(view)) return;

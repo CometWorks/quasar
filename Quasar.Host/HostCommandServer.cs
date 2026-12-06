@@ -180,14 +180,17 @@ internal sealed class GatewaySpecStore
     };
     private readonly object _sync = new();
     private readonly string _directory;
+    private readonly string _kind;
     private readonly Dictionary<string, HostContract.GatewaySpec> _specs =
         new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, HostContract.GatewayStatus> _statuses =
         new(StringComparer.OrdinalIgnoreCase);
 
-    public GatewaySpecStore(string stateDirectory)
+    /// <summary><paramref name="kind"/>: "gateways" for the Gateway goals, "relays" for the region relay goals (SE-2198).</summary>
+    public GatewaySpecStore(string stateDirectory, string kind = "gateways")
     {
-        _directory = Path.Combine(stateDirectory, "gateways");
+        _directory = Path.Combine(stateDirectory, kind);
+        _kind = kind;
         if (!Directory.Exists(_directory))
             return;
         foreach (string path in Directory.GetFiles(_directory, "*.json").OrderBy(path => path,
@@ -252,7 +255,7 @@ internal sealed class GatewaySpecStore
                 return false;
             string path = SpecPath(spec.ClusterId);
             if (File.Exists(path))
-                File.Move(path, Path.Combine(archive, "gateway.json"));
+                File.Move(path, Path.Combine(archive, _kind == "gateways" ? "gateway.json" : "relay.json"));
             _specs.Remove(clusterId);
             _statuses.Remove(clusterId);
             return true;
@@ -367,6 +370,8 @@ internal sealed class HostCommandServer : IDisposable
     private readonly AttachmentStore _attachments;
     private readonly GatewaySpecStore _gateways;
     private readonly GatewayActualizer _gatewayActualizer;
+    private readonly GatewaySpecStore _relays;
+    private readonly GatewayActualizer _relayActualizer;
     private readonly SemaphoreSlim _executionGate;
     private readonly DeploymentActivation _deployments;
     private readonly DeploymentSnapshots _snapshots;
@@ -377,7 +382,8 @@ internal sealed class HostCommandServer : IDisposable
 
     public HostCommandServer(HostCommandConfig command, HostExecutorConfig config,
         AttachmentStore attachments, GatewaySpecStore gateways, GatewayActualizer gatewayActualizer,
-        SemaphoreSlim? executionGate = null, DeploymentActivation? deployments = null, DiagnosticCollector? diagnostics = null)
+        SemaphoreSlim? executionGate = null, DeploymentActivation? deployments = null, DiagnosticCollector? diagnostics = null,
+        GatewaySpecStore? relays = null, GatewayActualizer? relayActualizer = null)
     {
         string? token = Environment.GetEnvironmentVariable(command.TokenEnvironmentVariable);
         if (string.IsNullOrWhiteSpace(token))
@@ -393,8 +399,11 @@ internal sealed class HostCommandServer : IDisposable
         _executionGate = executionGate ?? new SemaphoreSlim(1, 1);
         _diagnostics = diagnostics ?? DiagnosticStorage.Create(Path.Combine(config.StateDirectory, "diagnostics"), config.HostId,
             config.DiagnosticsDirectory);
+        _relays = relays ?? new GatewaySpecStore(config.StateDirectory, "relays");
+        _relayActualizer = relayActualizer ?? new GatewayActualizer(config.StateDirectory, config.HostId, _diagnostics, GatewayProcessRole.Relay);
         _deployments = deployments ?? new DeploymentActivation(config.StateDirectory, config.HostId,
-            attachments, gateways, new NodeActualizer(config.StateDirectory, config.HostId, _diagnostics), gatewayActualizer);
+            attachments, gateways, new NodeActualizer(config.StateDirectory, config.HostId, _diagnostics), gatewayActualizer,
+            _relays, _relayActualizer);
         _snapshots = new(config.StateDirectory, config.HostId, attachments, new NodeActualizer(config.StateDirectory, config.HostId, _diagnostics), gatewayActualizer);
         _listener.Prefixes.Add(command.Url.TrimEnd('/') + "/");
     }
@@ -574,7 +583,8 @@ internal sealed class HostCommandServer : IDisposable
                 _config.ExecutorId, _config.HostId, attachments, _gateways.GetStatuses(),
                 GatewayStopFencing: true, SteamClientLibrary: true, StartedAt: Program.StartedAt,
                 Warnings: HostShutdown.Warnings(_config.HostId), ClusterDetach: true,
-                NodeFailures: NodeActualizer.ReadFailures(_config.StateDirectory), PlayerAccessFencing: true), cancellationToken);
+                NodeFailures: NodeActualizer.ReadFailures(_config.StateDirectory), PlayerAccessFencing: true,
+                Relays: _relays.GetStatuses()), cancellationToken);
             return;
         }
 
@@ -821,6 +831,28 @@ internal sealed class HostCommandServer : IDisposable
             spec = _gateways.Apply(spec);
             HostContract.GatewayStatus status = await _gatewayActualizer.ReconcileAsync(spec, cancellationToken);
             _gateways.SetStatus(status);
+            await WriteAsync(context, 200, status, cancellationToken);
+            return;
+        }
+
+        prefix = HostContract.HostProtocol.RoutePrefix + "/relays/";
+        if (context.Request.HttpMethod == "PUT" && path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+        {
+            string clusterId = Uri.UnescapeDataString(path[prefix.Length..]);
+            HostContract.GatewaySpec spec = await ReadJsonAsync<HostContract.GatewaySpec>(context.Request, cancellationToken);
+            if (!clusterId.Equals(spec.ClusterId, StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("Route cluster ID does not match the relay spec body");
+            if (spec.PlayerAccess is not null || spec.Recover || spec.RecoveryUpdate)
+                throw new ArgumentException("A region relay takes no player access intent and no recovery start.");
+            // Like the Gateway: only the active managed bundle, and only a relay its activation recorded.
+            if (!_deployments.IsManaged(clusterId) || spec.StartGeneration is null || spec.StartGeneration == Guid.Empty
+                || _attachments.GetAll().SingleOrDefault(item => item.ClusterId == clusterId)?.BundleManifestSha256 != spec.BundleManifestSha256
+                || !_relays.GetAll().Any(item => item.ClusterId.Equals(clusterId, StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidOperationException("A region relay must use the active managed deployment, which must have one, and a nonempty start generation.");
+            _relayActualizer.RefuseOffOverLiveProcess(GatewaySpecStore.Validate(spec));
+            spec = _relays.Apply(spec);
+            HostContract.GatewayStatus status = await _relayActualizer.ReconcileAsync(spec, cancellationToken);
+            _relays.SetStatus(status);
             await WriteAsync(context, 200, status, cancellationToken);
             return;
         }

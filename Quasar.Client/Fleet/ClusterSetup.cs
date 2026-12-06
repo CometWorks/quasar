@@ -5,10 +5,11 @@ public sealed record ClusterSetupPlacement(string HostId, int RegularNodes);
 /// configures the count; the cluster promotes a spare when a node crashes and refills it.
 /// <paramref name="DefaultPlugins"/>: add the recommended server plugins (Bugfixes, Performance) to the cluster's
 /// copy of the profile when it lacks them. The source profile is never changed.
-/// <paramref name="InGameWorldName"/>: the world name players see; <paramref name="DisplayName"/> when empty.</summary>
+/// <paramref name="InGameWorldName"/>: the world name players see; <paramref name="DisplayName"/> when empty.
+/// <paramref name="Regions"/>: SE-2198, the regions of a multi-region cluster; null for one region.</summary>
 public sealed record ClusterSetupRequest(string UniqueName, string DisplayName, string WorldTemplateId,
     string ConfigProfileId, string GatewayHost, int PlayerPort, ClusterSetupPlacement[] Machines, int HotSpares = 0,
-    bool DefaultPlugins = true, string? InGameWorldName = null)
+    bool DefaultPlugins = true, string? InGameWorldName = null, ClusterRegionPlan? Regions = null)
 {
     public string WorldName => string.IsNullOrWhiteSpace(InGameWorldName) ? DisplayName : InGameWorldName.Trim();
 }
