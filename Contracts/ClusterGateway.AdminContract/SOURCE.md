@@ -82,5 +82,7 @@ Quasar discovers support through `lobbySpawn=v1`; older Gateways omit `spawn`.
 `RollContract.cs` matches `ClusterRegistry.AdminContract/RollContract.cs` of the cluster branch
 `se-2097-online-rollback` (SE-2097) byte for byte, SHA-256 `8d13f041dc2701b051c846ba0af2044a403f68b09f1cb528e83ef181e8a96c0f`. It adds `RollState.RolledBack` and
 `RollState.Confirmed` and the trailing `RollStatus.Back` and `RollStatus.From`. `AdminContract.cs` adds
-`POST /admin/v1/roll/rollback` and `POST /admin/v1/roll/confirm`. Quasar discovers support through `rollBack=v1`.
+`POST /admin/v1/roll/rollback` and `POST /admin/v1/roll/confirm`, and `WorldAuthoritySwapRequest` of the SE-2096 swap
+as it is in the cluster's `AdminContract.cs`, for Quasar's `wa-swap` command. Quasar discovers support through
+`rollBack=v1`.
 Pin it here once the branch is merged.
