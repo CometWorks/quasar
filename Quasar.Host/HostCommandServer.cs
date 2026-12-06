@@ -486,7 +486,9 @@ internal sealed class HostCommandServer : IDisposable
             // An online snapshot copies for minutes; holding the gate would stop executor heartbeats of a live cluster.
             bool onlineCapture = OnlineCapture(context.Request)
                 // SE-2095: verifying a candidate bundle hashes it for minutes; staging takes the gate only to apply.
-                || context.Request.Url?.AbsolutePath.StartsWith(HostContract.HostProtocol.RoutePrefix + "/roll-candidates/", StringComparison.Ordinal) == true;
+                || context.Request.Url?.AbsolutePath.StartsWith(HostContract.HostProtocol.RoutePrefix + "/roll-candidates/", StringComparison.Ordinal) == true
+                // SE-2097: the promotion takes the gate itself.
+                || context.Request.Url?.AbsolutePath.StartsWith(HostContract.HostProtocol.RoutePrefix + "/roll-promotions/", StringComparison.Ordinal) == true;
             if (!collecting && !diagnostics)
                 storage = await Quasar.ClusterDeployment.ClusterStorageActivity.BeginAsync(cancellationToken);
             if (!preparing && !diagnostics && !collecting && !onlineCapture) { await _executionGate.WaitAsync(cancellationToken); entered = true; }
@@ -768,6 +770,16 @@ internal sealed class HostCommandServer : IDisposable
             var prepared = await ManagedPreparation.PrepareAsync(request, _config.HostId, cancellationToken);
             DeploymentConfigurationReferences.Track(_config.StateDirectory, request.ClusterId, request.ConfigurationDirectory);
             await WriteAsync(context, 200, prepared, cancellationToken);
+            return;
+        }
+        string promotionPrefix = HostContract.HostProtocol.RoutePrefix + "/roll-promotions/";
+        if (context.Request.HttpMethod == "PUT" && path.StartsWith(promotionPrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            var request = await ReadJsonAsync<HostContract.HostRollPromotion>(context.Request, cancellationToken);
+            if (Uri.UnescapeDataString(path[promotionPrefix.Length..]) != request.ClusterId)
+                throw new ArgumentException("Route cluster ID does not match the roll promotion.");
+            await WriteAsync(context, 200, await _deployments.PromoteCandidateAsync(request, _executionGate, cancellationToken),
+                cancellationToken);
             return;
         }
         string rollPrefix = HostContract.HostProtocol.RoutePrefix + "/roll-candidates/";

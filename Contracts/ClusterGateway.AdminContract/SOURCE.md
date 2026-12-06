@@ -76,3 +76,11 @@ It adds `LobbySpawn`, `LobbySpawnBlock` and the optional `LobbyStatus.Spawn`. `A
 Quasar discovers support through `lobbySpawn=v1`; older Gateways omit `spawn`.
 
 [Upstream lobby DTOs](https://github.com/CometWorks/cluster/blob/c63ea4534d8fb1c221daa89bf60f333f8a782b57/ClusterRegistry.AdminContract/LobbyContract.cs)
+
+## Roll confirm and rollback contract 0.18.0
+
+`RollContract.cs` matches `ClusterRegistry.AdminContract/RollContract.cs` of the cluster branch
+`se-2097-online-rollback` (SE-2097) byte for byte, SHA-256 `8d13f041dc2701b051c846ba0af2044a403f68b09f1cb528e83ef181e8a96c0f`. It adds `RollState.RolledBack` and
+`RollState.Confirmed` and the trailing `RollStatus.Back` and `RollStatus.From`. `AdminContract.cs` adds
+`POST /admin/v1/roll/rollback` and `POST /admin/v1/roll/confirm`. Quasar discovers support through `rollBack=v1`.
+Pin it here once the branch is merged.

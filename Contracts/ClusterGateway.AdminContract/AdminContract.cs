@@ -39,6 +39,8 @@ public static class AdminProtocol
         "GET /admin/v1/roll",
         "POST /admin/v1/roll",
         "POST /admin/v1/roll/abort",
+        "POST /admin/v1/roll/rollback",
+        "POST /admin/v1/roll/confirm",
         "GET /admin/v1/client-diagnostics",
         "GET /admin/v1/config",
         "PUT /admin/v1/config",
