@@ -6,6 +6,7 @@
 @using Quasar.Services
 @using Quasar.Client.Formatting
 @using Quasar.Services.PluginSdk
+@using Quasar.Client.Fleet
 
 @if (_envelope is null)
 {
@@ -65,6 +66,12 @@ else
     [Parameter, EditorRequired] public Func<string, Task> SaveValues { get; set; } = null!;
     [Parameter] public string ApplyLabel { get; set; } = "Apply changes";
     [Parameter] public string? SuccessMessage { get; set; }
+
+    /// <summary>
+    /// Searches the running plugin for a <c>[Lookup]</c> field: source, query, cancellation.
+    /// Without it, lookup fields are plain text inputs.
+    /// </summary>
+    [Parameter] public Func<string, string, CancellationToken, Task<IReadOnlyList<PluginLookupItem>>>? Lookup { get; set; }
 
     [Inject] private IQuasarToastService Toasts { get; set; } = default!;
 
@@ -256,6 +263,13 @@ else
                               MaxLength="@(field.MaxLength ?? 524288)"
                               Immediate="true"
                               Hint="@field.Description" />
+                @if (Lookup is not null && !string.IsNullOrWhiteSpace(field.Lookup))
+                {
+                    <ConfigLookupSearch Source="@field.Lookup" Search="@Lookup" ClearOnPick="true"
+                                        Label="@($"Search {field.Name}")"
+                                        IsPicked="@(value => string.Equals(GetString(get()), value, StringComparison.Ordinal))"
+                                        OnPick="@((string value) => { set(JsonValue.Create(value)); MarkDirty(); })" />
+                }
                 break;
 
             case "enum":
@@ -453,6 +467,15 @@ else
         {
             <span class="quasar-text quasar-type-caption quasar-text-secondary">@array.Count / @field.MaxCount items</span>
         }
+        @if (Lookup is not null && !string.IsNullOrWhiteSpace(field.Lookup) && listField.Type == "string")
+        {
+            <div class="quasar-mt-2">
+                <ConfigLookupSearch Source="@field.Lookup" Search="@Lookup"
+                                    Label="@($"Search and add to {field.Name}")"
+                                    IsPicked="@(value => ContainsString(array, value))"
+                                    OnPick="@((string value) => AddLookupValue(array, field, value))" />
+            </div>
+        }
         @if (array.Count == 0)
         {
             <QuasarInlineNotice Severity="QuasarSeverity.Info" Class="quasar-mt-2">No items.</QuasarInlineNotice>
@@ -626,11 +649,16 @@ else
 
     private static double? GetNumber(JsonNode? value)
     {
-        if (value is null)
-            return null;
-
-        try { return value.GetValue<double>(); }
-        catch { return null; }
+        // Loaded numbers are backed by JsonElement. Edits and defaults retain the schema's CLR type.
+        return (value as JsonValue)?.GetValue<object>() switch
+        {
+            JsonElement { ValueKind: JsonValueKind.Number } element when element.TryGetDouble(out var number) => number,
+            int number => number,
+            long number => number,
+            float number => number,
+            double number => number,
+            _ => null,
+        };
     }
 
     private static string GetString(JsonNode? value)
@@ -797,6 +825,19 @@ else
             return;
 
         array[index] = value;
+        MarkDirty();
+    }
+
+    private static bool ContainsString(JsonArray array, string value)
+        => array.Any(item => string.Equals(GetString(item), value, StringComparison.Ordinal));
+
+    // A picked lookup value is added once; picking it again leaves the list as it is.
+    private void AddLookupValue(JsonArray array, FieldModel field, string value)
+    {
+        if (ContainsString(array, value) || field.MaxCount is > 0 && array.Count >= field.MaxCount.Value)
+            return;
+
+        array.Add(JsonValue.Create(value));
         MarkDirty();
     }
 
@@ -1187,6 +1228,7 @@ else
         public string? StructName { get; init; }
         public string? EnumName { get; init; }
         public bool HasAlpha { get; init; } = true;
+        public string? Lookup { get; init; }
 
         public FieldModel WithName(string name) => new()
         {
@@ -1210,6 +1252,7 @@ else
             StructName = StructName,
             EnumName = EnumName,
             HasAlpha = HasAlpha,
+            Lookup = Lookup,
         };
 
         public static FieldModel FromProperty(ConfigPropertyDto property) => new()
@@ -1234,6 +1277,7 @@ else
             StructName = property.StructName,
             EnumName = property.EnumName,
             HasAlpha = property.HasAlpha ?? true,
+            Lookup = property.Lookup,
         };
 
         public static FieldModel FromMember(StructMemberDto member) => new()
@@ -1251,6 +1295,7 @@ else
             ValueEnum = member.ValueEnum,
             StructName = member.StructName,
             EnumName = member.EnumName,
+            Lookup = member.Lookup,
         };
 
         public static FieldModel FromListElement(FieldModel list) => new()

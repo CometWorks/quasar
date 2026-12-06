@@ -12,7 +12,12 @@ public sealed record NewWorldServer(string Name, string Id, int Port);
 public sealed record WorldMod(string Id, string Name);
 public sealed record ReadWorld(string Name, int Settings, WorldMod[] Mods, string? ConfigError);
 public sealed record WorldSaved(string? Template, string? Profile, string? Server, string[] Messages);
-public sealed record WorldTransferProgress(string Phase, long Bytes, int Completed = 0, int Total = 0);
+public sealed record WorldTransferProgress(string Phase, long Bytes, int Completed = 0, int Total = 0, int Stage = 0, int StageCount = 0)
+{
+    internal double? FilePercent => Total > 0 ? 100d * Completed / Total : null;
+    internal string Description => Total > 0 ? $"{Phase} · {Completed} of {Total} files"
+        : Bytes > 0 ? $"{Phase} · {Bytes / 1048576} MiB" : Phase;
+}
 public sealed record WorldFolderQuery(string? Path = null, bool Hidden = false);
 public sealed record WorldFolder(string Name, string Path, bool World = false);
 public sealed record WorldFolders(string Path, WorldFolder[] Entries, WorldFolder[] Breadcrumbs, WorldFolder[] Shortcuts, bool World);

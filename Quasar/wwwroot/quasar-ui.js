@@ -531,6 +531,50 @@
         }
     };
 
+    // Focuses a control by id. A group (radio buttons, chips, toggles, stars) is not
+    // focusable itself, so focus goes to its chosen control, or its first. A text
+    // field gets the caret at the end. Used by QuasarForm's summary and the clear
+    // button of an input field.
+    window.quasarUi.focus = (id) => {
+        let element = document.getElementById(id);
+        if (!element)
+            return;
+
+        if (!element.matches('input, button, select, textarea, a[href], [tabindex]')) {
+            const inner = element.querySelector('input:checked:not(:disabled)')
+                || element.querySelector('input:not(:disabled), button:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])');
+            if (inner instanceof HTMLElement)
+                element = inner;
+        }
+
+        element.focus();
+        if (element instanceof HTMLInputElement && element.type === 'text') {
+            const end = element.value.length;
+            element.setSelectionRange(end, end);
+        }
+    };
+
+    // Puts the drawn text back into a field that was just locked, when the browser
+    // still holds text the user typed and did not commit. The element stays, so
+    // focus and selection are kept; a field holding nothing typed is not touched.
+    window.quasarUi.resetInputValue = (id, value) => {
+        const element = document.getElementById(id);
+        if (!(element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement))
+            return;
+
+        const text = typeof value === 'string' ? value : '';
+        if (element.value !== text)
+            element.value = text;
+    };
+
+    // Sets the mixed state of a checkbox. A native checkbox only shows it through
+    // this script property. Used by the indeterminate checkbox.
+    window.quasarUi.setIndeterminate = (id, indeterminate) => {
+        const box = document.getElementById(id);
+        if (box instanceof HTMLInputElement)
+            box.indeterminate = !!indeterminate;
+    };
+
     // Keyboard and focus behaviour for the native controls in Quasar.Ui.Abstractions.
     // Everything is delegated from the document, so the components need no interop
     // and keep working when they render later or inside a native dialog. Without

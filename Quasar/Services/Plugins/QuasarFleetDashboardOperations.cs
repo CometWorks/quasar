@@ -96,9 +96,12 @@ internal static partial class QuasarFleetDashboardOperations
             var name = string.IsNullOrWhiteSpace(cluster.DisplayName) ? cluster.UniqueName : cluster.DisplayName;
             foreach (var a in agents.Where(a => a.HasClusterIdentity && a.ClusterId.Equals(cluster.UniqueName, StringComparison.OrdinalIgnoreCase)))
                 sources.TryAdd(a.AnalyticsKey, $"{name} / {a.ClusterSlot}");
-            rows.Add(new(cluster.UniqueName, name, true, status?.Phase.ToString() ?? "Unavailable", cluster.GoalState.ToString(), ClusterOverview.GamePort(cluster),
+            var update = cluster.ActiveUpdate;
+            var state = update is not null ? "Updating" : cluster.GoalState == DedicatedServerGoalState.Off && cluster.IsProvenStopped()
+                ? "Stopped" : status?.Phase.ToString() ?? "Unavailable";
+            rows.Add(new(cluster.UniqueName, name, true, state, cluster.GoalState.ToString(), ClusterOverview.GamePort(cluster),
                 cluster.ConfigProfileId, ProfileName(cluster.ConfigProfileId), "", null, null, false, status?.Counts.ConnectedClients, null, null, null, null, null,
-                status?.Health.ToString() ?? "Unknown", snapshot?.Error ?? "", null, null, status?.Nodes.Select(n => $"{n.SlotKey} · {n.Role} · {n.State}").ToArray() ?? [],
+                status?.Health.ToString() ?? "Unknown", update is null ? snapshot?.Error ?? "" : $"Update · {update.Phase}", null, null, status?.Nodes.Select(n => $"{n.SlotKey} · {n.Role} · {n.State}").ToArray() ?? [],
                 false, false, cluster.ActiveDeployment is not null, default) { GatewayUrl = cluster.GatewayUrl });
         }
         var unmanaged = agents.Where(a => a.IsCluster ? query && caller.User.CanQueryCluster(a.ClusterId) && !observations.ContainsKey(a.ClusterId)

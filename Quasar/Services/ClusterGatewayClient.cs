@@ -71,10 +71,18 @@ public sealed class ClusterGatewayClient
         return await GetAsync<Admin.LobbyStatus>(cluster, "lobby", token);
     }
 
-    internal async Task RequireLobbyAsync(ClusterDefinition cluster, CancellationToken token, bool manage = false, bool move = false)
+    public async Task<Admin.AdminEnvelope<Admin.LobbySite>> GetLobbySiteAsync(ClusterDefinition cluster, CancellationToken token)
+    {
+        await RequireLobbyAsync(cluster, token, partition: true);
+        return await GetAsync<Admin.LobbySite>(cluster, "lobby/site", token);
+    }
+
+    internal async Task RequireLobbyAsync(ClusterDefinition cluster, CancellationToken token, bool manage = false, bool move = false,
+        bool partition = false)
     {
         var caps = (await GetCapabilitiesAsync(cluster, token)).Data;
-        if (!SupportsLobby(caps, manage) || (move && caps.Features?.GetValueOrDefault("lobbyMove") != "v1"))
+        if (!SupportsLobby(caps, manage) || (move && caps.Features?.GetValueOrDefault("lobbyMove") != "v1")
+            || (partition && caps.Features?.GetValueOrDefault("lobbyPartition") != "v1"))
             throw new ClusterGatewayException(HttpStatusCode.NotImplemented, "lobby_unsupported",
                 "This Gateway package does not support the requested lobby operation.");
         if (manage && caps.Scope != Admin.AdminScope.Manage)
@@ -87,6 +95,8 @@ public sealed class ClusterGatewayClient
 
     public Task<Admin.AdminEnvelope<Admin.RollStatus>> GetRollAsync(ClusterDefinition cluster, CancellationToken token) =>
         GetAsync<Admin.RollStatus>(cluster, "roll", token);
+    public Task<Admin.AdminEnvelope<Admin.GatewaySwapStatus>> GetGatewaySwapAsync(ClusterDefinition cluster,
+        CancellationToken token) => GetAsync<Admin.GatewaySwapStatus>(cluster, "gateway/swap", token);
     public Task<Admin.AdminEnvelope<Admin.RotationStatus>> GetRotationAsync(
         ClusterDefinition cluster, CancellationToken token) => GetAsync<Admin.RotationStatus>(cluster, "rotation", token);
     public Task<Admin.AdminEnvelope<Admin.DiagnosticsSnapshot>> GetClientDiagnosticsAsync(

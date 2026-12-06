@@ -378,6 +378,7 @@ internal sealed class HostCommandServer : IDisposable
     private readonly DiagnosticCollector _diagnostics;
     private CancellationTokenSource? _shutdown;
     private Task? _loop;
+    private int _disposed;
 
     public HostCommandServer(HostCommandConfig command, HostExecutorConfig config,
         AttachmentStore attachments, GatewaySpecStore gateways, GatewayActualizer gatewayActualizer,
@@ -416,9 +417,9 @@ internal sealed class HostCommandServer : IDisposable
 
     public void Dispose()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            return;
         _shutdown?.Cancel();
-        if (_listener.IsListening)
-            _listener.Stop();
         try
         {
             _loop?.GetAwaiter().GetResult();
@@ -426,8 +427,24 @@ internal sealed class HostCommandServer : IDisposable
         catch (OperationCanceledException)
         {
         }
-        _shutdown?.Dispose();
-        _listener.Close();
+        finally
+        {
+            _shutdown?.Dispose();
+            _shutdown = null;
+            // Close once. Stop() already removes the prefix, and closing after it makes HttpListener
+            // rebuild the endpoint listener and fail with "Address already in use" during shutdown.
+            if (_listener.IsListening)
+            {
+                try
+                {
+                    _listener.Close();
+                }
+                catch (Exception exception) when (exception is HttpListenerException or ObjectDisposedException)
+                {
+                    Console.Error.WriteLine($"Host command server close failed: {exception.Message}");
+                }
+            }
+        }
     }
 
     private async Task RunAsync(CancellationToken cancellationToken)
@@ -806,10 +823,13 @@ internal sealed class HostCommandServer : IDisposable
                 context.Request, cancellationToken);
             if (!clusterId.Equals(spec.ClusterId, StringComparison.OrdinalIgnoreCase))
                 throw new ArgumentException("Route cluster ID does not match the Gateway spec body");
+            // SE-2104: or the staged roll candidate, onto which a Gateway swap moves it.
             if (_deployments.IsManaged(clusterId)
                 && (spec.StartGeneration is null || spec.StartGeneration == Guid.Empty
-                    || _attachments.GetAll().Single(item => item.ClusterId == clusterId).BundleManifestSha256 != spec.BundleManifestSha256))
-                throw new InvalidOperationException("Gateway must use the active managed deployment and a nonempty start generation.");
+                    || _attachments.GetAll().Single(item => item.ClusterId == clusterId) is var attachment
+                        && attachment.BundleManifestSha256 != spec.BundleManifestSha256
+                        && attachment.CandidateBundleManifestSha256 != spec.BundleManifestSha256))
+                throw new InvalidOperationException("Gateway must use the active managed deployment or its staged candidate and a nonempty start generation.");
             _gatewayActualizer.RefuseOffOverLiveProcess(GatewaySpecStore.Validate(spec));
             spec = _gateways.Apply(spec);
             HostContract.GatewayStatus status = await _gatewayActualizer.ReconcileAsync(spec, cancellationToken);

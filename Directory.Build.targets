@@ -1,0 +1,9 @@
+<Project>
+  <!-- Quasar and its plugins register Discord commands at run time, so SimpleDiscordNet's attribute generator only
+       emits empty manifests. Each one is internal with the same name, and the projects share internals, so drop it. -->
+  <Target Name="SkipDiscordCommandGenerator" BeforeTargets="CoreCompile">
+    <ItemGroup>
+      <Analyzer Remove="@(Analyzer)" Condition="'%(Filename)' == 'SimpleDiscordNet.Generators'" />
+    </ItemGroup>
+  </Target>
+</Project>

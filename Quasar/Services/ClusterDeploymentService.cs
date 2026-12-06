@@ -97,16 +97,17 @@ public sealed class ClusterDeploymentService(ClusterCatalog catalog, ClusterHost
         }, token);
 
     public Task<ClusterOperation> ActivateAsync(string clusterId, ClusterDeploymentRequest request,
-        string idempotencyKey, string actor, CancellationToken token) =>
+        string idempotencyKey, string actor, CancellationToken token, IProgress<string>? progress = null) =>
         operations.ExecuteAsync(clusterId, "cluster.deployment.activate", idempotencyKey, actor, request,
             async cancellation => new Admin.AdminEnvelope<ClusterActiveRevision>(Admin.AdminProtocol.Version,
                 DateTimeOffset.UtcNow, await catalog.WithLifecycleAsync(clusterId,
-                    cluster => ActivateCoreAsync(cluster, request, cancellation), cancellation)), token);
+                    cluster => ActivateCoreAsync(cluster, request, cancellation, progress: progress), cancellation)), token);
 
     public Task<ClusterOperation> PrepareAsync(string clusterId, ClusterPreparationRequest request, string key,
-        string actor, CancellationToken token) => operations.ExecuteAsync(clusterId, "cluster.deployment.prepare", key, actor,
+        string actor, CancellationToken token, IProgress<string>? progress = null) => operations.ExecuteAsync(clusterId, "cluster.deployment.prepare", key, actor,
             request, async cancellation =>
             {
+                OperationStageProgress.Report(progress, 1, 3, "Checking the deployment specification…");
                 using var storage = await Quasar.ClusterDeployment.ClusterStorageActivity.BeginAsync(cancellation);
                 var cluster = catalog.GetCluster(clusterId) ?? throw new KeyNotFoundException(clusterId);
                 using var spec = JsonDocument.Parse(request.SpecificationJson);
@@ -126,6 +127,7 @@ public sealed class ClusterDeploymentService(ClusterCatalog catalog, ClusterHost
                     var target = cluster.Clone();
                     target.HostCommandUrl = host.CommandUrl;
                     target.HostCommandTokenEnvironmentVariable = host.TokenEnvironmentVariable;
+                    OperationStageProgress.Report(progress, 2, 3, $"Preparing host {host.HostId} ({activations.Count + 1} of {required.Length})…");
                     var prepared = (await hosts.PrepareDeploymentAsync(target, new(clusterId, host.InstallationDirectory,
                         request.InputsSha256, request.SpecificationJson, hash, host.WorldDirectory, host.ConfigurationDirectory,
                         host.ModDirectory), cancellation)).Data;
@@ -137,11 +139,12 @@ public sealed class ClusterDeploymentService(ClusterCatalog catalog, ClusterHost
                             prepared.Manifest, prepared.Sha256, request.GatewayUrl, host.ExecutorTokenEnvironmentVariable)));
                 }
                 var deployment = new ClusterDeploymentRequest(cluster.ActiveDeployment?.Revision, revision!, activations.ToArray());
+                OperationStageProgress.Report(progress, 3, 3, "Recording the prepared deployment…");
                 await catalog.RecordPreparationAsync(cluster, request, deployment, cancellation);
                 return new Admin.AdminEnvelope<ClusterDeploymentRequest>(Admin.AdminProtocol.Version, DateTimeOffset.UtcNow, deployment);
             }, token);
 
-    public Task<ClusterOperation> RecoverClusterAsync(string clusterId, Guid generation, string key, string actor, CancellationToken token) =>
+    public Task<ClusterOperation> RecoverClusterAsync(string clusterId, Guid generation, string key, string actor, CancellationToken token, IProgress<string>? progress = null) =>
         operations.ExecuteAsync(clusterId, "cluster.recover", key, actor, new { generation }, async ct =>
             await catalog.WithLifecycleAsync(clusterId, async cluster =>
             {
@@ -152,7 +155,9 @@ public sealed class ClusterDeploymentService(ClusterCatalog catalog, ClusterHost
                     || cluster.Update is { Phase: not ClusterUpdatePhase.Complete }
                     || cluster.PendingDeploymentHash is not null || cluster.PendingRestoreHash is not null)
                     throw new InvalidOperationException("Recovery requires goal Off, a new generation and a complete managed deployment.");
+                OperationStageProgress.Report(progress, 1, 2, "Verifying the stopped hosts and fencing the Gateway…");
                 await StopFencedAsync(cluster, ct);
+                OperationStageProgress.Report(progress, 2, 2, "Recording recovery for the stopped cluster…");
                 await operations.FenceGatewayOperationsForRestoreAsync(clusterId, ct, recovery: true);
                 var recovered = await catalog.RecordRecoveryAsync(cluster, generation, ct);
                 return new Admin.AdminEnvelope<HostContract.GatewaySpec>(Admin.AdminProtocol.Version, DateTimeOffset.UtcNow, recovered.Gateway!);
@@ -227,7 +232,7 @@ public sealed class ClusterDeploymentService(ClusterCatalog catalog, ClusterHost
     }
 
     public Task<ClusterOperation> RecoverGatewayAsync(string clusterId, string idempotencyKey, string actor,
-        CancellationToken token) => operations.ExecuteAsync(clusterId, "cluster.gateway.recover", idempotencyKey, actor,
+        CancellationToken token, IProgress<string>? progress = null) => operations.ExecuteAsync(clusterId, "cluster.gateway.recover", idempotencyKey, actor,
             new { clusterId }, async cancellation => await catalog.WithLifecycleAsync(clusterId, async cluster =>
             {
                 if (cluster.GoalState != DedicatedServerGoalState.Off || cluster.PendingDeploymentHash is not null
@@ -235,12 +240,14 @@ public sealed class ClusterDeploymentService(ClusterCatalog catalog, ClusterHost
                     throw new InvalidOperationException("Gateway recovery requires a managed deployment, goal Off and no incomplete activation.");
                 if (cluster.IsProvenStopped())
                     throw new InvalidOperationException("This deployment is proven stopped; use a normal start.");
+                OperationStageProgress.Report(progress, 1, 2, "Checking Gateway recovery on the host…");
                 var status = (await hosts.GetStatusAsync(cluster, cancellation)).Data;
                 var observed = status.Gateways?.SingleOrDefault(g => g.ClusterId == clusterId);
                 if (!status.GatewayStopFencing || observed?.Observed == HostContract.GatewayObservedState.UnmanagedConflict)
                     throw new InvalidOperationException("Gateway recovery requires a fenced Host without process conflicts.");
                 // Explicit operator authorization to restart only the recorded Gateway generation.
                 // Registry replays its WAL and retains any drain or shutdown in progress.
+                OperationStageProgress.Report(progress, 2, 2, "Recovering the recorded Gateway…");
                 var result = await hosts.ApplyGatewayAsync(cluster,
                     cluster.Gateway with { Goal = HostContract.GatewayGoal.On, StopFence = null }, cancellation);
                 return new Admin.AdminEnvelope<HostContract.GatewayStatus>(Admin.AdminProtocol.Version,
@@ -249,7 +256,7 @@ public sealed class ClusterDeploymentService(ClusterCatalog catalog, ClusterHost
 
     internal async Task<ClusterActiveRevision> ActivateCoreAsync(ClusterDefinition cluster,
         ClusterDeploymentRequest request, CancellationToken token, bool restore = false, bool dryRun = false, bool preflight = false, bool update = false,
-        bool supersede = false, bool dirtyShutdown = false)
+        bool supersede = false, bool dirtyShutdown = false, IProgress<string>? progress = null)
     {
         // dirtyShutdown: an update the operator started despite a recorded dirty shutdown; it fenced the Gateway stop
         // and starts the new deployment as a recovery start, so it needs no clean-Down proof.
@@ -307,6 +314,7 @@ public sealed class ClusterDeploymentService(ClusterCatalog catalog, ClusterHost
             target.HostCommandTokenEnvironmentVariable = host.TokenEnvironmentVariable;
             if ((await hosts.GetStatusAsync(target, token)).Data.HostId != host.HostId)
                 throw new InvalidDataException("Host endpoint identifies a different host.");
+            OperationStageProgress.Report(progress, 1, 3, $"Checking deployment on host {host.HostId} ({previews.Count + 1} of {hostIds.Length})…");
             var preview = (await hosts.PreviewDeploymentAsync(target, host.Activation, token, online: preflight)).Data;
             ValidateResult(preview, host, request, hostIds);
             previews.Add((host, target, preview));
@@ -323,6 +331,7 @@ public sealed class ClusterDeploymentService(ClusterCatalog catalog, ClusterHost
         var activated = new List<ClusterHostRevision>();
         foreach (var (host, target, _) in previews)
         {
+            OperationStageProgress.Report(progress, 2, 3, $"Activating host {host.HostId} ({activated.Count + 1} of {hostIds.Length})…");
             var result = (await hosts.ActivateDeploymentAsync(target, host.Activation, token)).Data;
             ValidateResult(result, host, request, hostIds);
             activated.Add(new(host.HostId, host.CommandUrl, host.TokenEnvironmentVariable, result));
@@ -334,6 +343,7 @@ public sealed class ClusterDeploymentService(ClusterCatalog catalog, ClusterHost
                 : cluster.PreviousDeployment?.Revision == request.Revision ? cluster.PreviousDeployment.Provenance : null;
         var active = new ClusterActiveRevision(request.Revision, activated.ToArray(), DateTimeOffset.UtcNow,
             ActivePackageVersion(cluster, request)) { Provenance = provenance };
+        OperationStageProgress.Report(progress, 3, 3, "Recording the active deployment…");
         await catalog.RecordActiveDeploymentAsync(cluster, active, token);
         return active;
     }
@@ -343,7 +353,7 @@ public sealed class ClusterDeploymentService(ClusterCatalog catalog, ClusterHost
     {
         if (prepared is not null && prepared.DeploymentRevision == revision
             && (prepared.ProfileSha256 is null || selected is null
-                || ClusterUpdatePreparationService.ProfileHash(selected) != prepared.ProfileSha256))
+                || !ClusterUpdatePreparationService.MatchesPreparedProfile(selected, prepared.ProfileSha256)))
             throw new InvalidOperationException("The selected profile changed or is unavailable. Stage it again before activation.");
     }
 

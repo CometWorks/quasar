@@ -140,7 +140,7 @@ public sealed class QuasarWorldTemplateCatalog : IDisposable
         private int _completed = -1;
         public void Report(WorldImportProgress value)
         {
-            if (_completed == value.CompletedFiles) return;
+            if (value.TotalFiles == 0 || _completed == value.CompletedFiles) return;
             _completed = value.CompletedFiles;
             target.Report(new(value.CompletedFiles, value.TotalFiles));
         }

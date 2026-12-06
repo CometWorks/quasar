@@ -82,13 +82,13 @@ test('an outage during an armed update shows update progress and reloads into th
     assert.equal(h.popup.title.textContent, 'Updating Quasar to 1.7.1.32');
 
     await h.tick(); // health still fails while the application is replaced
-    assert.match(h.popup.status.textContent, /^Waiting for the new release\./);
+    assert.match(h.popup.status.textContent, /^Stage 3 of 4 · Waiting for the new release\./);
     assert.deepEqual(steps(h.popup), ['done', 'done', 'active', 'todo']);
     assert.equal(h.window.location.href, 'https://quasar.test/panel/settings/updates');
 
     h.up = true; // the new release starts and passes its health check
     await h.tick();
-    assert.match(h.popup.status.textContent, /^Quasar is back\./);
+    assert.match(h.popup.status.textContent, /^Stage 4 of 4 · Quasar is back\./);
     assert.deepEqual(steps(h.popup), ['done', 'done', 'done', 'active']);
     h.window.location.href = '';
     await h.tick();

@@ -12,7 +12,7 @@
     {
         @if (component.State is ManagedRuntimeComponentState.Checking or ManagedRuntimeComponentState.Downloading or ManagedRuntimeComponentState.Installing)
         {
-            <QuasarOperationLoader @key="component.Component" Title="@component.DisplayName" Message="@component.Message" Percent="@((double?)component.Percent)" />
+            <RuntimeOperationProgress @key="component.Component" Component="component" />
         }
         else
         {

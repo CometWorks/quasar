@@ -23,18 +23,25 @@ namespace Quasar.Agent
         private const int DefaultLimit = 500;
         private const int MaxLimit = 2000;
 
-        public static EntityListResult Query(EntityListFilter filter, bool clusterMode = false)
+        public static EntityListResult Query(EntityListFilter filter, bool clusterMode = false) =>
+            Query(MyEntities.GetEntities(), filter, clusterMode);
+
+        internal static EntityListResult Query(IEnumerable<MyEntity> entities, EntityListFilter filter, bool clusterMode)
         {
             filter = filter ?? new EntityListFilter();
 
-            var entities = MyEntities.GetEntities();
-            var totalEntityCount = entities?.Count ?? 0;
+            var totalEntityCount = 0;
 
             var matches = new List<EntitySummary>();
             if (entities != null)
             {
                 foreach (var entity in entities)
                 {
+                    // Projectors and mods register preview objects alongside live world entities.
+                    if (entity == null || entity.IsPreview)
+                        continue;
+
+                    totalEntityCount++;
                     EntitySummary summary;
                     try
                     {

@@ -28,6 +28,8 @@ The **Lifecycle** panel on a cluster's **Overview** tab combines these values in
   manages. An observed-only cluster shows its state without controls.
 - The panel uses data the cluster page already reads every 5 seconds. It adds no new API.
 
+During a maintenance update the fleet and cluster overview display **Updating**. The Gateway can be offline during the planned stop and restart. Quasar tracks the update from its persisted phase and checks Gateway connectivity separately for live tabs. A successful update on a running cluster completes after Quasar verifies the new deployment is serving. A successful update on a cleanly stopped cluster leaves it stopped.
+
 ## States
 
 | State | When | Built from |

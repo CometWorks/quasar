@@ -11,6 +11,8 @@ public sealed record SaveClusterSettings(string DisplayName, int ShutdownGracePe
 public sealed record ClusterDefaultOffer(string ProfileId, bool Enable);
 public sealed record ClusterPluginConfig(string PluginId, string DisplayName, string ConfigType, string ConfigJson);
 public sealed record ClusterPluginTarget(string PluginId, string ConfigType);
+/// <summary>One search on a <c>[Lookup]</c> field of a cluster plugin's configuration, answered by a connected node.</summary>
+public sealed record ClusterPluginLookup(string PluginId, string ConfigType, string Source, string Query, int Limit);
 public sealed record ClusterContentView(bool Scheduled, bool Queued, DateTimeOffset? CheckedAt, ContentItem[] Items, string? InventoryError, string? CheckError);
 public sealed record ContentItem(string Kind, string Id, string Name, string? PinnedVersion, string? BaselineVersion, string? LatestVersion,
     DateTimeOffset? ObservedAt, string? Error, string? DetailsUrl, bool HasUpdate);

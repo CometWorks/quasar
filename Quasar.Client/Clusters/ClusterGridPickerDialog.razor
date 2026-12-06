@@ -1,0 +1,120 @@
+@using Quasar.Client.Operations
+@inject IJSRuntime JS
+@implements IDisposable
+
+<QuasarDialogFrame ShowClose="true">
+    <ChildContent>
+        <div class="quasar-layout quasar-gap-3">
+            <p class="quasar-text quasar-type-body2">Choose the grid that becomes the lobby station. Ships are converted to stations. Only grids loaded on responding nodes are listed.</p>
+            <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-fields quasar-gap-2">
+                <QuasarTextField StartIcon="@QuasarIcons.Search" @bind-Value="_search" Label="Search name, ID or owner" Immediate="true" style="min-width: 16rem;" />
+                <QuasarSelect T="string" @bind-Value="_kind" Label="Grid type" style="min-width: 10rem;">
+                    <QuasarSelectItem T="string" Value="@("All")">Stations and ships</QuasarSelectItem>
+                    <QuasarSelectItem T="string" Value="@("Station")">Stations</QuasarSelectItem>
+                    <QuasarSelectItem T="string" Value="@("Ship")">Ships</QuasarSelectItem>
+                </QuasarSelect>
+                <QuasarButton Variant="QuasarVariant.Text" StartIcon="@QuasarIcons.Refresh" Disabled="_loading" OnClick="LoadAsync">Refresh</QuasarButton>
+            </div>
+            @if (_error is not null) { <QuasarInlineNotice Severity="QuasarSeverity.Warning">@_error</QuasarInlineNotice> }
+            @if (_result is { } result && result.QueriedNodes < result.ExpectedNodes)
+            {
+                <QuasarInlineNotice Severity="QuasarSeverity.Info" Variant="QuasarInlineNoticeVariant.Text">@result.QueriedNodes of @result.ExpectedNodes nodes responded. Grids on the other nodes are missing.</QuasarInlineNotice>
+            }
+            @if (_loading)
+            {
+                <QuasarProgress Label="Loading grids" Indeterminate="true" />
+            }
+            else if (Shown.Count == 0)
+            {
+                <p class="quasar-text quasar-type-body1">@(_rows.Length == 0 ? "No loaded grids found." : "No grids match the current filter.")</p>
+            }
+            else
+            {
+                <QuasarTable T="EntitySummary" Items="Shown" Dense="true" Hover="true" FixedHeader="true" Height="50vh" RowsPerPage="25"
+                             NarrowLayout="QuasarTableNarrowLayout.Stack" Breakpoint="QuasarBreakpoint.Medium"
+                             OnRowMouseClick="@(args => Choose(args.Item))" RowClass="@((grid, _) => grid.EntityId == _chosen?.EntityId ? "entity-row-selectable quasar-row-selected" : "entity-row-selectable")">
+                    <HeaderContent>
+                        <QuasarTableColumn Title="Name" SortBy="new Func<EntitySummary, object>(e => e.Name)" />
+                        <QuasarTableColumn Title="Type" />
+                        <QuasarTableColumn Title="Blocks" SortBy="new Func<EntitySummary, object>(e => e.BlockCount ?? -1)" />
+                        <QuasarTableColumn Title="PCU" SortBy="new Func<EntitySummary, object>(e => e.Pcu ?? -1)" />
+                        <QuasarTableColumn Title="Owner" />
+                        <QuasarTableColumn Title="Node(s)" />
+                        <QuasarTableColumn Title="Position" />
+                        <QuasarTableColumn Title="Entity ID" />
+                    </HeaderContent>
+                    <RowTemplate>
+                        <QuasarTableCell Label="Name">
+                            @context.Name
+                            @if (context.EntityId == CurrentGridId) { <QuasarChip Size="QuasarSize.Small">Current lobby</QuasarChip> }
+                        </QuasarTableCell>
+                        <QuasarTableCell Label="Type"><QuasarChip Tone="@(IsStation(context) ? QuasarTone.Primary : QuasarTone.Warning)" Size="QuasarSize.Small">@context.Details</QuasarChip></QuasarTableCell>
+                        <QuasarTableCell Label="Blocks">@(context.BlockCount?.ToString() ?? "-")</QuasarTableCell>
+                        <QuasarTableCell Label="PCU">@(context.Pcu?.ToString() ?? "-")</QuasarTableCell>
+                        <QuasarTableCell Label="Owner">@(string.IsNullOrWhiteSpace(context.OwnerName) ? "-" : context.OwnerName)</QuasarTableCell>
+                        <QuasarTableCell Label="Node(s)">@(_nodes.GetValueOrDefault(context.EntityId) ?? "-")</QuasarTableCell>
+                        <QuasarTableCell Label="Position" Class="mono">@context.Position</QuasarTableCell>
+                        <QuasarTableCell Label="Entity ID" Class="mono">@context.EntityId</QuasarTableCell>
+                    </RowTemplate>
+                </QuasarTable>
+            }
+            @if (_chosen is { } chosen && !IsStation(chosen))
+            {
+                <QuasarInlineNotice Severity="QuasarSeverity.Info" Variant="QuasarInlineNoticeVariant.Text">@chosen.Name is a ship. It is converted to a station when it becomes the lobby.</QuasarInlineNotice>
+            }
+        </div>
+    </ChildContent>
+    <Actions>
+        <QuasarButton Variant="QuasarVariant.Text" OnClick="@(() => Dialog.Cancel())">Cancel</QuasarButton>
+        <QuasarButton Variant="QuasarVariant.Text" Tone="QuasarTone.Primary" Disabled="@(_chosen is null)" OnClick="@(() => Dialog.Close(QuasarDialogResult.Ok(_chosen!)))">Use this grid</QuasarButton>
+    </Actions>
+</QuasarDialogFrame>
+
+@code {
+    [CascadingParameter] private IQuasarDialogInstance Dialog { get; set; } = default!;
+    [Parameter, EditorRequired] public string UniqueName { get; set; } = "";
+    [Parameter] public long? CurrentGridId { get; set; }
+    private readonly CancellationTokenSource _lifetime = new();
+    private EntityQueryResult? _result;
+    private EntitySummary[] _rows = [];
+    private Dictionary<long, string> _nodes = [];
+    private EntitySummary? _chosen;
+    private string _search = "", _kind = "All";
+    private string? _error;
+    private bool _loading;
+
+    internal static bool IsStation(EntitySummary grid) => grid.SubType?.EndsWith("Static", StringComparison.Ordinal) == true;
+
+    private List<EntitySummary> Shown => _rows.Where(grid =>
+        (_kind == "All" || IsStation(grid) == (_kind == "Station"))
+        && (string.IsNullOrWhiteSpace(_search)
+            || grid.Name.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase)
+            || grid.OwnerName?.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase) == true
+            || grid.EntityId.ToString().Contains(_search.Trim(), StringComparison.Ordinal))).ToList();
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private void Choose(EntitySummary? grid)
+    {
+        if (grid is not null) _chosen = grid;
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _error = null;
+        try
+        {
+            _result = await JS.InvokeAsync<EntityQueryResult>("quasarSdk.readJson", _lifetime.Token,
+                "quasar.core", "entities.table", new { Key = "cluster:" + UniqueName, Type = "Grid" });
+            _rows = _result.Rows.Select(row => row.Entity).OrderBy(grid => grid.Name, StringComparer.OrdinalIgnoreCase).ToArray();
+            _nodes = _result.Rows.ToDictionary(row => row.Entity.EntityId, row => row.NodeLabel);
+            if (_chosen is { } chosen) _chosen = _rows.FirstOrDefault(grid => grid.EntityId == chosen.EntityId);
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+        catch (JSException error) { _error = error.Message; }
+        finally { _loading = false; }
+    }
+
+    public void Dispose() { _lifetime.Cancel(); _lifetime.Dispose(); }
+}

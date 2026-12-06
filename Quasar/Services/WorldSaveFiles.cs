@@ -3,7 +3,7 @@ using System.Xml;
 
 namespace Quasar.Services;
 
-public sealed record WorldImportProgress(string Phase, long Bytes, int CompletedFiles = 0, int TotalFiles = 0);
+public sealed record WorldImportProgress(string Phase, long Bytes, int CompletedFiles = 0, int TotalFiles = 0, int Stage = 0, int StageCount = 0);
 
 /// <summary>Owned, private world files. Disposal removes staging, never a published save.</summary>
 public sealed class StagedWorld : IDisposable
@@ -47,6 +47,7 @@ public static class WorldSaveFiles
             if (!Directory.Exists(source)) throw new InvalidOperationException("Source world folder not found.");
             if (Models.DedicatedServerPathResolver.IsPathWithinRoot(stagingParent, source))
                 throw new InvalidOperationException("The destination cannot be inside the source world.");
+            progress?.Report(new("Checking the world folder", 0, Stage: 1, StageCount: 3));
             ValidateWorld(source, cancellationToken);
             string root = CreateStagingRoot(stagingParent);
             try
@@ -60,7 +61,7 @@ public static class WorldSaveFiles
                 int totalFiles = paths.Count(item => !item.Directory);
                 int completed = 0;
                 long bytes = 0;
-                progress?.Report(new("Copying world", bytes, completed, totalFiles));
+                progress?.Report(new("Copying world", bytes, completed, totalFiles, 2, 3));
                 foreach (var item in paths)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
@@ -69,10 +70,11 @@ public static class WorldSaveFiles
                     await using var input = new FileStream(item.Source, FileMode.Open, FileAccess.Read, FileShare.Read);
                     await using var output = OpenPrivateFile(destination);
                     bytes += await CopyBoundedAsync(input, output, MaxWorldBytes - bytes,
-                        copied => progress?.Report(new("Copying world", bytes + copied, completed, totalFiles)), cancellationToken);
-                    progress?.Report(new("Copying world", bytes, ++completed, totalFiles));
+                        copied => progress?.Report(new("Copying world", bytes + copied, completed, totalFiles, 2, 3)), cancellationToken);
+                    progress?.Report(new("Copying world", bytes, ++completed, totalFiles, 2, 3));
                 }
                 cancellationToken.ThrowIfCancellationRequested();
+                progress?.Report(new("Validating the staged world", bytes, Stage: 3, StageCount: 3));
                 ValidateWorld(world, cancellationToken);
                 return new StagedWorld(root, world, Path.GetFileName(source));
 
@@ -106,7 +108,7 @@ public static class WorldSaveFiles
             string zipPath = Path.Combine(root, "upload.zip");
             await using (var output = OpenPrivateFile(zipPath))
                 await CopyBoundedAsync(input, output, MaxUploadBytes,
-                    bytes => progress?.Report(new("Uploading ZIP", bytes)), cancellationToken);
+                    bytes => progress?.Report(new("Uploading ZIP", bytes, Stage: 1, StageCount: 3)), cancellationToken);
             // ZIP enumeration and XML validation must not block the Blazor circuit.
             return await Task.Run(async () =>
             {
@@ -131,9 +133,10 @@ public static class WorldSaveFiles
                     string target = Path.Combine(world, relative.Replace('/', Path.DirectorySeparatorChar));
                     if (path.EndsWith('/')) { Directory.CreateDirectory(target); continue; }
                     bytes += await CopyZipEntryAsync(entry, zipInput, target, MaxWorldBytes - bytes,
-                        count => progress?.Report(new("Extracting ZIP", bytes + count)), cancellationToken);
+                        count => progress?.Report(new("Extracting ZIP", bytes + count, Stage: 2, StageCount: 3)), cancellationToken);
                 }
                 cancellationToken.ThrowIfCancellationRequested();
+                progress?.Report(new("Validating the staged world", bytes, Stage: 3, StageCount: 3));
                 ValidateWorld(world, cancellationToken);
                 return new StagedWorld(root, world, prefix.Length == 0 ? "Imported World" : prefix.TrimEnd('/').Split('/')[^1]);
             }, cancellationToken);

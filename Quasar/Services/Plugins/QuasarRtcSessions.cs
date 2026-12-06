@@ -125,6 +125,10 @@ public sealed class QuasarRtcSessions(QuasarBrowserSessions sessions, QuasarPeer
             using (ExecutionContext.SuppressFlow()) peer.Application = Task.Run(() => RunApplicationAsync(peer));
             await peer.Ready.Task.WaitAsync(peer.Token);
         }
+        catch (OperationCanceledException) when (peer.Token.IsCancellationRequested && !token.IsCancellationRequested)
+        {
+            throw new QuasarOperationException(404, "Direct session not found or expired.");
+        }
         finally { peer.ConfirmGate.Release(); }
     }
 

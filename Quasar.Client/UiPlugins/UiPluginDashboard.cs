@@ -11,7 +11,8 @@ public sealed record UiPluginDashboard(bool SafeMode, string MarkerPath, bool Ma
     QuasarDotNetSdkStatus Sdk, QuasarDotNetSdkInstallAvailability Availability, bool SdkInstalling, bool Windows, UiPluginInstallJob? LastInstall,
     UpdateNotice[]? CompanionRestartNotices = null);
 
-public sealed record UiPluginInstallJob(Guid Id, string Target, QuasarDotNetSdkInstallResult? Result);
+public sealed record UiPluginInstallJob(Guid Id, string Target, QuasarDotNetSdkInstallResult? Result,
+    int Stage = 0, int StageCount = 0, string? Message = null);
 
 public sealed record NavDetails(string Text, string Href, string Zone, int Order, string? Policy);
 public sealed record ExtensionDetails(string TargetKey, string Mode, string Component, int Priority, string PluginId, string? Policy);

@@ -829,10 +829,10 @@ html.quasar-dialog-open {
 
 /* The native dialog element is a flex column: a fixed header, a scrollable
    body, and a fixed footer. Plugins can use these classes without any extra
-   stylesheet import. */
+   stylesheet import. Keep the browser's fixed modal positioning so focusing
+   the dialog leaves the page scroll position in place. */
 .quasar-dialog {
     --quasar-dialog-padding-inline: 24px;
-    position: relative;
     display: flex;
     flex-direction: column;
     width: fit-content;
@@ -2420,3 +2420,439 @@ path.quasar-lifecycle-edge-next { stroke: var(--quasar-palette-primary); stroke-
     border-top-width: 1px;
     border-right-width: 1px;
 }
+
+/* A2 page-parity forms: fields, inputs, adornments, messages, the form,
+   checkbox, switch, radio and choice controls. Values come from the palette. */
+
+/* Native form fields (QuasarTextField, QuasarNumberField, QuasarSelect and the
+   choice controls). These rules are the fields' own; they do not depend on the
+   older .quasar-field styling used by hand-written markup. */
+.quasar-input {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    font-size: 11px;
+    color: var(--quasar-palette-text-secondary);
+}
+
+/* A slider is a .quasar-input too, but its range input draws its own track and must not get a text box's border. */
+.quasar-input input:not([type="checkbox"], [type="radio"], [type="range"]),
+.quasar-input select {
+    width: 100%;
+    min-width: 0;
+    min-height: 32px;
+    padding: 6px 9px;
+    font: inherit;
+    font-size: 12px;
+    border: 1px solid var(--quasar-palette-lines-inputs);
+    border-radius: 4px;
+    background: var(--quasar-palette-surface);
+    color: var(--quasar-palette-text-primary);
+}
+
+.quasar-input textarea {
+    width: 100%;
+    min-width: 0;
+    padding: 8px 10px;
+    font: inherit;
+    font-size: 12px;
+    border: 1px solid var(--quasar-palette-lines-inputs);
+    border-radius: 4px;
+    background: var(--quasar-palette-background);
+    color: var(--quasar-palette-text-primary);
+    resize: vertical;
+}
+
+.quasar-input :is(input, select, textarea):focus-visible {
+    outline: 2px solid var(--quasar-palette-primary);
+    outline-offset: 1px;
+}
+
+.quasar-input :is(input, select, textarea):disabled { opacity: .6; cursor: default; }
+
+/* label.quasar-input-label outranks the older ".quasar-fields label" rule, so a
+   field keeps its own layout when a page places it in that container. */
+.quasar-input-label,
+label.quasar-input-label {
+    display: inline-flex;
+    flex-direction: row;
+    align-items: baseline;
+    gap: 3px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--quasar-palette-text-primary);
+}
+
+.quasar-input-required { color: var(--quasar-palette-error); }
+
+.quasar-input-reserve { min-height: 17px; }
+
+.quasar-input-hint {
+    display: block;
+    font-size: 10px;
+    line-height: 1.5;
+    color: var(--quasar-palette-text-secondary);
+}
+
+.quasar-input-error {
+    display: block;
+    font-size: 11px;
+    line-height: 1.5;
+    color: var(--quasar-palette-error);
+}
+
+.quasar-input-errors {
+    margin: 0;
+    padding-left: 16px;
+    font-size: 11px;
+    line-height: 1.5;
+    color: var(--quasar-palette-error);
+}
+
+.quasar-input.is-invalid :is(input, select, textarea) { border-color: var(--quasar-palette-error); }
+.quasar-input.is-validating :is(input, select, textarea) { border-color: var(--quasar-palette-info); }
+.quasar-input[aria-busy="true"] { cursor: progress; }
+
+/* Field adornments: an icon before or after the input, and a clear button.
+   The wrapper exists only when a field uses one of them. */
+.quasar-input-control {
+    position: relative;
+    display: flex;
+    align-items: center;
+    min-width: 0;
+}
+
+.quasar-input-control.has-start input:not([type="checkbox"], [type="radio"]) { padding-inline-start: 32px; }
+.quasar-input-control.has-end input:not([type="checkbox"], [type="radio"]) { padding-inline-end: 32px; }
+.quasar-input-control.has-end-pair input:not([type="checkbox"], [type="radio"]) { padding-inline-end: 58px; }
+
+.quasar-input-adornment,
+.quasar-input-action {
+    position: absolute;
+    top: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    transform: translateY(-50%);
+    color: var(--quasar-palette-text-secondary);
+}
+
+.quasar-input-adornment .quasar-icon,
+.quasar-input-action .quasar-icon { width: 16px; height: 16px; }
+
+.quasar-input-adornment.is-start { inset-inline-start: 6px; pointer-events: none; }
+.quasar-input-adornment.is-end,
+.quasar-input-action.is-end { inset-inline-end: 6px; }
+.quasar-input-adornment.is-end { pointer-events: none; }
+.quasar-input-action.is-clear { inset-inline-end: 6px; }
+.quasar-input-control.has-end-pair .quasar-input-action.is-clear { inset-inline-end: 32px; }
+
+.quasar-input-action {
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    cursor: pointer;
+}
+
+.quasar-input-action:hover:not(:disabled) {
+    background: var(--quasar-palette-hover-background);
+    color: var(--quasar-palette-hover-contrast-text);
+}
+
+.quasar-input-action:focus-visible {
+    outline: 2px solid var(--quasar-palette-primary);
+    outline-offset: 1px;
+}
+
+.quasar-input-action:disabled { opacity: .5; cursor: default; }
+
+.quasar-form { display: grid; gap: 12px; min-width: 0; }
+/* The status region for form messages that are not errors is always in the page, because a live region that appears together with
+   its text is often not announced. While it holds no message it is taken out of the layout (so it adds no grid gap) but stays a real
+   box, which keeps it in the accessibility tree; display: contents can drop it from there in some browsers. */
+.quasar-form-live:not(:has(*)) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+}
+
+.quasar-form-errors {
+    padding: 10px 12px;
+    border: 1px solid var(--quasar-palette-lines-default);
+    border-left: 3px solid var(--quasar-palette-lines-default);
+    border-radius: 4px;
+    background: var(--quasar-palette-surface);
+    color: inherit;
+    font-size: 11px;
+    line-height: 1.5;
+}
+
+/* Only the alert box, which holds an error, is drawn in the error colour; the status box holds warnings, notes and
+   confirmations, whose lines carry their own colour. */
+.quasar-form-errors[role="alert"] {
+    border-color: var(--quasar-palette-error);
+    color: var(--quasar-palette-error);
+}
+
+.quasar-form-errors p, .quasar-form-errors ul { margin: 0; }
+.quasar-form-errors ul { padding-left: 16px; }
+
+
+/* Checkbox and switch */
+.quasar-choice-label { min-width: 0; overflow-wrap: anywhere; }
+.quasar-checkbox { align-items: flex-start; }
+.quasar-checkbox input, .quasar-radio input { margin-top: 2px; }
+
+.quasar-switch { position: relative; padding-inline-start: 44px; min-height: 22px; align-items: center; }
+.quasar-choice.quasar-switch input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+
+.quasar-switch-track {
+    position: absolute;
+    inset-inline-start: 0;
+    top: 50%;
+    width: 36px;
+    height: 20px;
+    margin-top: -10px;
+    border-radius: 10px;
+    background: var(--quasar-palette-lines-default);
+    transition: background .15s;
+}
+
+.quasar-switch-track::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    inset-inline-start: 2px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: var(--quasar-palette-surface);
+    box-shadow: 0 1px 3px #0003;
+    transition: transform .15s;
+}
+
+.quasar-switch input:checked + .quasar-switch-track { background: var(--quasar-palette-primary); }
+.quasar-switch input:checked + .quasar-switch-track::after { transform: translateX(16px); }
+.quasar-switch input:checked + .quasar-switch-track:dir(rtl)::after { transform: translateX(-16px); }
+.quasar-switch input:focus-visible + .quasar-switch-track { outline: 2px solid var(--quasar-palette-primary); outline-offset: 2px; }
+.quasar-switch input:disabled + .quasar-switch-track { opacity: .5; }
+.quasar-radio { min-height: 24px; }
+
+/* The element-qualified selectors outrank the older ".quasar-fields label" and
+   ".quasar-fields input" rules, so a choice control keeps its own layout and its
+   native look when a page places it in that container. */
+.quasar-choice,
+label.quasar-choice {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--quasar-palette-text-primary);
+}
+
+.quasar-choice input,
+label.quasar-choice input {
+    all: revert;
+    accent-color: var(--quasar-palette-primary);
+}
+
+.quasar-radio-group { border: 0; padding: 0; margin: 0; min-width: 0; }
+.quasar-radio-group:disabled { opacity: .7; }
+
+/* A2 form messages, summary, field extras and choice tones/placement. */
+
+/* Text field extras */
+.quasar-input-counter { display: block; margin-top: 4px; text-align: end; font-size: 11px; color: var(--quasar-palette-text-secondary, inherit); font-variant-numeric: tabular-nums; }
+textarea.quasar-input-autogrow { min-height: 3lh; }
+/* A browser that sizes the box to its text (field-sizing) needs no resize handle; one that does not keeps the handle. */
+@supports (field-sizing: content) {
+    textarea.quasar-input-autogrow { field-sizing: content; max-height: calc(var(--quasar-input-max-lines, 1000) * 1lh + 1.5em); resize: none; }
+}
+
+/* Form summary */
+.quasar-form-summary { margin-bottom: 12px; padding: 10px 14px; border: 1px solid var(--quasar-palette-error); border-left-width: 3px; border-radius: 4px; background: color-mix(in srgb, var(--quasar-palette-error) 8%, var(--quasar-palette-surface)); font-size: 12px; }
+.quasar-form-summary p { margin: 0 0 6px; font-weight: 600; }
+.quasar-form-summary ul { margin: 0; padding-left: 18px; }
+.quasar-form-summary-link { padding: 0; border: 0; background: none; color: var(--quasar-palette-primary); font: inherit; text-align: start; text-decoration: underline; cursor: pointer; }
+
+/* Field and form messages with a severity. Every part can be restyled with a token; the fallback is today's look. */
+.quasar-input-message {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--quasar-message-gap, 6px);
+    padding: var(--quasar-message-padding, 0);
+    border: var(--quasar-message-border-width, 0) solid var(--quasar-message-border-color, transparent);
+    border-radius: var(--quasar-message-radius, 4px);
+    background: var(--quasar-message-background, transparent);
+    font-size: var(--quasar-message-font-size, 11px);
+    line-height: 1.5;
+    color: var(--quasar-message-color, var(--quasar-palette-text-secondary));
+}
+
+.quasar-input-message.is-error {
+    color: var(--quasar-message-error-color, var(--quasar-palette-error));
+    background: var(--quasar-message-error-background, var(--quasar-message-background, transparent));
+    border-color: var(--quasar-message-error-border-color, var(--quasar-message-border-color, transparent));
+}
+
+.quasar-input-message.is-warning {
+    color: var(--quasar-message-warning-color, var(--quasar-palette-warning));
+    background: var(--quasar-message-warning-background, var(--quasar-message-background, transparent));
+    border-color: var(--quasar-message-warning-border-color, var(--quasar-message-border-color, transparent));
+}
+
+.quasar-input-message.is-info {
+    color: var(--quasar-message-info-color, var(--quasar-palette-info));
+    background: var(--quasar-message-info-background, var(--quasar-message-background, transparent));
+    border-color: var(--quasar-message-info-border-color, var(--quasar-message-border-color, transparent));
+}
+
+.quasar-input-message.is-success {
+    color: var(--quasar-message-success-color, var(--quasar-palette-success));
+    background: var(--quasar-message-success-background, var(--quasar-message-background, transparent));
+    border-color: var(--quasar-message-success-border-color, var(--quasar-message-border-color, transparent));
+}
+
+/* The icon is drawn from an image token with a mask, so a theme swaps it with one variable. It is decoration: the
+   severity reaches assistive technology through the label. Set --quasar-message-icon-display: none to hide it. */
+.quasar-message-icon {
+    display: var(--quasar-message-icon-display, block);
+    flex: 0 0 auto;
+    width: var(--quasar-message-icon-size, 14px);
+    height: var(--quasar-message-icon-size, 14px);
+    margin-block-start: var(--quasar-message-icon-offset, 1px);
+    background-color: currentColor;
+    -webkit-mask-image: var(--quasar-message-icon-image);
+    mask-image: var(--quasar-message-icon-image);
+    -webkit-mask-repeat: no-repeat;
+    mask-repeat: no-repeat;
+    -webkit-mask-position: center;
+    mask-position: center;
+    -webkit-mask-size: contain;
+    mask-size: contain;
+}
+
+.quasar-input-message.is-error .quasar-message-icon {
+    --quasar-message-icon-image: var(--quasar-message-error-icon, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z'/%3E%3C/svg%3E"));
+}
+
+.quasar-input-message.is-warning .quasar-message-icon {
+    --quasar-message-icon-image: var(--quasar-message-warning-icon, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z'/%3E%3C/svg%3E"));
+}
+
+.quasar-input-message.is-info .quasar-message-icon {
+    --quasar-message-icon-image: var(--quasar-message-info-icon, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z'/%3E%3C/svg%3E"));
+}
+
+.quasar-input-message.is-success .quasar-message-icon {
+    --quasar-message-icon-image: var(--quasar-message-success-icon, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z'/%3E%3C/svg%3E"));
+}
+
+.quasar-input-message.is-normal .quasar-message-icon { display: none; }
+@media (forced-colors: active) {
+    .quasar-message-icon { forced-color-adjust: none; background-color: CanvasText; }
+}
+
+/* The hidden word before the text (for example "Warning:"). It is in the page for screen readers. A theme shows it by
+   setting the position, size, margin and clip tokens back to their visible values. */
+.quasar-message-label {
+    position: var(--quasar-message-label-position, absolute);
+    width: var(--quasar-message-label-width, 1px);
+    height: var(--quasar-message-label-height, 1px);
+    margin: var(--quasar-message-label-margin, -1px);
+    overflow: hidden;
+    clip-path: var(--quasar-message-label-clip, inset(50%));
+    white-space: nowrap;
+    font-weight: var(--quasar-message-label-weight, 600);
+}
+
+.quasar-message-text { min-width: 0; overflow-wrap: anywhere; white-space: pre-line; }
+
+/* A list of messages: the icon takes the place of the bullet. */
+.quasar-input-errors:has(> .quasar-input-message) {
+    margin: 0;
+    padding-inline-start: 0;
+    list-style: none;
+}
+
+/* A field that holds a warning, a note or a success message but no error. */
+.quasar-input.has-warning :is(input, select, textarea) { border-color: var(--quasar-field-warning-border-color, var(--quasar-palette-warning)); }
+.quasar-input.has-info :is(input, select, textarea) { border-color: var(--quasar-field-info-border-color, var(--quasar-palette-info)); }
+.quasar-input.has-success :is(input, select, textarea) { border-color: var(--quasar-field-success-border-color, var(--quasar-palette-success)); }
+
+/* Form-level messages that are not errors. */
+.quasar-form-errors .is-warning { color: var(--quasar-message-warning-color, var(--quasar-palette-warning)); }
+.quasar-form-errors .is-info { color: var(--quasar-message-info-color, var(--quasar-palette-info)); }
+.quasar-form-errors .is-success { color: var(--quasar-message-success-color, var(--quasar-palette-success)); }
+
+/* Section tone: sets only --quasar-accent, never a text colour. Controls without a colour of their own use it. */
+.quasar-section-tone-primary { --quasar-accent: var(--quasar-palette-primary); }
+.quasar-section-tone-secondary { --quasar-accent: var(--quasar-palette-secondary); }
+.quasar-section-tone-info { --quasar-accent: var(--quasar-palette-info); }
+.quasar-section-tone-success { --quasar-accent: var(--quasar-palette-success); }
+.quasar-section-tone-warning { --quasar-accent: var(--quasar-palette-warning); }
+.quasar-section-tone-error { --quasar-accent: var(--quasar-palette-error); }
+
+/* Each control owns its colour token, --quasar-<control>-color. The lookup order is the control, then the section
+   (--quasar-accent), then the primary colour. */
+.quasar-checkbox-tone-primary { --quasar-checkbox-color: var(--quasar-palette-primary); }
+.quasar-checkbox-tone-secondary { --quasar-checkbox-color: var(--quasar-palette-secondary); }
+.quasar-checkbox-tone-info { --quasar-checkbox-color: var(--quasar-palette-info); }
+.quasar-checkbox-tone-success { --quasar-checkbox-color: var(--quasar-palette-success); }
+.quasar-checkbox-tone-warning { --quasar-checkbox-color: var(--quasar-palette-warning); }
+.quasar-checkbox-tone-error { --quasar-checkbox-color: var(--quasar-palette-error); }
+.quasar-radio-tone-primary { --quasar-radio-color: var(--quasar-palette-primary); }
+.quasar-radio-tone-secondary { --quasar-radio-color: var(--quasar-palette-secondary); }
+.quasar-radio-tone-info { --quasar-radio-color: var(--quasar-palette-info); }
+.quasar-radio-tone-success { --quasar-radio-color: var(--quasar-palette-success); }
+.quasar-radio-tone-warning { --quasar-radio-color: var(--quasar-palette-warning); }
+.quasar-radio-tone-error { --quasar-radio-color: var(--quasar-palette-error); }
+.quasar-switch-tone-primary { --quasar-switch-color: var(--quasar-palette-primary); }
+.quasar-switch-tone-secondary { --quasar-switch-color: var(--quasar-palette-secondary); }
+.quasar-switch-tone-info { --quasar-switch-color: var(--quasar-palette-info); }
+.quasar-switch-tone-success { --quasar-switch-color: var(--quasar-palette-success); }
+.quasar-switch-tone-warning { --quasar-switch-color: var(--quasar-palette-warning); }
+.quasar-switch-tone-error { --quasar-switch-color: var(--quasar-palette-error); }
+.quasar-progress-tone-primary { --quasar-progress-color: var(--quasar-palette-primary); }
+.quasar-progress-tone-secondary { --quasar-progress-color: var(--quasar-palette-secondary); }
+.quasar-progress-tone-info { --quasar-progress-color: var(--quasar-palette-info); }
+.quasar-progress-tone-success { --quasar-progress-color: var(--quasar-palette-success); }
+.quasar-progress-tone-warning { --quasar-progress-color: var(--quasar-palette-warning); }
+.quasar-progress-tone-error { --quasar-progress-color: var(--quasar-palette-error); }
+
+label.quasar-choice.quasar-checkbox input { accent-color: var(--quasar-checkbox-color, var(--quasar-accent, var(--quasar-palette-primary))); }
+label.quasar-choice.quasar-radio input { accent-color: var(--quasar-radio-color, var(--quasar-accent, var(--quasar-palette-primary))); }
+.quasar-switch input:checked + .quasar-switch-track { background: var(--quasar-switch-color, var(--quasar-accent, var(--quasar-palette-primary))); }
+.quasar-switch input:focus-visible + .quasar-switch-track { outline: var(--quasar-focus-width, 2px) solid var(--quasar-switch-color, var(--quasar-accent, var(--quasar-palette-primary))); outline-offset: var(--quasar-focus-offset, 2px); }
+
+/* A switch is drawn with fills and a shadow only: give the track a border, and show on and off with Highlight and the thumb.
+   These rules follow the tone rules above, which set the same track background and focus outline with the same specificity;
+   they come after so the system colours win in forced-colours mode. */
+@media (forced-colors: active) {
+    .quasar-switch-track { forced-color-adjust: none; border: 1px solid ButtonText; background: Canvas; }
+    .quasar-switch-track::after { background: ButtonText; box-shadow: none; }
+    .quasar-switch input:checked + .quasar-switch-track { background: Highlight; border-color: Highlight; }
+    .quasar-switch input:checked + .quasar-switch-track::after { background: HighlightText; }
+    .quasar-switch input:focus-visible + .quasar-switch-track { outline-color: Highlight; }
+}
+
+/* Label placement. Logical, and done with order and flex direction, so the markup order (control, then label) never changes. */
+label.quasar-choice.is-full-width { width: 100%; box-sizing: border-box; }
+label.quasar-choice.is-label-start > input { order: 1; }
+label.quasar-choice.is-label-start.is-full-width { justify-content: space-between; }
+label.quasar-choice.is-label-top, label.quasar-choice.is-label-bottom { flex-direction: column; align-items: flex-start; }
+label.quasar-choice.is-label-top > input { order: 1; }
+
+/* The switch draws its track absolutely: move the track to the end, or give it back to the flow. */
+label.quasar-choice.quasar-switch.is-label-start { padding-inline: 0 var(--quasar-switch-track-space, 44px); }
+label.quasar-choice.quasar-switch.is-label-start > .quasar-switch-track { inset-inline-start: auto; inset-inline-end: 0; }
+label.quasar-choice.quasar-switch.is-label-top, label.quasar-choice.quasar-switch.is-label-bottom { padding-inline: 0; }
+label.quasar-choice.quasar-switch.is-label-top > .quasar-switch-track, label.quasar-choice.quasar-switch.is-label-bottom > .quasar-switch-track { position: relative; inset: auto; margin: 0; flex: 0 0 auto; }

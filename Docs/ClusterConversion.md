@@ -86,9 +86,10 @@ backup; they are not automatically merged into standalone plugin storage.
 **Convert to cluster**, **Back up and convert**, or **Resume conversion** becomes a loader as soon as it is clicked, before permission
 checks and validation. Errors appear beside the conversion controls, and failed
 attempts restore the button. A running attempt cannot be submitted again.
-While conversion runs, its loader shows the current phase and elapsed time. It
-does not estimate a percentage from elapsed time. After 30 seconds it explains
-that the operation is still running.
+The loader shows the current activity and elapsed time. Its bar advances through
+eight stages when converting to a cluster and four when converting to a standalone
+server. A completed conversion shows a full bar. An interrupted attempt keeps
+the stage it reached.
 
 The page shows progress and places a conversion UUID in its URL. Reopen that URL to
 resume an unfinished immutable request and its generated placement. Completed conversions

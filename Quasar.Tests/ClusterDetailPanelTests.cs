@@ -62,6 +62,13 @@ public sealed class ClusterDetailPanelTests
             if (goal == DedicatedServerGoalState.On)
             {
                 Assert.DoesNotContain("AtRisk", panel.Markup);
+                var clusterView = BrowserClusterFixture.Dashboard(fixture.Cluster);
+                panel.Render(p => p.Add(c => c.Cluster, clusterView with { UpdatePhase = "Activating", GoalOn = false })
+                    .Add(c => c.Runtime, runtime with { Status = null, Capabilities = null, ReconcileState = "ConfigurationRequired" }));
+                Assert.Equal("Updating · Activating", panel.Find(".quasar-detail-metric h2").TextContent);
+                Assert.DoesNotContain("Recovery required", panel.Markup);
+                panel.Render(p => p.Add(c => c.Cluster, clusterView).Add(c => c.Runtime, runtime));
+                Assert.Equal(runtime.Status!.Phase.ToString(), panel.Find(".quasar-detail-metric h2").TextContent);
             }
             handler.Recovery = handler.Recovery with { State = RecoveryReadinessState.Ready,
                 LatestPoint = new("save-1", RecoveryConsistency.CutConsistent, 42) };

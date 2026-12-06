@@ -148,7 +148,8 @@ public static class QuasarConversionDashboardOperations
         var id = source.Id!.Value;
         var state = caller.Services.GetRequiredService<ClusterConversionService>().GetStatus(id);
         var running = caller.Services.GetRequiredService<DashboardConversionJobs>().IsRunning(id);
-        return new(state?.Phase ?? "Preparing conversion", state?.Destination, state?.Error, running);
+        return new(state?.Phase ?? "Preparing conversion", state?.Destination, state?.Error, running,
+            state?.Stage ?? 0, ClusterConversionStatus.StageCount(source.Server is null ? "to-server" : "to-cluster"));
     }
 }
 

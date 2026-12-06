@@ -408,7 +408,7 @@ public sealed class ClusterCreateTests : IDisposable
         var queuedClick = button.Instance.OnClick;
         var clicking = button.Find("button").ClickAsync();
 
-        await page.WaitForAssertionAsync(() => Assert.Single(page.FindAll("section[aria-busy]")));
+        await page.WaitForAssertionAsync(() => Assert.Single(page.FindAll("[aria-busy=true]")));
         Assert.Equal("true", page.Find("[aria-busy]").GetAttribute("aria-busy"));
         Assert.DoesNotContain(page.FindComponents<QuasarButton>(), b => b.Markup.Contains("Convert to cluster"));
         Assert.DoesNotContain(page.FindComponents<QuasarInlineNotice>(), a => a.Instance.Severity == QuasarSeverity.Warning);
@@ -420,7 +420,7 @@ public sealed class ClusterCreateTests : IDisposable
         authorization.Result.SetResult(permitted ? AuthorizationResult.Success() : AuthorizationResult.Failed());
         await clicking;
 
-        Assert.Empty(page.FindAll("section[aria-busy]"));
+        Assert.Empty(page.FindAll("[aria-busy=true]"));
         Assert.Contains(permitted ? "Source server was not found" : "You do not have permission",
             page.Find("[role=alert]").TextContent);
         Assert.False(page.FindComponents<QuasarButton>().Single(b => b.Markup.Contains("Resume conversion")).Instance.Disabled);

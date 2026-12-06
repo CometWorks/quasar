@@ -33,7 +33,10 @@ public sealed record ClusterToServerRequest(Guid Id, string UniqueName, string D
 public sealed record ClusterConversionReview(string SourceRevision, string ProfileName, string[] Plugins,
     DateTimeOffset? PluginConfigurationCapturedAt, int ConfigurablePlugins, string[] Warnings);
 public sealed record ClusterConversionStatus(Guid Id, string Cluster, string Direction, string Phase, string? Destination,
-    string? Error, DateTimeOffset UpdatedAt);
+    string? Error, DateTimeOffset UpdatedAt, int Stage = 0)
+{
+    internal static int StageCount(string direction) => direction == "to-cluster" ? 8 : 4;
+}
 
 /// <summary>Copy-based offline conversion. Source lifecycle locks cover snapshot and destination publication.</summary>
 public sealed class ClusterConversionService(ClusterCatalog clusters, DedicatedServerCatalog servers,
@@ -119,7 +122,7 @@ public sealed class ClusterConversionService(ClusterCatalog clusters, DedicatedS
                 if (request.CreateCluster)
                     await setup.CreateConversionTargetAsync(clusterId, source.DisplayName, ct);
                 RequireEmptyOrResuming(clusters.GetCluster(clusterId) ?? throw new KeyNotFoundException("Cluster was not found."), request.Id);
-                await StageAsync(request.Id, clusterId, "to-cluster", "Saving and stopping the source server", ct);
+                await StageAsync(request.Id, clusterId, "to-cluster", 1, "Saving and stopping the source server", ct);
                 using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 deadline.CancelAfter(TimeSpan.FromMinutes(5));
                 // StopServerAsync marks the process Stopping before its first await. Do that before
@@ -142,6 +145,7 @@ public sealed class ClusterConversionService(ClusterCatalog clusters, DedicatedS
                 string activationReceipt = Path.Combine(Workspace(request.Id), "activation.json");
                 if (File.Exists(activationReceipt))
                 {
+                    await StageAsync(request.Id, clusterId, "to-cluster", 8, "Activating the stopped destination", ct);
                     var resume = JsonSerializer.Deserialize<ClusterDeploymentRequest>(await File.ReadAllBytesAsync(activationReceipt, ct), Json)!;
                     RequireStopped(servers.GetServer(request.Server) ?? throw new InvalidOperationException("Source server was removed."));
                     if (cluster.ActiveDeployment?.Revision != resume.Revision)
@@ -164,7 +168,7 @@ public sealed class ClusterConversionService(ClusterCatalog clusters, DedicatedS
                         if (reviewed.Warnings.Length != 0) throw new InvalidOperationException(string.Join(" ", reviewed.Warnings));
                         var preparedRequest = await setup!.PrepareConversionAsync(cluster, stopped, profiles.GetProfile(stopped.ConfigProfileId)!,
                             request.Id, reviewed.SourceRevision, Workspace(request.Id),
-                            phase => StageAsync(request.Id, clusterId, "to-cluster", phase, ct), ct);
+                            phase => StageAsync(request.Id, clusterId, "to-cluster", 2, phase, ct), ct);
                         await WriteAsync(plan, preparedRequest, ct);
                     }
                     request = JsonSerializer.Deserialize<ServerToClusterRequest>(await File.ReadAllBytesAsync(plan, ct), Json)!;
@@ -182,12 +186,12 @@ public sealed class ClusterConversionService(ClusterCatalog clusters, DedicatedS
                 ValidateAdmission(profile);
                 var snapshot = pluginConfigs.GetLastKnownConfigsForServer(source.UniqueName);
                 string work = Workspace(request.Id);
-                await StageAsync(request.Id, clusterId, "to-cluster", "Verifying release and dependencies", ct);
+                await StageAsync(request.Id, clusterId, "to-cluster", 3, "Verifying release and dependencies", ct);
                 var installation = await InstallationAsync(cluster, work, ct);
                 VerifyPluginSelection(profile, installation.Directory);
                 if (request.HotSpares > 0)
                     ClusterDeploymentFiles.RequireHotSpares(Path.Combine(installation.Directory, "Package"));
-                await StageAsync(request.Id, clusterId, "to-cluster", "Backing up the stopped source", ct);
+                await StageAsync(request.Id, clusterId, "to-cluster", 4, "Backing up the stopped source", ct);
                 string backupReceipt = Path.Combine(work, "source-backups.json");
                 if (!File.Exists(backupReceipt))
                 {
@@ -197,28 +201,30 @@ public sealed class ClusterConversionService(ClusterCatalog clusters, DedicatedS
                 }
                 string seed = Path.Combine(work, "source-world");
                 await ClusterWorldFiles.CopyAsync(source.GetWorldSavePath(), seed, ct);
+                profile.ClusterProfile = true; // Configure the destination copy before staging its world.
+                QuasarClusterProfileRules.EnsureRequiredMod(profile);
                 string effective = Path.Combine(work, "effective-world");
                 if (!Directory.Exists(effective)) await ClusterWorldFiles.CopyAsync(seed, effective, ct);
                 await WorldSandboxConfigEditor.WriteProfileAsync(Path.Combine(effective, "Sandbox.sbc"), profile, source.InGameWorldName, ct, clusterNode: true);
                 if (File.Exists(Path.Combine(effective, "Sandbox_config.sbc")))
                     await WorldSandboxConfigEditor.WriteProfileAsync(Path.Combine(effective, "Sandbox_config.sbc"), profile, source.InGameWorldName, ct, clusterNode: true);
-                await StageAsync(request.Id, clusterId, "to-cluster", "Converting the world", ct);
+                await StageAsync(request.Id, clusterId, "to-cluster", 5, "Converting the world", ct);
                 string converted = Path.Combine(work, "split-world");
                 await ConvertOnceAsync(installation.Directory, "to-split", effective, converted, [], ct);
                 string worldArchivePath = Path.Combine(work, "split-world.tar");
                 string worldHash = await ClusterWorldFiles.PackAsync(converted, worldArchivePath, ct);
                 // The packaged generator refuses a world whose mods have no verified payload: stage them as guided
-                // setup does, MagnetarMod included even when the profile has no mods.
+                // setup does.
                 string modWork = Path.Combine(work, "mod-stage"), modArchive = Path.Combine(modWork, "mods.tar");
                 ClusterSetupService.DeleteModStage(work);
-                await StageAsync(request.Id, clusterId, "to-cluster", "Staging the profile's Workshop mods", ct);
+                await StageAsync(request.Id, clusterId, "to-cluster", 6, "Staging the profile's Workshop mods", ct);
                 Directory.CreateDirectory(modWork); ClusterWorldFiles.Private(modWork);
                 var mods = await modStager.StageProfileAsync(profile, modWork, ct, null);
                 string modHash = await ClusterWorldFiles.PackAsync(mods.Directory, modArchive, ct, requireCheckpoint: false);
                 string installationArchive = Path.Combine(work, "installation.tar");
                 using (var output = new FileStream(installationArchive, FileMode.Create))
                     await ClusterDeploymentFiles.ExportAsync(installation.Directory, output, ct);
-                await StageAsync(request.Id, clusterId, "to-cluster", "Distributing verified inputs to Hosts", ct);
+                await StageAsync(request.Id, clusterId, "to-cluster", 7, "Distributing verified inputs to Hosts", ct);
                 var preparationHosts = new List<ClusterPreparationHost>();
                 var paths = new Dictionary<string, HostContract.HostConversionPaths>();
                 foreach (var host in request.Hosts)
@@ -241,7 +247,7 @@ public sealed class ClusterConversionService(ClusterCatalog clusters, DedicatedS
                     Path.Combine(modWork, "profile-patch"), mods.Profile, source.InGameWorldName, ct));
                 string specification = withMods.ToJsonString(Json);
                 var preparation = new ClusterPreparationRequest(installation.InputsSha256, specification, cluster.GatewayUrl, preparationHosts.ToArray());
-                await StageAsync(request.Id, clusterId, "to-cluster", "Preparing and validating the destination", ct);
+                await StageAsync(request.Id, clusterId, "to-cluster", 8, "Preparing and validating the destination", ct);
                 // Preparation owns immutable files only; activation below owns publication under this lifecycle lock.
                 var prepared = await deployments.PrepareAsync(clusterId, preparation, "convert-prepare-" + request.Id + "-" + key, actor, ct);
                 if (prepared.State != ClusterOperationState.Succeeded) throw new InvalidOperationException(prepared.Error?.Message ?? "Host preparation failed.");
@@ -250,7 +256,6 @@ public sealed class ClusterConversionService(ClusterCatalog clusters, DedicatedS
                 if (ReviewServer(source.UniqueName).SourceRevision != request.SourceRevision) throw new InvalidOperationException("Source settings changed during conversion.");
                 profile.ConfigProfileId = "converted-" + request.Id.ToString("N");
                 profile.Name = cluster.DisplayName + " (converted)";
-                profile.ClusterProfile = true; // The copy belongs to the new cluster.
                 profile.Plugins.RemoveAll(plugin => QuasarClusterProfileRules.IsProvidedPlugin(plugin.PluginId));
                 await profiles.UpsertAsync(profile, ct);
                 await clusters.RecordConversionProfileAsync(cluster, profile.ConfigProfileId, ct);
@@ -281,11 +286,11 @@ public sealed class ClusterConversionService(ClusterCatalog clusters, DedicatedS
             if (servers.GetServers().Any(s => s.ServerPort == request.Port)) throw new InvalidOperationException("Destination port is already assigned.");
             string work = Workspace(request.Id);
             var profile = profiles.GetProfile(request.ConfigProfileId) ?? throw new InvalidOperationException("Choose a destination configuration profile.");
-            await StageAsync(request.Id, clusterId, "to-server", "Verifying the converter", ct);
+            await StageAsync(request.Id, clusterId, "to-server", 1, "Verifying the converter", ct);
             var installation = await InstallationAsync(cluster, work, ct);
-            await StageAsync(request.Id, clusterId, "to-server", "Backing up every stopped Host", ct);
+            await StageAsync(request.Id, clusterId, "to-server", 2, "Backing up every stopped Host", ct);
             var backup = await clusterBackups.CaptureCoreAsync(cluster, new(request.Id), ct, purpose: "conversion");
-            await StageAsync(request.Id, clusterId, "to-server", "Verifying and assembling the saved world", ct);
+            await StageAsync(request.Id, clusterId, "to-server", 3, "Verifying and assembling the saved world", ct);
             var roots = await clusterBackups.ExtractConversionSnapshotAsync(backup, Path.Combine(work, "snapshot"), ct);
             var gatewayHost = cluster.ActiveDeployment.Hosts.Single(h => h.Deployment.Gateway is not null).HostId;
             string seed = Path.Combine(roots[gatewayHost], "world");
@@ -301,7 +306,7 @@ public sealed class ClusterConversionService(ClusterCatalog clusters, DedicatedS
             profile.Name = request.DisplayName + " (converted)";
             await profiles.UpsertAsync(profile, ct);
             await WriteAsync(Path.Combine(work, "destination-profile.json"), profile, ct);
-            await StageAsync(request.Id, clusterId, "to-server", "Creating the stopped standalone server", ct);
+            await StageAsync(request.Id, clusterId, "to-server", 4, "Creating the stopped standalone server", ct);
             var existing = servers.GetServer(request.UniqueName);
             string marker = Path.Combine(MagnetarPaths.GetQuasarDirectory(), "Magnetars", request.UniqueName, ".conversion-id");
             if (existing is null)
@@ -351,7 +356,7 @@ public sealed class ClusterConversionService(ClusterCatalog clusters, DedicatedS
             try { return new Admin.AdminEnvelope<ClusterConversionStatus>(1, DateTimeOffset.UtcNow, await action(ct)); }
             catch (Exception error)
             {
-                var failed = new ClusterConversionStatus(id, cluster, direction, "Failed", null, error.Message, DateTimeOffset.UtcNow);
+                var failed = new ClusterConversionStatus(id, cluster, direction, "Failed", null, error.Message, DateTimeOffset.UtcNow, progress.GetValueOrDefault(id)?.Stage ?? 0);
                 await WriteAsync(Path.Combine(work, "progress.json"), failed, CancellationToken.None);
                 progress[id] = failed; Changed?.Invoke();
                 if (error is InvalidOperationException or IOException or InvalidDataException or ArgumentException or KeyNotFoundException)
@@ -387,9 +392,9 @@ public sealed class ClusterConversionService(ClusterCatalog clusters, DedicatedS
         await WriteAsync(receipt, await ClusterDeploymentFiles.InspectAsync(destination, token), token);
     }
 
-    private async Task StageAsync(Guid id, string cluster, string direction, string phase, CancellationToken token)
+    private async Task StageAsync(Guid id, string cluster, string direction, int stage, string phase, CancellationToken token)
     {
-        var state = new ClusterConversionStatus(id, cluster, direction, phase, null, null, DateTimeOffset.UtcNow);
+        var state = new ClusterConversionStatus(id, cluster, direction, phase, null, null, DateTimeOffset.UtcNow, stage);
         await WriteAsync(Path.Combine(Workspace(id), "progress.json"), state, token);
         progress[id] = state; Changed?.Invoke();
     }
@@ -400,7 +405,7 @@ public sealed class ClusterConversionService(ClusterCatalog clusters, DedicatedS
     }
     private async Task<ClusterConversionStatus> CompleteAsync(Guid id, string cluster, string direction, string destination, CancellationToken token)
     {
-        var state = new ClusterConversionStatus(id, cluster, direction, "Complete — destination remains stopped", destination, null, DateTimeOffset.UtcNow);
+        var state = new ClusterConversionStatus(id, cluster, direction, "Complete — destination remains stopped", destination, null, DateTimeOffset.UtcNow, ClusterConversionStatus.StageCount(direction));
         await WriteAsync(Path.Combine(Workspace(id), "completed.json"), state, token);
         ClusterSetupService.CleanupTransferFiles(Workspace(id));
         await WriteAsync(Path.Combine(Workspace(id), "progress.json"), state, token);

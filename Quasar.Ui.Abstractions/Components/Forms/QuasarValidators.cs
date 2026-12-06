@@ -5,7 +5,7 @@ public static class QuasarValidators
 {
     /// <summary>
     /// Wraps a synchronous check that returns an error message, or <c>null</c> or an empty
-    /// string when the value is valid.
+    /// string when the value is valid. The upstream pages pass their rules this way.
     /// </summary>
     /// <example>
     /// <code language="razor">
@@ -15,6 +15,6 @@ public static class QuasarValidators
     public static QuasarValidator<T> From<T>(Func<T, string?> validate)
     {
         ArgumentNullException.ThrowIfNull(validate);
-        return (value, _) => Task.FromResult<QuasarValidationResult>(validate(value));
+        return (value, _) => ValueTask.FromResult<QuasarValidationResult>(validate(value));
     }
 }

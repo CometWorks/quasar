@@ -11,30 +11,33 @@
         <div class="@(Compact ? null : "quasar-card-content")">
         <div class="quasar-stack">
             @if (!Compact) { <h2>Administration</h2> }
-            @if ((_error ?? (Compact ? null : CapabilityError)) is { } message)
+            @if ((_error ?? (Cluster.UpdatePhase is null ? _startError : null) ?? (Compact ? null : CapabilityError)) is { } message)
             {
                 <div class="quasar-notice quasar-notice-warning" role="status">@message</div>
             }
-            <div class="quasar-row">
-                @if (Cluster.GoalOn && Compact)
-                {
-                    <span class="quasar-tooltip" title="@SaveWorldHint"><button class="quasar-icon-button" aria-label="Save world" type="button" disabled="@(!CanSaveWorld)" @onclick="SaveAsync"><QuasarIcon Icon="@QuasarIcons.Save" /></button></span>
-                }
-                else if (Cluster.GoalOn)
-                {
-                    <span class="quasar-tooltip" title="@SaveWorldHint"><button class="quasar-button quasar-tone-primary" type="button" disabled="@(!CanSaveWorld)" @onclick="SaveAsync">Save world</button></span>
-                }
-                @if (!Cluster.GoalOn)
-                {
-                    <span class="quasar-tooltip" title="@(_canStart ? "Start cluster" : "Wait for stable stopped cluster services before starting")">
-                        <button class="quasar-button quasar-tone-@((_canStart ? QuasarTone.Success : QuasarTone.Default).ToString().ToLowerInvariant()) quasar-button-fill" type="button" disabled="@(Busy || !_canStart)" @onclick="StartAsync"><QuasarIcon Icon="@QuasarIcons.PlayArrow" />Start</button>
-                    </span>
-                }
-                else
-                {
-                    <button class="quasar-button quasar-tone-error quasar-button-fill" type="button" disabled="@(Busy || !ManagedLifecycle && !CanRun("POST /admin/v1/shutdown"))" @onclick="ShutdownAsync"><QuasarIcon Icon="@QuasarIcons.Stop" />Stop</button>
-                }
-            </div>
+            @if (Cluster.UpdatePhase is null)
+            {
+                <div class="quasar-row">
+                    @if (Cluster.GoalOn && Compact)
+                    {
+                        <span class="quasar-tooltip" title="@SaveWorldHint"><button class="quasar-icon-button" aria-label="Save world" type="button" disabled="@(!CanSaveWorld)" @onclick="SaveAsync"><QuasarIcon Icon="@QuasarIcons.Save" /></button></span>
+                    }
+                    else if (Cluster.GoalOn)
+                    {
+                        <span class="quasar-tooltip" title="@SaveWorldHint"><button class="quasar-button quasar-tone-primary" type="button" disabled="@(!CanSaveWorld)" @onclick="SaveAsync">Save world</button></span>
+                    }
+                    @if (!Cluster.GoalOn)
+                    {
+                        <span class="quasar-tooltip" title="@(_canStart ? "Start cluster" : "Wait for stable stopped cluster services before starting")">
+                            <button class="quasar-button quasar-tone-@((_canStart ? QuasarTone.Success : QuasarTone.Default).ToString().ToLowerInvariant()) quasar-button-fill" type="button" disabled="@(Busy || !_canStart)" @onclick="StartAsync"><QuasarIcon Icon="@QuasarIcons.PlayArrow" />Start</button>
+                        </span>
+                    }
+                    else
+                    {
+                        <button class="quasar-button quasar-tone-error quasar-button-fill" type="button" disabled="@(Busy || !ManagedLifecycle && !CanRun("POST /admin/v1/shutdown"))" @onclick="ShutdownAsync"><QuasarIcon Icon="@QuasarIcons.Stop" />Stop</button>
+                    }
+                </div>
+            }
             @if (_capabilities?.Scope == Admin.AdminScope.Query)
             {
                 <p>Cluster Registry credentials allow observation only.</p>
@@ -197,6 +200,7 @@
         set { _regularNodesHost = value; _regularNodes = PreparedRegularNodesOf(value); }
     }
     private bool _canStart;
+    private string? _startError;
     private bool Busy => _submitting || _operation?.State == "Running";
     private bool ManagedLifecycle => Cluster.ManagedLifecycle;
     private bool CanRun(string operation) => !Busy && _capabilities?.Scope == Admin.AdminScope.Manage
@@ -220,9 +224,13 @@
     }
     private async Task RefreshStartAvailabilityAsync()
     {
-        try { _canStart = Cluster.CanManage && !Cluster.GoalOn
-            && await Sdk.RequestAsync<bool>("cluster.start.available", new ClusterPanelRequest(Cluster.UniqueName), _shutdown.Token); }
-        catch (JSException error) { _canStart = false; _error = error.Message; }
+        try
+        {
+            _canStart = Cluster.CanManage && !Cluster.GoalOn && Cluster.UpdatePhase is null
+                && await Sdk.RequestAsync<bool>("cluster.start.available", new ClusterPanelRequest(Cluster.UniqueName), _shutdown.Token);
+            _startError = null;
+        }
+        catch (JSException error) { _canStart = false; _startError = error.Message; }
     }
     private async Task PollAsync()
     {

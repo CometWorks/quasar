@@ -299,6 +299,16 @@ public sealed class ClusterCatalog : IDisposable
         finally { _writeGate.Release(); }
     }
 
+    /// <summary>SE-2104: the Gateway runs another bundle after a swap, and the roll that names it (null after the swap
+    /// back). The cluster kept running, so a clean-stop or activation proof stays valid.</summary>
+    internal Task<ClusterDefinition> RecordGatewaySwapAsync(string uniqueName, Quasar.Host.Contract.V1.GatewaySpec gateway,
+        ClusterRoll? roll, CancellationToken token) =>
+        UpdateCoreAsync(uniqueName, cluster =>
+        {
+            cluster.Gateway = gateway;
+            cluster.Roll = roll;
+        }, token, preserveProof: true);
+
     /// <summary>SE-2095: records (or clears) the roll without touching the lifecycle identity: the cluster keeps running.</summary>
     internal async Task RecordRollAsync(string uniqueName, ClusterRoll? roll, CancellationToken token)
     {

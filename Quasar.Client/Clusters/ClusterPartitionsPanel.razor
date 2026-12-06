@@ -6,7 +6,7 @@
 
 @if (_capabilities != null && ClusterPanelSdk.SupportsLobby(_capabilities))
 {
-    <ClusterLobbyPanel UniqueName="@UniqueName" CanMaintain="@CanMaintain" CanManage="@CanManage" Partitions="@(_partitions ?? [])" CanMove="@(_capabilities.Features?.GetValueOrDefault("lobbyMove") == "v1")" GatewayManage="@(_capabilities.Scope == Admin.AdminScope.Manage && ClusterPanelSdk.SupportsLobby(_capabilities, manage: true))" @key="UniqueName" />
+    <ClusterLobbyPanel UniqueName="@UniqueName" CanMaintain="@CanMaintain" CanManage="@CanManage" Partitions="@(_partitions ?? [])" CanMove="@(_capabilities.Features?.GetValueOrDefault("lobbyMove") == "v1")" CanCreatePartition="@ClusterPanelSdk.SupportsLobbyPartition(_capabilities)" GatewayManage="@(_capabilities.Scope == Admin.AdminScope.Manage && ClusterPanelSdk.SupportsLobby(_capabilities, manage: true))" @key="UniqueName" />
 }
 
 <section class="quasar-panel quasar-card-content quasar-stack" aria-label="Partitions and offline compensation">
@@ -33,7 +33,7 @@
             {
                 var offline = Offline(row.Partition);
                 <tr @key="row.Partition">
-                    <th scope="row">@row.Partition</th>
+                    <th scope="row">@row.Partition @if (row.Lobby) { <QuasarChip Size="QuasarSize.Small">Lobby</QuasarChip> }</th>
                     <td>@(row.Offline ? "Offline" : row.Quarantined ? "Quarantined" : row.Recovering ? "Recovering" : row.Node is null ? "Unowned" : "Online")</td>
                     <td>@(offline is not null ? string.Join(", ", offline.Holders) : row.Node ?? "No owner")</td>
                     <td>

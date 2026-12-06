@@ -53,6 +53,12 @@ class ReleaseCleanupTests(unittest.TestCase):
         deleted = cleanup.plan_cleanup(builds, "pr-305/v1.3.1.9-pr.305", set())
         self.assertEqual({"v1.3.1.9", "v1.3.1.9-manual"}, {r["tag_name"] for r in deleted})
 
+    def test_three_part_previews_keep_the_latest_runs_across_the_transition(self):
+        for prefix, old_suffix, new_suffix in (("pr-8/", "-pr.8", "-pr.8."), ("", "-manual", "-manual.")):
+            builds = [release(f"{prefix}v1.8.0.9{old_suffix}", True),
+                      release(f"{prefix}v1.8.0{new_suffix}10", True), release(f"{prefix}v1.8.0{new_suffix}11", True)]
+            self.assertEqual([builds[0]], cleanup.plan_cleanup(builds, "", set()))
+
     def test_unknown_tags_are_preserved(self):
         self.assertEqual([], cleanup.plan_cleanup([release("custom-build"), release("v-unusual")], "", set()))
 
