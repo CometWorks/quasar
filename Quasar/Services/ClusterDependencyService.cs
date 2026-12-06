@@ -151,12 +151,31 @@ public sealed class ClusterDependencyService
         finally { _gate.Release(); }
     }
 
-    internal async Task<Dictionary<string, string>> ReusableSourcesAsync(ClusterDefinition cluster, CancellationToken token,
-        string? snapshot = null)
+    internal async Task<Dictionary<string, string>> ReusableSourcesAsync(ClusterDefinition cluster, CancellationToken token)
     {
-        string hash = snapshot ?? cluster.DependencyManifestSha256
-            ?? throw new InvalidDataException("No previous dependency snapshot is selected.");
+        string hash = cluster.DependencyManifestSha256 ?? throw new InvalidDataException("No previous dependency snapshot is selected.");
         await VerifyAsync(cluster, hash, token);
+        return Sources(hash);
+    }
+
+    /// <summary>SE-2429: the snapshot the active deployment runs, verified against the package it was frozen for. The
+    /// selection may have moved to another release since, so the selected package does not describe it.</summary>
+    internal async Task<Dictionary<string, string>> RunningSourcesAsync(ClusterDeploymentProvenance running,
+        CancellationToken token)
+    {
+        string hash = running.DependencyManifestSha256;
+        ValidateHash(hash);
+        using (await ClusterStorageActivity.BeginAsync(token))
+        {
+            await _gate.WaitAsync(token);
+            try { await VerifyAsyncCore(running.PackageSelection, hash, token); }
+            finally { _gate.Release(); }
+        }
+        return Sources(hash);
+    }
+
+    private Dictionary<string, string> Sources(string hash)
+    {
         string payload = Path.Combine(_directory, hash, "payload");
         return new()
         {

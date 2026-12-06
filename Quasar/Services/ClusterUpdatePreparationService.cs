@@ -71,8 +71,8 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
                     progress?.Report("Dev overrides, built from dev folders instead of their hub pins: " + string.Join("; ", devBuilds));
                 var sources = await dependencies.ReusableSourcesAsync(cluster, token);
                 // SE-2429: the dev-folder builds the cluster runs, from the active deployment's dependency snapshot.
-                var running = catalog.GetCluster(clusterId)?.ActiveDeployment?.Provenance?.DependencyManifestSha256 is { } runningHash
-                    ? await dependencies.ReusableSourcesAsync(cluster, token, runningHash) : null;
+                var running = catalog.GetCluster(clusterId)?.ActiveDeployment?.Provenance is { } provenance
+                    ? await dependencies.RunningSourcesAsync(provenance, token) : null;
                 var exportedData = JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(exported, "preparation.json"), token))!.AsObject();
                 if (queued is not null) ValidateQueuedPlugins(queued, exportedData);
                 string? exporterSdk = exportedData["pluginSdkSha256"]?.GetValue<string>();
