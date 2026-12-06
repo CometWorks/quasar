@@ -45,6 +45,7 @@ public sealed class QuasarChatCommands
     private readonly QuasarRoleMapper roles;
     private readonly ILogger<QuasarChatCommands> logger;
     private readonly PlayerAccessCatalog? accessCatalog;
+    private readonly IServiceProvider? services;
     private readonly Dictionary<string, IQuasarChatCommand> _commands = new(
         StringComparer.OrdinalIgnoreCase
     );
@@ -57,9 +58,11 @@ public sealed class QuasarChatCommands
         QuasarRoleMapper roles,
         IEnumerable<IQuasarChatCommand> commands,
         ILogger<QuasarChatCommands> logger,
-        PlayerAccessCatalog? accessCatalog = null
+        PlayerAccessCatalog? accessCatalog = null,
+        IServiceProvider? services = null
     )
     {
+        this.services = services;
         this.registry = registry;
         this.principals = principals;
         this.links = links;
@@ -158,7 +161,23 @@ public sealed class QuasarChatCommands
             var target = source.IsCluster ? "cluster:" + source.ClusterId : "server:" + source.UniqueNameKey;
             if (accessCatalog?.GetSettings().Policies.Any(p => p.Target == target && p.Enabled) != true)
             { await reply("Player authentication is not available for this server. Ask an administrator to configure it.", token); return; }
-            await reply("Run /authorize in this game's Discord server and select this server or cluster.", token);
+            var authorization = services?.GetService<PrivatePlayerAuthorization>();
+            if (authorization is null)
+            {
+                await reply("Run /authorize in this game's Discord server and select this server or cluster.", token);
+                return;
+            }
+            var answer = await authorization.AuthorizeFromGameAsync(target, steamId, async link =>
+            {
+                await reply($"Opening the sign-in page in the Steam overlay. Sign in with Steam and Discord within five minutes. If it does not open, visit {link.AbsoluteUri}", token);
+                try { await OpenOverlayAsync(source, request.SteamId, SteamLinkFilter(link), token); }
+                catch (Exception error) when (error is not OperationCanceledException)
+                {
+                    // An older Agent, or the player left: the whispered address still works in a browser.
+                    logger.LogDebug(error, "Could not open the Steam overlay for {SteamId}", steamId);
+                }
+            }, token);
+            await reply(answer, token);
             return;
         }
 
@@ -317,6 +336,31 @@ public sealed class QuasarChatCommands
             if (!result.Success)
                 throw new InvalidOperationException(result.Message);
         }
+    }
+
+    /// <summary>The game opens only its whitelisted hosts in the overlay; Steam's link filter warns, then continues to the page.</summary>
+    internal static string SteamLinkFilter(Uri link) => "https://steamcommunity.com/linkfilter/?u=" + Uri.EscapeDataString(link.AbsoluteUri);
+
+    /// <summary>Opens a steamcommunity.com URL in an online player's Steam overlay.</summary>
+    internal async Task OpenOverlayAsync(AgentRuntimeState source, long steamId, string url, CancellationToken token)
+    {
+        var agent = WhisperAgent(source)
+            ?? throw new InvalidOperationException($"No agent of {ServerOf(source)} is connected.");
+        var result = await registry.SendCommandAndWaitAsync(
+            new ServerCommandEnvelope
+            {
+                UniqueName = agent.UniqueNameKey,
+                AgentId = agent.AgentId,
+                ServerId = agent.ServerKey,
+                CommandType = ServerCommandType.OpenPlayerUrl,
+                Text = url,
+                SteamId = steamId,
+            },
+            WhisperTimeout,
+            token
+        );
+        if (!result.Success)
+            throw new InvalidOperationException(result.Message);
     }
 
     private AgentRuntimeState? WhisperAgent(AgentRuntimeState source)

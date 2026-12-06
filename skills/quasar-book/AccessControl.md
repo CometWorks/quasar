@@ -24,9 +24,11 @@ server and cluster policies; **Linked accounts** lists account links. Only Quasa
 can change this policy. Player authentication never grants dashboard roles.
 
 Configure the existing bot and guild on **Discord**. Enable its **Server Members**
-privileged intent in the Discord Developer Portal and Quasar's **Track member and
-role changes for player authentication** option. Without member tracking, bot REST
-checks normally refresh roles every 30 seconds, and **Server access** shows a warning.
+privileged intent in the Discord Developer Portal. Saving an enabled access policy turns
+on Quasar's **Track member and role changes for player authentication** option when the
+bot can receive member events. Role changes and departures then update promotions and
+remove access within seconds. Without member tracking, bot REST checks normally refresh
+roles every 30 seconds, and **Server access** shows a warning.
 **Server access** also shows bot setup and connection problems, such as a missing
 privileged intent, and links to the Discord settings.
 
@@ -46,10 +48,16 @@ Unsupported versions show an update requirement. **Check player authorization** 
 shows each linked account's decision, promotion, priority and validity against the
 saved policy.
 
-Players run `/authorize` in the server's Discord, enter the game server or cluster
-name, then follow the bot's private link and authenticate both accounts. The bot
-reports whether access was authorized. Whitelist players can do this before
-joining. In-game `!authorize` directs players to that Discord command.
+Players type `!authorize` in game. Quasar opens the sign-in page in the Steam overlay
+through Steam's link filter, which warns before leaving Steam, and whispers the address
+and the result. Players can also run `/authorize` in the server's Discord, enter the game
+server or cluster name, then follow the bot's private link and authenticate both accounts.
+Whitelist players can do this before joining. When a player who isn't authorized joins,
+Quasar whispers how to authorize, once per visit.
+
+On a standalone server, **Time to authorize (seconds)** lets players who aren't authorized
+join for that long to type `!authorize` before they are disconnected. The default is 30
+seconds; `0` refuses them when they connect.
 
 Whitelist requires the account pair, guild membership, any one required role when
 listed, and server authorization. An empty role list still needs membership.
