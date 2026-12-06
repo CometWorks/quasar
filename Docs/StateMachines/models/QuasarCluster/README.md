@@ -6,7 +6,8 @@ activation), what the Host executor on each machine does with it (Gateway spec, 
 respawn, node launches, the region relay), and what the cluster answers. The cluster is reduced to
 the Gateway process, the Registry's phase and shutdown marker, one node per host and the shutdown
 operation record. An optional second host is a region host with a node and a Gateway relay; it can
-become unreachable at any time.
+become unreachable at any time. Of the online roll-out the model has the Gateway swap onto a staged
+candidate bundle (SE-2104) and the parked standby World Authority (SE-2155).
 
 The inside of the cluster is in the cluster repository's models (CometWorks/cluster, `Models/`):
 phases, marker and Gateway restart in ClusterPhases (SE-2319), node leases in NodeLifecycle, a
@@ -14,9 +15,10 @@ region's link loss in RegionLinkLoss (SE-2321). A standalone server under Quasar
 [QuasarLifecycle](../QuasarLifecycle/README.md), Quasar's own update is
 [QuasarUpdate](../QuasarUpdate/README.md).
 
-On `main` the model finds two defects, on the multi-region branch (SE-2198) one more; see
-[Findings](#findings). With the three fixes switched on every property holds, also with a region
-host that is unreachable during a start, a stop and an update.
+On `main` the model finds five defects, three of them in the code merged since 2026-12-05 (the
+Gateway swap and the standby World Authority), and on the multi-region branch (SE-2198) one more;
+see [Findings](#findings). With the six fixes switched on every property holds, also with a region
+host that is unreachable during a start, a stop, an update and a swap.
 
 ## The contract as built
 
@@ -26,13 +28,13 @@ Who decides what:
 | --- | --- | --- |
 | Quasar (`ClusterReconciler`, `ClusterCatalog`, `ClusterUpdateService`) | The goal On/Off, the start generation, which deployment revision is active, when a Gateway process is stopped | Placement, drain, rotation, recovery of partitions, which node runs where |
 | Registry (in the Gateway) | The phase, the NodePlan, admission of a node (revision, hashes), what a start is (respawn, warm, recovery), whether a shutdown was clean | Whether its own process runs |
-| Host executor (`Quasar.Host`) | Nothing. It applies the Gateway spec Quasar wrote, respawns the Gateway and relay of a spec with goal On, and runs the NodePlan it gets from the Gateway | It never checks the cluster's phase before a stop; it trusts the fence Quasar sends |
+| Host executor (`Quasar.Host`) | Nothing. It applies the Gateway spec Quasar wrote, respawns the Gateway and relay of a spec with goal On, and runs the NodePlan it gets from the Gateway | It never checks the cluster's phase before a stop; it trusts the fence Quasar sends. It never stops a live Gateway of another bundle than its spec names (`running_spec_mismatch`); it waits for that process to exit |
 
 The durable records:
 
 | Record | Where | Written | Read |
 | --- | --- | --- | --- |
-| Goal, Gateway spec with `StartGeneration` and `Recover` | Quasar, `cluster.json` | `SetGoalStateAsync`, `RecordUpdateAsync`, `RecordRecoveryAsync`, `RecordActiveDeploymentAsync` | Every reconcile pass |
+| Goal, Gateway spec with `StartGeneration`, `Recover` and the bundle it starts from | Quasar, `cluster.json` | `SetGoalStateAsync`, `RecordUpdateAsync`, `RecordRecoveryAsync`, `RecordActiveDeploymentAsync`, `RecordGatewaySwapAsync` | Every reconcile pass |
 | Lifecycle identity | Computed: hash of goal, `UpdatedAtUtc`, Gateway spec and a few settings (`GetLifecycleId`) | Changes with every write above | Binds both proofs |
 | Shutdown journal | Quasar, `ClusterOperationStore` (one file per operation) | Before the request is sent (`ExecuteGatewayAsync`) | `HasPendingShutdown`; resumed by key after a lost answer or a Quasar restart |
 | Clean-Down evidence (`ShutdownProof`) | Quasar, `cluster.json` | After the Gateway reported Down with an empty dirty list and before the fenced stop | `HasCleanShutdownProof`: valid only for the lifecycle identity it names |
@@ -40,6 +42,8 @@ The durable records:
 | Pending activation | Quasar, `PendingDeploymentHash`; per Host a receipt | Before the first Host is switched | Blocks start, goal change, recovery and every reconcile pass until the same request finishes |
 | Gateway spec, launch record | Host, `state/gateways`, `state/gateway-launch-records` | `PUT /host/v1/gateways/{id}`, activation | Host loop; status with `CompletedStopFence` |
 | Phase, marker, deployment generation, operation records | Gateway, `registry.db` | `CompleteShutdown` and a managed start at once, the rest with the 60 s flush | `GET /admin/v1/status`, `snapshots`, `operations/{id}` |
+| `GatewayRevision` | Gateway, `registry.db` | `AuthorizeGatewayRevision`, flushed before a swapping Gateway exits; cleared when the Gateway starts from the deployment's own bundle and by a new generation | `InitializeManagedDeployment`: which bundle may start the running generation |
+| Roll candidate | Host, staged next to the active bundle | `StageRollCandidateAsync`; dropped by an activation | A Gateway spec may name the active bundle or the candidate |
 | Executor lease | Gateway, memory, 60 s | `POST /executor/v1/heartbeat` | Only orders two executors of one host; its lapse changes nothing for nodes |
 
 ## Sources
@@ -50,15 +54,20 @@ The durable records:
   `Docs/ClusterIntegrationVerification.md`
 - Quasar: `Quasar/Services/ClusterReconciler.cs`, `ClusterCatalog.cs`, `ClusterOperationStore.cs`,
   `ClusterCommandService.cs`, `ClusterDeploymentService.cs`, `ClusterUpdateService.cs`,
+  `ClusterGatewaySwapService.cs`, `Restart/ScheduledRestartService.cs`, `Restart/RestartTargets.cs`,
   `Quasar/Models/ClusterDefinition.cs`
 - Host: `Quasar.Host/GatewayActualizer.cs`, `NodeActualizer.cs`, `ExecutorSession.cs`,
-  `DeploymentActivation.cs`, `HostShutdown.cs`, `HostCommandServer.cs`, `Program.cs`
+  `DeploymentActivation.cs`, `HostShutdown.cs`, `HostCommandServer.cs`, `ProcessIdentity.cs`,
+  `Program.cs`
 - Multi-region: branch `se-2198-region-followups` at `3d1388af` (PRs 500 and 507, not on `main`):
   `Quasar/Services/ClusterRegionService.cs` and the reconciler's `RelaysAsync`
-- Cluster (CometWorks/cluster `main` at `f9028d8`): `ClusterRegistry/GatewayRegistry.cs`
+- Cluster (CometWorks/cluster `main` at `4d84a7d`): `ClusterRegistry/GatewayRegistry.cs`
   (`BeginShutdown`, `ShutdownReady`, `CompleteShutdown`, `CompleteStrandedShutdown`,
-  `BeginAdminOperation`), `ManagedDeployment.cs` (`InitializeManagedDeployment`), `ExecutorApi.cs`,
-  `Shared/Cluster/PartitionPersistence.cs` (`RegisterNodeAndClaims`)
+  `BeginAdminOperation`, `StandbyStops`), `ManagedDeployment.cs` (`InitializeManagedDeployment`,
+  `AuthorizeGatewayRevision`, `ValidateManagedReport`), `GatewaySwap.cs`, `ExecutorApi.cs`,
+  `Shared/Cluster/PartitionPersistence.cs` (`RegisterNodeAndClaims`),
+  `Shared/Cluster/ClusterRuntime.cs` (`WaitAsStandby`); `Docs/Gateway/GatewaySwap.md`,
+  `Docs/Gateway/ManagedDeployment.md`
 - The reduced cluster actions come from `Models/ClusterPhases/ClusterPhases.tla` on the cluster
   branch `se-2319-models-5` (PR 300): `BeginShutdown`, `CompleteShutdown`, `GatewayKill`,
   `GatewayStart` with `CanStart` and `Boot`, `HostStart`, `HostRecover`. Here they are
@@ -66,19 +75,22 @@ The durable records:
   and `OpRecover`. The Registry is kept as flushed state only; the one thing taken from its memory
   is a shutdown accepted inside the flush interval, which a Gateway kill can forget.
 
-Where the documents and the code differ, the model follows the code (quasar `main` at `c149bbcc`):
+Where the documents and the code differ, the model follows the code (quasar `main` at `a9d9ce73`):
 
 | Document | Code |
 | --- | --- |
 | Quasar.md §5.3, §5.5: Quasar polls `plan get`, fans the NodePlan out to the per-host executors and collects their spawn reports | Each Host polls the Gateway itself (`ExecutorSession.PollAsync`, `POST /executor/v1/heartbeat`) and reports there. Quasar is not on the node path at all |
 | §5.1: Off stops the Gateway process after phase Down and the marker | The stop is a SIGKILL of the process tree (`KillProcessAsync`), sent only with the stop fence (pid and launch time) of the process Quasar saw Down. The evidence also needs the `CleanShutdown` snapshot with an empty dirty list |
 | §5.1: "a pending shutdown must settle before an On goal launches anything" | Also the Start itself is refused: `CanStartAsync` needs the Host to show the stopped Gateway with the evidence's fence. The reconciler's `shutdown_pending` wait and "adopted the existing running generation" are reached only through update and recovery writes |
-| §5.6: a Gateway restart or upgrade uses the `gateway restart` verb | The verb exists as an operator command. An upgrade is always the stopped-fleet activation; `ClusterRollService` (SE-2095, not modeled) rolls node bundles online |
+| §5.6: a Gateway restart or upgrade uses the `gateway restart` verb | The verb exists as an operator command. An upgrade is the stopped-fleet activation, or online: `ClusterRollService` (SE-2095, not modeled) rolls node bundles and `ClusterGatewaySwapService` (SE-2104) swaps the Gateway onto the candidate bundle |
 | §7.3: the updater refuses to start the cluster until all versions match its manifest | An activation switches every Host or stays pending, and each Host checks that nothing of the cluster runs before it switches. An ordinary start compares only the Gateway host's bundle (`MatchesSpec`). Nodes of another revision are refused by the Registry (`NodeAdmission.Validate`, `RevisionAdmitted`) |
 | [ClusterLifecycle.md](../../ClusterLifecycle.md): Recovery required goes to Stopped by Recover in Maintenance | `RecoverClusterAsync` writes goal On and a recovery start: the cluster starts. It also does not require an unproven cluster. Not corrected on the page yet: its diagram would have to be drawn again |
 | ClusterLifecycle.md: Stopping goes to Recovery required when "the shutdown left unsaved state or could not be verified" | Also a stopped, proven cluster goes there after Start and Stop in quick succession ([SE-2368](https://tasks.cometworks.se/tasks/SE-2368)) |
 | MultiRegion.md §13: relays stop once the cluster is Down, before the Gateway | Attempted in that order, but a relay that cannot be reached does not hold the stop ([SE-2369](https://tasks.cometworks.se/tasks/SE-2369)) |
 | MultiRegion.md §13: a relay can be updated on its own | No such path; a relay changes only with the stopped-fleet activation |
+| cluster GatewaySwap.md: when the new build does not come up, the supervisor starts the old build again | The Host starts what its spec names. It goes back only when Quasar puts the old spec back and no process of the new one lives; a swap that Quasar does not see end is never recorded ([SE-2420](https://tasks.cometworks.se/tasks/SE-2420)) |
+| GatewaySwap.md: a full-stop update starts a new generation, which clears `GatewayRevision` | So does every Start, machine restart and recovery, and that generation starts from the candidate bundle the swap left in the Gateway spec ([SE-2421](https://tasks.cometworks.se/tasks/SE-2421)) |
+| cluster ManagedDeployment.md: when the cluster stops, the Gateway answers the standby's next poll with `Stop` | Only a Gateway that still runs answers. A parked standby asks a missing Gateway forever ([SE-2422](https://tasks.cometworks.se/tasks/SE-2422)) |
 | cluster `ShutdownRequest.ForceAfterSeconds` | Ignored by the Gateway. The drain deadline is `GraceSeconds`, the request fails 30 s later and the phase stays Draining until `CompleteStrandedShutdown` |
 
 ## Actors and state
@@ -91,18 +103,24 @@ Where the documents and the code differ, the model follows the code (quasar `mai
 | `act`, `actGen` | Activation proof; the generation the active deployment was activated with | | `ClusterActivationProof`, `HostActiveDeployment.Gateway.StartGeneration` |
 | `active`, `pending` | Active revision; revision of an activation in progress | §7.2 | `ActiveDeployment.Revision`, `PendingDeploymentHash` |
 | `upd`, `updBefore` | Update phase and the goal before it | §7.2 | `ClusterUpdate.Phase`, `GoalBefore` |
+| `gRev` | The bundle the catalog's Gateway spec starts from: the active deployment's, or the candidate's after a swap | cluster GatewaySwap.md | `ClusterDefinition.Gateway.ConfigRevision`, `BundleManifestSha256` |
 | `kept` | Only read with `FixKeepEvidence`: generation and fence of the last proven stop | | proposed, SE-2368 |
 | `op`, `opKey`, `opAck`, `opLid` | Newest journaled shutdown: state, idempotency key, whether the Gateway's operation id is known, the lifecycle its key was made from | §5.1 | `ClusterOperation`, `AttemptKey`, `GatewayOperationId` |
+| `sw`, `swTo` | A Gateway swap in flight in Quasar's memory (Host has the target spec; the Gateway accepted it) and its target bundle | GatewaySwap.md | `ClusterGatewaySwapService.SwapCoreAsync` |
 | `qUp`, `gate` | Quasar process; the cluster's lifecycle gate and what holds it | §5.1 | `ClusterCatalog._lifecycleGates`, `WithLifecycleAsync`, `TryWithLifecycleAsync` |
 | `relIntent` | An operator relay start that passed its goal check | MultiRegion §13 | `ClusterRegionService.RunActionAsync` |
 | `hUp`, `hRev` | Host process and its active bundle, per host | Quasar.md §5.5 | `Quasar.Host`, `HostActiveDeployment` |
 | `hGoal`, `hGen`, `hFence`, `hRecover` | The Gateway spec on the Gateway host | §5.6 | `GatewaySpecStore`, `GatewaySpec.StopFence`; `CompletedStopFence` is `hFence` while the Gateway is missing |
+| `hSpec`, `hCand` | The bundle the Host's Gateway spec names; the roll candidate staged on the Host | ManagedDeployment.md "Roll" | `GatewaySpec.BundleManifestSha256`, `HostAttachmentSpec.CandidateBundleManifestSha256` |
 | `hBoot` | The Gateway host's Host started after the last shutdown completed | | `host.StartedAt > LastCleanShutdown` |
 | `relGoal`, `relUp` | Relay spec and process on the region host | MultiRegion §13 | `PUT /host/v1/relays/{cluster}`, `GatewayActualizer(Role.Relay)` |
 | `gwPid`, `gwRev`, `gopLive` | Gateway process, its bundle, its shutdown wait loop | Orchestration §9.5 | process, `ShutdownCluster` |
 | `rPhase`, `rMarker`, `rGen`, `rRev` | Registry phase, marker, deployment generation and revision | Orchestration §3.1, §8.2 | `RegistryState.Phase`, `CleanShutdown`, `ManagedDeployment` |
+| `rGw` | The bundle a swap authorized the Gateway to start this generation from | GatewaySwap.md | `RegistryState.GatewayRevision` |
+| `gsw` | The Gateway runs a swap (memory) and the revision it will authorize | GatewaySwap.md | `RunGatewaySwap` |
 | `gop` | The Gateway's record of the newest shutdown operation | | `RegistryState.AdminOperations` |
 | `nUp`, `nRev`, `nSt` | Node process per host, its bundle, its Registry row | Orchestration §3.2 | `NodeActualizer`, `NodeRegistration` |
+| `sbUp` | The standby World Authority's process, parked before it registers | ManagedDeployment.md "Standby World Authority" | `ClusterRuntime.WaitAsStandby`, `LaunchRecord.Standby` |
 | `cut` | The region host is unreachable from Quasar and from the Gateway | MultiRegion §9 | |
 | `killedLive`, `launchedPending`, `stoppedRunning`, `activatedUnclean`, `cleanIdle` | History for the properties | | |
 
@@ -122,7 +140,13 @@ Where the documents and the code differ, the model follows the code (quasar `mai
 | `RcRecordProof`, `RcFencedStop`, `RcCompleteStop` | Evidence first, then the fenced stop; a pass that finds the stopped Gateway with the evidence's fence completes it | `RecordShutdownProofAsync`, `ApplyGatewayAsync`, `CompleteShutdownAsync` |
 | `RcHaltRespawn` | Goal Off over a Gateway that does not stay up and no node running | `HaltRespawnAsync` |
 | `RcRebind` | Proposed fix of SE-2368 | |
-| `OpStart`, `OpStop`, `OpRecover`, `OpRecoverGateway` | The operator | `ClusterCommandService.SetGoalAsync`, `CanStartFromHostState`, `RecoverClusterAsync`, `StopFencedAsync`, `RecoverGatewayAsync` |
+| `SwapBegin`, `SwapAsk`, `SwapRecord`, `SwapGiveUp` | Gateway swap on Quasar's side, under the lifecycle gate: stage the candidate and give the Host the target spec; ask the Gateway; record the new spec once the target serves; put the old spec back when it does not | `ClusterGatewaySwapService.SwapCoreAsync`, `StageRollCandidateAsync`, `RecordGatewaySwapAsync` |
+| `GwSwapExit`, `GwSwapFail` | The Gateway authorizes the target revision and exits, or fails before the hand-over and thaws. `HostSpawnGateway` then starts the bundle of the Host's spec | `RunGatewaySwap`, `AuthorizeGatewayRevision`, `GatewayActualizer.ReconcileCoreAsync` |
+| `SwapLost` | The swap operation ends without settling: a failed Host call or a cancelled request, or `StartLimit` with the target alive | the wait loop of `SwapCoreAsync` |
+| `RcAdoptSwap`, `RcRestoreSpec`, `RcFallback` | Proposed fix of SE-2420 | |
+| `StandbyLaunch`, `StandbyStop` | The Host launches the standby slot, which parks; a draining or Down Gateway tells it to end | `NodeActualizer.ReconcileSlotAsync`, `WaitAsStandby`, `StandbyStops` |
+| `StandbyGiveUp` | Proposed fix of SE-2422 | |
+| `OpStart`, `OpStop`, `OpRecover`, `OpRecoverGateway` | The operator. The daily restart (SE-2377) is `OpStop` and, once the cluster is proven stopped, `OpStart`: it goes through the same goal writes and `CanStartAsync` | `ClusterCommandService.SetGoalAsync`, `CanStartFromHostState`, `RecoverClusterAsync`, `StopFencedAsync`, `RecoverGatewayAsync`; `RestartTargets.ClusterTarget` |
 | `RelayStartCheck`, `RelayStartApply` | Operator relay start, check and effect apart | `ClusterRegionService.RunActionAsync` |
 | `UpdBegin`, `UpdStopped`, `UpdActivate`, `HostActivate`, `ActAbort`, `ActCommit`, `UpdStart`, `UpdDone` | The update workflow with the activation on every Host | `ClusterUpdateService.BeginCoreAsync`, `AdvanceAllAsync`, `ActivateCoreAsync`, `DeploymentActivation.Apply`, `RecordActiveDeploymentAsync`, `NotServingAsync` |
 | `QuasarCrash`, `QuasarStart`, `HostCrash`, `HostStart`, `Cut`, `Heal` | Failures and their ends | |
@@ -130,8 +154,19 @@ Where the documents and the code differ, the model follows the code (quasar `mai
 
 ## Simplifications and assumptions
 
-- One Gateway host and at most one region host, one node slot each. No World Authority, no hot
-  spares, no rotation, no online roll (`ClusterRollService`).
+- One Gateway host and at most one region host, one node slot each. No hot spares, no rotation, no
+  online roll of nodes (`ClusterRollService`, also for a mod, SE-2154). The World Authority is not
+  told apart from the other nodes; of the standby only its parked process is modeled, not its
+  promotion by a World Authority swap or a failover.
+- A swap's candidate is always the next revision (`active + 1`), staged on the Gateway host. The
+  recorded roll (`ClusterDefinition.Roll`) is not a variable. What reads it: an update clears it, a
+  swap takes its candidate, and the daily restart stands back while it is set. The freeze, the
+  global save, the reconnect of the clients and the compatibility check are inside `GwSwapExit` and
+  `SwapAsk`.
+- The daily restart's reminders, earliest start time and network check are not modeled; neither is
+  that the automatic cluster backup waits for it.
+- A recorded process that has exited and is still being torn down counts as gone (SE-2402), as any
+  exited process does here.
 - The Registry is what was flushed. Its memory, a claim or a handover lost in a Gateway kill and the
   node leases are the cluster models' subjects. A cut-off region node is declared Dead in one step.
 - A reconcile pass is one step, except the stop, which keeps the gate between writing the evidence
@@ -160,17 +195,21 @@ How it joins the other models: the cluster's lifecycle gate (`gate`, `ClusterCat
 different lock from QuasarLifecycle's per-server maintenance slot, and cluster nodes are not under
 `DedicatedServerSupervisor`, so the two models share no state. The names are kept alike: `gate`,
 `goal`, `qUp`, a Quasar stop that loses the gate and keeps the files. What takes the cluster gate
-here: a reconcile pass, the stop's teardown, an activation, a goal change, recovery. A cluster
-backup or restore takes the same gate for up to hours and is the next thing to add.
+here: a reconcile pass, the stop's teardown, an activation, a goal change, recovery, a Gateway swap
+for all of its up to 90 s. A cluster backup or restore takes the same gate for up to hours and is the next thing to add.
 
 ## Switches
 
 | Constant | `main` | Other value |
 | --- | --- | --- |
 | `Region` | both | `TRUE`: a region host with a node and a relay (the SE-2198 branch) |
+| `Standby` | both | `TRUE`: the deployment has a standby World Authority slot |
 | `FixKeepEvidence` | `FALSE` | `TRUE`: proposed fix of [SE-2368](https://tasks.cometworks.se/tasks/SE-2368). The generation and fence of the last proven stop are kept across goal changes; under goal Off a Host that still shows exactly that stopped Gateway is the evidence again |
 | `FixRelayStop` | `FALSE` | `TRUE`: proposed fix of [SE-2369](https://tasks.cometworks.se/tasks/SE-2369). A stop writes its evidence and completes only when the relay host confirmed Off |
 | `FixRelayGate` | `FALSE` | `TRUE`: proposed fix of SE-2369, second part. An operator relay start checks goal, journal, gate and pending activation when it takes effect |
+| `FixSwapAdopt` | `FALSE` | `TRUE`: proposed fix of [SE-2420](https://tasks.cometworks.se/tasks/SE-2420). A pass that finds a live Gateway of this generation on another bundle than the catalog names, admitted by the Registry, records that bundle (`RcAdoptSwap`). Under goal Off the catalog's spec is put back on a Host that holds a swap's target spec over the catalog's Gateway (`RcRestoreSpec`). A swapped bundle that the Registry no longer admits falls back to the active one (`RcFallback`). `StartLimit` does not put the old spec back over a live target |
+| `FixSwapStart` | `FALSE` | `TRUE`: proposed fix of [SE-2421](https://tasks.cometworks.se/tasks/SE-2421). A new start generation starts from the active deployment's bundle, and the fenced stop of the previous generation matches its Gateway by generation |
+| `FixStandbyGiveUp` | `FALSE` | `TRUE`: proposed fix of [SE-2422](https://tasks.cometworks.se/tasks/SE-2422). A parked standby ends when no Gateway answers it |
 
 ## Properties
 
@@ -181,17 +220,21 @@ backup or restore takes the same gate for up to hours and is the next thing to a
 | S3 | `EvidenceTrue` | Evidence that matches the lifecycle identity is true: the cluster is cleanly Down or has never run, and no registered node is alive |
 | S4 | `StoppedMeansStopped` | A stop is declared complete only when no process of the cluster runs on any host |
 | S5 | `ActivationOnCleanDown` | A Host switches its deployment only on a cluster that is cleanly Down |
-| S6 | `OneRevision` | The Gateway and every admitted node run the Registry's revision |
+| S6 | `OneRevision` | Every admitted node runs the Registry's revision; the Gateway runs that bundle or the one a swap authorized |
 | S7 | `NoMixedProcesses` | Without manual Host actions no node process of another revision than the Gateway host's bundle runs at all |
 | S8 | `EvidenceKept` | A proven stopped cluster whose Gateway was not started since is not sent to recovery by an Off goal |
 | S9 | `NoStalledActivation` | No activation stays pending with the Gateway running and nothing at work on it. Does not hold, [SE-2370](https://tasks.cometworks.se/tasks/SE-2370) |
+| S10 | `DeploymentOnHostBundle` | A generation the Gateway starts names the revision its Host launches the nodes from. Does not hold, [SE-2421](https://tasks.cometworks.se/tasks/SE-2421) |
 | L1 | `OnConverges` | Goal On reaches Serving |
 | L2 | `OffConverges` | Goal Off reaches a stopped Gateway with evidence |
 | L3 | `UpdateEnds` | An update ends |
 | L4 | `ServesWithoutQuasar` | With Quasar gone for good, a cluster wanted on its Host returns to Serving with every node after a Gateway or node crash |
+| L5 | `SwapSettles` | A Gateway on another bundle than the catalog names does not stay that way. Does not hold, [SE-2420](https://tasks.cometworks.se/tasks/SE-2420) |
+| L6 | `StandbyEnds` | A parked standby does not outlive a cluster whose Gateway is stopped. Does not hold, [SE-2422](https://tasks.cometworks.se/tasks/SE-2422) |
 
 That evidence is invalidated by a goal or spec change is how the model is built (`NewLife` in every
-such write); S3 checks that what is left is true. S1 to S3 and S5 to S7 hold on `main`.
+such write, `KeepLife` where the code carries the evidence over); S3 checks that what is left is
+true. S1 to S3 and S5 to S7 hold on `main`, also with swaps and the standby.
 
 Liveness is checked under `FairSpec`: the Host loops, the nodes, the Gateway's own steps, every
 reconcile pass, the update workflow, Quasar and the Hosts starting again and the region host
@@ -242,7 +285,9 @@ goal and the update still converge once the host is back.
 
 ## Findings
 
-All three were checked against the code by reading, none on a rig. Each ticket has its TLC trace.
+All six were checked against the code by reading, none on a rig. Each ticket has its TLC trace.
+The first three are from 2026-12-05 and the code they are about has not changed since. The last
+three are in the code merged on 2026-12-06.
 
 - **[SE-2368](https://tasks.cometworks.se/tasks/SE-2368), `main`.** Start, then Stop before a
   reconcile pass has applied the new spec to the Host (within the 2 s interval, or as long as the
@@ -265,7 +310,41 @@ All three were checked against the code by reading, none on a rig. Each ticket h
   (`MainActivationStalled.cfg`, S9). An update with a backup gets out by its 30 minute timeout and
   revert.
 
+- **[SE-2420](https://tasks.cometworks.se/tasks/SE-2420), `main`.** The catalog learns of a
+  Gateway swap only at its very end. When Quasar stops during the swap, the request is cancelled, a
+  Host call in the wait loop fails, or `StartLimit` runs out with the target alive, the Gateway
+  still swaps and the catalog keeps the old bundle. The next pass applies the old spec, the Host
+  answers `running_spec_mismatch` and leaves the process, for good: goal On never converges, Stop
+  answers `gateway_recovery_required`, recovery refuses while nodes run (`MainSwapLost.cfg`, L5,
+  15 steps). A second swap, or killing the Gateway by hand, gets out.
+- **[SE-2421](https://tasks.cometworks.se/tasks/SE-2421), `main`.** A swap leaves the candidate
+  bundle in the Gateway spec, and every new start generation keeps it. After a Stop and Start, a
+  machine restart or a recovery, the Gateway starts the generation from the candidate, the
+  deployment revision becomes the candidate's, and the Hosts launch the nodes from the active
+  bundle: the Registry closes every node and refuses every executor report, and a recovery start
+  is refused outright (`MainSwapRestart.cfg`, S10, 22 steps). A full-stop update gets out.
+- **[SE-2422](https://tasks.cometworks.se/tasks/SE-2422), cluster `main`.** A parked standby
+  World Authority has no deadline, on the Host or in itself. If the Gateway is stopped before the
+  standby asked it during the drain, the standby stays and the Host refuses the next activation
+  and the recovery proof until someone kills it (`MainStandbyLeft.cfg`, L6, 14 steps).
+
 ### Checked and not defects
+
+- A Gateway swap and a swap back that run to their end: the nodes stay, the Registry admits the
+  target bundle for the running generation only, and the evidence of a later stop is bound to the
+  swapped spec (`SwapMain.cfg`, `SwapFixed.cfg`).
+- A Gateway killed before it authorized the target: the target cannot start, Quasar puts the old
+  spec back at its limit, or the next pass does after a Quasar restart.
+- A swap refused by the Gateway (the World Authority does not serve, a swap already runs): the old
+  spec goes back to the Host at once.
+- A region host unreachable during a swap: the candidate cannot be staged there and the swap is
+  refused before anything changes; a swap back stages nothing and goes through
+  (`RegionSwapFixed.cfg`).
+- The daily restart is a Stop and a Start through the goal. It does not start while a roll is
+  recorded, so SE-2421 does not reach it; it also does not happen again after a swap until the
+  next full-stop update.
+- With Quasar gone during a swap the Gateway still swaps and serves from the target bundle
+  (`SwapNoQuasar.cfg`).
 
 - A lost Host answer to the fenced stop: the evidence was written first, the next pass finds the
   stopped Gateway with the same fence and completes (`RcFencedStop(TRUE)`, `RcCompleteStop`).

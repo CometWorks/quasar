@@ -15,6 +15,16 @@ RegionFixed.cfg              QuasarCluster.tla pass                             
 RegionFixedLive.cfg          QuasarCluster.tla pass                               ci
 RegionNoQuasar.cfg           QuasarCluster.tla pass                               ci
 RegionMainLive.cfg           QuasarCluster.tla pass                               ci
+SwapMain.cfg                 QuasarCluster.tla pass                               ci
+MainSwapRestart.cfg          QuasarCluster.tla violates:DeploymentOnHostBundle    ci
+MainSwapLost.cfg             QuasarCluster.tla violates:SwapSettles               ci
+MainStandbyLeft.cfg          QuasarCluster.tla violates:StandbyEnds               ci
+SwapFixed.cfg                QuasarCluster.tla pass                               ci
+SwapFixedLive.cfg            QuasarCluster.tla pass                               ci
+SwapNoQuasar.cfg             QuasarCluster.tla pass                               ci
+RegionSwapFixed.cfg          QuasarCluster.tla pass                               ci
 FixedLarge.cfg               QuasarCluster.tla pass                               manual
 RegionFixedLarge.cfg         QuasarCluster.tla pass                               manual
 RegionFixedLiveLarge.cfg     QuasarCluster.tla pass                               manual
+SwapFixedLarge.cfg           QuasarCluster.tla pass                               manual
+RegionSwapFixedLive.cfg      QuasarCluster.tla pass                               manual
