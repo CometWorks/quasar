@@ -81,7 +81,7 @@ The **Plugins** page (navigation **Plugins**, title "Plugin configuration") edit
 2. Expand a plugin. Quasar renders an editor from the plugin's own schema (tabs, sections, fields, lists, dictionaries), with padding below each expansion header, padded sections, and space between fields and tab content. Values that have no dedicated field type are edited as raw JSON text.
 3. Click the apply button. **Reset defaults** fills in the plugin's default values; you still have to apply them.
 
-Some text fields and text lists have a search box below them, such as "Search and add to BlockList". The plugin marked them with PluginSdk's `[Lookup]`. Type a few letters and the running server lists matching values, such as block definitions from the game and its loaded mods. The search shows the first 50 matches. Click a match to add it to the list, or to set the field. Values already in the field show as added. You can still type a value by hand. Cluster plugin settings have no search box, because they are edited without a running server. "Search unavailable: ..." means the server could not answer, for example because its Magnetar predates config lookups or the plugin has not registered the source yet.
+Some text fields and text lists have a search box below them, such as "Search and add to BlockList". The plugin marked them with PluginSdk's `[Lookup]`. Type a few letters and the running server lists matching values, such as block definitions from the game and its loaded mods. The search shows the first 50 matches. Click a match to add it to the list, or to set the field. Values already in the field show as added. You can still type a value by hand. For a cluster, a connected node answers the search, so the cluster must be running; with no node connected the box says so. "Search unavailable: ..." means the server could not answer, for example because its Magnetar predates config lookups or the plugin has not registered the source yet.
 
 Quasar sends the new values to the server through the agent and the plugin applies them on the game thread. The success message ("Applied configuration to ...") means Quasar delivered the values to the server.
 
@@ -271,7 +271,7 @@ Quasar's shared catalog is MagnetarHub. To make a plugin selectable for everyone
 - **A hub shows an error in the hub list.** GitHub is unreachable, the repository or branch is wrong, the repository is private and the token can't read it, or the local folder is missing. Its cached plugins stay selectable.
 - **"Dev folder already registered."** The same folder and manifest file are already in the list.
 - **The Plugins page lists no servers.** The server is stopped, its agent is not connected, or none of its plugins exposes a configuration.
-- **"Search unavailable: This server's Magnetar does not support config lookups yet."** Update Magnetar on the server. **"... has no lookup handler for '...'"** means the plugin has not registered that source, often because the world is still loading.
+- **"Search unavailable: This server's Magnetar does not support config lookups yet."** Update Magnetar on the server. **"No node of this cluster is connected."** Start the cluster; its settings can still be typed by hand. **"... has no lookup handler for '...'"** means the plugin has not registered that source, often because the world is still loading.
 - **"Fix the invalid JSON values before applying."** A raw JSON field in the config editor does not parse.
 - **"Could not reach the server: ..."** The agent connection changed or dropped while applying; reopen the page and try again.
 - **Plugin settings changed in the editor have no effect.** Quasar reports success once it delivers the values. If the plugin rejects them, the agent writes "Failed applying plugin config to '...'" to the server's console output.
@@ -289,6 +289,7 @@ collisions, limits and the required Magnetar version.
 
 ## Sources
 - `Quasar.Client/Components/ConfigLookupSearch.razor`
+- `Quasar.Client/Clusters/ClusterPluginEditor.razor`
 - `Magnetar.Protocol/Model/ConfigLookupRequest.cs`
 - `Docs/SecurityUpgradeDIS0042.md`
 - `Quasar.Client/Configs/QuasarDefaultPlugins.cs`
