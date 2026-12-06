@@ -107,6 +107,22 @@ public sealed class DiscordOptionsCatalog : IDisposable
                 }
             }
 
+            if (root["protectedManagedCredential"] is JsonValue protectedCredential
+                && protectedCredential.TryGetValue<string>(out var protectedText)
+                && !string.IsNullOrWhiteSpace(protectedText))
+            {
+                try
+                {
+                    options.ManagedCredential = _protector.Unprotect(protectedText);
+                }
+                catch (Exception exception)
+                {
+                    _logger.LogWarning(exception,
+                        "Failed unprotecting the managed Discord bot credential; connect the server again in Discord settings.");
+                    options.ManagedCredential = string.Empty;
+                }
+            }
+
             if (migrateLegacyToken)
             {
                 // Migrate legacy plaintext without waiting for an operator to save the page again.
@@ -182,8 +198,11 @@ public sealed class DiscordOptionsCatalog : IDisposable
         var root = JsonSerializer.SerializeToNode(normalized, JsonOptions)?.AsObject()
             ?? new JsonObject();
         root.Remove("botToken");
+        root.Remove("managedCredential");
         if (!string.IsNullOrWhiteSpace(normalized.BotToken))
             root["protectedBotToken"] = _protector.Protect(normalized.BotToken);
+        if (!string.IsNullOrWhiteSpace(normalized.ManagedCredential))
+            root["protectedManagedCredential"] = _protector.Protect(normalized.ManagedCredential);
         return root.ToJsonString(JsonOptions);
     }
 }

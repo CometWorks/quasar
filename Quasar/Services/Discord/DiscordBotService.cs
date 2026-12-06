@@ -49,6 +49,8 @@ public sealed class DiscordBotService : IHostedService, IDisposable
 
     internal const string TokenRejectedMessage =
         "Discord rejected the bot token. In the Discord Developer Portal, open the bot's application, choose Bot → Reset Token, and save the new token here.";
+    internal const string CredentialRejectedMessage =
+        "The CometWorks bot no longer accepts this panel's credential: its server was disconnected, moved to another panel, or its access was revoked. Connect a server again.";
     private static readonly TimeSpan MissingIntentsRetry = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan RefusedIntentsRetry = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan DisconnectedGrace = TimeSpan.FromMinutes(1);
@@ -154,7 +156,7 @@ public sealed class DiscordBotService : IHostedService, IDisposable
         return new DiscordBotStatusSnapshot
         {
             Enabled = options.Enabled,
-            TokenConfigured = !string.IsNullOrWhiteSpace(options.BotToken),
+            TokenConfigured = !string.IsNullOrWhiteSpace(options.ActiveToken),
             GuildConfigured = options.GuildId != 0,
             StateText = !running ? stateText : connected ? "Connected" : disconnectedSince is null ? "Connecting" : "Disconnected",
             LastError = lastError,
@@ -164,19 +166,22 @@ public sealed class DiscordBotService : IHostedService, IDisposable
                 ? CollectProblems(lastError, gatewayProblem, running, connected,
                     connected && options.GuildId != 0 && now - connectedSince >= GuildArrivalGrace && DiscordContext.GetGuild(options.GuildId) is null
                         ? options.GuildId : null,
-                    disconnectedSince, now, _refusedChannels)
+                    disconnectedSince, now, _refusedChannels, options.Mode)
                 : [],
         };
     }
 
     internal static string[] CollectProblems(string lastError, string gatewayProblem, bool running, bool connected, ulong? missingGuild,
-        DateTimeOffset? disconnectedSince, DateTimeOffset now, IReadOnlyDictionary<ulong, int>? refusedChannels = null)
+        DateTimeOffset? disconnectedSince, DateTimeOffset now, IReadOnlyDictionary<ulong, int>? refusedChannels = null,
+        DiscordBotMode mode = DiscordBotMode.OwnBot)
     {
         var problems = new List<string>();
         if (lastError.Length != 0) problems.Add(lastError);
         if (gatewayProblem.Length != 0 && gatewayProblem != lastError) problems.Add(gatewayProblem);
         if (missingGuild is { } guild)
-            problems.Add($"The bot is not a member of the Discord server {guild}. Invite it with the bot and applications.commands scopes, or check the Discord server ID.");
+            problems.Add(mode == DiscordBotMode.Managed
+                ? $"The CometWorks bot is not in the Discord server {guild}, or the server was moved to another panel. Connect a server again."
+                : $"The bot is not a member of the Discord server {guild}. Invite it with the bot and applications.commands scopes, or check the Discord server ID.");
         if (problems.Count == 0 && running && !connected && disconnectedSince is { } since && now - since >= DisconnectedGrace)
             problems.Add($"The bot has not been connected to Discord since {since.UtcDateTime:yyyy-MM-dd HH:mm} UTC. It keeps retrying. Console logs show why.");
         foreach (var (channel, status) in (refusedChannels ?? new Dictionary<ulong, int>()).OrderBy(entry => entry.Key))
@@ -230,11 +235,16 @@ public sealed class DiscordBotService : IHostedService, IDisposable
         DiscordIntents.Guilds | DiscordIntents.GuildMessages | DiscordIntents.MessageContent
         | (options.TrackMembers ? DiscordIntents.GuildMembers : 0);
 
-    /// <summary>The bot Quasar runs for these settings. Guild data comes from the gateway; nothing is preloaded.</summary>
+    /// <summary>The bot Quasar runs for these settings, the same in both modes: managed mode only logs in to Nebula's
+    /// host with the installation's credential instead of to Discord with a bot token. Guild data comes from the
+    /// gateway; nothing is preloaded.</summary>
     internal static DiscordBot CreateBot(DiscordOptions options, Action<SimpleDiscordNet.Logging.LogMessage>? log = null) =>
         DiscordBot.FromOptions(new DiscordBotOptions
         {
-            Token = options.BotToken,
+            Token = options.ActiveToken,
+            Server = options.GuildId != 0 ? options.GuildId : null,
+            ApiBaseUrl = options.Mode == DiscordBotMode.Managed ? options.ManagedUrl + "/api/v10" : null,
+            GatewayUrl = options.Mode == DiscordBotMode.Managed ? ManagedGatewayUrl(options.ManagedUrl) : null,
             Intents = Intents(options),
             PreloadGuilds = false,
             PreloadChannels = false,
@@ -245,6 +255,9 @@ public sealed class DiscordBotService : IHostedService, IDisposable
             LogSink = log,
             MinimumLogLevel = SdnLogLevel.Debug,
         });
+
+    internal static string ManagedGatewayUrl(string managedUrl) =>
+        (managedUrl.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ? "ws://" + managedUrl[7..] : "wss://" + managedUrl[8..]) + "/gateway";
 
     // Discord refused a relay channel's messages (403: no permission, 404: channel gone); its waiting lines are dropped.
     private void HandleMessageQueueStopped(object? sender, SimpleDiscordNet.Messaging.MessageQueueStoppedEvent e)
@@ -344,9 +357,11 @@ public sealed class DiscordBotService : IHostedService, IDisposable
                 return;
             }
 
-            if (string.IsNullOrWhiteSpace(options.BotToken) || options.GuildId == 0)
+            if (string.IsNullOrWhiteSpace(options.ActiveToken) || options.GuildId == 0)
             {
-                SetState("NotConfigured", "Bot token and guild ID required.");
+                SetState("NotConfigured", options.Mode == DiscordBotMode.Managed
+                    ? "Connect a Discord server to use the CometWorks bot."
+                    : "Bot token and guild ID required.");
                 return;
             }
 
@@ -373,7 +388,9 @@ public sealed class DiscordBotService : IHostedService, IDisposable
 
                 // Discord closes the gateway with 4014 when a requested privileged intent is off, and the gateway
                 // then stops reconnecting. The application flags name the missing intents before that happens.
-                if (await MissingIntentsAsync(bot, options, botLifetime.Token) is { Length: > 0 } missing)
+                // The CometWorks bot's intents are Nebula's to manage.
+                if (options.Mode == DiscordBotMode.OwnBot
+                    && await MissingIntentsAsync(bot, options, botLifetime.Token) is { Length: > 0 } missing)
                     throw new DiscordSetupException(MissingIntentsMessage(missing), "Missing intents", MissingIntentsRetry);
 
                 var commands = _commandRouter.CreateCommands(messenger);
@@ -419,8 +436,8 @@ public sealed class DiscordBotService : IHostedService, IDisposable
                 }
                 else if (exception is HttpRequestException { StatusCode: HttpStatusCode.Unauthorized })
                 {
-                    _logger.LogWarning("Discord bot not started: Discord rejected the bot token.");
-                    SetState("Faulted", TokenRejectedMessage);
+                    _logger.LogWarning("Discord bot not started: {Who} rejected the token.", options.Mode == DiscordBotMode.Managed ? "Nebula" : "Discord");
+                    SetState("Faulted", options.Mode == DiscordBotMode.Managed ? CredentialRejectedMessage : TokenRejectedMessage);
                 }
                 else
                 {
@@ -528,7 +545,7 @@ public sealed class DiscordBotService : IHostedService, IDisposable
             _connected = false;
             _disconnectedSinceUtc ??= DateTimeOffset.UtcNow;
             if (code == 4014) _gatewayProblem = RefusedIntentsMessage(options);
-            else if (code == 4004) _gatewayProblem = TokenRejectedMessage;
+            else if (code == 4004) _gatewayProblem = options.Mode == DiscordBotMode.Managed ? CredentialRejectedMessage : TokenRejectedMessage;
         }
         if (code == 4014)
         {
@@ -666,7 +683,8 @@ public sealed class DiscordBotService : IHostedService, IDisposable
         await _presenceGate.WaitAsync(cancellationToken);
         try
         {
-            if (DateTimeOffset.UtcNow < _nextPresenceUpdateUtc) return;
+            // The CometWorks bot's presence is shared by every panel, so a managed panel leaves it alone.
+            if (DateTimeOffset.UtcNow < _nextPresenceUpdateUtc || _optionsCatalog.GetOptions().Mode == DiscordBotMode.Managed) return;
             var presence = BuildPresenceSnapshot();
             lock (_sync)
             {

@@ -519,6 +519,38 @@ deep patch becomes suspect. Deep patch groups log failures and continue with the
 remaining profiler surface; entity call-site misses fall back to high-level
 timing only.
 
+## Discord bot: CometWorks bot or your own
+
+**Discord → Bot settings → Bot** chooses how Quasar reaches Discord. Both run the
+same bot code; the CometWorks bot only logs in to CometWorks' Nebula service at
+`https://bot.se-servers.net` with this panel's credential instead of to Discord
+with a bot token.
+
+- **CometWorks bot.** No Discord application, token or privileged intents to set
+  up. Choose **Connect a server**: Quasar opens a verification page where you sign
+  in with Discord and pick a server you own, or have Administrator or Manage
+  Server in. If the bot isn't in that server yet, the page links to adding it.
+  The bot checks your roles at that moment, connects the server and posts a
+  notice in the server's system channel. Quasar receives its credential and the
+  server within a few seconds. The credential is stored protected in
+  `discord-options.json`, like a bot token.
+- **Your own bot.** Create a Discord application, paste its bot token, turn on
+  its privileged intents and enter the server (guild) ID, as before.
+
+With the CometWorks bot:
+
+- A panel serves **one** Discord server. **Connect another server** moves it;
+  **Disconnect server** releases it. Removing the bot from the server also ends
+  the connection.
+- Connecting a server that another panel uses needs the server's owner or an
+  Administrator, and moves it: the other panel loses access at once.
+- The bot's name, avatar and status are shared by every panel, so the presence
+  settings apply only to your own bot. The bot can't send direct messages, and it
+  can act only in the connected server.
+- Plugins' slash commands, context menus, buttons and modals work as with your
+  own bot. A command with the same name as one of the CometWorks bot's own
+  commands is left out.
+
 ## Discord outbound proxy
 
 **Discord → Bot settings → Use system/environment proxy** is enabled by default,
