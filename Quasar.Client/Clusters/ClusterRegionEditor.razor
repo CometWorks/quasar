@@ -72,6 +72,25 @@
             <QuasarNumberField T="int" Min="10" Max="3600" Label="Link-loss hold (s)" Disabled="Disabled" Value="_hold" ValueChanged="@((int value) => ChangeAsync(() => _hold = value))"
                                Hint="How long a region host keeps its partitions while the link is down. After that the main host takes them over from the last saves." />
         </div>
+        <h3 class="quasar-text quasar-type-subtitle1">Region notice</h3>
+        <p class="quasar-text quasar-type-body2">Chat lines for a player whose area is hosted in another region, or paused by a failed region link. Leave a field empty to keep the cluster's default, shown greyed out.</p>
+        <QuasarCheckbox Value="_notice.Enabled" ValueChanged="@((bool on) => ChangeAsync(() => _notice.Enabled = on))" Disabled="Disabled"
+                        Label="Send region notices to players" />
+        <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-gap-3">
+            <QuasarNumberField T="int?" Min="0" Max="86400" Label="Notice delay (s)" Placeholder="30" Disabled="Disabled" Value="_notice.Delay" ValueChanged="@((int? value) => ChangeAsync(() => _notice.Delay = value))"
+                               Hint="How long a player's area stays in the other region before the away or back line." />
+            <QuasarNumberField T="int?" Min="0" Max="86400" Label="Notice repeat (s)" Placeholder="600" Disabled="Disabled" Value="_notice.Repeat" ValueChanged="@((int? value) => ChangeAsync(() => _notice.Repeat = value))"
+                               Hint="The shortest time between two lines of the same kind to one player." />
+            <QuasarNumberField T="int?" Min="0" Max="86400" Label="Reconnect grace (s)" Placeholder="120" Disabled="Disabled" Value="_notice.Grace" ValueChanged="@((int? value) => ChangeAsync(() => _notice.Grace = value))"
+                               Hint="A player who reconnects within this time keeps their reserved region slot." />
+        </div>
+        <div class="quasar-stack quasar-gap-2">
+            <QuasarTextField Label="Away text" Placeholder="@DefaultAway" Disabled="Disabled" Value="@_notice.Away" ValueChanged="@((string value) => ChangeAsync(() => _notice.Away = value))"
+                             Hint="{region} stands for the region that hosts the area." />
+            <QuasarTextField Label="Back text" Placeholder="@DefaultBack" Disabled="Disabled" Value="@_notice.Back" ValueChanged="@((string value) => ChangeAsync(() => _notice.Back = value))" />
+            <QuasarTextField Label="Paused text" Placeholder="@DefaultPaused" Disabled="Disabled" Value="@_notice.Paused" ValueChanged="@((string value) => ChangeAsync(() => _notice.Paused = value))" />
+            <QuasarTextField Label="Resumed text" Placeholder="@DefaultResumed" Disabled="Disabled" Value="@_notice.Resumed" ValueChanged="@((string value) => ChangeAsync(() => _notice.Resumed = value))" />
+        </div>
     }
 </div>
 
@@ -88,7 +107,14 @@
     private readonly List<Row> _rows = [];
     private readonly Dictionary<string, int> _reserves = new(StringComparer.Ordinal);
     private int _rtt, _mtu, _hold = 180;
+    private Notice _notice = new();
     private ClusterRegionPlan? _shown;
+
+    // The cluster's defaults (ClusterRegistry RegionNoticeOptions), shown as placeholders: an empty field keeps them.
+    private const string DefaultAway = "You are in an area hosted in {region}. Your latency is higher until it moves to your region.";
+    private const string DefaultBack = "Your area is hosted in your region again.";
+    private const string DefaultPaused = "Your area is paused while the server recovers from a network problem between regions.";
+    private const string DefaultResumed = "Your area is running again.";
 
     private IEnumerable<string> Regions => _rows.Select(r => r.Region).Where(r => r.Length > 0).Distinct().Order(StringComparer.Ordinal);
     private string Label(string hostId) => Hosts.FirstOrDefault(h => h.Key == hostId).Value ?? hostId;
@@ -105,11 +131,14 @@
         {
             var host = Value?.Hosts.FirstOrDefault(h => h.HostId == id);
             _rows.Add(new(id) { Region = host?.Region ?? (id == GatewayHost ? "eu" : ""), Relay = host?.Relay is not null,
-                SteamPort = host?.Relay?.SteamPort ?? 27016, PublicAddress = host?.Relay?.PublicAddress ?? "", ServerName = host?.Relay?.ServerName ?? "" });
+                SteamPort = host?.Relay is { } relay ? relay.SteamPort : 27016, PublicAddress = host?.Relay?.PublicAddress ?? "", ServerName = host?.Relay?.ServerName ?? "" });
         }
         _reserves.Clear();
         foreach (var (name, region) in Value?.Regions ?? []) _reserves[name] = region.Reserve;
         _rtt = Value?.Link?.RttMs ?? 0; _mtu = Value?.Link?.Mtu ?? 0; _hold = Value?.Link?.HoldSeconds ?? 180;
+        var notice = Value?.Notice;
+        _notice = new() { Enabled = notice?.Enabled ?? true, Delay = notice?.DelaySeconds, Repeat = notice?.RepeatSeconds, Grace = notice?.ReconnectGraceSeconds,
+            Away = notice?.AwayText ?? "", Back = notice?.BackText ?? "", Paused = notice?.PausedText ?? "", Resumed = notice?.ResumedText ?? "" };
     }
 
     private Task SetEnabledAsync(bool on) { _enabled = on; return PublishAsync(); }
@@ -129,10 +158,30 @@
             r.HostId == GatewayHost ? (r.PublicAddress.Length > 0 || r.ServerName.Length > 0 ? new(null, Blank(r.PublicAddress), Blank(r.ServerName)) : null)
             : r.Relay ? new(r.SteamPort, Blank(r.PublicAddress), Blank(r.ServerName)) : null)).ToArray();
         return new(hosts, Regions.ToDictionary(r => r, r => new ClusterRegionDefinition(_reserves.GetValueOrDefault(r))),
-            new(_rtt, _mtu, _hold));
+            new(_rtt, _mtu, _hold), _notice.Build());
     }
 
     private static string? Blank(string value) => value.Length == 0 ? null : value;
+
+    /// <summary>The notice fields as edited; empty ones stay out of the plan, so the cluster's defaults apply.</summary>
+    private sealed class Notice
+    {
+        public bool Enabled { get; set; } = true;
+        public int? Delay { get; set; }
+        public int? Repeat { get; set; }
+        public int? Grace { get; set; }
+        public string Away { get; set; } = "";
+        public string Back { get; set; } = "";
+        public string Paused { get; set; } = "";
+        public string Resumed { get; set; } = "";
+
+        public ClusterRegionNotice? Build()
+        {
+            var notice = new ClusterRegionNotice(Enabled ? null : false, Delay, Repeat, Blank(Away.Trim()), Blank(Back.Trim()),
+                Blank(Paused.Trim()), Blank(Resumed.Trim()), Grace);
+            return notice == new ClusterRegionNotice() ? null : notice;
+        }
+    }
 
     private sealed class Row(string hostId)
     {

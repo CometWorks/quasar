@@ -4,11 +4,12 @@ namespace Quasar.Services;
 /// the home region. A host with a <see cref="ClusterRegionHost.Relay"/> runs that region's relay with its own Steam
 /// entry; on the Gateway host the relay is the main one and takes its ports from the cluster's player port.
 /// Written into the deployment specification as <c>hosts[].region</c>, <c>regions</c>, <c>gateways</c> and
-/// <c>regionLink</c> (clustering-plan MultiRegion.md §3).</summary>
+/// <c>regionLink</c> (clustering-plan MultiRegion.md §3), and <c>regionNotice</c> when <see cref="Notice"/> sets anything.</summary>
 public sealed record ClusterRegionPlan(
     ClusterRegionHost[] Hosts,
     Dictionary<string, ClusterRegionDefinition> Regions,
-    ClusterRegionLink? Link = null
+    ClusterRegionLink? Link = null,
+    ClusterRegionNotice? Notice = null
 );
 
 public sealed record ClusterRegionHost(
@@ -34,6 +35,21 @@ public sealed record ClusterRegionDefinition(int Reserve = 0, string? DisplayNam
 /// long a region host keeps its partitions after the link drops before the main host takes them over.</summary>
 public sealed record ClusterRegionLink(int RttMs = 0, int Mtu = 0, int HoldSeconds = 180);
 
+/// <summary>SE-2213: the cluster's <c>regionNotice</c>, the chat lines a player gets when their area is hosted in another
+/// region (away, back) or paused by a region link failure (paused, resumed). A null or empty field is left out of the
+/// specification, so the cluster's default applies: enabled, 30 s delay, 600 s repeat, 120 s reconnect grace and its
+/// English texts. <paramref name="AwayText"/> may name the region with <c>{region}</c>.</summary>
+public sealed record ClusterRegionNotice(
+    bool? Enabled = null,
+    int? DelaySeconds = null,
+    int? RepeatSeconds = null,
+    string? AwayText = null,
+    string? BackText = null,
+    string? PausedText = null,
+    string? ResumedText = null,
+    int? ReconnectGraceSeconds = null
+);
+
 /// <summary>What the cluster page shows about the regions: the configured layout, each relay's process on its Host,
 /// and the Registry's live region report (null with <paramref name="RegistryError"/> when it has none).</summary>
 public sealed record ClusterRegionsView(
@@ -50,7 +66,8 @@ public sealed record ClusterRegionsView(
 );
 
 /// <summary>A relay's process on its Host: <paramref name="Process"/> is the Host's observed state (Missing, Running,
-/// Failed, UnmanagedConflict) or "Unknown" when the Host did not answer.</summary>
+/// Failed, UnmanagedConflict) or "Unknown" when the Host did not answer. <paramref name="SteamEntry"/>: the relay has a Steam
+/// frontend, so it should be logged on to Steam; false for a relay without a Steam port or a cluster without Steam.</summary>
 public sealed record ClusterRelayView(
     string HostId,
     string Region,
@@ -59,17 +76,34 @@ public sealed record ClusterRelayView(
     string Process,
     int? ProcessId,
     DateTimeOffset? LaunchedAt,
-    string? Failure
+    string? Failure,
+    bool SteamEntry = true
 );
 
 public sealed record ClusterRegionAlert(string Severity, string Code, string Message);
 
-/// <summary>The Registry's <c>GET /regions</c> answer (MultiRegion.md §13).</summary>
+/// <summary>The Registry's <c>GET /regions</c> answer (MultiRegion.md §13). <paramref name="BalancingPaused"/>: why the
+/// balancer is paused, null while it runs. <paramref name="LinkLoss"/>: the Registry's link-loss window per region host
+/// (SE-2197); null from a cluster release that does not report it.</summary>
 public sealed record ClusterRegionReport(
     string? HomeRegion,
     ClusterRegionStatus[] Regions,
     ClusterRegionLinkStatus[] Links,
-    string? BalancingPaused = null
+    string? BalancingPaused = null,
+    ClusterRegionLinkLoss[]? LinkLoss = null
+);
+
+/// <summary>A region host's link as the Registry sees it from its nodes' heartbeats. <paramref name="State"/>: up, held
+/// (the window is open: the host keeps its partitions for <paramref name="HoldSecondsLeft"/> more) or lost (the window
+/// expired and the main host took its partitions over). <paramref name="OpenedAt"/> and <paramref name="ResumedAt"/> are
+/// the last window's.</summary>
+public sealed record ClusterRegionLinkLoss(
+    string Host,
+    string State,
+    double HoldSeconds,
+    int? HoldSecondsLeft,
+    DateTimeOffset? OpenedAt,
+    DateTimeOffset? ResumedAt
 );
 
 /// <summary><paramref name="PlayersOnline"/> counts players by the relay they joined through;
