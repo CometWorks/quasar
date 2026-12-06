@@ -104,10 +104,12 @@ for (const browserType of [chromium, firefox].filter(type => selected.includes(t
             await page.getByText("You do not have permission to view this page.").waitFor();
             await page.goBack();
             await heading.waitFor();
+            // The client reaches the missing route before it hands off to the server's 404 document.
+            const workerDocument = page.waitForResponse(response => response.url() === base + "fixture/worker-tool"
+                && response.request().isNavigationRequest() && response.frame() === page.mainFrame());
             await page.getByRole("link", {name: "Worker plugin tool"}).click();
-            await page.waitForURL(base + "fixture/worker-tool");
-            // The client briefly shows "Page not found." before handing off to the server's 404.
-            // That document renders its heading before its WASM shell finishes booting.
+            assert.equal((await workerDocument).status(), 404);
+            await page.waitForURL(base + "fixture/worker-tool", { waitUntil: "load" });
             await page.getByRole("heading", { name: "Not Found", exact: true }).waitFor();
             await page.locator("#quasar-wasm-loading[hidden]").waitFor({ state: "attached", timeout: 30000 });
             assert.equal(await page.getByRole("heading", {name: "Fixture worker plugin"}).count(), 0);
