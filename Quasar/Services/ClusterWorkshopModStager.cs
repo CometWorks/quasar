@@ -152,9 +152,32 @@ public sealed class ClusterWorkshopModStager(ManagedDedicatedServerRuntimeResolv
                 foreach (var (name, pin) in receipt.Files)
                     await content.ReferenceAsync(Path.Combine(versionPath, "payload", name), Path.Combine(destination, id + ".sbm", name), pin, token);
             }
+            ApplyTestOverlay(destination);
             return new(destination, versions);
         }
         finally { gate.Release(); }
+    }
+
+    /// <summary>Test rigs only (SE-2154): QUASAR_CLUSTER_TEST_MOD_OVERLAY names a folder whose <c>ID.sbm</c> folders are
+    /// copied over the staged mods of the same ID, so a rig can build a new mod version without publishing one.</summary>
+    internal const string TestOverlayVariable = "QUASAR_CLUSTER_TEST_MOD_OVERLAY";
+
+    private static void ApplyTestOverlay(string destination)
+    {
+        if (Environment.GetEnvironmentVariable(TestOverlayVariable) is not { Length: > 0 } overlay || !Directory.Exists(overlay))
+            return;
+        foreach (string mod in Directory.EnumerateDirectories(overlay, "*.sbm"))
+        {
+            string target = Path.Combine(destination, Path.GetFileName(mod));
+            if (!Directory.Exists(target)) continue;
+            foreach (string file in Directory.EnumerateFiles(mod, "*", SearchOption.AllDirectories))
+            {
+                string copy = Path.Combine(target, Path.GetRelativePath(mod, file));
+                Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+                File.Delete(copy); // A staged file is a read-only link into the content store.
+                File.Copy(file, copy);
+            }
+        }
     }
 
     /// <summary>The observed version, or null for a hidden item whose download decides it.</summary>
