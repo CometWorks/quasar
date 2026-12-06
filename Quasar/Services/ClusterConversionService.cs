@@ -201,6 +201,8 @@ public sealed class ClusterConversionService(ClusterCatalog clusters, DedicatedS
                 }
                 string seed = Path.Combine(work, "source-world");
                 await ClusterWorldFiles.CopyAsync(source.GetWorldSavePath(), seed, ct);
+                profile.ClusterProfile = true; // Configure the destination copy before staging its world.
+                QuasarClusterProfileRules.EnsureRequiredMod(profile);
                 string effective = Path.Combine(work, "effective-world");
                 if (!Directory.Exists(effective)) await ClusterWorldFiles.CopyAsync(seed, effective, ct);
                 await WorldSandboxConfigEditor.WriteProfileAsync(Path.Combine(effective, "Sandbox.sbc"), profile, source.InGameWorldName, ct, clusterNode: true);
@@ -212,7 +214,7 @@ public sealed class ClusterConversionService(ClusterCatalog clusters, DedicatedS
                 string worldArchivePath = Path.Combine(work, "split-world.tar");
                 string worldHash = await ClusterWorldFiles.PackAsync(converted, worldArchivePath, ct);
                 // The packaged generator refuses a world whose mods have no verified payload: stage them as guided
-                // setup does, MagnetarMod included even when the profile has no mods.
+                // setup does.
                 string modWork = Path.Combine(work, "mod-stage"), modArchive = Path.Combine(modWork, "mods.tar");
                 ClusterSetupService.DeleteModStage(work);
                 await StageAsync(request.Id, clusterId, "to-cluster", 6, "Staging the profile's Workshop mods", ct);
@@ -254,7 +256,6 @@ public sealed class ClusterConversionService(ClusterCatalog clusters, DedicatedS
                 if (ReviewServer(source.UniqueName).SourceRevision != request.SourceRevision) throw new InvalidOperationException("Source settings changed during conversion.");
                 profile.ConfigProfileId = "converted-" + request.Id.ToString("N");
                 profile.Name = cluster.DisplayName + " (converted)";
-                profile.ClusterProfile = true; // The copy belongs to the new cluster.
                 profile.Plugins.RemoveAll(plugin => QuasarClusterProfileRules.IsProvidedPlugin(plugin.PluginId));
                 await profiles.UpsertAsync(profile, ct);
                 await clusters.RecordConversionProfileAsync(cluster, profile.ConfigProfileId, ct);

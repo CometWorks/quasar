@@ -51,9 +51,17 @@ public sealed class ClusterProfileMigrationTests : IDisposable
         Assert.True(profiles.GetProfile("staged")!.ClusterProfile);
         Assert.False(profiles.GetProfile("undeployed")!.ClusterProfile);
         Assert.False(profiles.GetProfile("standalone")!.ClusterProfile);
-        // Marking is not an edit: a staged cluster update keeps its profile hash.
+        // Marking is not an edit: a staged cluster update remains eligible for activation.
         Assert.Equal(stagedBefore.UpdatedAtUtc, profiles.GetProfile("staged")!.UpdatedAtUtc);
-        Assert.Equal(stagedHash, ClusterUpdatePreparationService.ProfileHash(profiles.GetProfile("staged")!));
+        var initialized = profiles.GetProfile("staged")!;
+        Assert.Equal(QuasarClusterProfileRules.MagnetarModId, Assert.Single(initialized.Mods).WorkshopId);
+        Assert.True(ClusterUpdatePreparationService.MatchesPreparedProfile(initialized, stagedHash));
+        initialized.Mods.Clear();
+        await profiles.UpsertAsync(initialized);
+        using var refreshed = new QuasarConfigProfileCatalog(NullLogger<QuasarConfigProfileCatalog>.Instance);
+        Assert.Equal(QuasarClusterProfileRules.MagnetarModId, Assert.Single(refreshed.GetProfile("staged")!.Mods).WorkshopId);
+        Assert.False(ClusterUpdatePreparationService.MatchesPreparedProfile(refreshed.GetProfile("staged")!, stagedHash));
+        Assert.Empty(refreshed.GetProfile("standalone")!.Mods);
         Assert.True(File.Exists(ClusterProfileMigration.MarkerPath));
 
         // A one-off: later starts leave profiles alone.
@@ -67,6 +75,50 @@ public sealed class ClusterProfileMigrationTests : IDisposable
             .AddInMemoryCollection(new Dictionary<string, string?> { ["Quasar:ClusterCatalogPath"] = clustersRoot }).Build());
         await new ClusterProfileMigration(reloaded, profiles, NullLogger<ClusterProfileMigration>.Instance).StartAsync(default);
         Assert.False(profiles.GetProfile("later")!.ClusterProfile);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LegacyClusterProfileKeepsOneCompanionAndRepairsHandEdits(bool alreadyListed)
+    {
+        const long companion = QuasarClusterProfileRules.MagnetarModId;
+        var path = Path.Combine(_root, "ConfigProfiles", "legacy", "profile.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var legacy = new QuasarConfigProfile { ConfigProfileId = "legacy", Name = "Legacy", ClusterProfile = true };
+        if (alreadyListed) legacy.Mods.Add(new() { WorkshopId = companion, DisplayName = "Custom name" });
+        legacy.Mods.Add(new() { WorkshopId = 42, DisplayName = "Another mod" });
+        await File.WriteAllTextAsync(path, JsonSerializer.Serialize(legacy, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        using var catalog = new QuasarConfigProfileCatalog(NullLogger<QuasarConfigProfileCatalog>.Instance);
+        var profile = catalog.GetProfile("legacy")!;
+        Assert.Equal(alreadyListed ? new[] { companion, 42L } : new[] { 42L, companion }, profile.Mods.Select(m => m.WorkshopId));
+        Assert.True(ClusterUpdatePreparationService.MatchesPreparedProfile(profile, ClusterUpdatePreparationService.ProfileHash(legacy)));
+        profile.Mods.RemoveAll(m => m.WorkshopId == companion);
+        await catalog.UpsertAsync(profile);
+        using var reopened = new QuasarConfigProfileCatalog(NullLogger<QuasarConfigProfileCatalog>.Instance);
+        Assert.Equal(new[] { 42L, companion }, reopened.GetProfile("legacy")!.Mods.Select(m => m.WorkshopId));
+
+        var edited = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(path))!.AsObject();
+        edited["mods"]!.AsArray().RemoveAt(1);
+        edited["customField"] = "preserved";
+        await File.WriteAllTextAsync(path, edited.ToJsonString());
+        await WaitForRepairAsync();
+        Assert.Equal(new[] { 42L, companion }, reopened.GetProfile("legacy")!.Mods.Select(m => m.WorkshopId));
+
+        async Task WaitForRepairAsync()
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+            while (true)
+            {
+                var repaired = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(path, timeout.Token))!;
+                if (repaired["mods"]!.AsArray().Any(mod => (long?)mod?["workshopId"] == companion))
+                {
+                    Assert.Equal("preserved", (string?)repaired["customField"]);
+                    return;
+                }
+                await Task.Delay(100, timeout.Token);
+            }
+        }
     }
 
     public void Dispose()

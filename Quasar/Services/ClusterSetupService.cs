@@ -155,6 +155,7 @@ public sealed class ClusterSetupService(ClusterCatalog catalog, ClusterHostCatal
                         if (cluster.ActiveDeployment is not null || cluster.Gateway is not null)
                             throw new InvalidOperationException("This registration already has a deployment. Use its update controls.");
                         var savedProfile = Read<QuasarConfigProfile>(Path.Combine(work, "profile.json"));
+                        QuasarClusterProfileRules.EnsureRequiredMod(savedProfile);
                         ClusterConversionService.ValidateAdmission(savedProfile);
                         var prepared = await PrepareInputsAsync(cluster, request, work, runtimeProgress, ct);
                         cluster = catalog.GetCluster(cluster.UniqueName)!;
@@ -288,6 +289,7 @@ public sealed class ClusterSetupService(ClusterCatalog catalog, ClusterHostCatal
             ClusterDeploymentFiles.RequireHotSpares((await packages.GetInstalledAsync(
                 new(cluster.PackageSelection!.Version, cluster.PackageSelection.Sha256), token)).PackagePath);
         var savedProfile = Read<QuasarConfigProfile>(Path.Combine(work, "profile.json"));
+        QuasarClusterProfileRules.EnsureRequiredMod(savedProfile);
         ClusterConversionService.ValidateAdmission(savedProfile);
         await StageAsync(request, 3, "Preparing the source world", null, token);
         string seed = Path.Combine(work, "source-world");
@@ -303,8 +305,7 @@ public sealed class ClusterSetupService(ClusterCatalog catalog, ClusterHostCatal
         }
         await ClusterWorldFiles.VerifyAsync(seed, Read<Dictionary<string, HostContract.DeploymentFile>>(sourceReceipt), token);
         // The packaged generator refuses a world whose mods have no verified payload, and nodes never
-        // download mods. Stage the exact Workshop versions as the guided profile update does, MagnetarMod
-        // included even when the profile has no mods.
+        // download mods. Stage the same profile that was used to write the checkpoint.
         string modWork = Path.Combine(work, "mod-stage");
         DeleteModStage(work);
         await StageAsync(request, 3, "Staging the profile's Workshop mods", null, token);

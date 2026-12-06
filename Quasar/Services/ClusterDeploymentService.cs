@@ -348,7 +348,7 @@ public sealed class ClusterDeploymentService(ClusterCatalog catalog, ClusterHost
     {
         if (prepared is not null && prepared.DeploymentRevision == revision
             && (prepared.ProfileSha256 is null || selected is null
-                || ClusterUpdatePreparationService.ProfileHash(selected) != prepared.ProfileSha256))
+                || !ClusterUpdatePreparationService.MatchesPreparedProfile(selected, prepared.ProfileSha256)))
             throw new InvalidOperationException("The selected profile changed or is unavailable. Stage it again before activation.");
     }
 
