@@ -138,7 +138,7 @@ On sirius (8 workers, 8 GB heap), 2026-12-05:
 | QuasarCluster, region host, 3 operator actions, 1 update, 1 cut, 1 kill, 1 Quasar stop | 2,750,000 | 8 s | |
 | QuasarCluster, region host, 2 operator actions, 1 update, 1 cut | 18,000 | | 2 s |
 
-The whole CI set (35 runs) takes about 65 s there. On a 4-core CI runner expect two to three times
+The whole CI set (45 runs on 2026-12-06) takes about two minutes there. On a 4-core CI runner expect two to three times
 that.
 
 ## A new model
