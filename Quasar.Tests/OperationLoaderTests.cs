@@ -9,6 +9,22 @@ namespace Quasar.Tests;
 public sealed class OperationLoaderTests
 {
     [Fact]
+    public void StagedProgressShowsCompletedWorkAndKeepsTheFailedStage()
+    {
+        using var context = new QuasarBunitContext();
+        var loader = context.Render<StagedOperationProgress>(p => p
+            .Add(c => c.Title, "Cluster maintenance").Add(c => c.Message, "Preparing hosts")
+            .Add(c => c.Stage, 3).Add(c => c.StageCount, 5));
+        Assert.Contains("Stage 3 of 5", loader.Find("[role=status]").TextContent);
+        Assert.Equal("40", loader.Find("progress").GetAttribute("value"));
+        loader.Render(p => p.Add(c => c.Finished, true).Add(c => c.Message, "Host unavailable"));
+        Assert.Empty(loader.FindAll("[aria-busy]"));
+        Assert.Equal("40", loader.Find("progress").GetAttribute("value"));
+        loader.Render(p => p.Add(c => c.Stage, 5).Add(c => c.Complete, true));
+        Assert.Equal("100", loader.Find("progress").GetAttribute("value"));
+    }
+
+    [Fact]
     public async Task LongOperationShowsItsActivityAndOnlyReportedPercentages()
     {
         using var context = new QuasarBunitContext();

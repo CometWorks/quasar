@@ -9,6 +9,22 @@ namespace Quasar.Services;
 /// </summary>
 public static class QuasarClusterProfileRules
 {
+    public const long MagnetarModId = 3750200326;
+
+    public const string RequiredModReason = "MagnetarMod is required for cluster lobby access and player teleporter permissions.";
+
+    public static bool IsRequiredMod(QuasarConfigProfile? profile, long workshopId) =>
+        profile?.ClusterProfile == true && workshopId == MagnetarModId;
+
+    public static bool EnsureRequiredMod(QuasarConfigProfile profile)
+    {
+        if (!profile.ClusterProfile) return false;
+        profile.Mods ??= [];
+        if (profile.Mods.Any(mod => mod.WorkshopId == MagnetarModId)) return false;
+        profile.Mods.Add(new() { WorkshopId = MagnetarModId, DisplayName = "MagnetarMod" });
+        return true;
+    }
+
     /// <summary>Plugins the cluster release package supplies itself. Selecting them in the profile makes
     /// cluster preparation fail ("extra plugins cannot replace required infrastructure").</summary>
     public static readonly IReadOnlyDictionary<string, string> ProvidedPlugins = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)

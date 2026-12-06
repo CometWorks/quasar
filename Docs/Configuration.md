@@ -1814,12 +1814,11 @@ when mod or plugin changes are available. You can expand or collapse it manually
 checks use the existing `Quasar:Updates` enable/interval settings (15 minutes by default).
 Repeated manual/API checks share a sweep and are limited to one per minute.
 
-- **Mods:** Quasar batches configured Workshop IDs across clusters and reads Steam's
-  `time_updated` timestamp without requiring a Web API key. The first successful check
-  establishes an observation baseline. Later differences show **Changed since first check**
-  and link to the Workshop changelog. These timestamps are not pins or evidence of which
-  bytes a running node loaded. Only profile-listed mods are covered; implicit companions
-  and plugin-associated dependencies need the upcoming complete content manifest.
+- Quasar checks the Workshop IDs in the cluster profile against the versions recorded in the
+  active deployment. Each mod links to its Workshop changelog. When a deployment has no
+  recorded version for a mod, Quasar compares against its first successful observation.
+  Cluster profiles require MagnetarMod for guest lobby admission and teleporter permissions.
+  Quasar restores its Workshop entry when a profile is saved or reloaded from disk.
 - **Plugins:** Quasar reads exact `<Commit>` values from verified dependency metadata only
   after binding that snapshot and preparation to the active deployment revision. It retains
   those pins independently of candidate selection and compares them to MagnetarHub's
@@ -1837,8 +1836,7 @@ Repeated manual/API checks share a sweep and are limited to one per minute.
 Observations and verified plugin inventories persist in `ClusterContentUpdates.json` under
 the Quasar data directory. Keep it with normal Quasar backups. A damaged file pauses content
 checks and shows an error; restoring the file and restarting preserves the original baselines.
-A mod observation baseline is retained across deployments until real mod pins are available;
-an ordinary cluster restart/update cannot prove that a mod change was applied.
+Applying a deployment updates the comparison to its recorded Workshop versions on the next content check.
 
 API: `GET /api/v1/clusters/{name}/content-updates` requires cluster-query access;
 `POST /api/v1/clusters/{name}/content-updates/check` requires cluster-manage access.

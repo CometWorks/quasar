@@ -55,7 +55,8 @@ else
                 </div>
                 @if (DotNetSdkInstallerBusy)
                 {
-                    <QuasarOperationLoader Title="Installing private .NET SDK" Message="Downloading and verifying the private .NET SDK." />
+                    <StagedOperationProgress Title="Installing private .NET SDK" Stage="@(SdkJob?.Stage ?? 0)" StageCount="@(SdkJob?.StageCount ?? 0)"
+                        Message="@(SdkJob?.Message ?? "Checking the available toolchain…")" />
                 }
                 @if (_lastDotNetSdkInstallResult is not null)
                 {
@@ -215,9 +216,10 @@ else
             {
                 <QuasarInlineNotice Severity="QuasarSeverity.Error" Variant="QuasarInlineNoticeVariant.Text">@last.Target: @failed.Message</QuasarInlineNotice>
             }
-            @if (HubOperationInProgress)
+            @if (HubOperationInProgress && !DotNetSdkInstallerBusy)
             {
-                <QuasarOperationLoader Title="Applying UI plugin change" Message="Applying the selected plugin change. Installation can include downloading and building source files." />
+                <StagedOperationProgress Title="Applying UI plugin change" Stage="@(PluginJob?.Stage ?? 0)" StageCount="@(PluginJob?.StageCount ?? 0)"
+                    Message="@(PluginJob?.Message ?? "Applying the selected plugin change…")" />
             }
             <div class="ui-plugin-hub-filter-row">
                 <label class="quasar-field ui-plugin-search-field"><span>Search hub</span>
@@ -604,9 +606,12 @@ else
         var token = _lifetime.Token;
         while (job.Result is null)
         {
+            State = State with { LastInstall = job };
+            StateHasChanged();
             await Task.Delay(TimeSpan.FromSeconds(1), token);
             job = await Sdk.RequestAsync<UiPluginInstallJob>("ui-plugins.install.status", job.Id, token);
         }
+        State = State with { LastInstall = job };
         return job.Result;
     }
 
@@ -658,7 +663,9 @@ else
 
     private bool CanBuildUiPlugins => _dotNetSdkStatus.CanBuildUiPlugins;
 
-    private bool DotNetSdkInstallerBusy => _dotNetSdkInstallerBusy || State.SdkInstalling;
+    private UiPluginInstallJob? SdkJob => State?.LastInstall is { Result: null, Target: ".NET SDK" } job ? job : null;
+    private UiPluginInstallJob? PluginJob => State?.LastInstall is { Result: null, Target: not ".NET SDK" } job ? job : null;
+    private bool DotNetSdkInstallerBusy => _dotNetSdkInstallerBusy || State.SdkInstalling || SdkJob is not null;
 
     private RenderFragment RenderPathMenuRow(
         string label,

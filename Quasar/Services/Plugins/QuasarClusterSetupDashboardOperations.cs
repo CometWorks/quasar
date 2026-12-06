@@ -60,15 +60,16 @@ public static class QuasarClusterSetupDashboardOperations
                 unfinished = statuses.Select(item => (Status: item, Job: jobs.Get(item.Request.UniqueName)))
                     .Select(item => new SetupAttempt(item.Status.Request.UniqueName, item.Status.Request.DisplayName, item.Status.Phase,
                         item.Job is null ? item.Status.Error : null, item.Job is null ? item.Status.FailedPhase : null, item.Status.UpdatedAt,
-                        item.Job is not null, item.Job?.Progress?.Message))
+                        item.Job is not null, item.Status.Phase == ClusterSetupService.RuntimeProvisioningPhase ? item.Job?.Progress?.Message : null))
                     .Concat(jobs.All().Where(job => caller.User.CanQueryCluster(job.Request.UniqueName)
                             && !statuses.Any(item => string.Equals(item.Request.UniqueName, job.Request.UniqueName, StringComparison.OrdinalIgnoreCase)))
                         .Select(job => new SetupAttempt(job.Request.UniqueName, job.Request.DisplayName, "Starting", null, null,
                             DateTimeOffset.UtcNow, true, job.Progress?.Message)))
                     .ToArray();
             }
+            var runtimeProgress = status?.Phase == ClusterSetupService.RuntimeProvisioningPhase ? active?.Progress : null;
             return new(machines, worlds, profiles, local.Error, await Allowed(caller, QuasarPolicyNames.CanManageSecurity),
-                status, active?.Request, registered, active?.Progress?.Message, active?.Progress?.Percent, operation?.Error?.Message, unfinished, draft);
+                status, active?.Request, registered, runtimeProgress?.Message, runtimeProgress?.Percent, operation?.Error?.Message, unfinished, draft);
         }, Read with { Description = "Reads the guided setup choices, machine connectivity and progress of the permitted cluster." });
         services.AddQuasarOperation<SetupSubmission, bool>(PluginId, "cluster.setup.deploy", Deploy, async (caller, input, token) =>
         {

@@ -38,7 +38,7 @@
     }
     @if (_busy)
     {
-        <QuasarProgress Label="Preparing Host executor" Indeterminate="true" />
+        <StagedOperationProgress Title="Host enrollment" Stage="_stage" StageCount="_stageCount" Message="@_activity" />
     }
     @if (_error is not null) { <QuasarInlineNotice Severity="QuasarSeverity.Warning" Variant="QuasarInlineNoticeVariant.Text">@_error</QuasarInlineNotice> }
     @if (_ticket is not null)
@@ -65,6 +65,15 @@
     private int _sshPort = 22;
     private long _revision;
     private bool _busy, _connected;
+    private int _stage, _stageCount;
+    private string _activity = "";
+
+    private void BeginStage(string activity)
+    {
+        _stage++;
+        _activity = activity;
+        StateHasChanged();
+    }
     private string? _error;
     private string[] _warnings = [];
     private HostRegistration? _host;
@@ -155,17 +164,29 @@
         _ticket = null;
         _error = null;
         ++_revision;
+        _stage = 0;
+        _stageCount = (_host is null ? 1 : 0) + (_method == "manual" ? 0 : 1) + 1;
         try
         {
             if (_host is null)
             {
+                BeginStage("Registering the host machine…");
                 var host = await Sdk.RequestAsync<HostRegistration>("hosts.register", new { id = _id, name = _name, address = _address, origin = _origin }, _stop.Token);
                 Select(host);
                 _hosts = [.. _hosts.Where(h => h.Id != host.Id), host];
             }
             var input = new HostInstallInput(_host!.Id, _origin, _sshAddress, _sshUser, _sshPort, _sshKey);
-            if (_method == "command") _ticket = await Sdk.RequestAsync<EnrollmentTicket>("hosts.ticket", input, _stop.Token);
-            if (_method == "ssh") await Sdk.RequestAsync<bool>("hosts.install", input, _stop.Token);
+            if (_method == "command")
+            {
+                BeginStage("Generating the enrollment command…");
+                _ticket = await Sdk.RequestAsync<EnrollmentTicket>("hosts.ticket", input, _stop.Token);
+            }
+            if (_method == "ssh")
+            {
+                BeginStage("Installing the host executor over SSH…");
+                await Sdk.RequestAsync<bool>("hosts.install", input, _stop.Token);
+            }
+            BeginStage("Checking the host connection…");
             await RefreshAsync();
         }
         catch (JSException error) { _error = error.Message; }
@@ -178,6 +199,8 @@
         if (_busy || _host is null) return;
         _busy = true;
         _error = null;
+        _stage = _stageCount = 1;
+        _activity = "Downloading the host package…";
         try { await Sdk.DownloadAsync("hosts.package", new HostInstallInput(_host.Id, _origin), _stop.Token); }
         catch (JSException error) { _error = error.Message; }
         catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }

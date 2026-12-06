@@ -1,0 +1,30 @@
+@namespace Quasar.Components.Shared
+
+@if (Finished)
+{
+    <p role="status">@Title · @Status</p>
+    @if (Percent is { } percent)
+    {
+        <QuasarProgress Label="@Title" Value="@percent" ValueText="@Status" />
+    }
+}
+else
+{
+    <QuasarOperationLoader Title="@Title" Message="@Status" Percent="@Percent" />
+}
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter, EditorRequired] public string Message { get; set; } = "";
+    [Parameter] public int Stage { get; set; }
+    [Parameter] public int StageCount { get; set; }
+    [Parameter] public bool Finished { get; set; }
+    [Parameter] public bool Complete { get; set; }
+    [Parameter] public double? StagePercent { get; set; }
+
+    private bool HasStage => Stage > 0 && Stage <= StageCount;
+    private string Status => HasStage ? $"Stage {Stage} of {StageCount} · {Message}" : Message;
+    private double? Percent => Complete ? 100 : HasStage
+        ? Math.Min(99, (100d * (Stage - 1) + Math.Clamp(StagePercent ?? 0, 0, 100)) / StageCount)
+        : StagePercent;
+}

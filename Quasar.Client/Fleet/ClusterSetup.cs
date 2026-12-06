@@ -12,4 +12,7 @@ public sealed record ClusterSetupRequest(string UniqueName, string DisplayName, 
 {
     public string WorldName => string.IsNullOrWhiteSpace(InGameWorldName) ? DisplayName : InGameWorldName.Trim();
 }
-public sealed record ClusterSetupStatus(ClusterSetupRequest Request, string Phase, string? Error, DateTimeOffset UpdatedAt, string? FailedPhase = null);
+public sealed record ClusterSetupStatus(ClusterSetupRequest Request, string Phase, string? Error, DateTimeOffset UpdatedAt, string? FailedPhase = null, int Stage = 0)
+{
+    public const int StageCount = 10;
+}
