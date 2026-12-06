@@ -143,7 +143,7 @@ The importer turns an existing server's world and `SpaceEngineers-Dedicated.cfg`
 
 ### Steps
 
-Discovery and import show an operation loader with elapsed time and next-step guidance. Large saves can take several minutes. Keep the source server stopped throughout import.
+Discovery shows the source checks and transfer stage. Import then shows four stages as Quasar rechecks the worlds, copies them, saves the configuration profile and creates the stopped server. Large saves can take several minutes. Keep the source server stopped throughout import.
 
 1. **Source type**: choose **Vanilla Dedicated Server** or **Torch**.
 2. **Location and transfer mode**:

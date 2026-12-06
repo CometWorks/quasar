@@ -17,11 +17,9 @@ public static class QuasarWorldDashboardOperations
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private enum Destination { ExistingServer, NewServer, Template }
     private sealed record DeleteInput(string Id, DateTimeOffset Revision);
-    private sealed class CopyProgress(Action<WorldImportProgress> report) : IProgress<WorldImportProgress>
-    { public void Report(WorldImportProgress value) => report(value); }
     private sealed class TemplateProgress(DashboardWorldStaging.Entry entry) : IProgress<WorldTemplateImportProgress>
     {
-        public void Report(WorldTemplateImportProgress p) => entry.Progress = new("Copying template files", 0, p.CompletedFiles, p.TotalFiles);
+        public void Report(WorldTemplateImportProgress p) => entry.Progress = new("Copying template files", 0, p.CompletedFiles, p.TotalFiles, 2, entry.Progress.StageCount);
     }
 
     public static void AddQuasarWorldDashboardOperations(this IServiceCollection services)
@@ -146,7 +144,6 @@ public static class QuasarWorldDashboardOperations
                 Destination.NewServer => MagnetarPaths.GetQuasarServersDirectory(),
                 _ => Path.Combine(Path.GetTempPath(), "quasar-world-imports")
             };
-            var progress = new CopyProgress(p => entry.Progress = new(p.Phase, p.Bytes, p.CompletedFiles, p.TotalFiles));
             string name;
             if (source?.Template is { } existing && destination == Destination.Template)
             {
@@ -161,12 +158,13 @@ public static class QuasarWorldDashboardOperations
             {
                 if (zip is null && (source?.Stopped != true || string.IsNullOrWhiteSpace(source.Path)))
                     throw new QuasarOperationException(400, "Choose a stopped world or completed snapshot.");
-                entry.Stage.Files = zip is not null ? await WorldSaveFiles.FromZipAsync(zip, parent, progress, token)
-                    : await imports.StageFolderAsync(source!.Path!, parent, progress, token);
+                entry.Stage.Files = zip is not null ? await WorldSaveFiles.FromZipAsync(zip, parent, entry, token)
+                    : await imports.StageFolderAsync(source!.Path!, parent, entry, token);
                 entry.Stage.Path = entry.Stage.Files.WorldPath;
                 name = entry.Stage.Files.SuggestedName;
             }
             await caller.EnsureAuthorizedAsync(token);
+            entry.Progress = new("Reading world settings", 0, Stage: 3, StageCount: 3);
             ReadWorld result;
             try
             {
@@ -175,7 +173,7 @@ public static class QuasarWorldDashboardOperations
             }
             catch (Exception error) when (error is IOException or InvalidDataException or InvalidOperationException or System.Xml.XmlException or UnauthorizedAccessException)
             { result = new(name, 0, [], error.Message); }
-            entry.Progress = new("Ready to import", 0);
+            entry.Progress = new("Ready to import", 0, Stage: 3, StageCount: 3);
             ready = true;
             return result;
         }
@@ -196,13 +194,15 @@ public static class QuasarWorldDashboardOperations
         try
         {
             await caller.EnsureAuthorizedAsync(token);
-            entry.Progress = new("Importing world", 0);
+            int stages = destination == Destination.Template && !input.ProfileOnly && input.ProfileAction != "keep" ? 3 : 2;
+            entry.Progress = new("Checking the import settings", 0, Stage: 1, StageCount: stages);
             if (destination == Destination.ExistingServer)
             {
                 bool profile = input.ProfileAction switch
                 { "new" => true, "keep" => false, _ => throw new QuasarOperationException(400, "Choose how to apply world settings.") };
                 if (profile && !await Allowed(caller, QuasarPolicyNames.CanEditConfigs))
                     throw new QuasarOperationException(403, "Configuration permission is required to import settings.");
+                entry.Progress = new("Applying the world to the stopped server", 0, Stage: 2, StageCount: stages);
                 var updated = await caller.Services.GetRequiredService<ServerWorldImportService>().ImportAsync(GetServer(caller, target), entry.Stage.Files!, input.Name, profile, token);
                 discard = true;
                 return new(null, updated.ConfigProfileId, updated.UniqueName, ["Imported and selected " + updated.WorldSaveName + "."]);
@@ -254,6 +254,7 @@ public static class QuasarWorldDashboardOperations
             var templateId = entry.Stage.TemplateId;
             if (!input.ProfileOnly)
             {
+                entry.Progress = new("Copying template files", 0, Stage: 2, StageCount: stages);
                 var template = await caller.Services.GetRequiredService<QuasarWorldTemplateCatalog>().ImportAsync(input.Name.Trim(),
                     input.Description?.Trim() ?? "", entry.Stage.Path, token, new TemplateProgress(entry));
                 templateId = template.WorldTemplateId;
@@ -267,6 +268,7 @@ public static class QuasarWorldDashboardOperations
                 try
                 {
                     await caller.EnsureAuthorizedAsync(token);
+                    entry.Progress = new("Saving the configuration profile", 0, Stage: stages, StageCount: stages);
                     await profiles.UpsertAsync(profileToSave, token);
                 }
                 catch (Exception error) when (discard && error is IOException or UnauthorizedAccessException or InvalidOperationException)
@@ -308,6 +310,7 @@ public static class QuasarWorldDashboardOperations
         definition.UniqueName = server.Id;
         definition.DisplayName = server.Name;
         await caller.EnsureAuthorizedAsync(token);
+        entry.Progress = new("Creating the stopped server", 0, Stage: 2, StageCount: 2);
         return await caller.Services.GetRequiredService<ServerWorldImportService>()
             .CreateAsync(definition, entry.Stage.Files!, input.Name, newProfile, token);
     }

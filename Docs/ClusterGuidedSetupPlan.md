@@ -16,10 +16,10 @@ These version details are also visible to users with query-only cluster access.
 
 ## Operator flow
 
-Cluster creation and Host installation show an activity panel with the current
-phase and elapsed time. During runtime provisioning, reported download percentages
-appear in the loader. Steps without a measured percentage remain indeterminate;
-after 30 seconds the panel explains that the operation is still running.
+Guided deployment reports ten numbered stages from host checks through activation.
+The bar advances when a stage finishes. The activity identifies the work in progress,
+including download percentages during runtime provisioning. Resuming can skip
+verified inputs. Host enrollment shows the stages for the chosen installation method.
 
 UI labels follow the [agreed terminology](ClusterTerminology.md): **Host machine**
 for the computer, **Host executor** for its Quasar.Host service, **Cluster Gateway**

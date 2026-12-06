@@ -31,6 +31,7 @@ public sealed class ClusterDefinition
     public string? LastRestoreHash { get; set; }
     public ClusterActiveRevision? PreviousDeployment { get; set; }
     public ClusterUpdate? Update { get; set; }
+    internal ClusterUpdate? ActiveUpdate => Update is { Phase: not ClusterUpdatePhase.Complete } active ? active : null;
     // SE-2095: the online roll onto a candidate staged next to the active deployment, while the cluster runs.
     public ClusterRoll? Roll { get; set; }
     public Quasar.Services.ClusterPreparationRequest? Preparation { get; set; }

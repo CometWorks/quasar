@@ -67,7 +67,7 @@ public sealed class QuasarManagedDotNetSdkService
                 GetManagedInstallDirectory());
     }
 
-    public async Task<QuasarDotNetSdkInstallResult> InstallAsync(CancellationToken cancellationToken = default)
+    public async Task<QuasarDotNetSdkInstallResult> InstallAsync(CancellationToken cancellationToken = default, IProgress<string>? progress = null)
     {
         var status = RefreshStatus();
         if (status.CanBuildUiPlugins)
@@ -99,8 +99,11 @@ public sealed class QuasarManagedDotNetSdkService
                 "Downloading pinned .NET SDK {Version} from {Url} into Quasar managed storage.",
                 PinnedSdkVersion,
                 asset.Url);
+            OperationStageProgress.Report(progress, 1, 4, "Downloading the private .NET SDK…");
             await DownloadAsync(asset.Url, archivePath, cancellationToken);
+            OperationStageProgress.Report(progress, 2, 4, "Verifying the SDK archive…");
             await VerifyHashAsync(archivePath, asset.Sha512, cancellationToken);
+            OperationStageProgress.Report(progress, 3, 4, "Extracting and checking the SDK toolchain…");
             ExtractArchive(archivePath, extractedDirectory, asset.ArchiveKind);
 
             var stagedExecutable = GetDotNetExecutablePath(extractedDirectory);
@@ -112,6 +115,7 @@ public sealed class QuasarManagedDotNetSdkService
                     $"Downloaded SDK did not expose the pinned {PinnedSdkVersion} toolchain. {stagedProbe.Error}".Trim());
             }
 
+            OperationStageProgress.Report(progress, 4, 4, "Installing the verified toolchain…");
             var installDirectory = GetManagedInstallDirectory();
             Directory.CreateDirectory(Path.GetDirectoryName(installDirectory)!);
             if (Directory.Exists(installDirectory))

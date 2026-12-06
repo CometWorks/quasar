@@ -132,9 +132,9 @@ public sealed class QuasarUiPluginHubCatalogService
     public QuasarDotNetSdkInstallAvailability GetDotNetSdkInstallAvailability() =>
         _managedDotNetSdk.GetInstallAvailability();
 
-    public async Task<QuasarDotNetSdkInstallResult> InstallDotNetSdkAsync(CancellationToken cancellationToken = default)
+    public async Task<QuasarDotNetSdkInstallResult> InstallDotNetSdkAsync(CancellationToken cancellationToken = default, IProgress<string>? progress = null)
     {
-        var result = await _managedDotNetSdk.InstallAsync(cancellationToken);
+        var result = await _managedDotNetSdk.InstallAsync(cancellationToken, progress);
         Changed?.Invoke();
         return result;
     }
@@ -278,10 +278,10 @@ public sealed class QuasarUiPluginHubCatalogService
     }
 
     public async Task InstallOrUpdateAsync(QuasarUiPluginHubEntry entry,
-        CancellationToken cancellationToken = default, bool enableAfterInstall = true)
+        CancellationToken cancellationToken = default, bool enableAfterInstall = true, IProgress<string>? progress = null)
     {
         await _installGate.WaitAsync(cancellationToken);
-        try { await InstallOrUpdateCoreAsync(entry, cancellationToken, enableAfterInstall); }
+        try { await InstallOrUpdateCoreAsync(entry, cancellationToken, enableAfterInstall, progress); }
         finally { _installGate.Release(); }
     }
 
@@ -310,7 +310,7 @@ public sealed class QuasarUiPluginHubCatalogService
     private async Task InstallOrUpdateCoreAsync(
         QuasarUiPluginHubEntry entry,
         CancellationToken cancellationToken = default,
-        bool? enableAfterInstall = true)
+        bool? enableAfterInstall = true, IProgress<string>? progress = null)
     {
         using var maintenance = await Quasar.Updates.QuasarMaintenanceLease.AcquireAsync(cancellationToken);
         var sdkStatus = RefreshDotNetSdkStatus();
@@ -341,6 +341,7 @@ public sealed class QuasarUiPluginHubCatalogService
 
         try
         {
+            OperationStageProgress.Report(progress, 1, 4, "Preparing the pinned plugin source…");
             var repositoryRoot = await PrepareRepositoryRootAsync(entry, stagingDirectory, cancellationToken);
 
             var manifestPath = Path.Combine(repositoryRoot, QuasarPluginPackageManifestReader.ManifestFileName);
@@ -350,9 +351,12 @@ public sealed class QuasarUiPluginHubCatalogService
             if (!File.Exists(projectPath))
                 throw new FileNotFoundException("Quasar UI plugin project file was not found.", projectPath);
 
+            OperationStageProgress.Report(progress, 2, 4, "Building the UI plugin…");
             await RunQuasarUiPluginBuildAsync(projectPath, cancellationToken);
+            OperationStageProgress.Report(progress, 3, 4, "Checking and building companion plugins…");
             await BuildOwnedCompanionPluginsAsync(repositoryRoot, manifest, cancellationToken);
 
+            OperationStageProgress.Report(progress, 4, 4, "Installing the built plugin…");
             if (Directory.Exists(installDirectory))
                 Directory.Move(installDirectory, backupDirectory);
 

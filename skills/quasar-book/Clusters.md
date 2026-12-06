@@ -343,6 +343,10 @@ The World Authority's copy of the mod Storage is the cluster's copy. Every time 
 
 Quasar checks the latest cluster release on the update interval (15 minutes by default) when at least one cluster has a package selected. A different release lights the update bell, appears on the cluster page and under **Updates → Cluster packages**. Checks only notify.
 
+Maintenance shows **Stage N of M** while it stages releases, transfers files, backs up a cluster or restores it. Applying an update has its own bar. It follows the host checks, shutdown, backup and activation checks, deployment activation, and startup when required. Reopen Maintenance to see the current stage. If Quasar starts recovery, the bar follows the restore instead.
+
+During an update, the fleet and cluster overview show **Updating** even while the Gateway is offline. Maintenance follows the update automatically and displays its outcome. Live tabs and lifecycle controls become available again as their prerequisites are met. An update that cannot proceed shows the reason in Maintenance.
+
 To update:
 
 1. **Maintenance → Release update → Stage latest release** selects the release, freezes matching dependencies and prepares every host machine from the saved world seed and topology. Queued mod and plugin changes are staged together with it. The cluster keeps running. The same step without the web UI is `./Quasar cluster release-update-prepare NAME --idempotency-key KEY` (API `POST /api/v1/clusters/{name}/release-update-preparation`, needs cluster manage and configuration editing). Like the button, it reuses the current dependency snapshot's DS, Magnetar, Direct Transport and common plugins when they fit the new release (its PluginSdk and its Space Engineers version), so a cluster from guided setup needs no configured dependency sources. Otherwise it freezes the installed ones. `package-select` on its own clears the dependency snapshot.
@@ -445,10 +449,9 @@ Clicking **Convert to cluster**, **Back up and convert** or **Resume conversion*
 the button with a loader, including while Quasar checks permissions and validates
 the request. Repeated clicks cannot start another attempt. Errors appear beside
 the conversion controls, and the button returns after a failed attempt.
-The conversion loader shows its current phase and elapsed time. Maintenance
-actions use the same loader, with live transfer and preparation messages while
-staging. After 30 seconds, a note explains that work is still running. No
-percentage is guessed for steps without measured progress.
+Conversion shows the current activity, stage number and elapsed time. Conversion
+to a cluster has eight stages. Conversion to a standalone server has four. An
+interrupted conversion shows the stage it reached and the error.
 
 The conversion page shows the phase and a **Conversion ID**, also in the page URL (`?conversion=<uuid>`). Reopen that URL to resume an unfinished conversion. Completed conversions offer **Review destination** and no longer show **Resume conversion**, including when reopened. **Edit as a new conversion** starts over with a new ID. Work files are in `<backup directory>/Conversions/<uuid>/`. The world converter and large transfers have a 2-hour limit; ordinary Host executor requests time out after 30 seconds.
 
