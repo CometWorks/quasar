@@ -118,6 +118,9 @@ public sealed class ConfigPropertyDto
 
     public bool? HasAlpha { get; set; }
 
+    /// <summary>Lookup source of a string or string-list option the running plugin can search.</summary>
+    public string? Lookup { get; set; }
+
     /// <summary>The camelCase key under which this option appears in the values document.</summary>
     public string JsonKey => string.IsNullOrEmpty(Name)
         ? Name
@@ -144,6 +147,7 @@ public sealed class StructMemberDto
     public string? ValueEnum { get; set; }
     public string? StructName { get; set; }
     public string? EnumName { get; set; }
+    public string? Lookup { get; set; }
 }
 
 public sealed class EnumValueDto
