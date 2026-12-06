@@ -322,6 +322,30 @@ public sealed class ClusterCatalog : IDisposable
         finally { _writeGate.Release(); }
     }
 
+    /// <summary>SE-2097: a confirmed roll's candidate becomes the active deployment while the cluster runs: no
+    /// lifecycle change, the Gateway spec stays (a roll never replaces the Gateway), the staging it came from is
+    /// done.</summary>
+    internal async Task RecordRollConfirmedAsync(string uniqueName, ClusterActiveRevision active, CancellationToken token)
+    {
+        await _writeGate.WaitAsync(token);
+        try
+        {
+            var current = GetCluster(uniqueName) ?? throw new KeyNotFoundException(uniqueName);
+            current.PreviousDeployment = current.ActiveDeployment;
+            current.ActiveDeployment = active;
+            if (current.PreparedProfile?.DeploymentRevision == active.Revision)
+                current.ConfigProfileId = current.PreparedProfile.ProfileId;
+            current.PreparedProfile = null;
+            current.StagedNames = null;
+            current.StagedRevision = null;
+            current.PreparedDeployment = null;
+            current.PreparedForSelectedRelease = false;
+            current.Roll = null;
+            await SaveAsync(current, token);
+        }
+        finally { _writeGate.Release(); }
+    }
+
     // Workflow checkpoints do not invalidate shutdown proof unless they change the lifecycle goal.
     // recoveryUpdate: an update despite a dirty shutdown starts its new deployment as a recovery start.
     internal async Task<ClusterDefinition> RecordUpdateAsync(ClusterDefinition expected, ClusterUpdate workflow,
