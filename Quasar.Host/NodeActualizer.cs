@@ -119,11 +119,11 @@ internal sealed class NodeActualizer
         bool killRequested = plan.Goal == Admin.NodeGoal.Kill
             || plan.IncumbentAction == Admin.IncumbentAction.Kill;
         // A live process stays with the bundle it was launched from; a new one comes from the bundle the plan names.
-        SlotBundle bundle = candidate is not null
-            && (record is not null && match.State == ProcessMatchState.Alive
-                ? record.BundleManifestSha256 == candidate.Attachment.BundleManifestSha256
-                : plan.Revision is { } named && named != active.Revision && named == candidate.Revision)
-            ? candidate : active;
+        SlotBundle planned = candidate is not null && plan.Revision is { } named && named != active.Revision
+            && named == candidate.Revision ? candidate : active;
+        SlotBundle bundle = record is not null && match.State == ProcessMatchState.Alive
+            ? candidate is not null && record.BundleManifestSha256 == candidate.Attachment.BundleManifestSha256 ? candidate : active
+            : planned;
         attachment = bundle.Attachment;
 
         if (match.State == ProcessMatchState.Conflict)
@@ -134,6 +134,25 @@ internal sealed class NodeActualizer
         if (record?.Status == LaunchStatus.Launching && record.ProcessId is null)
             return Observation(plan.SlotKey, record.AttemptKey, Admin.NodeObservation.Failed, null,
                 "unmanaged_conflict:launch identity was not committed");
+
+        // SE-2155: a parked standby World Authority holds nothing. When the plan names another bundle than the one it
+        // runs (a roll moved its slot to the candidate, or back), it restarts on the planned one. The receipt is read
+        // again here so a standby promoted since the last poll is left alone.
+        if (record is { Standby: true } && match.State == ProcessMatchState.Alive && !killRequested
+            && record.BundleManifestSha256 != planned.Attachment.BundleManifestSha256
+            && ReadReadyReceipt(attachment, plan.SlotKey) is { Standby: true } parked
+            && parked.AttemptKey == record.AttemptKey && parked.ProcessId == record.ProcessId)
+        {
+            using (Process process = match.Process!)
+            {
+                if (record.DiagnosticDirectory is { } directory) DiagnosticCollector.ExpectExit(directory);
+                await KillProcessAsync(process, cancellationToken);
+            }
+            WriteRecord(record = record with { Status = LaunchStatus.Gone, Failure = null });
+            match = new ProcessMatch(ProcessMatchState.Missing, null);
+            bundle = planned;
+            attachment = bundle.Attachment;
+        }
 
         if (record is not null && match.State == ProcessMatchState.Alive)
         {
@@ -149,8 +168,10 @@ internal sealed class NodeActualizer
             ReadyReceipt? receipt = ReadReadyReceipt(attachment, plan.SlotKey);
             if (receipt is not null && ReceiptMatches(receipt, attachment.ClusterId, record, spec))
             {
-                var updated = record with { NodeId = receipt.NodeId, Epoch = receipt.Epoch,
-                    Endpoint = receipt.Endpoint, Failure = receipt.Failure, Status = receipt.Ready ? LaunchStatus.Ready : LaunchStatus.Running };
+                var updated = receipt.Standby
+                    ? record with { Standby = true, Failure = receipt.Failure }
+                    : Admitted(record, receipt) with { Failure = receipt.Failure,
+                        Status = receipt.Ready ? LaunchStatus.Ready : LaunchStatus.Running };
                 if (updated != record) WriteRecord(updated);
                 record = updated;
             }
@@ -207,24 +228,18 @@ internal sealed class NodeActualizer
             NodeSpawnSpec? spec = manifest?.Nodes.SingleOrDefault(item =>
                 item.SlotKey.Equals(plan.SlotKey, StringComparison.Ordinal));
             ReadyReceipt? ready = spec is null ? null : ReadReadyReceipt(attachment, plan.SlotKey);
-            if (ready is { Ready: true } && spec is not null
+            if (ready is { Ready: true, Standby: false } && spec is not null
                 && ReceiptMatches(ready, attachment.ClusterId, record, spec))
             {
-                record = record with
-                {
-                    Status = LaunchStatus.Ready,
-                    NodeId = ready.NodeId,
-                    Epoch = ready.Epoch,
-                    Endpoint = ready.Endpoint,
-                    Failure = null,
-                };
+                record = Admitted(record, ready) with { Status = LaunchStatus.Ready, Failure = null };
                 WriteRecord(record);
                 return Observation(plan.SlotKey, record.AttemptKey, Admin.NodeObservation.Ready,
                     record.NodeId, null, record.Epoch ?? 0);
             }
 
             int timeout = spec?.ReadyTimeoutSeconds is > 0 ? spec.ReadyTimeoutSeconds : 120;
-            if (SinceLaunch(record) >= TimeSpan.FromSeconds(timeout))
+            // SE-2155: a parked standby has no deadline; once promoted, its deadline counts from the promotion.
+            if (!record.Standby && SinceStartup(record) >= TimeSpan.FromSeconds(timeout))
             {
                 if (CapturingHangEvidence(record, DiagnosticCollector.ReadyTimeoutKind, "Node did not publish readiness before its startup deadline."))
                     return Observation(plan.SlotKey, record.AttemptKey, Admin.NodeObservation.Spawning,
@@ -284,7 +299,7 @@ internal sealed class NodeActualizer
             ExecutionBundle.PrepareNodeConfiguration(attachment.BundleManifestPath!, bundle.Manifest, spec, runDirectory, attachment.ClusterId);
             if (ProfileContentMigration.RefreshNodeMods(attachment.BundleManifestPath!, bundle.Manifest, spec))
                 Console.WriteLine($"Cluster {attachment.ClusterId}: slot {plan.SlotKey} takes the mods of {bundle.Manifest.Revision}");
-            ModStorageSeed.Apply(bundle.Manifest, spec);
+            ModStorageSeed.Apply(bundle.Manifest, spec, ServingAuthority(attachment.ClusterId, bundle.Manifest));
             string readyPath = Path.Combine(runDirectory, ReadyFileName);
             if (File.Exists(readyPath))
                 File.Delete(readyPath);
@@ -356,6 +371,31 @@ internal sealed class NodeActualizer
         finally { process?.Dispose(); }
     }
 
+    /// <summary>
+    /// SE-2155: the World Authority slot whose copy of the mod Storage is canonical when there are two (the warm
+    /// standby): the one that serves, else the one that served last, else none (the first).
+    /// </summary>
+    private string? ServingAuthority(string clusterId, BundleManifest manifest)
+    {
+        var records = new List<LaunchRecord>();
+        foreach (NodeSpawnSpec node in manifest.Nodes.Where(node => node.Role == Admin.NodeRole.WorldAuthority))
+        {
+            try
+            {
+                if (ReadRecord(clusterId, node.SlotKey) is { } record) records.Add(record);
+            }
+            catch (Exception exception) when (exception is IOException or JsonException or InvalidDataException) { }
+        }
+        if (records.Count < 2) return null;
+        foreach (LaunchRecord record in records.Where(record => record.Status == LaunchStatus.Ready))
+        {
+            ProcessMatch match = Inspect(record);
+            match.Process?.Dispose();
+            if (match.State == ProcessMatchState.Alive) return record.SlotKey;
+        }
+        return records.Where(record => record.ReadyAt is not null).MaxBy(record => record.ReadyAt)?.SlotKey;
+    }
+
     internal static bool TryStop(Process process)
     {
         try
@@ -421,6 +461,24 @@ internal sealed class NodeActualizer
     // neither does time spent suspended). The process is alive here, so the record was written during
     // this boot and its uptime stamp is comparable; records from Hosts without the stamp fall back to
     // the wall clock.
+    /// <summary>Time a node has had to become ready: since its launch, or since a parked standby left parking.</summary>
+    internal static TimeSpan SinceStartup(LaunchRecord record) =>
+        record.UnparkedAtUptimeMs is long unparked && unparked <= Environment.TickCount64
+            ? TimeSpan.FromMilliseconds(Environment.TickCount64 - unparked)
+            : SinceLaunch(record);
+
+    /// <summary>The record of a process that registered: its incarnation, when a standby left parking, when it was
+    /// first ready.</summary>
+    internal static LaunchRecord Admitted(LaunchRecord record, ReadyReceipt receipt) => record with
+    {
+        NodeId = receipt.NodeId,
+        Epoch = receipt.Epoch,
+        Endpoint = receipt.Endpoint,
+        Standby = false,
+        UnparkedAtUptimeMs = record.Standby ? Environment.TickCount64 : record.UnparkedAtUptimeMs,
+        ReadyAt = receipt.Ready ? record.ReadyAt ?? DateTimeOffset.UtcNow : record.ReadyAt,
+    };
+
     internal static TimeSpan SinceLaunch(LaunchRecord record) =>
         record.LaunchedAtUptimeMs is long launched && launched <= Environment.TickCount64
             ? TimeSpan.FromMilliseconds(Environment.TickCount64 - launched)
@@ -611,7 +669,7 @@ internal sealed class NodeActualizer
             : "process_exited";
     }
 
-    private static bool ReceiptMatches(ReadyReceipt receipt, string clusterId,
+    internal static bool ReceiptMatches(ReadyReceipt receipt, string clusterId,
         LaunchRecord record, NodeSpawnSpec spec) =>
         receipt.SchemaVersion == SchemaVersion
         && receipt.ClusterId.Equals(clusterId, StringComparison.Ordinal)
@@ -620,7 +678,7 @@ internal sealed class NodeActualizer
         && receipt.NodeId.Equals(spec.NodeId, StringComparison.Ordinal)
         && receipt.ProcessId == record.ProcessId
         && receipt.DeploymentRevision == record.BundleRevision
-        && receipt.Epoch > 0
+        && (receipt.Standby ? receipt.Epoch == 0 : receipt.Epoch > 0)
         && !string.IsNullOrWhiteSpace(receipt.Endpoint);
 
     private ProcessMatch Inspect(LaunchRecord? record)
@@ -858,7 +916,8 @@ internal sealed record ReadyReceipt(
     string DeploymentRevision,
     bool Ready = true,
     string? Failure = null,
-    int? ExitCode = null);
+    int? ExitCode = null,
+    bool Standby = false);
 
 internal sealed record LaunchRecord(
     int SchemaVersion,
@@ -880,7 +939,10 @@ internal sealed record LaunchRecord(
     string? Failure,
     string? ProcessIdentity = null,
     string? DiagnosticDirectory = null,
-    long? LaunchedAtUptimeMs = null);
+    long? LaunchedAtUptimeMs = null,
+    bool Standby = false,
+    long? UnparkedAtUptimeMs = null,
+    DateTimeOffset? ReadyAt = null);
 
 internal sealed record RunRootProvenance(int SchemaVersion, string ClusterId, string HostId);
 

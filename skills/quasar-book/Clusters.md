@@ -526,7 +526,7 @@ Guided setup has no CLI command; use the UI or `POST /api/v1/clusters/setup`. Pr
 
 Cluster routes are under `/api/v1/clusters`. Changes need an `Idempotency-Key` header and return a durable operation; repeating the same key and body returns the same operation, a different body returns `idempotency_key_conflict`. Operations are stored under `<install root>/Operations/Clusters`. An operation still running when Quasar stopped is reported as Failed with `interrupted_by_restart`; resubmit with a new key.
 
-The stagings behind the Settings panel are `POST /api/v1/clusters/{name}/config-profile-preparation` (`{"configProfileId"}`), `hot-spares-preparation` (`{"hotSpares"}`), `regular-nodes-preparation` (`{"regularNodes", "hostId"?}`), `names-preparation` and `plugin-configuration-preparation`. All need cluster manage and configuration editing, and apply with `cluster update` or **Apply pending update**.
+The stagings behind the Settings panel are `POST /api/v1/clusters/{name}/config-profile-preparation` (`{"configProfileId"}`), `hot-spares-preparation` (`{"hotSpares"}`), `standby-world-authority-preparation` (`{"standbyWorldAuthority"}`, a second World Authority slot that waits as the warm standby for a swap, SE-2155), `regular-nodes-preparation` (`{"regularNodes", "hostId"?}`), `names-preparation` and `plugin-configuration-preparation`. All need cluster manage and configuration editing, and apply with `cluster update` or **Apply pending update**.
 
 ## Common problems
 
