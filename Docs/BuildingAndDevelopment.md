@@ -222,7 +222,8 @@ See the admin handbook, `skills/quasar-book/Plugins.md`.
 A dev folder builds one plugin from a checkout. To serve several plugins, or to share
 unpublished plugins between Quasar installs, register a
 [plugin hub](Configuration.md#plugin-hubs) instead: a folder or repository of manifests
-that pin a `RepoId` and `Commit` each, like MagnetarHub.
+that pin a `RepoId` and `Commit` each, like MagnetarHub. A plugin that exists only as a
+built DLL is a [prebuilt plugin](Configuration.md#prebuilt-plugins).
 
 ## Managed runtime selection
 

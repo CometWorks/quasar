@@ -299,6 +299,7 @@ Every node (regular nodes, the World Authority, spares and replacements) runs th
 - Dev folder plugins are compiled from the checkout during preparation, always as a Release build, whatever their **Debug build** setting. A dev folder is identified by its manifest `Id`, or its folder name when the manifest has none.
 - A dev folder with the id of a hub plugin is a dev override and replaces the hub build, also for the core plugins Magnetar loads by itself (`linux-compat`, `dotnet-compat`). Setup and staging progress show "dev overrides, not the hub pins: <id> <commit> from <folder>", and Quasar logs the same as a warning. See [Dev overrides](Plugins.md#dev-overrides-of-hub-plugins).
 - Plugins from a registered [plugin hub](Plugins.md#plugin-hubs) are frozen like MagnetarHub plugins, at their manifest's `Commit`. Setup and staging stop with "No plugin hub or dev folder lists the selected plugins ..." when the profile selects an id no hub lists, and with "More than one plugin hub lists ..." when two hubs list it.
+- [Prebuilt plugins](Plugins.md#prebuilt-plugins) are frozen by their DLL's SHA-256 instead of a commit. Magnetar checks the manifest's `AssemblySha256` again during preparation; this needs Magnetar 2.4.3.13 or later, and older releases stop with "Plugin provenance requires its exact ID, repository and 40-character commit". Host machines need an updated Quasar.Host too; older ones refuse the snapshot with "Common plugins require unique non-infrastructure IDs and exact source commits".
 
 ### Plugin settings
 
@@ -324,6 +325,8 @@ The **Mod and plugin updates** panel under **Maintenance** on the cluster page t
 Workshop downloads try anonymous SteamCMD first. Private items need a Steam account in the Steam Workshop settings, otherwise staging fails with "SteamCMD could not download Workshop item <id> anonymously." Quasar always adds Magnetar's companion mod (Workshop ID 3750200326) to the pinned mods, also for a crossplay profile: Magnetar adds it to every node, and the node configuration the cluster writes never enables crossplay. Nodes always load mods from the staged copies and never download from the Workshop themselves.
 
 A plugin that a registered dev folder overrides shows "Dev override: staging builds this plugin from the dev folder <folder>, not from its hub, so hub commits are not observed." in this panel, and its hub commits are never offered as an update. New commits in a dev folder reach the cluster only when you stage the profile again; removing the dev folder and staging again returns the cluster to the hub build.
+
+A [prebuilt plugin](Plugins.md#prebuilt-plugins) shows "Prebuilt plugin: pinned by its assembly hash, so no hub commit is observed." and is never offered as an update. Replace its files, update the pin and stage the profile again to deploy a new build.
 
 Observations live in `<install root>/ClusterContentUpdates.json`. If that file is damaged, checks pause with "Saved content observations are unavailable. Restore ClusterContentUpdates.json and restart Quasar; checks are paused to preserve baselines."
 
