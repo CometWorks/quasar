@@ -92,9 +92,9 @@ internal static class QuasarUiPluginDashboardOperations
         {
             var hub = Hub(caller);
             var entry = Selected(hub, input);
-            return Task.FromResult(Jobs(caller).Start(entry.CatalogId, async token =>
+            return Task.FromResult(Jobs(caller).Start(entry.CatalogId, async (token, progress) =>
             {
-                await hub.InstallOrUpdateAsync(entry, token);
+                await hub.InstallOrUpdateAsync(entry, token, progress: progress);
                 return new(true, $"{entry.CatalogId} installed.", "");
             }));
         }, Change with { Description = "Starts installing the reviewed plugin catalog revision." });
@@ -214,7 +214,7 @@ internal sealed class UiPluginInstallJobs(IHostApplicationLifetime lifetime, ILo
         lock (_gate) return _jobs.Find(j => j.Id == id) ?? throw new QuasarOperationException(404, "Installation status expired. Refresh the installed plugin list.");
     }
 
-    internal UiPluginInstallJob Start(string target, Func<CancellationToken, Task<QuasarDotNetSdkInstallResult>> install)
+    internal UiPluginInstallJob Start(string target, Func<CancellationToken, IProgress<string>, Task<QuasarDotNetSdkInstallResult>> install)
     {
         lock (_gate)
         {
@@ -226,14 +226,18 @@ internal sealed class UiPluginInstallJobs(IHostApplicationLifetime lifetime, ILo
             _ = Task.Run(async () =>
             {
                 QuasarDotNetSdkInstallResult result;
-                try { result = await install(lifetime.ApplicationStopping); }
+                var progress = new OperationStageProgress((stage, total, message) =>
+                {
+                    lock (_gate) _jobs[^1] = job with { Stage = stage ?? 0, StageCount = total ?? 0, Message = message };
+                });
+                try { result = await install(lifetime.ApplicationStopping, progress); }
                 catch (Exception error)
                 {
                     logger.LogWarning(error, "Installation of {Target} failed", target);
                     result = new(false, error.Message, "");
                 }
                 if (result.Output.Length > 8000) result = result with { Output = result.Output[^8000..] };
-                lock (_gate) _jobs[^1] = job with { Result = result };
+                lock (_gate) _jobs[^1] = _jobs[^1] with { Result = result };
             });
             return job;
         }

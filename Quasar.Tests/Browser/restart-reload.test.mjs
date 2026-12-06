@@ -73,7 +73,14 @@ test('restart feedback shows completed stages in an accessible progress bar', ()
     window.quasarConfigs.updateRestartFeedback('Checking worker health', 'health');
     assert.equal(state.progress.value, 2);
     window.quasarConfigs.updateRestartFeedback('Reloading', 'reload');
-    assert.equal(state.progress.value, 3);
+    assert.equal(state.progress.value, 4);
+    window.quasarConfigs.showRestartFeedback({ steps: ["Detected", "Check health", "Reload"] });
+    assert.equal(state.progress.max, 3);
+    window.quasarConfigs.updateRestartFeedback("Checking health", "health");
+    assert.equal(state.progress.value, 1);
+    window.quasarConfigs.updateRestartFeedback("Timed out", "timeout");
+    assert.equal(state.progress.value, 1);
+    assert.match(state.status.textContent, /^Stage 2 of 3/);
 });
 
 for (const base of ['/', '/my-panel/']) {

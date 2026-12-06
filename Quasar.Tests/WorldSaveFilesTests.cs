@@ -132,7 +132,10 @@ public sealed class WorldSaveFilesTests : IDisposable
     public async Task CancellationRemovesPartialCopy()
     {
         using var cancellation = new CancellationTokenSource();
-        var progress = new InlineProgress(_ => cancellation.Cancel());
+        var progress = new InlineProgress(update =>
+        {
+            if (update.Bytes > 0) cancellation.Cancel();
+        });
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => WorldSaveFiles.FromFolderAsync(Source, Staging, progress, cancellation.Token));
         Assert.Empty(Directory.EnumerateFileSystemEntries(Staging));
     }

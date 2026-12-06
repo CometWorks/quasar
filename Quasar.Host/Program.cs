@@ -1285,6 +1285,55 @@ internal static class Program
             NodeExecutionObservation stillLoading = (
                 await actualizer.ReconcileAsync(attachment, [wanted], CancellationToken.None)
             ).Single();
+            // SE-2155: a parked standby World Authority (its receipt has no incarnation) is kept past its startup
+            // deadline, and once promoted its deadline counts from the promotion, not from its launch.
+            string receiptPath = Path.Combine(
+                Directory.GetDirectories(runRoot).Single(),
+                ".quasar-node-ready.json"
+            );
+            var parked = new ReadyReceipt(
+                1,
+                "demo",
+                "slot-a",
+                record.AttemptKey,
+                "node-a",
+                0,
+                "127.0.0.1:30000",
+                record.ProcessId!.Value,
+                record.BundleRevision,
+                Ready: false,
+                Standby: true
+            );
+            File.WriteAllBytes(
+                recordPath,
+                JsonSerializer.SerializeToUtf8Bytes(
+                    record with
+                    {
+                        LaunchedAtUptimeMs = record.LaunchedAtUptimeMs - 31_000,
+                    },
+                    JsonOptions
+                )
+            );
+            foreach (ReadyReceipt published in new[] { parked, parked with { Standby = false, Epoch = 7 } })
+            {
+                File.WriteAllBytes(receiptPath, JsonSerializer.SerializeToUtf8Bytes(published, JsonOptions));
+                NodeExecutionObservation standbyObservation = (
+                    await actualizer.ReconcileAsync(attachment, [wanted], CancellationToken.None)
+                ).Single();
+                if (
+                    standbyObservation.State != Admin.NodeObservation.Spawning
+                    || !Process.GetProcesses().Any(process => process.Id == record.ProcessId)
+                )
+                    throw new InvalidOperationException(
+                        $"self-test standby was not kept ({(published.Standby ? "parked" : "promoted")}): "
+                            + $"{standbyObservation.State} {standbyObservation.Failure}"
+                    );
+            }
+            File.Delete(receiptPath);
+            // A missed deadline starts the hang evidence capture first, which writes its file after a CPU sample.
+            await Task.Delay(HungNodeEvidence.CpuSample + TimeSpan.FromSeconds(1));
+            if (HungNodeEvidence.Captured(record.DiagnosticDirectory!))
+                throw new InvalidOperationException("self-test standby was taken for a node past its startup deadline");
             File.WriteAllBytes(
                 recordPath,
                 JsonSerializer.SerializeToUtf8Bytes(

@@ -61,7 +61,9 @@ world) has its own schedule and retention.
 Manual world backups of a running server show **Save and back up**, **Stop and
 back up**, and **Cancel**. The queued world job carries a `WorldBackupAction`:
 
-- `LatestSave`: used directly for stopped servers and by automatic rules.
+- `LatestSave`: used directly for stopped servers and by automatic rules. It
+  archives the newest `Backup` snapshot that has a `Sandbox.sbc`, and the world
+  folder itself when there is none. It does not look at the server's state.
 - `SaveAndBackUp`: wait for the agent's successful save result before archiving;
   do not select a snapshot older than the current save.
 - `StopAndBackUp`: wait for a successful save, persist goal Off with auto-start

@@ -71,8 +71,8 @@ export async function startDashboard({ hosted, release, frameworkIntegrity }, sh
     function progress() {
         const value = parseFloat(document.documentElement.style.getPropertyValue("--blazor-load-percentage"));
         if (Number.isFinite(value)) {
-            bar.value = value;
-            if (value >= 100) label.textContent = "Starting dashboard…";
+            bar.value = Math.min(value, 100) / 2;
+            if (value >= 100) label.textContent = "Stage 2 of 2 · Starting dashboard…";
         }
     }
     const observer = new MutationObserver(progress);
@@ -101,6 +101,7 @@ export async function startDashboard({ hosted, release, frameworkIntegrity }, sh
     window.addEventListener("unhandledrejection", failed, { once: true });
     window.addEventListener("quasar-wasm-ready", () => {
         window.removeEventListener("unhandledrejection", failed);
+        bar.value = 100;
         loader.hidden = true;
         observer.disconnect();
     }, { once: true });

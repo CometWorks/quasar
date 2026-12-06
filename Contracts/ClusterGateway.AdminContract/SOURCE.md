@@ -55,3 +55,24 @@ pin it here once it is merged. Quasar discovers support through `roll=v1`.
 the companion Cluster implementation at `d5d4e102a8c22cfdd3ff3a4e03527ed7470c2e57`.
 Its SHA-256 is `2bdd87706ed7fa250382e82d5bd15320f8103755a0db17b6963e5183e8af4623`.
 Quasar discovers the delay through `playerAccessGrace=v1` and guest admission through `playerAccessLobby=v1`.
+
+## Lobby partition contract 0.16.0
+
+`LobbyContract.cs` matches `ClusterRegistry.AdminContract/LobbyContract.cs` at
+`CometWorks/cluster@733b98ba` (#289) byte for byte. Its SHA-256 is
+`975d3da2367d06e3ec3c70ee90fec96b69c169633efc6bf5731eb87d12e55edb`.
+It adds `LobbyAnchor.Dedicated` and `LobbySite`, makes the position optional and rejects in-place adoption.
+`AdminContract.cs` adds `GET /admin/v1/lobby/site` and the trailing `PartitionSummary.Lobby` field.
+Quasar discovers support through `lobbyPartition=v1`. With older Gateways it still sends the in-place and move forms.
+
+[Upstream lobby DTOs](https://github.com/CometWorks/cluster/blob/733b98ba/ClusterRegistry.AdminContract/LobbyContract.cs)
+
+## Lobby spawn contract 0.17.0
+
+`LobbyContract.cs` matches `ClusterRegistry.AdminContract/LobbyContract.cs` at
+`CometWorks/cluster@c63ea4534d8fb1c221daa89bf60f333f8a782b57` (#301, Cluster 0.3.49) byte for byte. Its SHA-256 is
+`8494e0f6d94b5a156de594c9fc2ebf4a06e7003df2306f4f9977257edf7e5f34`.
+It adds `LobbySpawn`, `LobbySpawnBlock` and the optional `LobbyStatus.Spawn`. `AdminContract.cs` is unchanged.
+Quasar discovers support through `lobbySpawn=v1`; older Gateways omit `spawn`.
+
+[Upstream lobby DTOs](https://github.com/CometWorks/cluster/blob/c63ea4534d8fb1c221daa89bf60f333f8a782b57/ClusterRegistry.AdminContract/LobbyContract.cs)

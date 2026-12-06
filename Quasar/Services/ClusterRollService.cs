@@ -9,7 +9,7 @@ public sealed record ClusterRollRequest(Guid Id);
 /// <summary>
 /// SE-2095: rolls a running cluster onto the prepared deployment without stopping it. Every Host stages the candidate
 /// next to the active bundle and says what differs; the roll needs no refusal and exactly one changed component over
-/// all Hosts (the cluster package, or one plugin with its configuration). The Gateway then admits both revisions and
+/// all Hosts (the cluster package, one plugin with its configuration, or one mod's scripts and assets, SE-2154). The Gateway then admits both revisions and
 /// runs one round of accelerated rotation, spares first, with health gates between the steps (cluster
 /// Docs/Gateway/ManagedDeployment.md "Roll"). The World Authority stays on the active bundle (SE-2096), and confirming
 /// or rolling back the roll is SE-2097. A full-stop update replaces the roll.
@@ -90,6 +90,9 @@ public sealed class ClusterRollService(ClusterCatalog catalog, ClusterGatewayCli
                         ? "A roll cannot carry this change: " + string.Join("; ", refusals)
                         : $"A roll carries one component at a time; this change has {components.Count}: "
                             + string.Join(", ", components) + ". Update with a stop, or stage them one by one.");
+                if (host == active.Hosts[^1] && components.Contains("gateway"))
+                    throw new InvalidOperationException(
+                        "This change is the Gateway's alone: no node restarts for it. Swap the Gateway instead (gateway-swap).");
             }
         await gateway.MutateAsync(cluster, "roll", HttpMethod.Post, new Admin.RollRequest(candidate.Revision),
             "quasar-roll-" + request.Id.ToString("N"), token);

@@ -1,12 +1,12 @@
 using System.Globalization;
-using Discord;
+using SimpleDiscordNet.Gateway;
 using Quasar.Models;
 
 namespace Quasar.Services.Discord;
 
 internal sealed record DiscordPresenceServer(string Key, string Name, bool Online, int? Players,
     string State, bool Issue = false, bool Warning = false, double? SimSpeed = null);
-internal readonly record struct DiscordPresenceSnapshot(UserStatus Status, string? Activity, ActivityType ActivityType);
+internal readonly record struct DiscordPresenceSnapshot(PresenceStatus Status, string? Activity, ActivityType ActivityType);
 
 internal static class DiscordPresence
 {
@@ -19,11 +19,11 @@ internal static class DiscordPresence
         var online = selected.Count(s => s.Online);
         var status = options.Status switch
         {
-            DiscordPresenceStatus.Online => UserStatus.Online,
-            DiscordPresenceStatus.Idle => UserStatus.Idle,
-            DiscordPresenceStatus.DoNotDisturb => UserStatus.DoNotDisturb,
-            DiscordPresenceStatus.Invisible => UserStatus.Invisible,
-            _ => issues > 0 ? UserStatus.DoNotDisturb : online > 0 ? UserStatus.Online : UserStatus.Idle,
+            DiscordPresenceStatus.Online => PresenceStatus.Online,
+            DiscordPresenceStatus.Idle => PresenceStatus.Idle,
+            DiscordPresenceStatus.DoNotDisturb => PresenceStatus.DoNotDisturb,
+            DiscordPresenceStatus.Invisible => PresenceStatus.Invisible,
+            _ => issues > 0 ? PresenceStatus.DoNotDisturb : online > 0 ? PresenceStatus.Online : PresenceStatus.Idle,
         };
         var parts = new List<string>();
         if (options.ShowActivity && selected.Length > 0)
@@ -53,12 +53,31 @@ internal static class DiscordPresence
             activity = activity[..(char.IsHighSurrogate(activity[126]) ? 126 : 127)] + "…";
         var type = options.ActivityType switch
         {
-            DiscordPresenceActivity.Playing => ActivityType.Playing,
+            DiscordPresenceActivity.Playing => ActivityType.Game,
             DiscordPresenceActivity.Listening => ActivityType.Listening,
             DiscordPresenceActivity.Competing => ActivityType.Competing,
             _ => ActivityType.Watching,
         };
         return new(status, activity.Length == 0 ? null : activity, type);
+    }
+
+    /// <summary>
+    /// The presence as the CometWorks bot's bio in one server. The shared bot has one presence for every server, so a
+    /// managed panel shows its own there: a status mark and the activity text. Null when there is no activity to show.
+    /// </summary>
+    internal static string? Bio(DiscordPresenceSnapshot presence)
+    {
+        if (presence.Activity is not { Length: > 0 } activity) return null;
+        var mark = presence.Status switch
+        {
+            PresenceStatus.Online => "🟢 ",
+            PresenceStatus.Idle => "🟡 ",
+            PresenceStatus.DoNotDisturb => "🔴 ",
+            _ => "",
+        };
+        var bio = mark + activity;
+        const int limit = DiscordOptions.MaxBioLength;
+        return bio.Length <= limit ? bio : bio[..(char.IsHighSurrogate(bio[limit - 2]) ? limit - 2 : limit - 1)] + "…";
     }
 
     internal static IEnumerable<DiscordPresenceServer> Standalone(

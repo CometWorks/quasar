@@ -135,6 +135,13 @@ public sealed class ClusterContentMonitor : BackgroundService
                     inventoryError = "Active plugin provenance is unavailable. Selected or prepared plugins are not treated as active.";
                 }
             }
+            var preparation = cluster.ActiveDeployment!.Provenance?.Preparation;
+            if (preparation is null && cluster.Preparation is { } retained
+                && ClusterDependencyService.DeploymentRevision(retained) == cluster.ActiveDeployment.Revision)
+                preparation = retained;
+            using var activeSpec = preparation is null ? null : JsonDocument.Parse(preparation.SpecificationJson);
+            JsonElement modVersions = default;
+            activeSpec?.RootElement.TryGetProperty("modVersions", out modVersions);
             var items = new List<ClusterContentItem>();
             if (mods[cluster.UniqueName] is null)
                 items.AddRange((old?.Items ?? []).Where(i => i.Kind == "mod")
@@ -147,8 +154,12 @@ public sealed class ClusterContentMonitor : BackgroundService
                 string? error = workshopError ?? observation?.Error ?? (observation is null ? "No Workshop observation returned." : null);
                 string? latest = error is null ? observation?.UpdatedTimestamp?.ToString(CultureInfo.InvariantCulture) : null;
                 if (latest is null && error is null) error = "No Workshop update timestamp returned.";
+                string? deployed = modVersions.ValueKind == JsonValueKind.Object
+                    && modVersions.TryGetProperty(id, out var pin) && pin.ValueKind == JsonValueKind.Number
+                    && pin.TryGetInt64(out long timestamp) && timestamp > 0
+                    ? timestamp.ToString(CultureInfo.InvariantCulture) : null;
                 items.Add(new("mod", id, string.IsNullOrWhiteSpace(mod.DisplayName) ? observation?.Name ?? id : mod.DisplayName,
-                    null, prior?.BaselineVersion ?? latest, latest ?? prior?.LatestVersion,
+                    deployed, prior?.BaselineVersion ?? latest, latest ?? prior?.LatestVersion,
                     latest is null ? prior?.ObservedAt : now, error, $"https://steamcommunity.com/sharedfiles/filedetails/changelog/{id}"));
             }
             foreach (var pin in pins ?? [])

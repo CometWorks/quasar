@@ -6,6 +6,7 @@
     <PackageReference Include="CometWorks.Diagnostics" Version="0.1.0" />
     <ProjectReference Include="..\Quasar.Host.Contract\Quasar.Host.Contract.csproj" />
     <Compile Include="..\Shared\Diagnostics\*.cs" Link="Diagnostics\%(Filename)%(Extension)" />
+    <Compile Include="..\Shared\Lobby\*.cs" Link="Lobby\%(Filename)%(Extension)" />
     <ProjectReference Include="..\Magnetar.Protocol\Magnetar.Protocol.csproj" />
     <ProjectReference Include="..\Contracts\ClusterGateway.AdminContract\ClusterGateway.AdminContract.csproj" />
     <Compile Include="..\Shared\Networking\GitHubRetryHandler.cs" Link="Networking\GitHubRetryHandler.cs" />

@@ -2,12 +2,15 @@
 @typeparam T
 @inherits QuasarFieldBase<T>
 
-<fieldset class="quasar-radio-group @FieldClass"
+<fieldset @attributes="AttributesWithoutStyle"
+          style="@JoinStyle(null)"
+          id="@FieldId"
+          class="quasar-radio-group @FieldClass @_toneClass"
           role="radiogroup"
           aria-busy="@(IsValidating ? "true" : null)"
           aria-invalid="@(Errors.Count > 0 ? "true" : null)"
-          aria-describedby="@DescribedBy"
-          @attributes="AdditionalAttributes">
+          aria-required="@AriaRequired"
+          aria-describedby="@DescribedBy">
     <legend class="quasar-input-label">
         @if (!string.IsNullOrWhiteSpace(Label))
         {
@@ -23,23 +26,50 @@
         }
     </legend>
 
-    @foreach (var option in _options)
+    @for (var position = 0; position < _options.Count; position++)
     {
-        <label class="quasar-choice quasar-radio">
+        var option = _options[position];
+        <label class="@_choiceClass">
             <input type="radio"
                    name="@FieldId"
                    checked="@IsSelected(option.Value)"
                    disabled="@(Disabled || ReadOnly || option.Disabled)"
-                   @onchange="() => SetValueAsync(option.Value)" />
+                   @onchange="ChooseHandler(position)" />
             <span class="quasar-choice-label">@option.Text</span>
         </label>
     }
 
-    <QuasarFieldMessages Hint="@Hint" HintId="@HintId" MessagesId="@MessagesId" Errors="@Errors" />
+    <QuasarFieldMessages Hint="@Hint" HintId="@HintId" MessagesId="@MessagesId" Errors="@Errors" Messages="@Messages" ShowMessages="@ShowMessages" Reserve="@ReserveMessages" />
 </fieldset>
 
 @code {
     private IReadOnlyList<QuasarOption<T>> _options = [];
+    private string _choiceClass = "quasar-choice quasar-radio";
+    private string? _toneClass;
+
+    // A radio group's legend, a rating, a toggle group and the multiple-choice button have a fallback name ("Options", "Rating",
+    // "Choices"), the date range names its two dates and the range slider names its thumbs, so none needs a Label to be named.
+    internal override bool NeedsAccessibleName => false;
+
+    /// <summary>
+    /// The colour of the selected dot, from the palette. It sets only this control's own token,
+    /// <c language="css">--quasar-radio-color</c>, so nothing else on the page changes. Leave it unset to follow the
+    /// section's tone (<c language="css">--quasar-accent</c>) or the primary colour.
+    /// </summary>
+    [Parameter] public QuasarTone? Tone { get; set; }
+
+    /// <summary>
+    /// Where the label sits: after the button (the default), before it, above it or below it. The values are logical, so
+    /// <see cref="QuasarLabelPlacement.Start"/> flips in a right-to-left language. The markup order does not change, only the
+    /// look, so the reading and tab order stay the same.
+    /// </summary>
+    [Parameter] public QuasarLabelPlacement LabelPlacement { get; set; }
+
+    /// <summary>
+    /// Makes the control fill its row. With <see cref="QuasarLabelPlacement.Start"/> the label sits at the start and the
+    /// button at the far end, the usual layout of a settings row.
+    /// </summary>
+    [Parameter] public bool FullWidth { get; set; }
 
     /// <summary>Options rendered as radio buttons.</summary>
     [Parameter] public IEnumerable<QuasarOption<T>>? Items { get; set; }
@@ -48,8 +78,90 @@
     protected override void OnParametersSet()
     {
         base.OnParametersSet();
-        _options = Items as IReadOnlyList<QuasarOption<T>> ?? Items?.ToList() ?? [];
+        _toneClass = ToneClass("radio", Tone);
+        _choiceClass = QuasarChoiceClasses.Build("radio", LabelPlacement, FullWidth, null);
+        TakeOptions();
+    }
+
+    // The options as a list. A list the page gave is used as it is. Any other sequence is copied, and the copy is kept for as
+    // long as the sequence holds the same options, so a steady render copies nothing.
+    private IReadOnlyList<QuasarOption<T>>? _copy;
+
+    private void TakeOptions()
+    {
+        if (Items is IReadOnlyList<QuasarOption<T>> list)
+            _options = list;
+        else
+            _options = _copy = Items is null ? [] : CopyOf(Items, _copy);
+    }
+
+    // The options of a sequence, enumerated once. The list already kept is returned when the sequence holds the same options, so a
+    // steady render makes no copy; otherwise a new list is made.
+    private static IReadOnlyList<QuasarOption<T>> CopyOf(IEnumerable<QuasarOption<T>> items, IReadOnlyList<QuasarOption<T>>? kept)
+    {
+        List<QuasarOption<T>>? fresh = null;
+        var at = 0;
+        foreach (var option in items)
+        {
+            if (fresh is null)
+            {
+                if (kept is not null && at < kept.Count && EqualityComparer<QuasarOption<T>>.Default.Equals(kept[at], option))
+                {
+                    at++;
+                    continue;
+                }
+
+                fresh = new List<QuasarOption<T>>(at + 1);
+                for (var before = 0; before < at; before++)
+                    fresh.Add(kept![before]);
+            }
+
+            fresh.Add(option);
+            at++;
+        }
+
+        if (fresh is null)
+            return kept is not null && kept.Count == at ? kept : kept?.Take(at).ToList() ?? [];
+
+        return fresh;
+    }
+
+    // The change handlers are made once for a value at a position, not on every render. The handler holds the value of the
+    // option it was drawn for; a handler is rebuilt only when the value at its position changes.
+    private const int CachedHandlers = 256;
+    private (T Value, EventCallback<ChangeEventArgs> Handler)[] _handlers = [];
+
+    private EventCallback<ChangeEventArgs> ChooseHandler(int position)
+    {
+        var value = _options[position].Value;
+        if ((uint)position >= CachedHandlers)
+            return EventCallback.Factory.Create<ChangeEventArgs>(this, () => ChooseAsync(value));
+
+        if (position >= _handlers.Length)
+            Array.Resize(ref _handlers, Math.Min(CachedHandlers, Math.Max(position + 1, Math.Max(8, _handlers.Length * 2))));
+
+        var entry = _handlers[position];
+        if (!entry.Handler.HasDelegate || !EqualityComparer<T>.Default.Equals(entry.Value, value))
+        {
+            entry = (value, EventCallback.Factory.Create<ChangeEventArgs>(this, () => ChooseAsync(value)));
+            _handlers[position] = entry;
+        }
+
+        return entry.Handler;
     }
 
     private bool IsSelected(T value) => EqualityComparer<T>.Default.Equals(value, CurrentValue);
+
+    // The option is checked against the current list, not the one the handler was drawn with: an option the page disabled
+    // since, or removed, is refused even if an older handler is still reachable.
+    private Task ChooseAsync(T value)
+    {
+        foreach (var option in _options)
+        {
+            if (EqualityComparer<T>.Default.Equals(option.Value, value))
+                return option.Disabled ? Task.CompletedTask : SetValueAsync(value);
+        }
+
+        return Task.CompletedTask;
+    }
 }

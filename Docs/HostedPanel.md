@@ -79,7 +79,7 @@ existing release acceptance. See [Nebula billing setup](https://github.com/Comet
    portal route names. The dialog previews the public address.
 4. Choose **Start hosted enrollment**, then sign into Steam on Nebula and confirm
    the installation you just configured. The larger setup dialog switches to a
-   connection screen with an indeterminate progress bar, live status and stages
+   connection screen with live status and a four-stage progress bar
    for enrollment, activation, tunnel connection and dashboard verification.
    **Continue enrollment with Steam** remains available if the new tab is blocked.
    While connecting, **Cancel** is the only footer action: it stops the local
@@ -186,7 +186,7 @@ revocation. These controls cannot undo previous script activity. See
 
 ## Browser dashboard and framework cache
 
-The first visit downloads the dashboard runtime. Later visits can reuse files retained in the browser cache. The loading bar shows download progress while the dashboard starts. Hosted connections use the HTTPS tunnel immediately and try an authenticated STUN-only WebRTC connection in the background. The connection indicator shows when the direct path is ready. New SDK requests and transfers then use that path. An upload or download already in progress keeps its original path. If it fails, check its result before retrying. Local and self-hosted sessions use the same browser UI over HTTP(S).
+The first visit downloads the dashboard runtime. Later visits can reuse files retained in the browser cache. The startup bar tracks the dashboard download in stage 1 and starts the dashboard in stage 2. Hosted connections use the HTTPS tunnel immediately and try an authenticated STUN-only WebRTC connection in the background. The connection indicator shows when the direct path is ready. New SDK requests and transfers then use that path. An upload or download already in progress keeps its original path. If it fails, check its result before retrying. Local and self-hosted sessions use the same browser UI over HTTP(S).
 
 Nebula applies its aggregate 20 Mbit/s tunnel limit to bulk data in both directions. Direct transfers bypass this limit. Direct connections need the hosted panel's UDP port open to the internet; without it, browsers whose STUN result the server cannot reach stay on the tunnel. Tunnelled SDK calls reuse their session tokens for up to a minute (refreshed once after a stale antiforgery rejection), and a failed direct attempt retries after 30 seconds, doubling to five minutes. UI operations that change worker or game state still wait for a response from Quasar. The initial page and sign-in use the panel URL.
 

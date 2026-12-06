@@ -208,7 +208,7 @@ else
         !r.IsCluster && r.State == "Running" && (!r.Connected || r.UptimeSeconds is null) ? "Connecting" : r.State;
     private static string StateTone(FleetRow r) => StateLabel(r) switch
     {
-        "Connecting" => "info",
+        "Connecting" or "Updating" => "info",
         "Running" or "Serving" => "success",
         "Starting" or "Restarting" or "Stopping" or "Degraded" => "warning",
         "Faulted" or "Crashed" => "error",
@@ -228,8 +228,8 @@ else
     private RenderFragment Actions(FleetRow r, bool card = false) => @<div class="quasar-dashboard-actions">
         @if(r.IsCluster)
         {
-            @if(Dashboard.ClusterManage && r.Goal=="Off"){<QuasarIconButton ShowLabel="card" Text="Start" Label="Start cluster" Class="quasar-text-success" Icon="@QuasarIcons.PlayArrow" Disabled="_busy" OnClick="@(()=>Lifecycle(r,"cluster.start"))" />}
-            @if(Dashboard.ClusterManage && r.Goal!="Off"){<QuasarIconButton ShowLabel="card" Text="Stop" Label="Gracefully stop cluster" Class="quasar-text-error" Icon="@QuasarIcons.Stop" Disabled="_busy" OnClick="@(()=>Lifecycle(r,"cluster.stop"))" />}
+            @if(Dashboard.ClusterManage && r.State != "Updating" && r.Goal=="Off"){<QuasarIconButton ShowLabel="card" Text="Start" Label="Start cluster" Class="quasar-text-success" Icon="@QuasarIcons.PlayArrow" Disabled="_busy" OnClick="@(()=>Lifecycle(r,"cluster.start"))" />}
+            @if(Dashboard.ClusterManage && r.State != "Updating" && r.Goal!="Off"){<QuasarIconButton ShowLabel="card" Text="Stop" Label="Gracefully stop cluster" Class="quasar-text-error" Icon="@QuasarIcons.Stop" Disabled="_busy" OnClick="@(()=>Lifecycle(r,"cluster.stop"))" />}
             <QuasarIconButton ShowLabel="card" Label="@(card ? "Manage cluster" : "Open cluster details")" Class="@(card ? "quasar-tone-primary" : null)" Icon="@QuasarIcons.OpenInNew" Href="@ClusterHref(r)" />
             @if(Dashboard.ClusterQuery){<ClusterConsoleButton UniqueName="@r.UniqueName" DisplayName="@r.DisplayName" ShowLabel="card" />}
             @if(!card && Dashboard.ClusterManage){<ClusterDeleteButton UniqueName="@r.UniqueName" DisplayName="@r.DisplayName" />}

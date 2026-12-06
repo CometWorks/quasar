@@ -308,6 +308,10 @@ public sealed class ClusterUpdateService(ClusterCatalog catalog, ClusterDeployme
                     }
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+                catch (ClusterGatewayException error) when (workflow.Phase == ClusterUpdatePhase.Starting && error.IsConnectivityFailure)
+                {
+                    return await OverdueAsync(cluster, workflow, StartingDeadline, "the updated Gateway to reconnect and serve");
+                }
                 catch (Exception error)
                 {
                     if (workflow.LastError != error.Message) logger.LogWarning(error, "Cluster {Cluster} update {Update} waits in {Phase}.", cluster.UniqueName, workflow.Id, workflow.Phase);

@@ -156,7 +156,7 @@ else
                             StartIcon="@QuasarIcons.DeleteSweep"
                             Tone="QuasarTone.Warning"
                             OnClick="ClearCurrentProfileModsAsync"
-                            Disabled="@(_editor.Mods.Count == 0)">
+                            Disabled="@(!_editor.Mods.Any(mod => !IsRequiredMod(mod.WorkshopId)))">
                             Clear mods
                         </QuasarButton>
                         <QuasarButton
@@ -754,6 +754,10 @@ else
                                                     <div role="cell">
                                                         <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-gap-1">
                                                             <h3 class="quasar-text quasar-type-subtitle2">@context.DisplayName</h3>
+                                                            @if (IsRequiredMod(context.WorkshopId))
+                                                            {
+                                                                <span class="quasar-text quasar-type-caption">@QuasarClusterProfileRules.RequiredModReason</span>
+                                                            }
                                                             @if (context.IsDependency)
                                                             {
                                                                 <QuasarChip Tone="QuasarTone.Info" Size="QuasarSize.Small">Dependency</QuasarChip>
@@ -767,7 +771,7 @@ else
                                                                                OnClick="@(() => MoveModToVisibleIndex(context.WorkshopId, position - 1))" />
                                                             <QuasarIconButton Label="Move down" Icon="@QuasarIcons.KeyboardArrowDown" Disabled="@(position >= orderedMods.Count - 1)"
                                                                                OnClick="@(() => MoveModToVisibleIndex(context.WorkshopId, position + 1))" />
-                                                            <QuasarIconButton Label="Remove mod" Icon="@QuasarIcons.DeleteOutline" Class="quasar-tone-error"
+                                                            <QuasarIconButton Label="Remove mod" Disabled="@IsRequiredMod(context.WorkshopId)" Icon="@QuasarIcons.DeleteOutline" Class="quasar-tone-error"
                                                                                OnClick="@(() => RemoveModAsync(context.WorkshopId))" />
                                                         </div>
                                                     </div>
@@ -842,7 +846,7 @@ else
                                         <RowTemplate>
                                             <QuasarTableCell Label="Use">
                                                 <QuasarCheckbox
-                                                             Value="@IsModSelected(context.WorkshopId)"
+                                                             Value="@IsModSelected(context.WorkshopId)" Disabled="@IsRequiredMod(context.WorkshopId)"
                                                              ValueChanged="@(selected => SetWorkshopResultSelection(context, selected))" />
                                             </QuasarTableCell>
                                             <QuasarTableCell Label="Preview">
@@ -1211,7 +1215,7 @@ else
 
     private bool HasHiddenCatalogEntries => CatalogEntries.Any(entry => entry.Hidden);
 
-    private bool IsModsTabLocked => _editor?.RootSettings.CrossPlatform == true;
+    private bool IsModsTabLocked => _editor is { ClusterProfile: false, RootSettings.CrossPlatform: true };
 
     private string? ModsTabTooltip => IsModsTabLocked
         ? CrossplayModsDisabledWarning
@@ -1441,26 +1445,23 @@ else
         if (_editor is null)
             return;
 
-        if (_editor.Mods.Count == 0)
-        {
-            Toasts.Add("No mods selected.", QuasarSeverity.Info);
-            return;
-        }
+        int removable = _editor.Mods.Count(mod => !IsRequiredMod(mod.WorkshopId));
+        if (removable == 0) return;
 
         var confirmed = await DialogService.ShowMessageBoxAsync(
-            "Clear all mods?",
-            $"{_editor.Mods.Count} mod(s) will be removed from the pending config profile changes. Save the profile to persist this change.",
+            "Clear removable mods?",
+            $"{removable} mod(s) will be removed from the pending config profile changes. Save the profile to persist this change.",
             yesText: "Clear mods",
             cancelText: "Cancel");
 
         if (confirmed != true)
             return;
 
-        _editor.Mods = [];
+        _editor.Mods.RemoveAll(mod => !IsRequiredMod(mod.WorkshopId));
         _deadModCleanupSummary = string.Empty;
         _deadModCleanupRemoved = [];
         RefreshModList();
-        Toasts.Add("All mods cleared. Save profile to persist.", QuasarSeverity.Success);
+        Toasts.Add("Selected mods cleared. Save the profile to apply the change.", QuasarSeverity.Success);
     }
 
     private void QueueSelectedProfileDependencyCheck()
@@ -2444,6 +2445,7 @@ else
     {
         if (_editor is null) return;
         _editor.ClusterProfile = value;
+        if (QuasarClusterProfileRules.EnsureRequiredMod(_editor)) RefreshModList();
         if (!value || QuasarClusterProfileRules.ProvidedPluginsIn(_editor) is not { Length: > 0 } provided) return;
         _editor.Plugins.RemoveAll(plugin => QuasarClusterProfileRules.IsProvidedPlugin(plugin.PluginId));
         Toasts.Add($"Removed {string.Join(", ", provided)}: the cluster supplies {(provided.Length == 1 ? "it" : "them")} itself. Save the profile to keep the change.", QuasarSeverity.Info);
@@ -2616,12 +2618,12 @@ else
         try
         {
             var result = await Api.ReadAsync<QuasarWorkshopAvailabilityResult>("workshop.availability", new { _editor.Mods });
-            _deadModCleanupRemoved = result.UnavailableMods.ToList();
+            _deadModCleanupRemoved = result.UnavailableMods.Where(mod => !IsRequiredMod(mod.WorkshopId)).ToList();
 
             if (_deadModCleanupRemoved.Count == 0)
             {
-                _deadModCleanupSummary = $"Checked {result.CheckedCount} selected mod(s). No dead mods found.";
-                Toasts.Add("No dead mods found.", QuasarSeverity.Info);
+                _deadModCleanupSummary = $"Checked {result.CheckedCount} selected mod(s). No removable dead mods found.";
+                Toasts.Add("No removable dead mods found.", QuasarSeverity.Info);
                 return;
             }
 
@@ -2792,9 +2794,11 @@ else
         }
     }
 
+    private bool IsRequiredMod(long workshopId) => QuasarClusterProfileRules.IsRequiredMod(_editor, workshopId);
+
     private void RemoveMod(long workshopId)
     {
-        if (_editor is null)
+        if (_editor is null || IsRequiredMod(workshopId))
             return;
 
         if (_editor.Mods.RemoveAll(mod => mod.WorkshopId == workshopId) > 0)

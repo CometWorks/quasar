@@ -253,8 +253,10 @@ public sealed class ClusterCommandService
                     body = new { }; break;
                 case "lobby-set":
                     var lobby = Read<Admin.LobbyUpdate>();
-                    if (lobby.ValidationError() is { } invalid) throw Invalid("invalid_lobby", invalid);
-                    await _client.RequireLobbyAsync(cluster, token, manage: true, move: lobby.Moves);
+                    if (LobbyError(lobby) is { } invalid) throw Invalid("invalid_lobby", invalid);
+                    await _client.RequireLobbyAsync(cluster, token, manage: true,
+                        move: lobby.BlueprintXml is null && lobby.Partition is not null && lobby.Position is not null,
+                        partition: lobby.BlueprintXml is null ? lobby.Partition is null : lobby.Position is null);
                     method = "PUT"; route = "lobby"; body = lobby; break;
                 case "offline-cache-clear":
                     var clear = Read<Admin.OfflineCacheClearRequest>();
@@ -291,6 +293,14 @@ public sealed class ClusterCommandService
     }
 
     private static ClusterOperationConflictException Invalid(string code, string message) => new(400, code, message);
+
+    /// <summary>The contract's validation, except that the in-place form still passes: Gateways before
+    /// <c>lobbyPartition=v1</c> adopt a station where it stands, and newer ones reject that form themselves.</summary>
+    internal static string? LobbyError(Admin.LobbyUpdate lobby) =>
+        lobby.ValidationError() is { } error
+        && !(error == Admin.LobbyUpdate.InPlaceUnsupported && lobby.Partition > 0 && lobby.GridId is null or > 0
+            && lobby.ExpectedRevision >= 0)
+            ? error : null;
 }
 
 public sealed record ClusterGoalRequest(

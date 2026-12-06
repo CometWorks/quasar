@@ -1,7 +1,6 @@
 @namespace Quasar.Ui.Components
 @typeparam T
 @inherits QuasarFieldBase<T>
-@attribute [CascadingTypeParameter(nameof(T))]
 
 <div class="@FieldClass" aria-busy="@(IsValidating ? "true" : null)">
     @if (!string.IsNullOrWhiteSpace(Label))
@@ -15,50 +14,94 @@
         </label>
     }
 
-    <select id="@FieldId"
+    <CascadingValue Value="this" IsFixed="true">
+        <select @attributes="AttributesWithoutStyle"
+            style="@JoinStyle(null)"
+            id="@FieldId"
             value="@SelectedValue"
             disabled="@(Disabled || ReadOnly)"
             aria-invalid="@(Errors.Count > 0 ? "true" : null)"
+            aria-required="@AriaRequired"
             aria-describedby="@DescribedBy"
-            @onchange="OnChangeAsync"
-            @attributes="AdditionalAttributes">
-        @for (var index = 0; index < _options.Count; index++)
+            @onchange="OnChangeAsync">
+        @if (Clearable && CanClear)
         {
-            var option = _options[index];
-            <option value="@index" disabled="@option.Disabled">@option.Text</option>
+            <option value="">@(EmptyText ?? Placeholder ?? "None")</option>
         }
-        <CascadingValue Value="this" IsFixed="true">@ChildContent</CascadingValue>
-    </select>
+        @foreach (var group in _groups)
+        {
+            @if (group.Label is null)
+            {
+                @foreach (var index in group.Indexes)
+                {
+                    <option value="@_optionIds[index]" disabled="@_options[index].Disabled">@_options[index].Text</option>
+                }
+            }
+            else
+            {
+                <optgroup label="@group.Label">
+                    @foreach (var index in group.Indexes)
+                    {
+                        <option value="@_optionIds[index]" disabled="@_options[index].Disabled">@_options[index].Text</option>
+                    }
+                </optgroup>
+            }
+        }
+        @ChildContent
+        </select>
+    </CascadingValue>
 
-    <QuasarFieldMessages Hint="@Hint" HintId="@HintId" MessagesId="@MessagesId" Errors="@Errors" />
+    <QuasarFieldMessages Hint="@Hint" HintId="@HintId" MessagesId="@MessagesId" Errors="@Errors" Messages="@Messages" ShowMessages="@ShowMessages" Reserve="@ReserveMessages" />
 </div>
 
 @code {
     private IReadOnlyList<QuasarOption<T>> _options = [];
-    private readonly Dictionary<string, QuasarSelectItem<T>> _children = new(StringComparer.Ordinal);
-    private int _nextChildKey;
+    private List<(string? Label, List<int> Indexes)> _groups = [];
 
-    /// <summary>Options rendered as native option elements.</summary>
+    // Child QuasarSelectItem components, keyed by the id their option carries.
+    private readonly Dictionary<string, QuasarSelectItem<T>> _childItems = [];
+
+    // Each value keeps the same option id for the life of the field, whatever its position, so a choice the browser sends
+    // from a list drawn before the items changed (a poll that reordered them, a picker still open on the old list) names
+    // the value the user saw, never whatever sits at that position now. An id whose value is no longer listed is ignored.
+    private readonly Dictionary<ValueKey, int> _ids = [];
+    private string[] _optionIds = [];
+    private int _nextId;
+
+    // Ids of values that left the list are forgotten once more than this many are known and more than twice as many as are
+    // listed, keeping the ids of the values listed now. A list longer than the limit keeps its ids as they are.
+    private const int IdLimit = 4096;
+
+    // The ids met in one pass over the options, to find a value that is listed twice. Kept and cleared, not made each time.
+    private readonly HashSet<int> _seenIds = [];
+
+    private readonly record struct ValueKey(T Value);
+
+    /// <summary>
+    /// Adds an empty choice at the top, so the value can be cleared. Picking it commits the default
+    /// value of the type, so use it with a nullable type.
+    /// </summary>
+    [Parameter] public bool Clearable { get; set; }
+
+    /// <summary>Text of the empty choice. Defaults to the placeholder, then to "None".</summary>
+    [Parameter] public string? EmptyText { get; set; }
+
+    /// <summary>
+    /// Options rendered as native option elements. Every option needs its own <see cref="QuasarOption{T}.Value"/>: a value that
+    /// is listed twice has one choice in the browser, so the second option can never be picked, and the log says so.
+    /// </summary>
     [Parameter] public IEnumerable<QuasarOption<T>>? Items { get; set; }
 
     /// <summary>
-    /// <see cref="QuasarSelectItem{T}"/> options declared in markup. They are listed after
-    /// <see cref="Items"/>, in markup order.
+    /// Options written as child <c language="razor">QuasarSelectItem</c> elements, as the
+    /// upstream pages do. They join the options from <see cref="Items"/> in the same native
+    /// select; a child item registers its value so the selected option and the change event
+    /// use the same identity as a listed option.
     /// </summary>
     [Parameter] public RenderFragment? ChildContent { get; set; }
 
-    internal string RegisterItem(QuasarSelectItem<T> item)
-    {
-        var key = "c" + (_nextChildKey++).ToString(System.Globalization.CultureInfo.InvariantCulture);
-        _children[key] = item;
-        return key;
-    }
-
-    internal void UnregisterItem(string key) => _children.Remove(key);
-
-    // The select's value is rendered before its declared items register, so it renders
-    // again once they have, to show the matching choice.
-    internal void ItemChanged() => _ = InvokeAsync(StateHasChanged);
+    // The empty choice only exists when the type has a real "no value": clearing commits default(T).
+    private static bool CanClear => default(T) is null;
 
     // Binding through the select's value keeps the displayed choice in step with
     // the model, including after the user has picked something by hand.
@@ -69,10 +112,10 @@
             for (var index = 0; index < _options.Count; index++)
             {
                 if (EqualityComparer<T>.Default.Equals(_options[index].Value, CurrentValue))
-                    return index.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    return _optionIds[index];
             }
 
-            foreach (var (key, item) in _children)
+            foreach (var (key, item) in _childItems)
             {
                 if (EqualityComparer<T>.Default.Equals(item.Value, CurrentValue))
                     return key;
@@ -82,29 +125,200 @@
         }
     }
 
+    // The options the ids and the groups were made from. They are compared with the options given now on every parameter set, so
+    // a list the page changed in place is noticed, and the ids and groups are made again only when the options differ.
+    private IReadOnlyList<QuasarOption<T>> _built = [];
+
     /// <inheritdoc />
     protected override void OnParametersSet()
     {
         base.OnParametersSet();
-        _options = Items as IReadOnlyList<QuasarOption<T>> ?? Items?.ToList() ?? [];
+
+        if (Clearable && !CanClear)
+            Warnings.Once("clearable",
+                $"Quasar {Warnings.Category} '{QuasarWarnings.Clean(FieldId)}': Clearable needs a nullable value type, so the empty choice is not drawn. Make the bound value nullable.");
+
+        IReadOnlyList<QuasarOption<T>> next;
+        if (Items is IReadOnlyList<QuasarOption<T>> list)
+        {
+            // A list is copied when its content changed, so a render that is not preceded by a parameter set draws the options
+            // the ids and the groups were made from, never a list the page changed under it.
+            next = SameOptions(list, _built) ? _built : new List<QuasarOption<T>>(list);
+        }
+        else
+        {
+            // Any other sequence is copied once, and the copy is kept while the sequence holds the same options.
+            next = Items is null ? [] : CopyOf(Items, _built);
+        }
+
+        // The options the control draws from and reads a choice from: the copy it compared, never the page's live list.
+        _options = next;
+
+        if (ReferenceEquals(next, _built) || (next.Count == 0 && _built.Count == 0))
+        {
+            _built = next;
+            return;
+        }
+
+        _built = next;
+        AssignIds();
+        BuildGroups();
+    }
+
+    private static bool SameOptions(IReadOnlyList<QuasarOption<T>> list, IReadOnlyList<QuasarOption<T>> built)
+    {
+        if (list.Count != built.Count)
+            return false;
+
+        for (var index = 0; index < list.Count; index++)
+        {
+            if (!EqualityComparer<QuasarOption<T>>.Default.Equals(list[index], built[index]))
+                return false;
+        }
+
+        return true;
+    }
+
+    // The options of a sequence, enumerated once. The list already kept is returned when the sequence holds the same options, so a
+    // steady render makes no copy; otherwise a new list is made.
+    private static IReadOnlyList<QuasarOption<T>> CopyOf(IEnumerable<QuasarOption<T>> items, IReadOnlyList<QuasarOption<T>>? kept)
+    {
+        List<QuasarOption<T>>? fresh = null;
+        var at = 0;
+        foreach (var option in items)
+        {
+            if (fresh is null)
+            {
+                if (kept is not null && at < kept.Count && EqualityComparer<QuasarOption<T>>.Default.Equals(kept[at], option))
+                {
+                    at++;
+                    continue;
+                }
+
+                fresh = new List<QuasarOption<T>>(at + 1);
+                for (var before = 0; before < at; before++)
+                    fresh.Add(kept![before]);
+            }
+
+            fresh.Add(option);
+            at++;
+        }
+
+        if (fresh is null)
+            return kept is not null && kept.Count == at ? kept : kept?.Take(at).ToList() ?? [];
+
+        return fresh;
+    }
+
+    private void BuildGroups()
+    {
+        _groups = [];
+        for (var index = 0; index < _options.Count; index++)
+        {
+            var label = string.IsNullOrWhiteSpace(_options[index].Group) ? null : _options[index].Group;
+            var group = -1;
+            for (var found = 0; found < _groups.Count; found++)
+            {
+                if (string.Equals(_groups[found].Label, label, StringComparison.Ordinal))
+                {
+                    group = found;
+                    break;
+                }
+            }
+
+            if (group < 0)
+            {
+                _groups.Add((label, []));
+                group = _groups.Count - 1;
+            }
+
+            _groups[group].Indexes.Add(index);
+        }
+    }
+
+    private void AssignIds()
+    {
+        if (_ids.Count > IdLimit && _ids.Count > 2 * _options.Count)
+        {
+            var listed = new Dictionary<ValueKey, int>();
+            foreach (var option in _options)
+            {
+                var key = new ValueKey(option.Value);
+                if (_ids.TryGetValue(key, out var kept))
+                    listed[key] = kept;
+            }
+
+            _ids.Clear();
+            foreach (var (key, kept) in listed)
+                _ids[key] = kept;
+        }
+
+        var ids = _optionIds.Length == _options.Count ? _optionIds : new string[_options.Count];
+        var duplicate = false;
+        _seenIds.Clear();
+        for (var index = 0; index < _options.Count; index++)
+        {
+            var key = new ValueKey(_options[index].Value);
+            if (!_ids.TryGetValue(key, out var id))
+                _ids[key] = id = _nextId++;
+
+            duplicate |= !_seenIds.Add(id);
+            ids[index] = id.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        _optionIds = ids;
+        if (duplicate)
+        {
+            Warnings.Once("duplicate-values",
+                $"Quasar {Warnings.Category} '{QuasarWarnings.Clean(FieldId)}': two options have the same Value, so they are one choice and the second "
+                + "can never be picked. Give every option its own Value.");
+        }
     }
 
     private Task OnChangeAsync(ChangeEventArgs args)
     {
-        var raw = args.Value?.ToString();
-        if (raw is not null && _children.TryGetValue(raw, out var child))
-            return child.Disabled ? Task.CompletedTask : SetValueAsync(child.Value);
+        var text = args.Value?.ToString();
+        if (Clearable && CanClear && string.IsNullOrEmpty(text))
+            return SetValueAsync(default!);
 
-        if (!int.TryParse(
-                args.Value?.ToString(),
-                System.Globalization.NumberStyles.None,
-                System.Globalization.CultureInfo.InvariantCulture,
-                out var index)
-            || index >= _options.Count)
-        {
+        if (string.IsNullOrEmpty(text))
             return Task.CompletedTask;
+
+        // The option is found by its id among the options listed now; a disabled one is refused, since a forged event or a
+        // list drawn earlier can still send it.
+        for (var index = 0; index < _options.Count; index++)
+        {
+            if (string.Equals(_optionIds[index], text, StringComparison.Ordinal) && !_options[index].Disabled)
+                return SetValueAsync(_options[index].Value);
         }
 
-        return SetValueAsync(_options[index].Value);
+        if (_childItems.TryGetValue(text, out var child) && !child.Disabled)
+            return SetValueAsync(child.Value);
+
+        return Task.CompletedTask;
+    }
+
+    internal string RegisterItem(QuasarSelectItem<T> item)
+    {
+        var key = (_nextId++).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        _childItems[key] = item;
+        return key;
+    }
+
+    internal void UnregisterItem(string key) => _childItems.Remove(key);
+
+    internal void ItemChanged()
+    {
+        if (!_disposed)
+            _ = InvokeAsync(StateHasChanged);
+    }
+
+    private bool _disposed;
+
+    protected override void Dispose(bool disposing)
+    {
+        _disposed = true;
+        base.Dispose(disposing);
     }
 }
+

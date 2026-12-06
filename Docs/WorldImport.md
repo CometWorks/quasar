@@ -13,6 +13,8 @@ cluster deployment and World Authority flow for cluster worlds.
 
 ## Folder or ZIP
 
+The import dialog shows the current stage while Quasar reads the source, copies or extracts the files, and validates the world. During a folder copy it also shows the number of files copied. After review, a separate bar follows the chosen import through publication.
+
 1. Choose **Server folder** or **Upload ZIP**.
 2. For a folder, enter a path on the Quasar machine or use **Browse**. Confirm that
    the source is stopped or a completed save snapshot. For ZIP, choose a file from

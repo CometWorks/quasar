@@ -16,6 +16,10 @@ Make sure to update all relevant documentation after making changes to the proje
 
 `skills/quasar-book` is the admin handbook, also used by the Clangy support bot. When a change affects what admins see or do, update the affected pages. `python3 skills/quasar-book/data/book.py stale` lists the pages whose source files changed, see `skills/quasar-book/SKILL.md`.
 
+`Docs/StateMachines/models` holds TLA+ models of the server lifecycle, updates and the cluster integration, checked with TLC (`Docs/StateMachines/models/README.md`). Each model's README maps its variables and actions to the code it covers. When you change that code:
+- Update the model, its configurations and the map in the same PR, so the model keeps describing the code on `main`.
+- Use the model to validate the change: put the new behavior into the model first, run `Docs/StateMachines/models/check.sh <Model> --all`, and treat a violation you did not expect as a defect in the change. If it turns out to be an older defect, file a ticket, after checking that it isn't filed already.
+
 Do not launch the Quasar web service process (`dotnet run --project Quasar/Quasar.csproj`) unless the user explicitly asks for a smoketest.
 
 Also read the project's `README.md` to understand its purpose and context.

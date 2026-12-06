@@ -48,6 +48,7 @@ public static class QuasarCoreOperations
         services.AddQuasarConfigOperations();
         services.AddQuasarPlayerOperations();
         services.AddQuasarBackupOperations();
+        services.AddQuasarRestartScheduleOperations();
         services.AddQuasarAuditDashboard();
         services.AddQuasarNotificationDashboard();
         services.AddQuasarSetupDashboard();

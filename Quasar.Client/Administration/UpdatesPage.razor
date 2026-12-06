@@ -43,12 +43,18 @@
             <strong>Quasar @operation.Version · @operation.Stage</strong>: @OperationMessage(_snapshot)
             @if (ActiveUpdateStep(_snapshot) is { } active)
             {
+                <QuasarProgress Label="Quasar update" Max="@UpdateSteps.Length" Value="@active"
+                    ValueText="@($"Stage {active + 1} of {UpdateSteps.Length} · {UpdateSteps[active]}")" ShowValueText="true" />
                 <ol class="quasar-restart-feedback-steps quasar-update-steps" aria-label="Update progress">
                     @for (var index = 0; index < UpdateSteps.Length; index++)
                     {
                         <li class="@UpdateStepClass(index, active)" aria-current="@(index == active ? "step" : null)">@UpdateSteps[index]</li>
                     }
                 </ol>
+            }
+            else if (operation.Stage == "Healthy")
+            {
+                <QuasarProgress Label="Quasar update" Value="100" ValueText="@($"Stage {UpdateSteps.Length} of {UpdateSteps.Length} · Health confirmed")" ShowValueText="true" />
             }
             <p class="quasar-type-caption">Operation @operation.Id · @FormatTimestamp(operation.UpdatedAtUtc)</p>
         </QuasarInlineNotice>
@@ -251,7 +257,7 @@
 
                     @foreach (var component in ManagedRuntimeRows.Where(c => c.State is ManagedRuntimeComponentState.Checking or ManagedRuntimeComponentState.Downloading or ManagedRuntimeComponentState.Installing))
                     {
-                        <QuasarOperationLoader @key="component.Component" Title="@component.DisplayName" Message="@component.Message" Percent="@((double?)component.Percent)" />
+                        <RuntimeOperationProgress @key="component.Component" Component="component" />
                     }
                     <QuasarTable Items="@ManagedRuntimeRows" Dense="true" Hover="true" ShowPager="false">
                         <HeaderContent>
@@ -422,7 +428,8 @@
     private bool _clusterBusy;
     private ManagedRuntimeWarmupSnapshot _runtimeSnapshot = ManagedRuntimeWarmupSnapshot.CreateInitial();
     private bool _busy;
-    private bool _runtimeBusy;
+    private bool _checkingRuntime, _savingRuntimeMode;
+    private bool _runtimeBusy => _checkingRuntime || _savingRuntimeMode;
     private bool _includePrerelease;
     private bool _autoStageWebUpdates = true;
     private DedicatedServerLaunchUpdateMode _launchUpdateMode = DedicatedServerLaunchUpdateMode.Update;
@@ -444,7 +451,7 @@
         try
         {
             while (await timer.WaitForNextTickAsync(token))
-                if (!_busy && !_runtimeBusy && !_clusterBusy) await InvokeAsync(async () => { await RefreshAsync(); StateHasChanged(); });
+                if (!_busy && !_savingRuntimeMode && !_clusterBusy) await InvokeAsync(async () => { await RefreshAsync(); StateHasChanged(); });
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
     }
@@ -787,7 +794,7 @@
 
         var previous = _launchUpdateMode;
         _launchUpdateMode = mode;
-        _runtimeBusy = true;
+        _savingRuntimeMode = true;
         try
         {
             await Sdk.RequestAsync<bool>("updates.runtime.mode", new { mode });
@@ -800,7 +807,7 @@
         }
         finally
         {
-            _runtimeBusy = false;
+            _savingRuntimeMode = false;
         }
     }
 
@@ -1006,7 +1013,7 @@
 
     private async Task RunRuntimeBusyAsync(Func<Task> action, string successMessage, string failurePrefix)
     {
-        _runtimeBusy = true;
+        _checkingRuntime = true;
         try
         {
             await action();
@@ -1019,7 +1026,7 @@
         }
         finally
         {
-            _runtimeBusy = false;
+            _checkingRuntime = false;
         }
     }
 
