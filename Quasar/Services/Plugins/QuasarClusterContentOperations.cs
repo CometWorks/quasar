@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using Magnetar.Protocol.Transport;
 using Quasar.Client.Clusters;
+using Quasar.Client.Fleet;
 using Quasar.Models;
 using Quasar.Plugin.Abstractions.Operations;
 
@@ -39,6 +40,32 @@ internal static partial class QuasarClusterDetailOperations
             var bytes = JsonSerializer.SerializeToUtf8Bytes(plugins, new JsonSerializerOptions(JsonSerializerDefaults.Web));
             return Task.FromResult(new QuasarRead(_ => Task.FromResult<Stream>(new MemoryStream(bytes, false)), "application/json", Length: bytes.Length));
         }, Read with { Description = "Returns the selected cluster's staged plugin settings." });
+        services.AddQuasarOperation<ClusterPanelRequest, PluginLookupResult>(Plugin, "cluster.settings.plugin.lookup", Manage, async (caller, input, token) =>
+        {
+            var cluster = Cluster(caller, input.UniqueName);
+            var target = input.Arguments<ClusterPluginLookup>();
+            var registry = caller.Services.GetRequiredService<AgentRegistry>();
+            // Every node runs the same plugins and mods, so any connected one can answer. A node
+            // that cannot (still loading its world, or gone) hands the search to the next one.
+            var nodes = registry.GetAgents()
+                .Where(a => a.IsConnected && a.IsCluster && string.Equals(a.ClusterId, cluster.UniqueName, StringComparison.OrdinalIgnoreCase))
+                .OrderBy(a => a.AgentId, StringComparer.Ordinal)
+                .Take(MaxLookupNodes)
+                .ToArray();
+            if (nodes.Length == 0)
+                throw new QuasarOperationException(409, "No node of this cluster is connected. Start the cluster to search its live values.");
+            QuasarOperationException? failure = null;
+            foreach (var node in nodes)
+            {
+                try
+                {
+                    return await QuasarLivePluginDashboardOperations.LookupAsync(registry, node, target.PluginId, target.ConfigType,
+                        target.Source, target.Query, target.Limit, token);
+                }
+                catch (QuasarOperationException error) when (error.StatusCode != 400) { failure = error; }
+            }
+            throw failure!;
+        }, Read with { Description = "Searches the live values a cluster plugin offers for a configuration field marked as a lookup, on a connected node." });
         services.AddQuasarUpload<ClusterPanelRequest, bool>(Plugin, "cluster.settings.plugin.stage", Manage, AgentMessageLimits.MessageBytes, (caller, input, stream, cancellationToken) =>
         {
             _ = Cluster(caller, input.UniqueName);
@@ -57,6 +84,9 @@ internal static partial class QuasarClusterDetailOperations
             }));
         }, Change with { Description = "Stages a selected plugin's configuration for deployment.", Deadline = QuasarOperationMetadata.MaximumDeadline });
     }
+
+    // Nodes asked in turn for one search; each may take the full lookup timeout.
+    private const int MaxLookupNodes = 3;
 
     internal static ClusterPluginConfig[] PreparedPlugins(ClusterDefinition cluster, QuasarConfigProfileCatalog profiles)
     {

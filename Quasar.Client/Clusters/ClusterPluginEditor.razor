@@ -1,6 +1,7 @@
 @using Quasar.Client.Fleet
 @implements IDisposable
 @inject IJSRuntime JS
+@inject DashboardSdk Sdk
 
 @* Edits one plugin configuration of a cluster. Saving stages a pending update for every node. *@
 @if (_error is not null)
@@ -15,7 +16,7 @@ else if (_config is null)
 else
 {
     <SchemaConfigEditor PluginId="@Plugin.PluginId" ConfigJson="@_config.ConfigJson" DisplayName="@Plugin.Name"
-        SaveValues="SaveAsync" ApplyLabel="Save and stage update"
+        SaveValues="SaveAsync" Lookup="LookupAsync" ApplyLabel="Save and stage update"
         SuccessMessage="Configuration saved and staged for all nodes. Apply the pending update from the cluster's Maintenance view when ready." />
 }
 
@@ -56,6 +57,15 @@ else
         await JS.InvokeAsync<bool>("quasarSdk.uploadJson", _stop.Token, "quasar.core", "cluster.settings.plugin.stage",
             ClusterPanelRequest.For(UniqueName, new ClusterPluginTarget(Plugin.PluginId, Plugin.ConfigType)), values);
         await ReloadAsync();
+    }
+
+    // Searches run on a connected node of the cluster, so they offer what the cluster has loaded.
+    private async Task<IReadOnlyList<PluginLookupItem>> LookupAsync(string source, string query, CancellationToken token)
+    {
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(token, _stop.Token);
+        var result = await Sdk.RequestAsync<PluginLookupResult>("cluster.settings.plugin.lookup", ClusterPanelRequest.For(UniqueName,
+            new ClusterPluginLookup(Plugin.PluginId, Plugin.ConfigType, source, query, ConfigLookupSearch.Limit)), stop.Token);
+        return result.Items ?? [];
     }
 
     public void Dispose() { _stop.Cancel(); _stop.Dispose(); }
