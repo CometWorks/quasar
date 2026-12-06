@@ -139,10 +139,7 @@ public sealed class ClusterCatalog : IDisposable
                     throw new InvalidOperationException("Complete the interrupted deployment before changing the lifecycle goal.");
                 current.GoalState = goal;
                 if (goal == DedicatedServerGoalState.On && current.Gateway?.StartGeneration is not null)
-                    current.Gateway = ConfirmedGateway(current, current.Gateway) with
-                    {
-                        StartGeneration = Guid.NewGuid(), Recover = false, RecoveryUpdate = false,
-                    };
+                    StartNewGeneration(current, Guid.NewGuid(), recover: false, recoveryUpdate: false);
             }, cancellationToken), cancellationToken);
 
     public Task<ClusterDefinition> UpdateAdministrationAsync(string uniqueName, ClusterAdministrationSettings settings,
@@ -302,20 +299,27 @@ public sealed class ClusterCatalog : IDisposable
         finally { _writeGate.Release(); }
     }
 
-    /// <summary>SE-2097: a Gateway that started before a confirmed roll still names the old bundle; its next start takes
-    /// the active deployment's. A recorded roll (a Gateway swapped onto its candidate) keeps the Gateway where it is.</summary>
-    internal static Quasar.Host.Contract.V1.GatewaySpec ConfirmedGateway(ClusterDefinition cluster,
-        Quasar.Host.Contract.V1.GatewaySpec gateway) =>
-        cluster.Roll is null && cluster.ActiveDeployment is { } active && gateway.ConfigRevision != active.Revision
+    /// <summary>SE-2097, SE-2421: a new start generation (Start, a restart after a machine shutdown, a recovery or an
+    /// update's start) starts from the active deployment's Gateway bundle. A Gateway that started before a confirmed roll
+    /// still names the old bundle, and one a Gateway swap moved names the roll's candidate; a new generation on the
+    /// candidate installed it as the deployment while the Hosts still launch every node from the active bundle, and
+    /// every node was refused. A roll that was not confirmed ends with its generation: the new one runs the active
+    /// deployment, on every node and the Gateway.</summary>
+    internal static void StartNewGeneration(ClusterDefinition cluster, Guid? generation, bool recover, bool recoveryUpdate)
+    {
+        Quasar.Host.Contract.V1.GatewaySpec gateway = cluster.Gateway!;
+        if (cluster.ActiveDeployment is { } active && gateway.ConfigRevision != active.Revision
             && active.Hosts.SingleOrDefault(host => host.Deployment.Gateway is not null)?.Deployment is
-                { Attachment.BundleManifestPath: { } path } deployment
-            ? gateway with
+                { Attachment.BundleManifestPath: { } path } deployment)
+            gateway = gateway with
             {
                 BundleManifestPath = path,
                 BundleManifestSha256 = deployment.BundleManifestSha256,
                 ConfigRevision = active.Revision,
-            }
-            : gateway;
+            };
+        cluster.Gateway = gateway with { StartGeneration = generation, Recover = recover, RecoveryUpdate = recoveryUpdate };
+        cluster.Roll = null;
+    }
 
     /// <summary>SE-2104: the Gateway runs another bundle after a swap, and the roll that names it (null after the swap
     /// back). The cluster kept running, so a clean-stop or activation proof stays valid.</summary>
@@ -342,7 +346,7 @@ public sealed class ClusterCatalog : IDisposable
 
     /// <summary>SE-2097: a confirmed roll's candidate becomes the active deployment while the cluster runs: no
     /// lifecycle change, the Gateway spec stays (the live Gateway keeps the bundle it was launched from, see
-    /// <see cref="ConfirmedGateway"/>), the staging it came from is done.</summary>
+    /// <see cref="StartNewGeneration"/>), the staging it came from is done.</summary>
     internal async Task RecordRollConfirmedAsync(string uniqueName, ClusterActiveRevision active, CancellationToken token)
     {
         await _writeGate.WaitAsync(token);
@@ -384,10 +388,7 @@ public sealed class ClusterCatalog : IDisposable
                 current.ShutdownProof = null;
                 current.ActivationProof = null;
                 if (requested == DedicatedServerGoalState.On && current.Gateway is not null)
-                    current.Gateway = ConfirmedGateway(current, current.Gateway) with
-                    {
-                        StartGeneration = Guid.NewGuid(), Recover = recoveryUpdate, RecoveryUpdate = recoveryUpdate,
-                    };
+                    StartNewGeneration(current, Guid.NewGuid(), recover: recoveryUpdate, recoveryUpdate: recoveryUpdate);
             }
             await SaveAsync(current, token);
             return current;
@@ -464,7 +465,8 @@ public sealed class ClusterCatalog : IDisposable
         {
             if (cluster.GetLifecycleId() != expected.GetLifecycleId() || cluster.Gateway is null)
                 throw new InvalidOperationException("Cluster changed during recovery.");
-            cluster.Gateway = cluster.Gateway with { StartGeneration = generation, Recover = true, RecoveryUpdate = false, StopFence = null };
+            cluster.Gateway = cluster.Gateway with { StopFence = null };
+            StartNewGeneration(cluster, generation, recover: true, recoveryUpdate: false);
             cluster.GoalState = DedicatedServerGoalState.On;
         }, token);
 
@@ -481,7 +483,7 @@ public sealed class ClusterCatalog : IDisposable
         {
             if (cluster.GetLifecycleId() != expected.GetLifecycleId() || cluster.Gateway is null)
                 throw new InvalidOperationException("Cluster lifecycle changed before its restart.");
-            cluster.Gateway = cluster.Gateway with { StartGeneration = Guid.NewGuid(), Recover = false, RecoveryUpdate = false };
+            StartNewGeneration(cluster, Guid.NewGuid(), recover: false, recoveryUpdate: false);
         }, token);
 
     public void Dispose() => _watcher?.Dispose();

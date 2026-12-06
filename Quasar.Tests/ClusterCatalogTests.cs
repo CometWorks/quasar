@@ -405,6 +405,34 @@ public sealed class ClusterCatalogTests : IDisposable
         Assert.Equal(running.Ports, started.Ports);
     }
 
+    [Fact]
+    public async Task ANewGenerationAfterAGatewaySwapStartsOnTheActiveBundleAndEndsTheRoll()
+    {
+        Directory.CreateDirectory(Path.Combine(_directory, "demo"));
+        File.WriteAllText(Path.Combine(_directory, "demo", "cluster.json"),
+            """{ "uniqueName": "demo", "gatewayUrl": "http://gateway.test" }""");
+        using var catalog = CreateCatalog();
+        await catalog.RecordActiveDeploymentAsync(catalog.GetCluster("demo")!, Bundle("first", 'a'), default);
+        GatewaySpec running = (await catalog.SetGoalStateAsync("demo", DedicatedServerGoalState.On)).Gateway!;
+        // SE-2104: a Gateway swap (deploy.py --online --hold, or a Gateway-only swap) records the candidate bundle and
+        // the roll that names it; the roll is not confirmed.
+        GatewaySpec swapped = running with
+        {
+            BundleManifestPath = "/second/bundle.json", BundleManifestSha256 = new string('b', 64), ConfigRevision = "second",
+        };
+        var roll = new ClusterRoll(Guid.NewGuid(), "second", new("first", "second", []), ["cluster"], DateTimeOffset.UtcNow, "test");
+        await catalog.RecordGatewaySwapAsync("demo", swapped, roll, default);
+
+        await catalog.SetGoalStateAsync("demo", DedicatedServerGoalState.Off);
+        ClusterDefinition started = await catalog.SetGoalStateAsync("demo", DedicatedServerGoalState.On);
+
+        Assert.Equal("first", started.Gateway!.ConfigRevision);
+        Assert.Equal("/first/bundle.json", started.Gateway.BundleManifestPath);
+        Assert.Equal(new string('a', 64), started.Gateway.BundleManifestSha256);
+        Assert.NotEqual(running.StartGeneration, started.Gateway.StartGeneration);
+        Assert.Null(started.Roll);
+    }
+
     private static ClusterActiveRevision Bundle(string revision, char hash) => new(revision,
     [
         new("one", "http://one", "TOKEN", new HostActiveDeployment("demo", revision, new string(hash, 64),
