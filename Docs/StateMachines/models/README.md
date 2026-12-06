@@ -13,7 +13,7 @@ by hand.
 | Model | Covers |
 | --- | --- |
 | [QuasarLifecycle](QuasarLifecycle/README.md) | One dedicated server: goal, reconcile, process, agent connection, the maintenance slot with world backup and restore, automatic restarts, the operator, Quasar stopping and starting |
-| [QuasarUpdate](QuasarUpdate/README.md) | Quasar's own update against an online cluster backup and the lock between them (SE-1351, SE-2040) |
+| [QuasarUpdate](QuasarUpdate/README.md) | Quasar's own update against an online cluster backup and the lock between them (SE-1351, SE-2040); a cluster's daily restart against the backup and a Quasar restart (SE-2377) |
 | [QuasarCluster](QuasarCluster/README.md) | Quasar and a managed cluster: reconciler, Host executor, shutdown journal, clean-Down evidence, activation and update, a region host that can be unreachable |
 
 
@@ -133,7 +133,7 @@ On sirius (8 workers, 8 GB heap), 2026-12-05:
 | QuasarLifecycle, 3 launches, 2 operator actions, 1 of each failure and job | 146,000 | 1 s | 5 s |
 | QuasarLifecycle, 4 launches, 3 operator actions, 2 Quasar stops, 2 process crashes | 1,590,000 | 4 s | |
 | QuasarLifecycle, 4 launches, 3 operator actions, 2 Quasar stops | 650,000 | | 16 s |
-| QuasarUpdate, 2 backups, 2 updates, 1 of each failure | 729 | under 1 s | 1 s |
+| QuasarUpdate, 2 backups, 2 updates, 1 daily restart, 1 of each failure | 14,700 | 1 s | 1 s |
 | QuasarCluster, one host, 3 operator actions, 1 update, 1 of each failure | 1,420,000 | 4 s | |
 | QuasarCluster, region host, 3 operator actions, 1 update, 1 cut, 1 kill, 1 Quasar stop | 2,750,000 | 8 s | |
 | QuasarCluster, region host, 2 operator actions, 1 update, 1 cut | 18,000 | | 2 s |

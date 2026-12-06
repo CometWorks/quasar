@@ -4,3 +4,5 @@ FixedLive.cfg         QuasarUpdate.tla pass                               ci
 Se1351Restart.cfg     QuasarUpdate.tla violates:NoBackupCutShort          ci
 Se1351Cleanup.cfg     QuasarUpdate.tla violates:BackupTimeOnlyWhenStored  ci
 Se2040OldUpdater.cfg  QuasarUpdate.tla violates:NoBackupCutShort          ci
+MainStopNotSaved.cfg  QuasarUpdate.tla violates:ScheduledStopHasOwner     ci
+MainLateStop.cfg      QuasarUpdate.tla violates:NoLateStop                ci
