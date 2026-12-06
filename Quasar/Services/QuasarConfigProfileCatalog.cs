@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Nodes;
 using Magnetar.Protocol.Runtime;
 using Quasar.Models;
 
@@ -14,6 +15,7 @@ public sealed class QuasarConfigProfileCatalog : IDisposable
     };
 
     private readonly object _sync = new();
+    private readonly SemaphoreSlim _profileFiles = new(1, 1);
     private readonly ILogger<QuasarConfigProfileCatalog> _logger;
     private readonly QuasarDevFolderCatalog? _devFolders;
     private List<QuasarConfigProfile> _profiles;
@@ -95,8 +97,8 @@ public sealed class QuasarConfigProfileCatalog : IDisposable
     }
 
     /// <summary>
-    /// Marks a profile as a cluster profile without touching its content or <see cref="QuasarConfigProfile.UpdatedAtUtc"/>,
-    /// so a cluster update staged with it stays valid. Returns false when the profile is missing or already marked.
+    /// Marks a profile as a cluster profile and initializes its Workshop list. Preserves its <see cref="QuasarConfigProfile.UpdatedAtUtc"/>
+    /// timestamp during migration. Returns false when the profile is missing or already marked.
     /// </summary>
     public async Task<bool> MarkClusterProfileAsync(string configProfileId, CancellationToken cancellationToken = default)
     {
@@ -108,6 +110,7 @@ public sealed class QuasarConfigProfileCatalog : IDisposable
             if (profile is null || profile.ClusterProfile)
                 return false;
             profile.ClusterProfile = true;
+            QuasarClusterProfileRules.EnsureRequiredMod(profile);
             marked = Clone(profile);
             _snapshot = CreateSnapshot(_profiles);
         }
@@ -139,7 +142,9 @@ public sealed class QuasarConfigProfileCatalog : IDisposable
         if (removed is null)
             return;
 
-        await ArchiveAndDeleteCurrentProfileAsync(removed.ConfigProfileId, cancellationToken);
+        await _profileFiles.WaitAsync(cancellationToken);
+        try { await ArchiveAndDeleteCurrentProfileAsync(removed.ConfigProfileId, cancellationToken).ConfigureAwait(false); }
+        finally { _profileFiles.Release(); }
         Changed?.Invoke();
     }
 
@@ -172,7 +177,11 @@ public sealed class QuasarConfigProfileCatalog : IDisposable
         try
         {
             var json = File.ReadAllText(path);
-            return JsonSerializer.Deserialize<QuasarConfigProfile>(json, JsonOptions);
+            var profile = JsonSerializer.Deserialize<QuasarConfigProfile>(json, JsonOptions);
+            if (profile is null || !QuasarClusterProfileRules.EnsureRequiredMod(profile)) return profile;
+            // Keep hand-edited settings (including fields from newer versions). Serialize the repair
+            // with catalog writes and repeat the read so an intervening save or deletion wins.
+            return Task.Run(() => RepairRequiredModAsync(path)).GetAwaiter().GetResult();
         }
         catch (Exception exception)
         {
@@ -181,13 +190,42 @@ public sealed class QuasarConfigProfileCatalog : IDisposable
         }
     }
 
+    private async Task<QuasarConfigProfile?> RepairRequiredModAsync(string path)
+    {
+        await _profileFiles.WaitAsync();
+        try
+        {
+            if (!File.Exists(path)) return null;
+            var document = JsonNode.Parse(await File.ReadAllTextAsync(path),
+                new JsonNodeOptions { PropertyNameCaseInsensitive = true })!.AsObject();
+            var profile = document.Deserialize<QuasarConfigProfile>(JsonOptions)!;
+            if (QuasarClusterProfileRules.EnsureRequiredMod(profile))
+            {
+                var mods = (document["mods"] ??= new JsonArray()).AsArray();
+                mods.Add(JsonSerializer.SerializeToNode(profile.Mods[^1], JsonOptions));
+                try
+                {
+                    await AtomicFileWriter.WritePrivateTextAsync(path, document.ToJsonString(JsonOptions));
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    _logger.LogWarning(error, "Required MagnetarMod is active in the profile but could not be restored to {Path}.", path);
+                }
+            }
+            return profile;
+        }
+        finally { _profileFiles.Release(); }
+    }
+
     private async Task SaveProfileAsync(QuasarConfigProfile profile, CancellationToken cancellationToken)
     {
         var path = GetProfilePath(profile.ConfigProfileId);
         var historyDirectory = GetProfileHistoryDirectory(profile.ConfigProfileId);
         var json = JsonSerializer.Serialize(profile, JsonOptions);
 
-        await AtomicFileWriter.WritePrivateTextAsync(path, json, cancellationToken);
+        await _profileFiles.WaitAsync(cancellationToken);
+        try { await AtomicFileWriter.WritePrivateTextAsync(path, json, cancellationToken).ConfigureAwait(false); }
+        finally { _profileFiles.Release(); }
 
         Directory.CreateDirectory(historyDirectory);
         var historyPath = Path.Combine(historyDirectory, $"{profile.UpdatedAtUtc:yyyyMMddHHmmssfff}.json");
@@ -275,6 +313,7 @@ public sealed class QuasarConfigProfileCatalog : IDisposable
             })
             .DistinctBy(mod => mod.WorkshopId)
             .ToList();
+        QuasarClusterProfileRules.EnsureRequiredMod(profile);
         profile.OfferedDefaultPlugins = profile.OfferedDefaultPlugins?
             .Where(value => !string.IsNullOrWhiteSpace(value))
             .Select(value => value.Trim())

@@ -19,9 +19,7 @@
                 <QuasarInlineNotice Severity="QuasarSeverity.Info" Variant="QuasarInlineNoticeVariant.Text">Observed versions queued. Select Stage queued content updates below to pin the profile content and prepare every host machine, then apply the pending update.</QuasarInlineNotice>
             }
             <QuasarInlineNotice Severity="QuasarSeverity.Info">
-                Mod timestamps track changes since the first successful check; they do not identify the running mod bytes.
-                Only configured mods are monitored. Implicit companion and plugin dependencies need the upcoming content pins.
-                Plugin commits are compared with verified active deployment provenance.
+                Quasar compares profile mods with the Workshop versions in the active deployment. For older deployments without a recorded mod version, it uses the first successful check.
             </QuasarInlineNotice>
             @if (_error is not null || Snapshot.InventoryError is not null || Snapshot.CheckError is not null)
             {
@@ -49,7 +47,7 @@
                         }
                         else
                         {
-                            <p class="quasar-text quasar-type-body1 quasar-tone-@(((context.HasUpdate ? QuasarTone.Warning : QuasarTone.Default)).ToString().ToLowerInvariant())">@(context.HasUpdate ? context.Kind == "mod" ? "Changed since first check" : "Different manifest commit available" : context.Kind == "mod" ? "No change observed" : "Matches active pin")</p>
+                            <p class="quasar-text quasar-type-body1 quasar-tone-@(((context.HasUpdate ? QuasarTone.Warning : QuasarTone.Default)).ToString().ToLowerInvariant())">@Status(context)</p>
                         }
                     </QuasarTableCell>
                     <QuasarTableCell Label="Changes">
@@ -114,6 +112,14 @@
         if (_loop is not null) await _loop;
         _stop.Dispose();
     }
+    private static string Status(ContentItem item)
+    {
+        if (item.Kind == "mod" && item.PinnedVersion is null)
+            return item.HasUpdate ? "Changed since first check" : "No change observed";
+        if (!item.HasUpdate) return "Matches active pin";
+        return item.Kind == "mod" ? "Workshop update available" : "Different manifest commit available";
+    }
+
     private string Version(ContentItem item, string? value)
     {
         if (value is null) return "Unknown";

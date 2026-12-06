@@ -259,6 +259,17 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
         return ClusterDeploymentFiles.Hash(JsonSerializer.SerializeToUtf8Bytes(profile, Json));
     }
 
+    internal static bool MatchesPreparedProfile(QuasarConfigProfile profile, string hash)
+    {
+        if (ProfileHash(profile) == hash) return true;
+        // A pre-migration candidate already staged this exact companion at the end of the list.
+        if (!profile.ClusterProfile || profile.Mods.LastOrDefault() is not
+            { WorkshopId: QuasarClusterProfileRules.MagnetarModId, DisplayName: "MagnetarMod", IsDependency: false }) return false;
+        var legacy = JsonSerializer.Deserialize<QuasarConfigProfile>(JsonSerializer.SerializeToUtf8Bytes(profile, Json), Json)!;
+        legacy.Mods.RemoveAt(legacy.Mods.Count - 1);
+        return ProfileHash(legacy) == hash;
+    }
+
     internal static bool RequiresProfileMigration(ClusterDefinition cluster, string revision)
     {
         if (cluster.Preparation is not { } preparation
