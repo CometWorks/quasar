@@ -15,6 +15,8 @@ public sealed class DiscordOptions
 {
     public const string DefaultManagedUrl = "https://bot.se-servers.net";
 
+    public const int MaxBioLength = 190;
+
     public DiscordBotMode Mode { get; set; }
 
     public string BotToken { get; set; } = string.Empty;
@@ -30,6 +32,9 @@ public sealed class DiscordOptions
 
     /// <summary>Managed mode: the verified server's name, for display.</summary>
     public string ManagedGuildName { get; set; } = string.Empty;
+
+    /// <summary>Bio in the connected server. Null uses the generated status, empty explicitly clears it.</summary>
+    public string? ManagedBio { get; set; }
 
     /// <summary>The token the bot logs in with in this mode.</summary>
     [JsonIgnore]
@@ -56,6 +61,7 @@ public sealed class DiscordOptions
             ManagedUrl = ManagedUrl,
             ManagedGuildId = ManagedGuildId,
             ManagedGuildName = ManagedGuildName,
+            ManagedBio = ManagedBio,
             GuildId = GuildId,
             Enabled = Enabled,
             UseProxy = UseProxy,
@@ -78,6 +84,7 @@ public sealed class DiscordOptions
             ManagedUrl = NormalizeManagedUrl(options.ManagedUrl),
             ManagedGuildId = options.ManagedGuildId,
             ManagedGuildName = options.ManagedGuildName?.Trim() ?? string.Empty,
+            ManagedBio = NormalizeBio(options.ManagedBio),
             // The CometWorks bot serves only the server Nebula verified.
             GuildId = mode == DiscordBotMode.Managed ? options.ManagedGuildId : options.GuildId,
             Enabled = options.Enabled,
@@ -90,6 +97,14 @@ public sealed class DiscordOptions
                 .ThenBy(server => server.CommandPrefix, StringComparer.OrdinalIgnoreCase)
                 .ToList(),
         };
+    }
+
+    private static string? NormalizeBio(string? value)
+    {
+        var bio = value?.Trim();
+        if (bio is null || bio.Length <= MaxBioLength) return bio;
+        var end = char.IsHighSurrogate(bio[MaxBioLength - 1]) ? MaxBioLength - 1 : MaxBioLength;
+        return bio[..end];
     }
 
     /// <summary>An http(s) address without a path, or the CometWorks default.</summary>

@@ -544,8 +544,8 @@ With the CometWorks bot:
   the connection.
 - Connecting a server that another panel uses needs the server's owner or an
   Administrator, and moves it: the other panel loses access at once.
-- The bot's name, avatar and status are shared by every panel. Quasar shows its
-  presence as the bot's bio in the connected server instead (see
+- The bot's name, avatar and status are shared by every panel. Choose a custom
+  bio or an automatic server summary for Aegis in your connected server (see
   [Discord bot presence](#discord-bot-presence)). The bot can't send direct
   messages, and it can act only in the connected server.
 - Plugins' slash commands, context menus, buttons and modals work as with your
@@ -812,7 +812,7 @@ See [announcement delivery and retention](Announcements.md#headless-service-log-
 
 ## Discord bot presence
 
-In **Discord → Bot settings → Bot presence**, administrators choose which servers
+With **Your own bot** selected, use **Discord → Bot settings → Bot presence** to choose which servers
 contribute to the bot's public status and activity. **Per-server bindings** lists
 each cluster once and counts it as one server, including clusters spanning Hosts.
 
@@ -842,15 +842,17 @@ with partial player totals labelled explicitly. Discord limits activity text to
 128 characters; Quasar shortens longer text and limits changed presence updates
 to once every five seconds.
 
-With the CometWorks bot, Discord has one presence for every server the bot is
-in, so a panel can't set it. Quasar writes the same presence to the bot's bio in
-the connected server instead: a colored dot for the status indicator (green
-Online, yellow Idle, red Do not disturb, none for Invisible) followed by the
-activity text. It writes only changes, at most every five minutes, and leaves
-the bot's nickname alone. With activity text off it clears a bio it wrote, but
-never one it didn't.
+With **CometWorks bot (Aegis)** selected, **Aegis server bio** controls the
+profile shown in the connected Discord server. Turn on **Use a custom bio**,
+enter up to 190 characters and click **Save bot settings**. Save an empty
+custom bio to clear it. Turn the option off to restore the automatic summary,
+which uses the saved presence settings to show a status dot and activity text.
+Existing panels keep their automatic summary. Quasar updates the bio at most
+once every five minutes.
 
-These settings live under `presence` in `discord-options.json`. For example:
+In `discord-options.json`, `managedBio` holds the custom text. An empty string
+clears the bio. An omitted or null value selects the automatic summary.
+The `presence` settings configure the status and activity. For example:
 
 ```json
 "presence": {

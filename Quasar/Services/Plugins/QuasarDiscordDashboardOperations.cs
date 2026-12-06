@@ -45,7 +45,9 @@ internal static class QuasarDiscordDashboardOperations
             var saved = store.GetOptions();
             if (options.Servers.Any(s => s.IsCluster && !caller.User.CanQueryCluster(s.UniqueName))) throw new QuasarOperationException(403, "Cluster access denied.");
             options.Servers.AddRange(saved.Servers.Where(s => s.IsCluster && !caller.User.CanQueryCluster(s.UniqueName)));
-            options.BotToken = input.ClearToken ? "" : string.IsNullOrWhiteSpace(input.BotToken) ? saved.BotToken : input.BotToken;
+            options.BotToken = saved.BotToken;
+            if (options.Mode == DiscordBotMode.OwnBot)
+                options.BotToken = input.ClearToken ? "" : string.IsNullOrWhiteSpace(input.BotToken) ? saved.BotToken : input.BotToken;
             // Only a verification sets the managed credential and server.
             options.ManagedCredential = saved.ManagedCredential;
             options.ManagedGuildId = saved.ManagedGuildId;
