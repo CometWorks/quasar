@@ -829,10 +829,10 @@ html.quasar-dialog-open {
 
 /* The native dialog element is a flex column: a fixed header, a scrollable
    body, and a fixed footer. Plugins can use these classes without any extra
-   stylesheet import. */
+   stylesheet import. Keep the browser's fixed modal positioning so focusing
+   the dialog leaves the page scroll position in place. */
 .quasar-dialog {
     --quasar-dialog-padding-inline: 24px;
-    position: relative;
     display: flex;
     flex-direction: column;
     width: fit-content;
