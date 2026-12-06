@@ -196,7 +196,8 @@ different lock from QuasarLifecycle's per-server maintenance slot, and cluster n
 `DedicatedServerSupervisor`, so the two models share no state. The names are kept alike: `gate`,
 `goal`, `qUp`, a Quasar stop that loses the gate and keeps the files. What takes the cluster gate
 here: a reconcile pass, the stop's teardown, an activation, a goal change, recovery, a Gateway swap
-for all of its up to 90 s. A cluster backup or restore takes the same gate for up to hours and is the next thing to add.
+for all of its up to 90 s. A cluster backup or restore takes the same gate for up to hours and is
+the next thing to add.
 
 ## Switches
 
@@ -246,38 +247,52 @@ in which Quasar never starts again and none of its actions is fair.
 
 ## Runs
 
-2026-12-05, sirius (Linux), TLC 2.19 (tla2tools v1.7.4), 8 workers, 8 GB heap. The bounds are
-`MaxOps`, `MaxUpdates`, `MaxQCrashes`, `MaxHostCrashes`, `MaxKills`, `MaxNodeCrashes`, `MaxCuts`,
-`MaxLost`, `MaxTimeouts`, `MaxManual`. The 16 CI runs take about 40 s together; the rows not marked
-CI are the manual runs.
+2026-12-06, msi (Linux), TLC 2.19 (tla2tools v1.7.4), OpenJDK 21, 8 workers, 8 GB heap. The bounds
+are `MaxOps`, `MaxUpdates`, `MaxQCrashes`, `MaxHostCrashes`, `MaxKills`, `MaxNodeCrashes`, `MaxCuts`,
+`MaxLost`, `MaxTimeouts`, `MaxManual`, `MaxSwaps`. The 24 CI runs take about 80 s together on msi;
+the 16 of them that were there on 2026-12-05 took 40 s on sirius and 59 s on msi. The rows not
+marked CI are the manual runs.
 
 | Configuration | Variant | Bounds | Checks | Result | States (generated, distinct) | Time |
 | --- | --- | --- | --- | --- | --- | --- |
-| `Main.cfg` (CI) | one host, `main` | 3, 1, 1, 1, 1, 1, 0, 1, 1, 0 | 7 invariants | pass | 3,248,391, 1,205,132 | 4 s |
-| `MainEvidenceLost.cfg` (CI) | one host, `main` | 2, 0, 0, 0, 0, 0, 0, 0, 0, 0 | EvidenceKept | violated, as expected | 144, 83 | 0 s |
-| `Fixed.cfg` (CI) | one host, all fixes | 3, 1, 1, 1, 1, 1, 0, 1, 1, 0 | 8 invariants | pass | 3,798,974, 1,419,072 | 4 s |
-| `FixedManual.cfg` (CI) | one host, all fixes | 3, 1, 0, 1, 1, 0, 0, 0, 0, 2 | 5 invariants | pass | 3,043,448, 1,348,031 | 4 s |
-| `MainOffStuck.cfg` (CI) | one host, `main` | 2, 0, 0, 0, 0, 0, 0, 0, 0, 0 | OffConverges | violated, as expected | 144, 83 | 1 s |
-| `FixedLive.cfg` (CI) | one host, all fixes | 3, 1, 1, 0, 1, 0, 0, 1, 0, 0 | OnConverges, OffConverges, UpdateEnds | pass | 159,834, 70,556 | 3 s |
-| `FixedLiveFailures.cfg` (CI) | one host, all fixes | 2, 1, 0, 1, 0, 1, 0, 0, 1, 1 | OnConverges, OffConverges, UpdateEnds | pass | 210,550, 90,591 | 4 s |
-| `NoQuasar.cfg` (CI) | one host, `main` | 2, 0, 1, 1, 1, 1, 0, 0, 0, 0 | ServesWithoutQuasar | pass | 14,514, 5,534 | 1 s |
-| `MainActivationStalled.cfg` (CI) | one host, `main` | 1, 1, 1, 0, 1, 0, 0, 1, 0, 0 | NoStalledActivation | violated, as expected | 10,304, 4,871 | 0 s |
-| `RegionMain.cfg` (CI) | region host, `main` | 2, 1, 0, 0, 1, 0, 1, 1, 0, 0 | 5 invariants | pass | 1,461,515, 438,545 | 3 s |
-| `RegionRelayLeft.cfg` (CI) | region host, `main` | 2, 0, 0, 0, 0, 0, 1, 0, 0, 0 | StoppedMeansStopped | violated, as expected | 7,888, 2,665 | 1 s |
-| `RegionRelayStart.cfg` (CI) | region host, `main` | 3, 0, 0, 0, 0, 0, 0, 0, 0, 0 | NoLaunchWhilePending | violated, as expected | 421, 218 | 0 s |
-| `RegionFixed.cfg` (CI) | region host, all fixes | 3, 1, 1, 0, 1, 0, 1, 1, 0, 0 | 8 invariants | pass | 10,414,903, 2,754,522 | 8 s |
-| `RegionFixedLive.cfg` (CI) | region host, all fixes | 2, 1, 0, 0, 0, 0, 1, 0, 0, 0 | OnConverges, OffConverges, UpdateEnds | pass | 60,761, 18,365 | 2 s |
-| `RegionNoQuasar.cfg` (CI) | region host, `main` | 1, 0, 1, 0, 1, 1, 1, 0, 0, 0 | ServesWithoutQuasar | pass | 24,355, 6,318 | 1 s |
-| `RegionMainLive.cfg` (CI) | region host, `FixKeepEvidence` | 2, 1, 0, 0, 0, 0, 1, 0, 0, 0 | OnConverges, OffConverges, UpdateEnds | pass | 85,820, 27,432 | 3 s |
-| `FixedLarge.cfg` | one host, all fixes | 4, 1, 2, 1, 2, 1, 0, 2, 1, 0 | 8 invariants | pass | 114,271,252, 38,672,234 | 81 s |
-| `RegionFixedLarge.cfg` | region host, all fixes | 3, 1, 1, 1, 1, 1, 2, 1, 1, 0 | 8 invariants | pass | 777,697,831, 164,366,970 | 471 s |
-| `RegionFixedLiveLarge.cfg` | region host, all fixes | 3, 1, 1, 0, 1, 1, 2, 1, 0, 0 | OnConverges, OffConverges, UpdateEnds | pass | 50,313,980, 11,786,723 | 816 s |
+| `Main.cfg` (CI) | one host, `main` | 3, 1, 1, 1, 1, 1, 0, 1, 1, 0, 0 | 8 invariants | pass | 3,203,310, 1,194,428 | 5 s |
+| `MainEvidenceLost.cfg` (CI) | one host, `main` | 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 | EvidenceKept | violated, as expected | 142, 83 | 0 s |
+| `Fixed.cfg` (CI) | one host, all fixes | 3, 1, 1, 1, 1, 1, 0, 1, 1, 0, 0 | 9 invariants | pass | 3,751,535, 1,408,368 | 7 s |
+| `FixedManual.cfg` (CI) | one host, all fixes | 3, 1, 0, 1, 1, 0, 0, 0, 0, 2, 0 | 6 invariants | pass | 3,005,536, 1,325,139 | 6 s |
+| `MainOffStuck.cfg` (CI) | one host, `main` | 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 | OffConverges | violated, as expected | 142, 83 | 1 s |
+| `FixedLive.cfg` (CI) | one host, all fixes | 3, 1, 1, 0, 1, 0, 0, 1, 0, 0, 0 | OnConverges, OffConverges, UpdateEnds | pass | 157,899, 70,262 | 5 s |
+| `FixedLiveFailures.cfg` (CI) | one host, all fixes | 2, 1, 0, 1, 0, 1, 0, 0, 1, 1, 0 | OnConverges, OffConverges, UpdateEnds | pass | 209,377, 89,987 | 6 s |
+| `NoQuasar.cfg` (CI) | one host, `main` | 2, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0 | ServesWithoutQuasar | pass | 14,506, 5,534 | 2 s |
+| `MainActivationStalled.cfg` (CI) | one host, `main` | 1, 1, 1, 0, 1, 0, 0, 1, 0, 0, 0 | NoStalledActivation | violated, as expected | 9,943, 4,699 | 0 s |
+| `RegionMain.cfg` (CI) | region host, `main` | 2, 1, 0, 0, 1, 0, 1, 1, 0, 0, 0 | 6 invariants | pass | 1,461,437, 438,545 | 4 s |
+| `RegionRelayLeft.cfg` (CI) | region host, `main` | 2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0 | StoppedMeansStopped | violated, as expected | 7,566, 2,560 | 1 s |
+| `RegionRelayStart.cfg` (CI) | region host, `main` | 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 | NoLaunchWhilePending | violated, as expected | 464, 236 | 0 s |
+| `RegionFixed.cfg` (CI) | region host, all fixes | 3, 1, 1, 0, 1, 0, 1, 1, 0, 0, 0 | 9 invariants | pass | 10,341,626, 2,737,605 | 14 s |
+| `RegionFixedLive.cfg` (CI) | region host, all fixes | 2, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0 | OnConverges, OffConverges, UpdateEnds | pass | 60,709, 18,365 | 3 s |
+| `RegionNoQuasar.cfg` (CI) | region host, `main` | 1, 0, 1, 0, 1, 1, 1, 0, 0, 0, 0 | ServesWithoutQuasar | pass | 24,349, 6,318 | 1 s |
+| `RegionMainLive.cfg` (CI) | region host, `FixKeepEvidence` | 2, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0 | OnConverges, OffConverges, UpdateEnds | pass | 85,759, 27,432 | 4 s |
+| `SwapMain.cfg` (CI) | one host, standby, `main` | 2, 0, 1, 0, 1, 0, 0, 1, 0, 0, 2 | 7 invariants | pass | 155,465, 61,663 | 1 s |
+| `MainSwapRestart.cfg` (CI) | one host, `main` | 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 | DeploymentOnHostBundle | violated, as expected | 1,273, 678 | 1 s |
+| `MainSwapLost.cfg` (CI) | one host, `main` | 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1 | SwapSettles | violated, as expected | 307, 145 | 0 s |
+| `MainStandbyLeft.cfg` (CI) | one host, standby, `main` | 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 | StandbyEnds | violated, as expected | 336, 157 | 1 s |
+| `SwapFixed.cfg` (CI) | one host, standby, all fixes | 3, 1, 1, 0, 1, 0, 0, 1, 0, 0, 2 | 9 invariants | pass | 3,739,729, 1,369,636 | 7 s |
+| `SwapFixedLive.cfg` (CI) | one host, standby, all fixes | 2, 0, 1, 0, 1, 0, 0, 1, 0, 0, 2 | OnConverges, OffConverges, UpdateEnds, SwapSettles, StandbyEnds | pass | 173,167, 63,762 | 8 s |
+| `SwapNoQuasar.cfg` (CI) | one host, standby, `main` | 1, 0, 1, 0, 1, 0, 0, 0, 0, 0, 1 | ServesWithoutQuasar | pass | 1,191, 494 | 1 s |
+| `RegionSwapFixed.cfg` (CI) | region host, all fixes | 2, 0, 0, 0, 1, 0, 1, 1, 0, 0, 2 | 9 invariants | pass | 1,119,951, 322,102 | 3 s |
+| `FixedLarge.cfg` | one host, all fixes | 4, 1, 2, 1, 2, 1, 0, 2, 1, 0, 0 | 9 invariants | pass | 111,651,702, 37,945,622 | 142 s |
+| `RegionFixedLarge.cfg` | region host, all fixes | 3, 1, 1, 1, 1, 1, 2, 1, 1, 0, 0 | 9 invariants | pass | 770,216,299, 162,830,820 | 833 s |
+| `RegionFixedLiveLarge.cfg` | region host, all fixes | 3, 1, 1, 0, 1, 1, 2, 1, 0, 0, 0 | OnConverges, OffConverges, UpdateEnds | pass | 49,948,216, 11,707,577 | 1971 s |
+| `SwapFixedLarge.cfg` | one host, standby, all fixes | 3, 1, 1, 1, 1, 1, 0, 1, 1, 0, 2 | 9 invariants | pass | 178,003,721, 53,351,837 | 361 s |
+| `RegionSwapFixedLive.cfg` | region host, standby, all fixes | 2, 0, 1, 0, 0, 0, 1, 1, 0, 0, 2 | OnConverges, OffConverges, UpdateEnds, SwapSettles, StandbyEnds | pass | 1,618,409, 394,646 | 123 s |
 
 The runs that list a number of invariants check these:
 
-- `Main.cfg`: S1 to S7. `RegionMain.cfg`: the same without S2 and S4, which the branch violates.
-- `Fixed.cfg`, `RegionFixed.cfg`, `FixedLarge.cfg`, `RegionFixedLarge.cfg`: S1 to S8.
-- `FixedManual.cfg`: S1, S2, S4, S6, S8 (see the simplifications for S3 and S5 under manual actions).
+- `Main.cfg`: S1 to S7 and S10. `RegionMain.cfg`: the same without S2 and S4, which the branch
+  violates. `SwapMain.cfg`: S1 to S7; S10 is what `MainSwapRestart.cfg` shows violated.
+- `Fixed.cfg`, `RegionFixed.cfg`, `SwapFixed.cfg`, `RegionSwapFixed.cfg` and the three large safety
+  runs: S1 to S8 and S10.
+- `FixedManual.cfg`: S1, S2, S4, S6, S8, S10 (see the simplifications for S3 and S5 under manual
+  actions).
 
 A region host unreachable during a start, a stop and an update is in every run with `MaxCuts` above
 0: the cut can fall at any step. `RegionFixedLive.cfg` and `RegionFixedLiveLarge.cfg` check that the
