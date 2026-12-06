@@ -1111,7 +1111,8 @@ Quasar 1.7.1 adds a native dialog and toast host with a public contract in
   box. If no host ever mounts, the task stays pending until the token is
   canceled; cancellation completes it with `null`.
 - The host supplies focus trapping, focus return, Escape/backdrop policy, top-layer
-  stacking, scroll locking, accessible roles, and the active palette.
+  stacking, scroll locking, accessible roles, and the active palette. Opening
+  and closing a modal preserves the dashboard's scroll position.
 - Set `QuasarDialogOptions.Modal = false` for a modeless dialog. It uses the
   native `show()` behavior: no backdrop, no focus trap, no scroll lock, and the
   page stays interactive. Modeless dialogs show a small drag handle by default;
