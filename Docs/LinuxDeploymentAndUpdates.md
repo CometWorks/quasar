@@ -82,7 +82,7 @@ all Blazor/static assets. Symbols remain CI artifacts.
 The unified release workflow (`.github/workflows/release.yml`) builds the Linux
 and Windows assets in parallel and attaches all of them to a single GitHub
 release. A version bump on `main` publishes a full release. Ready pull requests
-in the Quasar repository publish a draft prerelease for review. The release carries one combined
+that raise the version in the Quasar repository publish a draft prerelease for review. The release carries one combined
 `SHA256SUMS` covering every archive, and the updater locates the asset it needs
 by name, so all platforms share the same release.
 `Version` is taken from `scripts/package-linux-release.sh` and can fall back to a git value.
@@ -115,7 +115,8 @@ The release workflow reads the three-part version from `Directory.Build.props`.
 | --- | --- |
 | Push to `main` with a version higher than every published stable release | Publishes both archives under `v<version>` and updates GHCR. CI creates the tag. |
 | Other push to `main` | Runs only the release-policy tests and version lookup. |
-| Ready PR in the Quasar repository | Creates a draft prerelease tagged `pr-<number>/v<version>-pr.<number>.<run>`. |
+| Ready PR with the same or a lower version than its target | Runs Linux and Windows tests and Linux Chromium verification. |
+| Ready PR that raises the version in the Quasar repository | Creates a draft prerelease tagged `pr-<number>/v<version>-pr.<number>.<run>`. |
 | Manual workflow run | Creates a draft prerelease tagged `v<version>-manual.<run>`. |
 
 The updater uses the full release identity. A stable release sorts above its

@@ -109,7 +109,11 @@ checksum. No neighboring Gateway checkout or private contract package is needed.
   cached path to the build through `DS64`. On a cache miss it downloads the
   Windows depot with SteamCMD and retries the install to work around transient
   missing-configuration failures.
-- Each platform build in the release workflow has three parallel legs:
+- Routine ready PRs run the Linux and Windows test suites and Linux Chromium
+  verification. Raising `<Version>` above the PR target version adds both platform
+  packages and the full browser checks. For an installable preview of another
+  branch, select that branch in the manual release workflow.
+- Each platform build for a release candidate has three parallel legs:
   `package` builds the archives, `verify` runs the browser SDK, RTC and
   published-dashboard checks, and `test` runs the whole `Quasar.Tests` suite.
   The Linux `test` leg also runs the `scripts/test_*.py` checks. A change to
@@ -615,9 +619,9 @@ are simulated; no push subscription or running Quasar service is required.
 Run `node --test Quasar.Tests/Browser/connection-boot.test.mjs Quasar.Tests/Browser/restart-reload.test.mjs`
 for loading errors, update polling, worker changes and manual reload. Release CI
 runs `tests/Quasar.Wasm.DashboardChecks` against a framework-dependent published
-dashboard, including panel-prefixed routes. Pull requests run this browser/RTC
-verify leg on Linux with Chromium only; main, tags and manual runs use Chromium
-and Firefox on Linux and Windows. Locally, `QUASAR_BROWSER` (default
+dashboard, including panel-prefixed routes. Routine pull requests run this browser/RTC
+verify leg on Linux with Chromium. Version-bump PRs, stable releases and manual
+previews use Chromium and Firefox on Linux and Windows. Locally, `QUASAR_BROWSER` (default
 `chromium,firefox`) selects browsers for these checks and
 `Quasar.Tests/browser-rtc-data.test.mjs`. Run
 `dotnet test Quasar.Tests/Quasar.Tests.csproj --filter FullyQualifiedName~PublicEndpointSecurityTests`

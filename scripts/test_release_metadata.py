@@ -15,8 +15,17 @@ class ReleaseMetadataTests(unittest.TestCase):
             self.assertEqual(("1.8.10", "v1.8.10", False), release_plan("1.8.10", "push", 90, public_tags=tags))
 
     def test_preview_tags_are_unique_and_separate_from_stable(self):
-        self.assertEqual(("1.8.0-pr.8.92", "pr-8/v1.8.0-pr.8.92", True), release_plan("1.8.0", "pull_request", 92, 8))
+        self.assertEqual(("1.8.0-pr.8.92", "pr-8/v1.8.0-pr.8.92", True), release_plan("1.8.0", "pull_request", 92, 8, pr_base_version="1.7.9"))
         self.assertEqual(("1.8.0-manual.93", "v1.8.0-manual.93", True), release_plan("1.8.0", "workflow_dispatch", 93))
+
+    def test_pr_without_version_increase_has_no_preview(self):
+        for target in ("1.8.0", "1.10.0"):
+            self.assertEqual(("1.8.0", "", False),
+                             release_plan("1.8.0", "pull_request", 92, 8, pr_base_version=target))
+
+    def test_pr_requires_a_valid_target_version(self):
+        with self.assertRaises(ValueError):
+            release_plan("1.8.0", "pull_request", 92, 8)
 
     def test_invalid_base_fails_closed(self):
         with self.assertRaises(ValueError):
