@@ -114,7 +114,7 @@ The release workflow reads the three-part version from `Directory.Build.props`.
 | Event | Result after checks pass |
 | --- | --- |
 | Push to `main` with a version higher than every published stable release | Publishes both archives under `v<version>` and updates GHCR. CI creates the tag. |
-| Other push to `main` | Tests and packages `<version>-ci.<run>` as Actions artifacts. |
+| Other push to `main` | Runs only the release-policy tests and version lookup. |
 | Ready PR in the Quasar repository | Creates a draft prerelease tagged `pr-<number>/v<version>-pr.<number>.<run>`. |
 | Manual workflow run | Creates a draft prerelease tagged `v<version>-manual.<run>`. |
 

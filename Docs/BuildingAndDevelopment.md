@@ -69,8 +69,8 @@ The solution file is `Quasar.sln`.
 To cut a stable release, raise `<Version>` in `Directory.Build.props` and merge
 to `main`. CI compares that three-part version with the highest published stable
 version and, after both platforms pass, creates the GitHub release, its tag and
-the GHCR image. Ordinary merges run CI and keep their archives as Actions
-artifacts. A failed release can be retried at the same commit.
+the GHCR image. On ordinary merges, the release workflow runs only the
+release-policy tests and version lookup. A failed release can be retried at the same commit.
 
 The first version after `1.8.0.20` can be `1.8.1`. The updater compares all
 numeric components of existing four-part versions. See the [tag and preview

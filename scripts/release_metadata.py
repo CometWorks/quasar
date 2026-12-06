@@ -16,8 +16,7 @@ def release_plan(base, event, run, pr=None, public_tags=()):
         versions = [tuple(map(int, tag[1:].split("."))) for tag in public_tags
                     if re.fullmatch(r"v\d+\.\d+\.\d+(?:\.\d+)?", tag)]
         publish = tuple(map(int, base.split("."))) > max(versions, default=())
-        version = base if publish else f"{base}-ci.{run}"
-        return version, f"v{base}" if publish else "", False
+        return base, f"v{base}" if publish else "", False
     if event == "pull_request" and pr:
         version = f"{base}-pr.{pr}.{run}"
         return version, f"pr-{pr}/v{version}", True
@@ -40,7 +39,7 @@ def main():
     version, tag, draft = release_plan(base, event, os.environ["GITHUB_RUN_NUMBER"], os.getenv("PR_NUMBER"), tags)
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
         print(f"version={version}", f"tag={tag}", f"draft={str(draft).lower()}", sep="\n", file=output)
-    print(f"Package {version}, " + (f"release tag {tag}" if tag else "CI only"))
+    print(f"Build {version} for {tag}" if tag else f"Version {base} needs no release build.")
 
 
 if __name__ == "__main__":

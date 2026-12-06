@@ -165,6 +165,7 @@ jobs:
 
   build-linux:
     needs: metadata
+    if: needs.metadata.outputs.tag != ''
     name: build-linux (${{ matrix.part }})
     timeout-minutes: ${{ matrix.part == 'test' && 45 || 30 }}
     runs-on: ubuntu-latest
@@ -180,7 +181,7 @@ jobs:
       VERSION: ${{ needs.metadata.outputs.version }}
       NuGetPackageSourceCredentials_github: Username=${{ github.actor }};Password=${{ github.token }};ValidAuthenticationTypes=Basic
       DS64: ${{ github.workspace }}/ds64
-      # Pull requests check Chromium; main, tags and manual runs add Firefox.
+      # Pull requests check Chromium; stable and manual builds add Firefox.
       QUASAR_BROWSER: ${{ github.event_name == 'pull_request' && 'chromium' || 'chromium,firefox' }}
     steps:
       - uses: actions/checkout@v4
@@ -453,6 +454,7 @@ jobs:
 
   build-windows:
     needs: metadata
+    if: needs.metadata.outputs.tag != ''
     name: build-windows (${{ matrix.part }})
     timeout-minutes: ${{ matrix.part == 'test' && 45 || 30 }}
     runs-on: windows-latest
