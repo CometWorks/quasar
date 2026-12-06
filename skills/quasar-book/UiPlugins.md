@@ -156,8 +156,10 @@ line breaks into spaces.
 
 ## Installing and updating
 
-Plugin changes and private .NET SDK installation show an activity panel with
-elapsed time and a note after 30 seconds for longer waits. Restart feedback shows
+Plugin installation shows four stages as Quasar prepares the pinned source,
+builds the UI plugin, checks and builds its companions, and installs the result.
+The private .NET SDK installer reports download, verification, extraction and
+installation in its own four-stage bar. Restart feedback shows
 a progress bar for completed stages, the current status and elapsed time, and
 continues working while Quasar is offline.
 

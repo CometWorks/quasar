@@ -76,8 +76,8 @@
                     <p class="access-setup-address">@_state.DashboardUrl</p>
                 </header>
                 <section class="access-setup-card" aria-label="Connection progress">
-                    <progress class="access-setup-progress" max="1" value="@(_state!.Ready ? "1" : null)" aria-label="Hosted panel connection"></progress>
-                    <p role="status" aria-live="polite">@ConnectionStatus</p>
+                    <progress class="access-setup-progress" max="4" value="@ConnectedSteps" aria-label="Hosted panel connection"></progress>
+                    <p role="status" aria-live="polite">Stage @Math.Min(ConnectedSteps + 1, 4) of 4 · @ConnectionStatus</p>
                     <ol class="access-setup-steps">
                         <li data-complete="@Completed(_state.Enrolled)">Create enrollment</li>
                         <li data-complete="@Completed(_state.Active)">Confirm Steam account and hosting activation</li>
@@ -238,6 +238,7 @@
     private string? _selectedChoice;
     private CancellationTokenSource? _enrollmentCancellation;
     private bool NeedsAdministrator => _state?.HasAdmin == false;
+    private int ConnectedSteps => _state!.Ready ? 4 : !_state.Enrolled ? 0 : !_state.Active ? 1 : !_state.TunnelRegistered ? 2 : 3;
     private string ConnectionStatus => _starting ? "Creating your enrollment…"
         : _state!.Ready ? "Hosted dashboard ready"
         : _state!.Status == "Not enrolled" ? "Waiting for hosting activation and the secure tunnel…" : _state!.Status;

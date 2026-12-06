@@ -23,7 +23,8 @@ internal static partial class QuasarClusterDetailOperations
                 try { return await task; }
                 catch (ClusterGatewayException e)
                 {
-                    if (cluster.GoalState != DedicatedServerGoalState.Off || !e.IsConnectivityFailure) errors.Enqueue(e.Message);
+                    if (!e.IsConnectivityFailure || (cluster.GoalState != DedicatedServerGoalState.Off && cluster.ActiveUpdate is null))
+                        errors.Enqueue(e.Message);
                     return null;
                 }
             }
@@ -76,7 +77,8 @@ internal static partial class QuasarClusterDetailOperations
             hosts.Where(h => hostIds.Contains(h.Id)).Select(h => new HostLabel(h.Id, h.Name)).ToArray(), hostIds.Count > 1,
             clients?.DistinctBy(c => c.ClientId).Select(c => c.Node).ToArray(), partitions?.Where(p => !p.Retired).Select(p => p.Node).ToArray(),
             reconcile.State.ToString(), reconcile.Message, reconcile.ErrorCode, reconcile.GatewayOutput,
-            cluster.GoalState == DedicatedServerGoalState.Off && reconcile.State == ClusterReconcileState.Converged && reconcile.ClusterPhase == Admin.ClusterPhase.Down,
+            cluster.GoalState == DedicatedServerGoalState.Off && (reconcile.State == ClusterReconcileState.Converged && reconcile.ClusterPhase == Admin.ClusterPhase.Down
+                || state is null && cluster.IsProvenStopped()),
             machine is null ? string.IsNullOrWhiteSpace(cluster.HostCommandUrl) ? "Not configured (observation only)" : "Unavailable"
                 : $"{machine.HostId} · {machine.Attachments.Length} configured {(machine.Attachments.Length == 1 ? "cluster" : "clusters")}",
             process is null ? "Not assigned" : $"{process.Observed} · PID {process.ProcessId?.ToString() ?? "-"} · {process.ConfigRevision}",

@@ -114,7 +114,7 @@ public sealed class ExistingServerImportService(
             string root = WorldSaveFiles.CreateStagingRoot(stagingParent);
             try
             {
-                progress?.Report(new("Checking ZIP contents", 0));
+                progress?.Report(new("Checking ZIP contents", 0, Stage: 1, StageCount: 4));
                 cancellationToken.ThrowIfCancellationRequested();
                 using var archive = new ZipArchive(input, ZipArchiveMode.Read, leaveOpen: true);
                 var entries = WorldSaveFiles.ReadZipEntries(archive, cancellationToken);
@@ -153,17 +153,18 @@ public sealed class ExistingServerImportService(
                     throw new InvalidOperationException("Required server files exceed the import size limit (10 GiB compressed, 50 GiB extracted).");
                 foreach (string world in worlds)
                 {
-                    await CopyAsync(Path.Combine(world, "Sandbox.sbc"), "Validating world checkpoints");
+                    await CopyAsync(Path.Combine(world, "Sandbox.sbc"), "Validating world checkpoints", 2);
                     WorldSaveFiles.ValidateWorld(world, cancellationToken);
                 }
                 foreach (var item in required)
-                    await CopyAsync(item.Key, "Transferring required world files");
+                    await CopyAsync(item.Key, "Transferring required world files", 3);
                 foreach (var item in entries.Where(item => item.Path.EndsWith('/') && item.Path.StartsWith(prefix, StringComparison.Ordinal)))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     string directory = Path.Combine(source, item.Path[prefix.Length..].TrimEnd('/').Replace('/', Path.DirectorySeparatorChar));
                     if (IsWorldFile(directory)) Directory.CreateDirectory(directory);
                 }
+                progress?.Report(new("Analyzing the staged server", bytes, Stage: 4, StageCount: 4));
                 var analysis = ExistingServerImportAnalyzer.Analyze(kind, source, restrictToSource: true);
                 return new StagedServerImport(root, analysis);
 
@@ -183,10 +184,10 @@ public sealed class ExistingServerImportService(
                 {
                     if (!files.TryGetValue(path, out var entry)) throw new InvalidOperationException($"ZIP is missing {Path.GetFileName(path)} in the server instance.");
                     if (entry.Length > 16 * 1024 * 1024) throw new InvalidOperationException("Server configuration exceeds 16 MiB.");
-                    await CopyAsync(path, "Reading server configuration");
+                    await CopyAsync(path, "Reading server configuration", 1);
                 }
 
-                async Task CopyAsync(string path, string phase)
+                async Task CopyAsync(string path, string phase, int stage)
                 {
                     if (!copied.Add(path)) return;
                     var entry = files[path];
@@ -195,31 +196,32 @@ public sealed class ExistingServerImportService(
                     if (compressedBytes > WorldSaveFiles.MaxUploadBytes || declaredBytes > WorldSaveFiles.MaxWorldBytes)
                         throw new InvalidOperationException("Required server files exceed the import size limit (10 GiB compressed, 50 GiB extracted).");
                     bytes += await WorldSaveFiles.CopyZipEntryAsync(entry, input, path, WorldSaveFiles.MaxWorldBytes - bytes,
-                        count => progress?.Report(new(phase, bytes + count)), cancellationToken);
+                        count => progress?.Report(new(phase, bytes + count, Stage: stage, StageCount: 4)), cancellationToken);
                 }
             }
             catch { WorldSaveFiles.Cleanup(root); throw; }
         }, cancellationToken);
 
     public Task<ExistingServerImportResult> ImportAsync(ExistingServerImportRequest request,
-        CancellationToken cancellationToken = default) => ImportCoreAsync(request, false, cancellationToken);
+        CancellationToken cancellationToken = default, IProgress<WorldImportProgress>? progress = null) => ImportCoreAsync(request, false, cancellationToken, progress);
 
     public Task<ExistingServerImportResult> ImportArchiveAsync(StagedServerImport source, ExistingServerImportRequest request,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, IProgress<WorldImportProgress>? progress = null)
     {
         if (request.Kind != source.Analysis.Kind || !PathsEqual(request.SourcePath, source.Analysis.SourcePath)
             || request.TransferMode != ExistingServerTransferMode.Copy)
             throw new InvalidOperationException("Uploaded servers must be copied from their staged source.");
-        return ImportCoreAsync(request, true, cancellationToken);
+        return ImportCoreAsync(request, true, cancellationToken, progress);
     }
 
     private async Task<ExistingServerImportResult> ImportCoreAsync(ExistingServerImportRequest request,
-        bool restrictToSource, CancellationToken cancellationToken)
+        bool restrictToSource, CancellationToken cancellationToken, IProgress<WorldImportProgress>? progress)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (!restrictToSource && !request.SourceServerStoppedConfirmed)
             throw new InvalidOperationException("Confirm that the source server is stopped before importing it.");
 
+        progress?.Report(new("Checking the selected worlds", 0, Stage: 1, StageCount: 4));
         var analysis = ExistingServerImportAnalyzer.Analyze(request.Kind, request.SourcePath, restrictToSource);
         var selectedWorlds = ResolveSelectedWorlds(analysis, request.SelectedWorldPaths);
         var primaryWorld = selectedWorlds.FirstOrDefault(world => PathsEqual(world.Path, request.PrimaryWorldPath))
@@ -242,6 +244,7 @@ public sealed class ExistingServerImportService(
             foreach (var world in selectedWorlds)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                progress?.Report(new($"Copying world {createdTemplates.Count + 1} of {selectedWorlds.Count}", 0, Stage: 2, StageCount: 4));
                 var template = await worldTemplates.ImportAsync(
                     world.Name,
                     $"Imported from {FormatKind(request.Kind)} server at '{analysis.SourcePath}'.",
@@ -254,6 +257,7 @@ public sealed class ExistingServerImportService(
 
             if (primaryTemplate is null)
                 throw new InvalidOperationException("Primary world template was not created.");
+            progress?.Report(new("Saving the configuration profile", 0, Stage: 3, StageCount: 4));
             createdProfile = BuildProfile(analysis, primaryWorld, primaryTemplate, displayName, request.Sections);
             await profiles.UpsertAsync(createdProfile, cancellationToken);
 
@@ -289,6 +293,7 @@ public sealed class ExistingServerImportService(
                 AutoStart = false,
             };
 
+            progress?.Report(new("Copying the primary world and creating the stopped server", 0, Stage: 4, StageCount: 4));
             var paths = DedicatedServerPathResolver.Resolve(createdServer);
             createdServerRoot = paths.ServerRoot;
             await CopyWorldDirectoryAsync(

@@ -16,9 +16,14 @@
     <div class="quasar-card-content">
     <div class="quasar-layout quasar-gap-3">
         <h2 class="quasar-text quasar-type-h6">Maintenance</h2>
-        @if (_busy)
+        @if (_sending)
         {
-            <QuasarOperationLoader Title="Cluster maintenance" Message="@_message" />
+            <QuasarOperationLoader Title="Cluster maintenance" Message="Submitting maintenance request…" />
+        }
+        else if (Current.Job is { } job && (!job.Complete || job.Failed || (!job.StartsUpdate && !Updating)))
+        {
+            <StagedOperationProgress @key="job.Id" Title="@(job.Failed ? "Cluster maintenance failed" : job.StartsUpdate ? "Cluster update" : "Cluster maintenance")" Message="@job.Message"
+                Stage="job.Stage" StageCount="job.StageCount" Finished="job.Complete" Complete="@(job.Complete && !job.Failed)" />
         }
         <p class="quasar-text quasar-type-body1 cluster-long-value">Active revision: @(Current.ActiveRevision ?? "None")</p>
         @if (Current.ActiveRevision is not null && !Current.Latest)
@@ -34,7 +39,7 @@
                 }
             </div>
         }
-        @if (Current.Prepared || Current.Queued is not null)
+        @if (!Updating && (Current.Prepared || Current.Queued is not null))
         {
             <section class="quasar-panel quasar-pa-4">
                 <div class="quasar-layout quasar-gap-2">
@@ -73,14 +78,20 @@
                 </div>
             </section>
         }
-        @if (Current.PendingActivation)
+        @if (Current.PendingActivation && (!Updating || Current.Update?.LastError is not null))
         {
             <QuasarInlineNotice Severity="QuasarSeverity.Warning" Variant="QuasarInlineNoticeVariant.Text">Activation is incomplete. Resume the original activation request before starting the cluster.</QuasarInlineNotice>
         }
-        @if (Current.Update is { } update)
+        @if (Current.Update is { } update && !(update.Phase == "Complete" && Updating))
         {
-            <p class="quasar-text quasar-type-body1">Update @update.Id: @update.Phase</p>
-            @if (update.HasBackup)
+            <p class="quasar-text quasar-type-body1">Update @update.Id · @(update.Phase == "Complete" && update.LastError is not null ? "Ended" : update.Phase)</p>
+            @if (update.Activity is { } activity && Current.Job is not { StartsUpdate: true, Complete: false })
+            {
+                <StagedOperationProgress @key="update.Id" Title="@(update.Phase == "Reverting" ? "Cluster update recovery" : "Cluster update")"
+                    Message="@activity" Stage="update.Stage" StageCount="update.StageCount"
+                    Finished="@(update.Phase == "Complete")" Complete="@(update.Phase == "Complete")" />
+            }
+            @if (update.HasBackup || Current.Backups.Any(backup => backup.SnapshotId == update.Id))
             {
                 <span class="quasar-text quasar-type-caption">Pre-update backup ID: @update.Id. Keep this backup until the updated cluster has been checked. Restoring it requires a newly prepared deployment with rotated runtime credentials.</span>
             }
@@ -128,7 +139,7 @@
                 </div>
                 </div>
             </QuasarDisclosure>
-            @if (Current.Stopped && Current.ActiveRevision is not null)
+            @if (!Updating && Current.Stopped && Current.ActiveRevision is not null)
             {
             <QuasarDisclosure Summary="Recovery">
                 <div class="quasar-layout quasar-gap-3 quasar-py-2 cluster-form-section">
@@ -166,14 +177,15 @@
                 </div>
             </QuasarDisclosure>
         </div>
+        @if (_readError is not null) { <p role="alert" class="quasar-text-warning">@_readError</p> }
         @if (_message is not null) { <QuasarInlineNotice Severity="QuasarSeverity.Info" Variant="QuasarInlineNoticeVariant.Text">@_message</QuasarInlineNotice> }
     </div>
     </div>
     </section>
 }
-else if (_message is not null)
+else if (_readError is not null)
 {
-    <p role="alert">@_message</p><button type="button" @onclick="RefreshAsync">Retry</button>
+    <p role="alert">@_readError</p><button type="button" @onclick="RefreshAsync">Retry</button>
 }
 
 @code {
@@ -184,7 +196,13 @@ else if (_message is not null)
     private string? _backups, _imported, _message, _cluster;
     private Guid _restoreSnapshotId;
     private Guid? _seenJob;
-    private bool _busy;
+    [Parameter] public int RefreshVersion { get; set; }
+    private int _lastVersion = -1;
+    private int _read;
+    private bool _reading, _sending;
+    private string? _readError;
+    private bool _busy => _sending || Current?.Job is { Complete: false };
+    private bool Updating => Current?.Update is { Phase: not "Complete" } || Current?.Job is { StartsUpdate: true, Complete: false };
     private bool UpdateLocked => Current!.PendingActivation || Current.Update is { Phase: not "Complete" };
     private Guid RestoreSnapshotId
     {
@@ -196,56 +214,45 @@ else if (_message is not null)
 
     protected override async Task OnParametersSetAsync()
     {
-        if (_cluster == UniqueName) return;
+        if (_cluster == UniqueName && _lastVersion == RefreshVersion) return;
         _cluster = UniqueName;
-        Current = null; _imported = _backups = _message = null; _activation = _restore = ""; _seenJob = null;
-        await RefreshAsync();
+        _lastVersion = RefreshVersion;
+        if (RefreshVersion >= 0 && !_reading && !_sending) await RefreshAsync();
     }
 
     private async Task RefreshAsync()
     {
-        var cluster = UniqueName;
+        int read = ++_read;
+        _reading = true;
         try
         {
-            var state = await JS.InvokeAsync<ClusterMaintenance>("quasarSdk.readJson", _stop.Token, "quasar.core", Prefix + "status", new { uniqueName = cluster });
-            if (cluster != UniqueName || _stop.IsCancellationRequested) return;
+            var state = await JS.InvokeAsync<ClusterMaintenance>("quasarSdk.readJson", _stop.Token, "quasar.core", Prefix + "status", new { UniqueName });
+            if (read != _read || _stop.IsCancellationRequested) return;
             if (Current is null || state.PreparedActivation != Current.PreparedActivation) _activation = state.PreparedActivation ?? "";
+            if (Current?.Job is { Complete: false } && state.Job is null)
+                _message = "The worker restarted. Check cluster status before retrying.";
+            _readError = null;
             Current = state;
-            if (_busy || state.Job is null || state.Job.Id == _seenJob) return;
-            await FollowAsync(state.Job, cluster);
-        }
-        catch (Exception error) when (!_stop.IsCancellationRequested) { _message = error.Message; }
-    }
-
-    private async Task FollowAsync(MaintenanceJob job, string cluster)
-    {
-        _busy = true;
-        try
-        {
-            while (!job.Complete)
-            {
-                _message = job.Message;
-                StateHasChanged();
-                await Task.Delay(TimeSpan.FromSeconds(2), _stop.Token);
-                if (cluster != UniqueName) return;
-                await RefreshAsync();
-                job = Current?.Job ?? throw new InvalidOperationException("The worker restarted. Check cluster status before retrying.");
-            }
+            if (state.Job is not { Complete: true } job || job.Id == _seenJob) return;
             _seenJob = job.Id;
-            _message = job.Message;
             if (!job.Failed && job.Document is not null)
             {
                 if (job.Action == "prepare-restore") _restore = job.Document;
                 if (job.Action == "prepare") _activation = job.Document;
             }
         }
-        finally { _busy = false; }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
+        catch (Exception error) { if (read == _read) _readError = error.Message; }
+        finally { if (read == _read) _reading = false; }
     }
 
     private async Task RunAsync(string action, object? input = null, string? document = null)
     {
         if (_busy || Current is null) return;
-        _busy = true;
+        _sending = true;
+        _message = null;
+        ++_read;
+        _reading = false;
         var cluster = UniqueName;
         try
         {
@@ -254,11 +261,11 @@ else if (_message is not null)
                 ? await Sdk.RequestAsync<MaintenanceJob>(Prefix + action, input, _stop.Token)
                 : await JS.InvokeAsync<MaintenanceJob>("quasarSdk.uploadJson", _stop.Token, "quasar.core", Prefix + action, input, document);
             if (cluster != UniqueName) return;
-            await FollowAsync(job, cluster);
+            Current = Current with { Job = job };
             await RefreshAsync();
         }
         catch (Exception error) when (!_stop.IsCancellationRequested) { _message = error.Message; }
-        finally { _busy = false; }
+        finally { _sending = false; }
     }
 
     private Task ArchiveExportAsync() => RunAsync("archive", new { UniqueName, artifactId = _artifactId });

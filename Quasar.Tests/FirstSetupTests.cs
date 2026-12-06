@@ -378,10 +378,22 @@ public sealed class FirstSetupTests : IDisposable
         Assert.False(tracker.GetSnapshot("fleet")!.Available);
         Assert.True(tracker.GetSnapshot("fleet")!.StatusAvailable);
 
+        var catalog = context.Services.GetRequiredService<ClusterCatalog>();
+        var now = DateTimeOffset.UtcNow;
+        var update = new ClusterUpdate(Guid.NewGuid(), new("revision", "new", []), new("revision", [], now),
+            false, ClusterUpdatePhase.Stopping, now, now);
+        var updating = await catalog.RecordUpdateAsync(cluster, update, default);
+        var workspace = page.FindComponent<Bunit.TestDoubles.Stub<FleetWorkspace>>();
+        string ClusterState() => Assert.Single(workspace.Instance.Parameters.Get(p => p.Dashboard).Rows).State;
+        await page.Find("button[aria-label='Refresh fleet']").ClickAsync();
+        Assert.Equal("Updating", ClusterState());
+
+        await catalog.RecordUpdateAsync(updating, update with { Phase = ClusterUpdatePhase.Complete }, default);
         handler.Status = handler.Status with { Counts = handler.Status.Counts with { ConnectedClients = 12 } };
         await tracker.RefreshAsync(cluster, default);
         await page.Find("button[aria-label='Refresh fleet']").ClickAsync();
             await page.WaitForAssertionAsync(() => Assert.Equal("12/ 32 slots", page.FindAll(".quasar-metric-value")[1].TextContent));
+        Assert.Equal("Serving", ClusterState());
     }
 
     private sealed class StatusOnlyGateway(CometWorks.ClusterGateway.AdminContract.V1.ClusterStatus status) : HttpMessageHandler

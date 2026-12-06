@@ -38,7 +38,7 @@ internal static partial class QuasarClusterDetailOperations
                     QuasarDefaultPlugins.Pending(p).Select(d => d.DisplayName).ToArray())).ToArray() : [],
                 profiles.GetProfile(cluster.ConfigProfileId)?.Name ?? cluster.ConfigProfileId,
                 worlds.GetTemplate(cluster.WorldTemplateId)?.Name ?? cluster.WorldTemplateId,
-                cluster.Update is { Phase: not ClusterUpdatePhase.Complete } update ? update.Phase.ToString() : null));
+                cluster.ActiveUpdate?.Phase.ToString()));
         }, Read with { Description = "Returns settings and status for the selected cluster." });
         services.AddQuasarOperation<ClusterPanelRequest, bool>(Plugin, "cluster.start.available", Manage, (caller, input, token) =>
             caller.Services.GetRequiredService<ClusterCommandService>().CanStartAsync(Cluster(caller, input.UniqueName), token), Read with { Description = "Checks whether the cluster can be started." });

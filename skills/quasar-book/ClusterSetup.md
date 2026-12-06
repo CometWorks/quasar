@@ -103,6 +103,8 @@ Running it again for the same enrollment keeps `host.json`, credentials and stat
 
 ### Check the connection
 
+During enrollment the bar advances through registration, the selected installation or ticket request, and the connection check. A registered host skips registration.
+
 The form shows "Host executor connected. It is ready for cluster placement." once the Host connects, or "Waiting for this Host executor to connect. Check its service log if installation has finished." Enrollment alone does not make a machine usable; the Host must connect. The form also lists warnings the Host reports, such as lingering being off, a missing stop unit, or a too short systemd stop timeout. See [Cluster hosts](ClusterHosts.md#shutdown-and-logout).
 
 ## Create the cluster
@@ -158,24 +160,18 @@ these risks beside the option and in its opt-out confirmation. Skip additions on
 for deliberate compatibility testing or troubleshooting. Skipped defaults are not
 added automatically later; add them manually to the cluster's profile if needed.
 
-The activity panel shows the current phase and elapsed time. Runtime downloads
-show their reported percentage when available. Other steps keep an indeterminate
-bar, with a note after 30 seconds that the operation is still running. Host
-installation uses the same activity panel.
-
-Setup runs these phases:
+The deployment panel shows **Stage N of 10**, the current activity and elapsed time. The bar advances as stages finish. During provisioning, a download can also report its own percentage. Resuming verifies saved work and can skip stages. If setup is interrupted, the panel identifies the stage that needs attention.
 
 1. "Checking cluster hosts": each selected Host executor must answer with its enrolled identity and the required capabilities.
-2. "Provisioning Dedicated Server and Magnetar": installs or updates the managed runtime. An installed DS gets `app_update` as the **Dedicated Server update on launch** mode says (see [Updates](Updates.md#dedicated-server-updates)), and a failed update stops setup.
-3. "Downloading a cluster release compatible with Magnetar": downloads and selects the latest cluster release if the selected one cannot run on the installed PluginSdk. A release that names the game version it was built for (`spaceEngineersVersion` in `cli/deployment-capabilities.json`) must match the installed DS, or setup stops.
-4. "Staging the profile's Workshop mods": resolves the mods' dependencies and downloads the current version of each mod with the managed SteamCMD, the same way **Stage profile changes** does (see [Mods and content updates](Clusters.md#mods-and-content-updates)). Magnetar's companion mod is always pinned with them, also for a profile without mods or with crossplay enabled, because Magnetar adds it to every node.
-5. "Preparing identical plugins and canonical configuration": runs Magnetar's managed exporter on a disposable copy, without starting a game server. Plugins start with their SDK default settings.
-6. "Freezing the common runtime snapshot": copies DS, Content, Magnetar, Direct Transport and the common plugins into a pinned dependency snapshot. It leaves out what a server running from the installed DS writes itself: `DedicatedServer64/ProfileOptimization` (the .NET runtime's JIT profile) and `Content/Workshop`.
-7. "Verifying the pinned deployment installation", then "Converting a copy of the world": splits the world with the release's converter.
-8. "Packaging verified setup inputs": packs the split world, the installation and the staged mods for transfer.
-9. "Distributing verified files and generated credentials": generates the admin, join and per-Host executor credentials, installs them on each Host, sends `steamclient.so` to the Gateway Host, and transfers the installation, the world and the staged mods.
-10. "Preparing and activating the stopped cluster": every Host prepares the same revision and Quasar activates it stopped.
-11. "Ready to start": the Host has already reported the activated Gateway as stopped, so a start is accepted at once.
+2. "Provisioning Dedicated Server and Magnetar": installs or updates the managed runtime. An installed DS gets `app_update` as the **Dedicated Server update on launch** mode says (see [Updates](Updates.md#dedicated-server-updates)), and a failed update stops setup. Quasar also checks for a compatible cluster release during this stage. It downloads and selects the latest cluster release if the selected one cannot run on the installed PluginSdk. A release that names the game version it was built for (`spaceEngineersVersion` in `cli/deployment-capabilities.json`) must match the installed DS, or setup stops.
+3. Quasar prepares the source world, then stages the profile's Workshop mods. It resolves the mods' dependencies and downloads the current version of each mod with the managed SteamCMD, the same way **Stage profile changes** does (see [Mods and content updates](Clusters.md#mods-and-content-updates)). Magnetar's companion mod is always pinned with them, also for a profile without mods or with crossplay enabled, because Magnetar adds it to every node.
+4. "Preparing identical plugins and canonical configuration": runs Magnetar's managed exporter on a disposable copy, without starting a game server. Plugins start with their SDK default settings.
+5. "Freezing the common runtime snapshot": copies DS, Content, Magnetar, Direct Transport and the common plugins into a pinned dependency snapshot. It leaves out what a server running from the installed DS writes itself: `DedicatedServer64/ProfileOptimization` (the .NET runtime's JIT profile) and `Content/Workshop`.
+6. "Verifying the pinned deployment installation", then "Converting a copy of the world": splits the world with the release's converter.
+7. "Packaging verified setup inputs": packs the split world, the installation and the staged mods for transfer.
+8. "Distributing verified files and generated credentials": generates the admin, join and per-Host executor credentials, installs them on each Host, sends `steamclient.so` to the Gateway Host, and transfers the installation, the world and the staged mods.
+9. Each host prepares the stopped cluster and returns its deployment revision. The revisions must agree.
+10. Quasar activates the deployment and checks the host attachments. **Ready to start** confirms that the activated Gateway is stopped.
 
 Quasar generates all credentials. You do not set any environment variable for a guided cluster.
 

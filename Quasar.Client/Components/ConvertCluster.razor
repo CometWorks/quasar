@@ -45,11 +45,8 @@
     }
     @if (_busy)
     {
-        <section aria-label="Backing up and converting" aria-busy="true">
-            <strong>Backing up and converting</strong>
-            <p role="status" aria-live="polite">@(_status?.Phase ?? "Validating the source and destination before backup.")</p>
-            <QuasarProgress Label="Loading" Indeterminate="true" />
-        </section>
+        <StagedOperationProgress Title="Backing up and converting" Message="@(_status?.Phase ?? "Validating the source and destination before backup.")"
+            Stage="@(_status?.Stage ?? 0)" StageCount="@(_status?.StageCount ?? 0)" />
     }
     else if (_ready && !IsComplete)
     {
@@ -63,7 +60,12 @@
     { <QuasarButton Variant="QuasarVariant.Text" OnClick="NewConversion">Edit as a new conversion</QuasarButton> }
     @if (_status is not null)
     {
-        <p class="quasar-text quasar-type-body1 quasar-mt-3">@_status.Phase</p>
+        @if (!_busy && _status.Stage > 0)
+        {
+            <StagedOperationProgress Title="Conversion" Message="@_status.Phase" Stage="_status.Stage" StageCount="_status.StageCount"
+                Finished="true" Complete="@(_status.Destination is not null)" />
+        }
+        else if (!_busy) { <p>@_status.Phase</p> }
         <span class="quasar-text quasar-type-caption">Conversion ID: @_id</span>
         @if (_status.Error is not null) { <QuasarInlineNotice Severity="QuasarSeverity.Warning" Variant="QuasarInlineNoticeVariant.Text">@_status.Error</QuasarInlineNotice> }
         @if (_status.Destination is not null) { <QuasarButton Variant="QuasarVariant.Text" Href="@(_status.Destination?.TrimStart('/') is { Length: > 0 } destination ? destination : "./")">Review destination</QuasarButton> }
