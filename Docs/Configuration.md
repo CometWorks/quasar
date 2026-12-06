@@ -639,7 +639,9 @@ dropped instead of leaked.
 
 Invite the bot with both the `bot` and `applications.commands` OAuth scopes. It needs
 View Channel, Send Messages, Read Message History, Attach Files, and Embed Links in
-relay channels. It also needs Manage Channels to create faction channels.
+relay channels. It also needs Manage Channels to create faction channels, and Manage
+Roles to re-secure an existing faction channel's permission overwrites. The CometWorks
+bot's verification page adds the bot with exactly these permissions.
 
 Available guild slash commands:
 
