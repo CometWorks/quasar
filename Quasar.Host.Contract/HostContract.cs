@@ -112,6 +112,13 @@ public sealed record HostAttachmentSpec(
 public sealed record HostRollCandidate(string ClusterId, string ExpectedBundleManifestSha256,
     string? CandidateBundleManifestPath, string? CandidateBundleManifestSha256);
 
+/// <summary>SE-2097: makes the staged roll candidate the active bundle once the Gateway confirmed it. Nodes keep
+/// running; the Gateway keeps running from the bundle it was started from, which a roll never replaces.
+/// <paramref name="ExpectedBundleManifestSha256"/> fences the bundle that was active. Answers the new active
+/// deployment, also when it is replayed after the promotion.</summary>
+public sealed record HostRollPromotion(string ClusterId, string ExpectedBundleManifestSha256,
+    string CandidateBundleManifestSha256);
+
 /// <summary>What differs between the active bundle and the candidate on this Host. <paramref name="Components"/> names
 /// each changed component (<c>cluster</c>, <c>plugin:ID</c>, <c>gateway</c>); <paramref name="Refusals"/> lists what a
 /// roll cannot carry. A roll needs no refusal and one component over all Hosts. <paramref name="CandidateCompatibility"/>
