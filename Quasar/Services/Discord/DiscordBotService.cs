@@ -1,8 +1,12 @@
-using Discord;
-using Discord.Net.Rest;
-using Discord.Net.WebSockets;
-using Discord.WebSocket;
+using System.Net;
+using System.Net.WebSockets;
 using Quasar.Models;
+using SimpleDiscordNet;
+using SimpleDiscordNet.Context;
+using SimpleDiscordNet.Events;
+using SimpleDiscordNet.Gateway;
+using SimpleDiscordNet.Models;
+using SdnLogLevel = SimpleDiscordNet.Logging.LogLevel;
 
 namespace Quasar.Services.Discord;
 
@@ -26,23 +30,32 @@ public sealed class DiscordBotService : IHostedService, IDisposable
     private readonly ILogger<DiscordBotService> _logger;
     private readonly CancellationTokenSource _shutdown = new();
 
-    private DiscordSocketClient? _client;
+    private DiscordBot? _bot;
+    private DiscordMessenger? _messenger;
+    private IReadOnlyList<ApplicationCommandDefinition> _commands = [];
+    // Relay channels whose message queue Discord stopped, with Discord's status code. Cleared when the bot restarts.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<ulong, int> _refusedChannels = new();
     private CancellationTokenSource? _botLifetime;
     private int _disposed;
     private string _stateText = "Stopped";
     private string _lastError = string.Empty;
     private DiscordPresenceSnapshot? _lastPresence;
     private DateTimeOffset _nextPresenceUpdateUtc;
-    private bool _statusReady;
+    private bool _connected;
+    private DateTimeOffset? _connectedSinceUtc;
     private string _gatewayProblem = string.Empty;
     private DateTimeOffset? _disconnectedSinceUtc;
     private long _generation;
 
     internal const string TokenRejectedMessage =
         "Discord rejected the bot token. In the Discord Developer Portal, open the bot's application, choose Bot → Reset Token, and save the new token here.";
+    internal const string CredentialRejectedMessage =
+        "The CometWorks bot no longer accepts this panel's credential: its server was disconnected, moved to another panel, or its access was revoked. Connect a server again.";
     private static readonly TimeSpan MissingIntentsRetry = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan RefusedIntentsRetry = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan DisconnectedGrace = TimeSpan.FromMinutes(1);
+    // Guilds arrive after READY. Report a missing guild only once they have had time to.
+    private static readonly TimeSpan GuildArrivalGrace = TimeSpan.FromSeconds(15);
 
     public DiscordBotService(
         DiscordOptionsCatalog optionsCatalog,
@@ -78,6 +91,10 @@ public sealed class DiscordBotService : IHostedService, IDisposable
         _optionsCatalog.Changed += HandleOptionsChanged;
         _registry.Changed += HandleRegistryChanged;
         _supervisor.Changed += HandleSupervisorChanged;
+        // SimpleDiscordNet raises events statically; each handler ignores events from bots other than the current one.
+        DiscordEvents.Connected += HandleConnected;
+        DiscordEvents.Disconnected += HandleDisconnected;
+        DiscordEvents.MessageCreated += HandleMessageCreated;
         return TryRestartBotAsync(cancellationToken);
     }
 
@@ -86,8 +103,11 @@ public sealed class DiscordBotService : IHostedService, IDisposable
         _optionsCatalog.Changed -= HandleOptionsChanged;
         _registry.Changed -= HandleRegistryChanged;
         _supervisor.Changed -= HandleSupervisorChanged;
+        DiscordEvents.Connected -= HandleConnected;
+        DiscordEvents.Disconnected -= HandleDisconnected;
+        DiscordEvents.MessageCreated -= HandleMessageCreated;
         _shutdown.Cancel();
-        await StopBotCoreAsync(cancellationToken);
+        await StopBotCoreAsync();
         SetState("Stopped", string.Empty);
     }
 
@@ -113,53 +133,68 @@ public sealed class DiscordBotService : IHostedService, IDisposable
     public DiscordBotStatusSnapshot GetStatus()
     {
         var options = _optionsCatalog.GetOptions();
-        DiscordSocketClient? client;
+        bool running;
+        bool connected;
         string stateText;
         string lastError;
         string gatewayProblem;
         DateTimeOffset? disconnectedSince;
-        bool ready;
+        DateTimeOffset? connectedSince;
 
         lock (_sync)
         {
-            client = _client;
+            running = _bot is not null;
+            connected = _connected;
             stateText = _stateText;
             lastError = _lastError;
             gatewayProblem = _gatewayProblem;
             disconnectedSince = _disconnectedSinceUtc;
-            ready = _statusReady;
+            connectedSince = _connectedSinceUtc;
         }
 
-        bool connected = client?.ConnectionState == ConnectionState.Connected;
+        var now = DateTimeOffset.UtcNow;
         return new DiscordBotStatusSnapshot
         {
             Enabled = options.Enabled,
-            TokenConfigured = !string.IsNullOrWhiteSpace(options.BotToken),
+            TokenConfigured = !string.IsNullOrWhiteSpace(options.ActiveToken),
             GuildConfigured = options.GuildId != 0,
-            StateText = client is null ? stateText : client.ConnectionState.ToString(),
+            StateText = !running ? stateText : connected ? "Connected" : disconnectedSince is null ? "Connecting" : "Disconnected",
             LastError = lastError,
-            IsRunning = client is not null,
+            IsRunning = running,
             Connected = connected,
             Problems = options.Enabled
-                ? CollectProblems(lastError, gatewayProblem, client is not null, connected,
-                    connected && ready && options.GuildId != 0 && client!.GetGuild(options.GuildId) is null ? options.GuildId : null,
-                    disconnectedSince, DateTimeOffset.UtcNow)
+                ? CollectProblems(lastError, gatewayProblem, running, connected,
+                    connected && options.GuildId != 0 && now - connectedSince >= GuildArrivalGrace && DiscordContext.GetGuild(options.GuildId) is null
+                        ? options.GuildId : null,
+                    disconnectedSince, now, _refusedChannels, options.Mode)
                 : [],
         };
     }
 
     internal static string[] CollectProblems(string lastError, string gatewayProblem, bool running, bool connected, ulong? missingGuild,
-        DateTimeOffset? disconnectedSince, DateTimeOffset now)
+        DateTimeOffset? disconnectedSince, DateTimeOffset now, IReadOnlyDictionary<ulong, int>? refusedChannels = null,
+        DiscordBotMode mode = DiscordBotMode.OwnBot)
     {
         var problems = new List<string>();
         if (lastError.Length != 0) problems.Add(lastError);
         if (gatewayProblem.Length != 0 && gatewayProblem != lastError) problems.Add(gatewayProblem);
         if (missingGuild is { } guild)
-            problems.Add($"The bot is not a member of the Discord server {guild}. Invite it with the bot and applications.commands scopes, or check the Discord server ID.");
+            problems.Add(mode == DiscordBotMode.Managed
+                ? $"The CometWorks bot is not in the Discord server {guild}, or the server was moved to another panel. Connect a server again."
+                : $"The bot is not a member of the Discord server {guild}. Invite it with the bot and applications.commands scopes, or check the Discord server ID.");
         if (problems.Count == 0 && running && !connected && disconnectedSince is { } since && now - since >= DisconnectedGrace)
             problems.Add($"The bot has not been connected to Discord since {since.UtcDateTime:yyyy-MM-dd HH:mm} UTC. It keeps retrying. Console logs show why.");
+        foreach (var (channel, status) in (refusedChannels ?? new Dictionary<ulong, int>()).OrderBy(entry => entry.Key))
+            problems.Add(RefusedChannelMessage(channel, status));
         return problems.ToArray();
     }
+
+    internal static string RefusedChannelMessage(ulong channel, int status) => status switch
+    {
+        403 => $"Discord refused Quasar's messages in channel {channel}: the bot is missing View Channel, Send Messages or Attach Files there. Relayed lines for it are dropped. Fix the channel's permissions, then save the Discord settings to retry.",
+        404 => $"Discord channel {channel} no longer exists. Relayed lines for it are dropped. Change the channel ID in the server settings.",
+        _ => $"Relaying to Discord channel {channel} stopped after an error. Console logs show why. Save the Discord settings to retry.",
+    };
 
     /// <summary>The privileged intents the bot asks Discord for with these settings.</summary>
     internal static string[] RequestedPrivilegedIntents(DiscordOptions options) =>
@@ -191,9 +226,47 @@ public sealed class DiscordBotService : IHostedService, IDisposable
     internal static int? CloseCode(Exception? error)
     {
         for (var current = error; current is not null; current = current.InnerException)
-            if (current is global::Discord.Net.WebSocketClosedException closed)
-                return closed.CloseCode;
+            if (current is WebSocketException { NativeErrorCode: >= 4000 and < 5000 } closed)
+                return closed.NativeErrorCode;
         return null;
+    }
+
+    internal static DiscordIntents Intents(DiscordOptions options) =>
+        DiscordIntents.Guilds | DiscordIntents.GuildMessages | DiscordIntents.MessageContent
+        | (options.TrackMembers ? DiscordIntents.GuildMembers : 0);
+
+    /// <summary>The bot Quasar runs for these settings, the same in both modes: managed mode only logs in to Nebula's
+    /// host with the installation's credential instead of to Discord with a bot token. Guild data comes from the
+    /// gateway; nothing is preloaded.</summary>
+    internal static DiscordBot CreateBot(DiscordOptions options, Action<SimpleDiscordNet.Logging.LogMessage>? log = null) =>
+        DiscordBot.FromOptions(new DiscordBotOptions
+        {
+            Token = options.ActiveToken,
+            Server = options.GuildId != 0 ? options.GuildId : null,
+            ApiBaseUrl = options.Mode == DiscordBotMode.Managed ? options.ManagedUrl + "/api/v10" : null,
+            GatewayUrl = options.Mode == DiscordBotMode.Managed ? ManagedGatewayUrl(options.ManagedUrl) : null,
+            Intents = Intents(options),
+            PreloadGuilds = false,
+            PreloadChannels = false,
+            PreloadMembers = false,
+            AutoLoadFullGuildData = false,
+            UseProxy = options.UseProxy,
+            MessageQueue = DiscordMessenger.RelayQueue,
+            LogSink = log,
+            MinimumLogLevel = SdnLogLevel.Debug,
+        });
+
+    internal static string ManagedGatewayUrl(string managedUrl) =>
+        (managedUrl.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ? "ws://" + managedUrl[7..] : "wss://" + managedUrl[8..]) + "/gateway";
+
+    // Discord refused a relay channel's messages (403: no permission, 404: channel gone); its waiting lines are dropped.
+    private void HandleMessageQueueStopped(object? sender, SimpleDiscordNet.Messaging.MessageQueueStoppedEvent e)
+    {
+        lock (_sync)
+            if (!ReferenceEquals(sender, _bot)) return;
+        _logger.LogWarning("Discord stopped relaying to channel {ChannelId}: {Message}", e.ChannelId, e.Message);
+        _refusedChannels[e.ChannelId] = e.StatusCode;
+        Changed?.Invoke();
     }
 
     private void HandleOptionsChanged()
@@ -208,16 +281,14 @@ public sealed class DiscordBotService : IHostedService, IDisposable
         {
             try
             {
-                var client = GetClient();
-                var botLifetimeToken = GetBotLifetimeToken();
-                if (client is null || botLifetimeToken is null)
+                if (GetConnected() is not { } current)
                     return;
 
                 var options = _optionsCatalog.GetOptions();
-                await _chatRelayService.HandleChangedAsync(client, options, botLifetimeToken.Value);
-                await _deathRelayService.HandleChangedAsync(client, options, botLifetimeToken.Value);
-                await _simSpeedAlertService.HandleChangedAsync(client, options, botLifetimeToken.Value);
-                await UpdatePresenceAsync(client, botLifetimeToken.Value);
+                await _chatRelayService.HandleChangedAsync(current.Messenger, options, current.Token);
+                await _deathRelayService.HandleChangedAsync(current.Messenger, options, current.Token);
+                await _simSpeedAlertService.HandleChangedAsync(current.Messenger, options, current.Token);
+                await UpdatePresenceAsync(current.Messenger.Bot, current.Token);
             }
             catch (OperationCanceledException)
             {
@@ -236,12 +307,8 @@ public sealed class DiscordBotService : IHostedService, IDisposable
         {
             try
             {
-                var client = GetClient();
-                var botLifetimeToken = GetBotLifetimeToken();
-                if (client is null || botLifetimeToken is null)
-                    return;
-
-                await UpdatePresenceAsync(client, botLifetimeToken.Value);
+                if (GetConnected() is { } current)
+                    await UpdatePresenceAsync(current.Messenger.Bot, current.Token);
             }
             catch (OperationCanceledException)
             {
@@ -259,10 +326,10 @@ public sealed class DiscordBotService : IHostedService, IDisposable
         {
             lock (_sync)
             {
-                if (!_statusReady || _client is null || _botLifetime is null)
+                if (!_connected || _messenger is null || _botLifetime is null)
                     return;
 
-                _ = _statusRelayService.HandleChangedAsync(_client, _optionsCatalog.GetOptions(), _botLifetime.Token);
+                _ = _statusRelayService.HandleChangedAsync(_messenger, _optionsCatalog.GetOptions(), _botLifetime.Token);
             }
         }
         catch (Exception exception)
@@ -281,7 +348,7 @@ public sealed class DiscordBotService : IHostedService, IDisposable
                 return;
             // A newer start makes every retry scheduled before it obsolete.
             long generation = ++_generation;
-            await StopBotCoreAsync(cancellationToken);
+            await StopBotCoreAsync();
 
             var options = _optionsCatalog.GetOptions();
             if (!options.Enabled)
@@ -290,21 +357,19 @@ public sealed class DiscordBotService : IHostedService, IDisposable
                 return;
             }
 
-            if (string.IsNullOrWhiteSpace(options.BotToken) || options.GuildId == 0)
+            if (string.IsNullOrWhiteSpace(options.ActiveToken) || options.GuildId == 0)
             {
-                SetState("NotConfigured", "Bot token and guild ID required.");
+                SetState("NotConfigured", options.Mode == DiscordBotMode.Managed
+                    ? "Connect a Discord server to use the CometWorks bot."
+                    : "Bot token and guild ID required.");
                 return;
             }
 
-            var client = new DiscordSocketClient(CreateSocketConfig(options));
-
+            var bot = CreateBot(options, HandleLog);
+            var messenger = new DiscordMessenger(bot);
+            bot.MessageQueueStopped += HandleMessageQueueStopped;
+            _refusedChannels.Clear();
             var botLifetime = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token);
-            client.Log += HandleClientLogAsync;
-            client.MessageReceived += _commandRouter.HandleAsync;
-            client.InteractionCreated += _commandRouter.HandleInteractionAsync;
-            client.Ready += HandleClientReadyAsync;
-            client.Connected += () => HandleClientConnectedAsync(client);
-            client.Disconnected += error => HandleClientDisconnectedAsync(client, options, generation, error);
 
             try
             {
@@ -314,17 +379,24 @@ public sealed class DiscordBotService : IHostedService, IDisposable
 
                 lock (_sync)
                 {
-                    _client = client;
+                    _bot = bot;
+                    _messenger = messenger;
                     _botLifetime = botLifetime;
-                    _disconnectedSinceUtc = DateTimeOffset.UtcNow;
+                    _connected = false;
+                    _disconnectedSinceUtc = null;
                 }
 
-                await client.LoginAsync(TokenType.Bot, options.BotToken);
-                // Discord closes the gateway with 4014 when a requested privileged intent is off, and Discord.Net
+                // Discord closes the gateway with 4014 when a requested privileged intent is off, and the gateway
                 // then stops reconnecting. The application flags name the missing intents before that happens.
-                if (await MissingIntentsAsync(client, options, botLifetime.Token) is { Length: > 0 } missing)
+                // The CometWorks bot's intents are Nebula's to manage.
+                if (options.Mode == DiscordBotMode.OwnBot
+                    && await MissingIntentsAsync(bot, options, botLifetime.Token) is { Length: > 0 } missing)
                     throw new DiscordSetupException(MissingIntentsMessage(missing), "Missing intents", MissingIntentsRetry);
-                await client.StartAsync();
+
+                var commands = _commandRouter.CreateCommands(messenger);
+                commands.MapTo(bot, options.GuildId);
+                lock (_sync) _commands = commands.Definitions;
+                await bot.StartAsync(botLifetime.Token);
 
                 _chatRelayService.Reset();
                 _deathRelayService.Reset();
@@ -332,43 +404,28 @@ public sealed class DiscordBotService : IHostedService, IDisposable
                 _logRelayService.Reset();
                 _analyticsExportService.Reset();
 
-                await _logRelayService.StartAsync(client, options, botLifetime.Token);
-                await _analyticsExportService.StartAsync(client, options, botLifetime.Token);
-                await _chatRelayService.HandleChangedAsync(client, options, botLifetime.Token);
-                await _simSpeedAlertService.HandleChangedAsync(client, options, botLifetime.Token);
-                await UpdatePresenceAsync(client, botLifetime.Token);
+                await _logRelayService.StartAsync(messenger, options, botLifetime.Token);
+                await _analyticsExportService.StartAsync(messenger, options, botLifetime.Token);
 
                 _clusters.Reset();
-                _clusterPolling = PollClustersAsync(client, botLifetime.Token);
+                _clusterPolling = PollClustersAsync(messenger, botLifetime.Token);
                 SetState("Running", string.Empty);
             }
             catch (Exception exception)
             {
                 botLifetime.Cancel();
-                client.MessageReceived -= _commandRouter.HandleAsync;
-                client.InteractionCreated -= _commandRouter.HandleInteractionAsync;
-                client.Ready -= HandleClientReadyAsync;
-                client.Log -= HandleClientLogAsync;
-
                 lock (_sync)
                 {
-                    if (ReferenceEquals(_client, client))
+                    if (ReferenceEquals(_bot, bot))
                     {
-                        _client = null;
+                        _bot = null;
+                        _messenger = null;
                         _botLifetime = null;
+                        _connected = false;
                     }
                 }
 
-                try
-                {
-                    await client.StopAsync();
-                    await client.LogoutAsync();
-                }
-                catch
-                {
-                }
-
-                client.Dispose();
+                await DisposeBotAsync(bot);
                 botLifetime.Dispose();
 
                 if (exception is DiscordSetupException setup)
@@ -377,10 +434,10 @@ public sealed class DiscordBotService : IHostedService, IDisposable
                     SetState(setup.State, setup.Message);
                     ScheduleRetry(setup.RetryAfter, generation);
                 }
-                else if (exception is global::Discord.Net.HttpException { HttpCode: System.Net.HttpStatusCode.Unauthorized })
+                else if (exception is HttpRequestException { StatusCode: HttpStatusCode.Unauthorized })
                 {
-                    _logger.LogWarning("Discord bot not started: Discord rejected the bot token.");
-                    SetState("Faulted", TokenRejectedMessage);
+                    _logger.LogWarning("Discord bot not started: {Who} rejected the token.", options.Mode == DiscordBotMode.Managed ? "Nebula" : "Discord");
+                    SetState("Faulted", options.Mode == DiscordBotMode.Managed ? CredentialRejectedMessage : TokenRejectedMessage);
                 }
                 else
                 {
@@ -402,16 +459,22 @@ public sealed class DiscordBotService : IHostedService, IDisposable
     }
 
     /// <summary>The requested privileged intents the bot's application does not enable, or none when the check fails
-    /// (the gateway then reports a refusal itself).</summary>
-    private async Task<string[]> MissingIntentsAsync(DiscordSocketClient client, DiscordOptions options, CancellationToken token)
+    /// (the gateway then reports a refusal itself). A rejected token is thrown.</summary>
+    private async Task<string[]> MissingIntentsAsync(DiscordBot bot, DiscordOptions options, CancellationToken token)
     {
         try
         {
-            var application = await client.GetApplicationInfoAsync(new RequestOptions { CancelToken = token, Timeout = 10000, RetryMode = RetryMode.AlwaysFail });
-            return MissingIntents(application.Flags, options);
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(10));
+            var application = await bot.GetApplicationInfoAsync(timeout.Token);
+            return application is null ? [] : MissingIntents(application.Flags, options);
         }
-        catch (Exception error) when (error is global::Discord.Net.HttpException or global::Discord.Net.RateLimitedException or HttpRequestException or TimeoutException
-            || error is OperationCanceledException && !token.IsCancellationRequested)
+        catch (HttpRequestException error) when (error.StatusCode != HttpStatusCode.Unauthorized)
+        {
+            _logger.LogDebug(error, "Could not read the Discord application's intent settings.");
+            return [];
+        }
+        catch (OperationCanceledException error) when (!token.IsCancellationRequested)
         {
             _logger.LogDebug(error, "Could not read the Discord application's intent settings.");
             return [];
@@ -428,60 +491,99 @@ public sealed class DiscordBotService : IHostedService, IDisposable
             await TryRestartBotAsync(CancellationToken.None, generation);
     });
 
-    private Task HandleClientConnectedAsync(DiscordSocketClient client)
+    private void HandleConnected(object? sender, EventArgs e)
     {
+        DiscordMessenger? messenger;
+        IReadOnlyList<ApplicationCommandDefinition> commands;
+        CancellationToken token;
         lock (_sync)
         {
-            if (!ReferenceEquals(_client, client)) return Task.CompletedTask;
+            if (sender is null || !ReferenceEquals(_bot, sender) || _messenger is null || _botLifetime is null) return;
+            messenger = _messenger;
+            commands = _commands;
+            token = _botLifetime.Token;
+            _connected = true;
+            _connectedSinceUtc = DateTimeOffset.UtcNow;
             _disconnectedSinceUtc = null;
             _gatewayProblem = string.Empty;
+            _lastPresence = null;
+            _statusRelayService.Reset();
         }
+        HandleStatusChanged();
         Changed?.Invoke();
-        return Task.CompletedTask;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var options = _optionsCatalog.GetOptions();
+                await _chatRelayService.HandleChangedAsync(messenger, options, token);
+                await _simSpeedAlertService.HandleChangedAsync(messenger, options, token);
+                await UpdatePresenceAsync(messenger.Bot, token);
+                await messenger.Bot.SetGuildCommandsAsync(options.GuildId, commands, ct: token);
+                _logger.LogInformation("Registered Discord application commands.");
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+            }
+            catch (Exception exception)
+            {
+                _logger.LogWarning(exception, "Failed registering Discord application commands.");
+            }
+        }, CancellationToken.None);
     }
 
-    private Task HandleClientDisconnectedAsync(DiscordSocketClient client, DiscordOptions options, long generation, Exception? error)
+    private void HandleDisconnected(object? sender, Exception? error)
     {
         int? code = CloseCode(error);
+        long generation;
+        DiscordOptions options = _optionsCatalog.GetOptions();
         lock (_sync)
         {
-            if (!ReferenceEquals(_client, client)) return Task.CompletedTask;
+            if (sender is null || !ReferenceEquals(_bot, sender)) return;
+            generation = _generation;
+            _connected = false;
             _disconnectedSinceUtc ??= DateTimeOffset.UtcNow;
             if (code == 4014) _gatewayProblem = RefusedIntentsMessage(options);
-            else if (code == 4004) _gatewayProblem = TokenRejectedMessage;
+            else if (code == 4004) _gatewayProblem = options.Mode == DiscordBotMode.Managed ? CredentialRejectedMessage : TokenRejectedMessage;
         }
         if (code == 4014)
         {
-            // Discord.Net gives up after 4014; the intents may be switched on later.
+            // The gateway gives up after 4014; the intents may be switched on later.
             _logger.LogWarning("Discord refused the bot's privileged intents (close 4014). Retrying in {Minutes} minutes.", RefusedIntentsRetry.TotalMinutes);
             ScheduleRetry(RefusedIntentsRetry, generation);
         }
         Changed?.Invoke();
-        return Task.CompletedTask;
     }
 
-    internal static DiscordSocketConfig CreateSocketConfig(DiscordOptions options) => new()
+    private void HandleMessageCreated(object? sender, MessageCreateEvent message)
     {
-        GatewayIntents = GatewayIntents.Guilds | GatewayIntents.GuildMessages | GatewayIntents.MessageContent
-            | (options.TrackMembers ? GatewayIntents.GuildMembers : GatewayIntents.None),
-        RestClientProvider = DefaultRestClientProvider.Create(useProxy: options.UseProxy),
-        WebSocketProvider = DefaultWebSocketProvider.Create(options.UseProxy ? HttpClient.DefaultProxy : null),
-    };
+        DiscordMessenger? messenger;
+        lock (_sync)
+        {
+            if (sender is null || !ReferenceEquals(_bot, sender)) return;
+            messenger = _messenger;
+        }
+        if (messenger is not null)
+            _commandRouter.Handle(messenger, message);
+    }
 
-    private async Task StopBotCoreAsync(CancellationToken cancellationToken)
+    private async Task StopBotCoreAsync()
     {
-        DiscordSocketClient? client;
+        DiscordBot? bot;
         CancellationTokenSource? botLifetime;
 
         lock (_sync)
         {
-            client = _client;
+            bot = _bot;
             botLifetime = _botLifetime;
-            _client = null;
+            _bot = null;
+            _messenger = null;
             _botLifetime = null;
             _lastPresence = null;
             _nextPresenceUpdateUtc = DateTimeOffset.MinValue;
-            _statusReady = false;
+            _connected = false;
+            _connectedSinceUtc = null;
             _gatewayProblem = string.Empty;
             _disconnectedSinceUtc = null;
             _statusRelayService.Reset();
@@ -496,60 +598,53 @@ public sealed class DiscordBotService : IHostedService, IDisposable
         _logRelayService.Reset();
         _analyticsExportService.Reset();
 
-        if (client is null)
-        {
-            botLifetime?.Dispose();
-            return;
-        }
+        if (bot is not null)
+            await DisposeBotAsync(bot);
+        botLifetime?.Dispose();
+    }
 
-        client.MessageReceived -= _commandRouter.HandleAsync;
-        client.InteractionCreated -= _commandRouter.HandleInteractionAsync;
-        client.Ready -= HandleClientReadyAsync;
-        client.Log -= HandleClientLogAsync;
-
+    private async Task DisposeBotAsync(DiscordBot bot)
+    {
         try
         {
-            await client.StopAsync();
-            await client.LogoutAsync();
+            await bot.DisposeAsync();
         }
         catch (Exception exception)
         {
             _logger.LogDebug(exception, "Discord bot stop encountered an error.");
         }
-        finally
-        {
-            client.Dispose();
-            botLifetime?.Dispose();
-        }
     }
 
-    private async Task PollClustersAsync(DiscordSocketClient client, CancellationToken token)
+    private async Task PollClustersAsync(DiscordMessenger messenger, CancellationToken token)
     {
         try
         {
             using var timer = new PeriodicTimer(TimeSpan.FromSeconds(2));
             while (await timer.WaitForNextTickAsync(token))
             {
-                await _clusters.PollAsync(client, _optionsCatalog.GetOptions(), token);
-                await UpdatePresenceAsync(client, token);
+                await _clusters.PollAsync(messenger, _optionsCatalog.GetOptions(), token);
+                if (GetConnected() is not null)
+                    await UpdatePresenceAsync(messenger.Bot, token);
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception error) { _logger.LogError(error, "Discord cluster polling stopped."); }
     }
 
-    /// <summary>The connected client, or null while the bot is off.</summary>
-    internal DiscordSocketClient? CurrentClient => GetClient();
+    /// <summary>The messenger of the bot while it is connected to Discord, or null.</summary>
+    internal DiscordMessenger? ConnectedMessenger => GetConnected()?.Messenger;
 
     internal async Task<string?> GetUsernameAsync(ulong userId, CancellationToken token)
     {
-        if (CurrentClient is not { ConnectionState: ConnectionState.Connected } client) return null;
+        if (ConnectedMessenger is not { } messenger) return null;
         try
         {
-            var user = await client.Rest.GetUserAsync(userId, new RequestOptions { CancelToken = token, Timeout = 5000, RetryMode = RetryMode.AlwaysFail });
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(5));
+            var user = await messenger.Bot.GetUserAsync(userId, timeout.Token);
             return user?.Username;
         }
-        catch (Exception ex) when (ex is global::Discord.Net.HttpException or global::Discord.Net.RateLimitedException or HttpRequestException or TimeoutException or InvalidOperationException
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or ObjectDisposedException
             || ex is OperationCanceledException && !token.IsCancellationRequested)
         {
             _logger.LogDebug(ex, "Could not retrieve a linked Discord username.");
@@ -557,69 +652,39 @@ public sealed class DiscordBotService : IHostedService, IDisposable
         }
     }
 
-    private DiscordSocketClient? GetClient()
+    private (DiscordMessenger Messenger, CancellationToken Token)? GetConnected()
     {
         lock (_sync)
         {
-            return _client;
+            return _connected && _messenger is not null && _botLifetime is not null ? (_messenger, _botLifetime.Token) : null;
         }
     }
 
-    private CancellationToken? GetBotLifetimeToken()
+    private void HandleLog(SimpleDiscordNet.Logging.LogMessage message)
     {
-        lock (_sync)
-        {
-            return _botLifetime?.Token;
-        }
-    }
-
-    private Task HandleClientLogAsync(LogMessage message)
-    {
-        var level = message.Severity switch
-        {
-            LogSeverity.Critical => LogLevel.Critical,
-            LogSeverity.Error => LogLevel.Error,
-            LogSeverity.Warning => LogLevel.Warning,
-            LogSeverity.Info => LogLevel.Information,
-            LogSeverity.Verbose => LogLevel.Debug,
-            LogSeverity.Debug => LogLevel.Debug,
-            _ => LogLevel.Information,
-        };
-
-        _logger.Log(level, message.Exception, "Discord.Net {Source}: {Message}", message.Source, message.Message);
-        return Task.CompletedTask;
-    }
-
-    private async Task HandleClientReadyAsync()
-    {
-        lock (_sync)
-        {
-            _statusRelayService.Reset();
-            _statusReady = true;
-            HandleStatusChanged();
-        }
-
-        var client = GetClient();
-        if (client is null)
+        // Quasar asks for guild events only; the library's note about direct messages is expected.
+        if (message.Message.StartsWith("DirectMessages intent is not enabled", StringComparison.Ordinal))
             return;
 
-        try
+        var level = message.Level switch
         {
-            await _commandRouter.RegisterApplicationCommandsAsync(client);
-            _logger.LogInformation("Registered Discord application commands.");
-        }
-        catch (Exception exception)
-        {
-            _logger.LogWarning(exception, "Failed registering Discord application commands.");
-        }
+            SdnLogLevel.Critical => LogLevel.Critical,
+            SdnLogLevel.Error => LogLevel.Error,
+            SdnLogLevel.Warning => LogLevel.Warning,
+            SdnLogLevel.Information => LogLevel.Information,
+            _ => LogLevel.Debug,
+        };
+
+        _logger.Log(level, message.Exception, "SimpleDiscordNet: {Message}", message.Message);
     }
 
-    private async Task UpdatePresenceAsync(DiscordSocketClient client, CancellationToken cancellationToken)
+    private async Task UpdatePresenceAsync(DiscordBot bot, CancellationToken cancellationToken)
     {
         await _presenceGate.WaitAsync(cancellationToken);
         try
         {
-            if (DateTimeOffset.UtcNow < _nextPresenceUpdateUtc) return;
+            // The CometWorks bot's presence is shared by every panel, so a managed panel leaves it alone.
+            if (DateTimeOffset.UtcNow < _nextPresenceUpdateUtc || _optionsCatalog.GetOptions().Mode == DiscordBotMode.Managed) return;
             var presence = BuildPresenceSnapshot();
             lock (_sync)
             {
@@ -627,8 +692,8 @@ public sealed class DiscordBotService : IHostedService, IDisposable
                     return;
             }
 
-            await client.SetStatusAsync(presence.Status);
-            await client.SetGameAsync(presence.Activity, type: presence.ActivityType);
+            await bot.SetPresenceAsync(presence.Status,
+                presence.Activity is null ? null : [new BotActivity(presence.Activity, presence.ActivityType)]);
             _nextPresenceUpdateUtc = DateTimeOffset.UtcNow.AddSeconds(5);
 
             lock (_sync)
@@ -656,5 +721,4 @@ public sealed class DiscordBotService : IHostedService, IDisposable
         }
         Changed?.Invoke();
     }
-
 }

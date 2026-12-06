@@ -519,6 +519,38 @@ deep patch becomes suspect. Deep patch groups log failures and continue with the
 remaining profiler surface; entity call-site misses fall back to high-level
 timing only.
 
+## Discord bot: CometWorks bot or your own
+
+**Discord → Bot settings → Bot** chooses how Quasar reaches Discord. Both run the
+same bot code; the CometWorks bot only logs in to CometWorks' Nebula service at
+`https://bot.se-servers.net` with this panel's credential instead of to Discord
+with a bot token.
+
+- **CometWorks bot.** No Discord application, token or privileged intents to set
+  up. Choose **Connect a server**: Quasar opens a verification page where you sign
+  in with Discord and pick a server you own, or have Administrator or Manage
+  Server in. If the bot isn't in that server yet, the page links to adding it.
+  The bot checks your roles at that moment, connects the server and posts a
+  notice in the server's system channel. Quasar receives its credential and the
+  server within a few seconds. The credential is stored protected in
+  `discord-options.json`, like a bot token.
+- **Your own bot.** Create a Discord application, paste its bot token, turn on
+  its privileged intents and enter the server (guild) ID, as before.
+
+With the CometWorks bot:
+
+- A panel serves **one** Discord server. **Connect another server** moves it;
+  **Disconnect server** releases it. Removing the bot from the server also ends
+  the connection.
+- Connecting a server that another panel uses needs the server's owner or an
+  Administrator, and moves it: the other panel loses access at once.
+- The bot's name, avatar and status are shared by every panel, so the presence
+  settings apply only to your own bot. The bot can't send direct messages, and it
+  can act only in the connected server.
+- Plugins' slash commands, context menus, buttons and modals work as with your
+  own bot. A command with the same name as one of the CometWorks bot's own
+  commands is left out.
+
 ## Discord outbound proxy
 
 **Discord → Bot settings → Use system/environment proxy** is enabled by default,
@@ -540,6 +572,31 @@ to the Quasar container; on Windows, configure the native service environment. R
 settings. The proxy must allow HTTPS tunneling (CONNECT) and long-lived Discord
 gateway connections. This setting controls outbound Discord traffic; the Security
 page's trusted reverse proxies control inbound web requests separately.
+
+## Discord message limits
+
+Discord limits how fast a bot may call it: about 50 requests a second for the
+whole bot, and about 5 messages every 5 seconds in one channel. A bot that keeps
+going over them is slowed down, and one that collects too many refused requests
+is blocked for a while. Quasar stays well inside these limits:
+
+- **Relayed lines are batched.** Chat, death messages, player and server
+  notifications, and cluster status lines go into a queue per channel. Lines
+  that arrive within 2 seconds of each other share one message, up to 20 lines
+  or 2,000 characters. A burst of 100 chat lines costs a handful of messages.
+- **A backlog is capped.** If more than 500 lines are waiting for one channel,
+  the oldest are dropped, so a flood can't delay newer lines without end.
+- **Logs are one message per export.** The log export sends what is new since
+  the last export once per interval. When it doesn't fit in one message, it is
+  attached as a text file instead of being split over many messages.
+- **Commands always get an answer.** Replies to slash commands and buttons don't
+  wait behind relayed lines.
+- **Mentions never ping.** Relayed text can't ping `@everyone`, roles or users.
+
+When Discord refuses the messages for a channel (the bot lacks permission, or
+the channel was deleted), Quasar stops relaying to it, drops its waiting lines
+and shows a problem under **Discord → Bot settings**. Fix the channel, then save
+the Discord settings to retry.
 
 ## Discord chat privacy and slash commands
 

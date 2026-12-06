@@ -317,7 +317,7 @@ public sealed class ControlPlaneViewerTests : IDisposable
         var registry = Registered<AgentRegistry>(context);
         var supervisor = new DedicatedServerSupervisor(Registered<DedicatedServerCatalog>(context), registry, null!, null!, null!, new(), null!, NullLogger<DedicatedServerSupervisor>.Instance);
         context.Services.AddSingleton(supervisor);
-        var bridge = new DiscordClusterBridge(Registered<ClusterCatalog>(context), null!, null!, registry, null!, null!, NullLogger<DiscordClusterBridge>.Instance);
+        var bridge = new DiscordClusterBridge(Registered<ClusterCatalog>(context), null!, null!, registry, null!, NullLogger<DiscordClusterBridge>.Instance);
         context.Services.AddSingleton(new DiscordBotService(options, registry, supervisor, null!, null!, null!, null!, null!, null!, null!, NullLogger<DiscordBotService>.Instance, bridge));
         var page = context.Render<Quasar.Client.Components.DiscordView>();
         Assert.Contains("12345", page.Markup);

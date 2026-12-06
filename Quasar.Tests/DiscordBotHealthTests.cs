@@ -1,5 +1,5 @@
 using System.Net.WebSockets;
-using Discord;
+using SimpleDiscordNet.Models;
 using Quasar.Services.Discord;
 using Quasar.Services.Plugins;
 using Xunit;
@@ -36,10 +36,9 @@ public sealed class DiscordBotHealthTests
     [Fact]
     public void CloseCodeIsFoundInsideTheWrappedGatewayError()
     {
-        // Discord.Net wraps the gateway close in a WebSocketException before raising Disconnected.
-        var error = new WebSocketException(WebSocketError.ConnectionClosedPrematurely, "WebSocket connection was closed",
-            new global::Discord.Net.WebSocketClosedException(4014, "Disallowed intent(s)."));
-        Assert.Equal(4014, DiscordBotService.CloseCode(error));
+        // SimpleDiscordNet reports the close code as the WebSocketException's native error code.
+        Assert.Equal(4014, DiscordBotService.CloseCode(new WebSocketException(4014, "Close: 4014 - Disallowed intent(s).")));
+        Assert.Equal(4004, DiscordBotService.CloseCode(new InvalidOperationException("wrapped", new WebSocketException(4004, "Close: 4004"))));
         Assert.Null(DiscordBotService.CloseCode(new WebSocketException("closed")));
         Assert.Null(DiscordBotService.CloseCode(null));
     }
@@ -53,6 +52,9 @@ public sealed class DiscordBotHealthTests
 
         string refused = DiscordBotService.RefusedIntentsMessage(new());
         Assert.Equal([refused], DiscordBotService.CollectProblems("", refused, true, false, null, Now.AddHours(-1), Now));
+        Assert.Equal(
+            [DiscordBotService.RefusedChannelMessage(5, 403), DiscordBotService.RefusedChannelMessage(9, 404)],
+            DiscordBotService.CollectProblems("", "", true, true, null, null, Now, new Dictionary<ulong, int> { [9] = 404, [5] = 403 }));
 
         string[] guild = DiscordBotService.CollectProblems("", "", true, true, 42UL, null, Now);
         Assert.Contains("not a member of the Discord server 42", Assert.Single(guild));

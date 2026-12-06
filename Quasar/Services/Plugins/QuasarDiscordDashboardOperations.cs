@@ -29,6 +29,7 @@ internal static class QuasarDiscordDashboardOperations
             var status = scope.GetRequiredService<DiscordBotService>().GetStatus();
             var options = scope.GetRequiredService<DiscordOptionsCatalog>().GetOptions();
             options.BotToken = "";
+            options.ManagedCredential = "";
             if (!editor) status = new() { Enabled = status.Enabled, IsRunning = status.IsRunning, StateText = status.StateText, Connected = status.Connected };
             var targets = scope.GetRequiredService<DedicatedServerCatalog>().GetServers().Select(s => new DiscordTarget(s.UniqueName, s.UniqueName, s.DisplayName, false))
                 .Concat(scope.GetRequiredService<ClusterCatalog>().GetClusters().Where(c => caller.User.CanQueryCluster(c.UniqueName))
@@ -45,9 +46,35 @@ internal static class QuasarDiscordDashboardOperations
             if (options.Servers.Any(s => s.IsCluster && !caller.User.CanQueryCluster(s.UniqueName))) throw new QuasarOperationException(403, "Cluster access denied.");
             options.Servers.AddRange(saved.Servers.Where(s => s.IsCluster && !caller.User.CanQueryCluster(s.UniqueName)));
             options.BotToken = input.ClearToken ? "" : string.IsNullOrWhiteSpace(input.BotToken) ? saved.BotToken : input.BotToken;
+            // Only a verification sets the managed credential and server.
+            options.ManagedCredential = saved.ManagedCredential;
+            options.ManagedGuildId = saved.ManagedGuildId;
+            options.ManagedGuildName = saved.ManagedGuildName;
             await store.SaveAsync(options, ct);
             return true;
         }, Change with { Description = "Saves Discord integration settings." });
+        services.AddQuasarOperation<DiscordManagedConnect, string>(PluginId, "discord.managed.connect", manage, async (caller, input, ct) =>
+        {
+            var name = input.PanelName?.Trim() ?? "";
+            if (name.Length is 0 or > 100 || name.Any(char.IsControl)) throw new QuasarOperationException(400, "Use a panel name of 1–100 visible characters.");
+            try { return await caller.Services.GetRequiredService<DiscordManagedConnection>().StartAsync(name, ct); }
+            catch (Exception error) when (error is HttpRequestException or InvalidOperationException or TaskCanceledException or System.Text.Json.JsonException)
+            {
+                throw new QuasarOperationException(502, "The CometWorks bot service could not start a verification: " + error.Message);
+            }
+        }, Change with { Description = "Starts connecting a Discord server through the CometWorks bot and returns the verification link." });
+        services.AddQuasarOperation<EmptyRequest, DiscordManagedState>(PluginId, "discord.managed.state", manage, (caller, _, _) =>
+            Task.FromResult(caller.Services.GetRequiredService<DiscordManagedConnection>().State),
+            Read with { Description = "Returns the Discord server verification in progress." });
+        services.AddQuasarOperation<EmptyRequest, bool>(PluginId, "discord.managed.disconnect", manage, async (caller, _, ct) =>
+        {
+            try { await caller.Services.GetRequiredService<DiscordManagedConnection>().DisconnectAsync(ct); }
+            catch (Exception error) when (error is HttpRequestException or InvalidOperationException or TaskCanceledException)
+            {
+                throw new QuasarOperationException(502, "The CometWorks bot service could not disconnect the server: " + error.Message);
+            }
+            return true;
+        }, Change with { Description = "Disconnects the Discord server from the CometWorks bot." });
         services.AddQuasarOperation<DiscordPresenceOptions, DiscordPresencePreview>(PluginId, "discord.presence.preview", manage, (caller, input, _) =>
         {
             var preview = caller.Services.GetRequiredService<DiscordBotService>().PreviewPresence(input);

@@ -343,7 +343,6 @@ public class Program
             builder.Services.AddHostedService(serviceProvider => serviceProvider.GetRequiredService<DedicatedServerSupervisor>());
             builder.Services.AddHostedService<WebServiceManifestHostedService>();
             builder.Services.AddSingleton<DiscordOptionsCatalog>();
-            builder.Services.AddSingleton<DiscordRateLimiter>();
             builder.Services.AddSingleton<DeathMessagesCatalog>();
             builder.Services.AddSingleton<DiscordClusterBridge>();
             builder.Services.AddSingleton<DiscordCommandDispatcher>();
@@ -355,6 +354,7 @@ public class Program
             builder.Services.AddSingleton<DiscordLogRelayService>();
             builder.Services.AddSingleton<Quasar.Plugin.Abstractions.Discord.IQuasarDiscordChannels, QuasarDiscordChannels>();
             builder.Services.AddSingleton<DiscordAnalyticsExportService>();
+            builder.Services.AddSingleton<DiscordManagedConnection>();
             builder.Services.AddSingleton<DiscordBotService>();
             builder.Services.AddHostedService(serviceProvider => serviceProvider.GetRequiredService<DiscordBotService>());
             builder.Services.AddSingleton<QuasarShutdownService>();

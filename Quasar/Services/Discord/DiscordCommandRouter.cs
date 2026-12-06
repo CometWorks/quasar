@@ -1,8 +1,12 @@
-using Discord;
-using Discord.WebSocket;
 using Quasar.Plugin.Abstractions.Commands;
 using Quasar.Plugin.Abstractions.Discord;
 using Quasar.Services.Players;
+using SimpleDiscordNet;
+using SimpleDiscordNet.Commands;
+using SimpleDiscordNet.Context;
+using SimpleDiscordNet.Entities;
+using SimpleDiscordNet.Extensions;
+using SimpleDiscordNet.Models;
 
 namespace Quasar.Services.Discord;
 
@@ -10,6 +14,8 @@ public sealed class DiscordCommandRouter
 {
     private const string WhisperCommandName = "whisper";
     private const string FactionChannelCommandName = "faction-channel";
+    private const int StringOption = 3;
+    private const string AdministratorPermission = "8";
     private readonly DiscordOptionsCatalog _optionsCatalog;
     private readonly DiscordCommandDispatcher _dispatcher;
     private readonly QuasarChatCommands _requests;
@@ -39,7 +45,7 @@ public sealed class DiscordCommandRouter
         _pluginInteractions = new DiscordPluginInteractions(requests.Commands, pluginCommands, pluginInteractionHandlers, logger);
     }
 
-    public Task HandleAsync(SocketMessage message)
+    public void Handle(DiscordMessenger discord, MessageCreateEvent message)
     {
         // Keep arrival order (especially start/stop) without making the gateway
         // wait for lifecycle operations or agent replies. The handler logs failures.
@@ -49,31 +55,31 @@ public sealed class DiscordCommandRouter
             _messageTask = Task.Run(async () =>
             {
                 await previous;
-                await HandleMessageAsync(message);
+                await HandleMessageAsync(discord, message);
             });
         }
-        return Task.CompletedTask;
     }
 
-    private async Task HandleMessageAsync(SocketMessage message)
+    private async Task HandleMessageAsync(DiscordMessenger discord, MessageCreateEvent message)
     {
         try
         {
-            if (message.Source != MessageSource.User ||
-                message.Author.IsBot ||
-                string.IsNullOrWhiteSpace(message.Content))
+            if (message.Author.IsBot || string.IsNullOrWhiteSpace(message.Content))
                 return;
 
-            if (message.Channel is not SocketGuildChannel guildChannel)
-                return;
-
+            var guildId = message.Guild?.Id ?? message.Channel.Guild_Id;
+            var channelId = message.Channel.Id;
             var options = _optionsCatalog.GetOptions();
-            if (!options.Enabled || options.GuildId == 0 || guildChannel.Guild.Id != options.GuildId)
+            if (!options.Enabled || options.GuildId == 0 || guildId != options.GuildId)
                 return;
+
+            var command = new DiscordCommandMessage(message.Id, channelId, message.Author.Id, message.Author.Username,
+                reply => discord.SendAsync(channelId, reply, _lifetime.ApplicationStopping));
+            Task<bool> IsAdministratorAsync() => DiscordCommandRouter.IsAdministratorAsync(discord.Bot, options.GuildId, message.Author.Id, _lifetime.ApplicationStopping);
 
             foreach (var serverOptions in options.Servers)
             {
-                if (serverOptions.CommandChannelId != guildChannel.Id || string.IsNullOrWhiteSpace(serverOptions.CommandPrefix))
+                if (serverOptions.CommandChannelId != channelId || string.IsNullOrWhiteSpace(serverOptions.CommandPrefix))
                     continue;
 
                 if (!message.Content.StartsWith(serverOptions.CommandPrefix, StringComparison.OrdinalIgnoreCase))
@@ -82,35 +88,34 @@ public sealed class DiscordCommandRouter
                 var remainder = message.Content[serverOptions.CommandPrefix.Length..].Trim();
                 if (string.IsNullOrWhiteSpace(remainder))
                 {
-                    await _dispatcher.DispatchAsync(serverOptions, "help", string.Empty, message);
+                    await _dispatcher.DispatchAsync(serverOptions, "help", string.Empty, command);
                     return;
                 }
 
                 var tokens = remainder.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
                 var verb = tokens[0].ToLowerInvariant();
                 var args = tokens.Length > 1 ? tokens[1] : string.Empty;
-                if (verb is not ("chat" or "status" or "help") &&
-                    (message.Author is not SocketGuildUser administrator || !administrator.GuildPermissions.Administrator))
+                if (verb is not ("chat" or "status" or "help") && !await IsAdministratorAsync())
                 {
-                    await message.Channel.SendMessageAsync("Discord Administrator permission required.", allowedMentions: AllowedMentions.None);
+                    await command.ReplyAsync(DiscordMessenger.Text("Discord Administrator permission required."));
                     return;
                 }
-                await _dispatcher.DispatchAsync(serverOptions, verb, args, message);
+                await _dispatcher.DispatchAsync(serverOptions, verb, args, command);
                 return;
             }
 
             foreach (var serverOptions in options.Servers)
             {
-                var factionChannel = ResolveFactionBinding(serverOptions, guildChannel.Id);
+                var factionChannel = ResolveFactionBinding(serverOptions, channelId);
                 if (!serverOptions.EnableChatRelay || factionChannel is null)
                     continue;
 
-                if (message.Author is not SocketGuildUser user || !user.GuildPermissions.Administrator)
+                if (!await IsAdministratorAsync())
                 {
                     _logger.LogWarning(
                         "Ignored Discord faction chat from non-administrator {UserId} in channel {ChannelId}",
                         message.Author.Id,
-                        guildChannel.Id);
+                        channelId);
                     return;
                 }
 
@@ -118,19 +123,19 @@ public sealed class DiscordCommandRouter
                     serverOptions,
                     factionChannel.FactionTag,
                     message.Content,
-                    message);
+                    command);
                 return;
             }
 
             foreach (var serverOptions in options.Servers)
             {
                 if (!serverOptions.EnableChatRelay ||
-                    serverOptions.ChatRelayChannelId != guildChannel.Id)
+                    serverOptions.ChatRelayChannelId != channelId)
                 {
                     continue;
                 }
 
-                await _dispatcher.RelayChatAsync(serverOptions, message.Content, message);
+                await _dispatcher.RelayChatAsync(serverOptions, message.Content, command);
                 return;
             }
 
@@ -141,108 +146,105 @@ public sealed class DiscordCommandRouter
         }
     }
 
-    public async Task RegisterApplicationCommandsAsync(DiscordSocketClient client)
+    /// <summary>Whether the member has Discord's Administrator permission: the owner, or a role (including @everyone)
+    /// granting it. Roles come from Discord, not the cache, so a removed role takes effect at once.</summary>
+    internal static async Task<bool> IsAdministratorAsync(DiscordBot bot, ulong guildId, ulong userId, CancellationToken token)
     {
-        var options = _optionsCatalog.GetOptions();
-        var guild = client.GetGuild(options.GuildId)
-            ?? throw new InvalidOperationException($"Discord guild {options.GuildId} is unavailable.");
+        if (DiscordContext.GetGuild(guildId) is not { } guild)
+            return false;
+        if (guild.Owner_Id == userId)
+            return true;
+        var member = await bot.GetGuildMemberAsync(guildId, userId, token, useCache: false);
+        return member is not null && IsAdministrator(guild, member.Roles);
+    }
 
-        var whisper = new SlashCommandBuilder()
-            .WithName(WhisperCommandName)
-            .WithDescription("Whisper to an online Space Engineers player.")
-            .WithContextTypes(InteractionContextType.Guild)
-            .AddOption("server", ApplicationCommandOptionType.String, "Server name, or cluster:<name>", isRequired: true)
-            .AddOption("user", ApplicationCommandOptionType.String, "Online player name or Steam ID", isRequired: true)
-            .AddOption("message", ApplicationCommandOptionType.String, "Whisper text", isRequired: true);
+    internal static bool IsAdministrator(DiscordGuild guild, IReadOnlyCollection<ulong> roles) =>
+        (guild.Roles ?? []).Any(role => role.IsAdministrator && (role.Id == guild.Id || roles.Contains(role.Id)));
 
-        var factionChannel = new SlashCommandBuilder()
-            .WithName(FactionChannelCommandName)
-            .WithDescription("Create an admin-only Discord channel for a game faction.")
-            .WithContextTypes(InteractionContextType.Guild)
-            .WithDefaultMemberPermissions(GuildPermission.Administrator)
-            .AddOption("server", ApplicationCommandOptionType.String, "Server name, or cluster:<name>", isRequired: true)
-            .AddOption("faction", ApplicationCommandOptionType.String, "Space Engineers faction tag", isRequired: true);
+    private static ApplicationCommandDefinition Slash(string name, string description, params (string Name, string Description)[] options) => new()
+    {
+        name = name,
+        type = 1,
+        description = description,
+        contexts = [0],
+        options = options.Length == 0 ? null : options.Select(option => new ApplicationCommandDefinition
+        {
+            name = option.Name,
+            description = option.Description,
+            type = StringOption,
+            required = true,
+        }).ToArray(),
+    };
 
-        var authorize = new SlashCommandBuilder()
-            .WithName("authorize")
-            .WithDescription("Link Steam and Discord and authorize access to a game server.")
-            .WithContextTypes(InteractionContextType.Guild)
-            .AddOption("server", ApplicationCommandOptionType.String, "Game server or cluster name", isRequired: true);
-        var unlink = new SlashCommandBuilder()
-            .WithName("unlink-accounts")
-            .WithDescription("Unlink your Steam account and revoke its linked server access.")
-            .WithContextTypes(InteractionContextType.Guild);
-        List<ApplicationCommandProperties> commands = [whisper.Build(), factionChannel.Build(), authorize.Build(), unlink.Build()];
+    /// <summary>Every command and component Quasar handles for this bot: the built-in ones, chat commands from plugins,
+    /// and Discord commands and handlers from plugins.</summary>
+    internal DiscordCommandMap CreateCommands(DiscordMessenger discord)
+    {
+        var stopping = _lifetime.ApplicationStopping;
+        var manifest = new DiscordCommandMap();
+        DiscordCommandMap.Handler Handler(Func<InteractionContext, DiscordOptions, Task> handle) =>
+            (context, _) => Guard(context) ? new ValueTask(RunAsync(context, handle)) : ValueTask.CompletedTask;
+
+        manifest.AddCommand(Slash(WhisperCommandName, "Whisper to an online Space Engineers player.",
+            ("server", "Server name, or cluster:<name>"), ("user", "Online player name or Steam ID"), ("message", "Whisper text")),
+            Handler(HandleWhisperAsync));
+        var factionChannel = Slash(FactionChannelCommandName, "Create an admin-only Discord channel for a game faction.",
+            ("server", "Server name, or cluster:<name>"), ("faction", "Space Engineers faction tag"));
+        factionChannel.default_member_permissions = AdministratorPermission;
+        manifest.AddCommand(factionChannel, Handler((context, options) => HandleFactionChannelAsync(discord, context, options)));
+        manifest.AddCommand(Slash("authorize", "Link Steam and Discord and authorize access to a game server.",
+            ("server", "Game server or cluster name")), Handler(HandlePlayerAccountAsync));
+        manifest.AddCommand(Slash("unlink-accounts", "Unlink your Steam account and revoke its linked server access."),
+            Handler(HandlePlayerAccountAsync));
         // Chat commands are registered alongside Discord-specific plugin commands.
         foreach (var command in _requests.Commands)
-            commands.Add(new SlashCommandBuilder()
-                .WithName(command.Name)
-                .WithDescription(QuasarChatCommands.Short(command.Description))
-                .WithContextTypes(InteractionContextType.Guild)
-                .AddOption(command.ArgumentName, ApplicationCommandOptionType.String,
-                    QuasarChatCommands.Short(command.ArgumentDescription), isRequired: true)
-                .Build());
+            manifest.AddCommand(Slash(command.Name, QuasarChatCommands.Short(command.Description),
+                    (command.ArgumentName, QuasarChatCommands.Short(command.ArgumentDescription))),
+                Handler((context, _) => HandlePluginCommandAsync(context, command)));
 
-        commands.AddRange(_pluginInteractions.Definitions);
-        await guild.BulkOverwriteApplicationCommandAsync(commands.ToArray());
+        _pluginInteractions.AddTo(manifest, Guard, stopping);
+        return manifest;
     }
 
-    public Task HandleInteractionAsync(SocketInteraction interaction)
+    // Only the configured guild is served. Commands are only registered there, so anything else is stale.
+    private bool Guard(InteractionContext context)
     {
         var options = _optionsCatalog.GetOptions();
-        if (!options.Enabled || options.GuildId == 0 || interaction.GuildId != options.GuildId)
-            return Task.CompletedTask;
-
-        if (interaction is SocketSlashCommand command)
-            return HandleSlashCommandAsync(command, options);
-
-        _ = _pluginInteractions.DispatchAsync(interaction, _lifetime.ApplicationStopping);
-        return Task.CompletedTask;
+        return options.Enabled && options.GuildId != 0 && context.GuildId == options.GuildId.ToString();
     }
 
-    private async Task HandleSlashCommandAsync(SocketSlashCommand command, DiscordOptions options)
+    private async Task RunAsync(InteractionContext context, Func<InteractionContext, DiscordOptions, Task> handle)
     {
         try
         {
-            switch (command.Data.Name)
-            {
-                case WhisperCommandName:
-                    await HandleWhisperAsync(command, options);
-                    break;
-                case FactionChannelCommandName:
-                    await HandleFactionChannelAsync(command, options);
-                    break;
-                case "authorize":
-                case "unlink-accounts":
-                    if (command.User.IsBot || command.GuildId is not { } guild) return;
-                    await command.DeferAsync(ephemeral: true);
-                    // The browser handoff can take minutes. Release the Discord gateway callback.
-                    _ = CompletePlayerAccountCommandAsync(command, guild);
-                    break;
-                default:
-                    if (_requests.Commands.FirstOrDefault(info => info.Name == command.Data.Name) is { } plugin)
-                        await HandlePluginCommandAsync(command, plugin);
-                    else
-                        _ = _pluginInteractions.DispatchAsync(command, _lifetime.ApplicationStopping);
-                    break;
-            }
+            await handle(context, _optionsCatalog.GetOptions());
         }
         catch (Exception exception)
         {
-            _logger.LogWarning(exception, "Discord slash command {CommandName} failed", command.Data.Name);
-            if (command.HasResponded)
+            _logger.LogWarning(exception, "Discord slash command {CommandName} failed", context.Command?.Name);
+            try
             {
-                await command.ModifyOriginalResponseAsync(properties => properties.Content = $"Error: {exception.Message}");
+                // After a deferral this is the follow-up that replaces "thinking…"; otherwise it is a private reply.
+                await context.RespondAsync(DiscordMessenger.Text($"Error: {exception.Message}"), ephemeral: true);
             }
-            else
+            catch (Exception responseError)
             {
-                await command.RespondAsync($"Error: {exception.Message}", ephemeral: true);
+                _logger.LogDebug(responseError, "Could not report a Discord command failure.");
             }
         }
     }
 
-    private async Task CompletePlayerAccountCommandAsync(SocketSlashCommand command, ulong guild)
+    private Task HandlePlayerAccountAsync(InteractionContext context, DiscordOptions options)
     {
+        if (context.User is not { IsBot: false } user || context.GuildId is null)
+            return Task.CompletedTask;
+        // The browser handoff can take minutes, so it runs off the interaction handler.
+        return CompletePlayerAccountCommandAsync(context, ulong.Parse(context.GuildId), user.Id);
+    }
+
+    private async Task CompletePlayerAccountCommandAsync(InteractionContext context, ulong guild, ulong user)
+    {
+        await context.DeferAsync(ephemeral: true);
         var token = _lifetime.ApplicationStopping;
         try
         {
@@ -251,15 +253,15 @@ public sealed class DiscordCommandRouter
             string message;
             try
             {
-                message = command.Data.Name == "unlink-accounts"
-                    ? await authorization.UnlinkAsync(guild, command.User.Id, token)
-                    : await authorization.AuthorizeAsync(guild, (command.Channel as SocketGuildChannel)?.Guild.Name ?? "your Discord server",
-                        command.User.Id, GetOption(command, "server").Trim(),
-                        url => command.ModifyOriginalResponseAsync(properties =>
-                            properties.Content = $"[Verify Steam and Discord]({url.AbsoluteUri}) within five minutes. This message will update when Quasar checks your access."), token);
+                message = context.Command?.Name == "unlink-accounts"
+                    ? await authorization.UnlinkAsync(guild, user, token)
+                    : await authorization.AuthorizeAsync(guild, context.Guild?.Name ?? "your Discord server",
+                        user, GetOption(context, "server"),
+                        url => context.EditOriginalResponseAsync(DiscordMessenger.Text(
+                            $"[Verify Steam and Discord]({url.AbsoluteUri}) within five minutes. This message will update when Quasar checks your access.")), token);
             }
             catch (InvalidOperationException error) { message = error.Message; }
-            await command.ModifyOriginalResponseAsync(properties => properties.Content = message);
+            await context.EditOriginalResponseAsync(DiscordMessenger.Text(message));
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception error)
@@ -267,8 +269,7 @@ public sealed class DiscordCommandRouter
             _logger.LogWarning(error, "Discord player account command failed");
             try
             {
-                await command.ModifyOriginalResponseAsync(properties =>
-                    properties.Content = "The account request could not finish. Try the command again shortly.");
+                await context.EditOriginalResponseAsync(DiscordMessenger.Text("The account request could not finish. Try the command again shortly."));
             }
             catch (Exception responseError)
             {
@@ -277,40 +278,38 @@ public sealed class DiscordCommandRouter
         }
     }
 
-    private async Task HandleWhisperAsync(SocketSlashCommand command, DiscordOptions options)
+    private async Task HandleWhisperAsync(InteractionContext context, DiscordOptions options)
     {
-        await command.DeferAsync(ephemeral: true);
+        await context.DeferAsync(ephemeral: true);
 
-        var server = ResolveServer(options, GetOption(command, "server"));
-        if (!IsBridgeChannel(server, command.ChannelId))
+        var server = ResolveServer(options, GetOption(context, "server"));
+        if (!IsBridgeChannel(server, ulong.TryParse(context.ChannelId, out var channelId) ? channelId : null))
             throw new InvalidOperationException("Use /whisper in a channel configured for that server's Discord bridge.");
 
-        var recipient = GetOption(command, "user");
-        var message = GetOption(command, "message");
-        var author = command.User is SocketGuildUser guildUser
-            ? guildUser.DisplayName
-            : command.User.GlobalName ?? command.User.Username;
+        var recipient = GetOption(context, "user");
+        var message = GetOption(context, "message");
+        var author = context.Member?.DisplayName ?? context.User?.DisplayName ?? "Discord user";
 
         await _dispatcher.SendWhisperAsync(server, recipient, message, author);
-        await command.ModifyOriginalResponseAsync(properties => properties.Content = $"Whisper sent to {recipient}.");
+        await context.EditOriginalResponseAsync(DiscordMessenger.Text($"Whisper sent to {recipient}."));
     }
 
     // Player commands answer privately (ephemeral); admin commands answer in the channel. The answer can take
-    // minutes, so it runs off the gateway's event handler.
-    private async Task HandlePluginCommandAsync(SocketSlashCommand command, QuasarChatCommandInfo plugin)
+    // minutes, so it runs off the interaction handler.
+    private async Task HandlePluginCommandAsync(InteractionContext context, QuasarChatCommandInfo plugin)
     {
         var ephemeral = plugin.Scope == QuasarChatCommandScope.Player;
-        await command.DeferAsync(ephemeral: ephemeral);
-        var text = GetOption(command, plugin.ArgumentName);
+        await context.DeferAsync(ephemeral: ephemeral);
+        var text = GetOption(context, plugin.ArgumentName);
         var responded = 0;
         async Task ReplyAsync(string reply, CancellationToken token)
         {
             foreach (var part in QuasarTextSplitter.Split(reply, QuasarTextSplitter.DiscordLength, QuasarTextSplitter.MaxDiscordMessages))
             {
                 if (Interlocked.Exchange(ref responded, 1) == 0)
-                    await command.ModifyOriginalResponseAsync(properties => properties.Content = part);
+                    await context.EditOriginalResponseAsync(DiscordMessenger.Text(part), CancellationToken.None);
                 else
-                    await command.FollowupAsync(part, ephemeral: ephemeral, allowedMentions: AllowedMentions.None);
+                    await context.FollowupAsync(DiscordMessenger.Text(part), ephemeral, CancellationToken.None);
             }
         }
 
@@ -318,57 +317,58 @@ public sealed class DiscordCommandRouter
         {
             try
             {
-                await _requests.HandleDiscordAsync(plugin.Name, command.User.Id.ToString(),
-                    command.ChannelId?.ToString() ?? string.Empty, text, ReplyAsync, _lifetime.ApplicationStopping);
+                await _requests.HandleDiscordAsync(plugin.Name, context.User?.Id.ToString() ?? string.Empty,
+                    context.ChannelId ?? string.Empty, text, ReplyAsync, _lifetime.ApplicationStopping);
                 if (Volatile.Read(ref responded) == 0)
-                    await command.DeleteOriginalResponseAsync();
+                    await context.DeleteOriginalResponseAsync();
             }
             catch (Exception exception)
             {
-                _logger.LogWarning(exception, "Discord /{CommandName} failed", command.Data.Name);
+                _logger.LogWarning(exception, "Discord /{CommandName} failed", plugin.Name);
                 try { await ReplyAsync("The command failed: " + exception.Message, CancellationToken.None); }
                 catch (Exception) { }
             }
         });
     }
 
-    private async Task HandleFactionChannelAsync(SocketSlashCommand command, DiscordOptions options)
+    private async Task HandleFactionChannelAsync(DiscordMessenger discord, InteractionContext context, DiscordOptions options)
     {
-        if (command.User is not SocketGuildUser user || !user.GuildPermissions.Administrator)
+        if (context.Member?.HasPermission(PermissionFlags.Administrator) != true)
             throw new InvalidOperationException("Discord Administrator permission required.");
 
-        await command.DeferAsync(ephemeral: true);
+        await context.DeferAsync(ephemeral: true);
 
-        var server = ResolveServer(options, GetOption(command, "server"));
-        var factionTag = GetOption(command, "faction").Trim().ToUpperInvariant();
+        var server = ResolveServer(options, GetOption(context, "server"));
+        var factionTag = GetOption(context, "faction").ToUpperInvariant();
         if (string.IsNullOrWhiteSpace(factionTag))
             throw new InvalidOperationException("Faction tag is required.");
 
-        var guild = user.Guild;
-        var permissionOverwrites = BuildAdminOnlyPermissionOverwrites(guild);
+        var bot = discord.Bot;
+        var guildId = options.GuildId;
+        var botUserId = DiscordContext.BotUser?.Id ?? throw new InvalidOperationException("The bot is not connected.");
+        var topic = $"Admin-only Space Engineers faction chat relay for {server.UniqueName} / {factionTag}.";
+        var overwrites = BuildAdminOnlyPermissionOverwrites(guildId, botUserId);
         var existing = server.FactionChannels.FirstOrDefault(channel =>
             string.Equals(channel.FactionTag, factionTag, StringComparison.OrdinalIgnoreCase));
-        if (existing is not null && guild.GetTextChannel(existing.ChannelId) is { } existingChannel)
+        if (existing is not null && DiscordContext.GetChannel(existing.ChannelId) is { Guild_Id: { } existingGuild, IsTextChannel: true } existingChannel
+            && existingGuild == guildId)
         {
-            await existingChannel.ModifyAsync(properties =>
-            {
-                properties.Topic = $"Admin-only Space Engineers faction chat relay for {server.UniqueName} / {factionTag}.";
-                properties.PermissionOverwrites = permissionOverwrites;
-            });
-            await command.ModifyOriginalResponseAsync(properties =>
-                properties.Content = $"Secured {MentionUtils.MentionChannel(existingChannel.Id)} for faction {factionTag}. Only Discord administrators and the bot can view it.");
+            await bot.ModifyChannelAsync(existingChannel.Id, topic: topic);
+            foreach (var overwrite in overwrites)
+                await bot.SetChannelPermissionAsync(existingChannel.Id.ToString(), overwrite.Id.ToString(), overwrite.Type, overwrite.Allow, overwrite.Deny);
+            foreach (var other in (existingChannel.Permission_Overwrites ?? []).Where(o => overwrites.All(kept => kept.Id != o.Id)))
+                await bot.DeleteChannelPermissionAsync(existingChannel.Id.ToString(), other.Id.ToString());
+            await context.EditOriginalResponseAsync(DiscordMessenger.Text(
+                $"Secured {DiscordFormatting.MentionChannel(existingChannel.Id.ToString())} for faction {factionTag}. Only Discord administrators and the bot can view it."));
             return;
         }
 
         var channelName = BuildFactionChannelName(server.UniqueName, factionTag);
-        var categoryId = (command.Channel as SocketTextChannel)?.CategoryId;
+        var categoryId = context.Channel is { IsTextChannel: true } current ? current.Parent_Id : null;
 
-        var channel = await guild.CreateTextChannelAsync(channelName, properties =>
-        {
-            properties.CategoryId = categoryId;
-            properties.Topic = $"Admin-only Space Engineers faction chat relay for {server.UniqueName} / {factionTag}.";
-            properties.PermissionOverwrites = permissionOverwrites;
-        });
+        var channel = await bot.CreateChannelAsync(guildId, channelName, ChannelType.GuildText, categoryId, overwrites)
+            ?? throw new InvalidOperationException("Discord did not create the channel.");
+        await bot.ModifyChannelAsync(channel.Id, topic: topic);
 
         server.FactionChannels.RemoveAll(item =>
             string.Equals(item.FactionTag, factionTag, StringComparison.OrdinalIgnoreCase));
@@ -378,27 +378,22 @@ public sealed class DiscordCommandRouter
             ChannelId = channel.Id,
         });
 
-        await command.ModifyOriginalResponseAsync(properties =>
-            properties.Content = $"Created {MentionUtils.MentionChannel(channel.Id)} for faction {factionTag}. Only Discord administrators and the bot can view it.");
+        await context.EditOriginalResponseAsync(DiscordMessenger.Text(
+            $"Created {DiscordFormatting.MentionChannel(channel.Id.ToString())} for faction {factionTag}. Only Discord administrators and the bot can view it."));
         await _optionsCatalog.SaveAsync(options);
     }
 
-    private static Overwrite[] BuildAdminOnlyPermissionOverwrites(SocketGuild guild)
-    {
-        var everyonePermissions = OverwritePermissions.InheritAll.Modify(viewChannel: PermValue.Deny);
-        var botPermissions = OverwritePermissions.InheritAll.Modify(
-            viewChannel: PermValue.Allow,
-            sendMessages: PermValue.Allow,
-            readMessageHistory: PermValue.Allow,
-            embedLinks: PermValue.Allow,
-            attachFiles: PermValue.Allow);
-
-        return
-        [
-            new Overwrite(guild.EveryoneRole.Id, PermissionTarget.Role, everyonePermissions),
-            new Overwrite(guild.CurrentUser.Id, PermissionTarget.User, botPermissions),
-        ];
-    }
+    /// <summary>@everyone can't view the channel; the bot can view, post, read history, embed links and attach files.</summary>
+    internal static ChannelPermissionOverwrite[] BuildAdminOnlyPermissionOverwrites(ulong guildId, ulong botUserId) =>
+    [
+        new() { Id = guildId, Type = 0, Allow = 0, Deny = (ulong)PermissionFlags.ViewChannel },
+        new()
+        {
+            Id = botUserId, Type = 1, Deny = 0,
+            Allow = (ulong)(PermissionFlags.ViewChannel | PermissionFlags.SendMessages | PermissionFlags.ReadMessageHistory
+                | PermissionFlags.EmbedLinks | PermissionFlags.AttachFiles),
+        },
+    ];
 
     private static DiscordServerOptions ResolveServer(DiscordOptions options, string uniqueName)
     {
@@ -423,12 +418,7 @@ public sealed class DiscordCommandRouter
         return server.FactionChannels.FirstOrDefault(channel => channel.ChannelId == channelId);
     }
 
-    private static string GetOption(SocketSlashCommand command, string name)
-    {
-        return command.Data.Options.FirstOrDefault(option =>
-                   string.Equals(option.Name, name, StringComparison.OrdinalIgnoreCase))
-               ?.Value?.ToString()?.Trim() ?? string.Empty;
-    }
+    private static string GetOption(InteractionContext context, string name) => context.GetOption(name)?.Trim() ?? string.Empty;
 
     internal static string BuildFactionChannelName(string uniqueName, string factionTag)
     {

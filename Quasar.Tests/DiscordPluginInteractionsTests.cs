@@ -1,9 +1,10 @@
-using System.Reflection;
-using Discord;
 using Microsoft.Extensions.Logging.Abstractions;
 using Quasar.Plugin.Abstractions.Commands;
 using Quasar.Plugin.Abstractions.Discord;
 using Quasar.Services.Discord;
+using SimpleDiscordNet;
+using SimpleDiscordNet.Commands;
+using SimpleDiscordNet.Models;
 using Xunit;
 
 namespace Quasar.Tests;
@@ -11,84 +12,132 @@ namespace Quasar.Tests;
 public class DiscordPluginInteractionsTests
 {
     [Fact]
-    public async Task ApplicationCommandsRouteByTypeAndKeepExistingSlashCommands()
+    public async Task CommandsKeepUniqueNamesPerTypeAndRouteSubcommandsAndAutocomplete()
     {
-        var slash = new Command(() => Slash("demo"));
-        var user = new Command(() => new UserCommandBuilder().WithName("demo").Build());
-        var message = new Command(() => new MessageCommandBuilder().WithName("demo").Build());
-        var duplicate = new Command(() => Slash("demo"));
-        var core = new Command(() => Slash("whisper"));
-        var legacy = new Command(() => Slash("ask"));
-        var incomplete = new Command(() => new SlashCommandBuilder().WithName("incomplete").Build());
+        var slash = new Command(() => new ApplicationCommandDefinition
+        {
+            name = "demo", type = 1, description = "Test plugin command",
+            options = [new() { name = "query", type = 3, description = "Query", autocomplete = true }],
+        });
+        var user = new Command(() => new ApplicationCommandDefinition { name = "inspect", type = 2, description = "" });
+        var grouped = new Command(() => new ApplicationCommandDefinition
+        {
+            name = "tools", type = 1, description = "Tools",
+            options =
+            [
+                new() { name = "ping", type = 1, description = "Ping" },
+                new()
+                {
+                    name = "admin", type = 2, description = "Admin",
+                    options = [new() { name = "reset", type = 1, description = "Reset",
+                        options = [new() { name = "who", type = 3, description = "Who", autocomplete = true }] }],
+                },
+            ],
+        });
+        var sameNameOtherType = new Command(() => new ApplicationCommandDefinition { name = "demo", type = 3, description = "" });
+        var duplicate = Slash("demo");
+        var uppercase = Slash("Demo2");
+        var core = Slash("whisper");
+        var legacy = Slash("ask");
+        var undescribed = new Command(() => new ApplicationCommandDefinition { name = "incomplete", type = 1, description = "" });
+        var badType = new Command(() => new ApplicationCommandDefinition { name = "option", type = 4, description = "Not a command" });
         var invalid = new Command(() => throw new InvalidOperationException("Invalid definition"));
         var interactions = new DiscordPluginInteractions(
             [new QuasarChatCommandInfo("ask", "Ask a question", "question", "Question")],
-            [invalid, incomplete, core, legacy, slash, user, message, duplicate], [], NullLogger.Instance);
+            [invalid, badType, undescribed, uppercase, core, legacy, slash, user, grouped, sameNameOtherType, duplicate], [], NullLogger.Instance);
 
-        Assert.Equal(3, interactions.Definitions.Count);
-        var data = Stub<IApplicationCommandInteractionData>("get_Name", "demo");
-        await interactions.DispatchAsync(Stub<ISlashCommandInteraction>("get_Data", data), default);
-        await interactions.DispatchAsync(Stub<IUserCommandInteraction>("get_Data", data), default);
-        await interactions.DispatchAsync(Stub<IMessageCommandInteraction>("get_Data", data), default);
-        var autocomplete = Stub<IAutocompleteInteractionData>("get_CommandName", "demo");
-        await interactions.DispatchAsync(Stub<IAutocompleteInteraction>("get_Data", autocomplete), default);
+        Assert.Equal(["demo", "demo", "inspect", "tools"], interactions.Definitions.Select(d => d.name).Order());
+        var map = Build(interactions, _ => true);
+
+        Assert.Equal(["demo", "tools admin reset", "tools ping"], map.Commands.Keys.Order());
+        await map.Commands["demo"](null!, default);
+        await map.Menus[(MenuCommandType.User, "inspect")](null!, default);
+        await map.Menus[(MenuCommandType.Message, "demo")](null!, default);
+        await map.Commands["tools ping"](null!, default);
+        await map.Commands["tools admin reset"](null!, default);
+        Assert.Equal([("demo", "query"), ("tools admin reset", "who")], map.Autocomplete.Keys.Order());
+        var choices = await map.Autocomplete[("demo", "query")](null!, default);
 
         Assert.Equal(1, slash.Calls);
-        Assert.Equal(1, slash.AutocompleteCalls);
+        Assert.Equal("first", Assert.Single(choices).name);
         Assert.Equal(1, user.Calls);
-        Assert.Equal(1, message.Calls);
+        Assert.Equal(2, grouped.Calls);
+        Assert.Equal(1, sameNameOtherType.Calls);
+        Assert.Equal(0, duplicate.Calls);
+        Assert.Equal(4, map.Definitions.Count);
+    }
+
+    [Fact]
+    public async Task GuardStopsInteractionsQuasarDoesNotServe()
+    {
+        var command = Slash("demo");
+        var handler = new Handler("demo");
+        var map = Build(new DiscordPluginInteractions([], [command], [handler], NullLogger.Instance), _ => false);
+
+        await map.Commands["demo"](null!, default);
+        await Assert.Single(map.Components).Value(null!, default);
+
+        Assert.Equal(0, command.Calls);
+        Assert.Equal(0, handler.Calls);
+    }
+
+    [Fact]
+    public async Task ComponentPrefixesAreUniqueAndEndAtTheSeparator()
+    {
+        var handler = new Handler("demo");
+        var duplicate = new Handler("demo");
+        var invalid = new Handler("bad:prefix");
+        var interactions = new DiscordPluginInteractions([], [], [handler, duplicate, invalid, new Handler("")], NullLogger.Instance);
+
+        var (prefix, component) = Assert.Single(Build(interactions, _ => true).Components);
+        Assert.Equal("demo:", prefix);
+        await component(null!, default);
+
+        Assert.Equal(1, handler.Calls);
         Assert.Equal(0, duplicate.Calls);
     }
 
     [Fact]
-    public async Task ComponentsAndModalsRouteOnlyToTheirExactPrefix()
+    public void TheMapRegistersOnARealBot()
     {
-        var handler = new Handler("demo");
-        var duplicate = new Handler("demo");
-        var interactions = new DiscordPluginInteractions([], [], [handler, duplicate], NullLogger.Instance);
+        var grouped = new Command(() => new ApplicationCommandDefinition
+        {
+            name = "tools", type = 1, description = "Tools",
+            options = [new() { name = "admin", type = 2, description = "Admin",
+                options = [new() { name = "reset", type = 1, description = "Reset",
+                    options = [new() { name = "who", type = 3, description = "Who", autocomplete = true }] }] }],
+        });
+        var menu = new Command(() => new ApplicationCommandDefinition { name = "Inspect Player", type = 2, description = "" });
+        var map = Build(new DiscordPluginInteractions([], [grouped, menu], [new Handler("example.demo")], NullLogger.Instance), _ => true);
+        using var bot = DiscordBot.NewBuilder().WithToken("token").Build();
 
-        var button = Stub<IComponentInteractionData>("get_CustomId", "demo:refresh:123");
-        var modal = Stub<IModalInteractionData>("get_CustomId", "demo:submit");
-        var other = Stub<IComponentInteractionData>("get_CustomId", "demo-extra:refresh");
-        var emptyAction = Stub<IComponentInteractionData>("get_CustomId", "demo:");
-        await interactions.DispatchAsync(Stub<IComponentInteraction>("get_Data", button), default);
-        await interactions.DispatchAsync(Stub<IModalInteraction>("get_Data", modal), default);
-        await interactions.DispatchAsync(Stub<IComponentInteraction>("get_Data", other), default);
-        await interactions.DispatchAsync(Stub<IComponentInteraction>("get_Data", emptyAction), default);
-
-        Assert.Equal(2, handler.Calls);
-        Assert.Equal(0, duplicate.Calls);
+        map.MapTo(bot, 100);
     }
 
-    private static SlashCommandProperties Slash(string name) =>
-        new SlashCommandBuilder().WithName(name).WithDescription("Test plugin command").Build();
-
-    private static T Stub<T>(string getter, object value) where T : class
+    private static DiscordCommandMap Build(DiscordPluginInteractions interactions, Func<InteractionContext, bool> guard)
     {
-        var stub = DispatchProxy.Create<T, DiscordLifecycleCommandTests.DiscordProxy>();
-        ((DiscordLifecycleCommandTests.DiscordProxy)(object)stub).Handler = (method, _) =>
-            method.Name == getter ? value : throw new NotSupportedException(method.Name);
-        return stub;
+        var map = new DiscordCommandMap();
+        interactions.AddTo(map, guard, default);
+        return map;
     }
 
-    private sealed class Command(Func<ApplicationCommandProperties> build) : IQuasarDiscordCommand
+    private static Command Slash(string name) =>
+        new(() => new ApplicationCommandDefinition { name = name, type = 1, description = "Test plugin command" });
+
+    private sealed class Command(Func<ApplicationCommandDefinition> build) : IQuasarDiscordCommand
     {
         public int Calls { get; private set; }
-        public int AutocompleteCalls { get; private set; }
 
-        public ApplicationCommandProperties BuildCommand() => build();
+        public ApplicationCommandDefinition BuildCommand() => build();
 
-        public Task HandleAsync(IApplicationCommandInteraction interaction, CancellationToken cancellationToken)
+        public Task HandleAsync(InteractionContext interaction, CancellationToken cancellationToken)
         {
             Calls++;
             return Task.CompletedTask;
         }
 
-        public Task HandleAutocompleteAsync(IAutocompleteInteraction interaction, CancellationToken cancellationToken)
-        {
-            AutocompleteCalls++;
-            return Task.CompletedTask;
-        }
+        public Task<IEnumerable<CommandChoice>> AutocompleteAsync(InteractionContext interaction, CancellationToken cancellationToken) =>
+            Task.FromResult<IEnumerable<CommandChoice>>([CommandChoice.Create("first", "1")]);
     }
 
     private sealed class Handler(string prefix) : IQuasarDiscordInteractionHandler
@@ -96,7 +145,7 @@ public class DiscordPluginInteractionsTests
         public string CustomIdPrefix => prefix;
         public int Calls { get; private set; }
 
-        public Task HandleAsync(IDiscordInteraction interaction, CancellationToken cancellationToken)
+        public Task HandleAsync(InteractionContext interaction, CancellationToken cancellationToken)
         {
             Calls++;
             return Task.CompletedTask;
