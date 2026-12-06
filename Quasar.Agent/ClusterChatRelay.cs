@@ -44,7 +44,11 @@ namespace Quasar.Agent
         }
 
         public static bool Handles(ServerCommandType type) => type is
-            ServerCommandType.SendChat or ServerCommandType.SendWhisper or ServerCommandType.SendFactionChat;
+            ServerCommandType.SendChat or ServerCommandType.SendWhisper or ServerCommandType.SendFactionChat
+            or ServerCommandType.OpenPlayerUrl;
+
+        // Commands for one player rather than a channel.
+        private static bool Targeted(ServerCommandType type) => type is ServerCommandType.SendWhisper or ServerCommandType.OpenPlayerUrl;
 
         public async Task<ServerCommandResult> SendAsync(ServerCommandEnvelope command, CancellationToken token)
         {
@@ -101,7 +105,7 @@ namespace Quasar.Agent
                     plan.Error = "Faction was not found.";
                 else
                     plan.Recipients = players.Where(p => p.SteamId > 0 && p.SerialId == 0 && p.IdentityId != 0 && !string.IsNullOrWhiteSpace(p.Node)
-                        && (command.CommandType != ServerCommandType.SendWhisper || p.SteamId == (ulong)command.SteamId.Value)
+                        && (!Targeted(command.CommandType) || p.SteamId == (ulong)command.SteamId.Value)
                         && (faction == null || faction.IsMember(p.IdentityId)))
                         .GroupBy(p => p.SteamId).Select(g => new Recipient { SteamId = g.Key, Node = g.First().Node }).ToArray();
             }
@@ -111,7 +115,8 @@ namespace Quasar.Agent
         private static bool Valid(ServerCommandEnvelope command, Guid id) => command != null && Handles(command.CommandType)
             && !string.IsNullOrWhiteSpace(command.Text) && command.Text.Length <= 4096
             && Guid.TryParse(command.CommandId, out var commandId) && commandId == id
-            && (command.CommandType != ServerCommandType.SendWhisper || command.SteamId is > 0)
+            && (!Targeted(command.CommandType) || command.SteamId is > 0)
+            && (command.CommandType != ServerCommandType.OpenPlayerUrl || SteamOverlay.IsAllowed(command.Text))
             && DateTimeOffset.UtcNow - command.IssuedAtUtc <= TimeSpan.FromSeconds(30)
             && command.IssuedAtUtc - DateTimeOffset.UtcNow <= TimeSpan.FromSeconds(5);
 
@@ -149,8 +154,11 @@ namespace Quasar.Agent
                 foreach (var recipient in recipients)
                 {
                     // Direct delivery avoids re-entering the player's WA admission/replication path.
-                    var chat = Message(command, session.Players.TryGetIdentityId(recipient), server.ServerId);
-                    MyMultiplayer.RaiseStaticEvent(ToPlayer(), chat, new EndpointId(recipient));
+                    if (command.CommandType == ServerCommandType.OpenPlayerUrl)
+                        SteamOverlay.Open(recipient, command.Text);
+                    else
+                        MyMultiplayer.RaiseStaticEvent(ToPlayer(), Message(command, session.Players.TryGetIdentityId(recipient), server.ServerId),
+                            new EndpointId(recipient));
                     delivery.Recipients++;
                 }
                 delivery.Error = null;

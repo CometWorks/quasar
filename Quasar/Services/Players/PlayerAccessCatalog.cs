@@ -115,6 +115,9 @@ public sealed class PlayerAccessCatalog
             if (policy.Target.StartsWith("cluster:", StringComparison.Ordinal)
                 && policy.KickDelaySeconds is < 1 or > CometWorks.ClusterGateway.AdminContract.V1.PlayerAccessPolicy.MaxKickDelaySeconds)
                 throw new ArgumentException("Cluster access kick delay must be between 1 and 300 seconds.");
+            if (policy.Target.StartsWith("server:", StringComparison.Ordinal)
+                && policy.KickDelaySeconds is < 0 or > CometWorks.ClusterGateway.AdminContract.V1.PlayerAccessPolicy.MaxKickDelaySeconds)
+                throw new ArgumentException("Server access kick delay must be between 0 and 300 seconds.");
         }
     }
 

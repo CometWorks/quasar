@@ -467,6 +467,27 @@ public sealed class DiscordBotService : IHostedService, IDisposable
         public TimeSpan RetryAfter { get; } = retryAfter;
     }
 
+    /// <summary>Whether member tracking can be turned on without the gateway refusing it: always for the CometWorks bot,
+    /// and for an own bot once its application enables Server Members Intent.</summary>
+    internal async Task<bool> CanTrackMembersAsync(DiscordOptions options, CancellationToken token)
+    {
+        if (options.Mode == DiscordBotMode.Managed) return true;
+        if (ConnectedMessenger?.Bot is not { } bot) return false;
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(10));
+            var application = await bot.GetApplicationInfoAsync(timeout.Token);
+            return application is not null
+                && (application.Flags & (ApplicationFlags.GatewayGuildMembers | ApplicationFlags.GatewayGuildMembersLimited)) != 0;
+        }
+        catch (Exception error) when (error is HttpRequestException or OperationCanceledException && !token.IsCancellationRequested)
+        {
+            _logger.LogDebug(error, "Could not read the Discord application's intent settings.");
+            return false;
+        }
+    }
+
     /// <summary>The requested privileged intents the bot's application does not enable, or none when the check fails
     /// (the gateway then reports a refusal itself). A rejected token is thrown.</summary>
     private async Task<string[]> MissingIntentsAsync(DiscordBot bot, DiscordOptions options, CancellationToken token)

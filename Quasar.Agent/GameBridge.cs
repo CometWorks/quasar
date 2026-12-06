@@ -1630,6 +1630,9 @@ namespace Quasar.Agent
                 case ServerCommandType.SendWhisper:
                     return SendWhisper(command);
 
+                case ServerCommandType.OpenPlayerUrl:
+                    return OpenPlayerUrl(command);
+
                 case ServerCommandType.SendFactionChat:
                     return SendFactionChat(command);
 
@@ -1811,6 +1814,21 @@ namespace Quasar.Agent
 
             ServerChat.Send(multiplayer, text, ChatChannel.Private, identityId);
             return CreateResult(command, true, "Whisper sent.");
+        }
+
+        private ServerCommandResult OpenPlayerUrl(ServerCommandEnvelope command)
+        {
+            var url = (command.Text ?? string.Empty).Trim();
+            if (!SteamOverlay.IsAllowed(url))
+                return CreateResult(command, false, "Only steamcommunity.com links can open in the Steam overlay.");
+            if (!command.SteamId.HasValue || command.SteamId.Value <= 0)
+                return CreateResult(command, false, "Player is missing.");
+            var session = MySession.Static;
+            var identityId = session?.Players.TryGetIdentityId((ulong)command.SteamId.Value) ?? 0;
+            if (identityId == 0 || !session.Players.IsPlayerOnline(identityId))
+                return CreateResult(command, false, "Player is not online.");
+            SteamOverlay.Open((ulong)command.SteamId.Value, url);
+            return CreateResult(command, true, "Steam overlay link sent.");
         }
 
         private ServerCommandResult SendFactionChat(ServerCommandEnvelope command)

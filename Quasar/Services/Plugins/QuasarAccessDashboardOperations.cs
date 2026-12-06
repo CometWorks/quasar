@@ -65,6 +65,15 @@ internal static class QuasarAccessDashboardOperations
             }
             settings.Policies.AddRange(current.Policies.Where(p => !InScope(caller, p.Target)));
             await store.SaveSettingsAsync(settings, ct);
+            // Member events apply Discord role changes at once instead of at the next 30-second membership refresh.
+            if (settings.Policies.Any(p => p.Enabled) && !bot.TrackMembers && scope.GetService<DiscordBotService>() is { } botService
+                && await botService.CanTrackMembersAsync(bot, ct))
+            {
+                var discord = scope.GetRequiredService<DiscordOptionsCatalog>();
+                var options = discord.GetOptions();
+                options.TrackMembers = true;
+                await discord.SaveAsync(options, ct);
+            }
             return true;
         }, change with { Description = "Saves the selected server's access settings." });
         services.AddQuasarOperation<Selection, List<AccessRow>>(PluginId, "access.players.check", manage, async (caller, input, ct) =>
