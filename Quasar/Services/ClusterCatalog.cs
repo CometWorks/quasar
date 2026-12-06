@@ -139,7 +139,10 @@ public sealed class ClusterCatalog : IDisposable
                     throw new InvalidOperationException("Complete the interrupted deployment before changing the lifecycle goal.");
                 current.GoalState = goal;
                 if (goal == DedicatedServerGoalState.On && current.Gateway?.StartGeneration is not null)
-                    current.Gateway = current.Gateway with { StartGeneration = Guid.NewGuid(), Recover = false, RecoveryUpdate = false };
+                    current.Gateway = ConfirmedGateway(current, current.Gateway) with
+                    {
+                        StartGeneration = Guid.NewGuid(), Recover = false, RecoveryUpdate = false,
+                    };
             }, cancellationToken), cancellationToken);
 
     public Task<ClusterDefinition> UpdateAdministrationAsync(string uniqueName, ClusterAdministrationSettings settings,
@@ -299,6 +302,21 @@ public sealed class ClusterCatalog : IDisposable
         finally { _writeGate.Release(); }
     }
 
+    /// <summary>SE-2097: a Gateway that started before a confirmed roll still names the old bundle; its next start takes
+    /// the active deployment's. A recorded roll (a Gateway swapped onto its candidate) keeps the Gateway where it is.</summary>
+    internal static Quasar.Host.Contract.V1.GatewaySpec ConfirmedGateway(ClusterDefinition cluster,
+        Quasar.Host.Contract.V1.GatewaySpec gateway) =>
+        cluster.Roll is null && cluster.ActiveDeployment is { } active && gateway.ConfigRevision != active.Revision
+            && active.Hosts.SingleOrDefault(host => host.Deployment.Gateway is not null)?.Deployment is
+                { Attachment.BundleManifestPath: { } path } deployment
+            ? gateway with
+            {
+                BundleManifestPath = path,
+                BundleManifestSha256 = deployment.BundleManifestSha256,
+                ConfigRevision = active.Revision,
+            }
+            : gateway;
+
     /// <summary>SE-2104: the Gateway runs another bundle after a swap, and the roll that names it (null after the swap
     /// back). The cluster kept running, so a clean-stop or activation proof stays valid.</summary>
     internal Task<ClusterDefinition> RecordGatewaySwapAsync(string uniqueName, Quasar.Host.Contract.V1.GatewaySpec gateway,
@@ -323,8 +341,8 @@ public sealed class ClusterCatalog : IDisposable
     }
 
     /// <summary>SE-2097: a confirmed roll's candidate becomes the active deployment while the cluster runs: no
-    /// lifecycle change, the Gateway spec stays (a roll never replaces the Gateway), the staging it came from is
-    /// done.</summary>
+    /// lifecycle change, the Gateway spec stays (the live Gateway keeps the bundle it was launched from, see
+    /// <see cref="ConfirmedGateway"/>), the staging it came from is done.</summary>
     internal async Task RecordRollConfirmedAsync(string uniqueName, ClusterActiveRevision active, CancellationToken token)
     {
         await _writeGate.WaitAsync(token);
@@ -366,8 +384,10 @@ public sealed class ClusterCatalog : IDisposable
                 current.ShutdownProof = null;
                 current.ActivationProof = null;
                 if (requested == DedicatedServerGoalState.On && current.Gateway is not null)
-                    current.Gateway = current.Gateway with { StartGeneration = Guid.NewGuid(), Recover = recoveryUpdate,
-                        RecoveryUpdate = recoveryUpdate };
+                    current.Gateway = ConfirmedGateway(current, current.Gateway) with
+                    {
+                        StartGeneration = Guid.NewGuid(), Recover = recoveryUpdate, RecoveryUpdate = recoveryUpdate,
+                    };
             }
             await SaveAsync(current, token);
             return current;
