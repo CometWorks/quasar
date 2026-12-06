@@ -623,7 +623,7 @@ internal sealed class NodeActualizer
         && receipt.Epoch > 0
         && !string.IsNullOrWhiteSpace(receipt.Endpoint);
 
-    private ProcessMatch Inspect(LaunchRecord? record)
+    internal static ProcessMatch Inspect(LaunchRecord? record)
     {
         if (record?.ProcessId is not int processId)
             return new ProcessMatch(ProcessMatchState.Missing, null);
@@ -819,8 +819,8 @@ internal sealed class NodeActualizer
 
     private sealed record Bundle(string Root, BundleManifest Manifest,
         IReadOnlyDictionary<string, string> Files);
-    private sealed record ProcessMatch(ProcessMatchState State, Process? Process);
-    private enum ProcessMatchState { Missing, Alive, Conflict }
+    internal sealed record ProcessMatch(ProcessMatchState State, Process? Process);
+    internal enum ProcessMatchState { Missing, Alive, Conflict }
 }
 
 internal sealed record BundleManifest(
