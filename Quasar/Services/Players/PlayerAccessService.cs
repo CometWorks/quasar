@@ -31,6 +31,9 @@ public sealed class PlayerAccessService(PlayerAccessCatalog catalog, QuasarPlaye
         return decision.Grant.Allowed ? decision : Fallback(decision);
     }
 
+    /// <summary>Linked and admitted by Discord, but the player has not yet authorized this server.</summary>
+    internal const string NotAuthorizedReason = "Review the instructions and authorize this server.";
+
     internal static PlayerAccessDecision Resolve(PlayerAccessPolicy policy, string steamId, DiscordPlayerMembership membership, bool authorized)
     {
         if (!membership.Known || membership.ExpiresAt <= DateTimeOffset.UtcNow)
@@ -39,7 +42,7 @@ public sealed class PlayerAccessService(PlayerAccessCatalog catalog, QuasarPlaye
         if (policy.RequiredRoles.Count != 0 && !policy.RequiredRoles.Intersect(membership.Roles).Any())
             return Denied(steamId, "Your Discord account does not have a required access role.");
         if (!authorized)
-            return Denied(steamId, "Review the instructions and authorize this server.");
+            return Denied(steamId, NotAuthorizedReason);
         return new(new()
         {
             SteamId = ulong.Parse(steamId, CultureInfo.InvariantCulture), Allowed = true, Confirmed = true,
@@ -57,18 +60,27 @@ public sealed class PlayerAccessService(PlayerAccessCatalog catalog, QuasarPlaye
         await catalog.AuthorizeAsync(policy, link.AuthenticationId!, token);
     }
 
-    internal async Task<PlayerAccessSnapshot> BuildAsync(PlayerAccessPolicy policy, long revision, CancellationToken token)
+    /// <param name="reasons">When given, receives each listed player's decision reason.</param>
+    internal async Task<PlayerAccessSnapshot> BuildAsync(PlayerAccessPolicy policy, long revision, CancellationToken token,
+        IDictionary<ulong, string>? reasons = null)
     {
         var now = DateTimeOffset.UtcNow;
         var snapshot = new PlayerAccessSnapshot
         {
             Target = policy.Target, Revision = revision, IssuedAt = now, ExpiresAt = now.AddMinutes(2),
             Enabled = policy.Enabled, Whitelist = policy.Enabled,
+            // Cluster grace belongs to the Gateway; a standalone Agent admits joining players for this long to authorize.
+            KickDelaySeconds = policy.Enabled && policy.Target.StartsWith("server:", StringComparison.Ordinal)
+                ? Math.Clamp(policy.KickDelaySeconds, 0, Admin.PlayerAccessPolicy.MaxKickDelaySeconds) : 0,
         };
         if (!policy.Enabled) return snapshot;
         foreach (var steamId in links.GetLinks().Where(l => l.Authenticated).Select(l => l.SteamId)
             .Concat(policy.AllowedSteamIds).Distinct(StringComparer.Ordinal))
-            snapshot.Players.Add((await EvaluateAsync(policy, steamId, token)).Grant);
+        {
+            var decision = await EvaluateAsync(policy, steamId, token);
+            snapshot.Players.Add(decision.Grant);
+            if (reasons is not null) reasons[decision.Grant.SteamId] = decision.Reason;
+        }
         return snapshot;
     }
 
@@ -79,18 +91,33 @@ public sealed class PlayerAccessService(PlayerAccessCatalog catalog, QuasarPlaye
     }, reason);
 }
 
-/// <summary>Pushes expiring decisions even when no administrator has a browser open.</summary>
+/// <summary>Pushes expiring decisions even when no administrator has a browser open, and at once when a link, the
+/// settings or a member's Discord roles change.</summary>
 public sealed class PlayerAccessWorker(PlayerAccessService access, PlayerAccessCatalog catalog, AgentRegistry agents,
-    ClusterCatalog clusters, ClusterGatewayClient gateway, ClusterHostClient hosts, ILogger<PlayerAccessWorker> logger) : BackgroundService
+    ClusterCatalog clusters, ClusterGatewayClient gateway, ClusterHostClient hosts, ILogger<PlayerAccessWorker> logger,
+    DiscordPlayerRoles? roles = null, QuasarPlayerLinks? links = null, IServiceProvider? services = null) : BackgroundService
 {
+    private static readonly TimeSpan Refresh = TimeSpan.FromSeconds(5);
     private readonly Dictionary<string, string> status = new(StringComparer.Ordinal);
     private readonly object sync = new();
     private readonly Dictionary<string, Delivery> delivered = new(StringComparer.Ordinal);
+    // Online players already told how to authorize, per target, until they leave or are authorized.
+    private readonly Dictionary<string, HashSet<ulong>> instructed = new(StringComparer.Ordinal);
+    private readonly SemaphoreSlim wake = new(0, 1);
     public string Status(string target) { lock (sync) return status.GetValueOrDefault(target, "Waiting for the enforcement connection."); }
+
+    /// <summary>Runs the next refresh now instead of at the next interval.</summary>
+    public void Wake()
+    {
+        try { wake.Release(); }
+        catch (SemaphoreFullException) { }
+    }
 
     protected override async Task ExecuteAsync(CancellationToken token)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(5));
+        if (roles is not null) roles.Changed += Wake;
+        if (links is not null) links.Changed += Wake;
+        catalog.Changed += Wake;
         try
         {
             do
@@ -103,14 +130,16 @@ public sealed class PlayerAccessWorker(PlayerAccessService access, PlayerAccessC
                         var settings = catalog.GetSettings();
                         var policy = settings.Policies.SingleOrDefault(p => p.Target == target.Key);
                         if (policy is null) continue;
-                        var snapshot = await access.BuildAsync(policy, settings.Revision, token);
+                        var reasons = new Dictionary<ulong, string>();
+                        var snapshot = await access.BuildAsync(policy, settings.Revision, token, reasons);
+                        Instruct(target, policy, snapshot, reasons, token);
                         if (snapshot.Enabled && agents.GetAgents().Any(a => a.IsConnected
                             && (a.IsCluster ? "cluster:" + a.ClusterId : "server:" + a.UniqueNameKey) == target.Key
                             && a.Snapshot?.Plugins.Any(IsLegacyAuthentication) == true))
                             throw new InvalidOperationException("Remove the separate GameServerAuth plugin before enabling built-in player access.");
                         var fingerprint = JsonSerializer.Serialize(new
                         {
-                            snapshot.Revision, snapshot.Enabled, snapshot.Whitelist,
+                            snapshot.Revision, snapshot.Enabled, snapshot.Whitelist, snapshot.KickDelaySeconds,
                             Players = snapshot.Players.Select(p => new { p.SteamId, p.Allowed, p.Confirmed, p.Priority, p.Promotion }),
                         });
                         if (target.Key.StartsWith("cluster:", StringComparison.Ordinal))
@@ -145,9 +174,65 @@ public sealed class PlayerAccessWorker(PlayerAccessService access, PlayerAccessC
                         Set(target.Key, message);
                     }
                 }
-            } while (await timer.WaitForNextTickAsync(token));
+                // A burst of member events or a settings save becomes one refresh.
+                if (await wake.WaitAsync(Refresh, token))
+                    await Task.Delay(TimeSpan.FromMilliseconds(250), token);
+            } while (!token.IsCancellationRequested);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        finally
+        {
+            if (roles is not null) roles.Changed -= Wake;
+            if (links is not null) links.Changed -= Wake;
+            catalog.Changed -= Wake;
+        }
+    }
+
+    /// <summary>Whispers how to authorize to each online player the policy does not admit, once per visit.</summary>
+    private void Instruct(PlayerAccessTarget target, PlayerAccessPolicy policy, PlayerAccessSnapshot snapshot,
+        IReadOnlyDictionary<ulong, string> reasons, CancellationToken token)
+    {
+        var chat = services?.GetService<QuasarChatCommands>();
+        var cluster = target.Key.StartsWith("cluster:", StringComparison.Ordinal);
+        var sources = agents.GetAgents().Where(a => a.IsConnected && a.Snapshot is not null
+            && (cluster ? a.IsCluster && "cluster:" + a.ClusterId == target.Key : !a.IsCluster && "server:" + a.UniqueNameKey == target.Key)).ToArray();
+        var source = cluster ? sources.FirstOrDefault(a => a.Snapshot!.ClusterChatReady) : sources.FirstOrDefault();
+        lock (sync)
+        {
+            if (!snapshot.Enabled || chat is null || source is null) { instructed.Remove(target.Key); return; }
+            var grants = snapshot.Players.ToDictionary(p => p.SteamId);
+            // An unconfirmed decision (Discord unavailable) is not a reason to tell an admitted player to authorize.
+            var waiting = sources.SelectMany(a => a.Snapshot!.Players).Where(p => p.SteamId > 0).Select(p => (ulong)p.SteamId)
+                .Where(id => !grants.TryGetValue(id, out var grant) || !grant.Allowed && grant.Confirmed).ToHashSet();
+            var told = instructed.TryGetValue(target.Key, out var previous) ? previous : [];
+            told.IntersectWith(waiting);
+            instructed[target.Key] = told;
+            foreach (var steamId in waiting.Where(told.Add))
+            {
+                var reason = reasons.GetValueOrDefault(steamId);
+                var text = JoinInstructions(target.Name, cluster ? 0 : snapshot.KickDelaySeconds,
+                    reason == PlayerAccessService.NotAuthorizedReason ? null : reason);
+                _ = Task.Run(async () =>
+                {
+                    try { await chat.WhisperAsync(source, (long)steamId, text, token); }
+                    catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+                    catch (Exception error)
+                    {
+                        // Try again on a later refresh, for example once the player has finished loading.
+                        lock (sync) instructed.GetValueOrDefault(target.Key)?.Remove(steamId);
+                        logger.LogDebug(error, "Could not send authorization instructions to {SteamId} on {Target}", steamId, target.Key);
+                    }
+                }, CancellationToken.None);
+            }
+        }
+    }
+
+    internal static string JoinInstructions(string server, int kickDelaySeconds, string? reason)
+    {
+        var text = reason is null
+            ? $"{server} requires Steam and Discord authorization. Type !authorize to sign in."
+            : $"{server} has not authorized you yet: {reason} Type !authorize once that is fixed.";
+        return kickDelaySeconds > 0 ? $"{text} You will be disconnected in {kickDelaySeconds} seconds unless you are authorized." : text;
     }
 
     private async Task ApplyClusterAsync(ClusterDefinition cluster, PlayerAccessSnapshot snapshot, int kickDelaySeconds, CancellationToken token)

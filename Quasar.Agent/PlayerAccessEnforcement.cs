@@ -32,6 +32,8 @@ namespace Quasar.Agent
         private readonly Dictionary<ulong, ManagedPromotion> managed;
         private PlayerAccessSnapshot snapshot;
         private Dictionary<ulong, PlayerAccessGrant> grants = new Dictionary<ulong, PlayerAccessGrant>();
+        // Joining players without a grant, admitted until this time to authorize in game. Game thread only.
+        private readonly Dictionary<ulong, DateTime> grace = new Dictionary<ulong, DateTime>();
         private bool whitelist;
         private long requiredRevision;
         private DateTime lastUpdate;
@@ -106,10 +108,18 @@ namespace Quasar.Agent
             if (update == null || update.Version != PlayerAccessSnapshot.ProtocolVersion || update.Target != expectedTarget
                 || update.Revision < minimumRevision || update.IssuedAt > now.AddSeconds(30) || update.ExpiresAt <= now
                 || update.ExpiresAt > update.IssuedAt.AddMinutes(2) || update.Players == null || update.Players.Count > 10000
+                || update.KickDelaySeconds < 0 || update.KickDelaySeconds > MaxKickDelaySeconds
                 || update.Players.Any(p => p == null || p.SteamId == 0 || p.Promotion < 0 || p.Promotion > 4)
                 || update.Players.Select(p => p.SteamId).Distinct().Count() != update.Players.Count)
                 throw new InvalidDataException("Invalid or expired player access policy.");
         }
+
+        internal const int MaxKickDelaySeconds = 300;
+
+        /// <summary>Seconds a joining player without a grant may stay to authorize, or 0 to reject at connect. Uses the
+        /// last delivered policy even after it expires: the player is still removed when the time runs out.</summary>
+        internal static int GraceSeconds(PlayerAccessSnapshot policy, bool required) =>
+            required && policy != null && policy.Enabled ? Math.Max(0, Math.Min(policy.KickDelaySeconds, MaxKickDelaySeconds)) : 0;
 
         internal static bool Allows(PlayerAccessSnapshot policy, bool required, ulong steamId, DateTimeOffset now)
         {
@@ -141,7 +151,16 @@ namespace Quasar.Agent
                 ReconcilePromotion(entry.Key, entry.Value, Grant(entry.Key)?.Promotion ?? 0);
             var players = new List<IMyPlayer>();
             Sandbox.ModAPI.MyAPIGateway.Multiplayer?.Players?.GetPlayers(players);
-            foreach (var player in players.Where(p => !p.IsBot && p.SteamUserId != 0))
+            // Waiting players leave grace once authorized, or are removed when their time runs out, even before they spawn.
+            var now = DateTime.UtcNow;
+            foreach (var waiting in grace.ToArray())
+            {
+                if (whitelist && Grant(waiting.Key) == null && now < waiting.Value) continue;
+                grace.Remove(waiting.Key);
+                if (whitelist && Grant(waiting.Key) == null && MyMultiplayer.Static?.Members.Contains(waiting.Key) == true)
+                    MyMultiplayer.Static.KickClient(waiting.Key, add: false);
+            }
+            foreach (var player in players.Where(p => !p.IsBot && p.SteamUserId != 0 && !grace.ContainsKey(p.SteamUserId)))
             {
                 var grant = Grant(player.SteamUserId);
                 if (grant != null && grant.Promotion > 0 && !managed.ContainsKey(player.SteamUserId))
@@ -256,6 +275,13 @@ namespace Quasar.Agent
             private static bool Prefix(MyDedicatedServerBase __instance, ulong steamId)
             {
                 if (current == null || Allows(current.snapshot, current.whitelist, steamId, DateTimeOffset.UtcNow)) return true;
+                var seconds = GraceSeconds(current.snapshot, current.whitelist);
+                if (seconds > 0)
+                {
+                    // Quasar sends the join instructions; the player can run !authorize until the deadline.
+                    current.grace[steamId] = DateTime.UtcNow.AddSeconds(seconds);
+                    return true;
+                }
                 Reject.Invoke(__instance, new object[] { steamId, JoinResult.NotInGroup });
                 return false;
             }

@@ -118,6 +118,41 @@ public sealed class PlayerAccessTests : IDisposable
     }
 
     [Fact]
+    public async Task StandaloneServersGiveJoiningPlayersTimeToAuthorizeAndClustersLeaveThatToTheGateway()
+    {
+        var links = new QuasarPlayerLinks(Path.Combine(directory, "links.json"));
+        var access = new PlayerAccessService(null!, links, null!, null!, null!);
+        var server = await access.BuildAsync(new() { Target = "server:alpha", Enabled = true, KickDelaySeconds = 45 }, 42, default);
+        Assert.Equal(45, server.KickDelaySeconds);
+        Assert.Equal(0, (await access.BuildAsync(new() { Target = "cluster:alpha", Enabled = true, KickDelaySeconds = 45 }, 42, default)).KickDelaySeconds);
+        Assert.Equal(0, (await access.BuildAsync(new() { Target = "server:alpha", KickDelaySeconds = 45 }, 42, default)).KickDelaySeconds);
+
+        Assert.Equal(45, PlayerAccessEnforcement.GraceSeconds(server, true));
+        Assert.Equal(0, PlayerAccessEnforcement.GraceSeconds(server, false));
+        Assert.Equal(0, PlayerAccessEnforcement.GraceSeconds(null!, true));
+        server.ExpiresAt = server.IssuedAt;
+        Assert.Equal(45, PlayerAccessEnforcement.GraceSeconds(server, true)); // An outage still ends in removal.
+        server.ExpiresAt = server.IssuedAt.AddMinutes(2);
+        server.KickDelaySeconds = 301;
+        Assert.Throws<InvalidDataException>(() => PlayerAccessEnforcement.Validate(server, "server:alpha", server.IssuedAt));
+
+        var catalog = new PlayerAccessCatalog(Path.Combine(directory, "access.json"));
+        await catalog.SaveSettingsAsync(new() { Policies = [new() { Target = "server:alpha", KickDelaySeconds = 0 }] });
+        await Assert.ThrowsAsync<ArgumentException>(() => catalog.SaveSettingsAsync(
+            new() { Revision = catalog.GetSettings().Revision, Policies = [new() { Target = "server:alpha", KickDelaySeconds = -1 }] }));
+    }
+
+    [Fact]
+    public void JoinInstructionsNameTheCommandTheReasonAndTheDeadline()
+    {
+        Assert.Equal("Alpha requires Steam and Discord authorization. Type !authorize to sign in.",
+            PlayerAccessWorker.JoinInstructions("Alpha", 0, null));
+        Assert.Equal("Alpha has not authorized you yet: Join the server's Discord guild. Type !authorize once that is fixed. "
+            + "You will be disconnected in 30 seconds unless you are authorized.",
+            PlayerAccessWorker.JoinInstructions("Alpha", 30, "Join the server's Discord guild."));
+    }
+
+    [Fact]
     public void ActiveAuthenticationCannotDeployAPackageWithoutTheDeclaredCapability()
     {
         var cli = Path.Combine(directory, "cli"); Directory.CreateDirectory(cli);
