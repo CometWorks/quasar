@@ -66,8 +66,13 @@ stateDiagram-v2
 
 ## World file maintenance
 
-Backup restores and direct world imports share a per-server maintenance slot.
-`StartServerAsync` checks that slot in the same locked block that claims a start.
+Backup restores, world backups and direct world imports share a per-server
+maintenance slot ([`ServerRestoreCoordinator`](../../Quasar/Services/Backup/ServerRestoreCoordinator.cs)),
+one operation per server at a time. The slot is in memory only.
+`StartServerAsync` checks that slot in the same locked block that claims a start,
+and returns without starting while it is held. A restore claims the slot and then
+re-checks that the process is inactive. Reconcile skips a server for as long as
+its world backup runs, so a goal-`Off` stop waits for the backup too.
 A direct import claims the slot before rechecking that the process is inactive
 and the goal is Off. While import activation holds it, catalog edits, deletion,
 goal changes and restart requests are refused. A managed source world also holds
@@ -147,7 +152,9 @@ confirmations as the card buttons. See [Cluster Lifecycle](ClusterLifecycle.md#t
 
 - Crash detection: a non-zero exit with no stop requested becomes `Crashed`;
   `HandleProcessExitedAsync` re-launches via `Restarting` when `RestartOnCrash`
-  is set and the consecutive attempt budget (`RestartAttempts` vs
+  is set (then also after an exit with code 0 that nobody requested; without
+  it such an exit ends `Stopped` and reconcile starts the server again while
+  the goal is `On`) and the consecutive attempt budget (`RestartAttempts` vs
   `MaxRestartAttempts`, default 3) is not exhausted, after
   `RestartDelaySeconds`. When the budget is exhausted the server becomes
   `Faulted` and reconciliation does not keep trying. The attempt counter resets
@@ -168,6 +175,14 @@ confirmations as the card buttons. See [Cluster Lifecycle](ClusterLifecycle.md#t
   or from crash-restart budget exhaustion. An
   explicit operator `Start` resets the streak and retries after the cause is
   fixed; the reconcile loop does not auto-retry `Crashed`/`Faulted` states.
+  These two states are in memory only: after a Quasar restart a server without
+  a process to adopt is `Stopped`, so reconcile starts it again if its goal is
+  still `On`.
+- A Quasar restart keeps the goal and the running process (adopted by its
+  saved PID as `Running`, or `Starting` if that was saved), not what was in
+  flight: a restart that was waiting for the old process to exit is forgotten,
+  a goal-`Off` stop is asked again by the next reconcile pass, and a world
+  backup or restore that was running ends with the process.
 - World preflight blocks a known Space Engineers init crash: if
   `Sandbox_config.sbc` has `EnableOxygen=false` and the save contains
   oxygen-capable blocks or definitions such as O2/H2 generators, Quasar faults
