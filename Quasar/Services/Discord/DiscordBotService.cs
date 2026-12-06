@@ -3,6 +3,7 @@ using System.Net.WebSockets;
 using Quasar.Models;
 using SimpleDiscordNet;
 using SimpleDiscordNet.Context;
+using SimpleDiscordNet.Entities;
 using SimpleDiscordNet.Events;
 using SimpleDiscordNet.Gateway;
 using SimpleDiscordNet.Models;
@@ -41,6 +42,12 @@ public sealed class DiscordBotService : IHostedService, IDisposable
     private string _lastError = string.Empty;
     private DiscordPresenceSnapshot? _lastPresence;
     private DateTimeOffset _nextPresenceUpdateUtc;
+    // Managed mode: the bio last written in which server, and when the next write may go. Discord keeps a bio across
+    // restarts, so a fresh process only writes once it has a status to show and never clears a bio it didn't write.
+    private (ulong Guild, string? Bio)? _lastBio;
+    private DateTimeOffset _nextBioUpdateUtc;
+    private static readonly TimeSpan BioInterval = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan BioRefusedBackoff = TimeSpan.FromMinutes(30);
     private bool _connected;
     private DateTimeOffset? _connectedSinceUtc;
     private string _gatewayProblem = string.Empty;
@@ -683,8 +690,13 @@ public sealed class DiscordBotService : IHostedService, IDisposable
         await _presenceGate.WaitAsync(cancellationToken);
         try
         {
-            // The CometWorks bot's presence is shared by every panel, so a managed panel leaves it alone.
-            if (DateTimeOffset.UtcNow < _nextPresenceUpdateUtc || _optionsCatalog.GetOptions().Mode == DiscordBotMode.Managed) return;
+            // The CometWorks bot's presence is shared by every panel, so a managed panel shows its own in the bot's bio.
+            if (_optionsCatalog.GetOptions() is { Mode: DiscordBotMode.Managed } managed)
+            {
+                await UpdateServerBioAsync(bot, managed.GuildId, cancellationToken);
+                return;
+            }
+            if (DateTimeOffset.UtcNow < _nextPresenceUpdateUtc) return;
             var presence = BuildPresenceSnapshot();
             lock (_sync)
             {
@@ -704,6 +716,27 @@ public sealed class DiscordBotService : IHostedService, IDisposable
         finally
         {
             _presenceGate.Release();
+        }
+    }
+
+    private async Task UpdateServerBioAsync(DiscordBot bot, ulong guild, CancellationToken cancellationToken)
+    {
+        if (guild == 0 || DateTimeOffset.UtcNow < _nextBioUpdateUtc) return;
+        var bio = DiscordPresence.Bio(BuildPresenceSnapshot());
+        // In a server it already wrote to, only a change is sent; elsewhere only a status, never a removal.
+        var unchanged = _lastBio is { } known && known.Guild == guild ? known.Bio == bio : bio is null;
+        if (unchanged) return;
+        try
+        {
+            await bot.SetServerProfileAsync(guild, new ServerProfileUpdate().WithBio(bio), "Quasar status", cancellationToken);
+            _lastBio = (guild, bio);
+            _nextBioUpdateUtc = DateTimeOffset.UtcNow + BioInterval;
+        }
+        catch (HttpRequestException error)
+        {
+            _nextBioUpdateUtc = DateTimeOffset.UtcNow + BioRefusedBackoff;
+            _logger.LogWarning("Discord refused the CometWorks bot's status bio in server {Guild} ({Problem}); retrying in {Minutes} minutes.",
+                guild, error.Message, BioRefusedBackoff.TotalMinutes);
         }
     }
 
