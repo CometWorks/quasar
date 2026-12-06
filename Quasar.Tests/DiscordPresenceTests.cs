@@ -25,7 +25,7 @@ public sealed class DiscordPresenceTests
         Assert.Equal("Alpha", DiscordPresence.Bio(new(PresenceStatus.Invisible, "Alpha", ActivityType.Watching)));
         Assert.Null(DiscordPresence.Bio(DiscordPresence.Build(new() { ShowActivity = false }, Servers)));
         var longest = DiscordPresence.Bio(new(PresenceStatus.Online, new string('x', 400), ActivityType.Watching))!;
-        Assert.Equal(DiscordPresence.MaxBioLength, longest.Length);
+        Assert.Equal(DiscordOptions.MaxBioLength, longest.Length);
         Assert.EndsWith("…", longest, StringComparison.Ordinal);
     }
 

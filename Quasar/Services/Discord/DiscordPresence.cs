@@ -61,9 +61,6 @@ internal static class DiscordPresence
         return new(status, activity.Length == 0 ? null : activity, type);
     }
 
-    /// <summary>Discord's limit for a member bio in one server.</summary>
-    internal const int MaxBioLength = 190;
-
     /// <summary>
     /// The presence as the CometWorks bot's bio in one server. The shared bot has one presence for every server, so a
     /// managed panel shows its own there: a status mark and the activity text. Null when there is no activity to show.
@@ -79,7 +76,8 @@ internal static class DiscordPresence
             _ => "",
         };
         var bio = mark + activity;
-        return bio.Length <= MaxBioLength ? bio : bio[..(char.IsHighSurrogate(bio[MaxBioLength - 2]) ? MaxBioLength - 2 : MaxBioLength - 1)] + "…";
+        const int limit = DiscordOptions.MaxBioLength;
+        return bio.Length <= limit ? bio : bio[..(char.IsHighSurrogate(bio[limit - 2]) ? limit - 2 : limit - 1)] + "…";
     }
 
     internal static IEnumerable<DiscordPresenceServer> Standalone(

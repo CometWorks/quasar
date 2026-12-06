@@ -59,6 +59,47 @@ public sealed class DiscordManagedModeTests : IDisposable
         Assert.Equal((ulong)5, reloaded.GetOptions().GuildId);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("First line\nSecond line")]
+    public async Task ServerBioSurvivesSavingAndReloading(string? bio)
+    {
+        var protection = new EphemeralDataProtectionProvider();
+        using (var catalog = Catalog(protection))
+            await catalog.SaveAsync(new DiscordOptions { Mode = DiscordBotMode.Managed, ManagedBio = bio });
+        using var reloaded = Catalog(protection);
+        Assert.Equal(bio, reloaded.GetOptions().ManagedBio);
+    }
+
+    [Theory]
+    [InlineData("Join us on Saturday!")]
+    [InlineData("")]
+    public async Task WritesOnlyTheCustomBioToTheVerifiedServer(string text)
+    {
+        await using var nebula = await FakeNebula.StartAsync();
+        var options = DiscordOptions.Normalize(new()
+        {
+            Mode = DiscordBotMode.Managed, ManagedUrl = nebula.Url, ManagedGuildId = 777,
+            ManagedCredential = "fixture", ManagedBio = text, UseProxy = false,
+        });
+        await using var bot = DiscordBotService.CreateBot(options);
+        using var service = new DiscordBotService(null!, null!, null!, null!, null!, null!, null!, null!,
+            null!, null!, NullLogger<DiscordBotService>.Instance, null!);
+        await service.UpdateServerBioAsync(bot, options, CancellationToken.None);
+        var body = Assert.IsType<JsonObject>(nebula.ServerProfile);
+        var field = Assert.Single(body);
+        Assert.Equal("bio", field.Key);
+        Assert.Equal(text.Length == 0 ? null : text, field.Value?.GetValue<string>());
+    }
+
+    [Fact]
+    public void BioLengthLimitPreservesWholeUnicodeCharacters()
+    {
+        var prefix = new string('a', DiscordOptions.MaxBioLength - 1);
+        Assert.Equal(prefix, DiscordOptions.Normalize(new() { ManagedBio = prefix + "🚀" }).ManagedBio);
+    }
+
     [Fact]
     public void ManagedProblemsPointAtReconnecting()
     {
@@ -114,6 +155,7 @@ public sealed class DiscordManagedModeTests : IDisposable
         public string? StartCredential { get; private set; }
         public string? DisconnectCredential { get; private set; }
         public volatile bool Complete;
+        public JsonObject? ServerProfile;
 
         public static async Task<FakeNebula> StartAsync()
         {
@@ -122,6 +164,11 @@ public sealed class DiscordManagedModeTests : IDisposable
             builder.Logging.ClearProviders();
             builder.WebHost.UseUrls("http://127.0.0.1:0");
             fake._app = builder.Build();
+            fake._app.MapPatch("/api/v10/guilds/777/members/@me", async (HttpContext context) =>
+            {
+                fake.ServerProfile = await context.Request.ReadFromJsonAsync<JsonObject>();
+                return Results.NoContent();
+            });
             fake._app.MapPost("/quasar/v1/verifications", async (HttpContext context) =>
             {
                 var body = await context.Request.ReadFromJsonAsync<JsonObject>();
