@@ -62,9 +62,9 @@ the public `.quasar-dialog`/`.quasar-toast`/`.quasar-notice` classes cover
 plugin-specific styling. Plugins that do not use the shared hosts keep the
 native HTML/CSS path and need no new reference.
 
-A native modal makes the page behind it inert. The native controls render their
-popups inside their own subtree or the top layer, so they work inside either
-dialog mode.
+A native modal makes the page behind it inert. Opening and closing it keeps
+your place on the dashboard. The native controls render their popups inside
+their own subtree or the top layer, so they work inside either dialog mode.
 
 Quasar no longer ships MudBlazor. A UI plugin that references MudBlazor, uses
 `<Mud*>` components, `ISnackbar` or `IDialogService`, or relies on `.mud-*`
