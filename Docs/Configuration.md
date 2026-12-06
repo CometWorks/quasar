@@ -2238,6 +2238,19 @@ cluster's `roll` and starts the Gateway's roll (`POST /admin/v1/roll`, feature `
 staged and start each slot from the revision the Gateway's plan names. `GET .../roll` returns the Gateway's round
 state; `POST .../roll/abort` with `{"reason"}` stops it. Applying an update clears the recorded roll. Confirming a
 rolled candidate as the active deployment, or rolling it back, comes with SE-2097.
+A pending update whose only change is the cluster package without its node plugins is the `gateway` component: it
+does not roll the nodes (the roll refuses it) but swaps the Gateway by a quick reconnect (SE-2104):
+`POST /api/v1/clusters/{uniqueName}/gateway/swap` with `{"id"}` (`{"id", "back": true}` for the swap back), or
+`./Quasar cluster gateway-swap NAME` / `gateway-swap-back NAME`. A cluster package change that does carry the node
+plugins can swap the Gateway the same way, onto the candidate a roll already moved the nodes to.
+`ClusterGatewaySwapService` stages the candidate on every Host as a roll does and reads its compatibility contract
+from the candidate package's `cli/deployment-capabilities.json`. It gives the Gateway's Host the Gateway spec on the
+candidate bundle (the Host accepts the staged candidate's sha, keeps the old process and verifies the new bundle), then
+calls the Gateway's `POST /admin/v1/gateway/swap` (feature `gatewaySwap=v1`) with the candidate revision and contract.
+The old Gateway freezes the global commands, has the World Authority save, tells the clients to reconnect and exits;
+the Host starts the candidate in the same reconcile pass. Once the new process serves unfrozen
+(`GET /admin/v1/gateway/swap`), Quasar records the cluster's Gateway spec and its `roll`; past 90 s it gives the Host
+the old spec back. `GET .../gateway/swap` returns the Gateway's swap state with the last swap's `freezeMs`.
 Fine-grained package, dependency, import and activation overrides share one flat
 **Advanced deployment tools** expansion panel.
 Staging checks the release's PluginSdk pin against a verified existing dependency

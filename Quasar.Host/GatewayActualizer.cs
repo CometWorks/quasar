@@ -122,6 +122,10 @@ internal sealed class GatewayActualizer : IDisposable
         if (record is not null && match.State == ProcessMatchState.Alive && !RecordMatchesSpec(record, spec))
         {
             match.Process!.Dispose();
+            // SE-2104: a Gateway swap; the old process exits on its own. The new bundle is verified meanwhile, so its
+            // start below need not wait for that.
+            if (spec.Goal == HostContract.GatewayGoal.On)
+                _ = Prepare(spec, SpecKey(spec));
             return Status(spec, HostContract.GatewayObservedState.Failed,
                 record.ProcessId, record.LaunchedAt, "running_spec_mismatch");
         }
@@ -156,8 +160,11 @@ internal sealed class GatewayActualizer : IDisposable
                 }
             if (record.DiagnosticDirectory is { } diagnosticDirectory) DiagnosticCollector.Exited(diagnosticDirectory, null, false);
             WriteRecord(record with { Status = GatewayLaunchStatus.Failed, Failure = failure, Output = output });
-            return Status(spec, HostContract.GatewayObservedState.Failed,
-                record.ProcessId, record.LaunchedAt, failure, output);
+            // SE-2104: the process of a replaced spec exited (a Gateway swap): the new one starts now, not next pass.
+            if (RecordMatchesSpec(record, spec) || spec.Goal != HostContract.GatewayGoal.On)
+                return Status(spec, HostContract.GatewayObservedState.Failed,
+                    record.ProcessId, record.LaunchedAt, failure, output);
+            record = record with { Status = GatewayLaunchStatus.Failed, Failure = failure, Output = output };
         }
 
         // A Gateway that keeps failing is respawned with a growing delay: every attempt verifies

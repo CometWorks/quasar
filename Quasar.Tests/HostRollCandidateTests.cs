@@ -148,6 +148,28 @@ public sealed class HostRollCandidateTests : IDisposable
         Assert.Equal(["cluster"], status.Components);
     }
 
+    // SE-2104: the Gateway is swapped onto the candidate, no node restarts.
+    [Fact]
+    public void GatewayOnlyPackageIsTheGatewayComponent()
+    {
+        var status = Classify(Base() with { Revision = "rev-b", Installation = new(Base().Installation)
+            { ["Package/registry/ClusterRegistry.dll"] = "registry-2" } });
+        Assert.Empty(status.Refusals);
+        Assert.Equal(["gateway"], status.Components);
+    }
+
+    [Fact]
+    public void CandidateContractComesFromItsPackage()
+    {
+        string root = Path.Combine(_root, "artifacts");
+        Directory.CreateDirectory(Path.Combine(root, "Package/cli"));
+        File.WriteAllText(Path.Combine(root, "Package/cli/deployment-capabilities.json"),
+            """{"compatibility":{"component":"cluster","version":"0.3.60","surfaces":{"node-link":{"writes":2,"reads":[2,2]},"gateway-swap":{"writes":0,"reads":[1,1]}}}}""");
+        var manifest = Write("contract", Base()).Manifest with { ArtifactRoot = root };
+        Assert.Equal("node-link=2:2-2;gateway-swap=0:1-1", HostApp.RollCandidates.CandidateContract(manifest));
+        Assert.Null(HostApp.RollCandidates.CandidateContract(manifest with { ArtifactRoot = Path.Combine(_root, "none") }));
+    }
+
     [Fact]
     public void TwoPluginsAreTwoComponents()
     {
@@ -169,9 +191,6 @@ public sealed class HostRollCandidateTests : IDisposable
             refusal => refusal.StartsWith("the world mod list differs (the candidate adds 222)", StringComparison.Ordinal));
         Assert.Contains(Classify(Base() with { Revision = "rev-b", Gc = "workstation" }).Refusals,
             refusal => refusal.Contains("environment DOTNET_gcServer", StringComparison.Ordinal));
-        Assert.Contains(Classify(Base() with { Revision = "rev-b", Installation = new(Base().Installation)
-            { ["Package/registry/ClusterRegistry.dll"] = "registry-2" } }).Refusals,
-            refusal => refusal.Contains("SE-2104", StringComparison.Ordinal));
         Assert.Contains("the candidate changes nothing a roll carries", Classify(Base() with { Revision = "rev-b" }).Refusals);
     }
 
