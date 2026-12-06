@@ -151,9 +151,11 @@ public sealed class ClusterDependencyService
         finally { _gate.Release(); }
     }
 
-    internal async Task<Dictionary<string, string>> ReusableSourcesAsync(ClusterDefinition cluster, CancellationToken token)
+    internal async Task<Dictionary<string, string>> ReusableSourcesAsync(ClusterDefinition cluster, CancellationToken token,
+        string? snapshot = null)
     {
-        string hash = cluster.DependencyManifestSha256 ?? throw new InvalidDataException("No previous dependency snapshot is selected.");
+        string hash = snapshot ?? cluster.DependencyManifestSha256
+            ?? throw new InvalidDataException("No previous dependency snapshot is selected.");
         await VerifyAsync(cluster, hash, token);
         string payload = Path.Combine(_directory, hash, "payload");
         return new()

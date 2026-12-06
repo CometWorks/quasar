@@ -70,10 +70,13 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
                 if (ClusterSetupService.DevBuilds(exported, Path.Combine(work, "preparation/Magnetar")) is { Length: > 0 } devBuilds)
                     progress?.Report("Dev overrides, built from dev folders instead of their hub pins: " + string.Join("; ", devBuilds));
                 var sources = await dependencies.ReusableSourcesAsync(cluster, token);
+                // SE-2429: the dev-folder builds the cluster runs, from the active deployment's dependency snapshot.
+                var running = catalog.GetCluster(clusterId)?.ActiveDeployment?.Provenance?.DependencyManifestSha256 is { } runningHash
+                    ? await dependencies.ReusableSourcesAsync(cluster, token, runningHash) : null;
                 var exportedData = JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(exported, "preparation.json"), token))!.AsObject();
                 if (queued is not null) ValidateQueuedPlugins(queued, exportedData);
                 string? exporterSdk = exportedData["pluginSdkSha256"]?.GetValue<string>();
-                KeepFrozenBuilds(exported, sources, exporterSdk);
+                KeepFrozenBuilds(exported, sources, exporterSdk, running);
                 sources["Magnetar"] = ExportingMagnetar(inputs.PackageDirectory, sources["Magnetar"],
                     runtime.ResolveInstalledMagnetarInstallDirectory(), exporterSdk);
                 sources["CommonPlugins"] = Path.Combine(exported, "CommonPlugins");
@@ -161,22 +164,31 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
     /// <summary>SE-2154: Magnetar's export compiles every plugin again, and two builds of the same source differ in their
     /// bytes. An exported plugin built from the same pinned GitHub commit as the frozen one, by the frozen Magnetar, with
     /// every file but its assemblies unchanged, keeps the frozen build. Otherwise staging a mod update would change every
-    /// plugin and the installation with it, and a roll could not carry the update. Dev-folder builds stay as exported.</summary>
-    internal static void KeepFrozenBuilds(string exported, IReadOnlyDictionary<string, string> frozen, string? exporterSdk)
+    /// plugin and the installation with it, and a roll could not carry the update.
+    /// SE-2429: a dev-folder build keeps the build the cluster runs (<paramref name="running"/>, the active deployment's
+    /// snapshot) on the same terms: its metadata names the commit, and Magnetar exports a dev folder only from a clean
+    /// checkout, so the same commit is the same source. A new commit, or no active deployment, takes the new build.</summary>
+    internal static void KeepFrozenBuilds(string exported, IReadOnlyDictionary<string, string> frozen, string? exporterSdk,
+        IReadOnlyDictionary<string, string>? running = null)
     {
-        string sdk = Path.Combine(frozen["Magnetar"], PluginSdkPath);
-        if (exporterSdk is null || !File.Exists(sdk) || ClusterDeploymentFiles.Hash(File.ReadAllBytes(sdk)) != exporterSdk)
-            return;
+        bool Fits(IReadOnlyDictionary<string, string>? sources) => sources is not null && exporterSdk is not null
+            && File.Exists(Path.Combine(sources["Magnetar"], PluginSdkPath))
+            && ClusterDeploymentFiles.Hash(File.ReadAllBytes(Path.Combine(sources["Magnetar"], PluginSdkPath))) == exporterSdk;
+        IReadOnlyDictionary<string, string>? hub = Fits(frozen) ? frozen : null, dev = Fits(running) ? running : null;
         var devIds = (JsonNode.Parse(File.ReadAllText(Path.Combine(exported, "preparation.json")))?["plugins"]?.AsArray() ?? [])
             .Where(plugin => plugin?["source"]?.GetValue<string>() == "dev-folder")
             .Select(plugin => plugin!["id"]?.GetValue<string>()).ToHashSet(StringComparer.OrdinalIgnoreCase);
         string common = Path.Combine(exported, "CommonPlugins");
         var folders = (Directory.Exists(common) ? Directory.GetDirectories(common) : [])
-            .Select(folder => (folder, Path.Combine(frozen["CommonPlugins"], Path.GetFileName(folder))))
-            .Append((Path.Combine(exported, "DirectTransport"), frozen["DirectTransport"]));
-        foreach (var (folder, old) in folders)
+            .Select(folder => (folder, Path.Combine("CommonPlugins", Path.GetFileName(folder))))
+            .Append((Path.Combine(exported, "DirectTransport"), "DirectTransport"));
+        foreach (var (folder, relative) in folders)
         {
-            if (!SameSource(folder, old, devIds)) continue;
+            var from = devIds.Contains(PluginId(folder)) ? dev : hub;
+            if (from is null) continue;
+            string old = relative == "DirectTransport" ? from["DirectTransport"]
+                : Path.Combine(from["CommonPlugins"], Path.GetFileName(folder));
+            if (!SameSource(folder, old)) continue;
             Directory.Delete(folder, true);
             foreach (string file in Directory.EnumerateFiles(old, "*", SearchOption.AllDirectories))
             {
@@ -187,14 +199,19 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
         }
     }
 
-    private static bool SameSource(string exported, string frozen, ISet<string?> devIds)
+    private static string? PluginId(string folder)
+    {
+        string metadata = Path.Combine(folder, "source-metadata.xml");
+        return File.Exists(metadata) ? XDocument.Load(metadata).Root?.Element("Id")?.Value : null;
+    }
+
+    private static bool SameSource(string exported, string frozen)
     {
         string metadata = Path.Combine(exported, "source-metadata.xml");
         if (!Directory.Exists(exported) || !Directory.Exists(frozen) || !File.Exists(metadata)) return false;
         var root = XDocument.Load(metadata).Root;
         XNamespace xsi = "http://www.w3.org/2001/XMLSchema-instance";
-        if (root?.Attribute(xsi + "type")?.Value != "GitHubPlugin" || string.IsNullOrWhiteSpace(root.Element("Commit")?.Value)
-            || devIds.Contains(root.Element("Id")?.Value))
+        if (root?.Attribute(xsi + "type")?.Value != "GitHubPlugin" || string.IsNullOrWhiteSpace(root.Element("Commit")?.Value))
             return false;
         string[] Files(string directory) => [.. Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories)
             .Select(file => Path.GetRelativePath(directory, file)).Order(StringComparer.Ordinal)];
