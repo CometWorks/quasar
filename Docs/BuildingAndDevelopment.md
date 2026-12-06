@@ -66,10 +66,15 @@ The solution file is `Quasar.sln`.
 
 ## Build setup
 
-`Directory.Build.props` defines the three-component base version. Stable
-main-branch releases append the number of commits since the last base-version
-bump. The bump commit starts at build zero, for example `1.8.0.0`. CI supplies
-the complete release version to packaging.
+To cut a stable release, raise `<Version>` in `Directory.Build.props` and merge
+to `main`. CI compares that three-part version with the highest published stable
+version and, after both platforms pass, creates the GitHub release, its tag and
+the GHCR image. Ordinary merges run CI and keep their archives as Actions
+artifacts. A failed release can be retried at the same commit.
+
+The first version after `1.8.0.20` can be `1.8.1`. The updater compares all
+numeric components of existing four-part versions. See the [tag and preview
+formats](LinuxDeploymentAndUpdates.md#release-tags).
 
 Quasar, Bootstrap and Quasar.Host compile the exact current Registry admin contract source pinned under
 `Contracts/ClusterGateway.AdminContract`. `SOURCE.md` records its upstream revision and
@@ -268,8 +273,7 @@ that pin a `RepoId` and `Commit` each, like MagnetarHub.
 Full releases publish `ghcr.io/cometworks/quasar` with `latest`, numeric version,
 and `v`-prefixed version tags. The Dockerfile consumes the already-packaged Linux
 worker archive and verifies `SHA256SUMS`, keeping release packaging as the single
-source of truth. Container publishing runs only for pushes to `main`; pull
-requests, tags, and manual workflow runs never publish images. Build provenance
+source of truth. Container publishing follows each successful stable release from `main`. Build provenance
 is disabled because GHCR otherwise lists the single-platform image, attestation,
 and their index as three separate package versions:
 

@@ -81,15 +81,15 @@ all Blazor/static assets. Symbols remain CI artifacts.
 
 The unified release workflow (`.github/workflows/release.yml`) builds the Linux
 and Windows assets in parallel and attaches all of them to a single GitHub
-release. Tag pushes and pushes to `main` publish a full release; pull requests
-publish a draft prerelease for review. The release carries one combined
+release. A version bump on `main` publishes a full release. Ready pull requests
+in the Quasar repository publish a draft prerelease for review. The release carries one combined
 `SHA256SUMS` covering every archive, and the updater locates the asset it needs
 by name, so all platforms share the same release.
 `Version` is taken from `scripts/package-linux-release.sh` and can fall back to a git value.
 For assembly/file metadata, the script always emits a valid `major.minor.build`
 version even when the base version is build-number style. The public update
 identity is `AssemblyInformationalVersion`, which keeps prerelease labels such
-as `1.0.0.123-pr.45`; Quasar uses that value, plus the active-release pointer, for
+as `1.8.1-pr.45.123`; Quasar uses that value, plus the active-release pointer, for
 update comparisons instead of `AssemblyVersion`.
 For NuGet/package metadata, non-tag/short-hash values are mapped to a safe
 `1.0.0-<hash>` semver pre-release form so restore/publish do not fail. The
@@ -109,20 +109,17 @@ without re-downloading the multi-GB depot content.
 
 ## Release Tags
 
-The release workflow is `.github/workflows/release.yml`. Each build publishes a
-single release/tag carrying both the Linux and Windows archives:
+The release workflow reads the three-part version from `Directory.Build.props`.
 
-- tag push `v<version>` → full release tagged `v<version>`
-- push to `main` → full release tagged `v<base>.<build-number>`
-- pull request → draft prerelease tagged `pr-<number>/v<base>.<run-number>-pr.<number>`
-- manual run (`workflow_dispatch`) → draft prerelease tagged `v<base>.<run-number>-manual`
+| Event | Result after checks pass |
+| --- | --- |
+| Push to `main` with a version higher than every published stable release | Publishes both archives under `v<version>` and updates GHCR. CI creates the tag. |
+| Other push to `main` | Tests and packages `<version>-ci.<run>` as Actions artifacts. |
+| Ready PR in the Quasar repository | Creates a draft prerelease tagged `pr-<number>/v<version>-pr.<number>.<run>`. |
+| Manual workflow run | Creates a draft prerelease tagged `v<version>-manual.<run>`. |
 
-The updater extracts the version from the tag with
-`QuasarReleaseVersion.Normalize`, so the tag prefix does not matter. Assembly/file
-metadata is normalized to `major.minor.build`. PR and manual prerelease tags keep
-their numeric run number before the channel label, so update checks and release
-retention compare them by numeric build first instead of treating `-pr` or
-`-manual` as older than the base release.
+The updater uses the full release identity. A stable release sorts above its
+previews, and numeric comparison also supports historical four-part versions.
 
 After publishing, the workflow prunes older GitHub releases by API ID, then
 deletes their tags when present. Draft releases may not resolve through GitHub's

@@ -80,7 +80,7 @@ These changes apply to updates started from a release that has them. An update s
 
 The updater never replaces its own files or the installation metadata (`service-installation.json`). Upgrade the updater by running the installer from a newer complete package with both services stopped.
 
-Quasar records its version with all four parts, for example `1.5.0.0`. The sidebar shows `1.5.0`, while Updates, the command line, packages and health checks keep the full version.
+Stable releases use three numbers, for example `1.8.1`. Updates, the command line, packages and health checks also recognize older four-part releases such as `1.8.0.20`.
 
 ### Running game servers during a cutover
 

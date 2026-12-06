@@ -48,13 +48,13 @@ on:
       - "scripts/package-linux-release.sh"
       - "scripts/package-windows-release.ps1"
       - "scripts/package-symbols.py"
+      - "scripts/release_metadata.py"
+      - "scripts/test_release_metadata.py"
       - "scripts/cleanup-releases.py"
       - "scripts/test_cleanup_releases.py"
       - "scripts/readme-install-linux.md"
       - "scripts/readme-install-windows.md"
       - "scripts/uninstall.ps1"
-    tags:
-      - "v*"
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, closed]
     branches:
@@ -102,6 +102,8 @@ on:
       - "scripts/package-linux-release.sh"
       - "scripts/package-windows-release.ps1"
       - "scripts/package-symbols.py"
+      - "scripts/release_metadata.py"
+      - "scripts/test_release_metadata.py"
       - "scripts/cleanup-releases.py"
       - "scripts/test_cleanup_releases.py"
       - "scripts/readme-install-linux.md"
@@ -115,7 +117,7 @@ permissions:
 
 concurrency:
   group: release-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 
 env:
   SE_DS_APPID: "298740"
@@ -140,105 +142,26 @@ jobs:
   metadata:
     # Draft PRs do not need release artifacts; skipping here cascades to every
     # downstream job via `needs`, so no build infra is spent until the PR is
-    # marked ready for review. Non-PR events (push, tag, workflow_dispatch)
+    # marked ready for review. Non-PR events (push, workflow_dispatch)
     # always run.
     if: github.event_name != 'pull_request' || (github.event.action != 'closed' && github.event.pull_request.draft == false)
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.release.outputs.version }}
       tag: ${{ steps.release.outputs.tag }}
-      name: ${{ steps.release.outputs.name }}
       draft: ${{ steps.release.outputs.draft }}
-      prerelease: ${{ steps.release.outputs.prerelease }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
-      - name: Verify release cleanup policy
-        run: python3 -m unittest discover -s scripts -p test_cleanup_releases.py
+      - name: Verify release policy
+        run: python3 -m unittest discover -s scripts -p 'test_*release*.py'
 
       - name: Resolve Quasar release metadata
         id: release
         env:
+          GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number || '' }}
-        run: |
-          set -euo pipefail
-
-          # Single source of truth for the base version: Directory.Build.props.
-          # Non-tag builds append a channel/run suffix to this base; tag pushes use
-          # the tag name verbatim.
-          base="$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props | head -n1)"
-          if [[ -z "$base" ]]; then
-            echo "Could not read <Version> from Directory.Build.props." >&2
-            exit 1
-          fi
-
-          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
-            version="${GITHUB_REF_NAME#v}"
-            tag="v${version}"
-            draft="false"
-            prerelease="false"
-          elif [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
-            version="${base}.${GITHUB_RUN_NUMBER}-manual"
-            tag="v${version}"
-            draft="true"
-            prerelease="true"
-          elif [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
-            # The build number (4th component) must reset to zero whenever the
-            # base version (the first three components in Directory.Build.props)
-            # changes. GITHUB_RUN_NUMBER cannot do this: it increments for the
-            # lifetime of the workflow regardless of version bumps. Instead derive
-            # the build number from git history by counting the commits since
-            # <Version> was last set to its current value. The commit that bumped
-            # the version yields build 0; each later commit increments by one.
-            bump_commit=""
-            while read -r sha; do
-              v="$(git show "$sha:Directory.Build.props" 2>/dev/null \
-                     | sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' | head -n1)"
-              if [[ "$v" != "$base" ]]; then
-                break
-              fi
-              bump_commit="$sha"
-            done < <(git log --format=%H -- Directory.Build.props)
-
-            if [[ -n "$bump_commit" ]]; then
-              build="$(git rev-list --count "${bump_commit}..HEAD")"
-            else
-              build="$(git rev-list --count HEAD)"
-            fi
-
-            version="${base}.${build}"
-            tag="v${version}"
-            draft="false"
-            prerelease="false"
-          elif [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
-            if [[ -z "$PR_NUMBER" ]]; then
-              echo "Pull request number is not available." >&2
-              exit 1
-            fi
-            version="${base}.${GITHUB_RUN_NUMBER}-pr.${PR_NUMBER}"
-            tag="pr-${PR_NUMBER}/v${version}"
-            draft="true"
-            prerelease="true"
-          else
-            version="$(git rev-parse --short HEAD)"
-            tag="$version"
-            draft="true"
-            prerelease="true"
-          fi
-
-          # The release is always named "Quasar v<version>" with no extra suffix.
-          name="Quasar v${version}"
-
-          {
-            echo "version=$version"
-            echo "tag=$tag"
-            echo "name=$name"
-            echo "draft=$draft"
-            echo "prerelease=$prerelease"
-          } >> "$GITHUB_OUTPUT"
-          echo "Resolved release: tag=$tag version=$version draft=$draft prerelease=$prerelease"
+        run: python3 scripts/release_metadata.py
 
   build-linux:
     needs: metadata
@@ -830,6 +753,7 @@ jobs:
   # plus one combined SHA256SUMS. The updater finds the asset it needs by name,
   # so all platforms can share the same release.
   release:
+    if: needs.metadata.outputs.tag != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     needs: [metadata, build-linux, build-windows]
     runs-on: ubuntu-latest
     steps:
@@ -862,9 +786,9 @@ jobs:
         with:
           tag_name: ${{ needs.metadata.outputs.tag }}
           target_commitish: ${{ github.sha }}
-          name: ${{ needs.metadata.outputs.name }}
+          name: Quasar v${{ needs.metadata.outputs.version }}
           draft: ${{ needs.metadata.outputs.draft }}
-          prerelease: ${{ needs.metadata.outputs.prerelease }}
+          prerelease: ${{ needs.metadata.outputs.draft }}
           body: |
             ## Install Quasar
 
@@ -914,8 +838,7 @@ jobs:
     if: >-
       github.event_name == 'push' &&
       github.ref == 'refs/heads/main' &&
-      needs.metadata.outputs.draft == 'false' &&
-      needs.metadata.outputs.prerelease == 'false'
+      needs.metadata.outputs.draft == 'false'
     runs-on: ubuntu-latest
     permissions:
       contents: read

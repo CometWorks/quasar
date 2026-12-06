@@ -23,6 +23,11 @@ def release_identity(release):
         return None
     numbers = tuple(int(part) for part in version["core"].split("."))
     version_key = numbers + (0,) * (4 - len(numbers))
+    # New previews carry their run in the suffix. Rank them alongside the old
+    # four-part previews, which stored the run in the fourth component.
+    preview = re.fullmatch(r"(?:pr\.\d+|manual)\.(\d+)", version["pre"] or "")
+    if len(numbers) == 3 and preview:
+        version_key = (*numbers, int(preview[1]))
     # A PR tag stays in its own stream even if somebody publishes its draft
     # without the prerelease flag. It must never consume a rollback slot.
     if pr:
