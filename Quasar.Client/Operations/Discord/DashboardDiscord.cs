@@ -5,6 +5,9 @@ public sealed record DiscordDashboardState(bool CanManage, DiscordTarget[] Targe
 public sealed record DiscordSettingsSave(string Settings, string? BotToken, bool ClearToken);
 public sealed record DiscordPresencePreview(string Status, string? Activity, string ActivityType);
 public sealed record DiscordLogExcerpt(string Path, bool Missing, bool Truncated, string Text);
+public sealed record DiscordManagedConnect(string PanelName);
+/// <summary>A server verification in progress for the CometWorks bot: the link to open, or why the last one ended.</summary>
+public sealed record DiscordManagedState(string? VerifyUrl, DateTimeOffset? ExpiresAt, string? Problem);
 
 public sealed class DiscordBotStatusSnapshot
 {

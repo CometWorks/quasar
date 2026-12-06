@@ -1,5 +1,7 @@
+using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Xml.Linq;
 using Magnetar.Protocol.Runtime;
 using Quasar.ClusterDeployment;
 using Quasar.Models;
@@ -70,6 +72,7 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
                 var exportedData = JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(exported, "preparation.json"), token))!.AsObject();
                 if (queued is not null) ValidateQueuedPlugins(queued, exportedData);
                 string? exporterSdk = exportedData["pluginSdkSha256"]?.GetValue<string>();
+                KeepFrozenBuilds(exported, sources, exporterSdk);
                 sources["Magnetar"] = ExportingMagnetar(inputs.PackageDirectory, sources["Magnetar"],
                     runtime.ResolveInstalledMagnetarInstallDirectory(), exporterSdk);
                 sources["CommonPlugins"] = Path.Combine(exported, "CommonPlugins");
@@ -152,6 +155,53 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
     /// Magnetar updated itself the installed one is the exporter, and it replaces the snapshot's when
     /// both it and the cluster release declare a PluginSdk contract and its contract satisfies the release's.
     /// </summary>
+    /// <summary>SE-2154: Magnetar's export compiles every plugin again, and two builds of the same source differ in their
+    /// bytes. An exported plugin built from the same pinned GitHub commit as the frozen one, by the frozen Magnetar, with
+    /// every file but its assemblies unchanged, keeps the frozen build. Otherwise staging a mod update would change every
+    /// plugin and the installation with it, and a roll could not carry the update. Dev-folder builds stay as exported.</summary>
+    internal static void KeepFrozenBuilds(string exported, IReadOnlyDictionary<string, string> frozen, string? exporterSdk)
+    {
+        string sdk = Path.Combine(frozen["Magnetar"], PluginSdkPath);
+        if (exporterSdk is null || !File.Exists(sdk) || ClusterDeploymentFiles.Hash(File.ReadAllBytes(sdk)) != exporterSdk)
+            return;
+        var devIds = (JsonNode.Parse(File.ReadAllText(Path.Combine(exported, "preparation.json")))?["plugins"]?.AsArray() ?? [])
+            .Where(plugin => plugin?["source"]?.GetValue<string>() == "dev-folder")
+            .Select(plugin => plugin!["id"]?.GetValue<string>()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        string common = Path.Combine(exported, "CommonPlugins");
+        var folders = (Directory.Exists(common) ? Directory.GetDirectories(common) : [])
+            .Select(folder => (folder, Path.Combine(frozen["CommonPlugins"], Path.GetFileName(folder))))
+            .Append((Path.Combine(exported, "DirectTransport"), frozen["DirectTransport"]));
+        foreach (var (folder, old) in folders)
+        {
+            if (!SameSource(folder, old, devIds)) continue;
+            Directory.Delete(folder, true);
+            foreach (string file in Directory.EnumerateFiles(old, "*", SearchOption.AllDirectories))
+            {
+                string copy = Path.Combine(folder, Path.GetRelativePath(old, file));
+                Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+                File.Copy(file, copy);
+            }
+        }
+    }
+
+    private static bool SameSource(string exported, string frozen, ISet<string?> devIds)
+    {
+        string metadata = Path.Combine(exported, "source-metadata.xml");
+        if (!Directory.Exists(exported) || !Directory.Exists(frozen) || !File.Exists(metadata)) return false;
+        var root = XDocument.Load(metadata).Root;
+        XNamespace xsi = "http://www.w3.org/2001/XMLSchema-instance";
+        if (root?.Attribute(xsi + "type")?.Value != "GitHubPlugin" || string.IsNullOrWhiteSpace(root.Element("Commit")?.Value)
+            || devIds.Contains(root.Element("Id")?.Value))
+            return false;
+        string[] Files(string directory) => [.. Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories)
+            .Select(file => Path.GetRelativePath(directory, file)).Order(StringComparer.Ordinal)];
+        string[] names = Files(exported);
+        return names.SequenceEqual(Files(frozen)) && names
+            .Where(name => !name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) && !name.EndsWith(".pdb", StringComparison.OrdinalIgnoreCase))
+            .All(name => File.ReadAllBytes(Path.Combine(exported, name)).AsSpan()
+                .SequenceEqual(File.ReadAllBytes(Path.Combine(frozen, name))));
+    }
+
     internal static string ExportingMagnetar(string package, string snapshotMagnetar, string installedMagnetar,
         string? exporterSdkSha256)
     {
@@ -280,6 +330,67 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
             SetHotSpares(spec, hotSpares);
             return await PrepareSpecificationAsync(cluster, request, spec, actor, token);
         }, token);
+
+    /// <summary>SE-2155: stages a deployment with or without the warm standby World Authority, a second World Authority
+    /// slot. Like a hot spare it changes the approved inventory, so it applies through the stopped-fleet update; from
+    /// then on a roll restarts the standby on the candidate and the Gateway's swap moves the World Authority to it.</summary>
+    public Task<ClusterOperation> StageStandbyWorldAuthorityAsync(string clusterId, bool standby, string actor,
+        CancellationToken token) =>
+        catalog.WithLifecycleAsync(clusterId, async cluster =>
+        {
+            if (cluster.ActiveDeployment is null || cluster.Update is { Phase: not ClusterUpdatePhase.Complete }
+                || cluster.PendingDeploymentHash is not null || cluster.PendingRestoreHash is not null)
+                throw new InvalidOperationException(cluster.BusyMessage("changing the standby World Authority"));
+            var request = BasePreparation(cluster) ?? throw new InvalidOperationException("Complete guided setup before changing the standby World Authority.");
+            var inputs = await dependencies.GetDeploymentInputsAsync(cluster, token);
+            if (ClusterDeploymentFiles.Hash(JsonSerializer.SerializeToUtf8Bytes(inputs, Json)) != request.InputsSha256)
+                throw new InvalidOperationException("Stage the selected release before changing the standby World Authority.");
+            if (standby) ClusterDeploymentFiles.RequireStandbyWorldAuthority(inputs.PackageDirectory);
+            var spec = JsonNode.Parse(request.SpecificationJson)!.AsObject();
+            SetStandbyWorldAuthority(spec, standby);
+            return await PrepareSpecificationAsync(cluster, request, spec, actor, token);
+        }, token);
+
+    internal const string StandbySlot = "world-authority-standby";
+
+    /// <summary>Adds the standby World Authority slot next to the World Authority's, on the same host with the next free
+    /// backend port above the World Authority's and the next free control port below its own (setup reserves the ports
+    /// up to the World Authority's control port), and the next catalog slot; or removes it. Both World Authority slots start parked and the first to ask is
+    /// promoted, so which one serves changes with every swap; a removed standby slot takes its mod Storage with it when it
+    /// was the one that served last.</summary>
+    internal static void SetStandbyWorldAuthority(JsonObject specification, bool standby)
+    {
+        var nodes = specification["nodes"]!.AsArray();
+        var authorities = nodes.Where(n => n!["role"]!.GetValue<string>() == "WA").ToArray();
+        if (authorities.Length == 2 == standby)
+            throw new InvalidOperationException(standby ? "The cluster already has a standby World Authority."
+                : "The cluster has no standby World Authority.");
+        if (!standby)
+        {
+            nodes.Remove(authorities.SingleOrDefault(n => n!["slotKey"]!.GetValue<string>() == StandbySlot)
+                ?? throw new InvalidOperationException("This cluster's standby World Authority was not added by Quasar."));
+            return;
+        }
+        var authority = authorities.Single()!;
+        string host = HostOf(authority);
+        var used = nodes.Where(n => HostOf(n!) == host)
+            .SelectMany(n => new[] { n!["backend"]!.GetValue<string>(), n["control"]!.GetValue<string>() })
+            .Select(IPEndPoint.Parse).ToHashSet();
+        IPEndPoint Next(IPEndPoint endpoint, int step)
+        {
+            var next = new IPEndPoint(endpoint.Address, endpoint.Port + step);
+            while (used.Contains(next)) next = new IPEndPoint(next.Address, next.Port + step);
+            used.Add(next);
+            return next;
+        }
+        var slot = authority.DeepClone().AsObject();
+        slot["slotKey"] = StandbySlot;
+        slot["nodeId"] = StandbySlot;
+        slot["catalogSlot"] = nodes.Max(n => n!["catalogSlot"]!.GetValue<int>()) + 1;
+        slot["backend"] = Next(IPEndPoint.Parse(authority["backend"]!.GetValue<string>()), 1).ToString();
+        slot["control"] = Next(IPEndPoint.Parse(authority["control"]!.GetValue<string>()), -1).ToString();
+        nodes.Insert(nodes.IndexOf(authority) + 1, slot);
+    }
 
     /// <summary>Stages a deployment with <paramref name="regularNodes"/> regular nodes on <paramref name="hostId"/> (the
     /// only host when null), keeping the world. Like a hot spare change it applies through the stopped-fleet update, and

@@ -16,7 +16,7 @@ namespace Quasar.Host;
 internal static class HungNodeEvidence
 {
     private static readonly TimeSpan DefaultLimit = TimeSpan.FromSeconds(20);
-    private static readonly TimeSpan CpuSample = TimeSpan.FromSeconds(1);
+    internal static readonly TimeSpan CpuSample = TimeSpan.FromSeconds(1);
     private const long MaxDumpBytes = 2L << 30;
     private const long MaxCrashReportBytes = 64L << 20;
     private const int MaxEvidenceChars = 1 << 20;

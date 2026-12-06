@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
-using Discord;
-using Discord.WebSocket;
+using SimpleDiscordNet;
 using Magnetar.Protocol.Model;
 using Magnetar.Protocol.Transport;
 using Quasar.Models;
@@ -11,7 +10,7 @@ namespace Quasar.Services.Discord;
 /// <summary>Discord's cluster boundary: Registry identity, Gateway lifecycle and fenced SDK chat via Agent.</summary>
 public sealed class DiscordClusterBridge(
     ClusterCatalog catalog, ClusterGatewayClient gateway, ClusterCommandService commands,
-    AgentRegistry registry, DiscordChatRelayService chat, DiscordRateLimiter rateLimiter,
+    AgentRegistry registry, DiscordChatRelayService chat,
     ILogger<DiscordClusterBridge> logger)
 {
     private readonly ConcurrentDictionary<string, Observation> _observations = new(StringComparer.OrdinalIgnoreCase);
@@ -63,7 +62,7 @@ public sealed class DiscordClusterBridge(
             .Where(a => a is { IsConnected: true, Snapshot: not null }
                 && DateTimeOffset.UtcNow - a.LastSnapshotReceivedUtc < TimeSpan.FromSeconds(15)).Cast<AgentRuntimeState>().ToArray();
 
-    public async Task PollAsync(DiscordSocketClient client, DiscordOptions options, CancellationToken token)
+    public async Task PollAsync(DiscordMessenger discord, DiscordOptions options, CancellationToken token)
     {
         // Presence also works before a cluster has chat/channel bindings. Those observations must not enable relays.
         var targets = options.Servers.Where(s => s.IsCluster).Concat(catalog.GetClusters()
@@ -79,8 +78,8 @@ public sealed class DiscordClusterBridge(
                 {
                     if (_observations.TryRemove(settings.UniqueName, out var stopped) && stopped.Status.Phase != Admin.ClusterPhase.Down
                         && settings.EnableServerNotifications)
-                        await SendAsync(client, settings.StatusChannelId ?? settings.ChatRelayChannelId,
-                            $"[{Format.Sanitize(settings.UniqueName)}] Cluster: Down.", token);
+                        Queue(discord, settings.StatusChannelId ?? settings.ChatRelayChannelId,
+                            $"[{DiscordMessenger.Escape(settings.UniqueName)}] Cluster: Down.");
                     continue;
                 }
                 var status = (await gateway.GetStatusAsync(cluster, token)).Data;
@@ -91,7 +90,7 @@ public sealed class DiscordClusterBridge(
                 _observations[settings.UniqueName] = current;
                 if (previous != null)
                     foreach (var text in StatusMessages(settings, previous.Status, previous.Clients, status, clients))
-                        await SendAsync(client, settings.StatusChannelId ?? settings.ChatRelayChannelId, text, token);
+                        Queue(discord, settings.StatusChannelId ?? settings.ChatRelayChannelId, text);
                 if (settings.EnableChatRelay)
                 {
                     if (!_chatCursors.TryGetValue(settings.UniqueName, out var cursor))
@@ -105,12 +104,12 @@ public sealed class DiscordClusterBridge(
                         // The history contract has no private recipient/faction metadata. Never treat it as public.
                         if (message.Channel != 0) continue;
                         var author = clients.FirstOrDefault(p => p.ClientId == message.Author)?.PlayerName ?? message.Author.ToString();
-                        chat.EnqueueClusterGlobal(client, settings, author, message.Text, token);
+                        chat.EnqueueClusterGlobal(discord, settings, author, message.Text, token);
                     }
                     var authority = GetAgents(settings).SingleOrDefault(a => a.ClusterNodeId == status.WorldAuthority.Node
                         && a.ClusterEpoch == status.WorldAuthority.Epoch);
                     if (authority?.Snapshot != null)
-                        chat.RelayPrivateClusterChat(client, settings, authority.Snapshot.RecentChat, authority.ClusterEpoch, token);
+                        chat.RelayPrivateClusterChat(discord, settings, authority.Snapshot.RecentChat, authority.ClusterEpoch, token);
                 }
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
@@ -192,12 +191,12 @@ public sealed class DiscordClusterBridge(
         var cluster = RequireCluster(settings);
         var status = (await gateway.GetStatusAsync(cluster, token)).Data;
         return new EmbedBuilder().WithTitle($"{(string.IsNullOrWhiteSpace(cluster.DisplayName) ? cluster.UniqueName : cluster.DisplayName)} cluster")
-            .WithColor(status.Health == Admin.AdminHealth.Healthy ? Color.Green : Color.Orange)
+            .WithColor(status.Health == Admin.AdminHealth.Healthy ? DiscordColor.Green : DiscordColor.Orange)
             .WithTimestamp(status.ObservedAt)
-            .AddField("State", status.Phase, true).AddField("Goal", cluster.GoalState, true)
-            .AddField("Players", status.Counts.ConnectedClients, true)
-            .AddField("Nodes", status.Nodes.Count(n => n.State == Admin.NodeState.Active), true)
-            .AddField("Host machines", status.Nodes.Select(n => n.Host).Where(h => h != null).Distinct().Count(), true)
+            .AddField("State", status.Phase.ToString(), true).AddField("Goal", cluster.GoalState.ToString(), true)
+            .AddField("Players", status.Counts.ConnectedClients.ToString(), true)
+            .AddField("Nodes", status.Nodes.Count(n => n.State == Admin.NodeState.Active).ToString(), true)
+            .AddField("Host machines", status.Nodes.Select(n => n.Host).Where(h => h != null).Distinct().Count().ToString(), true)
             .AddField("World Authority", status.WorldAuthority.Node ?? "Unavailable", true);
     }
 
@@ -208,7 +207,7 @@ public sealed class DiscordClusterBridge(
         Admin.ClientSummary[] oldClients, Admin.ClusterStatus current, Admin.ClientSummary[] clients)
     {
         var messages = new List<string>();
-        string prefix = $"[{Format.Sanitize(settings.UniqueName)}] ";
+        string prefix = $"[{DiscordMessenger.Escape(settings.UniqueName)}] ";
         if (settings.EnableServerNotifications && previous.Phase != current.Phase)
             messages.Add(prefix + $"Cluster: {current.Phase}.");
         if (settings.EnablePlayerNotifications)
@@ -216,18 +215,17 @@ public sealed class DiscordClusterBridge(
             var oldIds = oldClients.Select(p => p.ClientId).ToHashSet();
             var ids = clients.Select(p => p.ClientId).ToHashSet();
             foreach (var player in clients.Where(p => !oldIds.Contains(p.ClientId)))
-                messages.Add(prefix + $"🚀 **{Format.Sanitize(player.PlayerName ?? player.ClientId.ToString())}** connected.");
+                messages.Add(prefix + $"🚀 **{DiscordMessenger.Escape(player.PlayerName ?? player.ClientId.ToString())}** connected.");
             foreach (var player in oldClients.Where(p => !ids.Contains(p.ClientId)))
-                messages.Add(prefix + $"☄️ **{Format.Sanitize(player.PlayerName ?? player.ClientId.ToString())}** disconnected.");
+                messages.Add(prefix + $"☄️ **{DiscordMessenger.Escape(player.PlayerName ?? player.ClientId.ToString())}** disconnected.");
         }
         return messages;
     }
 
-    private async Task SendAsync(DiscordSocketClient client, ulong? channelId, string text, CancellationToken token)
+    private static void Queue(DiscordMessenger discord, ulong? channelId, string text)
     {
-        if (channelId.HasValue && client.GetChannel(channelId.Value) is IMessageChannel channel)
-            await rateLimiter.RunAsync(channelId.Value, () => channel.SendMessageAsync(text: text,
-                allowedMentions: AllowedMentions.None), token);
+        if (channelId.HasValue)
+            discord.Queue(channelId.Value, text);
     }
 
     internal sealed class ChatCursor

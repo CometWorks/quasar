@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.Sockets;
-using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
 using Quasar.Services.Discord;
@@ -26,54 +25,22 @@ public sealed class DiscordProxyTests
         Assert.False(restored.Clone().UseProxy);
     }
 
-    [Theory]
-    [InlineData(true, false)]
-    [InlineData(false, false)]
-    [InlineData(true, true)]
-    public async Task BothTransportsHonorProxyOptOutAndBypassRules(bool useProxy, bool bypass)
+    [Fact]
+    public async Task BotRestTrafficUsesTheSystemProxyWhenTurnedOn()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         using var proxy = new TcpListener(IPAddress.Loopback, 0);
-        using var origin = new TcpListener(IPAddress.Loopback, 0);
         proxy.Start();
-        origin.Start();
-        var proxyPort = ((IPEndPoint)proxy.LocalEndpoint).Port;
-        var originPort = ((IPEndPoint)origin.LocalEndpoint).Port;
         var previousProxy = HttpClient.DefaultProxy;
-        HttpClient.DefaultProxy = new WebProxy($"http://127.0.0.1:{proxyPort}")
-        {
-            BypassList = bypass ? ["127\\.0\\.0\\.1"] : [],
-        };
+        HttpClient.DefaultProxy = new WebProxy($"http://127.0.0.1:{((IPEndPoint)proxy.LocalEndpoint).Port}");
 
         try
         {
-            var config = DiscordBotService.CreateSocketConfig(new() { UseProxy = useProxy });
-            var proxied = useProxy && !bypass;
-            var listener = proxied ? proxy : origin;
-            var host = proxied ? "discord-proxy.invalid:443" : $"127.0.0.1:{originPort}";
-            var restUrl = $"{(proxied ? "https" : "http")}://{host}/";
-            var restRequest = RespondAsync(listener, proxied ? "403 Forbidden" : "200 OK", timeout.Token);
-            using (var rest = config.RestClientProvider(restUrl))
-            {
-                rest.SetCancelToken(timeout.Token);
-                if (proxied)
-                    await Assert.ThrowsAsync<HttpRequestException>(() => rest.SendAsync("GET", "api", timeout.Token, headerOnly: true));
-                else
-                {
-                    var response = await rest.SendAsync("GET", "api", timeout.Token, headerOnly: true);
-                    Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-                }
-            }
-            Assert.Equal(proxied ? $"CONNECT {host} HTTP/1.1" : "GET /api HTTP/1.1", await restRequest);
-
-            var gatewayRequest = RespondAsync(listener, "403 Forbidden", timeout.Token);
-            using (var socket = config.WebSocketProvider())
-            {
-                socket.SetCancelToken(timeout.Token);
-                await Assert.ThrowsAsync<WebSocketException>(() => socket.ConnectAsync($"{(proxied ? "wss" : "ws")}://{host}/gateway"));
-            }
-            Assert.Equal(proxied ? $"CONNECT {host} HTTP/1.1" : "GET /gateway HTTP/1.1", await gatewayRequest);
-            Assert.False((proxied ? origin : proxy).Pending());
+            // SimpleDiscordNet's own tests cover the opt-out on both transports; this checks Quasar passes the setting on.
+            var bot = DiscordBotService.CreateBot(new DiscordOptions { BotToken = "token", UseProxy = true });
+            var request = RespondAsync(proxy, "403 Forbidden", timeout.Token);
+            await Assert.ThrowsAnyAsync<Exception>(() => bot.GetApplicationInfoAsync(timeout.Token));
+            Assert.Equal("CONNECT discord.com:443 HTTP/1.1", await request);
         }
         finally
         {

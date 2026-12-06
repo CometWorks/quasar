@@ -5,8 +5,15 @@
     <dl>
         <dt>Enabled</dt><dd>@Options.Enabled</dd>
         <dt>Guild ID</dt><dd>@Options.GuildId</dd>
-        <dt>Presence</dt><dd>@Options.Presence.Status · @Options.Presence.ActivityType · Activity visible: @Options.Presence.ShowActivity</dd>
-        <dt>Presence targets</dt><dd>@(Options.Presence.AllServers ? "All servers and clusters" : string.Join(", ", Options.Presence.SelectedTargets))</dd>
+        @if (Options.Mode == DiscordBotMode.Managed)
+        {
+            <dt>Aegis server bio</dt><dd>@(Options.ManagedBio switch { null => "Automatic server summary", "" => "Empty", var bio => bio })</dd>
+        }
+        else
+        {
+            <dt>Presence</dt><dd>@Options.Presence.Status · @Options.Presence.ActivityType · Activity visible: @Options.Presence.ShowActivity</dd>
+            <dt>Presence targets</dt><dd>@(Options.Presence.AllServers ? "All servers and clusters" : string.Join(", ", Options.Presence.SelectedTargets))</dd>
+        }
     </dl>
 </section>
 @foreach (var server in Options.Servers)

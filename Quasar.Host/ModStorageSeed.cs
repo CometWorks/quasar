@@ -15,13 +15,17 @@ namespace Quasar.Host;
 /// becomes both folders of the starting node, the World Authority's own included. The local and global tiers
 /// (data/Storage) of a regular node become the World Authority's. A Host without the World Authority keeps
 /// the prepared seed.
+/// SE-2155: with a warm standby there are two World Authority slots. The canonical copy is the one of the slot that
+/// serves, or else last served (<paramref name="authoritySlot"/> of <see cref="Apply"/>); the standby gets all three
+/// tiers from it, as it takes over the World Authority's role at a swap.
 /// </remarks>
 internal static class ModStorageSeed
 {
-    internal static void Apply(BundleManifest manifest, NodeSpawnSpec spec)
+    internal static void Apply(BundleManifest manifest, NodeSpawnSpec spec, string? authoritySlot = null)
     {
         if (manifest.ProfileContent is null || manifest.RuntimeRoot is not { } runtime) return;
-        var authority = manifest.Nodes.SingleOrDefault(node => node.Role == Admin.NodeRole.WorldAuthority);
+        var authorities = manifest.Nodes.Where(node => node.Role == Admin.NodeRole.WorldAuthority).ToArray();
+        var authority = authorities.FirstOrDefault(node => node.SlotKey == authoritySlot) ?? authorities.FirstOrDefault();
         if (authority is null) return;
         string world = spec.Environment.TryGetValue("CLUSTER_WORLD_ID", out var id) ? id : "";
         if (world.Length == 0 || world != Path.GetFileName(world))
@@ -39,7 +43,7 @@ internal static class ModStorageSeed
             Replace(Path.Combine(target, "Saves", world, "Storage"), canonical);
         }
         finally { if (Directory.Exists(canonical)) Directory.Delete(canonical, true); }
-        if (spec.Role != Admin.NodeRole.WorldAuthority)
+        if (spec.SlotKey != authority.SlotKey)
             Replace(Path.Combine(target, "Storage"), Path.Combine(source, "Storage"));
     }
 

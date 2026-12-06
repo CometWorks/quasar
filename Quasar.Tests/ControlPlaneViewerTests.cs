@@ -298,9 +298,11 @@ public sealed class ControlPlaneViewerTests : IDisposable
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task DiscordViewerGetsStatusAndBindingsWithoutCredentialsOrActions(bool editor)
+    [InlineData(false, DiscordBotMode.OwnBot)]
+    [InlineData(true, DiscordBotMode.OwnBot)]
+    [InlineData(false, DiscordBotMode.Managed)]
+    [InlineData(true, DiscordBotMode.Managed)]
+    public async Task DiscordViewerGetsStatusAndBindingsWithoutCredentialsOrActions(bool editor, DiscordBotMode mode)
     {
         await using var context = Context(editor, browser: true);
         // Both catalogs watch their files. Dispose them before the folder goes, or a late reload
@@ -308,7 +310,10 @@ public sealed class ControlPlaneViewerTests : IDisposable
         using var options = new DiscordOptionsCatalog(
             NullLogger<DiscordOptionsCatalog>.Instance,
             new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider());
-        await options.SaveAsync(new() { BotToken = "secret-discord-token", Enabled = true, GuildId = 12345 });
+        await options.SaveAsync(new() { BotToken = "secret-discord-token", Enabled = true, GuildId = 12345,
+            Mode = mode, ManagedGuildId = 12345, ManagedBio = "Welcome aboard!" });
+        using var managed = new DiscordManagedConnection(options, NullLogger<DiscordManagedConnection>.Instance);
+        context.Services.AddSingleton(managed);
         context.Services.AddSingleton(options);
         using var deathMessages = new DeathMessagesCatalog(NullLogger<DeathMessagesCatalog>.Instance);
         context.Services.AddSingleton(deathMessages);
@@ -317,13 +322,27 @@ public sealed class ControlPlaneViewerTests : IDisposable
         var registry = Registered<AgentRegistry>(context);
         var supervisor = new DedicatedServerSupervisor(Registered<DedicatedServerCatalog>(context), registry, null!, null!, null!, new(), null!, NullLogger<DedicatedServerSupervisor>.Instance);
         context.Services.AddSingleton(supervisor);
-        var bridge = new DiscordClusterBridge(Registered<ClusterCatalog>(context), null!, null!, registry, null!, null!, NullLogger<DiscordClusterBridge>.Instance);
+        var bridge = new DiscordClusterBridge(Registered<ClusterCatalog>(context), null!, null!, registry, null!, NullLogger<DiscordClusterBridge>.Instance);
         context.Services.AddSingleton(new DiscordBotService(options, registry, supervisor, null!, null!, null!, null!, null!, null!, null!, NullLogger<DiscordBotService>.Instance, bridge));
         var page = context.Render<Quasar.Client.Components.DiscordView>();
         Assert.Contains("12345", page.Markup);
         Assert.Equal(editor, page.FindAll("button").Any(b => b.TextContent.Trim() == "Save bot settings"));
         Assert.Equal(editor, page.FindAll("button").Any(b => b.TextContent.Trim() == "Console logs"));
         if (!editor) Assert.DoesNotContain("secret-discord-token", page.Markup);
+        Assert.Equal(mode == DiscordBotMode.Managed, page.Markup.Contains("Aegis server bio"));
+        Assert.Equal(mode == DiscordBotMode.OwnBot, page.Markup.Contains(editor ? "Status indicator" : "Presence targets"));
+        if (mode == DiscordBotMode.Managed)
+        {
+            Assert.DoesNotContain("Developer Portal", page.Markup);
+            if (editor)
+            {
+                var field = page.FindComponents<QuasarTextField>().Single(f => f.Instance.Label == "Custom bio");
+                await field.Find("textarea").ChangeAsync("Event tonight!");
+                await page.FindAll("button").Single(b => b.TextContent.Trim() == "Save bot settings").ClickAsync();
+                Assert.Equal("Event tonight!", options.GetOptions().ManagedBio);
+            }
+            else Assert.Contains("Welcome aboard!", page.Markup);
+        }
     }
 
     [Fact]

@@ -14,6 +14,7 @@ internal static class DeploymentSelfTest
         ProfileContentUpdate();
         WorldFilesUpdate();
         ModStorageSeeding();
+        StandbyWorldAuthority();
         ConfigurationReferenceRetention();
         SteamClientLibraryInstallation();
         OnlineSnapshot();
@@ -1346,6 +1347,185 @@ internal static class DeploymentSelfTest
     }
 
     // #1281: before each node start, the node's mod Storage folders become the World Authority's copy.
+    /// <summary>
+    /// SE-2155: the warm standby World Authority. Its parked receipt (epoch 0) matches its launch, so the Host keeps it
+    /// past its ready deadline; once promoted, the deadline counts from the promotion. With two World Authority slots
+    /// the serving one's mod Storage is canonical, and the standby gets all three tiers of it.
+    /// </summary>
+    private static void StandbyWorldAuthority()
+    {
+        var spec = new NodeSpawnSpec(
+            "wa-2",
+            Admin.NodeRole.WorldAuthority,
+            "wa-2",
+            "unused",
+            "",
+            [],
+            new() { ["CLUSTER_WORLD_ID"] = "world-1" },
+            []
+        );
+        var launched = new LaunchRecord(
+            1,
+            "cluster",
+            "wa-2",
+            "attempt",
+            "wa-2",
+            null,
+            null,
+            "revision",
+            "sha",
+            "exe",
+            "exe-sha",
+            "run",
+            42,
+            DateTimeOffset.UtcNow,
+            DateTimeOffset.UtcNow.AddHours(-2),
+            LaunchStatus.Running,
+            null,
+            LaunchedAtUptimeMs: Environment.TickCount64 - 7_200_000
+        );
+        var parked = new ReadyReceipt(
+            1,
+            "cluster",
+            "wa-2",
+            "attempt",
+            "wa-2",
+            0,
+            "127.0.0.1:28701",
+            42,
+            "revision",
+            Ready: false,
+            Standby: true
+        );
+        Assert(
+            NodeActualizer.ReceiptMatches(parked, "cluster", launched, spec),
+            "a parked standby's receipt is refused"
+        );
+        Assert(
+            !NodeActualizer.ReceiptMatches(
+                parked with
+                {
+                    Standby = false,
+                },
+                "cluster",
+                launched,
+                spec
+            ),
+            "a receipt without an incarnation matched"
+        );
+        Assert(
+            !NodeActualizer.ReceiptMatches(parked with { Epoch = 3 }, "cluster", launched, spec),
+            "a standby receipt with an incarnation matched"
+        );
+        var standby = launched with { Standby = true };
+        Assert(
+            NodeActualizer.SinceStartup(standby) >= TimeSpan.FromHours(2),
+            "the parked time is not the launch time"
+        );
+        var promoted = NodeActualizer.Admitted(standby, parked with { Standby = false, Epoch = 3 });
+        Assert(
+            !promoted.Standby
+                && promoted.Epoch == 3
+                && promoted.ReadyAt is null
+                && NodeActualizer.SinceStartup(promoted) < TimeSpan.FromMinutes(1),
+            "a promoted standby's ready deadline does not count from its promotion"
+        );
+        var ready = NodeActualizer.Admitted(
+            promoted,
+            parked with
+            {
+                Standby = false,
+                Epoch = 3,
+                Ready = true,
+            }
+        );
+        Assert(
+            ready.ReadyAt is not null && ready.UnparkedAtUptimeMs == promoted.UnparkedAtUptimeMs,
+            "readiness is not recorded once"
+        );
+
+        string root = Path.Combine(Path.GetTempPath(), "host-standby-wa-" + Guid.NewGuid());
+        string runtime = Path.Combine(root, "runtime");
+        string Data(string slot) =>
+            Path.Combine(
+                runtime,
+                "nodes",
+                ExecutionBundle.Hash(System.Text.Encoding.UTF8.GetBytes(slot))[..24],
+                "data"
+            );
+        void Write(string slot, string path, string text)
+        {
+            string file = Path.Combine(Data(slot), path);
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            File.WriteAllText(file, text);
+        }
+        string Read(string slot, string path) =>
+            File.Exists(Path.Combine(Data(slot), path))
+                ? File.ReadAllText(Path.Combine(Data(slot), path))
+                : "";
+        try
+        {
+            NodeSpawnSpec[] nodes =
+            [
+                spec with
+                {
+                    SlotKey = "wa-1",
+                    NodeId = "wa-1",
+                },
+                spec,
+                spec with
+                {
+                    SlotKey = "node-1",
+                    NodeId = "node-1",
+                    Role = Admin.NodeRole.Regular,
+                },
+            ];
+            var manifest = new BundleManifest(
+                1,
+                "revision",
+                [],
+                nodes,
+                RuntimeRoot: runtime,
+                ProfileContent: new ProfileContentManifest("seed/world/Sandbox.sbc", [], [])
+            );
+            foreach (string slot in new[] { "wa-1", "wa-2" })
+            {
+                Write(slot, "Saves/world-1/Storage/mod/config.xml", "written by " + slot);
+                Write(slot, "Storage/global.dat", slot + " global");
+            }
+            Write("node-1", "premade-world/Sandbox.sbc", "<checkpoint/>");
+            ModStorageSeed.Apply(manifest, nodes[2], "wa-2");
+            ModStorageSeed.Apply(manifest, nodes[0], "wa-2");
+            Assert(
+                Read("node-1", "Saves/world-1/Storage/mod/config.xml") == "written by wa-2"
+                    && Read("node-1", "Storage/global.dat") == "wa-2 global",
+                "a node did not get the serving World Authority's Storage"
+            );
+            Assert(
+                Read("wa-1", "Saves/world-1/Storage/mod/config.xml") == "written by wa-2"
+                    && Read("wa-1", "premade-world/Storage/mod/config.xml") == "written by wa-2"
+                    && Read("wa-1", "Storage/global.dat") == "wa-2 global",
+                "the standby did not get the serving World Authority's Storage"
+            );
+            ModStorageSeed.Apply(manifest, nodes[1], "wa-2");
+            Assert(
+                Read("wa-2", "Storage/global.dat") == "wa-2 global",
+                "the serving World Authority's Storage changed"
+            );
+            Write("wa-1", "Storage/global.dat", "wa-1 global again");
+            ModStorageSeed.Apply(manifest, nodes[2]);
+            Assert(
+                Read("node-1", "Storage/global.dat") == "wa-1 global again",
+                "without a serving World Authority the first slot is not canonical"
+            );
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, true);
+        }
+    }
+
     private static void ModStorageSeeding()
     {
         string root = Path.Combine(

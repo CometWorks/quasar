@@ -1,4 +1,5 @@
-using Discord;
+using SimpleDiscordNet.Commands;
+using SimpleDiscordNet.Models;
 
 namespace Quasar.Plugin.Abstractions.Discord;
 
@@ -6,13 +7,14 @@ namespace Quasar.Plugin.Abstractions.Discord;
 /// Register implementations as singletons in the UI plugin's <see cref="IQuasarPlugin.ConfigureServices"/>.</summary>
 public interface IQuasarDiscordCommand
 {
-    /// <summary>Builds the command with Discord.Net. The definition is reused when the bot reconnects.</summary>
-    ApplicationCommandProperties BuildCommand();
+    /// <summary>The command definition. Set <c>type</c> to 1 (slash), 2 (user menu) or 3 (message menu); menu commands
+    /// use an empty description. The definition is reused when the bot reconnects.</summary>
+    ApplicationCommandDefinition BuildCommand();
 
     /// <summary>Checks feature permissions and acknowledges the interaction. Calls can run concurrently.</summary>
-    Task HandleAsync(IApplicationCommandInteraction interaction, CancellationToken cancellationToken);
+    Task HandleAsync(InteractionContext interaction, CancellationToken cancellationToken);
 
-    /// <summary>Returns choices for a slash command option configured to use autocomplete.</summary>
-    Task HandleAutocompleteAsync(IAutocompleteInteraction interaction, CancellationToken cancellationToken) =>
-        interaction.RespondAsync([]);
+    /// <summary>Returns choices for a slash command option with <c>autocomplete</c> turned on.</summary>
+    Task<IEnumerable<CommandChoice>> AutocompleteAsync(InteractionContext interaction, CancellationToken cancellationToken) =>
+        Task.FromResult(Enumerable.Empty<CommandChoice>());
 }

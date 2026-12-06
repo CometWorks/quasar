@@ -1,5 +1,4 @@
-using Discord;
-using Discord.WebSocket;
+using SimpleDiscordNet;
 using Quasar.Services.Analytics;
 
 namespace Quasar.Services.Discord;
@@ -12,26 +11,23 @@ public sealed class DiscordSimSpeedAlertService
     private readonly AgentRegistry _registry;
     private readonly DiscordClusterBridge? _clusters;
     private readonly MetricsStoreService _metricsStore;
-    private readonly DiscordRateLimiter _rateLimiter;
     private readonly ILogger<DiscordSimSpeedAlertService> _logger;
     private readonly Dictionary<string, SimSpeedRuleState> _states = new(StringComparer.OrdinalIgnoreCase);
 
     public DiscordSimSpeedAlertService(
         AgentRegistry registry,
         MetricsStoreService metricsStore,
-        DiscordRateLimiter rateLimiter,
         ILogger<DiscordSimSpeedAlertService> logger, DiscordClusterBridge? clusters = null)
     {
         _registry = registry;
         _clusters = clusters;
         _metricsStore = metricsStore;
-        _rateLimiter = rateLimiter;
         _logger = logger;
     }
 
-    public async Task HandleChangedAsync(DiscordSocketClient client, DiscordOptions options, CancellationToken cancellationToken)
+    public async Task HandleChangedAsync(DiscordMessenger discord, DiscordOptions options, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(client);
+        ArgumentNullException.ThrowIfNull(discord);
         ArgumentNullException.ThrowIfNull(options);
 
         var nowUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
@@ -69,14 +65,11 @@ public sealed class DiscordSimSpeedAlertService
                 if (alerts.Count == 0)
                     continue;
 
-                if (client.GetChannel(channelId.Value) is not IMessageChannel channel)
-                    continue;
-
                 foreach (var alert in alerts)
                 {
                     try
                     {
-                        await _rateLimiter.RunAsync(channelId.Value, () => channel.SendMessageAsync(embed: alert.Build()), cancellationToken);
+                        await discord.SendAsync(channelId.Value, alert, cancellationToken);
                     }
                     catch (OperationCanceledException)
                     {
@@ -160,7 +153,7 @@ public sealed class DiscordSimSpeedAlertService
             alerts.Add(BuildEmbed(
                 options.UniqueName,
                 "Sharp SimSpeed Drop",
-                Color.Red,
+                DiscordColor.Red,
                 current.TimestampUnixSeconds,
                 ("Previous", previous.SimSpeed.ToString("0.000")),
                 ("Current", current.SimSpeed.ToString("0.000")),
@@ -197,7 +190,7 @@ public sealed class DiscordSimSpeedAlertService
         alerts.Add(BuildEmbed(
             options.UniqueName,
             "Sustained SimSpeed Loss",
-            Color.Orange,
+            DiscordColor.Orange,
             latest.TimestampUnixSeconds,
             ("Window", $"{coveredSeconds}s"),
             ("Average", average.ToString("0.000")),
@@ -213,7 +206,7 @@ public sealed class DiscordSimSpeedAlertService
     private static EmbedBuilder BuildEmbed(
         string uniqueName,
         string title,
-        Color color,
+        DiscordColor color,
         long timestampUnix,
         params (string Name, string Value)[] fields)
     {

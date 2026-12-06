@@ -53,20 +53,21 @@ for (const browserType of [chromium, firefox].filter(type => selected.includes(t
         const context = await browser.newContext({ignoreHTTPSErrors: true});
         const errors = [], circuits = [], shared = [], fallbacks = [];
         observeDashboard(context, circuits, errors);
-        const page = await context.newPage();
-        const permissionRequests = [], snapshots = [];
-        page.on("request", request => {
-            const path = new URL(request.url()).pathname;
-            if (path.endsWith("/dashboard/access")) snapshots.push(path);
-            if (/\/operations\/quasar\.core\/dashboard\.(permission|plugin\.page)$/.test(path)) permissionRequests.push(path);
-        });
-        page.on("response", r => {
-            if (r.url().includes("/_nebula/releases/")) shared.push([r.url(), r.status()]);
-            if (/\/fixture-panel\/_framework\/Quasar\.Client\..+\.wasm$/.test(r.url())) fallbacks.push(r.status());
-        });
-        page.on("pageerror", error => { errors.push(error.message); console.error(error); });
-        page.on("console", msg => { if (msg.type() === "error") console.error(msg.text()); });
         for (const prefix of ["/", "/fixture-panel/"]) {
+            // Keep cookies across panels, but give each its own tab and logout navigation.
+            const page = await context.newPage();
+            const permissionRequests = [], snapshots = [];
+            page.on("request", request => {
+                const path = new URL(request.url()).pathname;
+                if (path.endsWith("/dashboard/access")) snapshots.push(path);
+                if (/\/operations\/quasar\.core\/dashboard\.(permission|plugin\.page)$/.test(path)) permissionRequests.push(path);
+            });
+            page.on("response", r => {
+                if (r.url().includes("/_nebula/releases/")) shared.push([r.url(), r.status()]);
+                if (/\/fixture-panel\/_framework\/Quasar\.Client\..+\.wasm$/.test(r.url())) fallbacks.push(r.status());
+            });
+            page.on("pageerror", error => { errors.push(error.message); console.error(error); });
+            page.on("console", msg => { if (msg.type() === "error") console.error(msg.text()); });
             const base = address + prefix;
             if (process.env.QUASAR_FLEET_CHECKS === "1") await (await import("./fleet.test.mjs")).checkFleet(browser, base);
             // The root login in this browser must not authorize the hosted panel.
@@ -105,7 +106,10 @@ for (const browserType of [chromium, firefox].filter(type => selected.includes(t
             await heading.waitFor();
             await page.getByRole("link", {name: "Worker plugin tool"}).click();
             await page.waitForURL(base + "fixture/worker-tool");
-            await page.getByText(/page not found|^not found$/i).first().waitFor();
+            // The client briefly shows "Page not found." before handing off to the server's 404.
+            // That document renders its heading before its WASM shell finishes booting.
+            await page.getByRole("heading", { name: "Not Found", exact: true }).waitFor();
+            await page.locator("#quasar-wasm-loading[hidden]").waitFor({ state: "attached", timeout: 30000 });
             assert.equal(await page.getByRole("heading", {name: "Fixture worker plugin"}).count(), 0);
             for (const route of ["fixture/unknown", "fixture/worker-tool"]) {
                 const missing = await context.request.get(base + route);
@@ -184,6 +188,7 @@ for (const browserType of [chromium, firefox].filter(type => selected.includes(t
             const loggedOut = page.waitForResponse(r => r.request().isNavigationRequest() && r.status() === 401);
             assert.ok((await context.request.post(base + "fixture/logout")).ok());
             await loggedOut;
+            await page.close();
             console.log(browserType.name() + " rendered and saved " + prefix + "settings/display without a circuit");
         }
         assert.ok(shared.some(([url, status]) => url.endsWith(".wasm") && status === 200), JSON.stringify(shared.slice(0, 4)));

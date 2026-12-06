@@ -333,6 +333,10 @@ The **Discord** page (`/discord`) configures one Discord bot for all servers and
 
 ### Bot setup
 
+For **CometWorks bot (Aegis)**, select **Connect a server**, sign in with Discord and confirm the server. Under **Aegis server bio**, turn on **Use a custom bio**, enter up to 190 characters and click **Save bot settings**. Aegis shows the text on its profile in that Discord server. Save an empty custom bio to clear it. Turn the option off to restore the automatic server summary. Bio updates run at most once every five minutes.
+
+For **Your own bot**, follow these steps.
+
 1. In the Discord Developer Portal, create an application and a bot, and copy the bot token.
 2. Under **Bot → Privileged Gateway Intents**, turn on **Message Content Intent**. Also turn on **Server Members Intent** if you use **Track member and role changes for player authentication**. Discord refuses the connection with close code 4014, "Disallowed intent(s).", if a requested privileged intent is off.
 3. Invite the bot with the `bot` and `applications.commands` scopes and these permissions: View Channel, Send Messages, Read Message History, Attach Files, Embed Links, and Manage Channels (only for `/faction-channel`).
@@ -352,7 +356,7 @@ Users with `CanManageDiscord` also see the first problem as **Discord bot needs 
 
 ### Bot presence
 
-Under **Bot presence**, choose **Include all servers** or select individual targets under **Servers shown in presence**. Each cluster counts as one target. Add new servers manually when you use a selection. The **Status indicator** can be Automatic, Online, Idle, Do not disturb, or Invisible.
+With **Your own bot** selected, under **Bot presence**, choose **Include all servers** or select individual targets under **Servers shown in presence**. Each cluster counts as one target. Add new servers manually when you use a selection. The **Status indicator** can be Automatic, Online, Idle, Do not disturb, or Invisible.
 
 Turn on **Show activity text** and choose an **Activity type**. The activity can show **Online server count**, **Player count**, **Issues and warnings**, **Server names**, **Server names and states**, and **Sim speed (SS)**.
 

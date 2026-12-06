@@ -66,10 +66,15 @@ The solution file is `Quasar.sln`.
 
 ## Build setup
 
-`Directory.Build.props` defines the three-component base version. Stable
-main-branch releases append the number of commits since the last base-version
-bump. The bump commit starts at build zero, for example `1.8.0.0`. CI supplies
-the complete release version to packaging.
+To cut a stable release, raise `<Version>` in `Directory.Build.props` and merge
+to `main`. CI compares that three-part version with the highest published stable
+version and, after both platforms pass, creates the GitHub release, its tag and
+the GHCR image. On ordinary merges, the release workflow runs only the
+release-policy tests and version lookup. A failed release can be retried at the same commit.
+
+The first version after `1.8.0.20` can be `1.8.1`. The updater compares all
+numeric components of existing four-part versions. See the [tag and preview
+formats](LinuxDeploymentAndUpdates.md#release-tags).
 
 Quasar, Bootstrap and Quasar.Host compile the exact current Registry admin contract source pinned under
 `Contracts/ClusterGateway.AdminContract`. `SOURCE.md` records its upstream revision and
@@ -104,7 +109,11 @@ checksum. No neighboring Gateway checkout or private contract package is needed.
   cached path to the build through `DS64`. On a cache miss it downloads the
   Windows depot with SteamCMD and retries the install to work around transient
   missing-configuration failures.
-- Each platform build in the release workflow has three parallel legs:
+- Routine ready PRs run the Linux and Windows test suites and Linux Chromium
+  verification. Raising `<Version>` above the PR target version adds both platform
+  packages and the full browser checks. For an installable preview of another
+  branch, select that branch in the manual release workflow.
+- Each platform build for a release candidate has three parallel legs:
   `package` builds the archives, `verify` runs the browser SDK, RTC and
   published-dashboard checks, and `test` runs the whole `Quasar.Tests` suite.
   The Linux `test` leg also runs the `scripts/test_*.py` checks. A change to
@@ -268,8 +277,7 @@ that pin a `RepoId` and `Commit` each, like MagnetarHub.
 Full releases publish `ghcr.io/cometworks/quasar` with `latest`, numeric version,
 and `v`-prefixed version tags. The Dockerfile consumes the already-packaged Linux
 worker archive and verifies `SHA256SUMS`, keeping release packaging as the single
-source of truth. Container publishing runs only for pushes to `main`; pull
-requests, tags, and manual workflow runs never publish images. Build provenance
+source of truth. Container publishing follows each successful stable release from `main`. Build provenance
 is disabled because GHCR otherwise lists the single-platform image, attestation,
 and their index as three separate package versions:
 
@@ -611,9 +619,9 @@ are simulated; no push subscription or running Quasar service is required.
 Run `node --test Quasar.Tests/Browser/connection-boot.test.mjs Quasar.Tests/Browser/restart-reload.test.mjs`
 for loading errors, update polling, worker changes and manual reload. Release CI
 runs `tests/Quasar.Wasm.DashboardChecks` against a framework-dependent published
-dashboard, including panel-prefixed routes. Pull requests run this browser/RTC
-verify leg on Linux with Chromium only; main, tags and manual runs use Chromium
-and Firefox on Linux and Windows. Locally, `QUASAR_BROWSER` (default
+dashboard, including panel-prefixed routes. Routine pull requests run this browser/RTC
+verify leg on Linux with Chromium. Version-bump PRs, stable releases and manual
+previews use Chromium and Firefox on Linux and Windows. Locally, `QUASAR_BROWSER` (default
 `chromium,firefox`) selects browsers for these checks and
 `Quasar.Tests/browser-rtc-data.test.mjs`. Run
 `dotnet test Quasar.Tests/Quasar.Tests.csproj --filter FullyQualifiedName~PublicEndpointSecurityTests`

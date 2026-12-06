@@ -34,7 +34,7 @@ complete platform archives, each with one top-level `Quasar/` directory.
 Version normalization is identical to `scripts/package-linux-release.sh`: the same
 input yields the same `AssemblyVersion`/`FileVersion` (`major.minor.build`) and
 the same `AssemblyInformationalVersion` (which keeps prerelease labels such as
-`1.0.0.123-pr.45` and drives update comparisons). The bundled `Quasar.Agent.dll`
+`1.8.1-pr.45.123` and drives update comparisons). The bundled `Quasar.Agent.dll`
 is not release-version stamped, because SHA-256 drift detection should only warn
 when the deployable agent bytes actually differ. After a worker update, the
 supervisor compares bundled-vs-deployed agent DLL hashes during reconnect
@@ -52,9 +52,7 @@ The separate `build-linux` job builds the Linux assets in parallel, and a final
 
 ## Release Tags
 
-Windows and Linux now share a single release per build — there is one workflow
-(`.github/workflows/release.yml`) and one release job, so there is no per-OS tag
-and no cross-workflow race. See
+Windows and Linux share one release tag when the release workflow publishes. See
 [Release Tags](LinuxDeploymentAndUpdates.md#release-tags) for the tag scheme.
 Asset discovery is by complete-package name (`quasar-win-x64.zip`), not by tag, so the Windows updater always finds the
 Windows archives in that combined release.

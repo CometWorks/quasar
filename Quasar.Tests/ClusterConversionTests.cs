@@ -371,6 +371,38 @@ public sealed class ClusterConversionTests : IDisposable
     }
 
     [Fact]
+    public async Task TheStandbyWorldAuthorityIsASecondWorldAuthoritySlotOnTheGatewayHost()
+    {
+        await Source();
+        var request = Request() with { Hosts = [new("host", "http://127.0.0.1:29500", "HOST", "EXEC", "127.0.0.1", 2)], HotSpares = 1 };
+        string world = Path.Combine(root, "standby"); Directory.CreateDirectory(world);
+        File.WriteAllText(Path.Combine(world, "Sandbox.sbc"), "<MyObjectBuilder_Checkpoint />");
+        var paths = request.Hosts.ToDictionary(h => h.HostId, h => new Quasar.Host.Contract.V1.HostConversionPaths(h.HostId, "/world", "/config", "/runtime"));
+        var spec = System.Text.Json.Nodes.JsonNode.Parse(await ClusterConversionService.SpecificationAsync(clusters.GetCluster("demo")!,
+            servers.GetServer("source")!, profiles.GetProfile("profile")!, null, request, world, paths, default))!.AsObject();
+        string before = spec.ToJsonString();
+        static string Slot(System.Text.Json.Nodes.JsonNode n) =>
+            $"{n["slotKey"]} {n["nodeId"]} {n["host"]} {n["role"]} {n["catalogSlot"]} {n["backend"]} {n["control"]}";
+
+        ClusterUpdatePreparationService.SetStandbyWorldAuthority(spec, true);
+        var authorities = spec["nodes"]!.AsArray().Where(n => n!["role"]!.GetValue<string>() == "WA").Select(n => Slot(n!)).ToArray();
+        Assert.Equal(["world-authority world-authority host WA 4 127.0.0.1:28700 127.0.0.1:29700",
+            "world-authority-standby world-authority-standby host WA 5 127.0.0.1:28701 127.0.0.1:29699"], authorities);
+        Assert.Contains("already has", Assert.Throws<InvalidOperationException>(() =>
+            ClusterUpdatePreparationService.SetStandbyWorldAuthority(spec, true)).Message);
+        // A hot spare change keeps the standby and gives the new spare the next catalog slot.
+        ClusterUpdatePreparationService.SetHotSpares(spec, 2);
+        Assert.Equal(2, spec["nodes"]!.AsArray().Count(n => n!["role"]!.GetValue<string>() == "WA"));
+        Assert.Equal(6, spec["nodes"]!.AsArray().Select(n => n!["catalogSlot"]!.GetValue<int>()).Distinct().Count());
+        ClusterUpdatePreparationService.SetHotSpares(spec, 1);
+
+        ClusterUpdatePreparationService.SetStandbyWorldAuthority(spec, false);
+        Assert.Equal(before, spec.ToJsonString());
+        Assert.Contains("has no", Assert.Throws<InvalidOperationException>(() =>
+            ClusterUpdatePreparationService.SetStandbyWorldAuthority(spec, false)).Message);
+    }
+
+    [Fact]
     public async Task ChangingRegularNodesGivesTheSlotsOfASpecWrittenWithThatCountAndKeepsTheOldSlots()
     {
         await Source();

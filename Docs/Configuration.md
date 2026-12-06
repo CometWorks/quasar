@@ -519,6 +519,39 @@ deep patch becomes suspect. Deep patch groups log failures and continue with the
 remaining profiler surface; entity call-site misses fall back to high-level
 timing only.
 
+## Discord bot: CometWorks bot or your own
+
+**Discord → Bot settings → Bot** chooses how Quasar reaches Discord. Both run the
+same bot code; the CometWorks bot only logs in to CometWorks' Nebula service at
+`https://bot.se-servers.net` with this panel's credential instead of to Discord
+with a bot token.
+
+- **CometWorks bot.** No Discord application, token or privileged intents to set
+  up. Choose **Connect a server**: Quasar opens a verification page where you sign
+  in with Discord and pick a server you own, or have Administrator or Manage
+  Server in. If the bot isn't in that server yet, the page links to adding it.
+  The bot checks your roles at that moment, connects the server and posts a
+  notice in the server's system channel. Quasar receives its credential and the
+  server within a few seconds. The credential is stored protected in
+  `discord-options.json`, like a bot token.
+- **Your own bot.** Create a Discord application, paste its bot token, turn on
+  its privileged intents and enter the server (guild) ID, as before.
+
+With the CometWorks bot:
+
+- A panel serves **one** Discord server. **Connect another server** moves it;
+  **Disconnect server** releases it. Removing the bot from the server also ends
+  the connection.
+- Connecting a server that another panel uses needs the server's owner or an
+  Administrator, and moves it: the other panel loses access at once.
+- The bot's name, avatar and status are shared by every panel. Choose a custom
+  bio or an automatic server summary for Aegis in your connected server (see
+  [Discord bot presence](#discord-bot-presence)). The bot can't send direct
+  messages, and it can act only in the connected server.
+- Plugins' slash commands, context menus, buttons and modals work as with your
+  own bot. A command with the same name as one of the CometWorks bot's own
+  commands is left out.
+
 ## Discord outbound proxy
 
 **Discord → Bot settings → Use system/environment proxy** is enabled by default,
@@ -540,6 +573,31 @@ to the Quasar container; on Windows, configure the native service environment. R
 settings. The proxy must allow HTTPS tunneling (CONNECT) and long-lived Discord
 gateway connections. This setting controls outbound Discord traffic; the Security
 page's trusted reverse proxies control inbound web requests separately.
+
+## Discord message limits
+
+Discord limits how fast a bot may call it: about 50 requests a second for the
+whole bot, and about 5 messages every 5 seconds in one channel. A bot that keeps
+going over them is slowed down, and one that collects too many refused requests
+is blocked for a while. Quasar stays well inside these limits:
+
+- **Relayed lines are batched.** Chat, death messages, player and server
+  notifications, and cluster status lines go into a queue per channel. Lines
+  that arrive within 2 seconds of each other share one message, up to 20 lines
+  or 2,000 characters. A burst of 100 chat lines costs a handful of messages.
+- **A backlog is capped.** If more than 500 lines are waiting for one channel,
+  the oldest are dropped, so a flood can't delay newer lines without end.
+- **Logs are one message per export.** The log export sends what is new since
+  the last export once per interval. When it doesn't fit in one message, it is
+  attached as a text file instead of being split over many messages.
+- **Commands always get an answer.** Replies to slash commands and buttons don't
+  wait behind relayed lines.
+- **Mentions never ping.** Relayed text can't ping `@everyone`, roles or users.
+
+When Discord refuses the messages for a channel (the bot lacks permission, or
+the channel was deleted), Quasar stops relaying to it, drops its waiting lines
+and shows a problem under **Discord → Bot settings**. Fix the channel, then save
+the Discord settings to retry.
 
 ## Discord chat privacy and slash commands
 
@@ -582,7 +640,9 @@ dropped instead of leaked.
 
 Invite the bot with both the `bot` and `applications.commands` OAuth scopes. It needs
 View Channel, Send Messages, Read Message History, Attach Files, and Embed Links in
-relay channels. It also needs Manage Channels to create faction channels.
+relay channels. It also needs Manage Channels to create faction channels, and Manage
+Roles to re-secure an existing faction channel's permission overwrites. The CometWorks
+bot's verification page adds the bot with exactly these permissions.
 
 Available guild slash commands:
 
@@ -752,7 +812,7 @@ See [announcement delivery and retention](Announcements.md#headless-service-log-
 
 ## Discord bot presence
 
-In **Discord → Bot settings → Bot presence**, administrators choose which servers
+With **Your own bot** selected, use **Discord → Bot settings → Bot presence** to choose which servers
 contribute to the bot's public status and activity. **Per-server bindings** lists
 each cluster once and counts it as one server, including clusters spanning Hosts.
 
@@ -782,7 +842,17 @@ with partial player totals labelled explicitly. Discord limits activity text to
 128 characters; Quasar shortens longer text and limits changed presence updates
 to once every five seconds.
 
-These settings live under `presence` in `discord-options.json`. For example:
+With **CometWorks bot (Aegis)** selected, **Aegis server bio** controls the
+profile shown in the connected Discord server. Turn on **Use a custom bio**,
+enter up to 190 characters and click **Save bot settings**. Save an empty
+custom bio to clear it. Turn the option off to restore the automatic summary,
+which uses the saved presence settings to show a status dot and activity text.
+Existing panels keep their automatic summary. Quasar updates the bio at most
+once every five minutes.
+
+In `discord-options.json`, `managedBio` holds the custom text. An empty string
+clears the bio. An omitted or null value selects the automatic summary.
+The `presence` settings configure the status and activity. For example:
 
 ```json
 "presence": {
@@ -1642,6 +1712,22 @@ activates the new inventory and starts the cluster again. The API equivalent is
 `POST /api/v1/clusters/{uniqueName}/hot-spares-preparation` with
 `{"hotSpares":2}`, with the same permissions.
 
+A **standby World Authority** (SE-2155) is a second World Authority slot,
+`world-authority-standby`, on the World Authority's host: the next free backend
+port above the World Authority's and the next free control port below its own,
+and the next catalog slot. Both World Authority slots start parked and the first
+one is promoted; the other one waits, booted, until the Gateway swaps the World
+Authority onto it or the World Authority dies. A roll restarts the parked standby
+on the candidate, so a swap after the roll moves the World Authority onto the new
+build, and the old slot comes back as the standby on the old one. Stage it with
+`POST /api/v1/clusters/{uniqueName}/standby-world-authority-preparation` and
+`{"standbyWorldAuthority":true}` (`false` removes it), with the permissions of a
+hot spare change, and apply it with the stopped-fleet update. It needs a cluster
+release with `managedStandbyWorldAuthority`. The Host keeps a parked standby past
+its ready deadline and starts the deadline when it is promoted. A spawning node
+copies its mod Storage from the World Authority slot that serves, or else served
+last. Removing the standby slot after it served last drops its mod Storage.
+
 **Regular nodes** with **Stage regular node change** prepares a deployment with
 a different number of regular nodes on one host machine, keeping the world. The
 host's hot spares stay as they are: its first slots serve and the spares follow
@@ -2238,6 +2324,19 @@ cluster's `roll` and starts the Gateway's roll (`POST /admin/v1/roll`, feature `
 staged and start each slot from the revision the Gateway's plan names. `GET .../roll` returns the Gateway's round
 state; `POST .../roll/abort` with `{"reason"}` stops it. Applying an update clears the recorded roll. Confirming a
 rolled candidate as the active deployment, or rolling it back, comes with SE-2097.
+A pending update whose only change is the cluster package without its node plugins is the `gateway` component: it
+does not roll the nodes (the roll refuses it) but swaps the Gateway by a quick reconnect (SE-2104):
+`POST /api/v1/clusters/{uniqueName}/gateway/swap` with `{"id"}` (`{"id", "back": true}` for the swap back), or
+`./Quasar cluster gateway-swap NAME` / `gateway-swap-back NAME`. A cluster package change that does carry the node
+plugins can swap the Gateway the same way, onto the candidate a roll already moved the nodes to.
+`ClusterGatewaySwapService` stages the candidate on every Host as a roll does and reads its compatibility contract
+from the candidate package's `cli/deployment-capabilities.json`. It gives the Gateway's Host the Gateway spec on the
+candidate bundle (the Host accepts the staged candidate's sha, keeps the old process and verifies the new bundle), then
+calls the Gateway's `POST /admin/v1/gateway/swap` (feature `gatewaySwap=v1`) with the candidate revision and contract.
+The old Gateway freezes the global commands, has the World Authority save, tells the clients to reconnect and exits;
+the Host starts the candidate in the same reconcile pass. Once the new process serves unfrozen
+(`GET /admin/v1/gateway/swap`), Quasar records the cluster's Gateway spec and its `roll`; past 90 s it gives the Host
+the old spec back. `GET .../gateway/swap` returns the Gateway's swap state with the last swap's `freezeMs`.
 Fine-grained package, dependency, import and activation overrides share one flat
 **Advanced deployment tools** expansion panel.
 Staging checks the release's PluginSdk pin against a verified existing dependency

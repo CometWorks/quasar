@@ -149,6 +149,16 @@ public sealed record KillNodeRequest(string Node, long Epoch);
 
 public sealed record WorldAuthorityMoveRequest(double? ForceAfterSeconds = null);
 
+/// <summary>SE-2104: replace the Gateway process by another build with a short global freeze (cluster
+/// Docs/Gateway/GatewaySwap.md). <c>Revision</c>: the deployment revision of the bundle the next Gateway starts from;
+/// <c>Compatibility</c>: its build's contract, checked before anything changes.</summary>
+public sealed record GatewaySwapRequest(string? Revision = null, string? Compatibility = null, double? MaxFreezeSeconds = null);
+
+/// <summary>SE-2104: the Gateway process (<c>Instance</c>), whether a swap runs or global commands are frozen, the
+/// deployment's revision, the one the Gateway was swapped onto, and the last swap's phases (<c>freezeMs</c>).</summary>
+public sealed record GatewaySwapStatus(string Instance, bool Running, bool Frozen, string? DeploymentRevision,
+    string? GatewayRevision, IReadOnlyDictionary<string, string>? LastSwap);
+
 /// <summary>One desired node slot: the registry-owned policy the executor actualizes.</summary>
 public sealed record AdminSlotSpec(string SlotKey, string Host, NodeRole Role, NodeGoal Goal);
 
