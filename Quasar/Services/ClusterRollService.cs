@@ -90,6 +90,9 @@ public sealed class ClusterRollService(ClusterCatalog catalog, ClusterGatewayCli
                         ? "A roll cannot carry this change: " + string.Join("; ", refusals)
                         : $"A roll carries one component at a time; this change has {components.Count}: "
                             + string.Join(", ", components) + ". Update with a stop, or stage them one by one.");
+                if (host == active.Hosts[^1] && components.Contains("gateway"))
+                    throw new InvalidOperationException(
+                        "This change is the Gateway's alone: no node restarts for it. Swap the Gateway instead (gateway-swap).");
             }
         await gateway.MutateAsync(cluster, "roll", HttpMethod.Post, new Admin.RollRequest(candidate.Revision),
             "quasar-roll-" + request.Id.ToString("N"), token);

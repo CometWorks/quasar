@@ -13,8 +13,9 @@ namespace Quasar.Host;
 /// list and the build changes only scripts and assets; a respawning slot takes its revision's mods
 /// (<see cref="ProfileContentMigration.RefreshNodeMods"/>). Everything else is refused here and needs the full-stop
 /// update: the Dedicated Server, Magnetar, Direct Transport, the slot inventory and launch settings, the world seed and
-/// settings, a changed mod list, a mod build that changes definitions, models or world data (nodes on both revisions
-/// would disagree on them), and a Gateway-only change (SE-2104).
+/// settings, a changed mod list and a mod build that changes definitions, models or world data (nodes on both revisions
+/// would disagree on them). A change of the cluster package without its node plugins is the <c>gateway</c> component: no
+/// node restarts for it, the Gateway is swapped onto the candidate instead (SE-2104).
 /// </summary>
 internal static class RollCandidates
 {
@@ -157,14 +158,25 @@ internal static class RollCandidates
                          Path.Combine(candidateRoot, seed, "canonical.json"), refusals))
                 components.Add(Component(id));
 
-        if (package && !components.Contains("cluster"))
-            refusals.Add("the cluster package differs without its node plugins: a Gateway or tool update (SE-2104)");
-        else if (package)
-            components.Add("cluster");
+        if (package)
+            components.Add(components.Contains("cluster") ? "cluster" : "gateway");
         if (components.Count == 0 && refusals.Count == 0)
             refusals.Add("the candidate changes nothing a roll carries");
         return new(clusterId, hostId, active.Revision, candidate.Revision, candidateSha256,
-            [.. components], [.. refusals]);
+            [.. components], [.. refusals], CandidateContract(candidate));
+    }
+
+    /// <summary>SE-2104: the compatibility contract of the candidate's cluster build, as the Gateway's admission reads it
+    /// (<c>name=writes:from-to;...</c>, cluster Docs/Compatibility.md), from its package's deployment capabilities; null
+    /// for a build before the contract.</summary>
+    internal static string? CandidateContract(BundleManifest candidate)
+    {
+        if (candidate.ArtifactRoot is not { } root) return null;
+        string path = Path.Combine(root, "Package/cli/deployment-capabilities.json");
+        if (!File.Exists(path)) return null;
+        if (JsonNode.Parse(File.ReadAllText(path))?["compatibility"]?["surfaces"] is not JsonObject surfaces) return null;
+        return string.Join(";", surfaces.Select(surface =>
+            $"{surface.Key}={(int)surface.Value!["writes"]!}:{(int)surface.Value["reads"]![0]!}-{(int)surface.Value["reads"]![1]!}"));
     }
 
     /// <summary>SE-2154: clients and the World Authority load mods by the world's list, which only a full-stop update

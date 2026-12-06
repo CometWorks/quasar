@@ -326,6 +326,7 @@ public class Program
             builder.Services.AddSingleton<ClusterBackupService>();
             builder.Services.AddSingleton<ClusterUpdateService>();
             builder.Services.AddSingleton<ClusterRollService>();
+            builder.Services.AddSingleton<ClusterGatewaySwapService>();
             builder.Services.AddHostedService(provider => provider.GetRequiredService<ClusterUpdateService>());
             builder.Services.AddSingleton<ClusterFleetService>();
             builder.Services.AddSingleton<ClusterReconciler>();
