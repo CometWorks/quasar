@@ -108,7 +108,8 @@ internal sealed class DeploymentActivation(string stateDirectory, string hostId,
 
     /// <summary>SE-2097: promotes the staged roll candidate to the active bundle, without stopping anything: a live
     /// process keeps the bundle it was launched from, a new one spawns from the bundle its plan names. The Gateway
-    /// spec stays as it is (a roll never carries the Gateway). The activation record follows, so the next full-stop
+    /// spec stays as it is (a roll never carries the Gateway; the Host keeps taking it until the Gateway stops, and
+    /// Quasar starts the next one on the promoted bundle). The activation record follows, so the next full-stop
     /// activation fences against the promoted bundle.</summary>
     internal async Task<HostContract.HostActiveDeployment> PromoteCandidateAsync(HostContract.HostRollPromotion request,
         SemaphoreSlim gate, CancellationToken token)

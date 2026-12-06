@@ -380,6 +380,39 @@ public sealed class ClusterCatalogTests : IDisposable
         await Assert.ThrowsAsync<InvalidDataException>(() => catalog.CreateAsync(request with { UniqueName = "../escape" }, default));
     }
 
+    // SE-2097: a confirmed roll leaves the live Gateway on the bundle it was launched from (the Host still accepts
+    // that spec, so the cluster stops); its next start takes the confirmed bundle.
+    [Fact]
+    public async Task TheGatewayStartsOnTheConfirmedBundleAfterAnOnlineRoll()
+    {
+        Directory.CreateDirectory(Path.Combine(_directory, "demo"));
+        File.WriteAllText(Path.Combine(_directory, "demo", "cluster.json"),
+            """{ "uniqueName": "demo", "gatewayUrl": "http://gateway.test" }""");
+        using var catalog = CreateCatalog();
+        await catalog.RecordActiveDeploymentAsync(catalog.GetCluster("demo")!, Bundle("first", 'a'), default);
+        GatewaySpec running = (await catalog.SetGoalStateAsync("demo", DedicatedServerGoalState.On)).Gateway!;
+
+        await catalog.RecordRollConfirmedAsync("demo", Bundle("second", 'b'), default);
+        Assert.Equal("first", catalog.GetCluster("demo")!.Gateway!.ConfigRevision);
+        Assert.Equal(running.StartGeneration, catalog.GetCluster("demo")!.Gateway!.StartGeneration);
+
+        await catalog.SetGoalStateAsync("demo", DedicatedServerGoalState.Off);
+        GatewaySpec started = (await catalog.SetGoalStateAsync("demo", DedicatedServerGoalState.On)).Gateway!;
+        Assert.Equal("second", started.ConfigRevision);
+        Assert.Equal("/second/bundle.json", started.BundleManifestPath);
+        Assert.Equal(new string('b', 64), started.BundleManifestSha256);
+        Assert.NotEqual(running.StartGeneration, started.StartGeneration);
+        Assert.Equal(running.Ports, started.Ports);
+    }
+
+    private static ClusterActiveRevision Bundle(string revision, char hash) => new(revision,
+    [
+        new("one", "http://one", "TOKEN", new HostActiveDeployment("demo", revision, new string(hash, 64),
+            new("demo", "http://gateway.test", "TOKEN", $"/{revision}/bundle.json", new string(hash, 64), "/runs/one"),
+            new("demo", GatewayGoal.Off, $"/{revision}/bundle.json", new string(hash, 64), revision, [29416],
+                "/runs/one/gateway", StartGeneration: Guid.NewGuid()))),
+    ], DateTimeOffset.UtcNow);
+
     private static ClusterActiveRevision Revision(string revision) => new(revision,
     [
         new("one", "http://one", "TOKEN", new HostActiveDeployment("demo", revision, new string('a', 64),
