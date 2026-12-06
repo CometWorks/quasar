@@ -681,7 +681,7 @@ internal sealed class NodeActualizer
         && (receipt.Standby ? receipt.Epoch == 0 : receipt.Epoch > 0)
         && !string.IsNullOrWhiteSpace(receipt.Endpoint);
 
-    private ProcessMatch Inspect(LaunchRecord? record)
+    internal static ProcessMatch Inspect(LaunchRecord? record)
     {
         if (record?.ProcessId is not int processId)
             return new ProcessMatch(ProcessMatchState.Missing, null);
@@ -714,6 +714,12 @@ internal sealed class NodeActualizer
                 sameProcess = sameStart ? true : OperatingSystem.IsWindows() ? false : null;
             }
             if (sameProcess == false)
+            {
+                process.Dispose();
+                return new ProcessMatch(ProcessMatchState.Missing, null);
+            }
+            // SE-2402: the recorded process exited and is still being torn down; it is not a conflict.
+            if (ProcessIdentity.Exited(processId))
             {
                 process.Dispose();
                 return new ProcessMatch(ProcessMatchState.Missing, null);
@@ -871,8 +877,8 @@ internal sealed class NodeActualizer
 
     private sealed record Bundle(string Root, BundleManifest Manifest,
         IReadOnlyDictionary<string, string> Files);
-    private sealed record ProcessMatch(ProcessMatchState State, Process? Process);
-    private enum ProcessMatchState { Missing, Alive, Conflict }
+    internal sealed record ProcessMatch(ProcessMatchState State, Process? Process);
+    internal enum ProcessMatchState { Missing, Alive, Conflict }
 }
 
 internal sealed record BundleManifest(

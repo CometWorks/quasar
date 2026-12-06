@@ -713,6 +713,12 @@ internal sealed class GatewayActualizer : IDisposable
                 process.Dispose();
                 return new ProcessMatch(ProcessMatchState.Missing, null);
             }
+            // SE-2402: the recorded process exited and is still being torn down; it is not a conflict.
+            if (ProcessIdentity.Exited(processId))
+            {
+                process.Dispose();
+                return new ProcessMatch(ProcessMatchState.Missing, null);
+            }
             string? executable = GetExecutablePath(process);
             if (sameProcess is null
                 || executable is null
