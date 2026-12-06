@@ -353,7 +353,7 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
             await File.WriteAllBytesAsync(Path.Combine(staging, "backup.json"), JsonSerializer.SerializeToUtf8Bytes(backup, Json), token);
             Verify(staging, cluster.UniqueName);
             Directory.Move(staging, destination);
-            await ReleaseHostCopiesAsync(backup, token);
+            await ReleaseStoredAsync(backup, token);
             if (purpose is not null) PrunePurpose(cluster.UniqueName, purpose, KeptPurposeBackups, request.SnapshotId);
             return backup;
         }
@@ -431,14 +431,7 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
             Verify(staging, cluster.UniqueName);
             Directory.Move(staging, destination);
             stored = true;
-            // SE-1405: the backup is complete here. A Host busy with a stop or another capture must not fail it;
-            // the Host removes an unreleased copy itself after a day.
-            try { await ReleaseHostCopiesAsync(backup, token); }
-            catch (ClusterHostException error)
-            {
-                logger?.LogWarning("Online backup {Snapshot} of cluster {Cluster} is stored, but a Host kept its copy: {Message}",
-                    backup.SnapshotId, cluster.UniqueName, error.Message);
-            }
+            await ReleaseStoredAsync(backup, token);
             return backup;
         }
         // SE-1351: a Quasar stop can break the Host request before the token says so (a tunnel closing), which
@@ -531,6 +524,19 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
             roots.Add(host.HostId, Path.Combine(root, "runtime"));
         }
         return roots;
+    }
+
+    // SE-1405, SE-2419: the backup is complete once stored, so releasing the Hosts' copies must not fail it. A
+    // release hashes the whole archive first, over a minute for a 37 GB one, so a Quasar stop or a Host busy
+    // with a stop or another capture often breaks it. The Host collects an unreleased copy itself after a day.
+    private async Task ReleaseStoredAsync(ClusterBackup backup, CancellationToken token)
+    {
+        try { await ReleaseHostCopiesAsync(backup, token); }
+        catch (Exception error)
+        {
+            logger?.LogWarning("Backup {Snapshot} of cluster {Cluster} is stored, but a Host kept its copy: {Message}",
+                backup.SnapshotId, backup.ClusterId, error.Message);
+        }
     }
 
     private async Task ReleaseHostCopiesAsync(ClusterBackup backup, CancellationToken token)

@@ -485,6 +485,34 @@ public sealed class ClusterDeploymentTests : IDisposable
         Assert.Single(backups.List("demo"));
     }
 
+    // SE-2419: the live cluster's 17:18Z backup of 2026-12-06 was stored at 17:42:21Z, then a Quasar update stopped
+    // the service while the Host hashed its 37 GB copy to release it. The stored, listed backup was reported as
+    // failed (operation_cancelled).
+    [Fact]
+    public async Task QuasarStopWhileAHostReleasesItsCopyKeepsTheStoredBackupDone()
+    {
+        using var catalog = Catalog();
+        var handler = new Handler(credential);
+        await Service(catalog, handler).ActivateAsync("demo", Request(), "initial", "test", default);
+        await catalog.SetGoalStateAsync("demo", DedicatedServerGoalState.On);
+        var gatewayHandler = new OnlineGatewayHandler(handler);
+        var settings = new QuasarBackupSettings { Server = new() { Enabled = true }, OnlineClusterMiBPerSecond = 8 };
+        var operations = new ClusterOperationStore(Path.Combine(root, "release-stop-operations"));
+        var stopping = new StopLifetime();
+        var backups = new ClusterBackupService(catalog, new ClusterHostClient(new HttpClient(handler)), operations, null!,
+            new WebServiceOptions { BackupDirectory = Path.Combine(root, "release-stop-backups") }, null!,
+            new ClusterGatewayClient(new HttpClient(gatewayHandler)), lifetime: stopping)
+            { BackupLeasePath = Path.Combine(root, "release-stop-lease", "lock") };
+        handler.ReleaseObserved = async token => { stopping.StopApplication(); await Task.Delay(Timeout.Infinite, token); };
+
+        await backups.CaptureDueAsync(settings, default);
+
+        Assert.True(Assert.Single(backups.List("demo")).Online);
+        var done = Assert.Single(operations.GetRecent(["demo"], 10));
+        Assert.Equal(ClusterOperationState.Succeeded, done.State);
+        Assert.Equal("DELETE /admin/v1/artifacts/registry-r1?backup=stored", gatewayHandler.Calls.Last());
+    }
+
     // SE-1351: a restart waits for a running backup within a bound, then goes ahead and interrupts it.
     [Fact]
     public async Task PlannedRestartWaitsForARunningBackupWithinABound()
@@ -1869,6 +1897,7 @@ public sealed class ClusterDeploymentTests : IDisposable
         internal readonly List<string> Applied = [];
         internal int FailCaptures;
         internal bool FailReleases;
+        internal Func<CancellationToken, Task>? ReleaseObserved;
         internal Action<string>? CaptureObserved;
         internal readonly List<(string Host, HostSnapshotRequest Request)> Captures = [];
         internal byte[] Archive = [1, 2, 3]; // what each Host's snapshot download returns
@@ -1895,6 +1924,7 @@ public sealed class ClusterDeploymentTests : IDisposable
                         Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(archive)), archive.Length);
                 }
                 else if (request.Method == HttpMethod.Delete && FailReleases) throw new TaskCanceledException("Host busy");
+                else if (request.Method == HttpMethod.Delete && ReleaseObserved is not null) { await ReleaseObserved(token); data = new { }; }
                 else data = new { };
             }
             else if (request.Method == HttpMethod.Delete && request.RequestUri.AbsolutePath == HostProtocol.ClusterRoute("demo"))
