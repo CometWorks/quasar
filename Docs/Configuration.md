@@ -2350,7 +2350,9 @@ Gateway keeps its own bundle) and records it as the active deployment, the stagi
 the Gateway refuses while the World Authority runs the candidate (swap it back first); once the Gateway reports it
 RolledBack, the same call drops the candidate from every Host and the roll record. A Host refuses to drop it while a
 process still runs from it, such as the parked standby restarting, and the next call does it. Every step can be
-retried. `scripts/deploy-octahedron/deploy.py --online` in the workspace drives a whole online release with them.
+retried. A Gateway swapped onto the candidate (SE-2104) has to swap back before the rollback drops it. A roll that the
+Gateway swap recorded for a change that is the Gateway's alone (component `gateway`) rolled no nodes: confirm needs the
+Gateway on the candidate and asks the Gateway to take its revision without a round, and `gateway-swap-back` undoes it. `scripts/deploy-octahedron/deploy.py --online` in the workspace drives a whole online release with them.
 Fine-grained package, dependency, import and activation overrides share one flat
 **Advanced deployment tools** expansion panel.
 Staging checks the release's PluginSdk pin against a verified existing dependency
