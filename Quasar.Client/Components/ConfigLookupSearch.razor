@@ -1,0 +1,137 @@
+@using Quasar.Client.Fleet
+@implements IDisposable
+
+@* Search box for a [Lookup] config field: asks the running plugin for matching values as the user types. *@
+<div class="config-lookup quasar-layout quasar-gap-1">
+    <QuasarTextField InputType="QuasarTextInputType.Search"
+                     StartIcon="@QuasarIcons.Search"
+                     Clearable="true"
+                     Immediate="true"
+                     Autocomplete="off"
+                     Label="@Label"
+                     Placeholder="@Placeholder"
+                     Hint="@Hint"
+                     Value="@_query"
+                     ValueChanged="@((string value) => SearchAsync(value))" />
+
+    @if (_searching)
+    {
+        <QuasarProgress Label="Searching" Indeterminate="true" />
+    }
+    else if (_error is not null)
+    {
+        <QuasarInlineNotice Severity="QuasarSeverity.Warning" Variant="QuasarInlineNoticeVariant.Text">Search unavailable: @_error</QuasarInlineNotice>
+    }
+    else if (_items is { Count: 0 })
+    {
+        <span class="quasar-text quasar-type-caption quasar-text-secondary">No matches for "@_searched".</span>
+    }
+    else if (_items is not null)
+    {
+        <QuasarList Class="config-lookup-results" aria-label="@($"Matches for {_searched}")">
+            @foreach (var item in _items)
+            {
+                var picked = IsPicked?.Invoke(item.Value) == true;
+                <QuasarListItem Icon="@(picked ? QuasarIcons.Check : QuasarIcons.Add)"
+                                Disabled="@picked"
+                                OnClick="@(() => PickAsync(item))">
+                    <span class="config-lookup-item">
+                        <span class="quasar-text quasar-type-body2">@Caption(item)</span>
+                        @if (!string.Equals(Caption(item), item.Value, StringComparison.Ordinal))
+                        {
+                            <span class="quasar-text quasar-type-caption mono">@item.Value</span>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(item.Detail))
+                        {
+                            <span class="quasar-text quasar-type-caption quasar-text-secondary">@item.Detail</span>
+                        }
+                    </span>
+                </QuasarListItem>
+            }
+        </QuasarList>
+        @if (_items.Count >= Limit)
+        {
+            <span class="quasar-text quasar-type-caption quasar-text-secondary">Showing the first @Limit matches. Type more to narrow them down.</span>
+        }
+    }
+</div>
+
+@code {
+    /// <summary>The lookup source named by the field's <c>[Lookup]</c> attribute.</summary>
+    [Parameter, EditorRequired] public string Source { get; set; } = "";
+
+    /// <summary>Runs one search: source, query, cancellation.</summary>
+    [Parameter, EditorRequired] public Func<string, string, CancellationToken, Task<IReadOnlyList<PluginLookupItem>>> Search { get; set; } = null!;
+
+    /// <summary>Called with the value of the item the user picks.</summary>
+    [Parameter] public EventCallback<string> OnPick { get; set; }
+
+    /// <summary>Marks items already in the field, so they show as added.</summary>
+    [Parameter] public Func<string, bool>? IsPicked { get; set; }
+
+    /// <summary>Clears the search after a pick, for a field that holds one value.</summary>
+    [Parameter] public bool ClearOnPick { get; set; }
+
+    [Parameter] public string Label { get; set; } = "Search";
+    [Parameter] public string Placeholder { get; set; } = "Type to search the running server";
+    [Parameter] public string? Hint { get; set; }
+
+    /// <summary>The most matches one search shows.</summary>
+    public const int Limit = 50;
+
+    private CancellationTokenSource? _pending;
+    private string _query = "", _searched = "";
+    private IReadOnlyList<PluginLookupItem>? _items;
+    private string? _error;
+    private bool _searching;
+
+    private static string Caption(PluginLookupItem item) => string.IsNullOrWhiteSpace(item.Caption) ? item.Value : item.Caption;
+
+    private async Task SearchAsync(string? value)
+    {
+        _query = value ?? "";
+        _pending?.Cancel();
+        _pending?.Dispose();
+        _pending = null;
+        var query = _query.Trim();
+        if (query.Length == 0)
+        {
+            _items = null;
+            _error = null;
+            _searching = false;
+            return;
+        }
+
+        var stop = _pending = new CancellationTokenSource();
+        _searching = true;
+        _error = null;
+        try
+        {
+            var items = await Search(Source, query, stop.Token);
+            if (stop.IsCancellationRequested) return;
+            _items = items;
+            _searched = query;
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested) { return; }
+        catch (Exception error)
+        {
+            if (stop.IsCancellationRequested) return;
+            _items = null;
+            _error = error.Message;
+        }
+        _searching = false;
+    }
+
+    private async Task PickAsync(PluginLookupItem item)
+    {
+        await OnPick.InvokeAsync(item.Value);
+        if (ClearOnPick)
+            await SearchAsync("");
+    }
+
+    public void Dispose()
+    {
+        _pending?.Cancel();
+        _pending?.Dispose();
+    }
+}

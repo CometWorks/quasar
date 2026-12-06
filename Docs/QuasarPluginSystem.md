@@ -983,6 +983,13 @@ Envelope fields:
 - `correlationId`
 - `payloadJson`
 
+The operation `quasar.config.lookup` (`ConfigLookupRequest.Operation` in
+`Magnetar.Protocol`) is reserved. The agent answers it itself: it runs one
+search on a PluginSdk `[Lookup]` config field through the SDK's `ConfigLookups`
+registry and returns `{"items":[{"value","caption","detail"}]}`. The plugin
+config editor sends it through the `liveplugins.lookup` operation. Companion
+plugins never receive it.
+
 Quasar performs web auth at the UI/plugin endpoint layer and binds requests to a
 connected managed server. Companion plugins handle only their own operation
 names and own the typed request/response DTOs for those operations.

@@ -65,6 +65,43 @@ public static class QuasarLivePluginDashboardOperations
                 return true;
             }));
         }, Read with { Effect = QuasarOperationEffect.Change, Description = "Applies new values to the selected standalone plugin on its original live connection." });
+        services.AddQuasarOperation<PluginLookupRequest, PluginLookupResult>(PluginId, "liveplugins.lookup", Edit, async (caller, input, token) =>
+        {
+            var config = FindPlugin(caller, new PluginSelection(input.AgentId, input.ConnectionId, input.PluginId));
+            if (string.IsNullOrWhiteSpace(input.Source)) throw new QuasarOperationException(400, "A lookup source is required.");
+            var agent = caller.Services.GetRequiredService<AgentRegistry>().GetAgents()
+                .First(a => a.IsConnected && a.AgentId == input.AgentId && a.ConnectionId == input.ConnectionId);
+            var request = new CompanionPluginRequest
+            {
+                PluginId = config.PluginId,
+                Operation = ConfigLookupRequest.Operation,
+                CorrelationId = Guid.NewGuid().ToString("N"),
+                PayloadJson = JsonSerializer.Serialize(new ConfigLookupRequest
+                {
+                    ConfigType = config.ConfigType ?? string.Empty,
+                    Source = input.Source,
+                    Query = (input.Query ?? string.Empty).Trim(),
+                    Limit = Math.Clamp(input.Limit, 1, MaxLookupItems),
+                }, Json),
+            };
+            var command = new ServerCommandEnvelope
+            {
+                UniqueName = agent.UniqueNameKey,
+                AgentId = agent.AgentId,
+                ServerId = agent.ServerKey,
+                CommandType = ServerCommandType.PluginRequest,
+                Payload = JsonSerializer.Serialize(request, Json),
+            };
+            ServerCommandResult result;
+            try { result = await caller.Services.GetRequiredService<AgentRegistry>().SendCommandAndWaitAsync(command, LookupTimeout, token); }
+            catch (TimeoutException) { throw new QuasarOperationException(504, "The server did not answer the search in time."); }
+            catch (InvalidOperationException error) { throw new QuasarOperationException(409, error.Message); }
+            var response = string.IsNullOrWhiteSpace(result.Payload) ? null : JsonSerializer.Deserialize<CompanionPluginResponse>(result.Payload, Json);
+            if (response is null || !result.Success || !response.Success)
+                throw new QuasarOperationException(502, FirstNonEmpty(response?.Error, result.Message, "The search failed on the server."));
+            var items = string.IsNullOrWhiteSpace(response.PayloadJson) ? null : JsonSerializer.Deserialize<PluginLookupResult>(response.PayloadJson, Json);
+            return new PluginLookupResult((items?.Items ?? []).Where(i => !string.IsNullOrEmpty(i.Value)).Take(MaxLookupItems).ToArray());
+        }, Read with { Description = "Searches the live values a running plugin offers for a configuration field marked as a lookup." });
         services.AddQuasarRead<PluginLogRequest>(PluginId, "liveplugins.logs", View, (caller, input, _) =>
         {
             var logs = caller.Services.GetRequiredService<PluginLogStream>();
@@ -94,6 +131,11 @@ public static class QuasarLivePluginDashboardOperations
             return Task.FromResult(new QuasarRead(_ => Task.FromResult<Stream>(new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(result, Json), writable: false)), "application/json"));
         }, Read with { Description = "Reads a filtered page of structured plugin logs from the worker." });
     }
+
+    private const int MaxLookupItems = 200;
+    private static readonly TimeSpan LookupTimeout = TimeSpan.FromSeconds(10);
+
+    private static string FirstNonEmpty(params string?[] values) => values.FirstOrDefault(v => !string.IsNullOrWhiteSpace(v)) ?? string.Empty;
 
     private static string AgentName(DedicatedServerCatalog servers, AgentRuntimeState agent)
     {
