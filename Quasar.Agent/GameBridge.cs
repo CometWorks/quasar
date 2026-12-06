@@ -218,6 +218,8 @@ namespace Quasar.Agent
                 return CreateResult(command, false, "Companion plugin id is missing.");
             if (string.IsNullOrWhiteSpace(request.Operation))
                 return CreateResult(command, false, "Companion plugin operation is missing.");
+            if (string.Equals(request.Operation, ConfigLookupRequest.Operation, StringComparison.Ordinal))
+                return ExecuteConfigLookup(command, request);
 
             var handler = ResolveCompanionHandler(request.PluginId);
             if (handler == null)
@@ -258,6 +260,51 @@ namespace Quasar.Agent
                 ? "Companion plugin response returned."
                 : FirstNonEmpty(response.Error, "Companion plugin request failed.");
             return CreateResult(command, response.Success, message, SerializePayload(response));
+        }
+
+        // Older Magnetar releases ship a PluginSdk without config lookups, so it is found by reflection.
+        private static readonly MethodInfo ConfigLookupQueryJson = typeof(ConfigStorage).Assembly
+            .GetType("PluginSdk.Config.ConfigLookups")
+            ?.GetMethod("QueryJson", BindingFlags.Public | BindingFlags.Static, null,
+                new[] { typeof(Type), typeof(string), typeof(string), typeof(int) }, null);
+
+        /// <summary>
+        /// Answers a search on a <c>[Lookup]</c> config field from the plugin's
+        /// <c>ConfigLookups</c> handler. Runs on the agent's request task, off the game
+        /// thread; the SDK requires lookup handlers to be thread-safe.
+        /// </summary>
+        private ServerCommandResult ExecuteConfigLookup(ServerCommandEnvelope command, CompanionPluginRequest request)
+        {
+            var response = new CompanionPluginResponse { CorrelationId = request.CorrelationId };
+            try
+            {
+                if (ConfigLookupQueryJson == null)
+                    throw new InvalidOperationException("This server's Magnetar does not support config lookups yet.");
+
+                var lookup = DeserializePayload<ConfigLookupRequest>(request.PayloadJson)
+                             ?? throw new InvalidOperationException("Config lookup request is missing.");
+                if (string.IsNullOrWhiteSpace(lookup.Source))
+                    throw new InvalidOperationException("Config lookup source is missing.");
+
+                var provider = EnumerateConfigProviders()
+                                   .FirstOrDefault(p => string.Equals(p.PluginId, request.PluginId, StringComparison.OrdinalIgnoreCase))
+                               ?? throw new InvalidOperationException($"Plugin '{request.PluginId}' has no configuration.");
+                var configType = provider.FindConfigType(lookup.ConfigType)
+                                 ?? throw new InvalidOperationException($"Plugin '{request.PluginId}' has no PluginSdk configuration for lookups.");
+
+                response.PayloadJson = (string)ConfigLookupQueryJson.Invoke(null,
+                    new object[] { configType, lookup.Source, lookup.Query ?? string.Empty, lookup.Limit });
+                response.Success = true;
+            }
+            catch (Exception exception)
+            {
+                // A handler's own exception arrives wrapped by the reflective call.
+                response.Error = (exception as TargetInvocationException)?.InnerException?.Message ?? exception.Message;
+            }
+
+            return CreateResult(command, response.Success,
+                response.Success ? "Config lookup returned." : FirstNonEmpty(response.Error, "Config lookup failed."),
+                SerializePayload(response));
         }
 
         private void RefreshSnapshotOnGameThread()
@@ -670,6 +717,21 @@ namespace Quasar.Agent
                     loaded.DisplayName,
                     null,
                     configs[0], configs.Skip(1).ToArray(), canConvert, publicConfigs.Length > 0);
+            }
+
+            /// <summary>
+            /// The SDK config type named <paramref name="configType"/> (its full name), or the main
+            /// config's type when it is empty. <c>null</c> for explicit providers, which have no SDK type.
+            /// </summary>
+            public Type FindConfigType(string configType)
+            {
+                if (_explicitProvider != null || _sdkConfig == null)
+                    return null;
+                if (string.IsNullOrWhiteSpace(configType))
+                    return _sdkConfig.GetType();
+                return new[] { _sdkConfig }.Concat(_additionalConfigs)
+                    .Select(config => config.GetType())
+                    .FirstOrDefault(type => string.Equals(type.FullName, configType, StringComparison.Ordinal));
             }
 
             public PluginConfigurationData[] GetAdditionalConfigurations() => _additionalConfigs

@@ -9,7 +9,7 @@ remain independent of Nebula.
 ## Candidate and ordering
 
 - Quasar base version **1.6.0** is the first release with the browser SDK v1
-  contract. The release workflow appends its normal fourth build component.
+  contract. Releases in that series used a fourth build component.
 - Entity Viewer **0.1.13** requires **Quasar >=1.6.0**, with
   `browserSdkVersion: 1`. Publish its exact source pin through `quasar-hub` only
   after the Quasar release and canary acceptance. Keep implicit installation off.
@@ -23,9 +23,9 @@ remain independent of Nebula.
   new viewer requires its matching Quasar contract assembly. Don't publish the
   catalog update to make older Quasar installations discover an unbuildable pin.
 
-Quasar `main` merges automatically publish stable platform releases and the
-container `latest` tag. A main merge is therefore a release action. Keep the PR
-in draft until prepublication gates are signed off. Branch `workflow_dispatch`
+Merging a newer `Directory.Build.props` version to `main` publishes stable
+platform releases and the container `latest` tag after CI passes. Complete
+prepublication checks before merging the version bump. Branch `workflow_dispatch`
 produces a draft prerelease; it does not authorize production activation.
 
 ## Before publication

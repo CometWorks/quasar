@@ -56,6 +56,16 @@ public sealed class ReliableUpdateTests : IDisposable
     }
 
     [Theory]
+    [InlineData("v1.8.1", "v1.8.0.20")]
+    [InlineData("v1.8.1", "pr-42/v1.8.1-pr.42.101")]
+    [InlineData("v1.8.1-manual.100", "v1.8.1-manual.99")]
+    public void ThreePartReleasesSortAcrossTheTransition(string newer, string older)
+    {
+        Assert.True(QuasarReleaseVersion.IsNewer(newer, older));
+        Assert.False(QuasarReleaseVersion.IsNewer(older, newer));
+    }
+
+    [Theory]
     [InlineData("1.5.0")]
     [InlineData("1.5.0-rc.1")]
     [InlineData("1.6.0.6")]

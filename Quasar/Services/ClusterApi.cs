@@ -258,6 +258,21 @@ internal static class ClusterApi
             [FromServices] ClusterRollService rolls, CancellationToken token) => RunRoll(uniqueName, context,
                 () => rolls.AbortAsync(uniqueName, request, context.Request.Headers["Idempotency-Key"].ToString(),
                     context.User.Identity?.Name ?? "anonymous", token)));
+        // SE-2104: the Gateway swapped onto the prepared deployment (or back) by a quick reconnect, and its state.
+        routes.MapGet("/{uniqueName}/gateway/swap", async (string uniqueName, HttpContext context,
+            [FromServices] ClusterGatewaySwapService swaps, CancellationToken token) =>
+        {
+            SetProtocolHeader(context);
+            if (!context.User.CanQueryCluster(uniqueName)) return Error(403, "cluster_forbidden", "The credential cannot access this cluster.");
+            try { return Results.Json(Envelope(await swaps.StatusAsync(uniqueName, token)), JsonOptions); }
+            catch (KeyNotFoundException) { return Error(404, "unknown_cluster", "Cluster was not found."); }
+            catch (ClusterGatewayException error) { return Error(502, "gateway_swap_unavailable", error.Message); }
+        });
+        RouteHandlerBuilder swapGateway = routes.MapPost("/{uniqueName}/gateway/swap", (string uniqueName,
+            ClusterGatewaySwapRequest request, HttpContext context, [FromServices] ClusterGatewaySwapService swaps,
+            CancellationToken token) => RunRoll(uniqueName, context,
+                () => swaps.SwapAsync(uniqueName, request, context.Request.Headers["Idempotency-Key"].ToString(),
+                    context.User.Identity?.Name ?? "anonymous", token)));
         RouteHandlerBuilder archiveExport = routes.MapPost("/{uniqueName}/artifacts/{id}/backup", (string uniqueName, string id,
             HttpContext context, [FromServices] ClusterBackupService backups, CancellationToken token) => RunBackup(uniqueName, context,
                 () => backups.ArchiveExportAsync(uniqueName, id, context.Request.Headers["Idempotency-Key"].ToString(),
@@ -330,6 +345,7 @@ internal static class ClusterApi
         RouteHandlerBuilder setAdministration = routes.MapPut("/{uniqueName}/administration", SetAdministration);
         RouteHandlerBuilder stageProfile = routes.MapPost("/{uniqueName}/config-profile-preparation", StageProfile);
         RouteHandlerBuilder stageHotSpares = routes.MapPost("/{uniqueName}/hot-spares-preparation", StageHotSpares);
+        RouteHandlerBuilder stageStandby = routes.MapPost("/{uniqueName}/standby-world-authority-preparation", StageStandbyWorldAuthority);
         RouteHandlerBuilder stageRegularNodes = routes.MapPost("/{uniqueName}/regular-nodes-preparation", StageRegularNodes);
         RouteHandlerBuilder stageNames = routes.MapPost("/{uniqueName}/names-preparation", StageNames);
         RouteHandlerBuilder stagePluginConfiguration = routes.MapPost("/{uniqueName}/plugin-configuration-preparation", StagePluginConfiguration);
@@ -371,6 +387,7 @@ internal static class ClusterApi
             abandonUpdate.RequireAuthorization(QuasarPolicyNames.ClusterManage);
             beginRoll.RequireAuthorization(QuasarPolicyNames.ClusterManage);
             abortRoll.RequireAuthorization(QuasarPolicyNames.ClusterManage);
+            swapGateway.RequireAuthorization(QuasarPolicyNames.ClusterManage);
             restoreBackup.RequireAuthorization(QuasarPolicyNames.ClusterManage);
             runRestore.RequireAuthorization(QuasarPolicyNames.ClusterManage);
             deploymentInputs.RequireAuthorization(QuasarPolicyNames.ClusterManage);
@@ -380,6 +397,7 @@ internal static class ClusterApi
             setAdministration.RequireAuthorization(QuasarPolicyNames.ClusterManage, QuasarPolicyNames.CanEditConfigs);
             stageProfile.RequireAuthorization(QuasarPolicyNames.ClusterManage, QuasarPolicyNames.CanEditConfigs);
             stageHotSpares.RequireAuthorization(QuasarPolicyNames.ClusterManage, QuasarPolicyNames.CanEditConfigs);
+            stageStandby.RequireAuthorization(QuasarPolicyNames.ClusterManage, QuasarPolicyNames.CanEditConfigs);
             stageRegularNodes.RequireAuthorization(QuasarPolicyNames.ClusterManage, QuasarPolicyNames.CanEditConfigs);
             stageNames.RequireAuthorization(QuasarPolicyNames.ClusterManage, QuasarPolicyNames.CanEditConfigs);
             stagePluginConfiguration.RequireAuthorization(QuasarPolicyNames.ClusterManage, QuasarPolicyNames.CanEditConfigs);
@@ -945,6 +963,20 @@ internal static class ClusterApi
         { return Error(409, "hot_spares_preparation_conflict", error.Message); }
     }
 
+    private static async Task<IResult> StageStandbyWorldAuthority(string uniqueName,
+        ClusterStandbyWorldAuthoritySelection request, HttpContext context, ClusterUpdatePreparationService preparation,
+        CancellationToken token)
+    {
+        SetProtocolHeader(context);
+        if (!context.User.CanQueryCluster(uniqueName))
+            return Error(403, "cluster_forbidden", "The credential cannot access this cluster.");
+        try { return AcceptedOperation(uniqueName, context, await preparation.StageStandbyWorldAuthorityAsync(uniqueName,
+            request.StandbyWorldAuthority, context.User.Identity?.Name ?? "anonymous", token)); }
+        catch (KeyNotFoundException) { return Error(404, "unknown_cluster", "Cluster was not found."); }
+        catch (Exception error) when (error is InvalidDataException or InvalidOperationException or ArgumentException)
+        { return Error(409, "standby_world_authority_preparation_conflict", error.Message); }
+    }
+
     private static async Task<IResult> StageRegularNodes(string uniqueName, ClusterRegularNodesSelection request,
         HttpContext context, ClusterUpdatePreparationService preparation, CancellationToken token)
     {
@@ -1256,6 +1288,7 @@ internal static class ClusterApi
 public sealed record ClusterRecoveryRequest(Guid Generation);
 public sealed record ClusterProfileSelection(string ConfigProfileId);
 public sealed record ClusterHotSparesSelection(int HotSpares);
+public sealed record ClusterStandbyWorldAuthoritySelection(bool StandbyWorldAuthority);
 /// <summary><paramref name="HostId"/> may be left out on a cluster with one host machine.</summary>
 public sealed record ClusterRegularNodesSelection(int RegularNodes, string? HostId = null);
 /// <summary>The in-game server and world names; a null or blank one stays as it is.</summary>

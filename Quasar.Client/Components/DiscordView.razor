@@ -7,6 +7,7 @@
 @inject DashboardSdk Sdk
 @inject IQuasarDialogService DialogService
 @inject IQuasarToastService Toasts
+@inject NavigationManager Navigation
 
 <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-justify-spacebetween quasar-gap-2 quasar-mb-2">
     <div>
@@ -51,8 +52,45 @@
                     </QuasarInlineNotice>
                 }
 
+                <QuasarSelect T="DiscordBotMode" @bind-Value="_options.Mode" Label="Bot">
+                    <QuasarSelectItem Value="DiscordBotMode.Managed">CometWorks bot (Aegis)</QuasarSelectItem>
+                    <QuasarSelectItem Value="DiscordBotMode.OwnBot">Your own bot</QuasarSelectItem>
+                </QuasarSelect>
+                @if (_options.Mode == DiscordBotMode.Managed)
+                {
                 <QuasarInlineNotice Severity="QuasarSeverity.Info" Dense="true">
-                    Create a Discord app and bot in the Developer Portal, copy the bot token here, and turn on Message Content Intent under Bot → Privileged Gateway Intents (also Server Members Intent when member tracking is on). Then invite the bot with <code>bot</code> and <code>applications.commands</code> scopes. Required permissions: View Channel, Send Messages, Read Message History, Attach Files, Embed Links, and Manage Channels (for <code>/faction-channel</code>).
+                    Use the CometWorks bot without creating a Discord application. Connect one server you own, or have Administrator or Manage Server in: sign in with Discord, pick the server, and add the bot if it isn't there yet. The bot's name, avatar and status are shared with other panels, and it can't send direct messages.
+                </QuasarInlineNotice>
+                <QuasarCheckbox @bind-Value="_options.Enabled" Label="Enabled" />
+                <div>
+                    <span class="quasar-text quasar-type-caption">Connected server</span>
+                    <div>@(_options.ManagedGuildId == 0 ? "None" : $"{(_options.ManagedGuildName.Length == 0 ? "Discord server" : _options.ManagedGuildName)} ({_options.ManagedGuildId})")</div>
+                </div>
+                <QuasarTextField @bind-Value="_panelName" Label="Panel name" Hint="Shown on the verification page and in the server's notice." />
+                @if (_managedState.VerifyUrl is { } verifyUrl)
+                {
+                    <QuasarInlineNotice Severity="QuasarSeverity.Info" Role="status">
+                        Finish on the <a href="@verifyUrl" target="_blank" rel="noopener">verification page</a>. Quasar picks up the server as soon as you confirm it there.
+                    </QuasarInlineNotice>
+                }
+                @if (_managedState.Problem is { } managedProblem)
+                {
+                    <QuasarInlineNotice Severity="QuasarSeverity.Warning">@managedProblem</QuasarInlineNotice>
+                }
+                <div class="quasar-row quasar-gap-2">
+                    <QuasarButton Variant="QuasarVariant.Outlined" Tone="QuasarTone.Primary" OnClick="ConnectManagedAsync" Disabled="@_managedBusy">
+                        @(_options.ManagedGuildId == 0 ? "Connect a server" : "Connect another server")
+                    </QuasarButton>
+                    @if (_options.ManagedGuildId != 0)
+                    {
+                        <QuasarButton Variant="QuasarVariant.Text" Tone="QuasarTone.Error" OnClick="DisconnectManagedAsync" Disabled="@_managedBusy">Disconnect server</QuasarButton>
+                    }
+                </div>
+                }
+                else
+                {
+                <QuasarInlineNotice Severity="QuasarSeverity.Info" Dense="true">
+                    Create a Discord app and bot in the Developer Portal, copy the bot token here, and turn on Message Content Intent under Bot → Privileged Gateway Intents (also Server Members Intent when member tracking is on). Then invite the bot with <code>bot</code> and <code>applications.commands</code> scopes. Required permissions: View Channel, Send Messages, Read Message History, Attach Files, Embed Links, Manage Channels and Manage Roles (both for <code>/faction-channel</code>).
                     <a href="https://docs.discord.com/developers/docs/getting-started" target="_blank">Bot setup</a>
                     ·
                     <a href="https://docs.discord.com/developers/platform/oauth2-and-permissions" target="_blank">OAuth2 permissions</a>
@@ -69,54 +107,71 @@
                                  Value="_options.GuildId"
                                  ValueChanged="HandleGuildIdChanged"
                                  Label="Guild ID" />
+                }
 
                 <QuasarCheckbox @bind-Value="_options.UseProxy" Label="Use system/environment proxy" />
-                <QuasarCheckbox @bind-Value="_options.TrackMembers" Label="Track member and role changes for player authentication" Hint="Needs Server Members Intent under Bot → Privileged Gateway Intents in the Discord Developer Portal." />
-                <p class="quasar-muted">Member tracking requires the Server Members privileged intent in the Discord Developer Portal. Player authentication also checks membership periodically through the bot.</p>
-                <span class="quasar-text quasar-type-caption">Applies to Discord API requests and the gateway connection. Uses the proxy settings available to the Quasar process, including HTTPS_PROXY, HTTP_PROXY, ALL_PROXY, and NO_PROXY. Clear to connect directly. Saving reconnects the bot.</span>
+                <span class="quasar-text quasar-type-caption">API requests and the gateway connection use the proxy settings available to Quasar, including HTTPS_PROXY, HTTP_PROXY, ALL_PROXY and NO_PROXY. Clear to connect directly. Saving reconnects the bot.</span>
+                <QuasarCheckbox @bind-Value="_options.TrackMembers" Label="Track member and role changes for player authentication"
+                                Hint="@(_options.Mode == DiscordBotMode.OwnBot ? "Enable Server Members Intent in the Discord Developer Portal to receive changes." : null)" />
 
                 <hr class="quasar-divider" />
-                <h2 class="quasar-text quasar-type-h6">Bot presence</h2>
-                <span class="quasar-text quasar-type-caption">Choose which servers contribute to the bot's status and activity. Each cluster counts as one server. Relay and notification settings are independent.</span>
-                <QuasarCheckbox @bind-Value="_options.Presence.AllServers" Label="Include all servers" />
-                @if (!_options.Presence.AllServers)
+                @if (_options.Mode == DiscordBotMode.Managed)
                 {
-                    <fieldset class="quasar-fieldset quasar-stack quasar-gap-1">
-                        <legend class="quasar-input-label">Servers shown in presence</legend>
-                        @foreach (var definition in ServerDefinitions)
-                        {
-                            var uniqueName = definition.UniqueName;
-                            <QuasarCheckbox @key="uniqueName" Label="@GetServerName(uniqueName)"
-                                            Value="@_options.Presence.SelectedTargets.Contains(uniqueName)"
-                                            ValueChanged="@(selected => SetPresenceTarget(uniqueName, selected))" />
-                        }
-                    </fieldset>
-                    <span class="quasar-text quasar-type-caption">Only selected servers contribute. New servers are not added automatically. Selecting none clears the activity.</span>
+                    <h2 class="quasar-text quasar-type-h6">Aegis server bio</h2>
+                    <QuasarCheckbox Value="@(_options.ManagedBio is not null)" ValueChanged="@(enabled => _options.ManagedBio = enabled ? string.Empty : null)"
+                                    Label="Use a custom bio" Hint="Aegis shows the automatic server summary when this is off." />
+                    @if (_options.ManagedBio is not null)
+                    {
+                        <QuasarTextField @bind-Value="_options.ManagedBio" Label="Custom bio" Multiline="true"
+                                         MaxLength="@DiscordOptions.MaxBioLength" ShowCounter="true"
+                                         Hint="Leave empty to clear the bio." />
+                    }
+                    <span class="quasar-text quasar-type-caption">Save bot settings to update the Aegis profile in the connected Discord server. Updates run at most once every five minutes.</span>
                 }
-                <QuasarSelect T="DiscordPresenceStatus" @bind-Value="_options.Presence.Status" Label="Status indicator">
-                    <QuasarSelectItem Value="DiscordPresenceStatus.Automatic">Automatic (selected servers)</QuasarSelectItem>
-                    <QuasarSelectItem Value="DiscordPresenceStatus.Online">Online</QuasarSelectItem>
-                    <QuasarSelectItem Value="DiscordPresenceStatus.Idle">Idle</QuasarSelectItem>
-                    <QuasarSelectItem Value="DiscordPresenceStatus.DoNotDisturb">Do not disturb</QuasarSelectItem>
-                    <QuasarSelectItem Value="DiscordPresenceStatus.Invisible">Invisible</QuasarSelectItem>
-                </QuasarSelect>
-                <QuasarCheckbox @bind-Value="_options.Presence.ShowActivity" Label="Show activity text" />
-                <QuasarSelect T="DiscordPresenceActivity" @bind-Value="_options.Presence.ActivityType" Label="Activity type" Disabled="@(!_options.Presence.ShowActivity)">
-                    <QuasarSelectItem Value="DiscordPresenceActivity.Watching">Watching</QuasarSelectItem>
-                    <QuasarSelectItem Value="DiscordPresenceActivity.Playing">Playing</QuasarSelectItem>
-                    <QuasarSelectItem Value="DiscordPresenceActivity.Listening">Listening to</QuasarSelectItem>
-                    <QuasarSelectItem Value="DiscordPresenceActivity.Competing">Competing in</QuasarSelectItem>
-                </QuasarSelect>
-                <QuasarCheckbox @bind-Value="_options.Presence.ShowServerCount" Label="Online server count" Disabled="@(!_options.Presence.ShowActivity)" />
-                <QuasarCheckbox @bind-Value="_options.Presence.ShowPlayerCount" Label="Player count" Disabled="@(!_options.Presence.ShowActivity)" />
-                <QuasarCheckbox @bind-Value="_options.Presence.ShowHealth" Label="Issues and warnings" Disabled="@(!_options.Presence.ShowActivity)" />
-                <QuasarCheckbox @bind-Value="_options.Presence.ShowServerNames" Label="Server names" Disabled="@(!_options.Presence.ShowActivity || _options.Presence.ShowServerStates)" />
-                <QuasarCheckbox @bind-Value="_options.Presence.ShowServerStates" Label="Server names and states" Disabled="@(!_options.Presence.ShowActivity)" />
-                <QuasarCheckbox @bind-Value="_options.Presence.ShowSimSpeed" Label="Sim speed (SS)" Disabled="@(!_options.Presence.ShowActivity)"
-                                Hint="Shows live speed for standalone servers and the average speed of each cluster's serving nodes." />
-                @{ var presencePreview = _preview; }
-                <span class="quasar-text quasar-type-caption">Preview: @presencePreview.Status · @(presencePreview.Activity is null ? "Activity hidden" : $"{presencePreview.ActivityType}: {presencePreview.Activity}")</span>
-                <span class="quasar-text quasar-type-caption">Discord limits activity text to 128 characters. Save bot settings to apply.</span>
+                else
+                {
+                    <h2 class="quasar-text quasar-type-h6">Bot presence</h2>
+                    <span class="quasar-text quasar-type-caption">Choose which servers contribute to the bot's status and activity. Each cluster counts as one server. Relay and notification settings are independent.</span>
+                    <QuasarCheckbox @bind-Value="_options.Presence.AllServers" Label="Include all servers" />
+                    @if (!_options.Presence.AllServers)
+                    {
+                        <fieldset class="quasar-fieldset quasar-stack quasar-gap-1">
+                            <legend class="quasar-input-label">Servers shown in presence</legend>
+                            @foreach (var definition in ServerDefinitions)
+                            {
+                                var uniqueName = definition.UniqueName;
+                                <QuasarCheckbox @key="uniqueName" Label="@GetServerName(uniqueName)"
+                                                Value="@_options.Presence.SelectedTargets.Contains(uniqueName)"
+                                                ValueChanged="@(selected => SetPresenceTarget(uniqueName, selected))" />
+                            }
+                        </fieldset>
+                        <span class="quasar-text quasar-type-caption">Only selected servers contribute. New servers are not added automatically. Selecting none clears the activity.</span>
+                    }
+                    <QuasarSelect T="DiscordPresenceStatus" @bind-Value="_options.Presence.Status" Label="Status indicator">
+                        <QuasarSelectItem Value="DiscordPresenceStatus.Automatic">Automatic (selected servers)</QuasarSelectItem>
+                        <QuasarSelectItem Value="DiscordPresenceStatus.Online">Online</QuasarSelectItem>
+                        <QuasarSelectItem Value="DiscordPresenceStatus.Idle">Idle</QuasarSelectItem>
+                        <QuasarSelectItem Value="DiscordPresenceStatus.DoNotDisturb">Do not disturb</QuasarSelectItem>
+                        <QuasarSelectItem Value="DiscordPresenceStatus.Invisible">Invisible</QuasarSelectItem>
+                    </QuasarSelect>
+                    <QuasarCheckbox @bind-Value="_options.Presence.ShowActivity" Label="Show activity text" />
+                    <QuasarSelect T="DiscordPresenceActivity" @bind-Value="_options.Presence.ActivityType" Label="Activity type" Disabled="@(!_options.Presence.ShowActivity)">
+                        <QuasarSelectItem Value="DiscordPresenceActivity.Watching">Watching</QuasarSelectItem>
+                        <QuasarSelectItem Value="DiscordPresenceActivity.Playing">Playing</QuasarSelectItem>
+                        <QuasarSelectItem Value="DiscordPresenceActivity.Listening">Listening to</QuasarSelectItem>
+                        <QuasarSelectItem Value="DiscordPresenceActivity.Competing">Competing in</QuasarSelectItem>
+                    </QuasarSelect>
+                    <QuasarCheckbox @bind-Value="_options.Presence.ShowServerCount" Label="Online server count" Disabled="@(!_options.Presence.ShowActivity)" />
+                    <QuasarCheckbox @bind-Value="_options.Presence.ShowPlayerCount" Label="Player count" Disabled="@(!_options.Presence.ShowActivity)" />
+                    <QuasarCheckbox @bind-Value="_options.Presence.ShowHealth" Label="Issues and warnings" Disabled="@(!_options.Presence.ShowActivity)" />
+                    <QuasarCheckbox @bind-Value="_options.Presence.ShowServerNames" Label="Server names" Disabled="@(!_options.Presence.ShowActivity || _options.Presence.ShowServerStates)" />
+                    <QuasarCheckbox @bind-Value="_options.Presence.ShowServerStates" Label="Server names and states" Disabled="@(!_options.Presence.ShowActivity)" />
+                    <QuasarCheckbox @bind-Value="_options.Presence.ShowSimSpeed" Label="Sim speed (SS)" Disabled="@(!_options.Presence.ShowActivity)"
+                                    Hint="Shows live speed for standalone servers and the average speed of each cluster's serving nodes." />
+                    var presencePreview = _preview;
+                    <span class="quasar-text quasar-type-caption">Preview: @presencePreview.Status · @(presencePreview.Activity is null ? "Activity hidden" : $"{presencePreview.ActivityType}: {presencePreview.Activity}")</span>
+                    <span class="quasar-text quasar-type-caption">Discord limits activity text to 128 characters. Save bot settings to apply.</span>
+                }
 
                 <QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary" OnClick="SaveBotSettingsAsync">
                     Save bot settings
@@ -223,6 +278,10 @@
                                     <QuasarCheckbox @bind-Value="serverOptions.EnableLogExport" Label="Enable log export" />
                                     <QuasarCheckbox @bind-Value="serverOptions.EnableAnalyticsExport" Label="Enable analytics export" />
                                     <QuasarCheckbox @bind-Value="serverOptions.EnableDeathMessages" Label="Enable death messages" />
+                                    <span class="quasar-text quasar-type-caption">
+                                        To stay within Discord's rate limits, relayed lines (chat, deaths, player and server notifications) are batched: lines that arrive within 2 seconds of each other share one message, up to 20 lines or 2,000 characters. If more than 500 lines are waiting for one channel, the oldest are dropped. Logs are sent once per export interval, as a text file when they don't fit in a message.
+                                        <a href="https://github.com/CometWorks/quasar/blob/main/Docs/Configuration.md#discord-message-limits" target="_blank">Message limits</a>
+                                    </span>
                                     <QuasarTextField @bind-Value="serverOptions.DeathMessageEmotes"
                                                   Label="Death emotes (comma-separated)" />
 
@@ -408,7 +467,9 @@ else if (_loaded)
     private async Task CopyPathAsync() => await JS.InvokeVoidAsync("quasarConfigs.copyText", _templatePath);
     private bool _canLinkDiscord;
     private string? _linkSteamId;
-    private bool _clearToken, _canManage, _loaded;
+    private bool _clearToken, _canManage, _loaded, _managedBusy;
+    private string _panelName = "";
+    private DiscordManagedState _managedState = new(null, null, null);
     private readonly CancellationTokenSource _lifetime = new();
 
     private const int DeathTemplateCategoryCount = 8;
@@ -448,6 +509,21 @@ else if (_loaded)
                 _clearToken = false; _newToken = null;
             }
             SyncServerOptions();
+            if (_canManage)
+            {
+                var wasPending = _managedState.VerifyUrl is not null;
+                _managedState = await Sdk.RequestAsync<DiscordManagedState>("discord.managed.state", token: _lifetime.Token);
+                // A verification finished on the server: show the connected server.
+                if (wasPending && _managedState.VerifyUrl is null && !loadSettings)
+                {
+                    var saved = JsonSerializer.Deserialize<DiscordOptions>(state.Settings) ?? new();
+                    _options.Enabled = saved.Enabled;
+                    _options.ManagedGuildId = saved.ManagedGuildId;
+                    _options.ManagedGuildName = saved.ManagedGuildName;
+                    if (saved.ManagedGuildId != 0) Toasts.Add($"Connected {saved.ManagedGuildName}.", QuasarSeverity.Success);
+                }
+            }
+            if (_panelName.Length == 0 && Uri.TryCreate(Navigation.BaseUri, UriKind.Absolute, out var page)) _panelName = page.Host;
             _error = null;
             _loaded = true;
         }
@@ -456,11 +532,12 @@ else if (_loaded)
 
     private async Task PollAsync()
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(10));
         try
         {
-            while (await timer.WaitForNextTickAsync(_lifetime.Token))
+            while (!_lifetime.IsCancellationRequested)
             {
+                // Faster while a server verification is open, so the page follows it.
+                await Task.Delay(_managedState.VerifyUrl is null ? TimeSpan.FromSeconds(10) : TimeSpan.FromSeconds(3), _lifetime.Token);
                 await ReloadAsync(false);
                 StateHasChanged();
             }
@@ -470,7 +547,7 @@ else if (_loaded)
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!_canManage) return;
+        if (!_canManage || _options.Mode != DiscordBotMode.OwnBot) return;
         var key = JsonSerializer.Serialize(_options.Presence);
         if (key == _previewKey) return;
         _previewKey = key;
@@ -487,6 +564,37 @@ else if (_loaded)
     private async Task SaveBotSettingsAsync()
     {
         await SaveAsync("Discord bot settings saved.");
+    }
+
+    private async Task ConnectManagedAsync()
+    {
+        if (!_canManage || _managedBusy) return;
+        _managedBusy = true;
+        try
+        {
+            // Nebula's address and the proxy setting come from the saved settings.
+            if (_options.Mode == DiscordBotMode.Managed)
+                await Sdk.RequestAsync<bool>("discord.settings.save", new DiscordSettingsSave(JsonSerializer.Serialize(_options), _newToken, _clearToken));
+            var url = await Sdk.RequestAsync<string>("discord.managed.connect", new DiscordManagedConnect(_panelName));
+            _managedState = new(url, null, null);
+            await JS.InvokeVoidAsync("open", url, "_blank", "noopener");
+        }
+        catch (Exception exception) { Toasts.Add(exception.Message, QuasarSeverity.Error); }
+        finally { _managedBusy = false; }
+    }
+
+    private async Task DisconnectManagedAsync()
+    {
+        if (!_canManage || _managedBusy) return;
+        _managedBusy = true;
+        try
+        {
+            await Sdk.RequestAsync<bool>("discord.managed.disconnect");
+            await ReloadAsync(true);
+            Toasts.Add("Discord server disconnected.", QuasarSeverity.Success);
+        }
+        catch (Exception exception) { Toasts.Add(exception.Message, QuasarSeverity.Error); }
+        finally { _managedBusy = false; }
     }
 
     private async Task OpenDiscordConsoleDialogAsync()

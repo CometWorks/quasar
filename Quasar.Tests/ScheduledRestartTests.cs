@@ -1,0 +1,515 @@
+using System.Security.Claims;
+using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Quasar.Models;
+using Quasar.Plugin.Abstractions.Operations;
+using Quasar.Services.Plugins;
+using Quasar.Services.Restart;
+using Xunit;
+
+namespace Quasar.Tests;
+
+// SE-2377: the daily restart of a cluster, driven second by second on a fake clock.
+public sealed class ScheduledRestartTests : IDisposable
+{
+    private static readonly TimeZoneInfo Stockholm = TimeZoneInfo.FindSystemTimeZoneById(
+        "Europe/Stockholm"
+    );
+    private readonly string _path = Path.Combine(
+        Path.GetTempPath(),
+        "quasar-restart-" + Guid.NewGuid().ToString("N") + ".json"
+    );
+    private readonly FakeTarget _target = new();
+    private readonly FakeNetwork _network = new();
+
+    public void Dispose() => File.Delete(_path);
+
+    // Octahedron's schedule: 03:55 Stockholm time, back from 04:02, reminders 10, 5, 2 and 1 minutes before.
+    private static RestartSchedule Octahedron() =>
+        new()
+        {
+            Enabled = true,
+            TimeOfDay = new(3, 55),
+            TimeZone = "Europe/Stockholm",
+            ReminderMinutes = [10, 5, 2, 1],
+            EarliestStart = new(4, 2),
+            NetworkCheck = ["gateway", "1.1.1.1"],
+            NetworkStableSeconds = 30,
+            ExpectedStartupSeconds = 300,
+        };
+
+    private (RestartScheduleStore Store, ScheduledRestartService Service) Create(
+        RestartSchedule schedule
+    )
+    {
+        var store = new RestartScheduleStore(_path);
+        store.Update(
+            RestartTargetKind.Cluster,
+            "octahedron-test",
+            entry => entry.Schedule = schedule
+        );
+        return (store, Service(store));
+    }
+
+    private ScheduledRestartService Service(RestartScheduleStore store) =>
+        new(
+            store,
+            new FakeTargets(_target),
+            _network,
+            NullLogger<ScheduledRestartService>.Instance
+        );
+
+    // 2026-12-07 is a Monday in CET (UTC+1): 03:55 local is 02:55Z.
+    private static DateTimeOffset Utc(int hour, int minute, int second = 0, int day = 7) =>
+        new(2026, 12, day, hour, minute, second, TimeSpan.Zero);
+
+    private async Task RunAsync(
+        ScheduledRestartService service,
+        DateTimeOffset from,
+        DateTimeOffset to,
+        Action<DateTimeOffset>? world = null
+    )
+    {
+        for (var now = from; now <= to; now += TimeSpan.FromSeconds(1))
+        {
+            _target.Now = now;
+            _network.Now = now;
+            world?.Invoke(now);
+            await service.TickAsync(now, CancellationToken.None);
+        }
+    }
+
+    // The fake cluster stops 20 s after the stop request and serves 120 s after the start request.
+    private void Lifecycle(DateTimeOffset now)
+    {
+        if (
+            _target.State == RestartTargetState.Stopping
+            && now - _target.StopRequested >= TimeSpan.FromSeconds(20)
+        )
+            _target.State = RestartTargetState.Stopped;
+        if (
+            _target.State == RestartTargetState.Starting
+            && now - _target.StartRequested >= TimeSpan.FromSeconds(120)
+        )
+            _target.State = RestartTargetState.Running;
+    }
+
+    [Fact]
+    public async Task OctahedronNightRemindsStopsCleanlyAndStartsOnceTheNetworkIsBackAfter0402()
+    {
+        var (store, service) = Create(Octahedron());
+        // The network goes away with the stop and comes back at 04:05 local (03:05Z).
+        _network.Down = now => now >= Utc(2, 55) && now < Utc(3, 5);
+
+        await RunAsync(service, Utc(2, 40), Utc(3, 20), Lifecycle);
+
+        // Reminders at 10, 5, 2 and 1 minutes before the stop, then the shutdown message at the stop itself.
+        Assert.Equal(
+            [Utc(2, 45), Utc(2, 50), Utc(2, 53), Utc(2, 54), Utc(2, 55)],
+            _target.Chats.Select(chat => chat.At).ToArray()
+        );
+        // Nothing measured yet: stopped at 03:56 + the 300 s fallback, but no start before 04:02, so 04:07.
+        Assert.Equal(
+            "Daily server restart in 10 min. Back at about 04:07 UTC+1, in ~22 min.",
+            _target.Chats[0].Text
+        );
+        Assert.Equal(
+            "Daily server restart in 1 min. Back at about 04:07 UTC+1, in ~13 min.",
+            _target.Chats[3].Text
+        );
+        Assert.StartsWith(
+            "Daily server restart now. Your progress is saved. Back at about 04:07 UTC+1",
+            _target.Chats[4].Text
+        );
+        Assert.Equal([Utc(2, 55)], _target.Stops);
+        // The network was back at 03:05:00Z and stayed up for 30 s.
+        Assert.Equal([Utc(3, 5, 30)], _target.Starts);
+        var entry = store.Get(RestartTargetKind.Cluster, "octahedron-test")!;
+        Assert.Null(entry.Run);
+        Assert.True(entry.LastResult!.Success, entry.LastResult.Message);
+        Assert.Equal(Utc(2, 55, 20), entry.LastResult.StoppedUtc);
+        Assert.Equal([20.0], entry.StopSeconds);
+        Assert.Equal([120.0], entry.StartSeconds);
+    }
+
+    [Fact]
+    public async Task TheStartWaitsFor0402EvenWhenTheNetworkNeverWentAway()
+    {
+        // The network counts as stable from the stop on (30 s here), so the start is at 04:02 itself, not 30 s
+        // later: the msi rig found the start 6 s late when the stable time only began counting at the earliest start.
+        var (_, service) = Create(Octahedron());
+
+        await RunAsync(service, Utc(2, 54, 30), Utc(3, 10), Lifecycle);
+
+        Assert.Equal([Utc(3, 2)], _target.Starts);
+    }
+
+    [Fact]
+    public async Task ANetworkThatGoesAwayAfterTheStopHoldsTheStart()
+    {
+        // The msi rig: the network answered right after the stop, then went away before 04:02. The run kept
+        // the "up since" of that first answer, as only a changed message saved the run, and started at 04:02.
+        var schedule = Octahedron();
+        // 04:02:02, so that no network check falls on the earliest start itself (one every 5 s from 03:55:20).
+        schedule.EarliestStart = new(4, 2, 2);
+        var (_, service) = Create(schedule);
+        _network.Down = now => now >= Utc(2, 57) && now < Utc(3, 10);
+
+        await RunAsync(service, Utc(2, 54, 30), Utc(3, 15), Lifecycle);
+
+        Assert.Equal([Utc(3, 10, 30)], _target.Starts);
+    }
+
+    [Fact]
+    public async Task MeasuredTimesSetTheNextNightsPromise()
+    {
+        var (store, service) = Create(Octahedron());
+        await RunAsync(service, Utc(2, 44), Utc(3, 10), Lifecycle);
+        Assert.Equal(
+            [120.0],
+            store.Get(RestartTargetKind.Cluster, "octahedron-test")!.StartSeconds
+        );
+        _target.Chats.Clear();
+
+        await RunAsync(service, Utc(2, 44, day: 8), Utc(2, 45, day: 8), Lifecycle);
+
+        // The stop took 20 s, before 04:02: back at 04:02 + the measured 120 s start.
+        Assert.Equal(
+            "Daily server restart in 10 min. Back at about 04:04 UTC+1, in ~19 min.",
+            Assert.Single(_target.Chats).Text
+        );
+        var view = service.GetView(
+            RestartTargetKind.Cluster,
+            "octahedron-test",
+            Utc(2, 45, day: 8)
+        );
+        Assert.Equal(120, view.ExpectedStartupSeconds);
+        Assert.Equal(20, view.ExpectedStopSeconds);
+        Assert.Equal(Utc(2, 55, day: 8), view.NextStopUtc);
+    }
+
+    [Fact]
+    public void TheEstimateIsTheMedianOfRecentStarts()
+    {
+        var entry = new RestartScheduleEntry
+        {
+            Schedule = Octahedron(),
+            StartSeconds = [100, 400, 130],
+            StopSeconds = [30],
+        };
+        Assert.Equal(130, ScheduledRestartService.ExpectedStartSeconds(entry));
+        Assert.Equal(
+            Utc(3, 2) + TimeSpan.FromSeconds(130),
+            ScheduledRestartService.EstimateBack(entry, Stockholm, Utc(2, 55))
+        );
+        // Without an earliest start, back after the stop and the start.
+        entry.Schedule.EarliestStart = null;
+        Assert.Equal(
+            Utc(2, 55, 30) + TimeSpan.FromSeconds(130),
+            ScheduledRestartService.EstimateBack(entry, Stockholm, Utc(2, 55))
+        );
+        Assert.Equal(
+            300,
+            ScheduledRestartService.ExpectedStartSeconds(
+                new RestartScheduleEntry { Schedule = Octahedron() }
+            )
+        );
+    }
+
+    [Fact]
+    public async Task AnUpdateDuringTheCountdownCallsTheRestartOff()
+    {
+        var (store, service) = Create(Octahedron());
+        await RunAsync(
+            service,
+            Utc(2, 44),
+            Utc(3, 10),
+            now =>
+            {
+                if (now == Utc(2, 51))
+                    _target.Busy = "an update is in progress";
+            }
+        );
+
+        Assert.Equal(3, _target.Chats.Count);
+        Assert.Equal(ScheduledRestartService.CalledOffMessage, _target.Chats[^1].Text);
+        Assert.Empty(_target.Stops);
+        var result = store.Get(RestartTargetKind.Cluster, "octahedron-test")!.LastResult!;
+        Assert.False(result.Success);
+        Assert.Contains("an update is in progress", result.Message);
+    }
+
+    [Fact]
+    public async Task AStoppedOrBusyTargetIsSkippedWithoutMessages()
+    {
+        var (store, service) = Create(Octahedron());
+        _target.State = RestartTargetState.Stopped;
+        await RunAsync(service, Utc(2, 44), Utc(3, 10));
+        Assert.Empty(_target.Chats);
+        Assert.Empty(_target.Starts);
+        Assert.Contains(
+            "not running",
+            store.Get(RestartTargetKind.Cluster, "octahedron-test")!.LastResult!.Message
+        );
+
+        _target.State = RestartTargetState.Running;
+        _target.Busy = "a roll-out is in progress";
+        await RunAsync(service, Utc(2, 44, day: 8), Utc(3, 10, day: 8));
+        Assert.Empty(_target.Chats);
+        Assert.Empty(_target.Stops);
+    }
+
+    [Fact]
+    public async Task ABackupHoldsTheStopUntilItIsDone()
+    {
+        var (_, service) = Create(Octahedron());
+        _target.Hold = "a backup is running";
+        await RunAsync(
+            service,
+            Utc(2, 54, 30),
+            Utc(3, 10),
+            now =>
+            {
+                if (now == Utc(2, 57))
+                    _target.Hold = null;
+                Lifecycle(now);
+            }
+        );
+
+        Assert.Equal([Utc(2, 57)], _target.Stops);
+        Assert.Equal(Utc(2, 57), _target.Chats[^1].At);
+    }
+
+    [Fact]
+    public async Task AnUncleanStopIsNotStartedAgain()
+    {
+        var (store, service) = Create(Octahedron());
+        await RunAsync(
+            service,
+            Utc(2, 54, 30),
+            Utc(3, 10),
+            now =>
+            {
+                if (
+                    _target.State == RestartTargetState.Stopping
+                    && now - _target.StopRequested >= TimeSpan.FromSeconds(20)
+                )
+                    _target.State = RestartTargetState.Failed;
+            }
+        );
+
+        Assert.Empty(_target.Starts);
+        Assert.Contains(
+            "not clean",
+            store.Get(RestartTargetKind.Cluster, "octahedron-test")!.LastResult!.Message
+        );
+    }
+
+    [Fact]
+    public async Task AQuasarRestartWhileWaitingResumesTheRun()
+    {
+        var (store, service) = Create(Octahedron());
+        await RunAsync(service, Utc(2, 54, 30), Utc(2, 58), Lifecycle);
+        Assert.Equal(
+            RestartRunPhase.Waiting,
+            store.Get(RestartTargetKind.Cluster, "octahedron-test")!.Run!.Phase
+        );
+
+        var restarted = Service(new RestartScheduleStore(_path));
+        await RunAsync(restarted, Utc(3, 0), Utc(3, 10), Lifecycle);
+
+        Assert.Equal([Utc(3, 2)], _target.Starts);
+    }
+
+    [Fact]
+    public async Task TurningTheScheduleOffWhileStoppedLeavesItStopped()
+    {
+        var (store, service) = Create(Octahedron());
+        await RunAsync(service, Utc(2, 54, 30), Utc(2, 58), Lifecycle);
+        var schedule = Octahedron();
+        schedule.Enabled = false;
+        store.Update(
+            RestartTargetKind.Cluster,
+            "octahedron-test",
+            entry => entry.Schedule = schedule
+        );
+
+        await RunAsync(service, Utc(2, 58), Utc(3, 10), Lifecycle);
+
+        Assert.Empty(_target.Starts);
+        Assert.Equal(RestartTargetState.Stopped, _target.State);
+    }
+
+    [Fact]
+    public async Task AStopMissedWhileQuasarWasDownIsSkipped()
+    {
+        var (_, service) = Create(Octahedron());
+        await RunAsync(service, Utc(3, 1), Utc(3, 5));
+        Assert.Empty(_target.Stops);
+    }
+
+    [Fact]
+    public void LocalTimesFollowDaylightSavingTime()
+    {
+        // Winter: CET, UTC+1. Summer: CEST, UTC+2.
+        Assert.Equal(
+            Utc(2, 55),
+            ScheduledRestartService.ToUtc(new(2026, 12, 7), new(3, 55), Stockholm)
+        );
+        Assert.Equal(
+            new DateTimeOffset(2026, 7, 7, 1, 55, 0, TimeSpan.Zero),
+            ScheduledRestartService.ToUtc(new(2026, 7, 7), new(3, 55), Stockholm)
+        );
+        // 02:30 does not exist on 2026-03-29: it moves to 03:30 CEST.
+        Assert.Equal(
+            new DateTimeOffset(2026, 3, 29, 1, 30, 0, TimeSpan.Zero),
+            ScheduledRestartService.ToUtc(new(2026, 3, 29), new(2, 30), Stockholm)
+        );
+        Assert.Equal(
+            "04:07 UTC+2",
+            ScheduledRestartService.FormatClock(
+                new DateTimeOffset(2026, 7, 7, 2, 6, 1, TimeSpan.Zero),
+                Stockholm
+            )
+        );
+    }
+
+    [Fact]
+    public void TheEarliestStartIsTheFirstOneAfterTheStop()
+    {
+        var schedule = Octahedron();
+        Assert.Equal(
+            Utc(3, 2),
+            ScheduledRestartService.EarliestStart(schedule, Stockholm, Utc(2, 55))
+        );
+        schedule.EarliestStart = new(3, 0);
+        Assert.Equal(
+            Utc(2, 0, day: 8),
+            ScheduledRestartService.EarliestStart(schedule, Stockholm, Utc(2, 55))
+        );
+        schedule.EarliestStart = null;
+        Assert.Null(ScheduledRestartService.EarliestStart(schedule, Stockholm, Utc(2, 55)));
+    }
+
+    [Fact]
+    public void MessagesFillTheirPlaceholders()
+    {
+        Assert.Equal(
+            "in 30 s, back 04:02 UTC+1 in ~8 min",
+            ScheduledRestartService.Render(
+                "in {in}, back {back} in ~{backIn}",
+                TimeSpan.FromSeconds(30),
+                Utc(3, 2),
+                Stockholm,
+                Utc(2, 54, 30)
+            )
+        );
+        Assert.Equal("1 h 5 min", ScheduledRestartService.FormatSpan(TimeSpan.FromMinutes(65)));
+        Assert.Equal("2 h", ScheduledRestartService.FormatSpan(TimeSpan.FromMinutes(120)));
+    }
+
+    [Fact]
+    public void ValidationRejectsWhatCannotRun()
+    {
+        Assert.Null(Octahedron().Validate());
+        Assert.Contains("time zone", new RestartSchedule { TimeZone = "Mars/Olympus" }.Validate());
+        Assert.NotNull(new RestartSchedule { ReminderMinutes = [0] }.Validate());
+        Assert.NotNull(new RestartSchedule { ShutdownTemplate = " " }.Validate());
+        Assert.NotNull(new RestartSchedule { NetworkStableSeconds = -1 }.Validate());
+        Assert.Equal(
+            [10.0, 2, 1],
+            new RestartSchedule { ReminderMinutes = [1, 10, 2, 10] }
+                .Normalize()
+                .ReminderMinutes
+        );
+    }
+
+    [Fact]
+    public void ThePortOfANetworkTargetIsSplitOff()
+    {
+        Assert.Equal(("example.com", 443), NetworkProbe.SplitPort("example.com:443"));
+        Assert.Equal(("::1", 22), NetworkProbe.SplitPort("[::1]:22"));
+        Assert.Null(NetworkProbe.SplitPort("1.1.1.1"));
+        Assert.Null(NetworkProbe.SplitPort("fe80::1"));
+    }
+
+    [Theory]
+    [InlineData("restart.schedule.get")]
+    [InlineData("restart.schedule.save")]
+    public async Task AStandaloneServerIsRefused(string operation)
+    {
+        var services = new ServiceCollection();
+        services.AddQuasarRestartScheduleOperations();
+        await using var provider = services.BuildServiceProvider();
+        var error = await Assert.ThrowsAsync<QuasarOperationException>(() =>
+            provider
+                .GetServices<QuasarOperation>()
+                .Single(candidate => candidate.OperationId == operation)
+                .InvokeAsync(
+                    new QuasarOperationContext(new ClaimsPrincipal(), provider),
+                    JsonSerializer.SerializeToElement(
+                        new
+                        {
+                            kind = "Server",
+                            uniqueName = "lobby",
+                            schedule = new RestartSchedule(),
+                        },
+                        QuasarCoreOperations.Json
+                    ),
+                    default
+                )
+        );
+        Assert.Equal(400, error.StatusCode);
+        Assert.Equal(QuasarRestartScheduleOperations.ServersRefused, error.Message);
+    }
+
+    private sealed class FakeTargets(FakeTarget target) : IRestartTargets
+    {
+        public IRestartTarget Resolve(string uniqueName) => target;
+    }
+
+    private sealed class FakeNetwork : INetworkProbe
+    {
+        public Func<DateTimeOffset, bool> Down { get; set; } = _ => false;
+        public DateTimeOffset Now { get; set; }
+
+        public Task<string?> CheckAsync(IReadOnlyList<string> targets, CancellationToken token) =>
+            Task.FromResult(Down(Now) ? "gateway does not answer" : null);
+    }
+
+    private sealed class FakeTarget : IRestartTarget
+    {
+        public DateTimeOffset Now { get; set; }
+
+        public RestartTargetState State { get; set; } = RestartTargetState.Running;
+        public string? Busy { get; set; }
+        public string? Hold { get; set; }
+        public string Detail => "fake";
+        public List<(DateTimeOffset At, string Text)> Chats { get; } = [];
+        public List<DateTimeOffset> Stops { get; } = [];
+        public List<DateTimeOffset> Starts { get; } = [];
+        public DateTimeOffset StopRequested => Stops[^1];
+        public DateTimeOffset StartRequested => Starts[^1];
+
+        public Task SendChatAsync(string text, CancellationToken token)
+        {
+            Chats.Add((Now, text));
+            return Task.CompletedTask;
+        }
+
+        public Task StopAsync(CancellationToken token)
+        {
+            Stops.Add(Now);
+            State = RestartTargetState.Stopping;
+            return Task.CompletedTask;
+        }
+
+        public Task<string?> StartAsync(CancellationToken token)
+        {
+            Starts.Add(Now);
+            State = RestartTargetState.Starting;
+            return Task.FromResult<string?>(null);
+        }
+    }
+}

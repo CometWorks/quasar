@@ -113,10 +113,12 @@ public sealed record HostRollCandidate(string ClusterId, string ExpectedBundleMa
     string? CandidateBundleManifestPath, string? CandidateBundleManifestSha256);
 
 /// <summary>What differs between the active bundle and the candidate on this Host. <paramref name="Components"/> names
-/// each changed component (<c>cluster</c>, <c>plugin:ID</c>); <paramref name="Refusals"/> lists what a roll cannot
-/// carry. A roll needs no refusal and one component over all Hosts.</summary>
+/// each changed component (<c>cluster</c>, <c>plugin:ID</c>, <c>gateway</c>); <paramref name="Refusals"/> lists what a
+/// roll cannot carry. A roll needs no refusal and one component over all Hosts. <paramref name="CandidateCompatibility"/>
+/// is the candidate cluster build's compatibility contract, which a Gateway swap checks first (SE-2104).</summary>
 public sealed record HostRollCandidateStatus(string ClusterId, string HostId, string Revision,
-    string? CandidateRevision, string? CandidateBundleManifestSha256, string[] Components, string[] Refusals);
+    string? CandidateRevision, string? CandidateBundleManifestSha256, string[] Components, string[] Refusals,
+    string? CandidateCompatibility = null);
 
 [JsonConverter(typeof(JsonStringEnumConverter<GatewayGoal>))]
 public enum GatewayGoal { Off, On }

@@ -81,6 +81,24 @@ internal static class ProfileContentMigration
         File.Move(temporary, marker, true);
     }
 
+    /// <summary>SE-2154: a slot keeps its data across respawns, so one that starts from another revision than its Mods
+    /// were written for (a roll candidate, or the active bundle again after a rollback) takes that revision's pinned
+    /// mods first. Only data/Mods changes; the world, its storage and the rest of the node's data stay. A slot without
+    /// the marker keeps what it has, as on its first start from the seed.</summary>
+    internal static bool RefreshNodeMods(string manifestPath, BundleManifest manifest, NodeSpawnSpec node)
+    {
+        if (manifest.ProfileContent is not { } profile || manifest.RuntimeRoot is not { } runtime
+            || !profile.NodeModSeeds.TryGetValue(node.SlotKey, out string? seed)) return false;
+        string slot = ExecutionBundle.Hash(Encoding.UTF8.GetBytes(node.SlotKey))[..24];
+        string target = Path.Combine(runtime, "nodes", slot, "data", "Mods");
+        string marker = Path.Combine(target, ".quasar-profile-mods");
+        if (!File.Exists(marker) || File.ReadAllText(marker) == manifest.Revision) return false;
+        var pins = (manifest.ConfigFiles ?? []).ToDictionary(f => f.Path, f => f.Sha256, StringComparer.Ordinal);
+        ApplyMods(target, Path.GetDirectoryName(Path.GetFullPath(manifestPath))!, seed, profile.ModIds, pins,
+            manifest.Revision);
+        return true;
+    }
+
     private static void PatchDirectory(string directory, XDocument desired)
     {
         if (!Directory.Exists(directory)) return;

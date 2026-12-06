@@ -7,7 +7,7 @@ namespace Quasar.Tests;
 
 public sealed class DiscordChatRelayDedupTests
 {
-    private readonly DiscordChatRelayService _relay = new(null!, null!, NullLogger<DiscordChatRelayService>.Instance);
+    private readonly DiscordChatRelayService _relay = new(null!, NullLogger<DiscordChatRelayService>.Instance);
     private readonly DiscordServerOptions _options = new() { UniqueName = "survival", ChatRelayChannelId = 10 };
     private readonly long _timestamp = DateTimeOffset.UtcNow.AddSeconds(1).UtcTicks;
 
