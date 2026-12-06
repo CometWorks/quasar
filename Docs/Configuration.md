@@ -1584,7 +1584,8 @@ reboot of the whole fleet no longer blocks respawns for 10 minutes.
 `POST /api/v1/clusters/{name}/commands` accepts `{ "action": "save-all" }` and
 requires cluster-manage access and an `Idempotency-Key`. GUI actions use the same
 command service. Supported actions are `save-all`, `shutdown`, `gateway-restart`,
-`config-set`, `node-close`, `node-kill`, `wa-move`, `kick`, `ban`, `unban`, `chat`
+`config-set`, `node-close`, `node-kill`, `wa-move`, `wa-swap` (SE-2097: the swap onto the warm
+standby World Authority, `{"maxFreezeSeconds":30}`), `kick`, `ban`, `unban`, `chat`
 and `trigger`. `parameters` contains the current pinned Gateway request DTO;
 `target` identifies a slot, player or maintenance task as appropriate.
 
