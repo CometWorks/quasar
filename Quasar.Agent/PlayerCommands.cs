@@ -181,8 +181,8 @@ namespace Quasar.Agent
     {
         [Command(
             "",
-            "Show how to authorize in Discord",
-            "Usage: !authorize. Run /authorize in the game's Discord to link Steam and Discord for this server."
+            "Sign in with Steam and Discord to join this server",
+            "Usage: !authorize. Opens the Steam and Discord sign-in page in the Steam overlay. You can also run /authorize in the game's Discord."
         )]
         [Permission(MyPromoteLevel.None)]
         public CommandReply Authorize() =>
@@ -190,7 +190,7 @@ namespace Quasar.Agent
                 Context,
                 PlayerRequest.AuthorizeKind,
                 string.Empty,
-                "Checking player access instructions..."
+                "Preparing your sign-in link..."
             );
     }
 }

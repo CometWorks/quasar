@@ -14,6 +14,9 @@ public class PlayerAccessSnapshot
     public DateTimeOffset ExpiresAt { get; set; }
     public bool Enabled { get; set; }
     public bool Whitelist { get; set; }
+    /// <summary>Seconds a joining player without a grant may stay to authorize in game; 0 rejects at connect.
+    /// Agents before this field reject at connect.</summary>
+    public int KickDelaySeconds { get; set; }
     public List<PlayerAccessGrant> Players { get; set; } = new List<PlayerAccessGrant>();
 }
 

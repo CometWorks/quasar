@@ -16,9 +16,12 @@ permissions. It contains no tokens, credits, purchases, other rewards or join qu
    cluster authentication requires a Quasar-managed Gateway and a Host advertising
    player access launch fencing.
 2. Configure and enable the existing Discord bot and guild. Enable the **Server
-   Members** privileged intent in the Discord Developer Portal, then enable
-   **Track member and role changes for player authentication** on **Discord**.
-   Without tracking, bot REST checks normally refresh membership every 30 seconds.
+   Members** privileged intent in the Discord Developer Portal. Saving an enabled
+   access policy turns on **Track member and role changes for player authentication**
+   on **Discord** when the bot can receive member events: always with the CometWorks
+   bot, and with your own bot once its application has the intent. With tracking,
+   role changes and departures update promotions and remove access within seconds.
+   Without it, bot REST checks normally refresh membership every 30 seconds.
 3. Open **Access** in the main Control plane section. The **Server access** tab
    contains server policies; **Linked accounts** lists player Steam/Discord links.
    **Server access** also shows Discord bot problems and links to the Discord settings.
@@ -35,9 +38,12 @@ permissions. It contains no tokens, credits, purchases, other rewards or join qu
    **Refresh enforcement status**. Saving does
    not prove runtime acceptance. Older Agents and Gateways report an update
    requirement. Enable cluster access only with a compatible connected Gateway.
-6. Tell players to run **/authorize** in the server's Discord and select the game
-   server or cluster by name. Test with a player who isn't on the explicit Steam
-   allowlist before relying on the whitelist.
+6. On a standalone server, set **Time to authorize (seconds)**. Players who are not
+   authorized can join for this long to type `!authorize`, then are disconnected.
+   The default is 30 seconds; `0` refuses them when they connect, as before.
+7. Tell players to type `!authorize` in game, or run **/authorize** in the server's
+   Discord and select the game server or cluster by name. Test with a player who
+   isn't on the explicit Steam allowlist before relying on the whitelist.
 
 **Check player authorization** on the Access page's **Enforcement checks** tab shows each linked account's decision,
 promotion, priority and validity against the saved policy.
@@ -66,9 +72,18 @@ uses the `identify` scope. Return to Discord for the result. The link expires af
 five minutes. When the bot reports that access is authorized, allow a moment for
 the game server to receive the policy before joining.
 
-In-game `!authorize` directs players to the server's Discord. Whitelist players
-can run `/authorize` there before joining. Quasar's bot checks guild membership
-and roles before granting access to the selected server.
+In game, type `!authorize`. Quasar starts a request bound to the player's Steam
+account and opens the sign-in page in the Steam overlay. The game opens only
+steamcommunity.com and a few other sites there, so the page goes through Steam's
+link filter, which warns about leaving Steam before continuing. The address is also
+whispered for use in a browser. Sign in with Steam and Discord within five minutes;
+Quasar whispers the result. A missing guild membership or required role is named
+in the answer. Run `!authorize` again after fixing it.
+
+When a player who isn't authorized joins, Quasar whispers how to authorize, once per
+visit. On a standalone server this names the time left before they are disconnected.
+Whitelist players can also run `/authorize` in Discord before joining. Quasar's bot
+checks guild membership and roles before granting access to the selected server.
 
 The old `!link` and Discord `/link CODE` exchange is removed. Existing code-based
 links remain visible on **Access → Linked accounts** as requiring browser authentication. They do
@@ -107,12 +122,16 @@ the player. Changes to the config profile take effect on the next server start.
 
 ## Freshness, restarts and recovery
 
-Quasar checks decisions every five seconds and renews unchanged active policies
-every 30 seconds. Membership-derived grants last at most two minutes, including
+Quasar checks decisions every five seconds, and at once when a link, the access
+settings or, with member tracking, a member's Discord roles change. It renews unchanged
+active policies every 30 seconds. Agents and Gateways apply a new policy on receipt:
+revoked players are disconnected and promotions change straight away, apart from the
+cluster kick delay below. Membership-derived grants last at most two minutes, including
 during outages. Unknown membership differs from a confirmed departure or missing
 role. No network lookup runs on an admission path.
 
-A stale enabled whitelist withholds ordinary world access from new joins. Infrastructure outages alone do not
+A stale enabled whitelist withholds ordinary world access from new joins. On a standalone
+server they still get the time to authorize, then are disconnected unless a fresh policy admits them. Infrastructure outages alone do not
 mass-kick existing sessions. Temporary promotions and priority grants expire.
 Bans remain authoritative.
 

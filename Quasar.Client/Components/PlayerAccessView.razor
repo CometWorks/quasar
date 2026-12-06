@@ -13,8 +13,8 @@
         <div class="quasar-stack">
             <h2 class="quasar-text quasar-type-h6">Server access policies</h2>
             <p>Choose who can join each server or cluster and which Discord roles grant game privileges.</p>
-            <p>Players run <code>/authorize</code> in your Discord server and follow the bot’s private link to <strong>auth.se-servers.net</strong> to sign in with Steam and Discord.</p>
-            <p>Quasar's existing Discord bot checks membership and roles. Enable the Server Members intent and member tracking on <a href="discord">Discord</a>.</p>
+            <p>Players type <code>!authorize</code> in game, which opens <strong>auth.se-servers.net</strong> in the Steam overlay, or run <code>/authorize</code> in your Discord server and follow the bot’s private link. There they sign in with Steam and Discord.</p>
+            <p>Quasar's existing Discord bot checks membership and roles. Saving an enabled policy turns on member tracking when the bot can receive member events, so role changes apply within seconds.</p>
             <p>Discord server: <strong>@DiscordServerName</strong>. <a href="discord">Manage bot</a></p>
             @if (!BotConfigured)
             {
@@ -33,7 +33,7 @@
             }
             @if (BotConfigured && !_state.MemberTracking)
             {
-                <QuasarInlineNotice Severity="QuasarSeverity.Warning" Variant="QuasarInlineNoticeVariant.Text">Member tracking is off. Quasar usually picks up Discord membership and role changes within 30 seconds. To receive changes immediately, enable Server Members Intent in the Discord Developer Portal and turn on member tracking in <a href="discord">Discord settings</a>.</QuasarInlineNotice>
+                <QuasarInlineNotice Severity="QuasarSeverity.Warning" Variant="QuasarInlineNoticeVariant.Text">Member tracking is off, so Discord membership and role changes can take up to 30 seconds to remove access or change promotions. Turn on Server Members Intent under Bot → Privileged Gateway Intents in the Discord Developer Portal, then save these settings again or turn on member tracking in <a href="discord">Discord settings</a>.</QuasarInlineNotice>
             }
             <QuasarButton StartIcon="@QuasarIcons.Refresh" OnClick="RefreshStatus">Refresh bot and roles</QuasarButton>
             @if (_targets.Count == 0)
@@ -54,6 +54,12 @@
                     <QuasarNumberField T="int" @bind-Value="_policy.KickDelaySeconds" Label="Access kick delay (seconds)"
                                        Min="1" Max="@MaxKickDelaySeconds" Step="1" Disabled="_busy"
                                        Hint="Players waiting for authorization can use the lobby. This delay applies when the lobby is unavailable." />
+                }
+                else if (_policy.Enabled)
+                {
+                    <QuasarNumberField T="int" @bind-Value="_policy.KickDelaySeconds" Label="Time to authorize (seconds)"
+                                       Min="0" Max="@MaxKickDelaySeconds" Step="1" Disabled="_busy"
+                                       Hint="Players who are not authorized can join for this long to type !authorize, then are disconnected. 0 refuses them when they connect." />
                 }
                 <p>This setting enables Steam and Discord authorization, role-based promotions, and priority access for the selected server or cluster.</p>
                 <QuasarTextField Multiline Lines="4" @bind-Value="_policy.Instructions" Label="Player instructions" MaxLength="5000" />
