@@ -178,12 +178,12 @@ public sealed class DiscordCommandRouter
 
     /// <summary>Every command and component Quasar handles for this bot: the built-in ones, chat commands from plugins,
     /// and Discord commands and handlers from plugins.</summary>
-    internal RuntimeManifest CreateManifest(DiscordMessenger discord)
+    internal DiscordCommandMap CreateCommands(DiscordMessenger discord)
     {
         var stopping = _lifetime.ApplicationStopping;
-        var manifest = new DiscordManifestBuilder();
-        CommandHandler Handler(Func<InteractionContext, DiscordOptions, Task> handle) => new(true, false, false,
-            (context, _) => Guard(context) ? new ValueTask(RunAsync(context, handle)) : ValueTask.CompletedTask);
+        var manifest = new DiscordCommandMap();
+        DiscordCommandMap.Handler Handler(Func<InteractionContext, DiscordOptions, Task> handle) =>
+            (context, _) => Guard(context) ? new ValueTask(RunAsync(context, handle)) : ValueTask.CompletedTask;
 
         manifest.AddCommand(Slash(WhisperCommandName, "Whisper to an online Space Engineers player.",
             ("server", "Server name, or cluster:<name>"), ("user", "Online player name or Steam ID"), ("message", "Whisper text")),
@@ -203,7 +203,7 @@ public sealed class DiscordCommandRouter
                 Handler((context, _) => HandlePluginCommandAsync(context, command)));
 
         _pluginInteractions.AddTo(manifest, Guard, stopping);
-        return manifest.Build();
+        return manifest;
     }
 
     // Only the configured guild is served. Commands are only registered there, so anything else is stale.

@@ -772,7 +772,7 @@ UI plugins can use Quasar's existing Discord bot to add slash commands, user
 and message context-menu commands, and handlers for buttons, select menus and
 modal submissions. Reference `Quasar.Plugin.Abstractions` and use the
 contracts in `Quasar.Plugin.Abstractions.Discord`. The SDK uses
-[SimpleDiscordDotNet](https://github.com/CometWorks/SimpleDiscordDotNet), and the
+[SimpleDiscordDotNet](https://github.com/Simple-DotNet/SimpleDiscordDotNet), and the
 worker ships `SimpleDiscordDotNet.dll` beside `Quasar.Plugin.Abstractions.dll`. If
 your plugin references the Quasar SDK DLL directly, reference that DLL from the
 same folder so your plugin builds against the worker's copy:

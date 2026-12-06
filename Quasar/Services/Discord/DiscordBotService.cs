@@ -33,6 +33,7 @@ public sealed class DiscordBotService : IHostedService, IDisposable
 
     private DiscordBot? _bot;
     private DiscordMessenger? _messenger;
+    private IReadOnlyList<ApplicationCommandDefinition> _commands = [];
     private CancellationTokenSource? _botLifetime;
     private int _disposed;
     private string _stateText = "Stopped";
@@ -353,7 +354,9 @@ public sealed class DiscordBotService : IHostedService, IDisposable
                 if (await MissingIntentsAsync(bot, options, botLifetime.Token) is { Length: > 0 } missing)
                     throw new DiscordSetupException(MissingIntentsMessage(missing), "Missing intents", MissingIntentsRetry);
 
-                bot.RegisterGeneratedHandlers(_commandRouter.CreateManifest(messenger));
+                var commands = _commandRouter.CreateCommands(messenger);
+                commands.MapTo(bot, options.GuildId);
+                lock (_sync) _commands = commands.Definitions;
                 await bot.StartAsync(botLifetime.Token);
 
                 _chatRelayService.Reset();
@@ -452,11 +455,13 @@ public sealed class DiscordBotService : IHostedService, IDisposable
     private void HandleConnected(object? sender, EventArgs e)
     {
         DiscordMessenger? messenger;
+        IReadOnlyList<ApplicationCommandDefinition> commands;
         CancellationToken token;
         lock (_sync)
         {
             if (sender is null || !ReferenceEquals(_bot, sender) || _messenger is null || _botLifetime is null) return;
             messenger = _messenger;
+            commands = _commands;
             token = _botLifetime.Token;
             _connected = true;
             _connectedSinceUtc = DateTimeOffset.UtcNow;
@@ -476,7 +481,7 @@ public sealed class DiscordBotService : IHostedService, IDisposable
                 await _chatRelayService.HandleChangedAsync(messenger, options, token);
                 await _simSpeedAlertService.HandleChangedAsync(messenger, options, token);
                 await UpdatePresenceAsync(messenger.Bot, token);
-                await messenger.Bot.SyncSlashCommandsAsync([options.GuildId.ToString()], token);
+                await messenger.Bot.SetGuildCommandsAsync(options.GuildId, commands, ct: token);
                 _logger.LogInformation("Registered Discord application commands.");
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)

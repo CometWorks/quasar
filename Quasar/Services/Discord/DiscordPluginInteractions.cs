@@ -9,8 +9,8 @@ namespace Quasar.Services.Discord;
 /// <summary>Plugin commands and component handlers, checked once and added to the bot's command manifest.</summary>
 internal sealed class DiscordPluginInteractions
 {
-    // SimpleDiscordNet routes application commands by name, so names are unique across command types.
-    private readonly Dictionary<string, (IQuasarDiscordCommand Command, ApplicationCommandDefinition Definition)> _commands = new(StringComparer.Ordinal);
+    // Discord keeps one command per name and type, so a slash command and a context menu may share a name.
+    private readonly Dictionary<(int Type, string Name), (IQuasarDiscordCommand Command, ApplicationCommandDefinition Definition)> _commands = [];
     private readonly Dictionary<string, IQuasarDiscordInteractionHandler> _handlers = new(StringComparer.Ordinal);
     private readonly ILogger _logger;
 
@@ -34,10 +34,12 @@ internal sealed class DiscordPluginInteractions
                     throw new InvalidOperationException("Discord command type must be 1 (slash), 2 (user menu) or 3 (message menu).");
                 if (string.IsNullOrWhiteSpace(name) || name.Length > 32)
                     throw new InvalidOperationException("Discord command names must have 1 to 32 characters.");
+                if (definition.type == 1 && name != name.ToLowerInvariant())
+                    throw new InvalidOperationException("Discord slash command names must be lowercase.");
                 if (definition.type == 1 && (string.IsNullOrWhiteSpace(definition.description) || definition.description.Length > 100))
                     throw new InvalidOperationException("Discord slash command descriptions must have 1 to 100 characters.");
 
-                if (reserved.Contains(name) || !_commands.TryAdd(name, (command, definition)))
+                if ((definition.type == 1 && reserved.Contains(name)) || !_commands.TryAdd((definition.type, name), (command, definition)))
                 {
                     logger.LogWarning("Skipped Discord command {Name} from {Plugin}: the name is already in use.",
                         name, command.GetType().FullName);
@@ -70,17 +72,15 @@ internal sealed class DiscordPluginInteractions
 
     public IEnumerable<ApplicationCommandDefinition> Definitions => _commands.Values.Select(entry => entry.Definition);
 
-    /// <summary>Adds every plugin command, its subcommands, autocomplete options and component prefixes to a manifest.
-    /// <paramref name="guard"/> runs each handler and returns false for interactions Quasar doesn't serve.</summary>
-    public void AddTo(DiscordManifestBuilder manifest, Func<InteractionContext, bool> guard, CancellationToken stopping)
+    /// <summary>Adds every plugin command, its subcommands, autocomplete options and component prefixes to a map.
+    /// <paramref name="guard"/> runs before each handler and returns false for interactions Quasar doesn't serve.</summary>
+    public void AddTo(DiscordCommandMap map, Func<InteractionContext, bool> guard, CancellationToken stopping)
     {
-        foreach (var (name, (command, definition)) in _commands)
+        foreach (var ((_, name), (command, definition)) in _commands)
         {
-            var handler = new CommandHandler(true, false, false, (context, _) =>
-                guard(context) ? new ValueTask(RunAsync(context, token => command.HandleAsync(context, token), stopping)) : ValueTask.CompletedTask);
-            manifest.AddCommand(definition, handler);
-            foreach (var key in DiscordManifestBuilder.AutocompleteKeys(definition))
-                manifest.Autocomplete[key] = new AutocompleteHandler(async (context, _) =>
+            map.AddCommand(definition,
+                (context, _) => guard(context) ? new ValueTask(RunAsync(context, token => command.HandleAsync(context, token), stopping)) : ValueTask.CompletedTask,
+                async (context, _) =>
                 {
                     if (!guard(context)) return [];
                     try { return await command.AutocompleteAsync(context, stopping); }
@@ -93,8 +93,8 @@ internal sealed class DiscordPluginInteractions
         }
 
         foreach (var (prefix, handler) in _handlers)
-            manifest.Components.Add(new ComponentHandler(prefix + ":", Prefix: true, HasContext: true, AutoDefer: false, DeferEphemeral: false,
-                (context, _) => guard(context) ? new ValueTask(RunAsync(context, token => handler.HandleAsync(context, token), stopping)) : ValueTask.CompletedTask));
+            map.Components[prefix + ":"] = (context, _) =>
+                guard(context) ? new ValueTask(RunAsync(context, token => handler.HandleAsync(context, token), stopping)) : ValueTask.CompletedTask;
     }
 
     private async Task RunAsync(InteractionContext context, Func<CancellationToken, Task> invoke, CancellationToken stopping)
