@@ -518,6 +518,16 @@ internal sealed class HostCommandServer : IDisposable
         }
     }
 
+    /// <summary>A managed cluster's Gateway runs its active bundle, or the staged roll candidate onto which a Gateway
+    /// swap moves it (SE-2104), or the bundle it already runs (<paramref name="current"/>): a confirmed roll promotes
+    /// the active bundle from under a live Gateway, which keeps its own until it stops (SE-2097).</summary>
+    internal static bool ManagedGatewaySpec(HostContract.HostAttachmentSpec attachment, HostContract.GatewaySpec? current,
+        HostContract.GatewaySpec spec) =>
+        spec.StartGeneration is { } generation && generation != Guid.Empty
+        && (spec.BundleManifestSha256 == attachment.BundleManifestSha256
+            || spec.BundleManifestSha256 == attachment.CandidateBundleManifestSha256
+            || spec.BundleManifestSha256 == current?.BundleManifestSha256);
+
     private async Task HandleAsync(HttpListenerContext context, CancellationToken cancellationToken)
     {
         string path = context.Request.Url?.AbsolutePath.TrimEnd('/') ?? string.Empty;
@@ -825,12 +835,10 @@ internal sealed class HostCommandServer : IDisposable
                 context.Request, cancellationToken);
             if (!clusterId.Equals(spec.ClusterId, StringComparison.OrdinalIgnoreCase))
                 throw new ArgumentException("Route cluster ID does not match the Gateway spec body");
-            // SE-2104: or the staged roll candidate, onto which a Gateway swap moves it.
-            if (_deployments.IsManaged(clusterId)
-                && (spec.StartGeneration is null || spec.StartGeneration == Guid.Empty
-                    || _attachments.GetAll().Single(item => item.ClusterId == clusterId) is var attachment
-                        && attachment.BundleManifestSha256 != spec.BundleManifestSha256
-                        && attachment.CandidateBundleManifestSha256 != spec.BundleManifestSha256))
+            if (_deployments.IsManaged(clusterId) && !ManagedGatewaySpec(
+                    _attachments.GetAll().Single(item => item.ClusterId == clusterId),
+                    _gateways.GetAll().FirstOrDefault(item => item.ClusterId.Equals(clusterId, StringComparison.OrdinalIgnoreCase)),
+                    spec))
                 throw new InvalidOperationException("Gateway must use the active managed deployment or its staged candidate and a nonempty start generation.");
             _gatewayActualizer.RefuseOffOverLiveProcess(GatewaySpecStore.Validate(spec));
             spec = _gateways.Apply(spec);

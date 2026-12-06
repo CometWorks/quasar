@@ -2342,7 +2342,9 @@ SE-2097 ends a roll one of two ways, both with cluster manage and an `Idempotenc
 feature `rollBack=v1`. `POST .../roll/confirm` (`./Quasar cluster roll-confirm NAME`) asks the Gateway to confirm the
 Rolled candidate, which it refuses until the World Authority runs it (swap it onto the standby first), then has every
 Host promote the candidate to its active bundle (`PUT /host/v1/roll-promotions/{cluster}`; nothing restarts, and the
-Gateway keeps its own bundle) and records it as the active deployment, the staging it came from done. `POST
+Gateway keeps its own bundle) and records it as the active deployment, the staging it came from done. The Host still
+takes the running Gateway's spec on that old bundle, so the cluster can stop; the next start runs the Gateway on the
+confirmed bundle. `POST
 .../roll/rollback` with `{"reason"}` (`./Quasar cluster roll-rollback NAME REASON`) starts the round in reverse, which
 the Gateway refuses while the World Authority runs the candidate (swap it back first); once the Gateway reports it
 RolledBack, the same call drops the candidate from every Host and the roll record. A Host refuses to drop it while a
