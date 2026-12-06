@@ -25,6 +25,7 @@ public sealed class UpdatesProgressTests
         js.Next = () => Snapshot(Running, "Queued");
         var page = context.Render<UpdatesPage>();
         Assert.Equal("Download package", ActiveStep(page));
+        Assert.Equal("0", page.Find("progress[aria-label='Quasar update']").GetAttribute("value"));
         Assert.True(UpdateButton(page).HasAttribute("disabled"));
         var armed = Assert.Single(js.Calls, call => call.Identifier == "quasarConfigs.armUpdateCutover");
         Assert.Equal($"Updating Quasar to {Target}", Option(armed, "title"));
@@ -50,11 +51,13 @@ public sealed class UpdatesProgressTests
         var next = reloaded.Render<UpdatesPage>();
         Assert.Contains($"Quasar {Target} is up. The updater is confirming its health checks", next.Markup);
         Assert.Equal("Confirm health", ActiveStep(next));
+        Assert.Equal("6", next.Find("progress[aria-label='Quasar update']").GetAttribute("value"));
         Assert.DoesNotContain(after.Calls, call => call.Identifier.StartsWith("quasarConfigs.", StringComparison.Ordinal));
 
         after.Next = () => Snapshot(Target, "Healthy");
         await RefreshAsync(next);
         Assert.Empty(next.FindAll(".quasar-update-steps"));
+        Assert.Equal("100", next.Find("progress[aria-label='Quasar update']").GetAttribute("value"));
         Assert.Contains(reloaded.Services.GetRequiredService<IQuasarToastService>().Snapshot,
             toast => toast.Message == $"Quasar {Target} is up and passed its health checks." && toast.Severity == QuasarSeverity.Success);
     }

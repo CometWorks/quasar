@@ -217,7 +217,7 @@ Plugins and their AI agents use the `chat.messages`, `chat.commands`, `chat.send
 
 ## Entities
 
-**Entities** (`/entities`) lists live world entities of a standalone server or a registered cluster.
+**Entities** (`/entities`) lists live world entities of a standalone server or a registered cluster. Updated agents exclude objects the game marks as previews, including pooled mod models, from the rows and the live total.
 In the table layout, text and action buttons are vertically centered in each row. On narrow screens, each entity appears as a stack of labeled fields.
 
 - Choose **Server / cluster**, **Type** (Grids, Characters, Dropped items, Terrain, Other entities) and optionally **Search name / id / owner**, then press **Refresh**. Each cluster appears once with its configured name. The list does not refresh by itself.

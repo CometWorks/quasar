@@ -41,6 +41,42 @@ public sealed class ClusterContentMonitorTests
     }
 
     [Fact]
+    public async Task WorkshopUpdatesFollowTheActivatedVersionAcrossRestarts()
+    {
+        using var fixture = new Fixture();
+        var active = fixture.Cluster.ActiveDeployment!;
+        ClusterActiveRevision Deployment(string revision, long version) => active with
+        {
+            Revision = revision,
+            Provenance = new(new(1, "0.3.50", "digest", "commit", "key"), "deps",
+                new("inputs", JsonSerializer.Serialize(new { modVersions = new Dictionary<string, long> { ["123456"] = version } }), "gateway", []))
+        };
+        var old = Deployment("old", fixture.Timestamp - 1);
+        var candidate = Deployment("updated", fixture.Timestamp);
+        fixture.Cluster.Preparation = candidate.Provenance!.Preparation;
+        fixture.Cluster.ActiveDeployment = old;
+        using (var monitor = fixture.Create())
+        {
+            await monitor.CheckCoreAsync(default);
+            Assert.True(Assert.Single(monitor.GetSnapshot(fixture.Cluster).Items, i => i.Kind == "mod").HasUpdate);
+        }
+
+        // An older installation can prove its active version from a matching retained preparation.
+        fixture.Cluster.ActiveDeployment = candidate with
+        {
+            Revision = ClusterDependencyService.DeploymentRevision(fixture.Cluster.Preparation), Provenance = null
+        };
+        using var restarted = fixture.Create();
+        await restarted.CheckCoreAsync(default);
+        var item = Assert.Single(restarted.GetSnapshot(fixture.Cluster).Items, i => i.Kind == "mod");
+        Assert.Equal(item.LatestVersion, item.PinnedVersion);
+        Assert.False(item.HasUpdate);
+        fixture.Timestamp++;
+        await restarted.CheckCoreAsync(default);
+        Assert.True(Assert.Single(restarted.GetSnapshot(fixture.Cluster).Items, i => i.Kind == "mod").HasUpdate);
+    }
+
+    [Fact]
     public async Task CandidatePinsNeverReplaceActiveInventoryAndActivationInvalidatesIt()
     {
         using var fixture = new Fixture();

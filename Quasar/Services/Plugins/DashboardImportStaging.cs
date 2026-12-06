@@ -16,13 +16,14 @@ public abstract class DashboardImportStaging<TTarget, TStage>(Func<TTarget, Guid
     private Timer? _sweep;
     private bool _disposed;
 
-    internal sealed class Entry(string owner, TTarget target)
+    internal sealed class Entry(string owner, TTarget target) : IProgress<WorldImportProgress>
     {
         internal string Owner { get; } = owner;
         internal TTarget Target { get; } = target;
         internal bool Working = true;
         internal DateTimeOffset UsedAt = DateTimeOffset.UtcNow;
         internal volatile WorldTransferProgress Progress = new("Reading world", 0);
+        public void Report(WorldImportProgress p) => Progress = new(p.Phase, p.Bytes, p.CompletedFiles, p.TotalFiles, p.Stage, p.StageCount);
         internal TStage Stage { get; } = new();
     }
 
@@ -55,6 +56,7 @@ public abstract class DashboardImportStaging<TTarget, TStage>(Func<TTarget, Guid
         {
             var entry = Find(user, target) ?? throw new QuasarOperationException(404, "Import staging has expired. Read the source again.");
             if (entry.Working) throw new QuasarOperationException(409, "The import is busy.");
+            entry.Progress = new("Starting import", 0);
             entry.Working = true;
             return entry;
         }
@@ -78,7 +80,7 @@ public abstract class DashboardImportStaging<TTarget, TStage>(Func<TTarget, Guid
             var entry = Find(user, target);
             if (entry is null) return null;
             entry.UsedAt = DateTimeOffset.UtcNow;
-            return entry.Progress;
+            return entry.Working ? entry.Progress : null;
         }
     }
 

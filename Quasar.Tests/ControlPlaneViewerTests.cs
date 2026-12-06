@@ -118,6 +118,25 @@ public sealed class ControlPlaneViewerTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task ClusterModListExplainsAndLocksTheRequiredCompanion()
+    {
+        await using var context = Context(editor: true, browser: true);
+        using var profiles = new QuasarConfigProfileCatalog(NullLogger<QuasarConfigProfileCatalog>.Instance);
+        var profile = new QuasarConfigProfile { Name = "Cluster", ClusterProfile = true, RootSettings = new() { CrossPlatform = true },
+            Mods = [new() { WorkshopId = 123456, DisplayName = "Optional mod" }] };
+        await profiles.UpsertAsync(profile);
+        ConfigureConfigServices(context, profiles);
+        var page = context.Render<Quasar.Client.Configs.ConfigEditor>(p => p.Add(x => x.InitialProfileId, profile.ConfigProfileId));
+        page.FindAll("[role=tab]").Single(tab => tab.TextContent.Trim() == "Mods").Click();
+        var rows = page.FindAll(".mod-load-order-row");
+        var required = Assert.Single(rows, row => row.TextContent.Contains("MagnetarMod"));
+        Assert.Contains(QuasarClusterProfileRules.RequiredModReason, required.TextContent);
+        Assert.True(required.QuerySelector("button[aria-label='Remove mod']")!.HasAttribute("disabled"));
+        var optional = Assert.Single(rows, row => row.TextContent.Contains("Optional mod"));
+        Assert.False(optional.QuerySelector("button[aria-label='Remove mod']")!.HasAttribute("disabled"));
+    }
+
     private static SteamWorkshopCredentialsCatalog ConfigureConfigServices(BunitContext context, QuasarConfigProfileCatalog profiles,
         IHttpClientFactory? workshopHttp = null)
     {

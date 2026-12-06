@@ -179,8 +179,8 @@ The UI reports release verification, individual mod reuse/download, plugin prepa
 changed-file packaging, transfer size and Host preparation. Workshop versions are cached
 only with a version receipt and verified payload inventory. Versions are observed before
 and after download; missing receipts require one download to establish provenance.
-Magnetar's implicit Steam companion is included in the managed mod payload when crossplay
-is disabled. Only references from retained deployment specifications keep mod versions.
+MagnetarMod is a required Workshop entry in the cluster profile. Its deployed version
+and files are pinned with the other selected mods. Only references from retained deployment specifications keep mod versions.
 
 An authenticated Host inventory permits sparse installation/mod archives. Received entries
 and reused content are checked against the new pins before atomic publication. Reuse is

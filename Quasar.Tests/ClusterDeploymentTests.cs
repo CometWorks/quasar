@@ -976,6 +976,18 @@ public sealed class ClusterDeploymentTests : IDisposable
         await update.AdvanceAllAsync(default);
         Assert.Equal(ClusterUpdatePhase.Starting, recovered.GetCluster("demo")!.Update!.Phase);
         Assert.Equal("revision", recovered.GetCluster("demo")!.PreviousDeployment!.Revision);
+        gateway.Offline = true;
+        await update.AdvanceAllAsync(default);
+        var starting = recovered.GetCluster("demo")!;
+        Assert.Equal(ClusterUpdatePhase.Starting, starting.Update!.Phase);
+        Assert.Null(starting.Update.LastError);
+        Assert.Equal(DedicatedServerGoalState.On, starting.GoalState);
+        await recovered.RecordUpdateAsync(starting, starting.Update with {
+            PhaseStartedAt = DateTimeOffset.UtcNow - ClusterUpdateService.StartingDeadline
+        }, default);
+        await update.AdvanceAllAsync(default);
+        Assert.Contains("Still waiting for the updated Gateway", recovered.GetCluster("demo")!.Update!.LastError);
+        gateway.Offline = false;
         await update.AdvanceAllAsync(default);
         Assert.Equal(ClusterUpdatePhase.Starting, recovered.GetCluster("demo")!.Update!.Phase);
         gateway.Ready = true;
@@ -1803,7 +1815,7 @@ public sealed class ClusterDeploymentTests : IDisposable
 
     private sealed class GatewayHandler : HttpMessageHandler
     {
-        internal bool Ready;
+        internal bool Ready, Offline;
         internal string Revision = "candidate";
         internal bool SpawnHalted;
         internal ClusterPhase Phase = ClusterPhase.Serving;
@@ -1811,6 +1823,7 @@ public sealed class ClusterDeploymentTests : IDisposable
         internal readonly List<(string Path, string Body)> Posts = [];
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
+            if (Offline) throw new HttpRequestException("Gateway restarting.");
             if (request.Method == HttpMethod.Post)
                 Posts.Add((request.RequestUri!.AbsolutePath, request.Content?.ReadAsStringAsync(token).GetAwaiter().GetResult() ?? ""));
             if (request.RequestUri!.AbsolutePath.EndsWith("/plan", StringComparison.Ordinal))

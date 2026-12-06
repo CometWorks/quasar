@@ -643,6 +643,8 @@ public static class QuasarConfigOperations
     )
     {
         var profile = ResolveProfile(caller.Services, input.ProfileId, input.UniqueName);
+        if (QuasarClusterProfileRules.IsRequiredMod(profile, input.WorkshopId))
+            throw new QuasarOperationException(409, QuasarClusterProfileRules.RequiredModReason);
         if (profile.Mods.All(mod => mod.WorkshopId != input.WorkshopId))
             throw new QuasarOperationException(404, "The mod is not in this profile.");
         return await ChangeProfileAsync(

@@ -321,7 +321,7 @@ The **Mod and plugin updates** panel under **Maintenance** on the cluster page t
 3. **Stage queued content updates**, further down in Maintenance, (needs configuration editing) restages the whole active profile. Quasar downloads each changed mod with its managed SteamCMD, checks the Workshop timestamp before and after the download, checks each queued plugin commit against Magnetar's export, and prepares every host machine. It clears the queue only when every Host prepared successfully.
 4. **Apply pending update** stops the cluster, backs it up, activates the new deployment on every host machine and starts it again if it was running.
 
-Workshop downloads try anonymous SteamCMD first. Private items need a Steam account in the Steam Workshop settings, otherwise staging fails with "SteamCMD could not download Workshop item <id> anonymously." Quasar always adds Magnetar's companion mod (Workshop ID 3750200326) to the pinned mods, also for a crossplay profile: Magnetar adds it to every node, and the node configuration the cluster writes never enables crossplay. Nodes always load mods from the staged copies and never download from the Workshop themselves.
+Workshop downloads try anonymous SteamCMD first. Private items need a Steam account in the Steam Workshop settings, otherwise staging fails with "SteamCMD could not download Workshop item <id> anonymously." Cluster profiles include MagnetarMod (Workshop ID 3750200326) in the mod list. It is required for guest lobby access and teleporter permissions. Quasar keeps it when clearing mods and restores it if an edit to the profile JSON removes it. Managed nodes load the staged profile. After applying an update, check content again to compare Steam's timestamps with the newly deployed versions. Older deployments without recorded mod versions use the first observed timestamp.
 
 A plugin that a registered dev folder overrides shows "Dev override: staging builds this plugin from the dev folder <folder>, not from its hub, so hub commits are not observed." in this panel, and its hub commits are never offered as an update. New commits in a dev folder reach the cluster only when you stage the profile again; removing the dev folder and staging again returns the cluster to the hub build.
 
@@ -342,6 +342,10 @@ The World Authority's copy of the mod Storage is the cluster's copy. Every time 
 ## Cluster release updates
 
 Quasar checks the latest cluster release on the update interval (15 minutes by default) when at least one cluster has a package selected. A different release lights the update bell, appears on the cluster page and under **Updates → Cluster packages**. Checks only notify.
+
+Maintenance shows **Stage N of M** while it stages releases, transfers files, backs up a cluster or restores it. Applying an update has its own bar. It follows the host checks, shutdown, backup and activation checks, deployment activation, and startup when required. Reopen Maintenance to see the current stage. If Quasar starts recovery, the bar follows the restore instead.
+
+During an update, the fleet and cluster overview show **Updating** even while the Gateway is offline. Maintenance follows the update automatically and displays its outcome. Live tabs and lifecycle controls become available again as their prerequisites are met. An update that cannot proceed shows the reason in Maintenance.
 
 To update:
 
@@ -445,10 +449,9 @@ Clicking **Convert to cluster**, **Back up and convert** or **Resume conversion*
 the button with a loader, including while Quasar checks permissions and validates
 the request. Repeated clicks cannot start another attempt. Errors appear beside
 the conversion controls, and the button returns after a failed attempt.
-The conversion loader shows its current phase and elapsed time. Maintenance
-actions use the same loader, with live transfer and preparation messages while
-staging. After 30 seconds, a note explains that work is still running. No
-percentage is guessed for steps without measured progress.
+Conversion shows the current activity, stage number and elapsed time. Conversion
+to a cluster has eight stages. Conversion to a standalone server has four. An
+interrupted conversion shows the stage it reached and the error.
 
 The conversion page shows the phase and a **Conversion ID**, also in the page URL (`?conversion=<uuid>`). Reopen that URL to resume an unfinished conversion. Completed conversions offer **Review destination** and no longer show **Resume conversion**, including when reopened. **Edit as a new conversion** starts over with a new ID. Work files are in `<backup directory>/Conversions/<uuid>/`. The world converter and large transfers have a 2-hour limit; ordinary Host executor requests time out after 30 seconds.
 

@@ -121,8 +121,18 @@ public sealed class ClusterDetailPageTests
             var admin = page.FindComponent<AdminStub>();
             if (fragment == "")
             {
+                var deployed = catalog.GetCluster("test")!;
+                var now = DateTimeOffset.UtcNow;
+                var update = new ClusterUpdate(Guid.NewGuid(), new("revision", "new", []), deployed.ActiveDeployment!, false,
+                    ClusterUpdatePhase.Starting, now, now, GoalBefore: DedicatedServerGoalState.On);
+                var starting = await catalog.RecordUpdateAsync(deployed, update, default, DedicatedServerGoalState.On);
+                await page.InvokeAsync(() => admin.Instance.Changed.InvokeAsync());
+                Assert.Contains("Cluster update · Starting", page.Find("#cluster-gateway-connection").TextContent);
+                Assert.False(admin.Instance.GatewayAvailable);
+                await catalog.RecordUpdateAsync(starting, update with { Phase = ClusterUpdatePhase.Complete }, default);
                 handler.Available = true;
                 await page.WaitForAssertionAsync(() => Assert.True(admin.Instance.GatewayAvailable), TimeSpan.FromSeconds(10));
+                Assert.Empty(page.FindAll("#cluster-gateway-connection"));
                 handler.Available = false;
                 await page.WaitForAssertionAsync(() => Assert.False(admin.Instance.GatewayAvailable), TimeSpan.FromSeconds(10));
             }
@@ -162,7 +172,7 @@ public sealed class ClusterDetailPageTests
             Assert.False(admin.Instance.GatewayAvailable);
             Assert.All(page.FindAll("nav button"), button => Assert.Equal(
                 button.TextContent is "Nodes" or "Partitions" or "Events", button.HasAttribute("disabled")));
-            Assert.Contains("unavailable", page.Find("#cluster-gateway-connection").TextContent);
+            Assert.Contains(fragment == "" ? "unavailable" : "The cluster is stopped", page.Find("#cluster-gateway-connection").TextContent);
             Assert.False(page.Find("#cluster-configuration").HasAttribute("hidden"));
             await page.InvokeAsync(() => Availability(true));
             Assert.Equal("Maintenance", page.Find("nav button[aria-pressed=true]").TextContent);

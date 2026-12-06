@@ -148,10 +148,11 @@
                             {
                                 <QuasarButton Variant="QuasarVariant.Text" OnClick="DiscardDraftAsync" Disabled="@(_busy || _sending)">Discard draft</QuasarButton>
                             }
-                            @if (_busy)
+                            @if (_busy || _status is { Stage: > 0 })
                             {
-                                <p role="status">@(_state?.ProgressMessage ?? _status?.Phase ?? "Checking cluster hosts and setup settings.")</p>
-                                <QuasarProgress Label="Creating and deploying cluster" Indeterminate="@(_state?.Percent is null)" Value="@(_state?.Percent ?? 0)" />
+                                <StagedOperationProgress Title="Creating and deploying cluster" Stage="@(_status?.Stage ?? 1)"
+                                    StageCount="ClusterSetupStatus.StageCount" Finished="@(!_busy)" Complete="@(_status?.Phase == "Ready to start")"
+                                    Message="@SetupActivity" />
                             }
                             @if (_status is not null)
                             {
@@ -246,6 +247,9 @@
     }
     private string? _error;
     private ClusterSetupRequest? _request;
+    private string SetupActivity => _state?.ProgressMessage is { } activity
+        ? _state.Percent is { } percent ? $"{activity} ({percent}%)" : activity
+        : _status?.FailedPhase ?? _status?.Phase ?? "Checking cluster hosts and setup settings.";
     private ClusterSetupStatus? _status;
 
     [Parameter] public Guid? Attempt { get; set; }

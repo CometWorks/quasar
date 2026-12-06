@@ -281,7 +281,6 @@ window.quasarConfigs = window.quasarConfigs || {
 
             const progress = document.createElement("progress");
             progress.className = "quasar-progress";
-            progress.max = 4;
             progress.value = 0;
             progress.setAttribute("aria-label", "Restart steps completed");
 
@@ -323,7 +322,6 @@ window.quasarConfigs = window.quasarConfigs || {
                 status,
                 progress,
                 stepList,
-                phaseOrder: ["request", "stop", "health", "reload"],
                 startedAt: Date.now()
             };
             window.quasarRestartFeedback = state;
@@ -343,6 +341,9 @@ window.quasarConfigs = window.quasarConfigs || {
             })
             : [];
 
+        state.phaseOrder = state.steps.length === 3 ? ["request", "health", "reload"] : ["request", "stop", "health", "reload"];
+        state.progress.max = state.steps.length || 1;
+        state.activeIndex = 0;
         window.quasarConfigs.updateRestartFeedback(statusText, "request");
         window.dispatchEvent(new Event("quasar-restart-feedback-changed"));
         return true;
@@ -354,15 +355,15 @@ window.quasarConfigs = window.quasarConfigs || {
         }
 
         const elapsedSeconds = Math.max(0, Math.floor((Date.now() - state.startedAt) / 1000));
-        state.status.textContent = elapsedSeconds > 0
-            ? `${statusText} (${elapsedSeconds}s)`
-            : statusText;
-
         const phaseName = phase || "request";
-        const activeIndex = phaseName === "timeout"
-            ? state.phaseOrder.length - 1
-            : Math.max(0, state.phaseOrder.indexOf(phaseName));
-        state.progress.value = activeIndex;
+        // A timeout keeps the last confirmed step until navigation.
+        const lastIndex = Math.max(0, state.steps.length - 1);
+        const activeIndex = phaseName === "reload" ? lastIndex : Math.min(lastIndex, Math.max(state.activeIndex, state.phaseOrder.indexOf(phaseName)));
+        state.activeIndex = activeIndex;
+        const caption = state.steps.length ? `Stage ${activeIndex + 1} of ${state.steps.length} · ${statusText}` : statusText;
+        state.status.textContent = elapsedSeconds > 0 ? `${caption} (${elapsedSeconds}s)` : caption;
+        state.progress.value = phaseName === "reload" ? state.progress.max : activeIndex;
+        state.progress.setAttribute("aria-valuetext", caption);
 
         (state.steps || []).forEach((step, index) => {
             step.classList.toggle("quasar-restart-feedback-step-done", index < activeIndex);

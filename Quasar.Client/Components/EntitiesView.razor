@@ -123,7 +123,7 @@
 </div>
 @if (_loading)
 {
-    <section role="status"><span>@_loadMessage</span><progress aria-label="Loading entities"></progress></section>
+    <StagedOperationProgress Title="Loading entities" Stage="_loadStage" StageCount="2" Message="@(_loadStage == 1 ? "Checking access to the selected server…" : "Querying live world entities…")" />
     <QuasarButton OnClick="CancelLoad">Cancel</QuasarButton>
 }
 @if (_lastResult is { Warnings.Count: > 0 })
@@ -274,7 +274,7 @@ else
     private EntityQueryResult? _lastResult;
     private Dictionary<long, EntityQueryRow> _rowsById = [];
     private CancellationTokenSource? _loadCts;
-    private string _loadMessage = string.Empty;
+    private int _loadStage;
     private EntityTargets? _targets;
     private IReadOnlyList<LoadedExtension> _extensions = [];
     private static readonly string[] ExtensionTargets = ["quasar.page.entities", "quasar.component.entity-actions", "quasar.entities.viewer-column-header", "quasar.entities.viewer-column-cell"];
@@ -367,7 +367,7 @@ else
         ClearSelection();
         _loading = true;
         _error = null;
-        _loadMessage = "Querying live world entities…";
+        _loadStage = 1;
         StateHasChanged();
         try
         {
@@ -377,6 +377,8 @@ else
             var target = GetSelectedTarget();
             if (target is null)
                 return;
+            _loadStage = 2;
+            StateHasChanged();
             var result = await JS.InvokeAsync<EntityQueryResult>("quasarSdk.readJson", cts.Token,
                 "quasar.core", "entities.table", new { target.Key, Type = _typeFilter });
             if (!ReferenceEquals(_loadCts, cts) || cts.IsCancellationRequested)
