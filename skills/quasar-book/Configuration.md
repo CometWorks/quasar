@@ -32,6 +32,7 @@ Files and folders in the data directory:
 | `backup-settings.json`, `Backups/` | Backup settings and stored backups, see [Backups](Backups.md) |
 | `dev-folders.json` | Magnetar plugin dev folders, see [Plugins](Plugins.md) |
 | `plugin-hubs.json` | Extra Magnetar plugin hubs, see [Plugins](Plugins.md#plugin-hubs) |
+| `prebuilt-plugins.json` | Folders of prebuilt Magnetar plugins, see [Plugins](Plugins.md#prebuilt-plugins) |
 | `known-players.json`, `known-player-settings.json` | Player list data |
 | `player-links.json` | Browser-authenticated Steam/Discord links and legacy links awaiting reauthentication, see [Player authentication](AccessControl.md#player-authentication) |
 | `player-access.json` | Access policies and server authorizations; browser linking uses auth.se-servers.net |

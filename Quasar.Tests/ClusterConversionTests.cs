@@ -290,6 +290,12 @@ public sealed class ClusterConversionTests : IDisposable
         var profile = new QuasarConfigProfile { Plugins = [new() { PluginId = "example", SelectedVersion = new('a', 40) }] };
         string installation = Path.Combine(root, "installation");
         ClusterConversionService.VerifyPluginSelection(profile, installation);
+        // A prebuilt plugin's frozen metadata has no commit.
+        Directory.CreateDirectory(Path.Combine(common, "tool"));
+        File.WriteAllText(Path.Combine(common, "tool", "tool.xml"), "<PluginData><Id>tool</Id></PluginData>");
+        profile.Plugins.Add(new() { PluginId = "tool" });
+        ClusterConversionService.VerifyPluginSelection(profile, installation);
+        Assert.Equal("prebuilt", ClusterConversionService.ReadPluginPins(common)["tool"]);
         profile.Plugins[0].SelectedVersion = new('b', 40);
         Assert.Throws<InvalidDataException>(() => ClusterConversionService.VerifyPluginSelection(profile, installation));
         profile.Plugins.Clear();

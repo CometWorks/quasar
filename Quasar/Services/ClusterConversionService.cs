@@ -71,9 +71,10 @@ public sealed class ClusterConversionService(ClusterCatalog clusters, DedicatedS
             .Select(p => p.Key + " @ " + p.Value).Order(StringComparer.Ordinal).ToArray();
     }
 
+    // A prebuilt plugin is pinned by its assembly hash and has no commit.
     internal static Dictionary<string, string> ReadPluginPins(string common) => Directory.EnumerateDirectories(common)
         .Select(folder => XDocument.Load(Path.Combine(folder, Path.GetFileName(folder) + ".xml")).Root!)
-        .ToDictionary(data => data.Element("Id")!.Value, data => data.Element("Commit")!.Value, StringComparer.OrdinalIgnoreCase);
+        .ToDictionary(data => data.Element("Id")!.Value, data => data.Element("Commit")?.Value ?? "prebuilt", StringComparer.OrdinalIgnoreCase);
 
     public ClusterConversionReview ReviewServer(string name)
     {

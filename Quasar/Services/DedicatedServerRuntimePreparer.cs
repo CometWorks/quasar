@@ -317,6 +317,8 @@ public sealed class DedicatedServerRuntimePreparer
         var selectedDevFolders = devFolders
             .Where(devFolder => selectedPluginIds.Contains(QuasarPluginCatalogService.GetDevFolderPluginId(devFolder)))
             .ToList();
+        var prebuiltPluginIds = await QuasarPrebuiltPlugin.StageSelectedAsync(
+            _pluginCatalog.GetPrebuiltPlugins(), selectedPluginIds, localDevFolderIds, localDirectory, cancellationToken);
 
         var sourcesDocument = new XDocument(
             new XDeclaration("1.0", "utf-8", null),
@@ -371,6 +373,7 @@ public sealed class DedicatedServerRuntimePreparer
                     configProfile.Plugins
                     .Where(plugin => QuasarPluginCatalogService.IsManualSelectionAllowed(plugin.PluginId))
                     .Where(plugin => !localDevFolderIds.Contains(plugin.PluginId.Trim()))
+                    .Where(plugin => !prebuiltPluginIds.Contains(plugin.PluginId.Trim(), StringComparer.OrdinalIgnoreCase))
                     .Select(plugin => new XElement(
                         "GitHubPluginConfig",
                         new XElement("Id", plugin.PluginId),
@@ -390,7 +393,7 @@ public sealed class DedicatedServerRuntimePreparer
                     })),
                 new XElement(
                     "Local",
-                    localPluginFileNames.Select(fileName => new XElement("string", fileName))),
+                    localPluginFileNames.Concat(prebuiltPluginIds).Select(fileName => new XElement("string", fileName))),
                 new XElement("Mods")));
 
         await AtomicFileWriter.WriteTextAsync(

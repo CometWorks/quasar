@@ -53,8 +53,19 @@ A plugin from a registered [plugin hub](Configuration.md#plugin-hubs) is exporte
 MagnetarHub plugin: Magnetar compiles it from its manifest's `RepoId` at the manifest's
 `Commit` and the snapshot pins that commit. A private repository needs the GitHub token
 from **Updates** to have read access. Setup and staging stop before running Magnetar
-when no hub or dev folder lists a selected plugin, or when two hubs list it. The content
-monitor compares the pinned commit with the hub that lists the plugin.
+when no hub, dev folder or prebuilt plugin entry lists a selected plugin, or when two hubs,
+or a hub and `prebuilt-plugins.json`, list it. The content monitor compares the pinned commit with the hub that lists the plugin.
+
+A [prebuilt plugin](Configuration.md#prebuilt-plugins) is staged from the operator's
+built DLL: Quasar copies it to `Local/<id>/` after checking its manifest's
+`AssemblySha256`, and Magnetar checks that pin again before and after the export. It has
+no repository or commit: `preparation.json` reports it with `source: "prebuilt"` and its
+`assemblySha256`, and the frozen snapshot records the hash of every file in its bundle.
+Its bundle metadata has neither `RepoId` nor `Commit`, which only a Quasar.Host from the
+same release accepts; older Hosts refuse the snapshot with "Common plugins require ...".
+The content monitor shows "Prebuilt plugin: pinned by its assembly hash, so no hub commit
+is observed." for it. To deploy a new build, replace its files, update the pin and stage
+the profile again.
 
 A plugin selected from a dev folder is compiled from the checkout during that
 preparation, always as a release build, and pinned to its HEAD commit, which `preparation.json` reports with

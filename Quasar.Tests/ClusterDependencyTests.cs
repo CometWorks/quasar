@@ -583,6 +583,12 @@ public sealed class ClusterDependencyTests
     public async Task ContentInventoryMustMatchActivePreparationAndVerifiedDependencies()
     {
         using var fixture = await Fixture.CreateAsync();
+        // Magnetar exports a prebuilt plugin's metadata without a repository or commit.
+        string prebuilt = Path.Combine(fixture.Sources["CommonPlugins"], "example");
+        Directory.CreateDirectory(prebuilt);
+        File.WriteAllText(Path.Combine(prebuilt, "example.dll"), "fixture");
+        File.WriteAllText(Path.Combine(prebuilt, "example.xml"), "<PluginData xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:type=\"GitHubPlugin\"><Id>example</Id>"
+            + "<FriendlyName>Example</FriendlyName><Runtimes>CoreCLR</Runtimes><Platforms>Linux</Platforms></PluginData>");
         var candidate = await fixture.Service.InspectAsync(fixture.Cluster, default);
         await fixture.Service.StageAsync(fixture.Cluster, new(candidate.ManifestSha256, 1, null), default);
         fixture.Cluster.DependencyManifestSha256 = candidate.ManifestSha256;
@@ -591,8 +597,9 @@ public sealed class ClusterDependencyTests
         fixture.Cluster.Preparation = new(hash, "{}", "http://gateway.test", []);
         fixture.Cluster.ActiveDeployment = new(ClusterDependencyService.DeploymentRevision(fixture.Cluster.Preparation), [], DateTimeOffset.UtcNow);
         var pins = await fixture.Service.ReadActivePluginPinsAsync(fixture.Cluster, default);
-        Assert.Equal(3, pins.Length);
+        Assert.Equal(4, pins.Length);
         Assert.Equal(new string('c', 40), Assert.Single(pins, p => p.Id == "direct-transport").Commit);
+        Assert.Equal(new ClusterPluginPin("example", "Example", "", ""), Assert.Single(pins, p => p.Id == "example"));
         fixture.Cluster.Preparation = fixture.Cluster.Preparation with { SpecificationJson = "{\"candidate\":true}" };
         await Assert.ThrowsAsync<InvalidDataException>(() => fixture.Service.ReadActivePluginPinsAsync(fixture.Cluster, default));
         fixture.Cluster.Preparation = fixture.Cluster.Preparation with { SpecificationJson = "{}" };
@@ -600,6 +607,18 @@ public sealed class ClusterDependencyTests
         File.SetUnixFileMode(metadata, UnixFileMode.UserRead | UnixFileMode.UserWrite);
         File.AppendAllText(metadata, "changed");
         await Assert.ThrowsAsync<InvalidDataException>(() => fixture.Service.ReadActivePluginPinsAsync(fixture.Cluster, default));
+    }
+
+    [Fact]
+    public void CommonPluginMetadataNeedsAnExactCommitOrAPrebuiltPin()
+    {
+        static bool Pinned(string xml) =>
+            ClusterPluginBundles.IsPinned(System.Xml.Linq.XElement.Parse("<PluginData><Id>example</Id>" + xml + "</PluginData>"));
+        Assert.True(Pinned("<RepoId>Owner/example</RepoId><Commit>" + new string('a', 40) + "</Commit>"));
+        Assert.True(Pinned("")); // prebuilt: no repository and no commit
+        Assert.False(Pinned("<RepoId>Owner/example</RepoId>"));
+        Assert.False(Pinned("<Commit></Commit>"));
+        Assert.False(Pinned("<Commit>abc</Commit>"));
     }
 
     // QSR-27: cluster 0.3.20 was built for 1.211.017, the frozen server was 1.210.014, and every node failed on its patches.
