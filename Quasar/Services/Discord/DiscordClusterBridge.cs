@@ -78,8 +78,8 @@ public sealed class DiscordClusterBridge(
                 {
                     if (_observations.TryRemove(settings.UniqueName, out var stopped) && stopped.Status.Phase != Admin.ClusterPhase.Down
                         && settings.EnableServerNotifications)
-                        await SendAsync(discord, settings.StatusChannelId ?? settings.ChatRelayChannelId,
-                            $"[{DiscordMessenger.Escape(settings.UniqueName)}] Cluster: Down.", token);
+                        Queue(discord, settings.StatusChannelId ?? settings.ChatRelayChannelId,
+                            $"[{DiscordMessenger.Escape(settings.UniqueName)}] Cluster: Down.");
                     continue;
                 }
                 var status = (await gateway.GetStatusAsync(cluster, token)).Data;
@@ -90,7 +90,7 @@ public sealed class DiscordClusterBridge(
                 _observations[settings.UniqueName] = current;
                 if (previous != null)
                     foreach (var text in StatusMessages(settings, previous.Status, previous.Clients, status, clients))
-                        await SendAsync(discord, settings.StatusChannelId ?? settings.ChatRelayChannelId, text, token);
+                        Queue(discord, settings.StatusChannelId ?? settings.ChatRelayChannelId, text);
                 if (settings.EnableChatRelay)
                 {
                     if (!_chatCursors.TryGetValue(settings.UniqueName, out var cursor))
@@ -222,10 +222,10 @@ public sealed class DiscordClusterBridge(
         return messages;
     }
 
-    private static async Task SendAsync(DiscordMessenger discord, ulong? channelId, string text, CancellationToken token)
+    private static void Queue(DiscordMessenger discord, ulong? channelId, string text)
     {
         if (channelId.HasValue)
-            await discord.SendAsync(channelId.Value, text, token);
+            discord.Queue(channelId.Value, text);
     }
 
     internal sealed class ChatCursor

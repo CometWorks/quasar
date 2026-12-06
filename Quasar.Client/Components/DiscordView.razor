@@ -223,6 +223,10 @@
                                     <QuasarCheckbox @bind-Value="serverOptions.EnableLogExport" Label="Enable log export" />
                                     <QuasarCheckbox @bind-Value="serverOptions.EnableAnalyticsExport" Label="Enable analytics export" />
                                     <QuasarCheckbox @bind-Value="serverOptions.EnableDeathMessages" Label="Enable death messages" />
+                                    <span class="quasar-text quasar-type-caption">
+                                        To stay within Discord's rate limits, relayed lines (chat, deaths, player and server notifications) are batched: lines that arrive within 2 seconds of each other share one message, up to 20 lines or 2,000 characters. If more than 500 lines are waiting for one channel, the oldest are dropped. Logs are sent once per export interval, as a text file when they don't fit in a message.
+                                        <a href="https://github.com/CometWorks/quasar/blob/main/Docs/Configuration.md#discord-message-limits" target="_blank">Message limits</a>
+                                    </span>
                                     <QuasarTextField @bind-Value="serverOptions.DeathMessageEmotes"
                                                   Label="Death emotes (comma-separated)" />
 

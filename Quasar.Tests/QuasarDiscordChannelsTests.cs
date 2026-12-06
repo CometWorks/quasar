@@ -39,6 +39,34 @@ public sealed class QuasarDiscordChannelsTests
     }
 
     [Fact]
+    public void RelayLinesQueueOnlyForMessageChannels()
+    {
+        var discord = new FakeMessenger(Channel(7, Guild, 0), Channel(9, null, 1));
+
+        Assert.True(discord.Queue(7, "**Player**: hi"));
+        Assert.False(discord.Queue(9, "hi"));
+        Assert.False(discord.Queue(404, "hi"));
+        Assert.False(discord.Queue(7, " "));
+        Assert.Equal([(7UL, "**Player**: hi")], discord.Queued);
+    }
+
+    [Fact]
+    public async Task ShortLogsAreCodeBlocksAndLongLogsOneFile()
+    {
+        var discord = new FakeMessenger(Channel(7, Guild, 0));
+
+        Assert.True(await discord.SendLogAsync(7, "boot ``` done", "server-log.txt", default));
+        Assert.True(await discord.SendLogAsync(7, new string('x', 3000), "server-log.txt", default));
+        Assert.False(await discord.SendLogAsync(7, "", "server-log.txt", default));
+
+        Assert.Equal("```\nboot ``\u200B` done\n```", discord.Sent[0].Content);
+        Assert.Null(discord.Sent[1].Content);
+        var file = Assert.Single(FakeMessenger.Files(discord.Sent[1]));
+        Assert.Equal(("server-log.txt", 3000), (file.Name, file.Length));
+        Assert.All(discord.Sent, s => Assert.Empty(FakeMessenger.AllowedMentions(s)));
+    }
+
+    [Fact]
     public void EscapeShowsGameTextLiterally()
     {
         Assert.Equal("plain text", DiscordMessenger.Escape("plain text"));
@@ -51,9 +79,17 @@ public sealed class QuasarDiscordChannelsTests
             new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
 
     /// <summary>Messenger over a fixed channel list that records what it would send.</summary>
-    internal sealed class FakeMessenger(params DiscordChannel[] channels) : DiscordMessenger(null, new DiscordRateLimiter())
+    internal sealed class FakeMessenger(params DiscordChannel[] channels) : DiscordMessenger(null)
     {
         public List<MessageBuilder> Sent { get; } = [];
+        public List<(ulong ChannelId, string Text)> Queued { get; } = [];
+
+        public override bool Queue(ulong channelId, string text)
+        {
+            if (string.IsNullOrWhiteSpace(text) || Channel(channelId) is null) return false;
+            Queued.Add((channelId, text));
+            return true;
+        }
 
         public override DiscordChannel? Channel(ulong channelId) =>
             channels.FirstOrDefault(c => c.Id == channelId) is { Guild_Id: not null } channel && IsMessageChannel(channel) ? channel : null;
@@ -63,6 +99,11 @@ public sealed class QuasarDiscordChannelsTests
             Sent.Add(message);
             return Task.CompletedTask;
         }
+
+        public static (string Name, int Length)[] Files(MessageBuilder message) =>
+            ((List<(string fileName, ReadOnlyMemory<byte> data)>?)typeof(MessageBuilder)
+                .GetMethod("GetFiles", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(message, null) ?? [])
+            .Select(file => (file.fileName, file.data.Length)).ToArray();
 
         /// <summary>The mention types Discord may resolve for the message.</summary>
         public static string[] AllowedMentions(MessageBuilder message)

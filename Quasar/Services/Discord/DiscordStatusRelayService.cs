@@ -9,7 +9,6 @@ public sealed class DiscordStatusRelayService(
 {
     private readonly object _sync = new();
     private readonly Dictionary<string, ServerStatus> _servers = new(StringComparer.OrdinalIgnoreCase);
-    private Task _sending = Task.CompletedTask;
 
     public void Reset()
     {
@@ -42,11 +41,11 @@ public sealed class DiscordStatusRelayService(
                 }
             }
 
-            // Keep lifecycle and player notifications in observation order.
-            if (messages.Count == 0)
-                return Task.CompletedTask;
-
-            return _sending = SendAsync(_sending, discord, messages, cancellationToken);
+            // Each channel's queue keeps lifecycle and player notifications in observation order.
+            foreach (var (channelId, message) in messages)
+                if (!discord.Queue(channelId, message))
+                    logger.LogDebug("Discord status notification for channel {ChannelId} was not queued.", channelId);
+            return Task.CompletedTask;
         }
     }
 
@@ -124,30 +123,6 @@ public sealed class DiscordStatusRelayService(
             return "Unknown";
 
         return DiscordMessenger.Escape(clean.Length > 100 ? clean[..100] : clean);
-    }
-
-    private async Task SendAsync(Task previous, DiscordMessenger discord,
-        IReadOnlyList<(ulong ChannelId, string Text)> messages, CancellationToken cancellationToken)
-    {
-        await previous;
-        foreach (var (channelId, message) in messages)
-        {
-            if (cancellationToken.IsCancellationRequested)
-                return;
-
-            try
-            {
-                await discord.SendAsync(channelId, message, cancellationToken);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                return;
-            }
-            catch (Exception exception)
-            {
-                logger.LogWarning(exception, "Failed sending Discord status notification to channel {ChannelId}", channelId);
-            }
-        }
     }
 
     private sealed record ServerStatus(DedicatedServerProcessState State, DateTimeOffset? RestartRequestedAtUtc,

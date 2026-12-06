@@ -52,6 +52,9 @@ public sealed class DiscordBotHealthTests
 
         string refused = DiscordBotService.RefusedIntentsMessage(new());
         Assert.Equal([refused], DiscordBotService.CollectProblems("", refused, true, false, null, Now.AddHours(-1), Now));
+        Assert.Equal(
+            [DiscordBotService.RefusedChannelMessage(5, 403), DiscordBotService.RefusedChannelMessage(9, 404)],
+            DiscordBotService.CollectProblems("", "", true, true, null, null, Now, new Dictionary<ulong, int> { [9] = 404, [5] = 403 }));
 
         string[] guild = DiscordBotService.CollectProblems("", "", true, true, 42UL, null, Now);
         Assert.Contains("not a member of the Discord server 42", Assert.Single(guild));

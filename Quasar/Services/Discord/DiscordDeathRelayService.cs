@@ -48,7 +48,7 @@ public sealed class DiscordDeathRelayService
                     continue;
 
                 foreach (var death in deaths)
-                    if (!await discord.SendAsync(deathChannelId.Value, BuildMessage(config, serverOptions, death), cancellationToken))
+                    if (!discord.Queue(deathChannelId.Value, BuildMessage(config, serverOptions, death)))
                         break;
             }
         }

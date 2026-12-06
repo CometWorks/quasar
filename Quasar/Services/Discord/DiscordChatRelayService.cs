@@ -1,4 +1,3 @@
-using System.Threading.Channels;
 using SimpleDiscordNet.Context;
 using SimpleDiscordNet;
 using Magnetar.Protocol.Model;
@@ -8,14 +7,12 @@ namespace Quasar.Services.Discord;
 
 public sealed class DiscordChatRelayService
 {
-    private static readonly TimeSpan ConsumerDelay = TimeSpan.FromMilliseconds(500);
     private static readonly TimeSpan DiscordEchoSuppressionWindow = TimeSpan.FromMinutes(2);
     private readonly object _sync = new();
     private readonly AgentRegistry _registry;
     private readonly ILogger<DiscordChatRelayService> _logger;
     private readonly Dictionary<string, DedupState> _dedup = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, List<SuppressedMessage>> _suppressedDiscordEchoes = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<ulong, RelayChannelState> _channelStates = new();
     private long _relayStartedTicksUtc = DateTimeOffset.UtcNow.UtcTicks;
 
     public DiscordChatRelayService(
@@ -55,7 +52,7 @@ public sealed class DiscordChatRelayService
                     continue;
                 }
 
-                Enqueue(discord, freshMessage.ChannelId, freshMessage.Content, cancellationToken, freshMessage.RequiresAdminOnlyChannel);
+                Enqueue(discord, freshMessage.ChannelId, freshMessage.Content, freshMessage.RequiresAdminOnlyChannel);
             }
         }
 
@@ -66,7 +63,7 @@ public sealed class DiscordChatRelayService
         string author, string content, CancellationToken token)
     {
         if (settings.ChatRelayChannelId is { } channel)
-            Enqueue(discord, channel, $"**{DiscordMessenger.Escape(TextSanitizer.CleanGameText(author))}**: {DiscordMessenger.Escape(TextSanitizer.CleanGameText(content))}", token);
+            Enqueue(discord, channel, $"**{DiscordMessenger.Escape(TextSanitizer.CleanGameText(author))}**: {DiscordMessenger.Escape(TextSanitizer.CleanGameText(content))}");
     }
 
     internal void RelayPrivateClusterChat(DiscordMessenger discord, DiscordServerOptions settings,
@@ -74,7 +71,7 @@ public sealed class DiscordChatRelayService
     {
         foreach (var message in CollectFreshMessages(settings, messages.Where(m => RequiresAdminOnlyChannel(m.Channel)).ToArray(), settings.TargetKey + ":wa:" + epoch))
             if (IsAdminOnlyChannel(discord, message.ChannelId))
-                Enqueue(discord, message.ChannelId, message.Content, token, adminOnly: true);
+                Enqueue(discord, message.ChannelId, message.Content, adminOnly: true);
     }
 
     public void Reset()
@@ -83,7 +80,6 @@ public sealed class DiscordChatRelayService
         {
             _dedup.Clear();
             _suppressedDiscordEchoes.Clear();
-            _channelStates.Clear();
             _relayStartedTicksUtc = DateTimeOffset.UtcNow.UtcTicks;
         }
     }
@@ -295,56 +291,13 @@ public sealed class DiscordChatRelayService
         return (content ?? string.Empty).Trim();
     }
 
-    private void Enqueue(DiscordMessenger discord, ulong channelId, string message, CancellationToken cancellationToken, bool adminOnly = false)
+    private void Enqueue(DiscordMessenger discord, ulong channelId, string message, bool adminOnly = false)
     {
-        RelayChannelState state;
-        lock (_sync)
-        {
-            if (!_channelStates.TryGetValue(channelId, out state!))
-            {
-                state = new RelayChannelState();
-                state.ConsumerTask = Task.Run(() => ConsumeAsync(discord, channelId, state, cancellationToken), CancellationToken.None);
-                _channelStates[channelId] = state;
-            }
-        }
-
-        state.Queue.Writer.TryWrite(new QueuedMessage(message, adminOnly));
-    }
-
-    private async Task ConsumeAsync(
-        DiscordMessenger discord,
-        ulong channelId,
-        RelayChannelState state,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            while (await state.Queue.Reader.WaitToReadAsync(cancellationToken))
-            {
-                while (state.Queue.Reader.TryRead(out var payload))
-                {
-                    try
-                    {
-                        if (payload.AdminOnly && !IsAdminOnlyChannel(discord, channelId))
-                            continue;
-                        if (!await discord.SendAsync(channelId, payload.Content, cancellationToken))
-                            continue;
-                        await Task.Delay(ConsumerDelay, cancellationToken);
-                    }
-                    catch (OperationCanceledException)
-                    {
-                        throw;
-                    }
-                    catch (Exception exception)
-                    {
-                        _logger.LogWarning(exception, "Failed sending Discord chat relay to channel {ChannelId}", channelId);
-                    }
-                }
-            }
-        }
-        catch (OperationCanceledException)
-        {
-        }
+        // Faction and private chat only goes to a channel that only admins can read.
+        if (adminOnly && !IsAdminOnlyChannel(discord, channelId))
+            return;
+        if (!discord.Queue(channelId, message))
+            _logger.LogDebug("Discord chat relay line for channel {ChannelId} was not queued.", channelId);
     }
 
     private sealed class DedupState
@@ -363,18 +316,4 @@ public sealed class DiscordChatRelayService
         string Content,
         ChatMessageChannel ChatChannel,
         bool RequiresAdminOnlyChannel);
-
-    private sealed record QueuedMessage(string Content, bool AdminOnly);
-
-    private sealed class RelayChannelState
-    {
-        public Channel<QueuedMessage> Queue { get; } = Channel.CreateBounded<QueuedMessage>(new BoundedChannelOptions(20)
-        {
-            FullMode = BoundedChannelFullMode.DropOldest,
-            SingleReader = true,
-            SingleWriter = false,
-        });
-
-        public Task? ConsumerTask { get; set; }
-    }
 }

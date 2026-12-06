@@ -27,13 +27,14 @@ public sealed class DiscordBotService : IHostedService, IDisposable
     private readonly DiscordSimSpeedAlertService _simSpeedAlertService;
     private readonly DiscordLogRelayService _logRelayService;
     private readonly DiscordAnalyticsExportService _analyticsExportService;
-    private readonly DiscordRateLimiter _rateLimiter;
     private readonly ILogger<DiscordBotService> _logger;
     private readonly CancellationTokenSource _shutdown = new();
 
     private DiscordBot? _bot;
     private DiscordMessenger? _messenger;
     private IReadOnlyList<ApplicationCommandDefinition> _commands = [];
+    // Relay channels whose message queue Discord stopped, with Discord's status code. Cleared when the bot restarts.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<ulong, int> _refusedChannels = new();
     private CancellationTokenSource? _botLifetime;
     private int _disposed;
     private string _stateText = "Stopped";
@@ -65,7 +66,7 @@ public sealed class DiscordBotService : IHostedService, IDisposable
         DiscordSimSpeedAlertService simSpeedAlertService,
         DiscordLogRelayService logRelayService,
         DiscordAnalyticsExportService analyticsExportService,
-        ILogger<DiscordBotService> logger, DiscordClusterBridge clusters, DiscordRateLimiter? rateLimiter = null)
+        ILogger<DiscordBotService> logger, DiscordClusterBridge clusters)
     {
         _optionsCatalog = optionsCatalog;
         _clusters = clusters;
@@ -78,7 +79,6 @@ public sealed class DiscordBotService : IHostedService, IDisposable
         _simSpeedAlertService = simSpeedAlertService;
         _logRelayService = logRelayService;
         _analyticsExportService = analyticsExportService;
-        _rateLimiter = rateLimiter ?? new DiscordRateLimiter();
         _logger = logger;
     }
 
@@ -164,13 +164,13 @@ public sealed class DiscordBotService : IHostedService, IDisposable
                 ? CollectProblems(lastError, gatewayProblem, running, connected,
                     connected && options.GuildId != 0 && now - connectedSince >= GuildArrivalGrace && DiscordContext.GetGuild(options.GuildId) is null
                         ? options.GuildId : null,
-                    disconnectedSince, now)
+                    disconnectedSince, now, _refusedChannels)
                 : [],
         };
     }
 
     internal static string[] CollectProblems(string lastError, string gatewayProblem, bool running, bool connected, ulong? missingGuild,
-        DateTimeOffset? disconnectedSince, DateTimeOffset now)
+        DateTimeOffset? disconnectedSince, DateTimeOffset now, IReadOnlyDictionary<ulong, int>? refusedChannels = null)
     {
         var problems = new List<string>();
         if (lastError.Length != 0) problems.Add(lastError);
@@ -179,8 +179,17 @@ public sealed class DiscordBotService : IHostedService, IDisposable
             problems.Add($"The bot is not a member of the Discord server {guild}. Invite it with the bot and applications.commands scopes, or check the Discord server ID.");
         if (problems.Count == 0 && running && !connected && disconnectedSince is { } since && now - since >= DisconnectedGrace)
             problems.Add($"The bot has not been connected to Discord since {since.UtcDateTime:yyyy-MM-dd HH:mm} UTC. It keeps retrying. Console logs show why.");
+        foreach (var (channel, status) in (refusedChannels ?? new Dictionary<ulong, int>()).OrderBy(entry => entry.Key))
+            problems.Add(RefusedChannelMessage(channel, status));
         return problems.ToArray();
     }
+
+    internal static string RefusedChannelMessage(ulong channel, int status) => status switch
+    {
+        403 => $"Discord refused Quasar's messages in channel {channel}: the bot is missing View Channel, Send Messages or Attach Files there. Relayed lines for it are dropped. Fix the channel's permissions, then save the Discord settings to retry.",
+        404 => $"Discord channel {channel} no longer exists. Relayed lines for it are dropped. Change the channel ID in the server settings.",
+        _ => $"Relaying to Discord channel {channel} stopped after an error. Console logs show why. Save the Discord settings to retry.",
+    };
 
     /// <summary>The privileged intents the bot asks Discord for with these settings.</summary>
     internal static string[] RequestedPrivilegedIntents(DiscordOptions options) =>
@@ -232,9 +241,20 @@ public sealed class DiscordBotService : IHostedService, IDisposable
             PreloadMembers = false,
             AutoLoadFullGuildData = false,
             UseProxy = options.UseProxy,
+            MessageQueue = DiscordMessenger.RelayQueue,
             LogSink = log,
             MinimumLogLevel = SdnLogLevel.Debug,
         });
+
+    // Discord refused a relay channel's messages (403: no permission, 404: channel gone); its waiting lines are dropped.
+    private void HandleMessageQueueStopped(object? sender, SimpleDiscordNet.Messaging.MessageQueueStoppedEvent e)
+    {
+        lock (_sync)
+            if (!ReferenceEquals(sender, _bot)) return;
+        _logger.LogWarning("Discord stopped relaying to channel {ChannelId}: {Message}", e.ChannelId, e.Message);
+        _refusedChannels[e.ChannelId] = e.StatusCode;
+        Changed?.Invoke();
+    }
 
     private void HandleOptionsChanged()
     {
@@ -331,7 +351,9 @@ public sealed class DiscordBotService : IHostedService, IDisposable
             }
 
             var bot = CreateBot(options, HandleLog);
-            var messenger = new DiscordMessenger(bot, _rateLimiter);
+            var messenger = new DiscordMessenger(bot);
+            bot.MessageQueueStopped += HandleMessageQueueStopped;
+            _refusedChannels.Clear();
             var botLifetime = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token);
 
             try

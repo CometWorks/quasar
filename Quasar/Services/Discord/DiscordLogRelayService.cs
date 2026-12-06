@@ -6,7 +6,6 @@ namespace Quasar.Services.Discord;
 
 public sealed class DiscordLogRelayService
 {
-    private const int ChunkSize = 1900;
     private readonly object _sync = new();
     private readonly DiscordClusterBridge? _clusters;
     private readonly PluginLogStream? _pluginLogs;
@@ -92,9 +91,7 @@ public sealed class DiscordLogRelayService
             if (string.IsNullOrWhiteSpace(delta))
                 return;
 
-            foreach (var chunk in ChunkText(delta, ChunkSize))
-                if (!await discord.SendAsync(serverOptions.LogChannelId!.Value, $"```\n{EscapeCodeBlock(chunk)}\n```", cancellationToken))
-                    return;
+            await discord.SendLogAsync(serverOptions.LogChannelId!.Value, delta, $"{serverOptions.UniqueName}-log.txt", cancellationToken);
         }
         catch (OperationCanceledException)
         {
@@ -118,8 +115,7 @@ public sealed class DiscordLogRelayService
             var start = previous == null ? 0 : Array.IndexOf(entries, previous) + 1;
             var delta = string.Join("\n", entries.Skip(start).Select(e =>
                 $"[{settings.UniqueName}/{agent.ClusterNodeId}/{agent.ClusterEpoch}] {e.TimestampUtc:O} {e.Level} {e.Plugin}: {e.Message} {e.Exception}"));
-            foreach (var chunk in ChunkText(delta, ChunkSize))
-                await discord.SendAsync(channelId, $"```\n{EscapeCodeBlock(chunk)}\n```", token);
+            await discord.SendLogAsync(channelId, delta, $"{settings.UniqueName}-{agent.ClusterNodeId}-log.txt", token);
             if (entries.Length > 0) lock (_sync) _clusterCursors[agent.TelemetryKey] = entries[^1];
         }
     }
@@ -190,20 +186,6 @@ public sealed class DiscordLogRelayService
         }
 
         return contents;
-    }
-
-    private static IEnumerable<string> ChunkText(string value, int chunkSize)
-    {
-        if (string.IsNullOrEmpty(value))
-            yield break;
-
-        for (var index = 0; index < value.Length; index += chunkSize)
-            yield return value.Substring(index, Math.Min(chunkSize, value.Length - index));
-    }
-
-    private static string EscapeCodeBlock(string value)
-    {
-        return value.Replace("```", "``\u200B`", StringComparison.Ordinal);
     }
 
     private sealed class LogCursorState

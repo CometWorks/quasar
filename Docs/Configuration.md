@@ -541,6 +541,31 @@ settings. The proxy must allow HTTPS tunneling (CONNECT) and long-lived Discord
 gateway connections. This setting controls outbound Discord traffic; the Security
 page's trusted reverse proxies control inbound web requests separately.
 
+## Discord message limits
+
+Discord limits how fast a bot may call it: about 50 requests a second for the
+whole bot, and about 5 messages every 5 seconds in one channel. A bot that keeps
+going over them is slowed down, and one that collects too many refused requests
+is blocked for a while. Quasar stays well inside these limits:
+
+- **Relayed lines are batched.** Chat, death messages, player and server
+  notifications, and cluster status lines go into a queue per channel. Lines
+  that arrive within 2 seconds of each other share one message, up to 20 lines
+  or 2,000 characters. A burst of 100 chat lines costs a handful of messages.
+- **A backlog is capped.** If more than 500 lines are waiting for one channel,
+  the oldest are dropped, so a flood can't delay newer lines without end.
+- **Logs are one message per export.** The log export sends what is new since
+  the last export once per interval. When it doesn't fit in one message, it is
+  attached as a text file instead of being split over many messages.
+- **Commands always get an answer.** Replies to slash commands and buttons don't
+  wait behind relayed lines.
+- **Mentions never ping.** Relayed text can't ping `@everyone`, roles or users.
+
+When Discord refuses the messages for a channel (the bot lacks permission, or
+the channel was deleted), Quasar stops relaying to it, drops its waiting lines
+and shows a problem under **Discord → Bot settings**. Fix the channel, then save
+the Discord settings to retry.
+
 ## Discord chat privacy and slash commands
 
 Quasar keeps Space Engineers chat channels separate when relaying them to Discord:

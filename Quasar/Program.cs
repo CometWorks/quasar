@@ -343,7 +343,6 @@ public class Program
             builder.Services.AddHostedService(serviceProvider => serviceProvider.GetRequiredService<DedicatedServerSupervisor>());
             builder.Services.AddHostedService<WebServiceManifestHostedService>();
             builder.Services.AddSingleton<DiscordOptionsCatalog>();
-            builder.Services.AddSingleton<DiscordRateLimiter>();
             builder.Services.AddSingleton<DeathMessagesCatalog>();
             builder.Services.AddSingleton<DiscordClusterBridge>();
             builder.Services.AddSingleton<DiscordCommandDispatcher>();
