@@ -544,9 +544,10 @@ With the CometWorks bot:
   the connection.
 - Connecting a server that another panel uses needs the server's owner or an
   Administrator, and moves it: the other panel loses access at once.
-- The bot's name, avatar and status are shared by every panel, so the presence
-  settings apply only to your own bot. The bot can't send direct messages, and it
-  can act only in the connected server.
+- The bot's name, avatar and status are shared by every panel. Quasar shows its
+  presence as the bot's bio in the connected server instead (see
+  [Discord bot presence](#discord-bot-presence)). The bot can't send direct
+  messages, and it can act only in the connected server.
 - Plugins' slash commands, context menus, buttons and modals work as with your
   own bot. A command with the same name as one of the CometWorks bot's own
   commands is left out.
@@ -840,6 +841,14 @@ extra servers or players. Stale/unavailable observations are shown as unavailabl
 with partial player totals labelled explicitly. Discord limits activity text to
 128 characters; Quasar shortens longer text and limits changed presence updates
 to once every five seconds.
+
+With the CometWorks bot, Discord has one presence for every server the bot is
+in, so a panel can't set it. Quasar writes the same presence to the bot's bio in
+the connected server instead: a colored dot for the status indicator (green
+Online, yellow Idle, red Do not disturb, none for Invisible) followed by the
+activity text. It writes only changes, at most every five minutes, and leaves
+the bot's nickname alone. With activity text off it clears a bio it wrote, but
+never one it didn't.
 
 These settings live under `presence` in `discord-options.json`. For example:
 

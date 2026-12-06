@@ -118,7 +118,7 @@
                 <h2 class="quasar-text quasar-type-h6">Bot presence</h2>
                 @if (_options.Mode == DiscordBotMode.Managed)
                 {
-                    <span class="quasar-text quasar-type-caption">Every panel shares the CometWorks bot's status, so these settings apply only to your own bot.</span>
+                    <span class="quasar-text quasar-type-caption">Every panel shares the CometWorks bot's status, so your server shows this presence as the bot's bio instead: the status as a colored dot, then the activity text. It updates at most every five minutes.</span>
                 }
                 <span class="quasar-text quasar-type-caption">Choose which servers contribute to the bot's status and activity. Each cluster counts as one server. Relay and notification settings are independent.</span>
                 <QuasarCheckbox @bind-Value="_options.Presence.AllServers" Label="Include all servers" />

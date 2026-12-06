@@ -18,6 +18,18 @@ public sealed class DiscordPresenceTests
     ];
 
     [Fact]
+    public void ManagedBioShowsTheStatusAsADotAndTheActivity()
+    {
+        Assert.Equal("🔴 2/3 servers online, 16 players, 1 issues", DiscordPresence.Bio(DiscordPresence.Build(new(), Servers)));
+        Assert.Equal("🟡 Alpha", DiscordPresence.Bio(new(PresenceStatus.Idle, "Alpha", ActivityType.Watching)));
+        Assert.Equal("Alpha", DiscordPresence.Bio(new(PresenceStatus.Invisible, "Alpha", ActivityType.Watching)));
+        Assert.Null(DiscordPresence.Bio(DiscordPresence.Build(new() { ShowActivity = false }, Servers)));
+        var longest = DiscordPresence.Bio(new(PresenceStatus.Online, new string('x', 400), ActivityType.Watching))!;
+        Assert.Equal(DiscordPresence.MaxBioLength, longest.Length);
+        Assert.EndsWith("…", longest, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void SelectionFiltersCountsNamesHealthAndAutomaticIndicatorTogether()
     {
         var options = new DiscordPresenceOptions { AllServers = false, SelectedTargets = ["ALPHA", "cluster:beta"], ShowServerNames = true };
