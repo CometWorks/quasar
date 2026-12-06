@@ -307,6 +307,15 @@ internal static partial class ClusterDeploymentFiles
             throw new InvalidDataException("This cluster release does not support hot spares. Set Hot spares to 0, or resume once a cluster release with hot spare support is published.");
     }
 
+    /// <summary>SE-2155: a release older than <c>managedStandbyWorldAuthority</c> refuses a second World Authority slot.</summary>
+    internal static void RequireStandbyWorldAuthority(string package)
+    {
+        ValidateCapabilities(package);
+        using var capabilities = JsonDocument.Parse(File.ReadAllBytes(Resolve(package, "cli/deployment-capabilities.json")));
+        if (!capabilities.RootElement.TryGetProperty("managedStandbyWorldAuthority", out var version) || version.GetInt32() < 1)
+            throw new InvalidDataException("This cluster release does not support a standby World Authority. Select a cluster release with standby World Authority support.");
+    }
+
     /// <summary>A release older than <c>managedRecoveryUpdate</c> refuses a recovery start with a new revision or slots.</summary>
     internal static void RequireRecoveryUpdate(string package)
     {

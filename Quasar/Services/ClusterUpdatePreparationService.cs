@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Xml.Linq;
@@ -329,6 +330,67 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
             SetHotSpares(spec, hotSpares);
             return await PrepareSpecificationAsync(cluster, request, spec, actor, token);
         }, token);
+
+    /// <summary>SE-2155: stages a deployment with or without the warm standby World Authority, a second World Authority
+    /// slot. Like a hot spare it changes the approved inventory, so it applies through the stopped-fleet update; from
+    /// then on a roll restarts the standby on the candidate and the Gateway's swap moves the World Authority to it.</summary>
+    public Task<ClusterOperation> StageStandbyWorldAuthorityAsync(string clusterId, bool standby, string actor,
+        CancellationToken token) =>
+        catalog.WithLifecycleAsync(clusterId, async cluster =>
+        {
+            if (cluster.ActiveDeployment is null || cluster.Update is { Phase: not ClusterUpdatePhase.Complete }
+                || cluster.PendingDeploymentHash is not null || cluster.PendingRestoreHash is not null)
+                throw new InvalidOperationException(cluster.BusyMessage("changing the standby World Authority"));
+            var request = BasePreparation(cluster) ?? throw new InvalidOperationException("Complete guided setup before changing the standby World Authority.");
+            var inputs = await dependencies.GetDeploymentInputsAsync(cluster, token);
+            if (ClusterDeploymentFiles.Hash(JsonSerializer.SerializeToUtf8Bytes(inputs, Json)) != request.InputsSha256)
+                throw new InvalidOperationException("Stage the selected release before changing the standby World Authority.");
+            if (standby) ClusterDeploymentFiles.RequireStandbyWorldAuthority(inputs.PackageDirectory);
+            var spec = JsonNode.Parse(request.SpecificationJson)!.AsObject();
+            SetStandbyWorldAuthority(spec, standby);
+            return await PrepareSpecificationAsync(cluster, request, spec, actor, token);
+        }, token);
+
+    internal const string StandbySlot = "world-authority-standby";
+
+    /// <summary>Adds the standby World Authority slot next to the World Authority's, on the same host with the next free
+    /// backend port above the World Authority's and the next free control port below its own (setup reserves the ports
+    /// up to the World Authority's control port), and the next catalog slot; or removes it. Both World Authority slots start parked and the first to ask is
+    /// promoted, so which one serves changes with every swap; a removed standby slot takes its mod Storage with it when it
+    /// was the one that served last.</summary>
+    internal static void SetStandbyWorldAuthority(JsonObject specification, bool standby)
+    {
+        var nodes = specification["nodes"]!.AsArray();
+        var authorities = nodes.Where(n => n!["role"]!.GetValue<string>() == "WA").ToArray();
+        if (authorities.Length == 2 == standby)
+            throw new InvalidOperationException(standby ? "The cluster already has a standby World Authority."
+                : "The cluster has no standby World Authority.");
+        if (!standby)
+        {
+            nodes.Remove(authorities.SingleOrDefault(n => n!["slotKey"]!.GetValue<string>() == StandbySlot)
+                ?? throw new InvalidOperationException("This cluster's standby World Authority was not added by Quasar."));
+            return;
+        }
+        var authority = authorities.Single()!;
+        string host = HostOf(authority);
+        var used = nodes.Where(n => HostOf(n!) == host)
+            .SelectMany(n => new[] { n!["backend"]!.GetValue<string>(), n["control"]!.GetValue<string>() })
+            .Select(IPEndPoint.Parse).ToHashSet();
+        IPEndPoint Next(IPEndPoint endpoint, int step)
+        {
+            var next = new IPEndPoint(endpoint.Address, endpoint.Port + step);
+            while (used.Contains(next)) next = new IPEndPoint(next.Address, next.Port + step);
+            used.Add(next);
+            return next;
+        }
+        var slot = authority.DeepClone().AsObject();
+        slot["slotKey"] = StandbySlot;
+        slot["nodeId"] = StandbySlot;
+        slot["catalogSlot"] = nodes.Max(n => n!["catalogSlot"]!.GetValue<int>()) + 1;
+        slot["backend"] = Next(IPEndPoint.Parse(authority["backend"]!.GetValue<string>()), 1).ToString();
+        slot["control"] = Next(IPEndPoint.Parse(authority["control"]!.GetValue<string>()), -1).ToString();
+        nodes.Insert(nodes.IndexOf(authority) + 1, slot);
+    }
 
     /// <summary>Stages a deployment with <paramref name="regularNodes"/> regular nodes on <paramref name="hostId"/> (the
     /// only host when null), keeping the world. Like a hot spare change it applies through the stopped-fleet update, and

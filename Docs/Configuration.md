@@ -1710,6 +1710,22 @@ activates the new inventory and starts the cluster again. The API equivalent is
 `POST /api/v1/clusters/{uniqueName}/hot-spares-preparation` with
 `{"hotSpares":2}`, with the same permissions.
 
+A **standby World Authority** (SE-2155) is a second World Authority slot,
+`world-authority-standby`, on the World Authority's host: the next free backend
+port above the World Authority's and the next free control port below its own,
+and the next catalog slot. Both World Authority slots start parked and the first
+one is promoted; the other one waits, booted, until the Gateway swaps the World
+Authority onto it or the World Authority dies. A roll restarts the parked standby
+on the candidate, so a swap after the roll moves the World Authority onto the new
+build, and the old slot comes back as the standby on the old one. Stage it with
+`POST /api/v1/clusters/{uniqueName}/standby-world-authority-preparation` and
+`{"standbyWorldAuthority":true}` (`false` removes it), with the permissions of a
+hot spare change, and apply it with the stopped-fleet update. It needs a cluster
+release with `managedStandbyWorldAuthority`. The Host keeps a parked standby past
+its ready deadline and starts the deadline when it is promoted. A spawning node
+copies its mod Storage from the World Authority slot that serves, or else served
+last. Removing the standby slot after it served last drops its mod Storage.
+
 **Regular nodes** with **Stage regular node change** prepares a deployment with
 a different number of regular nodes on one host machine, keeping the world. The
 host's hot spares stay as they are: its first slots serve and the spares follow
