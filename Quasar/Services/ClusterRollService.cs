@@ -70,8 +70,12 @@ public sealed class ClusterRollService(ClusterCatalog catalog, ClusterGatewayCli
         if (cluster.Roll is not { } roll || cluster.ActiveDeployment is not { } active)
             throw new InvalidOperationException("No roll is recorded.");
         await RequireRollBackAsync(cluster, token);
+        // SE-2104: a change that is the Gateway's alone rolled no nodes; the Gateway swap carried it.
+        if (GatewayOnly(roll) && cluster.Gateway?.ConfigRevision != roll.Revision)
+            throw new InvalidOperationException(
+                $"The Gateway does not run {roll.Revision}: swap it onto the candidate first (gateway-swap).");
         var status = (await gateway.GetRollAsync(cluster, token)).Data;
-        if (status.State != Admin.RollState.Confirmed)
+        if (status.State != Admin.RollState.Confirmed || status.Candidate != roll.Revision)
             await MutateAsync(cluster, "roll/confirm", new { }, "quasar-roll-confirm-" + roll.Id.ToString("N"), token);
         var promoted = new List<ClusterHostRevision>();
         foreach (var host in active.Hosts)
@@ -108,9 +112,14 @@ public sealed class ClusterRollService(ClusterCatalog catalog, ClusterGatewayCli
             throw new InvalidOperationException("No roll is recorded.");
         await RequireRollBackAsync(cluster, token);
         var status = (await gateway.GetRollAsync(cluster, token)).Data;
-        if (status.State == Admin.RollState.Confirmed)
+        if (status.State == Admin.RollState.Confirmed && status.Candidate == roll.Revision)
             throw new InvalidOperationException($"The roll onto {roll.Revision} is confirmed at the Gateway; finish the confirm.");
-        if (status.State != Admin.RollState.RolledBack)
+        // SE-2104: a Gateway swapped onto the candidate goes back first (gateway-swap-back); a swap of the Gateway alone
+        // rolled no nodes, and its swap back drops the record.
+        if (cluster.Gateway?.ConfigRevision == roll.Revision)
+            throw new InvalidOperationException(
+                $"The Gateway runs the candidate {roll.Revision}: swap it back first (gateway-swap-back).");
+        if (!GatewayOnly(roll) && status.State != Admin.RollState.RolledBack)
         {
             if (!status.Back || status.State != Admin.RollState.Rolling)
             {
@@ -136,6 +145,8 @@ public sealed class ClusterRollService(ClusterCatalog catalog, ClusterGatewayCli
         logger.LogWarning("Cluster {Cluster} rolled back from {Candidate}; the Hosts dropped it", cluster.UniqueName, roll.Revision);
         return status;
     }
+
+    private static bool GatewayOnly(ClusterRoll roll) => roll.Components is ["gateway"];
 
     private async Task MutateAsync(ClusterDefinition cluster, string route, object body, string key, CancellationToken token)
     {
