@@ -282,6 +282,8 @@ internal sealed class NodeActualizer
 
             string runDirectory = EnsureRunDirectory(attachment, plan.SlotKey);
             ExecutionBundle.PrepareNodeConfiguration(attachment.BundleManifestPath!, bundle.Manifest, spec, runDirectory, attachment.ClusterId);
+            if (ProfileContentMigration.RefreshNodeMods(attachment.BundleManifestPath!, bundle.Manifest, spec))
+                Console.WriteLine($"Cluster {attachment.ClusterId}: slot {plan.SlotKey} takes the mods of {bundle.Manifest.Revision}");
             ModStorageSeed.Apply(bundle.Manifest, spec);
             string readyPath = Path.Combine(runDirectory, ReadyFileName);
             if (File.Exists(readyPath))

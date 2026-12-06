@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Xml.Linq;
 using Magnetar.Protocol.Runtime;
 using Quasar.ClusterDeployment;
 using Quasar.Models;
@@ -70,6 +71,7 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
                 var exportedData = JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(exported, "preparation.json"), token))!.AsObject();
                 if (queued is not null) ValidateQueuedPlugins(queued, exportedData);
                 string? exporterSdk = exportedData["pluginSdkSha256"]?.GetValue<string>();
+                KeepFrozenBuilds(exported, sources, exporterSdk);
                 sources["Magnetar"] = ExportingMagnetar(inputs.PackageDirectory, sources["Magnetar"],
                     runtime.ResolveInstalledMagnetarInstallDirectory(), exporterSdk);
                 sources["CommonPlugins"] = Path.Combine(exported, "CommonPlugins");
@@ -152,6 +154,53 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
     /// Magnetar updated itself the installed one is the exporter, and it replaces the snapshot's when
     /// both it and the cluster release declare a PluginSdk contract and its contract satisfies the release's.
     /// </summary>
+    /// <summary>SE-2154: Magnetar's export compiles every plugin again, and two builds of the same source differ in their
+    /// bytes. An exported plugin built from the same pinned GitHub commit as the frozen one, by the frozen Magnetar, with
+    /// every file but its assemblies unchanged, keeps the frozen build. Otherwise staging a mod update would change every
+    /// plugin and the installation with it, and a roll could not carry the update. Dev-folder builds stay as exported.</summary>
+    internal static void KeepFrozenBuilds(string exported, IReadOnlyDictionary<string, string> frozen, string? exporterSdk)
+    {
+        string sdk = Path.Combine(frozen["Magnetar"], PluginSdkPath);
+        if (exporterSdk is null || !File.Exists(sdk) || ClusterDeploymentFiles.Hash(File.ReadAllBytes(sdk)) != exporterSdk)
+            return;
+        var devIds = (JsonNode.Parse(File.ReadAllText(Path.Combine(exported, "preparation.json")))?["plugins"]?.AsArray() ?? [])
+            .Where(plugin => plugin?["source"]?.GetValue<string>() == "dev-folder")
+            .Select(plugin => plugin!["id"]?.GetValue<string>()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        string common = Path.Combine(exported, "CommonPlugins");
+        var folders = (Directory.Exists(common) ? Directory.GetDirectories(common) : [])
+            .Select(folder => (folder, Path.Combine(frozen["CommonPlugins"], Path.GetFileName(folder))))
+            .Append((Path.Combine(exported, "DirectTransport"), frozen["DirectTransport"]));
+        foreach (var (folder, old) in folders)
+        {
+            if (!SameSource(folder, old, devIds)) continue;
+            Directory.Delete(folder, true);
+            foreach (string file in Directory.EnumerateFiles(old, "*", SearchOption.AllDirectories))
+            {
+                string copy = Path.Combine(folder, Path.GetRelativePath(old, file));
+                Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+                File.Copy(file, copy);
+            }
+        }
+    }
+
+    private static bool SameSource(string exported, string frozen, ISet<string?> devIds)
+    {
+        string metadata = Path.Combine(exported, "source-metadata.xml");
+        if (!Directory.Exists(exported) || !Directory.Exists(frozen) || !File.Exists(metadata)) return false;
+        var root = XDocument.Load(metadata).Root;
+        XNamespace xsi = "http://www.w3.org/2001/XMLSchema-instance";
+        if (root?.Attribute(xsi + "type")?.Value != "GitHubPlugin" || string.IsNullOrWhiteSpace(root.Element("Commit")?.Value)
+            || devIds.Contains(root.Element("Id")?.Value))
+            return false;
+        string[] Files(string directory) => [.. Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories)
+            .Select(file => Path.GetRelativePath(directory, file)).Order(StringComparer.Ordinal)];
+        string[] names = Files(exported);
+        return names.SequenceEqual(Files(frozen)) && names
+            .Where(name => !name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) && !name.EndsWith(".pdb", StringComparison.OrdinalIgnoreCase))
+            .All(name => File.ReadAllBytes(Path.Combine(exported, name)).AsSpan()
+                .SequenceEqual(File.ReadAllBytes(Path.Combine(frozen, name))));
+    }
+
     internal static string ExportingMagnetar(string package, string snapshotMagnetar, string installedMagnetar,
         string? exporterSdkSha256)
     {

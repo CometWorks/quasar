@@ -9,9 +9,12 @@ namespace Quasar.Host;
 /// one at a time on the candidate while the Gateway and the World Authority keep running, so it can carry only what
 /// nodes on both bundles can run side by side with: plugin code and plugin configuration. Each changed plugin is a
 /// component; the cluster's own plugins (ClusterNode, WorldAuthority) and the rest of its package are one component,
-/// <c>cluster</c>. Everything else is refused here and needs the full-stop update: the Dedicated Server, Magnetar, Direct
-/// Transport, the slot inventory and launch settings, the world seed, world settings and mods (a respawned node never
-/// re-seeds its data, so a mod update would not reach it), and a Gateway-only change (SE-2104).
+/// <c>cluster</c>. SE-2154: a new build of one world mod is a component too (<c>mod:ID</c>) when the world keeps its mod
+/// list and the build changes only scripts and assets; a respawning slot takes its revision's mods
+/// (<see cref="ProfileContentMigration.RefreshNodeMods"/>). Everything else is refused here and needs the full-stop
+/// update: the Dedicated Server, Magnetar, Direct Transport, the slot inventory and launch settings, the world seed and
+/// settings, a changed mod list, a mod build that changes definitions, models or world data (nodes on both revisions
+/// would disagree on them), and a Gateway-only change (SE-2104).
 /// </summary>
 internal static class RollCandidates
 {
@@ -47,8 +50,9 @@ internal static class RollCandidates
         {
             refusals.Add(error.Message);
         }
-        if (!(active.ProfileContent?.ModIds ?? []).SequenceEqual(candidate.ProfileContent?.ModIds ?? []))
-            refusals.Add("the world mods differ: a mod update is not rolled online yet (SE-2154)");
+        string[] activeMods = active.ProfileContent?.ModIds ?? [], candidateMods = candidate.ProfileContent?.ModIds ?? [];
+        if (!activeMods.SequenceEqual(candidateMods))
+            refusals.Add(ModListDifference(activeMods, candidateMods));
 
         // The slot inventory and how each node is launched.
         var activeNodes = active.Nodes.ToDictionary(node => node.SlotKey, StringComparer.Ordinal);
@@ -126,8 +130,18 @@ internal static class RollCandidates
             }
             if (parts is ["seed", _, "Mods", ".quasar-profile-mods"])
                 continue; // Names the revision.
-            if (parts is ["seed", _, "Mods", ..])
-                refusals.Add("the world mods differ: a mod update is not rolled online yet (SE-2154)");
+            if (parts is ["seed", _, "Mods", var modFolder, .. var inside] && inside.Length != 0
+                && modFolder.EndsWith(".sbm", StringComparison.Ordinal) && modFolder[..^4] is var mod
+                && activeMods.Contains(mod) && candidateMods.Contains(mod))
+            {
+                string file = string.Join('/', inside);
+                if (ModFileRefusal(file) is { } why) refusals.Add($"mod {mod}: {file} {why}");
+                else components.Add("mod:" + mod);
+            }
+            else if (parts is ["seed", _, "Mods", ..])
+            {
+                if (activeMods.SequenceEqual(candidateMods)) refusals.Add("the world mods differ (" + path + ")");
+            }
             else if (parts is ["seed", "world", ..])
                 refusals.Add("the world seed differs (" + path + ")");
             else
@@ -151,6 +165,39 @@ internal static class RollCandidates
             refusals.Add("the candidate changes nothing a roll carries");
         return new(clusterId, hostId, active.Revision, candidate.Revision, candidateSha256,
             [.. components], [.. refusals]);
+    }
+
+    /// <summary>SE-2154: clients and the World Authority load mods by the world's list, which only a full-stop update
+    /// (or a World Authority swap) changes, so a roll keeps it.</summary>
+    private static string ModListDifference(string[] active, string[] candidate)
+    {
+        string[] added = [.. candidate.Except(active)], removed = [.. active.Except(candidate)];
+        string change = added.Length + removed.Length == 0 ? "reorders them"
+            : string.Join(", ", new[] { ("adds", added), ("removes", removed) }
+                .Where(item => item.Item2.Length != 0).Select(item => item.Item1 + " " + string.Join(" ", item.Item2)));
+        return $"the world mod list differs (the candidate {change}): clients and the World Authority load mods by the "
+            + "world's list, so adding, removing or reordering a mod needs the full-stop update";
+    }
+
+    /// <summary>SE-2154: why a changed file inside a mod cannot run on nodes next to the mod's previous build, or null
+    /// when it can. Scripts and client-side assets can: a node runs its own copy of a script and a server never shows
+    /// an asset. Definitions, models (the server builds collision shapes from them) and anything else, like planet
+    /// maps or voxel files, decide what nodes simulate, so nodes on both revisions would disagree.</summary>
+    internal static string? ModFileRefusal(string file)
+    {
+        bool Under(string folder) => file.StartsWith(folder + "/", StringComparison.OrdinalIgnoreCase);
+        string extension = Path.GetExtension(file).ToLowerInvariant();
+        if (extension is ".sbc" or ".sbcb5" or ".sbcpb") // The game loads every .sbc below Data, Scripts too.
+            return "changes definitions, so nodes on both revisions would disagree on blocks, items or entities";
+        if (extension is ".mwm" or ".hkt")
+            return "changes a model, and the server builds collision shapes from models";
+        if (Under("Data/Scripts") || Under("Textures") || Under("Audio") || Under("Videos") || Under("Fonts")
+            || Under("Data/Localization"))
+            return null;
+        if (!file.Contains('/') && (extension is ".mod" or ".sbmi" or ".txt" or ".md"
+            || Path.GetFileNameWithoutExtension(file).Equals("thumb", StringComparison.OrdinalIgnoreCase)))
+            return null; // Workshop metadata, thumbnail and readme.
+        return "is neither a script nor a client asset, so a roll cannot prove that nodes on both revisions agree on it";
     }
 
     private static IEnumerable<string> Differing(BundleFile[] active, BundleFile[] candidate)

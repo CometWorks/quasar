@@ -9,7 +9,7 @@ public sealed record ClusterRollRequest(Guid Id);
 /// <summary>
 /// SE-2095: rolls a running cluster onto the prepared deployment without stopping it. Every Host stages the candidate
 /// next to the active bundle and says what differs; the roll needs no refusal and exactly one changed component over
-/// all Hosts (the cluster package, or one plugin with its configuration). The Gateway then admits both revisions and
+/// all Hosts (the cluster package, one plugin with its configuration, or one mod's scripts and assets, SE-2154). The Gateway then admits both revisions and
 /// runs one round of accelerated rotation, spares first, with health gates between the steps (cluster
 /// Docs/Gateway/ManagedDeployment.md "Roll"). The World Authority stays on the active bundle (SE-2096), and confirming
 /// or rolling back the roll is SE-2097. A full-stop update replaces the roll.
