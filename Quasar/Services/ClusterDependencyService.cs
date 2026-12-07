@@ -41,7 +41,11 @@ public sealed class ClusterDependencyService
                     ?? throw new InvalidDataException("Missing dependency manifest.");
                 foreach (var (relative, pin) in manifest.Files)
                 {
-                    ClusterWorldFiles.Relative(relative);
+                    // The rule the scanner pinned it with: a ':' is a valid Linux name, and a Wine-style "C:" folder
+                    // in the DS install deferred every collection for weeks under the archive rule (SE-2423).
+                    try { ClusterDeploymentFiles.ValidateRelative(relative); }
+                    catch (InvalidDataException error)
+                    { throw new InvalidDataException($"Dependency snapshot {hash} lists an invalid path: {relative}", error); }
                     string file = Path.Combine(path, "payload", relative);
                     if (ClusterContentStore.ReferenceCount(file) == 1)
                         await content.AdoptAsync(file, new(pin.Sha256, pin.Bytes, pin.Executable), token);
