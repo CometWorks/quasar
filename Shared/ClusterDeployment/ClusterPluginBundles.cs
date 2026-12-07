@@ -24,7 +24,7 @@ internal static class ClusterPluginBundles
                 || data.Attribute(XName.Get("type", "http://www.w3.org/2001/XMLSchema-instance"))?.Value != "GitHubPlugin"
                 || string.IsNullOrWhiteSpace(id) || !ids.Add(id)
                 || id is "direct-transport" or "cluster-node" or "cluster-wa"
-                || !IsPinned(data))
+                || !IsPinned(data, () => ClusterDeploymentFiles.Hash(File.ReadAllBytes(assembly))))
                 throw new InvalidDataException("Common plugins require unique non-infrastructure IDs and exact source commits or prebuilt pins.");
             if (data.Element("Runtimes")?.Value != "CoreCLR"
                 || (data.Element("Platforms") is { } platform && platform.Value != "Linux"))
@@ -51,10 +51,19 @@ internal static class ClusterPluginBundles
             throw new InvalidDataException("A common plugin dependency is absent from the pinned deployment.");
     }
 
-    // An exact source commit, or none and no repository: Magnetar exports a prebuilt plugin, which it
-    // verified against its assembly hash, that way.
-    internal static bool IsPinned(XElement metadata) =>
-        metadata.Element("Commit")?.Value is { } commit
-            ? commit.Length == 40 && commit.All(Uri.IsHexDigit)
-            : metadata.Element("RepoId") is null;
+    // Exactly one of two pins. A plugin built from source names its repository and the 40-hex commit it was built
+    // from. A prebuilt plugin names neither and pins the SHA-256 of <id>.dll, as 64 lowercase hex, instead.
+    internal static bool IsPinned(XElement metadata, Func<string> assemblySha256)
+    {
+        string? repository = metadata.Element("RepoId")?.Value, commit = metadata.Element("Commit")?.Value;
+        var pins = metadata.Elements(AssemblySha256).ToArray();
+        if (pins.Length == 0)
+            return !string.IsNullOrWhiteSpace(repository) && commit is { Length: 40 } && commit.All(Uri.IsHexDigit);
+        return pins.Length == 1 && repository is null && commit is null && IsSha256(pins[0].Value)
+            && pins[0].Value == assemblySha256();
+    }
+
+    internal const string AssemblySha256 = "AssemblySha256";
+
+    internal static bool IsSha256(string value) => value.Length == 64 && value.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');
 }

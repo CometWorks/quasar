@@ -284,18 +284,23 @@ public sealed class ClusterConversionTests : IDisposable
         {
             Directory.CreateDirectory(Path.Combine(common, id));
             File.WriteAllText(Path.Combine(common, id, id + ".xml"),
-                $"<PluginData><Id>{id}</Id><Commit>{new string('a', 40)}</Commit></PluginData>");
+                $"<PluginData><Id>{id}</Id><RepoId>Owner/{id}</RepoId><Commit>{new string('a', 40)}</Commit></PluginData>");
         }
         Plugin("linux-compat"); Plugin("dotnet-compat"); Plugin("example");
         var profile = new QuasarConfigProfile { Plugins = [new() { PluginId = "example", SelectedVersion = new('a', 40) }] };
         string installation = Path.Combine(root, "installation");
         ClusterConversionService.VerifyPluginSelection(profile, installation);
-        // A prebuilt plugin's frozen metadata has no commit.
+        // A prebuilt plugin's frozen metadata pins its assembly instead of a commit.
         Directory.CreateDirectory(Path.Combine(common, "tool"));
-        File.WriteAllText(Path.Combine(common, "tool", "tool.xml"), "<PluginData><Id>tool</Id></PluginData>");
+        File.WriteAllText(Path.Combine(common, "tool", "tool.dll"), "built");
+        string built = ClusterDeploymentFiles.Hash("built"u8.ToArray());
+        File.WriteAllText(Path.Combine(common, "tool", "tool.xml"), $"<PluginData><Id>tool</Id><AssemblySha256>{built}</AssemblySha256></PluginData>");
         profile.Plugins.Add(new() { PluginId = "tool" });
         ClusterConversionService.VerifyPluginSelection(profile, installation);
-        Assert.Equal("prebuilt", ClusterConversionService.ReadPluginPins(common)["tool"]);
+        Assert.Equal("sha256:" + built, ClusterConversionService.ReadPluginPins(common)["tool"]);
+        File.WriteAllText(Path.Combine(common, "tool", "tool.dll"), "rebuilt");
+        Assert.Throws<InvalidDataException>(() => ClusterConversionService.ReadPluginPins(common));
+        File.WriteAllText(Path.Combine(common, "tool", "tool.dll"), "built");
         profile.Plugins[0].SelectedVersion = new('b', 40);
         Assert.Throws<InvalidDataException>(() => ClusterConversionService.VerifyPluginSelection(profile, installation));
         profile.Plugins.Clear();

@@ -671,6 +671,7 @@ public sealed class ClusterSetupService(ClusterCatalog catalog, ClusterHostCatal
         await RunMagnetarAsync(magnetar, ["-prepareManaged", destination, "-config", prepared.MagnetarAppDataPath,
             "-profile", Path.Combine(prepared.MagnetarAppDataPath, "Profiles/Current.xml"),
             "-ds64", prepared.DedicatedServer64Path, "-consent", "deny", "-noupdate"], prepared.GitHubToken, token);
+        RequireStagedPrebuilts(destination, prepared.MagnetarAppDataPath);
         if (DevBuilds(destination, prepared.MagnetarAppDataPath) is { Length: > 0 } devBuilds)
             logger?.LogWarning("Cluster {Cluster} plugins are dev overrides, built from dev folders instead of their hub pins: {Plugins}. "
                 + "Remove the dev folders in Configs → Developer and stage the profile again to return to the hub builds.", clusterId, string.Join("; ", devBuilds));
@@ -688,6 +689,23 @@ public sealed class ClusterSetupService(ClusterCatalog catalog, ClusterHostCatal
             .Select(plugin => $"{plugin.Id} {plugin.Commit[..Math.Min(12, plugin.Commit.Length)]}"
                 + (folders.GetValueOrDefault(plugin.Id) is { } folder ? " from " + folder : ""))
             .ToArray();
+    }
+    // Magnetar exports every local plugin it finds. Only the prebuilt plugins Quasar staged, with the assembly
+    // hashes it verified, may come out as prebuilt, and each of them must.
+    internal static void RequireStagedPrebuilts(string exported, string config)
+    {
+        var staged = QuasarPrebuiltPlugin.ReadStaged(config);
+        var prebuilt = (JsonNode.Parse(File.ReadAllText(Path.Combine(exported, "preparation.json")))?["plugins"]?.AsArray() ?? [])
+            .Where(plugin => plugin?["source"]?.GetValue<string>() == "prebuilt")
+            .Select(plugin => (Id: plugin!["id"]?.GetValue<string>() ?? "", Sha256: plugin["assemblySha256"]?.GetValue<string>()))
+            .ToArray();
+        var unexpected = prebuilt.Where(plugin => staged.GetValueOrDefault(plugin.Id) != plugin.Sha256).Select(plugin => plugin.Id)
+            .Concat(staged.Keys.Where(id => !prebuilt.Any(plugin => string.Equals(plugin.Id, id, StringComparison.OrdinalIgnoreCase))))
+            .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal).ToArray();
+        if (unexpected.Length != 0)
+            throw new InvalidDataException("Magnetar's plugin export does not match the prebuilt plugins Quasar staged: "
+                + string.Join(", ", unexpected) + ". Check the plugins in " + QuasarPrebuiltPlugin.FileName + " and in "
+                + Path.Combine(config, "Local") + ", then stage again.");
     }
     internal static void RemoveDirectTransportDevSource(string config)
     {

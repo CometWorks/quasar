@@ -130,7 +130,7 @@ public sealed class DevFolderRuntimePreparationTests : IDisposable
         foreach (string id in new[] { "linux-compat", manifestId })
         {
             Directory.CreateDirectory(Path.Combine(common, id));
-            File.WriteAllText(Path.Combine(common, id, id + ".xml"), $"<PluginData><Id>{id}</Id><Commit>{new string('a', 40)}</Commit></PluginData>");
+            File.WriteAllText(Path.Combine(common, id, id + ".xml"), $"<PluginData><Id>{id}</Id><RepoId>Owner/{id}</RepoId><Commit>{new string('a', 40)}</Commit></PluginData>");
         }
         ClusterConversionService.VerifyPluginSelection(profile, Path.Combine(_root, "installation"));
     }

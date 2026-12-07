@@ -4,143 +4,204 @@ using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
 using Magnetar.Protocol.Runtime;
+using Quasar.ClusterDeployment;
 
 namespace Quasar.Services;
 
 /// <summary>
-/// A plugin the operator supplies already built, listed in prebuilt-plugins.json. Its folder is named
-/// after the plugin id and holds <c>&lt;id&gt;.dll</c>, its dependencies, and the <c>&lt;id&gt;.xml</c>
-/// manifest, which pins the DLL's SHA-256 in <c>AssemblySha256</c>. Servers that select it get a copy
-/// in Magnetar's <c>Local/&lt;id&gt;/</c>.
+/// A plugin the operator supplies already built, listed in prebuilt-plugins.json with the SHA-256 of every
+/// file in its folder. The folder is named after the plugin id and holds <c>&lt;id&gt;.dll</c>, its
+/// dependencies, and the <c>&lt;id&gt;.xml</c> manifest, which pins the DLL's SHA-256 in <c>AssemblySha256</c>
+/// for Magnetar. Servers that select it get a verified copy in Magnetar's <c>Local/&lt;id&gt;/</c>.
 /// </summary>
-public sealed record QuasarPrebuiltPlugin(string Id, string Folder)
+public sealed record QuasarPrebuiltPlugin(string Id, string Folder, IReadOnlyDictionary<string, string> Files)
 {
     public const string FileName = "prebuilt-plugins.json";
 
-    private static readonly Regex IdPattern = new("^[A-Za-z0-9_.-]+$", RegexOptions.CultureInvariant);
-    private static readonly Regex PinPattern = new("^[0-9a-f]{64}$", RegexOptions.CultureInvariant);
+    /// <summary>
+    /// In a server's Magnetar folder: the ids Quasar staged into its <c>Local</c> folder, each with the SHA-256
+    /// of its <c>&lt;id&gt;.dll</c>. Staging removes the copies of ids it no longer stages, and server backups leave them out.
+    /// </summary>
+    public const string StagedFileName = "prebuilt-plugins-staged.json";
+
+    private const string ListHelp = "Each entry is { \"folder\": \"/absolute/path/<id>\", \"files\": { \"<relative path>\": \"<sha256>\" } }, "
+        + "and files lists every file in the folder with its SHA-256 as 64 lowercase hexadecimal characters.";
+    private static readonly Regex IdPattern = new("^[A-Za-z0-9](?:[A-Za-z0-9_.-]*[A-Za-z0-9])?$", RegexOptions.CultureInvariant);
+    private static readonly string[] DeviceNames = ["CON", "PRN", "AUX", "NUL",
+        .. Enumerable.Range(0, 10).SelectMany(digit => new[] { "COM" + digit, "LPT" + digit })];
     private static readonly XName XsiType = XName.Get("type", "http://www.w3.org/2001/XMLSchema-instance");
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web) { WriteIndented = true };
     // Magnetar's core plugins and the Agent bundle that cluster preparation writes into Local/.
     private static readonly string[] ReservedIds = [.. QuasarPluginCatalogService.CorePluginIds,
         QuasarPluginCatalogService.LegacyDotNetCompatPluginId, QuasarPluginCatalogService.LegacyLinuxCompatPluginId,
         "quasar-agent", "Quasar.Agent"];
 
     public string Manifest => Path.Combine(Folder, Id + ".xml");
+    public string AssemblySha256 => Files[Id + ".dll"];
 
     /// <summary>
-    /// Reads prebuilt-plugins.json in the Quasar directory: <c>[{ "folder": "/absolute/path/example" }]</c>.
-    /// An entry that is not an absolute folder named after a usable id, repeats an id or uses a core or
-    /// Quasar plugin id is logged and skipped.
+    /// Reads prebuilt-plugins.json in the Quasar directory; no file lists nothing. Throws
+    /// <see cref="InvalidDataException"/> when the file can't be read or any entry is unusable, so that
+    /// staging never runs on part of the list.
     /// </summary>
-    public static IReadOnlyList<QuasarPrebuiltPlugin> Load(ILogger logger)
+    public static IReadOnlyList<QuasarPrebuiltPlugin> Load()
     {
         string path = Path.Combine(MagnetarPaths.GetQuasarDirectory(), FileName);
-        List<Entry?> entries;
+        List<Entry?>? entries;
         try
         {
             if (!File.Exists(path))
                 return [];
-            entries = JsonSerializer.Deserialize<List<Entry?>>(File.ReadAllText(path), JsonOptions) ?? [];
+            entries = JsonSerializer.Deserialize<List<Entry?>>(File.ReadAllText(path), JsonOptions);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
         {
-            logger.LogWarning(exception, "Failed to load prebuilt plugins from {Path}.", path);
-            return [];
+            throw new InvalidDataException($"Prebuilt plugin list {path} can't be read: {exception.Message} {ListHelp}", exception);
         }
 
         var plugins = new List<QuasarPrebuiltPlugin>();
-        foreach (var entry in entries)
+        foreach (var (entry, index) in (entries ?? []).Select((entry, index) => (entry, index)))
         {
-            string folder = entry?.Folder?.Trim() ?? string.Empty;
-            if (folder.Length > 1)
-                folder = folder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            string folder = Path.TrimEndingDirectorySeparator(entry?.Folder?.Trim() ?? string.Empty);
             string id = Path.GetFileName(folder);
-            if (!Path.IsPathFullyQualified(folder) || !IdPattern.IsMatch(id) || id is "." or ".."
-                || ReservedIds.Contains(id, StringComparer.OrdinalIgnoreCase)
-                || plugins.Any(plugin => string.Equals(plugin.Id, id, StringComparison.OrdinalIgnoreCase)))
-                logger.LogWarning("Skipping prebuilt plugin folder '{Folder}' in {Path}: it must be an absolute path whose "
-                    + "folder name, the plugin id, is unique, is not a core or Quasar plugin id, and uses only letters, "
-                    + "digits, '_', '.' and '-'.", folder, path);
-            else
-                plugins.Add(new(id, folder));
+            string problem = !Path.IsPathFullyQualified(folder) ? "needs an absolute folder path"
+                : !IsUsableId(id) ? $"is named '{id}', which is no usable plugin id: it must start and end with a letter or digit, "
+                    + "use only letters, digits, '_', '.' and '-', and not be a device name or a core, Quasar or cluster plugin id"
+                : plugins.Any(plugin => string.Equals(plugin.Id, id, StringComparison.OrdinalIgnoreCase)) ? "repeats a plugin id"
+                : InventoryProblem(id, entry!.Files) ?? string.Empty;
+            if (problem.Length != 0)
+                throw new InvalidDataException($"Prebuilt plugin entry {index + 1} in {path} ('{folder}') {problem}. {ListHelp}");
+            plugins.Add(new(id, folder, new SortedDictionary<string, string>(entry!.Files!, StringComparer.Ordinal)));
         }
         return plugins;
     }
 
     /// <summary>
-    /// Stages the listed plugins a profile selects into <paramref name="localDirectory"/> and returns their
-    /// ids for the profile's <c>Local</c> list. A dev folder with the same id overrides a prebuilt plugin, as
-    /// it overrides a hub plugin. Copies of listed plugins the profile doesn't select are removed.
+    /// Stages the listed plugins a profile selects into the <c>Local</c> folder of <paramref name="magnetarAppDataPath"/>
+    /// and returns their ids for the profile's <c>Local</c> list. A dev folder with the same id overrides a prebuilt
+    /// plugin, as it overrides a hub plugin. Removes the copies of every other listed id and of every id staged
+    /// before, so a plugin that is delisted or deselected leaves no copy for Magnetar to load in place of a hub build.
     /// </summary>
     public static async Task<IReadOnlyList<string>> StageSelectedAsync(IReadOnlyList<QuasarPrebuiltPlugin> plugins,
-        IReadOnlySet<string> selectedPluginIds, IReadOnlySet<string> devFolderIds, string localDirectory,
-        CancellationToken cancellationToken)
+        IReadOnlySet<string> selectedPluginIds, IReadOnlySet<string> devFolderIds, string magnetarAppDataPath,
+        ILogger logger, CancellationToken cancellationToken)
     {
-        var staged = new List<string>();
-        foreach (var plugin in plugins)
-        {
-            if (selectedPluginIds.Contains(plugin.Id) && !devFolderIds.Contains(plugin.Id))
-            {
-                await plugin.StageAsync(localDirectory, cancellationToken);
-                staged.Add(plugin.Id);
-            }
-            else if (Directory.Exists(Path.Combine(localDirectory, plugin.Id)))
-                Directory.Delete(Path.Combine(localDirectory, plugin.Id), true);
-        }
-        return staged;
+        string local = Path.Combine(magnetarAppDataPath, "Local");
+        var previous = ReadStaged(magnetarAppDataPath);
+        var staging = plugins.Where(plugin => selectedPluginIds.Contains(plugin.Id) && !devFolderIds.Contains(plugin.Id)).ToList();
+        var stagingIds = staging.Select(plugin => plugin.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        // Record before copying, so that an interrupted staging still names every copy it may leave behind.
+        await WriteStagedAsync(magnetarAppDataPath, previous.Where(pair => !stagingIds.Contains(pair.Key))
+            .Concat(staging.Select(plugin => KeyValuePair.Create(plugin.Id, plugin.AssemblySha256))), cancellationToken);
+        foreach (string id in previous.Keys.Concat(plugins.Select(plugin => plugin.Id))
+                     .Where(id => !stagingIds.Contains(id)).Distinct(StringComparer.OrdinalIgnoreCase))
+            DeleteCopy(local, id);
+        foreach (var plugin in staging)
+            await plugin.StageAsync(local, logger, cancellationToken);
+        await WriteStagedAsync(magnetarAppDataPath,
+            staging.Select(plugin => KeyValuePair.Create(plugin.Id, plugin.AssemblySha256)), cancellationToken);
+        return [.. stagingIds];
     }
 
     /// <summary>
-    /// Copies the plugin into <c>&lt;localDirectory&gt;/&lt;id&gt;/</c>, replacing an earlier copy, and
-    /// refuses it unless the copied DLL has the SHA-256 its manifest pins.
+    /// The prebuilt plugins staged into <paramref name="magnetarAppDataPath"/>'s <c>Local</c> folder, by id, with
+    /// the SHA-256 of each <c>&lt;id&gt;.dll</c>. Throws <see cref="InvalidDataException"/> when the record is malformed.
     /// </summary>
-    public async Task StageAsync(string localDirectory, CancellationToken cancellationToken)
+    public static IReadOnlyDictionary<string, string> ReadStaged(string magnetarAppDataPath)
     {
-        string pinned = ReadPin();
-        string target = Path.Combine(localDirectory, Id);
-        if (Directory.Exists(target))
-            Directory.Delete(target, true);
+        string path = Path.Combine(magnetarAppDataPath, StagedFileName);
         try
         {
-            foreach (string file in Directory.EnumerateFiles(Folder, "*", SearchOption.AllDirectories))
-            {
-                string copy = Path.Combine(target, Path.GetRelativePath(Folder, file));
-                Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
-                File.Copy(file, copy);
-            }
+            if (!File.Exists(path))
+                return new Dictionary<string, string>();
+            var staged = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(path), JsonOptions);
+            if (staged is not null && staged.All(pair => IsSafeFolderName(pair.Key) && ClusterPluginBundles.IsSha256(pair.Value)))
+                return new Dictionary<string, string>(staged, StringComparer.OrdinalIgnoreCase);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
+        {
+            throw new InvalidDataException($"Staged prebuilt plugin record {path} can't be read: {exception.Message}", exception);
+        }
+        throw new InvalidDataException($"Staged prebuilt plugin record {path} is malformed. It names the folders in Local "
+            + "that Quasar staged; remove those folders and the record, then prepare the server again.");
+    }
 
-            string actual;
-            await using (var dll = File.OpenRead(Path.Combine(target, Id + ".dll")))
-                actual = Convert.ToHexStringLower(await SHA256.HashDataAsync(dll, cancellationToken));
-            if (actual != pinned)
-                throw new InvalidOperationException(
-                    $"Prebuilt plugin {Id} does not match its manifest: {Id}.dll has SHA-256 {actual}, but {Manifest} pins {pinned}.");
+    // Lists and verifies every file before the copy replaces the old one. The copies are hashed again, as
+    // they are what Magnetar loads; a failure removes the copy.
+    private async Task StageAsync(string local, ILogger logger, CancellationToken cancellationToken)
+    {
+        var found = ListFolder();
+        var missing = Files.Keys.Except(found, StringComparer.Ordinal).ToArray();
+        var extra = found.Except(Files.Keys, StringComparer.Ordinal).ToArray();
+        if (missing.Length != 0 || extra.Length != 0)
+            throw Refuse($"doesn't match its file list in {FileName}. "
+                + (missing.Length != 0 ? $"Missing from {Folder}: {string.Join(", ", missing)}. " : "")
+                + (extra.Length != 0 ? $"Not listed: {string.Join(", ", extra)}. " : "")
+                + "List every file the folder ships with its SHA-256");
+
+        string target = DeleteCopy(local, Id);
+        try
+        {
+            foreach (var (relative, pinned) in Files)
+            {
+                string copy = Path.Combine(target, relative);
+                Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+                File.Copy(Path.Combine(Folder, relative), copy);
+                string actual;
+                await using (var stream = File.OpenRead(copy))
+                    actual = Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, cancellationToken));
+                if (actual != pinned)
+                    throw Refuse($"has a file {relative} with SHA-256 {actual}, but {FileName} pins {pinned}");
+            }
+            CheckManifest(Path.Combine(target, Id + ".xml"));
         }
         catch
         {
-            // Magnetar would still find a partial or unpinned copy in Local/.
+            // Magnetar would still find a partial or unverified copy in Local/.
             try
             {
-                if (Directory.Exists(target))
-                    Directory.Delete(target, true);
+                DeleteCopy(local, Id);
             }
             catch (IOException) { } // keep the original error
             throw;
         }
+        logger.LogInformation("Staged prebuilt plugin {Id} from {Folder}: {Files} files, {Assembly} SHA-256 {Sha256}.",
+            Id, Folder, Files.Count, Id + ".dll", AssemblySha256);
     }
 
-    // The checks match Magnetar's loader: it reads only a GitHubPlugin manifest, keeps its Id as written,
-    // and loads Local/<id>/plugin.dll in place of <id>.dll when both exist.
-    private string ReadPin()
+    // Every file under the folder as a '/'-separated relative path. A symbolic link anywhere is refused:
+    // the copy would carry whatever it points at to every server and host.
+    private List<string> ListFolder()
     {
-        if (!File.Exists(Path.Combine(Folder, Id + ".dll")) || !File.Exists(Manifest) || File.Exists(Path.Combine(Folder, "plugin.dll")))
-            throw Refuse($"needs {Id}.dll and its manifest {Id}.xml, and no plugin.dll, in {Folder}");
+        var root = new DirectoryInfo(Folder);
+        if (!root.Exists || root.LinkTarget is not null)
+            throw Refuse($"needs its folder {Folder}, a folder and not a link");
+        var files = new List<string>();
+        var options = new EnumerationOptions { AttributesToSkip = 0, IgnoreInaccessible = false };
+        var pending = new Stack<DirectoryInfo>([root]);
+        while (pending.TryPop(out var directory))
+            foreach (var entry in directory.EnumerateFileSystemInfos("*", options))
+            {
+                if (entry.LinkTarget is not null)
+                    throw Refuse($"has a symbolic link, {entry.FullName}. Ship the files themselves");
+                if (entry is DirectoryInfo subdirectory)
+                    pending.Push(subdirectory);
+                else
+                    files.Add(Path.GetRelativePath(Folder, entry.FullName).Replace(Path.DirectorySeparatorChar, '/'));
+            }
+        return files;
+    }
 
+    // The checks match Magnetar's: a GitHubPlugin manifest with the folder's id, which pins its assembly and
+    // names no source, and no misspelt pin that Magnetar would refuse.
+    private void CheckManifest(string manifest)
+    {
         XElement? root;
         try
         {
-            using var reader = XmlReader.Create(Manifest, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
+            using var reader = XmlReader.Create(manifest, new XmlReaderSettings
+                { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, MaxCharactersInDocument = 1024 * 1024 });
             root = XDocument.Load(reader).Root;
         }
         catch (XmlException exception)
@@ -150,16 +211,75 @@ public sealed record QuasarPrebuiltPlugin(string Id, string Folder)
 
         if (root?.Name.LocalName != "PluginData" || root.Attribute(XsiType)?.Value != "GitHubPlugin" || root.Element("Id")?.Value != Id)
             throw Refuse($"needs a GitHubPlugin manifest with the Id {Id} in {Manifest}");
-        var pins = root.Elements("AssemblySha256").Select(pin => pin.Value.Trim().ToLowerInvariant()).ToArray();
-        if (pins.Length != 1 || !PinPattern.IsMatch(pins[0]))
-            throw Refuse($"needs one AssemblySha256 in {Manifest}: the SHA-256 of {Id}.dll as 64 hexadecimal characters");
-        return pins[0];
+        if (root.Element("RepoId") is not null || root.Element("Commit") is not null)
+            throw Refuse($"pins its assembly, so its manifest {Manifest} must not also name a RepoId or Commit");
+        var pins = root.Elements().Where(element => element.Name.LocalName.Contains("sha256", StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (pins.Length != 1 || pins[0].Name != ClusterPluginBundles.AssemblySha256
+            || pins[0].Value.Trim().ToLowerInvariant() != AssemblySha256)
+            throw Refuse($"needs one {ClusterPluginBundles.AssemblySha256} in {Manifest}: the SHA-256 of {Id}.dll that {FileName} lists, {AssemblySha256}");
     }
 
     private InvalidOperationException Refuse(string problem) => new($"Prebuilt plugin {Id} {problem}.");
 
+    // What Magnetar's loader would also pick up must not be in the folder: plugin.dll, which it loads in place
+    // of <id>.dll, a nested <dir>/<dir>.dll, which it loads as a plugin of its own, and source-metadata.xml,
+    // which its export keeps in place of the provenance it writes.
+    private static string? InventoryProblem(string id, Dictionary<string, string>? files)
+    {
+        if (files is null || files.Count == 0)
+            return "has no file list";
+        foreach (var (path, hash) in files)
+        {
+            string[] segments = path.Split('/');
+            if (!segments.All(IsSafePathSegment))
+                return $"lists '{path}', which is no relative path inside the folder";
+            if (hash is null || !ClusterPluginBundles.IsSha256(hash))
+                return $"lists '{path}' without a SHA-256 of 64 lowercase hexadecimal characters";
+            string name = segments[^1];
+            if (name.Equals("plugin.dll", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("source-metadata.xml", StringComparison.OrdinalIgnoreCase)
+                || (segments.Length > 1 && name.Equals(segments[^2] + ".dll", StringComparison.OrdinalIgnoreCase)))
+                return $"lists '{path}', which Magnetar would load or export in place of {id}.dll and its manifest";
+        }
+        if (files.Keys.Distinct(StringComparer.OrdinalIgnoreCase).Count() != files.Count)
+            return "lists a path twice in different case";
+        return files.ContainsKey(id + ".dll") && files.ContainsKey(id + ".xml") ? null : $"must list {id}.dll and {id}.xml";
+    }
+
+    private static bool IsSafePathSegment(string segment) => segment.Length != 0 && segment is not "." and not ".."
+        && segment.Trim() == segment && !segment.EndsWith('.') && !segment.Any(c => c is '\\' or ':' || char.IsControl(c));
+
+    // A name that is one folder in Local/ on every platform: Windows strips trailing dots and maps device names.
+    private static bool IsSafeFolderName(string id) =>
+        IdPattern.IsMatch(id) && !DeviceNames.Contains(id.Split('.')[0], StringComparer.OrdinalIgnoreCase);
+
+    private static bool IsUsableId(string id) => IsSafeFolderName(id)
+        && !ReservedIds.Contains(id, StringComparer.OrdinalIgnoreCase) && !QuasarClusterProfileRules.IsProvidedPlugin(id);
+
+    // Removes Local/<id> and returns its path, refusing anything but a plain folder directly in Local/.
+    private static string DeleteCopy(string local, string id)
+    {
+        string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(local));
+        string target = Path.GetFullPath(Path.Combine(root, id));
+        if (!IsSafeFolderName(id) || Path.GetDirectoryName(target) != root || Path.GetFileName(target) != id)
+            throw new InvalidOperationException($"Refusing to remove {target}: a prebuilt plugin's copy is a folder directly in {root}.");
+        var copy = new DirectoryInfo(target);
+        if (copy.LinkTarget is not null)
+            throw new InvalidOperationException($"{target} is a link, not a copy Quasar staged. Remove it and prepare the server again.");
+        if (copy.Exists)
+            copy.Delete(true);
+        return target;
+    }
+
+    private static Task WriteStagedAsync(string magnetarAppDataPath, IEnumerable<KeyValuePair<string, string>> staged,
+        CancellationToken cancellationToken) =>
+        AtomicFileWriter.WriteTextAsync(Path.Combine(magnetarAppDataPath, StagedFileName), JsonSerializer.Serialize(
+            new SortedDictionary<string, string>(staged.ToDictionary(StringComparer.OrdinalIgnoreCase), StringComparer.Ordinal),
+            JsonOptions), cancellationToken);
+
     private sealed class Entry
     {
         public string? Folder { get; set; }
+        public Dictionary<string, string>? Files { get; set; }
     }
 }

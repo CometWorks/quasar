@@ -87,6 +87,29 @@ public sealed class WorldBackupTests : IDisposable
             Success = success, Message = success ? "World saved." : "Save failed.",
         }, "connection");
 
+    // Staging copies a prebuilt plugin from its listed folder; a restored copy would outlive its listing.
+    [Fact]
+    public async Task ServerBackupLeavesOutStagedPrebuiltPluginCopies()
+    {
+        await CreateWorld();
+        string magnetar = DedicatedServerPathResolver.Resolve(servers.GetServer("test")!).MagnetarAppDataPath;
+        foreach (string id in new[] { "example", "examples" })
+        {
+            Directory.CreateDirectory(Path.Combine(magnetar, "Local", id));
+            await File.WriteAllTextAsync(Path.Combine(magnetar, "Local", id, id + ".dll"), id);
+        }
+        await File.WriteAllTextAsync(Path.Combine(magnetar, QuasarPrebuiltPlugin.StagedFileName),
+            $$"""{"example":"{{new string('a', 64)}}"}""");
+
+        string backup = await backups.WriteServerBackupFileAsync("test", DateTimeOffset.Now);
+
+        using var zip = ZipFile.OpenRead(backup);
+        string[] names = [.. zip.Entries.Select(entry => entry.FullName)];
+        Assert.Contains(names, name => name.EndsWith("Local/examples/examples.dll", StringComparison.Ordinal));
+        Assert.DoesNotContain(names, name => name.Contains("Local/example/", StringComparison.Ordinal)
+            || name.EndsWith(QuasarPrebuiltPlugin.StagedFileName, StringComparison.Ordinal));
+    }
+
     [Theory]
     [InlineData(WorldBackupAction.SaveAndBackUp)]
     [InlineData(WorldBackupAction.StopAndBackUp)]

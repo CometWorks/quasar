@@ -318,7 +318,7 @@ public sealed class DedicatedServerRuntimePreparer
             .Where(devFolder => selectedPluginIds.Contains(QuasarPluginCatalogService.GetDevFolderPluginId(devFolder)))
             .ToList();
         var prebuiltPluginIds = await QuasarPrebuiltPlugin.StageSelectedAsync(
-            _pluginCatalog.GetPrebuiltPlugins(), selectedPluginIds, localDevFolderIds, localDirectory, cancellationToken);
+            _pluginCatalog.GetPrebuiltPlugins(), selectedPluginIds, localDevFolderIds, magnetarAppDataPath, _logger, cancellationToken);
 
         var sourcesDocument = new XDocument(
             new XDeclaration("1.0", "utf-8", null),

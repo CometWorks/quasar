@@ -57,15 +57,21 @@ when no hub, dev folder or prebuilt plugin entry lists a selected plugin, or whe
 or a hub and `prebuilt-plugins.json`, list it. The content monitor compares the pinned commit with the hub that lists the plugin.
 
 A [prebuilt plugin](Configuration.md#prebuilt-plugins) is staged from the operator's
-built DLL: Quasar copies it to `Local/<id>/` after checking its manifest's
-`AssemblySha256`, and Magnetar checks that pin again before and after the export. It has
-no repository or commit: `preparation.json` reports it with `source: "prebuilt"` and its
-`assemblySha256`, and the frozen snapshot records the hash of every file in its bundle.
-Its bundle metadata has neither `RepoId` nor `Commit`, which only a Quasar.Host from the
-same release accepts; older Hosts refuse the snapshot with "Common plugins require ...".
-The content monitor shows "Prebuilt plugin: pinned by its assembly hash, so no hub commit
-is observed." for it. To deploy a new build, replace its files, update the pin and stage
-the profile again.
+built files: Quasar copies the files `prebuilt-plugins.json` lists to `Local/<id>/` and
+checks each copy's SHA-256 against the list, and Magnetar checks the manifest's
+`AssemblySha256`, which covers only `<id>.dll`, again during the export. Its exported
+metadata names no `RepoId` or `Commit` and pins `AssemblySha256` as 64 lowercase
+hexadecimal characters; Quasar accepts bundle metadata only with exactly one of the two
+pins, a `RepoId` with a 40-character `Commit` or an `AssemblySha256` that matches the
+bundle's `<id>.dll`. `preparation.json` reports the plugin with `source: "prebuilt"` and
+its `assemblySha256`, and staging stops unless the prebuilt plugins it reports are
+exactly the ones Quasar staged, with the hashes it checked. The frozen snapshot records
+the hash of every file in the bundle, and a later staging keeps the exported build
+rather than the frozen one. Only a Quasar.Host from the same release accepts this
+metadata; older Hosts refuse the snapshot with "Common plugins require ...". The content
+monitor shows the pin as `sha256:<hash>` and "Prebuilt plugin: pinned by its assembly
+hash, so no hub commit is observed." for it. To deploy a new build, replace its files,
+update the list and the manifest's pin, and stage the profile again.
 
 A plugin selected from a dev folder is compiled from the checkout during that
 preparation, always as a release build, and pinned to its HEAD commit, which `preparation.json` reports with

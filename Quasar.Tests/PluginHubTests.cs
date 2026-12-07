@@ -6,6 +6,7 @@ using Magnetar.Protocol.Runtime;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting.Internal;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Quasar.Models;
 using Quasar.Services;
@@ -309,11 +310,9 @@ public sealed class PluginHubTests : IDisposable
     [Fact]
     public async Task PreparerStagesASelectedPrebuiltPluginIntoLocalByItsId()
     {
-        string example = Prebuilt("example", "built", pin: Sha256("built"));
-        File.WriteAllText(Path.Combine(example, "Example.Dependency.dll"), "dependency");
-        Directory.CreateDirectory(Path.Combine(example, "runtimes"));
-        File.WriteAllText(Path.Combine(example, "runtimes/native.so"), "native");
-        Prebuilt("unselected", "other", pin: Sha256("other"));
+        string example = Prebuilt("example", "built", Sha256("built"),
+            ("Example.Dependency.dll", "dependency"), ("runtimes/native.so", "native"));
+        Prebuilt("unselected", "other", Sha256("other"));
         var (preparer, catalog) = CreatePreparer(() => []);
         await catalog.RefreshAsync();
         var entry = Assert.Single(catalog.GetEntries(), entry => entry.PluginId == "example");
@@ -325,96 +324,159 @@ public sealed class PluginHubTests : IDisposable
 
         var prepared = await PrepareAsync(preparer, profile);
 
-        string local = Path.Combine(prepared.MagnetarAppDataPath, "Local");
+        string magnetar = prepared.MagnetarAppDataPath;
+        string local = Path.Combine(magnetar, "Local");
         Assert.Equal("built", File.ReadAllText(Path.Combine(local, "example/example.dll")));
         Assert.Equal("dependency", File.ReadAllText(Path.Combine(local, "example/Example.Dependency.dll")));
         Assert.Equal("native", File.ReadAllText(Path.Combine(local, "example/runtimes/native.so")));
         Assert.True(File.Exists(Path.Combine(local, "example/example.xml")));
         Assert.False(Directory.Exists(Path.Combine(local, "unselected")));
+        Assert.Equal(new Dictionary<string, string> { ["example"] = Sha256("built") }, QuasarPrebuiltPlugin.ReadStaged(magnetar));
         var current = XDocument
-            .Load(Path.Combine(prepared.MagnetarAppDataPath, "Profiles/Current.xml"))
+            .Load(Path.Combine(magnetar, "Profiles/Current.xml"))
             .Root!;
         Assert.Contains("example", current.Element("Local")!.Elements().Select(item => item.Value));
         // Magnetar finds it in Local/, so it is no GitHub plugin and needs no source.
-        Assert.Equal(
-            ["essentials"],
-            current
-                .Element("GitHub")!
-                .Elements("GitHubPluginConfig")
-                .Select(plugin => plugin.Element("Id")!.Value)
-        );
+        Assert.Equal(["essentials"], GitHubIds(current));
         Assert.Empty(prepared.UnresolvedPluginIds ?? []);
 
-        // Staging again replaces the copy.
+        // Staging again replaces the copy with the folder as listed now.
         File.Delete(Path.Combine(example, "Example.Dependency.dll"));
+        ListPrebuilt();
         await PrepareAsync(preparer, profile);
         Assert.False(File.Exists(Path.Combine(local, "example/Example.Dependency.dll")));
+        var logger = new RecordingLogger();
+        Assert.Equal(
+            ["example"],
+            await QuasarPrebuiltPlugin.StageSelectedAsync(catalog.GetPrebuiltPlugins(), new HashSet<string> { "example" },
+                new HashSet<string>(), magnetar, logger, default)
+        );
+        Assert.Contains($"Staged prebuilt plugin example from {example}: 3 files, example.dll SHA-256 {Sha256("built")}.", logger.Messages);
         // A dev folder with the same id overrides it, and its copy is removed.
         Assert.Empty(
-            await QuasarPrebuiltPlugin.StageSelectedAsync(
-                catalog.GetPrebuiltPlugins(),
-                new HashSet<string> { "example" },
-                new HashSet<string> { "example" },
-                local,
-                default
-            )
+            await QuasarPrebuiltPlugin.StageSelectedAsync(catalog.GetPrebuiltPlugins(), new HashSet<string> { "example" },
+                new HashSet<string> { "example" }, magnetar, logger, default)
         );
         Assert.False(Directory.Exists(Path.Combine(local, "example")));
+        Assert.Empty(QuasarPrebuiltPlugin.ReadStaged(magnetar));
+    }
+
+    // Magnetar prefers a Local/ copy to the hub build of the same id, so no copy may outlive its listing.
+    [Fact]
+    public async Task PreparerRemovesTheCopiesOfPrebuiltPluginsItNoLongerStages()
+    {
+        Prebuilt("example", "built", Sha256("built"));
+        var (preparer, _) = CreatePreparer(() => []);
+        var profile = new QuasarConfigProfile { Plugins = [new() { PluginId = "example" }] };
+        string magnetar = (await PrepareAsync(preparer, profile)).MagnetarAppDataPath;
+        string local = Path.Combine(magnetar, "Local");
+        Assert.True(File.Exists(Path.Combine(local, "example/example.dll")));
+
+        File.Delete(Path.Combine(_root, QuasarPrebuiltPlugin.FileName));
+        var prepared = await PrepareAsync(preparer, profile);
+
+        Assert.False(Directory.Exists(Path.Combine(local, "example")));
+        Assert.Empty(QuasarPrebuiltPlugin.ReadStaged(magnetar));
+        Assert.Equal(["example"], GitHubIds(XDocument.Load(Path.Combine(magnetar, "Profiles/Current.xml")).Root!));
+        Assert.Equal(["example"], prepared.UnresolvedPluginIds!);
+
+        // A record Quasar can't read leaves it unable to tell its copies apart, so it prepares nothing.
+        File.WriteAllText(Path.Combine(magnetar, QuasarPrebuiltPlugin.StagedFileName), """{"../example":"x"}""");
+        var malformed = await Assert.ThrowsAsync<InvalidDataException>(() => PrepareAsync(preparer, profile));
+        Assert.Contains("is malformed", malformed.Message);
+        File.WriteAllText(Path.Combine(magnetar, QuasarPrebuiltPlugin.StagedFileName), "{");
+        await Assert.ThrowsAsync<InvalidDataException>(() => PrepareAsync(preparer, profile));
     }
 
     [Fact]
-    public void PrebuiltPluginListSkipsUnusableEntries()
+    public void PrebuiltPluginListRefusesUnusableEntries()
     {
         string example = Path.Combine(_root, "example");
-        File.WriteAllText(
-            Path.Combine(_root, QuasarPrebuiltPlugin.FileName),
-            System.Text.Json.JsonSerializer.Serialize(
-                new object?[]
-                {
-                    null,
-                    new { folder = "/" },
-                    new { folder = "relative/example" },
-                    new { folder = example + "/" },
-                    new { folder = Path.Combine(_root, "other", "EXAMPLE") },
-                    new { folder = Path.Combine(_root, "bad name") },
-                    new { folder = Path.Combine(_root, "linux-compat") },
-                    new { folder = Path.Combine(_root, "Quasar.Agent") },
-                }
-            )
-        );
+        WritePrebuiltList(new { folder = example + "/", files = Listed("example", ("lib/Dependency.dll", Sha256("lib"))) });
+        var plugin = Assert.Single(QuasarPrebuiltPlugin.Load());
+        Assert.Equal(("example", example, Sha256("built")), (plugin.Id, plugin.Folder, plugin.AssemblySha256));
+        Assert.Equal(["example.dll", "example.xml", "lib/Dependency.dll"], plugin.Files.Keys);
 
-        Assert.Equal(
-            [new QuasarPrebuiltPlugin("example", example)],
-            QuasarPrebuiltPlugin.Load(NullLogger.Instance)
-        );
+        void Refused(object? entry, string problem)
+        {
+            WritePrebuiltList(new { folder = example, files = Listed("example") }, entry);
+            var refused = Assert.Throws<InvalidDataException>(QuasarPrebuiltPlugin.Load);
+            Assert.Contains("entry 2", refused.Message);
+            Assert.Contains(problem, refused.Message);
+        }
+        object Entry(string id, Dictionary<string, string>? files = null) =>
+            new { folder = Path.Combine(_root, "other", id), files = files ?? Listed(id) };
+
+        Refused(null, "needs an absolute folder path");
+        Refused(new { folder = "relative/tool", files = Listed("tool") }, "needs an absolute folder path");
+        Refused(Entry("EXAMPLE"), "repeats a plugin id");
+        foreach (string id in new[] { "bad name", "-tool", "tool.", "...", "CON", "nul.txt", "Com1", "linux-compat", "Quasar.Agent", "cluster-node" })
+            Refused(Entry(id), "no usable plugin id");
+        Refused(Entry("tool", new()), "has no file list");
+        Refused(new { folder = Path.Combine(_root, "tool") }, "has no file list");
+        Refused(Entry("tool", new() { ["tool.dll"] = Sha256("built") }), "must list tool.dll and tool.xml");
+        foreach (string path in new[] { "../tool.dll", "lib\\tool.dll", "lib//tool.dll", "./tool.dll", "lib/tool.dll.", "C:tool.dll" })
+            Refused(Entry("tool", Listed("tool", (path, Sha256("x")))), "which is no relative path inside the folder");
+        Refused(Entry("tool", Listed("tool", ("lib/x.dll", Sha256("x").ToUpperInvariant()))), "without a SHA-256");
+        // Magnetar would load these as plugins, or export the provenance file in place of its own.
+        foreach (string path in new[] { "plugin.dll", "lib/Plugin.dll", "lib/lib.dll", "source-metadata.xml" })
+            Refused(Entry("tool", Listed("tool", (path, Sha256("x")))), "which Magnetar would load or export");
+        Refused(Entry("tool", Listed("tool", ("Lib.dll", Sha256("x")), ("lib.dll", Sha256("x")))), "in different case");
+
+        File.WriteAllText(Path.Combine(_root, QuasarPrebuiltPlugin.FileName), "[{");
+        Assert.Contains("can't be read", Assert.Throws<InvalidDataException>(QuasarPrebuiltPlugin.Load).Message);
     }
 
     [Fact]
-    public async Task PreparerRefusesAPrebuiltPluginWithoutAMatchingPinOrThatAHubLists()
+    public async Task PreparerRefusesAPrebuiltPluginThatDoesNotMatchItsListOrThatAHubLists()
     {
         var (preparer, catalog) = CreatePreparer(() => []);
         var profile = new QuasarConfigProfile { Plugins = [new() { PluginId = "example" }] };
+        async Task<string> Refused() => (await Assert.ThrowsAsync<InvalidOperationException>(() => PrepareAsync(preparer, profile))).Message;
 
-        Prebuilt("example", "built", pin: null);
-        var unpinned = await Assert.ThrowsAsync<InvalidOperationException>(() => PrepareAsync(preparer, profile));
-        Assert.Contains("needs one AssemblySha256", unpinned.Message);
+        string folder = Prebuilt("example", "built", pin: null);
+        Assert.Contains("needs one AssemblySha256", await Refused());
+        Prebuilt("example", "built", Sha256("other"));
+        Assert.Contains($"the SHA-256 of example.dll that {QuasarPrebuiltPlugin.FileName} lists, {Sha256("built")}", await Refused());
+        // Magnetar refuses these manifests too.
+        foreach (string manifest in new[]
+                 {
+                     $"<AssemblySha256>{Sha256("built")}</AssemblySha256><RepoId>example</RepoId>",
+                     $"<AssemblySha256>{Sha256("built")}</AssemblySha256><Commit>{new string('a', 40)}</Commit>",
+                     $"<assemblySha256>{Sha256("built")}</assemblySha256>",
+                 })
+        {
+            File.WriteAllText(Path.Combine(folder, "example.xml"),
+                $"<PluginData xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:type=\"GitHubPlugin\"><Id>example</Id>{manifest}</PluginData>");
+            ListPrebuilt();
+            Assert.Contains(manifest.Contains("assemblySha256") ? "needs one AssemblySha256" : "must not also name a RepoId or Commit",
+                await Refused());
+        }
 
-        Prebuilt("example", "rebuilt", pin: Sha256("built"));
-        var mismatch = await Assert.ThrowsAsync<InvalidOperationException>(() => PrepareAsync(preparer, profile));
-        Assert.Contains($"has SHA-256 {Sha256("rebuilt")}", mismatch.Message);
+        Prebuilt("example", "built", Sha256("built"));
+        File.WriteAllText(Path.Combine(folder, "example.dll"), "rebuilt");
+        Assert.Contains($"has a file example.dll with SHA-256 {Sha256("rebuilt")}, but {QuasarPrebuiltPlugin.FileName} pins {Sha256("built")}",
+            await Refused());
         // The copy that failed the check is gone again.
-        Assert.Equal(
-            [Path.Combine(_root, "prebuilt", "example")],
-            Directory.GetDirectories(_root, "example", SearchOption.AllDirectories)
-        );
+        Assert.Equal([folder], Directory.GetDirectories(_root, "example", SearchOption.AllDirectories));
 
-        // Magnetar would load plugin.dll in place of example.dll.
-        string folder = Prebuilt("example", "built", pin: Sha256("built"));
-        File.WriteAllText(Path.Combine(folder, "plugin.dll"), "other");
-        var shadowed = await Assert.ThrowsAsync<InvalidOperationException>(() => PrepareAsync(preparer, profile));
-        Assert.Contains("no plugin.dll", shadowed.Message);
-        File.Delete(Path.Combine(folder, "plugin.dll"));
+        Prebuilt("example", "built", Sha256("built"));
+        File.WriteAllText(Path.Combine(folder, "extra.dll"), "extra");
+        Assert.Contains("Not listed: extra.dll", await Refused());
+        ListPrebuilt();
+        File.Delete(Path.Combine(folder, "extra.dll"));
+        Assert.Contains("Missing from", await Refused());
 
+        if (!OperatingSystem.IsWindows())
+        {
+            Prebuilt("example", "built", Sha256("built"));
+            File.CreateSymbolicLink(Path.Combine(folder, "linked.dll"), Path.Combine(folder, "example.dll"));
+            ListPrebuilt();
+            Assert.Contains("has a symbolic link", await Refused());
+            File.Delete(Path.Combine(folder, "linked.dll"));
+        }
+
+        Prebuilt("example", "built", Sha256("built"));
         string hub = LocalHub(("Example.xml", Manifest("example", "Owner/example")));
         (preparer, catalog) = CreatePreparer(() => [new() { Name = "Sources", Folder = hub }]);
         await catalog.RefreshAsync();
@@ -427,17 +489,58 @@ public sealed class PluginHubTests : IDisposable
     }
 
     [Fact]
-    public void ContentMonitorReportsAPrebuiltPluginWithoutAVersion()
+    public async Task AnUnusablePrebuiltPluginListStopsPreparationAndListsNothing()
+    {
+        Prebuilt("example", "built", Sha256("built"));
+        File.AppendAllText(Path.Combine(_root, QuasarPrebuiltPlugin.FileName), "]");
+        var (preparer, catalog) = CreatePreparer(() => []);
+        await catalog.RefreshAsync();
+
+        Assert.DoesNotContain(catalog.GetEntries(), entry => entry.PluginId == "example");
+        await Assert.ThrowsAsync<InvalidDataException>(() => PrepareAsync(preparer, new QuasarConfigProfile()));
+    }
+
+    [Fact]
+    public void ClusterExportMustMatchThePrebuiltPluginsQuasarStaged()
+    {
+        string config = Path.Combine(_root, "config"), exported = Path.Combine(_root, "exported");
+        Directory.CreateDirectory(config);
+        Directory.CreateDirectory(exported);
+        File.WriteAllText(Path.Combine(config, QuasarPrebuiltPlugin.StagedFileName), $$"""{"example":"{{Sha256("built")}}"}""");
+        static string Plugin(string id, string source, string sha256) =>
+            $$"""{"id":"{{id}}","source":"{{source}}","assemblySha256":"{{sha256}}"}""";
+        void Exported(params string[] plugins) =>
+            File.WriteAllText(Path.Combine(exported, "preparation.json"), "{\"plugins\":[" + string.Join(",", plugins) + "]}");
+
+        Exported(Plugin("example", "prebuilt", Sha256("built")), Plugin("essentials", "github", Sha256("hub")));
+        ClusterSetupService.RequireStagedPrebuilts(exported, config);
+
+        // Another build, a local plugin Quasar did not stage, and a staged plugin exported some other way.
+        foreach (string[] plugins in new[]
+                 {
+                     new[] { Plugin("example", "prebuilt", Sha256("rebuilt")) },
+                     [Plugin("example", "prebuilt", Sha256("built")), Plugin("nested", "prebuilt", Sha256("nested"))],
+                     [Plugin("example", "local-metadata", Sha256("built"))],
+                 })
+        {
+            Exported(plugins);
+            Assert.Contains("does not match the prebuilt plugins Quasar staged",
+                Assert.Throws<InvalidDataException>(() => ClusterSetupService.RequireStagedPrebuilts(exported, config)).Message);
+        }
+    }
+
+    [Fact]
+    public void ContentMonitorReportsAPrebuiltPluginByItsAssemblyPin()
     {
         var item = ClusterContentMonitor.ObservePlugin(
-            new ClusterPluginPin("example", "Example", "", ""),
+            new ClusterPluginPin("example", "Example", "", "", Sha256("built")),
             null,
             null,
             null,
             DateTimeOffset.UtcNow
         );
 
-        Assert.Null(item.PinnedVersion);
+        Assert.Equal("sha256:" + Sha256("built"), item.PinnedVersion);
         Assert.Null(item.LatestVersion);
         Assert.False(item.HasUpdate);
         Assert.StartsWith("Prebuilt plugin", item.Error);
@@ -592,8 +695,9 @@ public sealed class PluginHubTests : IDisposable
         return folder;
     }
 
-    // Lists <id>/<id>.dll with its manifest in prebuilt-plugins.json; a null pin leaves out AssemblySha256.
-    private string Prebuilt(string id, string dll, string? pin)
+    // Writes prebuilt/<id>/ with <id>.dll, a manifest that pins `pin` (null: no pin) and the other files, then
+    // lists every folder in prebuilt/ in prebuilt-plugins.json with the files it holds now.
+    private string Prebuilt(string id, string dll, string? pin, params (string Path, string Content)[] files)
     {
         string folder = Path.Combine(_root, "prebuilt", id);
         Directory.CreateDirectory(folder);
@@ -603,15 +707,42 @@ public sealed class PluginHubTests : IDisposable
             $"<PluginData xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:type=\"GitHubPlugin\"><Id>{id}</Id>"
                 + $"<FriendlyName>Example plugin</FriendlyName>{(pin is null ? "" : $"<AssemblySha256> {pin.ToUpperInvariant()} </AssemblySha256>")}</PluginData>"
         );
-        var folders = Directory
-            .GetDirectories(Path.Combine(_root, "prebuilt"))
-            .Order(StringComparer.Ordinal)
-            .Select(path => new { folder = path });
-        File.WriteAllText(
-            Path.Combine(_root, QuasarPrebuiltPlugin.FileName),
-            System.Text.Json.JsonSerializer.Serialize(folders)
-        );
+        foreach (var (path, content) in files)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(folder, path))!);
+            File.WriteAllText(Path.Combine(folder, path), content);
+        }
+        ListPrebuilt();
         return folder;
+    }
+
+    private void ListPrebuilt() =>
+        WritePrebuiltList([.. Directory.GetDirectories(Path.Combine(_root, "prebuilt")).Order(StringComparer.Ordinal)
+            .Select(folder => new
+            {
+                folder,
+                files = Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).ToDictionary(
+                    file => Path.GetRelativePath(folder, file).Replace(Path.DirectorySeparatorChar, '/'),
+                    file => Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(file)))),
+            })]);
+
+    private void WritePrebuiltList(params object?[] entries) =>
+        File.WriteAllText(Path.Combine(_root, QuasarPrebuiltPlugin.FileName), System.Text.Json.JsonSerializer.Serialize(entries));
+
+    private static Dictionary<string, string> Listed(string id, params (string Path, string Sha256)[] files) =>
+        new[] { (id + ".dll", Sha256("built")), (id + ".xml", Sha256("manifest")) }.Concat(files)
+            .ToDictionary(file => file.Item1, file => file.Item2);
+
+    private static string[] GitHubIds(XElement profile) =>
+        [.. profile.Element("GitHub")!.Elements("GitHubPluginConfig").Select(plugin => plugin.Element("Id")!.Value)];
+
+    private sealed class RecordingLogger : ILogger
+    {
+        public List<string> Messages { get; } = [];
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter) => Messages.Add(formatter(state, exception));
     }
 
     private static string Sha256(string content) =>

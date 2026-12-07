@@ -235,10 +235,11 @@ public sealed class ClusterDependencyService
             var root = XDocument.Load(reader).Root ?? throw new InvalidDataException("Plugin metadata is empty.");
             string id = root.Element("Id")?.Value ?? "";
             string commit = root.Element("Commit")?.Value ?? "";
-            if (string.IsNullOrWhiteSpace(id) || !ClusterPluginBundles.IsPinned(root)
+            string? assembly = inputs.Files.GetValueOrDefault(path[..^".xml".Length] + ".dll")?.Sha256;
+            if (string.IsNullOrWhiteSpace(id) || !ClusterPluginBundles.IsPinned(root, () => assembly ?? "")
                 || pins.Any(pin => pin.Id == id)) throw new InvalidDataException("Plugin provenance is invalid.");
-            pins.Add(new(id, root.Element("FriendlyName")?.Value ?? id,
-                root.Element("RepoId")?.Value ?? "", commit.ToLowerInvariant()));
+            pins.Add(new(id, root.Element("FriendlyName")?.Value ?? id, root.Element("RepoId")?.Value ?? "",
+                commit.ToLowerInvariant(), root.Element(ClusterPluginBundles.AssemblySha256) is null ? null : assembly));
         }
         return pins.ToArray();
     }

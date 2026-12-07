@@ -114,8 +114,9 @@ public sealed class QuasarPluginCatalogService
         return Sort(merged.Values);
     }
 
-    /// <summary>The operator's prebuilt plugins, read from prebuilt-plugins.json on every call.</summary>
-    public IReadOnlyList<QuasarPrebuiltPlugin> GetPrebuiltPlugins() => QuasarPrebuiltPlugin.Load(_logger);
+    /// <summary>The operator's prebuilt plugins, read from prebuilt-plugins.json on every call. Throws
+    /// <see cref="InvalidDataException"/> when the list is unusable.</summary>
+    public IReadOnlyList<QuasarPrebuiltPlugin> GetPrebuiltPlugins() => QuasarPrebuiltPlugin.Load();
 
     // A dev folder overrides a hub entry with the same id, the way Magnetar prefers it. A prebuilt
     // plugin that a hub also lists is a conflict, like a plugin two hubs list.
@@ -455,9 +456,19 @@ public sealed class QuasarPluginCatalogService
         }
     }
 
+    // An unusable list lists nothing here; preparing a server that selects a plugin fails on it.
     private IEnumerable<QuasarPluginCatalogEntry> BuildPrebuiltEntries()
     {
-        foreach (var plugin in GetPrebuiltPlugins())
+        IReadOnlyList<QuasarPrebuiltPlugin> plugins = [];
+        try
+        {
+            plugins = GetPrebuiltPlugins();
+        }
+        catch (InvalidDataException exception)
+        {
+            _logger.LogError(exception, "Prebuilt plugins are unavailable.");
+        }
+        foreach (var plugin in plugins)
         {
             var metadata = PluginManifestReader.ReadMetadata(plugin.Manifest);
             yield return new QuasarPluginCatalogEntry

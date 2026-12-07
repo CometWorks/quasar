@@ -35,6 +35,7 @@ It does not include `appsettings.json`, `backup-settings.json`, `restart-schedul
 - `content/` inside the Dedicated Server app data (workshop content cache)
 - `GitHub/`, `NuGet/`, `Preloader/` and `Sources/Plugins/` inside the Magnetar app data
 - `Local/Harmony0.dll`, `Local/Magnetar.Protocol.dll` and `Local/Quasar.Agent.dll` inside the Magnetar app data
+- the `Local/{id}/` copies of [prebuilt plugins](Plugins.md#prebuilt-plugins) that Quasar staged, and their record `prebuilt-plugins-staged.json`. The next start copies them again from the folders `prebuilt-plugins.json` lists; a server backup fails while that record is damaged.
 
 ### World backups of running servers
 
@@ -183,6 +184,7 @@ maintenance slot, so they cannot run together or race a server start.
 - `Docs/Docker.md`
 - `Quasar/Services/Backup/AutomaticBackupService.cs`
 - `Quasar/Services/Backup/QuasarBackupService.cs`
+- `Quasar/Services/QuasarPrebuiltPlugin.cs`
 - `Quasar/Services/Backup/QuasarBackupSettingsService.cs`
 - `Quasar/Services/Backup/BackupCompatibility.cs`
 - `Quasar/Services/Backup/ServerRestoreCoordinator.cs`

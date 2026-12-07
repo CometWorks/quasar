@@ -74,10 +74,17 @@ public sealed class ClusterConversionService(ClusterCatalog clusters, DedicatedS
             .Select(p => p.Key + " @ " + p.Value).Order(StringComparer.Ordinal).ToArray();
     }
 
-    // A prebuilt plugin is pinned by its assembly hash and has no commit.
+    // Each bundle's pin: its source commit, or "sha256:<hash>" for a prebuilt plugin pinned by its assembly.
     internal static Dictionary<string, string> ReadPluginPins(string common) => Directory.EnumerateDirectories(common)
-        .Select(folder => XDocument.Load(Path.Combine(folder, Path.GetFileName(folder) + ".xml")).Root!)
-        .ToDictionary(data => data.Element("Id")!.Value, data => data.Element("Commit")?.Value ?? "prebuilt", StringComparer.OrdinalIgnoreCase);
+        .Select(folder =>
+        {
+            string assembly = Path.Combine(folder, Path.GetFileName(folder) + ".dll");
+            var data = XDocument.Load(Path.ChangeExtension(assembly, ".xml")).Root!;
+            return ClusterPluginBundles.IsPinned(data, () => ClusterDeploymentFiles.Hash(File.ReadAllBytes(assembly))) ? data
+                : throw new InvalidDataException($"Plugin {Path.GetFileName(folder)} has neither an exact source commit nor a matching assembly pin.");
+        })
+        .ToDictionary(data => data.Element("Id")!.Value, data => data.Element("Commit")?.Value
+            ?? "sha256:" + data.Element(ClusterPluginBundles.AssemblySha256)!.Value, StringComparer.OrdinalIgnoreCase);
 
     public ClusterConversionReview ReviewServer(string name)
     {

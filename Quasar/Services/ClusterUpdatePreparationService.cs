@@ -161,14 +161,15 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
     /// <summary>SE-2154: Magnetar's export compiles every plugin again, and two builds of the same source differ in their
     /// bytes. An exported plugin built from the same pinned GitHub commit as the frozen one, by the frozen Magnetar, with
     /// every file but its assemblies unchanged, keeps the frozen build. Otherwise staging a mod update would change every
-    /// plugin and the installation with it, and a roll could not carry the update. Dev-folder builds stay as exported.</summary>
+    /// plugin and the installation with it, and a roll could not carry the update. Dev-folder and prebuilt plugins stay as
+    /// exported: preparation.json reports the exported build's hash for them.</summary>
     internal static void KeepFrozenBuilds(string exported, IReadOnlyDictionary<string, string> frozen, string? exporterSdk)
     {
         string sdk = Path.Combine(frozen["Magnetar"], PluginSdkPath);
         if (exporterSdk is null || !File.Exists(sdk) || ClusterDeploymentFiles.Hash(File.ReadAllBytes(sdk)) != exporterSdk)
             return;
-        var devIds = (JsonNode.Parse(File.ReadAllText(Path.Combine(exported, "preparation.json")))?["plugins"]?.AsArray() ?? [])
-            .Where(plugin => plugin?["source"]?.GetValue<string>() == "dev-folder")
+        var exportedAsIs = (JsonNode.Parse(File.ReadAllText(Path.Combine(exported, "preparation.json")))?["plugins"]?.AsArray() ?? [])
+            .Where(plugin => plugin?["source"]?.GetValue<string>() is "dev-folder" or "prebuilt")
             .Select(plugin => plugin!["id"]?.GetValue<string>()).ToHashSet(StringComparer.OrdinalIgnoreCase);
         string common = Path.Combine(exported, "CommonPlugins");
         var folders = (Directory.Exists(common) ? Directory.GetDirectories(common) : [])
@@ -176,7 +177,7 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
             .Append((Path.Combine(exported, "DirectTransport"), frozen["DirectTransport"]));
         foreach (var (folder, old) in folders)
         {
-            if (!SameSource(folder, old, devIds)) continue;
+            if (!SameSource(folder, old, exportedAsIs)) continue;
             Directory.Delete(folder, true);
             foreach (string file in Directory.EnumerateFiles(old, "*", SearchOption.AllDirectories))
             {
@@ -187,14 +188,14 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
         }
     }
 
-    private static bool SameSource(string exported, string frozen, ISet<string?> devIds)
+    private static bool SameSource(string exported, string frozen, ISet<string?> exportedAsIs)
     {
         string metadata = Path.Combine(exported, "source-metadata.xml");
         if (!Directory.Exists(exported) || !Directory.Exists(frozen) || !File.Exists(metadata)) return false;
         var root = XDocument.Load(metadata).Root;
         XNamespace xsi = "http://www.w3.org/2001/XMLSchema-instance";
         if (root?.Attribute(xsi + "type")?.Value != "GitHubPlugin" || string.IsNullOrWhiteSpace(root.Element("Commit")?.Value)
-            || devIds.Contains(root.Element("Id")?.Value))
+            || exportedAsIs.Contains(root.Element("Id")?.Value))
             return false;
         string[] Files(string directory) => [.. Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories)
             .Select(file => Path.GetRelativePath(directory, file)).Order(StringComparer.Ordinal)];
