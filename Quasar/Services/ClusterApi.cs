@@ -292,6 +292,16 @@ internal static class ClusterApi
             CancellationToken token) => RunRoll(uniqueName, context,
                 () => swaps.SwapAsync(uniqueName, request, context.Request.Headers["Idempotency-Key"].ToString(),
                     context.User.Identity?.Name ?? "anonymous", token)));
+        // SE-2097: confirm the rolled candidate, or roll it back.
+        RouteHandlerBuilder confirmRoll = routes.MapPost("/{uniqueName}/roll/confirm", (string uniqueName,
+            HttpContext context, [FromServices] ClusterRollService rolls, CancellationToken token) => RunRoll(uniqueName, context,
+                () => rolls.ConfirmAsync(uniqueName, context.Request.Headers["Idempotency-Key"].ToString(),
+                    context.User.Identity?.Name ?? "anonymous", token)));
+        RouteHandlerBuilder rollBack = routes.MapPost("/{uniqueName}/roll/rollback", (string uniqueName,
+            CometWorks.ClusterGateway.AdminContract.V1.RollAbortRequest request, HttpContext context,
+            [FromServices] ClusterRollService rolls, CancellationToken token) => RunRoll(uniqueName, context,
+                () => rolls.RollbackAsync(uniqueName, request, context.Request.Headers["Idempotency-Key"].ToString(),
+                    context.User.Identity?.Name ?? "anonymous", token)));
         RouteHandlerBuilder archiveExport = routes.MapPost("/{uniqueName}/artifacts/{id}/backup", (string uniqueName, string id,
             HttpContext context, [FromServices] ClusterBackupService backups, CancellationToken token) => RunBackup(uniqueName, context,
                 () => backups.ArchiveExportAsync(uniqueName, id, context.Request.Headers["Idempotency-Key"].ToString(),
@@ -409,6 +419,8 @@ internal static class ClusterApi
             beginRoll.RequireAuthorization(QuasarPolicyNames.ClusterManage);
             abortRoll.RequireAuthorization(QuasarPolicyNames.ClusterManage);
             swapGateway.RequireAuthorization(QuasarPolicyNames.ClusterManage);
+            confirmRoll.RequireAuthorization(QuasarPolicyNames.ClusterManage);
+            rollBack.RequireAuthorization(QuasarPolicyNames.ClusterManage);
             restoreBackup.RequireAuthorization(QuasarPolicyNames.ClusterManage);
             runRestore.RequireAuthorization(QuasarPolicyNames.ClusterManage);
             deploymentInputs.RequireAuthorization(QuasarPolicyNames.ClusterManage);

@@ -83,4 +83,54 @@ public sealed class ClusterFrozenBuildTests : IDisposable
         ClusterUpdatePreparationService.KeepFrozenBuilds(exported, frozen, Sdk("sdk-1"));
         Assert.Equal("build-2", Builds(exported).Common);
     }
+
+    // SE-2429: the build of a dev folder that the cluster runs, in the active deployment's snapshot.
+    private Dictionary<string, string> Running(string commit = "c1", string sdk = "sdk-1")
+    {
+        string running = Path.Combine(_root, "running");
+        Directory.CreateDirectory(Path.Combine(running, "Magnetar/Libraries/MagnetarInterim"));
+        File.WriteAllText(Path.Combine(running, "Magnetar/Libraries/MagnetarInterim/PluginSdk.dll"), sdk);
+        Plugin(Path.Combine(running, "CommonPlugins/linux-compat"), "linux-compat", "build-0", commit);
+        Plugin(Path.Combine(running, "DirectTransport"), "direct-transport", "build-0", commit);
+        return new()
+        {
+            ["Magnetar"] = Path.Combine(running, "Magnetar"),
+            ["CommonPlugins"] = Path.Combine(running, "CommonPlugins"),
+            ["DirectTransport"] = Path.Combine(running, "DirectTransport"),
+        };
+    }
+
+    // SE-2429: Magnetar compiles a dev folder again at every staging, and the build differs every time. Without this the
+    // dev-folder plugin was a component of every roll, and a cluster package or mod roll had two and was refused.
+    [Fact]
+    public void ADevFolderBuildOfTheRunningCommitKeepsTheRunningBuild()
+    {
+        var (exported, frozen) = Layout(source: "dev-folder");
+        ClusterUpdatePreparationService.KeepFrozenBuilds(exported, frozen, Sdk("sdk-1"), Running());
+        Assert.Equal(("build-0", "build-1"), Builds(exported));
+    }
+
+    [Fact]
+    public void ADevFolderBuildOfANewCommitTakesTheNewBuild()
+    {
+        var (exported, frozen) = Layout(source: "dev-folder");
+        ClusterUpdatePreparationService.KeepFrozenBuilds(exported, frozen, Sdk("sdk-1"), Running(commit: "c0"));
+        Assert.Equal("build-2", Builds(exported).Common);
+    }
+
+    [Fact]
+    public void ADevFolderBuildByAnotherMagnetarTakesTheNewBuild()
+    {
+        var (exported, frozen) = Layout(source: "dev-folder");
+        ClusterUpdatePreparationService.KeepFrozenBuilds(exported, frozen, Sdk("sdk-1"), Running(sdk: "sdk-0"));
+        Assert.Equal("build-2", Builds(exported).Common);
+    }
+
+    [Fact]
+    public void AHubPluginStillKeepsTheSelectedSnapshotsBuild()
+    {
+        var (exported, frozen) = Layout();
+        ClusterUpdatePreparationService.KeepFrozenBuilds(exported, frozen, Sdk("sdk-1"), Running());
+        Assert.Equal(("build-1", "build-1"), Builds(exported));
+    }
 }

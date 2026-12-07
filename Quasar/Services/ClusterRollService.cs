@@ -11,8 +11,9 @@ public sealed record ClusterRollRequest(Guid Id);
 /// next to the active bundle and says what differs; the roll needs no refusal and exactly one changed component over
 /// all Hosts (the cluster package, one plugin with its configuration, or one mod's scripts and assets, SE-2154). The Gateway then admits both revisions and
 /// runs one round of accelerated rotation, spares first, with health gates between the steps (cluster
-/// Docs/Gateway/ManagedDeployment.md "Roll"). The World Authority stays on the active bundle (SE-2096), and confirming
-/// or rolling back the roll is SE-2097. A full-stop update replaces the roll.
+/// Docs/Gateway/ManagedDeployment.md "Roll"). The World Authority moves by a swap onto the warm standby (SE-2096,
+/// SE-2155). SE-2097: confirming makes the candidate the active deployment on the Gateway and every Host; rolling back
+/// runs the round in reverse and then drops the candidate. A full-stop update replaces the roll.
 /// </summary>
 public sealed class ClusterRollService(ClusterCatalog catalog, ClusterGatewayClient gateway, ClusterHostClient hosts,
     ClusterOperationStore operations, ILogger<ClusterRollService> logger)
@@ -37,6 +38,122 @@ public sealed class ClusterRollService(ClusterCatalog catalog, ClusterGatewayCli
                 return new Admin.AdminEnvelope<Admin.RollStatus>(Admin.AdminProtocol.Version, DateTimeOffset.UtcNow,
                     (await gateway.GetRollAsync(cluster, ct)).Data);
             }, token);
+
+    /// <summary>SE-2097: the Gateway confirms the Rolled candidate (it refuses while the World Authority does not run
+    /// it), every Host promotes it to its active bundle, and Quasar records it as the active deployment. Each step is
+    /// idempotent, so a retry after a failure finishes the confirm.</summary>
+    public Task<ClusterOperation> ConfirmAsync(string clusterId, string key, string actor, CancellationToken token) =>
+        operations.ExecuteAsync(clusterId, "cluster.roll.confirm", key, actor, new { },
+            async ct => new Admin.AdminEnvelope<ClusterActiveRevision>(Admin.AdminProtocol.Version, DateTimeOffset.UtcNow,
+                await catalog.WithLifecycleAsync(clusterId, cluster => ConfirmCoreAsync(cluster, actor, ct), ct)),
+            token);
+
+    /// <summary>SE-2097: starts rolling the recorded roll back (the Gateway refuses while the World Authority runs the
+    /// candidate: swap it back first). Once the Gateway reports RolledBack, the same call drops the candidate from every
+    /// Host and the roll record; until then it answers the round's state.</summary>
+    public Task<ClusterOperation> RollbackAsync(string clusterId, Admin.RollAbortRequest request, string key, string actor,
+        CancellationToken token) =>
+        operations.ExecuteAsync(clusterId, "cluster.roll.rollback", key, actor, request,
+            async ct => new Admin.AdminEnvelope<Admin.RollStatus>(Admin.AdminProtocol.Version, DateTimeOffset.UtcNow,
+                await catalog.WithLifecycleAsync(clusterId, cluster => RollbackCoreAsync(cluster, request, key, actor, ct), ct)),
+            token);
+
+    private async Task RequireRollBackAsync(ClusterDefinition cluster, CancellationToken token)
+    {
+        var capabilities = (await gateway.GetCapabilitiesAsync(cluster, token)).Data;
+        if (capabilities.Features.GetValueOrDefault("rollBack") != "v1")
+            throw new InvalidOperationException("The cluster's release cannot confirm or roll back a roll. Update it with a stop instead.");
+    }
+
+    private async Task<ClusterActiveRevision> ConfirmCoreAsync(ClusterDefinition cluster, string actor, CancellationToken token)
+    {
+        if (cluster.Roll is not { } roll || cluster.ActiveDeployment is not { } active)
+            throw new InvalidOperationException("No roll is recorded.");
+        await RequireRollBackAsync(cluster, token);
+        // SE-2104: a change that is the Gateway's alone rolled no nodes; the Gateway swap carried it.
+        if (GatewayOnly(roll) && cluster.Gateway?.ConfigRevision != roll.Revision)
+            throw new InvalidOperationException(
+                $"The Gateway does not run {roll.Revision}: swap it onto the candidate first (gateway-swap).");
+        var status = (await gateway.GetRollAsync(cluster, token)).Data;
+        if (status.State != Admin.RollState.Confirmed || status.Candidate != roll.Revision)
+            await MutateAsync(cluster, "roll/confirm", new { }, "quasar-roll-confirm-" + roll.Id.ToString("N"), token);
+        var promoted = new List<ClusterHostRevision>();
+        foreach (var host in active.Hosts)
+        {
+            var target = cluster.Clone();
+            target.HostCommandUrl = host.CommandUrl;
+            target.HostCommandTokenEnvironmentVariable = host.TokenEnvironmentVariable;
+            var activation = roll.Candidate.Hosts.Single(h => h.HostId == host.HostId).Activation;
+            var deployment = (await hosts.PromoteRollCandidateAsync(target, new(cluster.UniqueName,
+                host.Deployment.BundleManifestSha256, activation.BundleManifestSha256), token)).Data;
+            if (deployment.Revision != roll.Revision)
+                throw new InvalidOperationException($"Host {host.HostId} promoted {deployment.Revision}, not {roll.Revision}.");
+            promoted.Add(host with { Deployment = deployment });
+        }
+        var confirmed = new ClusterActiveRevision(roll.Revision, [.. promoted], DateTimeOffset.UtcNow,
+            cluster.PreparedForSelectedRelease ? cluster.PackageSelection?.Version ?? active.PackageVersion : active.PackageVersion)
+        {
+            Provenance = cluster.Preparation is { } preparation
+                && ClusterDependencyService.DeploymentRevision(preparation) == roll.Revision
+                && cluster.PackageSelection is { } selection && cluster.DependencyManifestSha256 is { } dependencies
+                    ? new ClusterDeploymentProvenance(selection, dependencies, preparation)
+                    : active.Provenance,
+        };
+        await catalog.RecordRollConfirmedAsync(cluster.UniqueName, confirmed, token);
+        logger.LogWarning("Cluster {Cluster} confirmed its roll: {Candidate} replaces {Active} ({Components}), by {Actor}",
+            cluster.UniqueName, roll.Revision, active.Revision, string.Join(", ", roll.Components), actor);
+        return confirmed;
+    }
+
+    private async Task<Admin.RollStatus> RollbackCoreAsync(ClusterDefinition cluster, Admin.RollAbortRequest request,
+        string key, string actor, CancellationToken token)
+    {
+        if (cluster.Roll is not { } roll || cluster.ActiveDeployment is not { } active)
+            throw new InvalidOperationException("No roll is recorded.");
+        await RequireRollBackAsync(cluster, token);
+        var status = (await gateway.GetRollAsync(cluster, token)).Data;
+        if (status.State == Admin.RollState.Confirmed && status.Candidate == roll.Revision)
+            throw new InvalidOperationException($"The roll onto {roll.Revision} is confirmed at the Gateway; finish the confirm.");
+        // SE-2104: a Gateway swapped onto the candidate goes back first (gateway-swap-back); a swap of the Gateway alone
+        // rolled no nodes, and its swap back drops the record.
+        if (cluster.Gateway?.ConfigRevision == roll.Revision)
+            throw new InvalidOperationException(
+                $"The Gateway runs the candidate {roll.Revision}: swap it back first (gateway-swap-back).");
+        if (!GatewayOnly(roll) && status.State != Admin.RollState.RolledBack)
+        {
+            if (!status.Back || status.State != Admin.RollState.Rolling)
+            {
+                await MutateAsync(cluster, "roll/rollback",
+                    request with { Reason = string.IsNullOrWhiteSpace(request.Reason) ? "rolled back in Quasar" : request.Reason },
+                    "quasar-roll-rollback-" + key, token);
+                logger.LogWarning("Cluster {Cluster} rolls back from {Candidate} onto {Active}, by {Actor}: {Reason}",
+                    cluster.UniqueName, roll.Revision, active.Revision, actor, request.Reason);
+            }
+            return (await gateway.GetRollAsync(cluster, token)).Data;
+        }
+        // Rolled back: no slot spawns from the candidate any more. A Host refuses while a process still runs from it
+        // (the parked standby restarting); a retry clears it then.
+        foreach (var host in active.Hosts)
+        {
+            var target = cluster.Clone();
+            target.HostCommandUrl = host.CommandUrl;
+            target.HostCommandTokenEnvironmentVariable = host.TokenEnvironmentVariable;
+            await hosts.StageRollCandidateAsync(target, new(cluster.UniqueName, host.Deployment.BundleManifestSha256, null, null),
+                preview: false, token);
+        }
+        await catalog.RecordRollAsync(cluster.UniqueName, null, token);
+        logger.LogWarning("Cluster {Cluster} rolled back from {Candidate}; the Hosts dropped it", cluster.UniqueName, roll.Revision);
+        return status;
+    }
+
+    private static bool GatewayOnly(ClusterRoll roll) => roll.Components is ["gateway"];
+
+    private async Task MutateAsync(ClusterDefinition cluster, string route, object body, string key, CancellationToken token)
+    {
+        var operation = (await gateway.MutateAsync(cluster, route, HttpMethod.Post, body, key, token)).Data;
+        if (operation.State == Admin.AdminOperationState.Failed)
+            throw new InvalidOperationException(operation.Error?.Message ?? route + " failed at the Gateway.");
+    }
 
     public async Task<Admin.RollStatus> StatusAsync(string clusterId, CancellationToken token) =>
         (await gateway.GetRollAsync(catalog.GetCluster(clusterId) ?? throw new KeyNotFoundException(clusterId), token)).Data;

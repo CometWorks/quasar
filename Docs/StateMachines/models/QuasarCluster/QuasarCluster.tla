@@ -129,8 +129,9 @@ HostTakes(r) == r = hRev["gw"] \/ (hCand # 0 /\ r = hCand)
 \* The bundle a new start generation starts from (SetGoalStateAsync keeps the Gateway spec)
 NewGenRev == IF FixSwapStart THEN active ELSE gRev
 \* The running Gateway is the catalog's but for its generation (the warm start's MatchesSpec).
-\* With FixSwapStart the prior generation may be on the swapped bundle.
-PriorMatch == hSpec = gRev \/ FixSwapStart
+\* With FixSwapStart the new generation names the active bundle, so a prior generation on the
+\* swapped bundle does not match: it is stopped and the new one starts (ClusterCatalog.StartNewGeneration).
+PriorMatch == hSpec = gRev
 \* A lifecycle write that keeps valid evidence (UpdateCoreAsync with preserveProof)
 KeepLife == /\ lid' = lid + 1
             /\ proof' = IF proof.lid = lid THEN [proof EXCEPT !.lid = lid + 1] ELSE NoProof
