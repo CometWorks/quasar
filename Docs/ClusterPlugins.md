@@ -65,10 +65,12 @@ hexadecimal characters; Quasar accepts bundle metadata only with exactly one of 
 pins, a `RepoId` with a 40-character `Commit` or an `AssemblySha256` that matches the
 bundle's `<id>.dll`. `preparation.json` reports the plugin with `source: "prebuilt"` and
 its `assemblySha256`, and staging stops unless the prebuilt plugins it reports are
-exactly the ones Quasar staged, with the hashes it checked. The frozen snapshot records
-the hash of every file in the bundle, and a later staging keeps the exported build
-rather than the frozen one. Only a Quasar.Host from the same release accepts this
-metadata; older Hosts refuse the snapshot with "Common plugins require ...". The content
+exactly the ones Quasar staged, with the hashes it checked, and each bundle holds
+exactly the files Quasar staged, with the same bytes apart from the manifest Magnetar
+rewrites and the `source-metadata.xml` it adds. Magnetar loads the plugin before it
+copies the folder, so this catches a file changed in between. The frozen snapshot
+records the hash of every file in the bundle, and a later staging keeps the exported
+build rather than the frozen one. The content
 monitor shows the pin as `sha256:<hash>` and "Prebuilt plugin: pinned by its assembly
 hash, so no hub commit is observed." for it. To deploy a new build, replace its files,
 update the list and the manifest's pin, and stage the profile again.

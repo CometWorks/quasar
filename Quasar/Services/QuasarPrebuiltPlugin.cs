@@ -19,8 +19,9 @@ public sealed record QuasarPrebuiltPlugin(string Id, string Folder, IReadOnlyDic
     public const string FileName = "prebuilt-plugins.json";
 
     /// <summary>
-    /// In a server's Magnetar folder: the ids Quasar staged into its <c>Local</c> folder, each with the SHA-256
-    /// of its <c>&lt;id&gt;.dll</c>. Staging removes the copies of ids it no longer stages, and server backups leave them out.
+    /// In a server's Magnetar folder: the ids Quasar staged into its <c>Local</c> folder, each with the file list it
+    /// verified. Staging removes the copies of ids it no longer stages, server backups leave them out, and a cluster
+    /// export must ship the same files.
     /// </summary>
     public const string StagedFileName = "prebuilt-plugins-staged.json";
 
@@ -66,7 +67,7 @@ public sealed record QuasarPrebuiltPlugin(string Id, string Folder, IReadOnlyDic
             string id = Path.GetFileName(folder);
             string problem = !Path.IsPathFullyQualified(folder) ? "needs an absolute folder path"
                 : !IsUsableId(id) ? $"is named '{id}', which is no usable plugin id: it must start and end with a letter or digit, "
-                    + "use only letters, digits, '_', '.' and '-', and not be a device name or a core, Quasar or cluster plugin id"
+                    + "use only letters, digits, '_', '.' and '-', not end in .dll, and not be a device name or a core, Quasar or cluster plugin id"
                 : plugins.Any(plugin => string.Equals(plugin.Id, id, StringComparison.OrdinalIgnoreCase)) ? "repeats a plugin id"
                 : InventoryProblem(id, entry!.Files) ?? string.Empty;
             if (problem.Length != 0)
@@ -93,31 +94,32 @@ public sealed record QuasarPrebuiltPlugin(string Id, string Folder, IReadOnlyDic
 
         // Record before copying, so that an interrupted staging still names every copy it may leave behind.
         await WriteStagedAsync(magnetarAppDataPath, previous.Where(pair => !stagingIds.Contains(pair.Key))
-            .Concat(staging.Select(plugin => KeyValuePair.Create(plugin.Id, plugin.AssemblySha256))), cancellationToken);
+            .Concat(staging.Select(plugin => KeyValuePair.Create(plugin.Id, plugin.Files))), cancellationToken);
         foreach (string id in previous.Keys.Concat(plugins.Select(plugin => plugin.Id))
                      .Where(id => !stagingIds.Contains(id)).Distinct(StringComparer.OrdinalIgnoreCase))
             DeleteCopy(local, id);
         foreach (var plugin in staging)
             await plugin.StageAsync(local, logger, cancellationToken);
         await WriteStagedAsync(magnetarAppDataPath,
-            staging.Select(plugin => KeyValuePair.Create(plugin.Id, plugin.AssemblySha256)), cancellationToken);
+            staging.Select(plugin => KeyValuePair.Create(plugin.Id, plugin.Files)), cancellationToken);
         return [.. stagingIds];
     }
 
     /// <summary>
     /// The prebuilt plugins staged into <paramref name="magnetarAppDataPath"/>'s <c>Local</c> folder, by id, with
-    /// the SHA-256 of each <c>&lt;id&gt;.dll</c>. Throws <see cref="InvalidDataException"/> when the record is malformed.
+    /// the files and SHA-256 hashes staging verified. Throws <see cref="InvalidDataException"/> when the record is malformed.
     /// </summary>
-    public static IReadOnlyDictionary<string, string> ReadStaged(string magnetarAppDataPath)
+    public static IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> ReadStaged(string magnetarAppDataPath)
     {
         string path = Path.Combine(magnetarAppDataPath, StagedFileName);
         try
         {
             if (!File.Exists(path))
-                return new Dictionary<string, string>();
-            var staged = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(path), JsonOptions);
-            if (staged is not null && staged.All(pair => IsSafeFolderName(pair.Key) && ClusterPluginBundles.IsSha256(pair.Value)))
-                return new Dictionary<string, string>(staged, StringComparer.OrdinalIgnoreCase);
+                return new Dictionary<string, IReadOnlyDictionary<string, string>>();
+            var staged = JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, string>>>(File.ReadAllText(path), JsonOptions);
+            if (staged is not null && staged.All(pair => IsSafeFolderName(pair.Key) && InventoryProblem(pair.Key, pair.Value) is null))
+                return staged.ToDictionary(pair => pair.Key, IReadOnlyDictionary<string, string> (pair) =>
+                    new SortedDictionary<string, string>(pair.Value, StringComparer.Ordinal), StringComparer.OrdinalIgnoreCase);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
         {
@@ -211,12 +213,11 @@ public sealed record QuasarPrebuiltPlugin(string Id, string Folder, IReadOnlyDic
 
         if (root?.Name.LocalName != "PluginData" || root.Attribute(XsiType)?.Value != "GitHubPlugin" || root.Element("Id")?.Value != Id)
             throw Refuse($"needs a GitHubPlugin manifest with the Id {Id} in {Manifest}");
-        if (root.Element("RepoId") is not null || root.Element("Commit") is not null)
-            throw Refuse($"pins its assembly, so its manifest {Manifest} must not also name a RepoId or Commit");
-        var pins = root.Elements().Where(element => element.Name.LocalName.Contains("sha256", StringComparison.OrdinalIgnoreCase)).ToArray();
-        if (pins.Length != 1 || pins[0].Name != ClusterPluginBundles.AssemblySha256
-            || pins[0].Value.Trim().ToLowerInvariant() != AssemblySha256)
-            throw Refuse($"needs one {ClusterPluginBundles.AssemblySha256} in {Manifest}: the SHA-256 of {Id}.dll that {FileName} lists, {AssemblySha256}");
+        // The pin rule of cluster bundles, plus no misspelt pin, which Magnetar refuses.
+        if (root.Element(ClusterPluginBundles.AssemblySha256) is null || !ClusterPluginBundles.IsPinned(root, () => AssemblySha256)
+            || root.Elements().Count(element => element.Name.LocalName.Contains("sha256", StringComparison.OrdinalIgnoreCase)) != 1)
+            throw Refuse($"needs a manifest that pins its assembly in one {ClusterPluginBundles.AssemblySha256}, the SHA-256 of {Id}.dll "
+                + $"that {FileName} lists ({AssemblySha256}), and names no RepoId or Commit: {Manifest}");
     }
 
     private InvalidOperationException Refuse(string problem) => new($"Prebuilt plugin {Id} {problem}.");
@@ -253,7 +254,8 @@ public sealed record QuasarPrebuiltPlugin(string Id, string Folder, IReadOnlyDic
     private static bool IsSafeFolderName(string id) =>
         IdPattern.IsMatch(id) && !DeviceNames.Contains(id.Split('.')[0], StringComparer.OrdinalIgnoreCase);
 
-    private static bool IsUsableId(string id) => IsSafeFolderName(id)
+    // A Local list entry ending in .dll names a DLL directly in Local/, not a plugin folder.
+    private static bool IsUsableId(string id) => IsSafeFolderName(id) && !id.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)
         && !ReservedIds.Contains(id, StringComparer.OrdinalIgnoreCase) && !QuasarClusterProfileRules.IsProvidedPlugin(id);
 
     // Removes Local/<id> and returns its path, refusing anything but a plain folder directly in Local/.
@@ -271,10 +273,10 @@ public sealed record QuasarPrebuiltPlugin(string Id, string Folder, IReadOnlyDic
         return target;
     }
 
-    private static Task WriteStagedAsync(string magnetarAppDataPath, IEnumerable<KeyValuePair<string, string>> staged,
+    private static Task WriteStagedAsync(string magnetarAppDataPath, IEnumerable<KeyValuePair<string, IReadOnlyDictionary<string, string>>> staged,
         CancellationToken cancellationToken) =>
         AtomicFileWriter.WriteTextAsync(Path.Combine(magnetarAppDataPath, StagedFileName), JsonSerializer.Serialize(
-            new SortedDictionary<string, string>(staged.ToDictionary(StringComparer.OrdinalIgnoreCase), StringComparer.Ordinal),
+            new SortedDictionary<string, IReadOnlyDictionary<string, string>>(staged.ToDictionary(StringComparer.OrdinalIgnoreCase), StringComparer.Ordinal),
             JsonOptions), cancellationToken);
 
     private sealed class Entry

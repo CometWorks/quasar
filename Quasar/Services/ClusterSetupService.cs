@@ -691,7 +691,9 @@ public sealed class ClusterSetupService(ClusterCatalog catalog, ClusterHostCatal
             .ToArray();
     }
     // Magnetar exports every local plugin it finds. Only the prebuilt plugins Quasar staged, with the assembly
-    // hashes it verified, may come out as prebuilt, and each of them must.
+    // hashes it verified, may come out as prebuilt, and each of them must. Magnetar loads a plugin before it
+    // copies the plugin's folder, so each exported bundle must still hold exactly the files Quasar verified:
+    // the same bytes, apart from the manifest Magnetar rewrites and the source-metadata.xml it adds.
     internal static void RequireStagedPrebuilts(string exported, string config)
     {
         var staged = QuasarPrebuiltPlugin.ReadStaged(config);
@@ -699,13 +701,24 @@ public sealed class ClusterSetupService(ClusterCatalog catalog, ClusterHostCatal
             .Where(plugin => plugin?["source"]?.GetValue<string>() == "prebuilt")
             .Select(plugin => (Id: plugin!["id"]?.GetValue<string>() ?? "", Sha256: plugin["assemblySha256"]?.GetValue<string>()))
             .ToArray();
-        var unexpected = prebuilt.Where(plugin => staged.GetValueOrDefault(plugin.Id) != plugin.Sha256).Select(plugin => plugin.Id)
+        var unexpected = prebuilt.Where(plugin => staged.GetValueOrDefault(plugin.Id)?.GetValueOrDefault(plugin.Id + ".dll") != plugin.Sha256)
+            .Select(plugin => plugin.Id)
             .Concat(staged.Keys.Where(id => !prebuilt.Any(plugin => string.Equals(plugin.Id, id, StringComparison.OrdinalIgnoreCase))))
+            .Concat(staged.Where(pair => !ShipsStagedFiles(Path.Combine(exported, "CommonPlugins", pair.Key), pair.Key, pair.Value))
+                .Select(pair => pair.Key + " (its exported files differ from the ones staged)"))
             .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal).ToArray();
         if (unexpected.Length != 0)
             throw new InvalidDataException("Magnetar's plugin export does not match the prebuilt plugins Quasar staged: "
                 + string.Join(", ", unexpected) + ". Check the plugins in " + QuasarPrebuiltPlugin.FileName + " and in "
                 + Path.Combine(config, "Local") + ", then stage again.");
+    }
+    private static bool ShipsStagedFiles(string bundle, string id, IReadOnlyDictionary<string, string> files)
+    {
+        if (!Directory.Exists(bundle)) return false;
+        var shipped = Directory.EnumerateFiles(bundle, "*", SearchOption.AllDirectories)
+            .Select(file => Path.GetRelativePath(bundle, file).Replace(Path.DirectorySeparatorChar, '/')).ToHashSet(StringComparer.Ordinal);
+        return shipped.SetEquals(files.Keys.Append("source-metadata.xml")) && files.Where(file => file.Key != id + ".xml")
+            .All(file => ClusterDeploymentFiles.Hash(File.ReadAllBytes(Path.Combine(bundle, file.Key))) == file.Value);
     }
     internal static void RemoveDirectTransportDevSource(string config)
     {

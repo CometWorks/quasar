@@ -99,7 +99,7 @@ public sealed class WorldBackupTests : IDisposable
             await File.WriteAllTextAsync(Path.Combine(magnetar, "Local", id, id + ".dll"), id);
         }
         await File.WriteAllTextAsync(Path.Combine(magnetar, QuasarPrebuiltPlugin.StagedFileName),
-            $$"""{"example":"{{new string('a', 64)}}"}""");
+            $$$"""{"example":{"example.dll":"{{{new string('a', 64)}}}","example.xml":"{{{new string('b', 64)}}}"}}""");
 
         string backup = await backups.WriteServerBackupFileAsync("test", DateTimeOffset.Now);
 

@@ -331,7 +331,10 @@ public sealed class PluginHubTests : IDisposable
         Assert.Equal("native", File.ReadAllText(Path.Combine(local, "example/runtimes/native.so")));
         Assert.True(File.Exists(Path.Combine(local, "example/example.xml")));
         Assert.False(Directory.Exists(Path.Combine(local, "unselected")));
-        Assert.Equal(new Dictionary<string, string> { ["example"] = Sha256("built") }, QuasarPrebuiltPlugin.ReadStaged(magnetar));
+        var staged = Assert.Single(QuasarPrebuiltPlugin.ReadStaged(magnetar));
+        Assert.Equal("example", staged.Key);
+        Assert.Equal(["Example.Dependency.dll", "example.dll", "example.xml", "runtimes/native.so"], staged.Value.Keys);
+        Assert.Equal(Sha256("built"), staged.Value["example.dll"]);
         var current = XDocument
             .Load(Path.Combine(magnetar, "Profiles/Current.xml"))
             .Root!;
@@ -381,7 +384,7 @@ public sealed class PluginHubTests : IDisposable
         Assert.Equal(["example"], prepared.UnresolvedPluginIds!);
 
         // A record Quasar can't read leaves it unable to tell its copies apart, so it prepares nothing.
-        File.WriteAllText(Path.Combine(magnetar, QuasarPrebuiltPlugin.StagedFileName), """{"../example":"x"}""");
+        File.WriteAllText(Path.Combine(magnetar, QuasarPrebuiltPlugin.StagedFileName), """{"../example":{}}""");
         var malformed = await Assert.ThrowsAsync<InvalidDataException>(() => PrepareAsync(preparer, profile));
         Assert.Contains("is malformed", malformed.Message);
         File.WriteAllText(Path.Combine(magnetar, QuasarPrebuiltPlugin.StagedFileName), "{");
@@ -410,7 +413,7 @@ public sealed class PluginHubTests : IDisposable
         Refused(null, "needs an absolute folder path");
         Refused(new { folder = "relative/tool", files = Listed("tool") }, "needs an absolute folder path");
         Refused(Entry("EXAMPLE"), "repeats a plugin id");
-        foreach (string id in new[] { "bad name", "-tool", "tool.", "...", "CON", "nul.txt", "Com1", "linux-compat", "Quasar.Agent", "cluster-node" })
+        foreach (string id in new[] { "bad name", "-tool", "tool.", "...", "CON", "nul.txt", "Com1", "Tool.DLL", "linux-compat", "Quasar.Agent", "cluster-node" })
             Refused(Entry(id), "no usable plugin id");
         Refused(Entry("tool", new()), "has no file list");
         Refused(new { folder = Path.Combine(_root, "tool") }, "has no file list");
@@ -434,23 +437,24 @@ public sealed class PluginHubTests : IDisposable
         var profile = new QuasarConfigProfile { Plugins = [new() { PluginId = "example" }] };
         async Task<string> Refused() => (await Assert.ThrowsAsync<InvalidOperationException>(() => PrepareAsync(preparer, profile))).Message;
 
+        const string pinRule = "needs a manifest that pins its assembly in one AssemblySha256";
         string folder = Prebuilt("example", "built", pin: null);
-        Assert.Contains("needs one AssemblySha256", await Refused());
+        Assert.Contains(pinRule, await Refused());
         Prebuilt("example", "built", Sha256("other"));
-        Assert.Contains($"the SHA-256 of example.dll that {QuasarPrebuiltPlugin.FileName} lists, {Sha256("built")}", await Refused());
-        // Magnetar refuses these manifests too.
+        Assert.Contains($"the SHA-256 of example.dll that {QuasarPrebuiltPlugin.FileName} lists ({Sha256("built")})", await Refused());
+        // Magnetar refuses the first three too; the bundle rule takes the pin only in lowercase.
         foreach (string manifest in new[]
                  {
                      $"<AssemblySha256>{Sha256("built")}</AssemblySha256><RepoId>example</RepoId>",
                      $"<AssemblySha256>{Sha256("built")}</AssemblySha256><Commit>{new string('a', 40)}</Commit>",
-                     $"<assemblySha256>{Sha256("built")}</assemblySha256>",
+                     $"<AssemblySha256>{Sha256("built")}</AssemblySha256><assemblySha256>{Sha256("built")}</assemblySha256>",
+                     $"<AssemblySha256>{Sha256("built").ToUpperInvariant()}</AssemblySha256>",
                  })
         {
             File.WriteAllText(Path.Combine(folder, "example.xml"),
                 $"<PluginData xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:type=\"GitHubPlugin\"><Id>example</Id>{manifest}</PluginData>");
             ListPrebuilt();
-            Assert.Contains(manifest.Contains("assemblySha256") ? "needs one AssemblySha256" : "must not also name a RepoId or Commit",
-                await Refused());
+            Assert.Contains(pinRule, await Refused());
         }
 
         Prebuilt("example", "built", Sha256("built"));
@@ -504,13 +508,20 @@ public sealed class PluginHubTests : IDisposable
     public void ClusterExportMustMatchThePrebuiltPluginsQuasarStaged()
     {
         string config = Path.Combine(_root, "config"), exported = Path.Combine(_root, "exported");
+        string bundle = Path.Combine(exported, "CommonPlugins", "example");
         Directory.CreateDirectory(config);
-        Directory.CreateDirectory(exported);
-        File.WriteAllText(Path.Combine(config, QuasarPrebuiltPlugin.StagedFileName), $$"""{"example":"{{Sha256("built")}}"}""");
+        Directory.CreateDirectory(Path.Combine(bundle, "lib"));
+        File.WriteAllText(Path.Combine(config, QuasarPrebuiltPlugin.StagedFileName), System.Text.Json.JsonSerializer.Serialize(
+            new { example = Listed("example", ("lib/Dependency.dll", Sha256("dependency"))) }));
+        // Magnetar rewrites the manifest and adds source-metadata.xml; every other file is the staged one.
+        foreach (var (path, content) in new[] { ("example.dll", "built"), ("example.xml", "exported"),
+                     ("source-metadata.xml", "exported"), ("lib/Dependency.dll", "dependency") })
+            File.WriteAllText(Path.Combine(bundle, path), content);
         static string Plugin(string id, string source, string sha256) =>
             $$"""{"id":"{{id}}","source":"{{source}}","assemblySha256":"{{sha256}}"}""";
         void Exported(params string[] plugins) =>
             File.WriteAllText(Path.Combine(exported, "preparation.json"), "{\"plugins\":[" + string.Join(",", plugins) + "]}");
+        string Refused() => Assert.Throws<InvalidDataException>(() => ClusterSetupService.RequireStagedPrebuilts(exported, config)).Message;
 
         Exported(Plugin("example", "prebuilt", Sha256("built")), Plugin("essentials", "github", Sha256("hub")));
         ClusterSetupService.RequireStagedPrebuilts(exported, config);
@@ -524,9 +535,16 @@ public sealed class PluginHubTests : IDisposable
                  })
         {
             Exported(plugins);
-            Assert.Contains("does not match the prebuilt plugins Quasar staged",
-                Assert.Throws<InvalidDataException>(() => ClusterSetupService.RequireStagedPrebuilts(exported, config)).Message);
+            Assert.Contains("does not match the prebuilt plugins Quasar staged", Refused());
         }
+
+        // Magnetar loads the plugin before it copies the folder, so a file changed in between must not ship.
+        Exported(Plugin("example", "prebuilt", Sha256("built")));
+        File.WriteAllText(Path.Combine(bundle, "lib/Dependency.dll"), "changed");
+        Assert.Contains("example (its exported files differ from the ones staged)", Refused());
+        File.WriteAllText(Path.Combine(bundle, "lib/Dependency.dll"), "dependency");
+        File.WriteAllText(Path.Combine(bundle, "lib/Added.dll"), "added");
+        Assert.Contains("example (its exported files differ from the ones staged)", Refused());
     }
 
     [Fact]
@@ -705,7 +723,7 @@ public sealed class PluginHubTests : IDisposable
         File.WriteAllText(
             Path.Combine(folder, id + ".xml"),
             $"<PluginData xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:type=\"GitHubPlugin\"><Id>{id}</Id>"
-                + $"<FriendlyName>Example plugin</FriendlyName>{(pin is null ? "" : $"<AssemblySha256> {pin.ToUpperInvariant()} </AssemblySha256>")}</PluginData>"
+                + $"<FriendlyName>Example plugin</FriendlyName>{(pin is null ? "" : $"<AssemblySha256>{pin}</AssemblySha256>")}</PluginData>"
         );
         foreach (var (path, content) in files)
         {

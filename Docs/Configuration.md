@@ -193,8 +193,8 @@ python3 -c 'import hashlib,json,os,sys; d=sys.argv[1]; print(json.dumps({"folder
 ```
 
 Each folder is given by its absolute path and named after the plugin id. The id starts
-and ends with a letter or digit, uses only letters, digits, `_`, `.` and `-`, is not a
-Windows device name (`CON`, `NUL`, `COM1`, ...), and is not the id of a Magnetar core
+and ends with a letter or digit, uses only letters, digits, `_`, `.` and `-`, doesn't end
+in `.dll`, is not a Windows device name (`CON`, `NUL`, `COM1`, ...), and is not the id of a Magnetar core
 plugin (`linux-compat`, `dotnet-compat`, `error-reporting`), of the Quasar Agent, or of a
 plugin a cluster supplies itself (`direct-transport`, `cluster-node`, `cluster-wa`,
 Concealment). `files` lists every file in the folder by its `/`-separated relative path.
@@ -238,9 +238,10 @@ loads as a plugin of its own, a `source-metadata.xml`, or a symbolic link.
   with "More than one plugin hub lists ...". A dev folder with the same id overrides the
   prebuilt plugin, as it overrides a hub plugin.
 - What the pins cover: Quasar checks every listed file when it stages the plugin, and
-  nothing checks the copies again on a regular server. In a cluster export Magnetar
-  checks `AssemblySha256`, which covers only `<id>.dll`; the frozen snapshot then pins
-  every file of the exported bundle.
+  nothing checks the copies again on a regular server. Magnetar's `AssemblySha256` covers
+  only `<id>.dll`. A cluster export must ship exactly the listed files with the listed
+  hashes, apart from the manifest Magnetar rewrites and the `source-metadata.xml` it adds,
+  and the frozen snapshot then pins every file of the bundle.
 - Listing a plugin trusts its code on the Quasar machine too: cluster setup and staging
   run Magnetar's managed preparation there, which loads the plugin to read its
   configuration types.

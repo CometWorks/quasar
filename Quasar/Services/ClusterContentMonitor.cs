@@ -6,7 +6,8 @@ using Quasar.Services.Updates;
 
 namespace Quasar.Services;
 
-// A plugin built from source pins its repository and commit; a prebuilt plugin pins only the SHA-256 of its assembly.
+// A plugin built from source pins its repository and commit. A prebuilt plugin pins only the SHA-256 of its assembly:
+// its Repository and Commit are empty.
 public sealed record ClusterPluginPin(string Id, string Name, string Repository, string Commit, string? AssemblySha256 = null);
 public sealed record ClusterContentItem(string Kind, string Id, string Name, string? PinnedVersion,
     string? BaselineVersion, string? LatestVersion, DateTimeOffset? ObservedAt, string? Error, string? DetailsUrl)
