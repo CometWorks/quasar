@@ -23,9 +23,7 @@ CONSTANTS
     MaxClusterUpdates,  \* cluster updates (deploys), each storing a backup in its stop
     QuasarUsesLease,    \* quasar#394: Quasar holds the lease while it backs up
     UpdaterUsesLease,   \* quasar#394: the updater takes the lease before it stops Quasar
-    StoredRelease,      \* quasar#394 + cluster#67: only a stored backup moves backupAt
-    FixStopIntent,      \* SE-2415: the run records its stop before it sets the goal Off
-    FixMissedStop       \* SE-2416: a counted-down stop missed by over 5 minutes is skipped
+    StoredRelease       \* quasar#394 + cluster#67: only a stored backup moves backupAt
 
 VARIABLES
     qUp,                \* the Quasar process
@@ -40,7 +38,8 @@ VARIABLES
     run,                \* restart-schedules.json: "none" "countdown" "stopping" "waiting" "starting"
     mid,                \* in memory: the goal is Off, the run's Stopping phase is not saved yet
     holdOut,            \* this run's wait for a running backup ran out
-    missed,             \* Quasar was down from the countdown until over 5 minutes past the stop
+    missed,             \* Quasar was down from the countdown until past the stop's grace: 5 minutes
+                        \* after the stop time, or after the 10 minute hold when a backup held it
     recent,             \* the newest backup is a cluster update's, less than an hour old
     \* history
     stored,             \* verified backups stored
@@ -197,7 +196,8 @@ HoldExpires ==
     /\ UNCHANGED <<recent, clUpdates, core, cl, run, mid, missed, owed, lateStop,
                    backups, updates, failures, expiries, qCrashes, runs, uncleans, outages>>
 
-\* Quasar is down from the countdown until more than MissedStopGrace past the stop time
+\* Quasar is down from the countdown until the stop's grace is over (MissedStopGrace past the stop
+\* time, or past the HoldLimit when a backup held the stop: RestartRun.HeldUtc)
 LongOutage ==
     /\ ~qUp /\ run = "countdown" /\ ~missed /\ outages < MaxLongOutages
     /\ outages' = outages + 1 /\ missed' = TRUE
@@ -205,16 +205,16 @@ LongOutage ==
                    backups, updates, failures, expiries, qCrashes, runs, holdExpiries, uncleans>>
 
 \* CountDownAsync at the stop time: the stop message, then target.StopAsync (goal Off), then
-\* Save(Phase = Stopping). The code sets the goal first; a crash between the two leaves the
-\* goal Off under a run that still says Countdown (mid).
+\* Save(Phase = Stopping). The goal comes first; a crash between the two leaves the goal Off
+\* under a run that still says Countdown (mid), which SchedAdopt picks up.
+\* A stop whose grace is over is skipped instead, as a stop that had not begun (SE-2416).
 SchedStop ==
     /\ qUp /\ run = "countdown" /\ ~mid /\ cl = "running"
     /\ backup = "running" => holdOut
-    /\ IF missed /\ FixMissedStop
-       THEN run' = "none" /\ UNCHANGED <<recent, clUpdates, cl, mid, owed, lateStop>>
+    /\ IF missed
+       THEN run' = "none" /\ UNCHANGED <<clUpdates, cl, mid, owed, lateStop>>
        ELSE /\ cl' = "stopping" /\ owed' = TRUE /\ lateStop' = (lateStop \/ missed)
-            /\ IF FixStopIntent THEN run' = "stopping" /\ mid' = FALSE
-                                ELSE run' = run /\ mid' = TRUE
+            /\ run' = run /\ mid' = TRUE /\ UNCHANGED clUpdates
     /\ UNCHANGED <<recent, core, holdOut, missed, cnt>>
 
 SchedStopSaved ==
@@ -222,10 +222,14 @@ SchedStopSaved ==
     /\ run' = "stopping" /\ mid' = FALSE
     /\ UNCHANGED <<recent, core, cl, holdOut, missed, owed, lateStop, cnt>>
 
-\* CountDownAsync: "Called off: it is not running". The run ends and nothing starts the cluster.
-SchedCalledOff ==
-    /\ qUp /\ run = "countdown" /\ ~mid /\ cl # "running"
-    /\ run' = "none"
+\* CountDownAsync, its first check (SE-2415): at or past the stop time the goal is already Off,
+\* so the stop is the run's own. It saves the Stopping phase and starts the cluster later.
+\* Before the grace check, so a run that stopped the cluster keeps it however late Quasar is back.
+\* Here only the run's own stop turns the goal Off during a countdown; an admin's stop before the
+\* stop time ("Called off: it is not running") is left out.
+SchedAdopt ==
+    /\ qUp /\ run = "countdown" /\ ~mid /\ cl \in {"stopping", "stopped", "failed"}
+    /\ run' = "stopping"
     /\ UNCHANGED <<recent, core, cl, mid, holdOut, missed, owed, lateStop, cnt>>
 
 \* The cluster drains and saves, and Quasar's reconciler records the clean-Down proof
@@ -275,7 +279,7 @@ SchedDone ==
     /\ UNCHANGED <<recent, core, cl, mid, holdOut, missed, owed, lateStop, cnt>>
 
 Sched ==
-    \/ SchedBegin \/ HoldExpires \/ LongOutage \/ SchedStop \/ SchedStopSaved \/ SchedCalledOff
+    \/ SchedBegin \/ HoldExpires \/ LongOutage \/ SchedStop \/ SchedStopSaved \/ SchedAdopt
     \/ ClusterStopped \/ ClusterStopUnclean \/ SchedSeesStopped \/ SchedSeesFailed
     \/ SchedStart \/ ClusterServing \/ SchedDone
 
@@ -313,7 +317,7 @@ FairSpec ==
     /\ WF_vars(BackupStart) /\ WF_vars(BackupStore)
     /\ WF_vars(UpdAcquire \/ UpdWaitExpired) /\ WF_vars(UpdStop) /\ WF_vars(UpdStart)
     /\ WF_vars(UpdHealthy) /\ WF_vars(QuasarRestart)
-    /\ WF_vars(SchedStop) /\ WF_vars(SchedStopSaved) /\ WF_vars(SchedCalledOff)
+    /\ WF_vars(SchedStop) /\ WF_vars(SchedStopSaved) /\ WF_vars(SchedAdopt)
     /\ WF_vars(ClusterStopped) /\ WF_vars(SchedSeesStopped) /\ WF_vars(SchedSeesFailed)
     /\ WF_vars(SchedStart) /\ WF_vars(ClusterServing) /\ WF_vars(SchedDone)
 
