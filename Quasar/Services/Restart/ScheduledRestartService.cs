@@ -339,6 +339,23 @@ public sealed class ScheduledRestartService : BackgroundService
             );
             return;
         }
+        // A stop missed while Quasar was down is skipped, as one that had not begun (SE-2416). A backup may hold it
+        // up to HoldLimit; the grace counts from there. Before the state check: right after a Quasar restart the
+        // cluster reads Starting until the reconciler has caught up.
+        var late = now - run.StopAtUtc;
+        if (late > (run.HeldUtc is null ? TimeSpan.Zero : HoldLimit) + MissedStopGrace)
+        {
+            if (run.Reminded.Count > 0 && state == RestartTargetState.Running)
+                await SayAsync(entry, target, CalledOffMessage, token);
+            End(
+                entry,
+                run,
+                now,
+                false,
+                $"Skipped: the stop time passed {FormatSpan(late)} ago, such as while Quasar was down."
+            );
+            return;
+        }
         if (!schedule.Enabled)
         {
             await CallOffAsync(entry, run, target, now, "the schedule was turned off", token);
@@ -377,22 +394,6 @@ public sealed class ScheduledRestartService : BackgroundService
                 await SayAsync(entry, target, text, token)
                 ?? $"Reminded the players {due.Min():0.##} min before.";
             Save(entry, run);
-            return;
-        }
-        // A stop missed while Quasar was down is skipped, as one that had not begun (SE-2416). A backup may hold it
-        // up to HoldLimit; the grace counts from there.
-        var late = now - run.StopAtUtc;
-        if (late > (run.HeldUtc is null ? TimeSpan.Zero : HoldLimit) + MissedStopGrace)
-        {
-            if (run.Reminded.Count > 0)
-                await SayAsync(entry, target, CalledOffMessage, token);
-            End(
-                entry,
-                run,
-                now,
-                false,
-                $"Skipped: the stop time passed {FormatSpan(late)} ago, such as while Quasar was down."
-            );
             return;
         }
         if (target.Hold is { } hold && late < HoldLimit)

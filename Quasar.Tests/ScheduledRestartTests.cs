@@ -407,6 +407,34 @@ public sealed class ScheduledRestartTests : IDisposable
         Assert.StartsWith("Skipped: the stop time passed 10 min ago", entry.LastResult!.Message);
     }
 
+    // SE-2416: right after a Quasar restart the cluster reads Starting until the reconciler has caught up.
+    [Fact]
+    public async Task AMissedStopIsSkippedWhileTheClusterStillReadsStartingAfterAQuasarRestart()
+    {
+        var (_, service) = Create(Octahedron());
+        await RunAsync(service, Utc(2, 45), Utc(2, 51));
+
+        var reopened = new RestartScheduleStore(_path);
+        var restarted = Service(reopened);
+        _target.State = RestartTargetState.Starting;
+        await RunAsync(
+            restarted,
+            Utc(3, 5),
+            Utc(3, 10),
+            now =>
+            {
+                if (now == Utc(3, 5, 10))
+                    _target.State = RestartTargetState.Running;
+            }
+        );
+
+        Assert.Empty(_target.Stops);
+        Assert.StartsWith(
+            "Skipped: the stop time passed 10 min ago",
+            reopened.Get(RestartTargetKind.Cluster, "octahedron-test")!.LastResult!.Message
+        );
+    }
+
     // SE-2416: back within the 5 minute grace, the stop still goes ahead.
     [Fact]
     public async Task AStopMissedByLessThanTheGraceStillRuns()
