@@ -131,6 +131,37 @@ public sealed class ClusterReconciler : BackgroundService
         HostContract.HostStatus host = (await _hostClient.GetStatusAsync(cluster, cancellationToken)).Data;
         HostContract.GatewayStatus? current = host.Gateways?.FirstOrDefault(gateway =>
             string.Equals(gateway.ClusterId, cluster.UniqueName, StringComparison.OrdinalIgnoreCase));
+        // SE-2420: the Host runs the Gateway on another bundle than the catalog names, after a Gateway swap whose end
+        // Quasar did not see (it stopped, the request was cancelled, a Host call failed). Applying the catalog's spec
+        // over it gets running_spec_mismatch on every pass, and Off refuses to stop it.
+        if (cluster.ActiveDeployment is not null && current is { ProcessId: not null }
+            && (current.Observed == HostContract.GatewayObservedState.Running
+                    && !MatchesSpec(current, on with { StartGeneration = current.StartGeneration })
+                || current is { Observed: HostContract.GatewayObservedState.Failed, Failure: "running_spec_mismatch" })
+            && await AdoptLiveGatewayAsync(cluster, on, cancellationToken) is { } adopted)
+        {
+            Set(cluster, ClusterReconcileState.Converging, HostContract.GatewayObservedState.Running, null,
+                "gateway_swap_adopted", adopted);
+            return;
+        }
+        // SE-2420: a swapped bundle that the Registry no longer admits (a Gateway restart on the deployment's own bundle
+        // cleared its authorization) refuses every launch of this generation. The active bundle is admitted by all.
+        if (cluster.GoalState == DedicatedServerGoalState.On
+            && cluster.ActiveDeployment is { } deployment && on.ConfigRevision != deployment.Revision
+            && current is { Observed: HostContract.GatewayObservedState.Failed, Output: { } output }
+            && output.Any(line => line.Contains(StartGenerationRefusal, StringComparison.Ordinal))
+            && ClusterGatewaySwapService.SpecFor(cluster, on, deployment.Revision) is { } fallback)
+        {
+            await _catalog.RecordGatewaySwapAsync(cluster.UniqueName, fallback,
+                cluster.Roll is { Components: ["gateway"] } ? null : cluster.Roll, cancellationToken);
+            await _hostClient.ApplyGatewayAsync(cluster, fallback, cancellationToken);
+            _logger.LogWarning("Cluster {Cluster}: the Gateway on {Revision} cannot start this generation; back on {Active}",
+                cluster.UniqueName, on.ConfigRevision, deployment.Revision);
+            Set(cluster, ClusterReconcileState.Converging, HostContract.GatewayObservedState.Failed, null,
+                "gateway_swap_fallback", $"The Gateway on {on.ConfigRevision} cannot start this generation any more; "
+                + $"it starts on the active deployment {deployment.Revision}.");
+            return;
+        }
         if (cluster.GoalState == DedicatedServerGoalState.Off
             && (current is null || current.Observed == HostContract.GatewayObservedState.Missing))
         {
@@ -377,6 +408,44 @@ public sealed class ClusterReconciler : BackgroundService
             $"The Gateway did not stay up ({failure}) and no node runs, so the Host stopped respawning it; explicit recovery is required.",
             current.Output);
         return true;
+    }
+
+    /// <summary>What a Gateway prints when its start generation began on another deployment revision (exit 3).</summary>
+    internal const string StartGenerationRefusal = "A start generation cannot change deployment inputs.";
+
+    /// <summary>SE-2420: the Gateway's own word on the bundle it runs (the revision a swap authorized, else the
+    /// deployment's). When that is the active deployment or the roll candidate, the Host takes its spec (the live
+    /// process matches it, so nothing starts) and the catalog records it. Null when the Gateway cannot say, a swap is
+    /// running, or it names another bundle.</summary>
+    private async Task<string?> AdoptLiveGatewayAsync(ClusterDefinition cluster, HostContract.GatewaySpec on,
+        CancellationToken cancellationToken)
+    {
+        Admin.GatewaySwapStatus swap;
+        try
+        {
+            swap = (await _gatewayClient.GetGatewaySwapAsync(cluster, cancellationToken)).Data;
+        }
+        catch (Exception exception) when (exception is ClusterGatewayException or HttpRequestException)
+        {
+            return null;
+        }
+        if (swap.Running
+            || ClusterGatewaySwapService.SpecFor(cluster, on, swap.GatewayRevision ?? swap.DeploymentRevision) is not { } live)
+            return null;
+        bool active = live.ConfigRevision == cluster.ActiveDeployment!.Revision;
+        // A swap of the Gateway alone onto the active bundle is its rollback; a roll of the whole package keeps its nodes.
+        ClusterRoll? roll = active && cluster.Roll is { Components: ["gateway"] } ? null : cluster.Roll;
+        if (!active && roll is null)
+            return null;
+        var applied = (await _hostClient.ApplyGatewayAsync(cluster, live, cancellationToken)).Data;
+        if (applied.Observed != HostContract.GatewayObservedState.Running || !MatchesSpec(applied, live))
+            return null;
+        if (live.ConfigRevision == on.ConfigRevision && live.BundleManifestSha256 == on.BundleManifestSha256)
+            return "The Host's Gateway spec is the catalog's again; the Gateway kept running on it.";
+        await _catalog.RecordGatewaySwapAsync(cluster.UniqueName, live, roll, cancellationToken);
+        _logger.LogWarning("Cluster {Cluster}: recorded the Gateway on {Revision}; a Gateway swap ended without Quasar",
+            cluster.UniqueName, live.ConfigRevision);
+        return $"Recorded the Gateway on {live.ConfigRevision}: a Gateway swap ended while Quasar was not following it.";
     }
 
     private async Task<HostContract.GatewayStatus> EnsureGatewayRunningAsync(ClusterDefinition cluster,
