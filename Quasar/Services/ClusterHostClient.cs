@@ -112,6 +112,12 @@ public sealed partial class ClusterHostClient
             HostContract.HostProtocol.RoutePrefix + "/roll-candidates/" + Uri.EscapeDataString(request.ClusterId), request, token,
             longRunning: true);
 
+    /// <summary>SE-2097: the Host makes the confirmed roll candidate its active bundle.</summary>
+    public Task<HostContract.HostEnvelope<HostContract.HostActiveDeployment>> PromoteRollCandidateAsync(
+        ClusterDefinition cluster, HostContract.HostRollPromotion request, CancellationToken token) =>
+        SendAsync<HostContract.HostActiveDeployment>(cluster, HttpMethod.Put,
+            HostContract.HostProtocol.RoutePrefix + "/roll-promotions/" + Uri.EscapeDataString(request.ClusterId), request, token);
+
     public Task<HostContract.HostEnvelope<HostContract.HostActiveDeployment>> ActivateDeploymentAsync(
         ClusterDefinition cluster, HostContract.HostDeploymentActivation request, CancellationToken cancellationToken) =>
         SendAsync<HostContract.HostActiveDeployment>(cluster, HttpMethod.Put,

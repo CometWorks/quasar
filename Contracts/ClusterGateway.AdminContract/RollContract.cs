@@ -4,14 +4,19 @@ namespace CometWorks.ClusterGateway.AdminContract.V1;
 /// on every Host next to the current one. Starting the same candidate again resumes an aborted round.</summary>
 public sealed record RollRequest(string Candidate);
 
-/// <summary>Stops the round where it is. A recycle already draining finishes; no new step starts.</summary>
+/// <summary>Stops the round where it is. A recycle already draining finishes; no new step starts. SE-2097: the same
+/// body says why for <c>POST /admin/v1/roll/rollback</c>.</summary>
 public sealed record RollAbortRequest(string Reason);
 
+/// <summary>SE-2097 adds <see cref="RolledBack"/> (every regular node back on the deployment's revision, the candidate
+/// no longer admitted) and <see cref="Confirmed"/> (the candidate became the deployment's revision).</summary>
 public enum RollState
 {
     Rolling,
     Rolled,
     Aborted,
+    RolledBack,
+    Confirmed,
 }
 
 /// <summary>One step of a round: <c>spare</c> restarts a hot spare on the candidate, <c>recycle</c> drains a serving
@@ -38,6 +43,8 @@ public sealed record RollSlot(
     string? Running
 );
 
+/// <summary><paramref name="Back"/>: the round rolls (or rolled) back onto <paramref name="Current"/> (SE-2097).
+/// <paramref name="From"/>: once Confirmed, the revision the deployment had before.</summary>
 public sealed record RollStatus(
     string Current,
     string? Candidate,
@@ -48,5 +55,7 @@ public sealed record RollStatus(
     RollStep? Step,
     string? AbortReason,
     RollGate[] LastGates,
-    RollSlot[] Slots
+    RollSlot[] Slots,
+    bool Back = false,
+    string? From = null
 );

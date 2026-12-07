@@ -106,6 +106,55 @@ internal sealed class DeploymentActivation(string stateDirectory, string hostId,
         return active;
     }
 
+    /// <summary>SE-2097: promotes the staged roll candidate to the active bundle, without stopping anything: a live
+    /// process keeps the bundle it was launched from, a new one spawns from the bundle its plan names. The Gateway
+    /// spec stays as it is (a roll never carries the Gateway; the Host keeps taking it until the Gateway stops, and
+    /// Quasar starts the next one on the promoted bundle). The activation record follows, so the next full-stop
+    /// activation fences against the promoted bundle.</summary>
+    internal async Task<HostContract.HostActiveDeployment> PromoteCandidateAsync(HostContract.HostRollPromotion request,
+        SemaphoreSlim gate, CancellationToken token)
+    {
+        await gate.WaitAsync(token);
+        try
+        {
+            var attachment = attachments.GetAll().SingleOrDefault(a => a.ClusterId == request.ClusterId)
+                ?? throw new InvalidOperationException("The cluster is not attached to this Host.");
+            bool promoted = attachment.CandidateBundleManifestSha256 is null
+                && string.Equals(attachment.BundleManifestSha256, request.CandidateBundleManifestSha256, StringComparison.OrdinalIgnoreCase);
+            if (!promoted)
+            {
+                if (attachment.BundleManifestSha256 != request.ExpectedBundleManifestSha256)
+                    throw new InvalidOperationException("Active deployment changed; refresh before promoting the roll candidate.");
+                if (attachment.CandidateBundleManifestPath is null || !string.Equals(attachment.CandidateBundleManifestSha256,
+                        request.CandidateBundleManifestSha256, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("This roll candidate is not staged on this Host.");
+                ExecutionBundle.ReadManifest(attachment.CandidateBundleManifestPath, attachment.CandidateBundleManifestSha256!);
+                attachment = attachment with
+                {
+                    BundleManifestPath = attachment.CandidateBundleManifestPath,
+                    BundleManifestSha256 = attachment.CandidateBundleManifestSha256,
+                    CandidateBundleManifestPath = null,
+                    CandidateBundleManifestSha256 = null,
+                };
+            }
+            var manifest = ExecutionBundle.ReadManifest(attachment.BundleManifestPath!, attachment.BundleManifestSha256!);
+            var active = new HostContract.HostActiveDeployment(request.ClusterId, manifest.Revision,
+                attachment.BundleManifestSha256!, attachment,
+                gateways.GetAll().SingleOrDefault(spec => spec.ClusterId == request.ClusterId), manifest.RequiredHosts);
+            if (!promoted)
+            {
+                attachments.Apply(attachment);
+                Console.WriteLine($"Cluster {request.ClusterId}: roll candidate {manifest.Revision} is the active bundle now");
+            }
+            // Also on a replay, in case the Host stopped between the two writes.
+            string path = Path.Combine(DirectoryPath, ExecutionBundle.Hash(Encoding.UTF8.GetBytes(request.ClusterId)) + ".json");
+            if (Read(path) is { Applied: true } previous && previous.Deployment.BundleManifestSha256 != active.BundleManifestSha256)
+                Write(path, previous with { Deployment = active });
+            return active;
+        }
+        finally { gate.Release(); }
+    }
+
     /// <summary>SE-2095: stages a roll candidate next to the active bundle (or previews it, or clears it with null
     /// candidate fields). The candidate's files are verified and classified (<see cref="RollCandidates"/>); staging
     /// refuses a candidate a roll cannot carry. Clearing refuses while a node runs from the candidate.</summary>

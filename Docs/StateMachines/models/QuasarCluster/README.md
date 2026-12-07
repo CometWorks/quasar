@@ -15,10 +15,11 @@ region's link loss in RegionLinkLoss (SE-2321). A standalone server under Quasar
 [QuasarLifecycle](../QuasarLifecycle/README.md), Quasar's own update is
 [QuasarUpdate](../QuasarUpdate/README.md).
 
-On `main` the model finds five defects, three of them in the code merged since 2026-12-05 (the
-Gateway swap and the standby World Authority), and on the multi-region branch (SE-2198) one more;
-see [Findings](#findings). With the six fixes switched on every property holds, also with a region
-host that is unreachable during a start, a stop, an update and a swap.
+On `main` the model finds three defects, one of them in the code merged since 2026-12-05 (the
+standby World Authority), and on the multi-region branch (SE-2198) one more; see
+[Findings](#findings). Two more, SE-2420 and SE-2421 in the Gateway swap, are fixed on `main`. With
+the four other fixes switched on every property holds, also with a region host that is unreachable
+during a start, a stop, an update and a swap.
 
 ## The contract as built
 
@@ -88,8 +89,8 @@ Where the documents and the code differ, the model follows the code (quasar `mai
 | ClusterLifecycle.md: Stopping goes to Recovery required when "the shutdown left unsaved state or could not be verified" | Also a stopped, proven cluster goes there after Start and Stop in quick succession ([SE-2368](https://tasks.cometworks.se/tasks/SE-2368)) |
 | MultiRegion.md §13: relays stop once the cluster is Down, before the Gateway | Attempted in that order, but a relay that cannot be reached does not hold the stop ([SE-2369](https://tasks.cometworks.se/tasks/SE-2369)) |
 | MultiRegion.md §13: a relay can be updated on its own | No such path; a relay changes only with the stopped-fleet activation |
-| cluster GatewaySwap.md: when the new build does not come up, the supervisor starts the old build again | The Host starts what its spec names. It goes back only when Quasar puts the old spec back and no process of the new one lives; a swap that Quasar does not see end is never recorded ([SE-2420](https://tasks.cometworks.se/tasks/SE-2420)) |
-| GatewaySwap.md: a full-stop update starts a new generation, which clears `GatewayRevision` | So does every Start, machine restart and recovery, and that generation starts from the candidate bundle the swap left in the Gateway spec ([SE-2421](https://tasks.cometworks.se/tasks/SE-2421)) |
+| cluster GatewaySwap.md: when the new build does not come up, the supervisor starts the old build again | The Host starts what its spec names. It goes back only when Quasar puts the old spec back and no process of the new one lives. A swap that Quasar does not see end is recorded by the next reconcile pass ([SE-2420](https://tasks.cometworks.se/tasks/SE-2420)) |
+| GatewaySwap.md: a full-stop update starts a new generation, which clears `GatewayRevision` | So does every Start, machine restart and recovery. That generation starts from the active deployment's bundle and ends the roll ([SE-2421](https://tasks.cometworks.se/tasks/SE-2421), `ClusterCatalog.StartNewGeneration`) |
 | cluster ManagedDeployment.md: when the cluster stops, the Gateway answers the standby's next poll with `Stop` | Only a Gateway that still runs answers. A parked standby asks a missing Gateway forever ([SE-2422](https://tasks.cometworks.se/tasks/SE-2422)) |
 | cluster `ShutdownRequest.ForceAfterSeconds` | Ignored by the Gateway. The drain deadline is `GraceSeconds`, the request fails 30 s later and the phase stays Draining until `CompleteStrandedShutdown` |
 
@@ -142,8 +143,8 @@ Where the documents and the code differ, the model follows the code (quasar `mai
 | `RcRebind` | Proposed fix of SE-2368 | |
 | `SwapBegin`, `SwapAsk`, `SwapRecord`, `SwapGiveUp` | Gateway swap on Quasar's side, under the lifecycle gate: stage the candidate and give the Host the target spec; ask the Gateway; record the new spec once the target serves; put the old spec back when it does not | `ClusterGatewaySwapService.SwapCoreAsync`, `StageRollCandidateAsync`, `RecordGatewaySwapAsync` |
 | `GwSwapExit`, `GwSwapFail` | The Gateway authorizes the target revision and exits, or fails before the hand-over and thaws. `HostSpawnGateway` then starts the bundle of the Host's spec | `RunGatewaySwap`, `AuthorizeGatewayRevision`, `GatewayActualizer.ReconcileCoreAsync` |
-| `SwapLost` | The swap operation ends without settling: a failed Host call or a cancelled request, or `StartLimit` with the target alive | the wait loop of `SwapCoreAsync` |
-| `RcAdoptSwap`, `RcRestoreSpec`, `RcFallback` | Proposed fix of SE-2420 | |
+| `SwapLost` | The swap operation ends without settling: a failed Host call or a cancelled request, or `StartLimit` with the target alive, which records the target instead of putting the old spec back | the wait loop of `SwapCoreAsync` |
+| `RcAdoptSwap`, `RcRestoreSpec`, `RcFallback` | A pass records the bundle of a live Gateway the Registry admits (`GatewaySwapStatus.GatewayRevision`, else its deployment's), or puts the catalog's spec back when that is what runs; a candidate that refuses every launch of its generation (exit 3, "A start generation cannot change deployment inputs") falls back to the active bundle. The code restores the spec under either goal; under goal On `RcApplyOn` does the same in the model | `ClusterReconciler.AdoptLiveGatewayAsync`, the fallback in `ReconcileAsync`, `ClusterGatewaySwapService.SpecFor` |
 | `StandbyLaunch`, `StandbyStop` | The Host launches the standby slot, which parks; a draining or Down Gateway tells it to end | `NodeActualizer.ReconcileSlotAsync`, `WaitAsStandby`, `StandbyStops` |
 | `StandbyGiveUp` | Proposed fix of SE-2422 | |
 | `OpStart`, `OpStop`, `OpRecover`, `OpRecoverGateway` | The operator. The daily restart (SE-2377) is `OpStop` and, once the cluster is proven stopped, `OpStart`: it goes through the same goal writes and `CanStartAsync` | `ClusterCommandService.SetGoalAsync`, `CanStartFromHostState`, `RecoverClusterAsync`, `StopFencedAsync`, `RecoverGatewayAsync`; `RestartTargets.ClusterTarget` |
@@ -208,8 +209,8 @@ the next thing to add.
 | `FixKeepEvidence` | `FALSE` | `TRUE`: proposed fix of [SE-2368](https://tasks.cometworks.se/tasks/SE-2368). The generation and fence of the last proven stop are kept across goal changes; under goal Off a Host that still shows exactly that stopped Gateway is the evidence again |
 | `FixRelayStop` | `FALSE` | `TRUE`: proposed fix of [SE-2369](https://tasks.cometworks.se/tasks/SE-2369). A stop writes its evidence and completes only when the relay host confirmed Off |
 | `FixRelayGate` | `FALSE` | `TRUE`: proposed fix of SE-2369, second part. An operator relay start checks goal, journal, gate and pending activation when it takes effect |
-| `FixSwapAdopt` | `FALSE` | `TRUE`: proposed fix of [SE-2420](https://tasks.cometworks.se/tasks/SE-2420). A pass that finds a live Gateway of this generation on another bundle than the catalog names, admitted by the Registry, records that bundle (`RcAdoptSwap`). Under goal Off the catalog's spec is put back on a Host that holds a swap's target spec over the catalog's Gateway (`RcRestoreSpec`). A swapped bundle that the Registry no longer admits falls back to the active one (`RcFallback`). `StartLimit` does not put the old spec back over a live target |
-| `FixSwapStart` | `FALSE` | `TRUE`: proposed fix of [SE-2421](https://tasks.cometworks.se/tasks/SE-2421). A new start generation starts from the active deployment's bundle, and the fenced stop of the previous generation matches its Gateway by generation |
+| `FixSwapAdopt` | `TRUE` | `FALSE`: before the fix of [SE-2420](https://tasks.cometworks.se/tasks/SE-2420). Every configuration sets it `TRUE`. A pass that finds a live Gateway of this generation on another bundle than the catalog names, admitted by the Registry, records that bundle (`RcAdoptSwap`). Under goal Off the catalog's spec is put back on a Host that holds a swap's target spec over the catalog's Gateway (`RcRestoreSpec`). A swapped bundle that the Registry no longer admits falls back to the active one (`RcFallback`). `StartLimit` does not put the old spec back over a live target |
+| `FixSwapStart` | `TRUE` | `FALSE`: before the fix of [SE-2421](https://tasks.cometworks.se/tasks/SE-2421), a new start generation kept the bundle in the Gateway spec. With the fix it starts from the active deployment's bundle (`ClusterCatalog.StartNewGeneration`); a prior generation that still runs on the swapped bundle does not match the new spec and is stopped like any other (`PriorMatch`). Every configuration sets it `TRUE` |
 | `FixStandbyGiveUp` | `FALSE` | `TRUE`: proposed fix of [SE-2422](https://tasks.cometworks.se/tasks/SE-2422). A parked standby ends when no Gateway answers it |
 
 ## Properties
@@ -225,12 +226,12 @@ the next thing to add.
 | S7 | `NoMixedProcesses` | Without manual Host actions no node process of another revision than the Gateway host's bundle runs at all |
 | S8 | `EvidenceKept` | A proven stopped cluster whose Gateway was not started since is not sent to recovery by an Off goal |
 | S9 | `NoStalledActivation` | No activation stays pending with the Gateway running and nothing at work on it. Does not hold, [SE-2370](https://tasks.cometworks.se/tasks/SE-2370) |
-| S10 | `DeploymentOnHostBundle` | A generation the Gateway starts names the revision its Host launches the nodes from. Does not hold, [SE-2421](https://tasks.cometworks.se/tasks/SE-2421) |
+| S10 | `DeploymentOnHostBundle` | A generation the Gateway starts names the revision its Host launches the nodes from. Held only with the fix of [SE-2421](https://tasks.cometworks.se/tasks/SE-2421) |
 | L1 | `OnConverges` | Goal On reaches Serving |
 | L2 | `OffConverges` | Goal Off reaches a stopped Gateway with evidence |
 | L3 | `UpdateEnds` | An update ends |
 | L4 | `ServesWithoutQuasar` | With Quasar gone for good, a cluster wanted on its Host returns to Serving with every node after a Gateway or node crash |
-| L5 | `SwapSettles` | A Gateway on another bundle than the catalog names does not stay that way. Does not hold, [SE-2420](https://tasks.cometworks.se/tasks/SE-2420) |
+| L5 | `SwapSettles` | A Gateway on another bundle than the catalog names does not stay that way. Held only with the fix of [SE-2420](https://tasks.cometworks.se/tasks/SE-2420) |
 | L6 | `StandbyEnds` | A parked standby does not outlive a cluster whose Gateway is stopped. Does not hold, [SE-2422](https://tasks.cometworks.se/tasks/SE-2422) |
 
 That evidence is invalidated by a goal or spec change is how the model is built (`NewLife` in every
@@ -256,24 +257,24 @@ marked CI are the manual runs.
 | Configuration | Variant | Bounds | Checks | Result | States (generated, distinct) | Time |
 | --- | --- | --- | --- | --- | --- | --- |
 | `Main.cfg` (CI) | one host, `main` | 3, 1, 1, 1, 1, 1, 0, 1, 1, 0, 0 | 8 invariants | pass | 3,203,310, 1,194,428 | 5 s |
-| `MainEvidenceLost.cfg` (CI) | one host, `main` | 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 | EvidenceKept | violated, as expected | 142, 83 | 0 s |
+| `MainEvidenceLost.cfg` (CI) | one host, `main` | 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 | EvidenceKept | violated, as expected | 111, 69 | 0 s |
 | `Fixed.cfg` (CI) | one host, all fixes | 3, 1, 1, 1, 1, 1, 0, 1, 1, 0, 0 | 9 invariants | pass | 3,751,535, 1,408,368 | 7 s |
-| `FixedManual.cfg` (CI) | one host, all fixes | 3, 1, 0, 1, 1, 0, 0, 0, 0, 2, 0 | 6 invariants | pass | 3,005,536, 1,325,139 | 6 s |
+| `FixedManual.cfg` (CI) | one host, all fixes | 3, 1, 0, 1, 1, 0, 0, 0, 0, 2, 0 | 6 invariants | pass | 2,975,868, 1,325,139 | 6 s |
 | `MainOffStuck.cfg` (CI) | one host, `main` | 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 | OffConverges | violated, as expected | 142, 83 | 1 s |
 | `FixedLive.cfg` (CI) | one host, all fixes | 3, 1, 1, 0, 1, 0, 0, 1, 0, 0, 0 | OnConverges, OffConverges, UpdateEnds | pass | 157,899, 70,262 | 5 s |
-| `FixedLiveFailures.cfg` (CI) | one host, all fixes | 2, 1, 0, 1, 0, 1, 0, 0, 1, 1, 0 | OnConverges, OffConverges, UpdateEnds | pass | 209,377, 89,987 | 6 s |
+| `FixedLiveFailures.cfg` (CI) | one host, all fixes | 2, 1, 0, 1, 0, 1, 0, 0, 1, 1, 0 | OnConverges, OffConverges, UpdateEnds | pass | 208,295, 89,987 | 6 s |
 | `NoQuasar.cfg` (CI) | one host, `main` | 2, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0 | ServesWithoutQuasar | pass | 14,506, 5,534 | 2 s |
-| `MainActivationStalled.cfg` (CI) | one host, `main` | 1, 1, 1, 0, 1, 0, 0, 1, 0, 0, 0 | NoStalledActivation | violated, as expected | 9,943, 4,699 | 0 s |
+| `MainActivationStalled.cfg` (CI) | one host, `main` | 1, 1, 1, 0, 1, 0, 0, 1, 0, 0, 0 | NoStalledActivation | violated, as expected | 9,580, 4,525 | 0 s |
 | `RegionMain.cfg` (CI) | region host, `main` | 2, 1, 0, 0, 1, 0, 1, 1, 0, 0, 0 | 6 invariants | pass | 1,461,437, 438,545 | 4 s |
-| `RegionRelayLeft.cfg` (CI) | region host, `main` | 2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0 | StoppedMeansStopped | violated, as expected | 7,566, 2,560 | 1 s |
-| `RegionRelayStart.cfg` (CI) | region host, `main` | 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 | NoLaunchWhilePending | violated, as expected | 464, 236 | 0 s |
+| `RegionRelayLeft.cfg` (CI) | region host, `main` | 2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0 | StoppedMeansStopped | violated, as expected | 7,035, 2,394 | 1 s |
+| `RegionRelayStart.cfg` (CI) | region host, `main` | 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 | NoLaunchWhilePending | violated, as expected | 197, 118 | 0 s |
 | `RegionFixed.cfg` (CI) | region host, all fixes | 3, 1, 1, 0, 1, 0, 1, 1, 0, 0, 0 | 9 invariants | pass | 10,341,626, 2,737,605 | 14 s |
 | `RegionFixedLive.cfg` (CI) | region host, all fixes | 2, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0 | OnConverges, OffConverges, UpdateEnds | pass | 60,709, 18,365 | 3 s |
 | `RegionNoQuasar.cfg` (CI) | region host, `main` | 1, 0, 1, 0, 1, 1, 1, 0, 0, 0, 0 | ServesWithoutQuasar | pass | 24,349, 6,318 | 1 s |
 | `RegionMainLive.cfg` (CI) | region host, `FixKeepEvidence` | 2, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0 | OnConverges, OffConverges, UpdateEnds | pass | 85,759, 27,432 | 4 s |
-| `SwapMain.cfg` (CI) | one host, standby, `main` | 2, 0, 1, 0, 1, 0, 0, 1, 0, 0, 2 | 7 invariants | pass | 155,465, 61,663 | 1 s |
-| `MainSwapRestart.cfg` (CI) | one host, `main` | 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 | DeploymentOnHostBundle | violated, as expected | 1,273, 678 | 1 s |
-| `MainSwapLost.cfg` (CI) | one host, `main` | 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1 | SwapSettles | violated, as expected | 307, 145 | 0 s |
+| `SwapMain.cfg` (CI) | one host, standby, `main` | 2, 0, 1, 0, 1, 0, 0, 1, 0, 0, 2 | 7 invariants | pass | 161,259, 63,759 | 1 s |
+| `MainSwapRestart.cfg` (CI) | one host, `main` | 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 | DeploymentOnHostBundle | pass (violated before SE-2421) | 1,291, 689 | 1 s |
+| `MainSwapLost.cfg` (CI) | one host, `main` | 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1 | SwapSettles | pass (violated before SE-2420) | 307, 143 | 0 s |
 | `MainStandbyLeft.cfg` (CI) | one host, standby, `main` | 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 | StandbyEnds | violated, as expected | 336, 157 | 1 s |
 | `SwapFixed.cfg` (CI) | one host, standby, all fixes | 3, 1, 1, 0, 1, 0, 0, 1, 0, 0, 2 | 9 invariants | pass | 3,739,729, 1,369,636 | 7 s |
 | `SwapFixedLive.cfg` (CI) | one host, standby, all fixes | 2, 0, 1, 0, 1, 0, 0, 1, 0, 0, 2 | OnConverges, OffConverges, UpdateEnds, SwapSettles, StandbyEnds | pass | 173,167, 63,762 | 8 s |
@@ -288,7 +289,7 @@ marked CI are the manual runs.
 The runs that list a number of invariants check these:
 
 - `Main.cfg`: S1 to S7 and S10. `RegionMain.cfg`: the same without S2 and S4, which the branch
-  violates. `SwapMain.cfg`: S1 to S7; S10 is what `MainSwapRestart.cfg` shows violated.
+  violates. `SwapMain.cfg`: S1 to S7; `MainSwapRestart.cfg` checks S10 after a swap and a Start.
 - `Fixed.cfg`, `RegionFixed.cfg`, `SwapFixed.cfg`, `RegionSwapFixed.cfg` and the three large safety
   runs: S1 to S8 and S10.
 - `FixedManual.cfg`: S1, S2, S4, S6, S8, S10 (see the simplifications for S3 and S5 under manual
@@ -325,19 +326,21 @@ three are in the code merged on 2026-12-06.
   (`MainActivationStalled.cfg`, S9). An update with a backup gets out by its 30 minute timeout and
   revert.
 
-- **[SE-2420](https://tasks.cometworks.se/tasks/SE-2420), `main`.** The catalog learns of a
-  Gateway swap only at its very end. When Quasar stops during the swap, the request is cancelled, a
-  Host call in the wait loop fails, or `StartLimit` runs out with the target alive, the Gateway
-  still swaps and the catalog keeps the old bundle. The next pass applies the old spec, the Host
-  answers `running_spec_mismatch` and leaves the process, for good: goal On never converges, Stop
-  answers `gateway_recovery_required`, recovery refuses while nodes run (`MainSwapLost.cfg`, L5,
-  15 steps). A second swap, or killing the Gateway by hand, gets out.
-- **[SE-2421](https://tasks.cometworks.se/tasks/SE-2421), `main`.** A swap leaves the candidate
-  bundle in the Gateway spec, and every new start generation keeps it. After a Stop and Start, a
-  machine restart or a recovery, the Gateway starts the generation from the candidate, the
-  deployment revision becomes the candidate's, and the Hosts launch the nodes from the active
-  bundle: the Registry closes every node and refuses every executor report, and a recovery start
-  is refused outright (`MainSwapRestart.cfg`, S10, 22 steps). A full-stop update gets out.
+- **[SE-2420](https://tasks.cometworks.se/tasks/SE-2420), fixed.** The catalog learned of a
+  Gateway swap only at its very end. When Quasar stopped during the swap, the request was
+  cancelled, a Host call in the wait loop failed, or `StartLimit` ran out with the target alive, the
+  Gateway still swapped and the catalog kept the old bundle. The next pass applied the old spec, the
+  Host answered `running_spec_mismatch` and left the process, for good: goal On never converged,
+  Stop answered `gateway_recovery_required`, recovery refused while nodes ran (L5, 15 steps with
+  `FixSwapAdopt = FALSE`). Now the next pass records the bundle that runs; `MainSwapLost.cfg`
+  passes.
+- **[SE-2421](https://tasks.cometworks.se/tasks/SE-2421), fixed.** A swap left the candidate
+  bundle in the Gateway spec, and every new start generation kept it. After a Stop and Start, a
+  machine restart or a recovery, the Gateway started the generation from the candidate, the
+  deployment revision became the candidate's, and the Hosts launched the nodes from the active
+  bundle: the Registry closed every node and refused every executor report, and a recovery start
+  was refused outright (S10, 22 steps with `FixSwapStart = FALSE`). Now a new
+  generation starts from the active bundle; `MainSwapRestart.cfg` passes.
 - **[SE-2422](https://tasks.cometworks.se/tasks/SE-2422), cluster `main`.** A parked standby
   World Authority has no deadline, on the Host or in itself. If the Gateway is stopped before the
   standby asked it during the drain, the standby stays and the Host refuses the next activation
