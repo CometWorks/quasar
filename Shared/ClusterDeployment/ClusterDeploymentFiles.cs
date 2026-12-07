@@ -347,7 +347,7 @@ internal static partial class ClusterDeploymentFiles
         ["CLUSTER_EXTRA_PLUGINS"] = "", ["CLUSTER_HUB_PLUGINS"] = "",
     };
 
-    private static void ValidateRelative(string path)
+    internal static void ValidateRelative(string path)
     {
         if (Path.IsPathRooted(path) || path.Contains('\\') || path.Split('/').Any(x => x is "" or "." or ".."))
             throw new InvalidDataException("Deployment paths must be relative and stay inside their root.");
