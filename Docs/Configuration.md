@@ -2354,7 +2354,9 @@ RolledBack, the same call drops the candidate from every Host and the roll recor
 process still runs from it, such as the parked standby restarting, and the next call does it. Every step can be
 retried. A Gateway swapped onto the candidate (SE-2104) has to swap back before the rollback drops it. A roll that the
 Gateway swap recorded for a change that is the Gateway's alone (component `gateway`) rolled no nodes: confirm needs the
-Gateway on the candidate and asks the Gateway to take its revision without a round, and `gateway-swap-back` undoes it. `scripts/deploy-octahedron/deploy.py --online` in the workspace drives a whole online release with them.
+Gateway on the candidate and asks the Gateway to take its revision without a round, and `gateway-swap-back` undoes it. A roll ends with its start generation: after a Stop, a restart of the Host machine or a
+recovery, the cluster starts on the active deployment, the Gateway included, and the unconfirmed roll is dropped
+(SE-2421). `scripts/deploy-octahedron/deploy.py --online` in the workspace drives a whole online release with them.
 Fine-grained package, dependency, import and activation overrides share one flat
 **Advanced deployment tools** expansion panel.
 Staging checks the release's PluginSdk pin against a verified existing dependency
