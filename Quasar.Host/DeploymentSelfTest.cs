@@ -789,6 +789,71 @@ internal static class DeploymentSelfTest
                     && Quasar.ClusterDeployment.ClusterContentStore.ReferenceCount(mod) == 2,
                 "activating the restored deployment did not link the node's mods again"
             );
+
+            // SE-2097: a confirmed roll candidate becomes the active bundle without a stop, and the activation record
+            // follows it, so the next full-stop activation fences against the promoted bundle.
+            var promoted = Bundle("promoted");
+            attachments.Apply(
+                attachments.GetAll().Single() with
+                {
+                    CandidateBundleManifestPath = promoted.Path,
+                    CandidateBundleManifestSha256 = promoted.Hash,
+                }
+            );
+            var gate = new SemaphoreSlim(1, 1);
+            var promotion = new HostContract.HostRollPromotion(
+                "cluster",
+                restored.Hash,
+                promoted.Hash
+            );
+            AssertThrows(() =>
+                activation
+                    .PromoteCandidateAsync(
+                        promotion with
+                        {
+                            ExpectedBundleManifestSha256 = first.Hash,
+                        },
+                        gate,
+                        default
+                    )
+                    .GetAwaiter()
+                    .GetResult()
+            );
+            var active = activation
+                .PromoteCandidateAsync(promotion, gate, default)
+                .GetAwaiter()
+                .GetResult();
+            var attached = attachments.GetAll().Single();
+            Assert(
+                active.Revision == "promoted"
+                    && active.BundleManifestSha256 == promoted.Hash
+                    && attached.BundleManifestSha256 == promoted.Hash
+                    && attached.BundleManifestPath == promoted.Path
+                    && attached.CandidateBundleManifestSha256 is null,
+                "the promotion did not make the candidate the active bundle"
+            );
+            Assert(
+                activation
+                    .PromoteCandidateAsync(promotion, gate, default)
+                    .GetAwaiter()
+                    .GetResult()
+                    .BundleManifestSha256 == promoted.Hash,
+                "a replayed promotion did not answer the promoted bundle"
+            );
+            Assert(
+                activation
+                    .Apply(
+                        request with
+                        {
+                            ExpectedBundleManifestSha256 = promoted.Hash,
+                            BundleManifestPath = first.Path,
+                            BundleManifestSha256 = first.Hash,
+                        },
+                        preview: true
+                    )
+                    .Revision == "first",
+                "the next activation did not fence against the promoted bundle"
+            );
         }
         finally
         {

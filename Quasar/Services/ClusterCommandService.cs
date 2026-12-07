@@ -209,6 +209,8 @@ public sealed class ClusterCommandService
                         throw Invalid("invalid_incarnation", "Force removal requires an exact node and positive epoch.");
                     body = kill; break;
                 case "wa-move": route = "world-authority/move"; body = Read(new Admin.WorldAuthorityMoveRequest()); break;
+                // SE-2097: the World Authority swap onto the warm standby (SE-2096), a short global freeze.
+                case "wa-swap": route = "world-authority/swap"; body = Read(new Admin.WorldAuthoritySwapRequest()); break;
                 case "kick": route = "clients/" + PlayerTarget() + "/kick"; body = Read(new Admin.KickClientRequest()); break;
                 case "set-player-promotion":
                     method = "PUT"; route = "players/" + PlayerTarget() + "/promotion";

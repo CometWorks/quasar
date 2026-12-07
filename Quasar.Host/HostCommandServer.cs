@@ -495,7 +495,9 @@ internal sealed class HostCommandServer : IDisposable
             // An online snapshot copies for minutes; holding the gate would stop executor heartbeats of a live cluster.
             bool onlineCapture = OnlineCapture(context.Request)
                 // SE-2095: verifying a candidate bundle hashes it for minutes; staging takes the gate only to apply.
-                || context.Request.Url?.AbsolutePath.StartsWith(HostContract.HostProtocol.RoutePrefix + "/roll-candidates/", StringComparison.Ordinal) == true;
+                || context.Request.Url?.AbsolutePath.StartsWith(HostContract.HostProtocol.RoutePrefix + "/roll-candidates/", StringComparison.Ordinal) == true
+                // SE-2097: the promotion takes the gate itself.
+                || context.Request.Url?.AbsolutePath.StartsWith(HostContract.HostProtocol.RoutePrefix + "/roll-promotions/", StringComparison.Ordinal) == true;
             if (!collecting && !diagnostics)
                 storage = await Quasar.ClusterDeployment.ClusterStorageActivity.BeginAsync(cancellationToken);
             if (!preparing && !diagnostics && !collecting && !onlineCapture) { await _executionGate.WaitAsync(cancellationToken); entered = true; }
@@ -524,6 +526,16 @@ internal sealed class HostCommandServer : IDisposable
             context.Response.Close();
         }
     }
+
+    /// <summary>A managed cluster's Gateway runs its active bundle, or the staged roll candidate onto which a Gateway
+    /// swap moves it (SE-2104), or the bundle it already runs (<paramref name="current"/>): a confirmed roll promotes
+    /// the active bundle from under a live Gateway, which keeps its own until it stops (SE-2097).</summary>
+    internal static bool ManagedGatewaySpec(HostContract.HostAttachmentSpec attachment, HostContract.GatewaySpec? current,
+        HostContract.GatewaySpec spec) =>
+        spec.StartGeneration is { } generation && generation != Guid.Empty
+        && (spec.BundleManifestSha256 == attachment.BundleManifestSha256
+            || spec.BundleManifestSha256 == attachment.CandidateBundleManifestSha256
+            || spec.BundleManifestSha256 == current?.BundleManifestSha256);
 
     private async Task HandleAsync(HttpListenerContext context, CancellationToken cancellationToken)
     {
@@ -780,6 +792,16 @@ internal sealed class HostCommandServer : IDisposable
             await WriteAsync(context, 200, prepared, cancellationToken);
             return;
         }
+        string promotionPrefix = HostContract.HostProtocol.RoutePrefix + "/roll-promotions/";
+        if (context.Request.HttpMethod == "PUT" && path.StartsWith(promotionPrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            var request = await ReadJsonAsync<HostContract.HostRollPromotion>(context.Request, cancellationToken);
+            if (Uri.UnescapeDataString(path[promotionPrefix.Length..]) != request.ClusterId)
+                throw new ArgumentException("Route cluster ID does not match the roll promotion.");
+            await WriteAsync(context, 200, await _deployments.PromoteCandidateAsync(request, _executionGate, cancellationToken),
+                cancellationToken);
+            return;
+        }
         string rollPrefix = HostContract.HostProtocol.RoutePrefix + "/roll-candidates/";
         if (context.Request.HttpMethod is "PUT" or "POST" && path.StartsWith(rollPrefix, StringComparison.OrdinalIgnoreCase))
         {
@@ -823,12 +845,10 @@ internal sealed class HostCommandServer : IDisposable
                 context.Request, cancellationToken);
             if (!clusterId.Equals(spec.ClusterId, StringComparison.OrdinalIgnoreCase))
                 throw new ArgumentException("Route cluster ID does not match the Gateway spec body");
-            // SE-2104: or the staged roll candidate, onto which a Gateway swap moves it.
-            if (_deployments.IsManaged(clusterId)
-                && (spec.StartGeneration is null || spec.StartGeneration == Guid.Empty
-                    || _attachments.GetAll().Single(item => item.ClusterId == clusterId) is var attachment
-                        && attachment.BundleManifestSha256 != spec.BundleManifestSha256
-                        && attachment.CandidateBundleManifestSha256 != spec.BundleManifestSha256))
+            if (_deployments.IsManaged(clusterId) && !ManagedGatewaySpec(
+                    _attachments.GetAll().Single(item => item.ClusterId == clusterId),
+                    _gateways.GetAll().FirstOrDefault(item => item.ClusterId.Equals(clusterId, StringComparison.OrdinalIgnoreCase)),
+                    spec))
                 throw new InvalidOperationException("Gateway must use the active managed deployment or its staged candidate and a nonempty start generation.");
             _gatewayActualizer.RefuseOffOverLiveProcess(GatewaySpecStore.Validate(spec));
             spec = _gateways.Apply(spec);

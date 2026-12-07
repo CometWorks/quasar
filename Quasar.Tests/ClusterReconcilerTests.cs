@@ -1018,6 +1018,133 @@ public sealed class ClusterReconcilerTests : IDisposable
             reconciler.GetStatus("demo").State);
     }
 
+    /// <summary>SE-2420: a Host whose Gateway runs on <paramref name="running"/> (a spec or revision r2 on bundle
+    /// b). A PUT of the spec the process was launched with answers Running; any other answers running_spec_mismatch and
+    /// is remembered as the Host's desired spec, the way GatewayActualizer does.</summary>
+    private ContractHandler SwappedHost(GatewaySpec running, GatewaySpec desired, List<GatewaySpec> puts) =>
+        new((request, _) =>
+        {
+            if (request.Method == HttpMethod.Put)
+            {
+                desired = JsonSerializer.Deserialize<GatewaySpec>(
+                    request.Content!.ReadAsStringAsync().GetAwaiter().GetResult(), JsonOptions)!;
+                puts.Add(desired);
+            }
+            bool same = desired.ConfigRevision == running.ConfigRevision
+                && desired.BundleManifestSha256 == running.BundleManifestSha256;
+            var status = new GatewayStatus("demo", GatewayGoal.On,
+                same ? GatewayObservedState.Running : GatewayObservedState.Failed, desired.BundleManifestSha256,
+                desired.ConfigRevision, [.. desired.Ports], desired.RunRoot, 42, DateTimeOffset.UnixEpoch,
+                same ? null : "running_spec_mismatch");
+            return request.Method == HttpMethod.Put ? HostResponse(status) : HostResponse(Host([status]));
+        });
+
+    private static GatewaySpec Candidate() => Spec() with
+    {
+        BundleManifestPath = "/bundle2/manifest.json", BundleManifestSha256 = new string('b', 64), ConfigRevision = "r2",
+    };
+
+    private async Task RecordCandidateRollAsync(ClusterCatalog catalog, string component = "cluster") =>
+        await catalog.RecordRollAsync("demo", new ClusterRoll(Guid.NewGuid(), "r2", new("r1", "r2",
+            [new("host", "http://host.test", _tokenVariable, new HostDeploymentActivation("demo", new string('a', 64),
+                "/bundle2/manifest.json", new string('b', 64), "http://gateway.test", "token"))]),
+            [component], DateTimeOffset.UnixEpoch, "test"), default);
+
+    private static ContractHandler SwapGateway(string? gatewayRevision, Admin.ClusterPhase phase) =>
+        new((request, _) => request.RequestUri!.AbsolutePath.EndsWith("/gateway/swap")
+            ? GatewayResponse(new Admin.GatewaySwapStatus("instance-2", false, false, "r1", gatewayRevision, null))
+            : GatewayResponse(Status(phase)));
+
+    [Fact]
+    public async Task AGatewaySwapQuasarDidNotSeeEndIsRecordedInsteadOfAppliedOver()
+    {
+        // The model trace MainSwapLost: Quasar stopped during the swap, the Gateway swapped onto the candidate on its
+        // own, and the reconciler applied the old spec, which the Host refuses over the live process forever.
+        Environment.SetEnvironmentVariable(_tokenVariable, "test-token");
+        using ClusterCatalog catalog = CreateCatalog(DedicatedServerGoalState.On, managed: true);
+        await RecordCandidateRollAsync(catalog);
+        var puts = new List<GatewaySpec>();
+        var reconciler = CreateReconciler(catalog, SwapGateway("r2", Admin.ClusterPhase.Serving),
+            SwappedHost(Candidate(), Spec(), puts));
+
+        await reconciler.ReconcileAllAsync(default);
+        await reconciler.ReconcileAllAsync(default);
+
+        var cluster = catalog.GetCluster("demo")!;
+        Assert.Equal("r2", cluster.Gateway!.ConfigRevision);
+        Assert.Equal(new string('b', 64), cluster.Gateway.BundleManifestSha256);
+        Assert.Equal("r2", cluster.Roll?.Revision);
+        Assert.Equal(ClusterReconcileState.Converged, reconciler.GetStatus("demo").State);
+        Assert.Equal(["r2"], puts.Select(spec => spec.ConfigRevision).Distinct());
+    }
+
+    [Fact]
+    public async Task OffPutsTheCatalogsSpecBackWhenTheSwapEndedBeforeTheGatewayTookItUp()
+    {
+        // The swap put the candidate spec on the Host and ended before the old Gateway exited: it still runs the
+        // catalog's bundle. Off must stop it gracefully rather than ask for recovery.
+        Environment.SetEnvironmentVariable(_tokenVariable, "test-token");
+        using ClusterCatalog catalog = CreateCatalog(DedicatedServerGoalState.Off, managed: true);
+        var puts = new List<GatewaySpec>();
+        var reconciler = CreateReconciler(catalog, SwapGateway(null, Admin.ClusterPhase.Serving),
+            SwappedHost(Spec(), Candidate(), puts));
+
+        await reconciler.ReconcileAllAsync(default);
+
+        Assert.Equal("r1", catalog.GetCluster("demo")!.Gateway!.ConfigRevision);
+        Assert.Equal("r1", Assert.Single(puts).ConfigRevision);
+        Assert.Equal("gateway_swap_adopted", reconciler.GetStatus("demo").ErrorCode);
+    }
+
+    [Fact]
+    public async Task AGatewayOnABundleNeitherDeploymentNamesIsNotAdopted()
+    {
+        Environment.SetEnvironmentVariable(_tokenVariable, "test-token");
+        using ClusterCatalog catalog = CreateCatalog(DedicatedServerGoalState.On, managed: true);
+        var puts = new List<GatewaySpec>();
+        var reconciler = CreateReconciler(catalog, SwapGateway("r3", Admin.ClusterPhase.Serving),
+            SwappedHost(Candidate() with { ConfigRevision = "r3" }, Spec(), puts));
+
+        await reconciler.ReconcileAllAsync(default);
+
+        Assert.Equal("r1", catalog.GetCluster("demo")!.Gateway!.ConfigRevision);
+        Assert.Equal("gateway_start_failed", reconciler.GetStatus("demo").ErrorCode);
+    }
+
+    [Fact]
+    public async Task ACandidateGatewayTheRegistryNoLongerAdmitsFallsBackOntoTheActiveBundle()
+    {
+        // A Gateway restart on the active bundle cleared the swap's authorization, then the catalog took the candidate
+        // spec again: every launch of this generation exits 3 and nothing would move the catalog back.
+        Environment.SetEnvironmentVariable(_tokenVariable, "test-token");
+        using ClusterCatalog catalog = CreateCatalog(DedicatedServerGoalState.On, managed: true);
+        await RecordCandidateRollAsync(catalog);
+        await catalog.RecordGatewaySwapAsync("demo", Candidate(), catalog.GetCluster("demo")!.Roll, default);
+        var puts = new List<GatewaySpec>();
+        var host = new ContractHandler((request, _) =>
+        {
+            if (request.Method != HttpMethod.Put)
+                return HostResponse(Host([new GatewayStatus("demo", GatewayGoal.On, GatewayObservedState.Failed,
+                    new string('b', 64), "r2", [28000, 28016], "/runs/demo", 42, DateTimeOffset.UnixEpoch,
+                    "process_exited:exit_code=3", Output: [ClusterReconciler.StartGenerationRefusal])]));
+            var spec = JsonSerializer.Deserialize<GatewaySpec>(
+                request.Content!.ReadAsStringAsync().GetAwaiter().GetResult(), JsonOptions)!;
+            puts.Add(spec);
+            return HostResponse(new GatewayStatus("demo", GatewayGoal.On, GatewayObservedState.Missing,
+                spec.BundleManifestSha256, spec.ConfigRevision, [.. spec.Ports], spec.RunRoot, null, null, null));
+        });
+        var reconciler = CreateReconciler(catalog, SwapGateway(null, Admin.ClusterPhase.Serving), host);
+
+        await reconciler.ReconcileAllAsync(default);
+
+        var cluster = catalog.GetCluster("demo")!;
+        Assert.Equal("r1", cluster.Gateway!.ConfigRevision);
+        Assert.Equal(new string('a', 64), cluster.Gateway.BundleManifestSha256);
+        Assert.Equal("r2", cluster.Roll?.Revision);
+        Assert.Equal("r1", Assert.Single(puts).ConfigRevision);
+        Assert.Equal("gateway_swap_fallback", reconciler.GetStatus("demo").ErrorCode);
+    }
+
     public void Dispose()
     {
         Environment.SetEnvironmentVariable(_tokenVariable, null);
