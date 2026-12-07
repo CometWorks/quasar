@@ -704,7 +704,8 @@ public sealed class ClusterSetupService(ClusterCatalog catalog, ClusterHostCatal
         var unexpected = prebuilt.Where(plugin => staged.GetValueOrDefault(plugin.Id)?.GetValueOrDefault(plugin.Id + ".dll") != plugin.Sha256)
             .Select(plugin => plugin.Id)
             .Concat(staged.Keys.Where(id => !prebuilt.Any(plugin => string.Equals(plugin.Id, id, StringComparison.OrdinalIgnoreCase))))
-            .Concat(staged.Where(pair => !ShipsStagedFiles(Path.Combine(exported, "CommonPlugins", pair.Key), pair.Key, pair.Value))
+            .Concat(staged.Where(pair => prebuilt.Any(plugin => string.Equals(plugin.Id, pair.Key, StringComparison.OrdinalIgnoreCase))
+                    && !ShipsStagedFiles(Path.Combine(exported, "CommonPlugins", pair.Key), pair.Key, pair.Value))
                 .Select(pair => pair.Key + " (its exported files differ from the ones staged)"))
             .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal).ToArray();
         if (unexpected.Length != 0)

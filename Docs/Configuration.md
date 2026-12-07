@@ -214,7 +214,9 @@ and names no `RepoId` or `Commit`:
 
 The folder must not hold anything else Magnetar would load or export: a `plugin.dll`,
 which Magnetar loads in place of `<id>.dll`, a subfolder's `<dir>/<dir>.dll`, which it
-loads as a plugin of its own, a `source-metadata.xml`, or a symbolic link.
+loads as a plugin of its own, a `source-metadata.xml`, or a symbolic link. Assets the
+manifest names must be inside the folder too; a cluster export refuses a bundle with an
+asset copied from elsewhere.
 
 - If `prebuilt-plugins.json` can't be read or any entry breaks these rules, the catalog
   lists no prebuilt plugin, Quasar logs the error, and preparing any server fails with
