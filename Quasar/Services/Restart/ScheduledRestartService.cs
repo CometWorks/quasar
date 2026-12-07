@@ -326,7 +326,7 @@ public sealed class ScheduledRestartService : BackgroundService
         )
         {
             _logger.LogWarning(
-                "Scheduled restart of {Kind} {Name}: the cluster is already stopping, the run takes it as its own stop.",
+                "Scheduled restart of {Kind} {Name}: the goal is already Off, the run takes the stop as its own.",
                 entry.Kind,
                 entry.UniqueName
             );
