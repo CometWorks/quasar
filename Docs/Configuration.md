@@ -2216,7 +2216,11 @@ The last one (`POST /api/v1/clusters/{id}/restore/run`) prepares fresh credentia
 operation that runs apart from the request: the call answers at once with the Running operation,
 `--wait` follows it for up to 4 hours by default (`--wait-timeout`), and a client that stops waiting
 does not cancel it. Run again after a Quasar restart, it resumes an interrupted restore of the same
-backup with its original preparation. Mutations except catalog creation require an
+backup with its original preparation. With the current dependencies (the default), the
+restore is refused when the preparation made for them carries another plugin configuration schema
+or defaults than the backup's: those plugin builds would refuse the backup's configuration and
+every node would restart in a loop (SE-2031). `--dependencies backup` brings back the builds the
+backup ran. Mutations except catalog creation require an
 idempotency key. Inspect the operation and lifecycle status separately from command acceptance.
 
 For cross-host preparation, `Quasar.Host deployment export --installation DIR --file PACKAGE.tar`
@@ -2228,7 +2232,8 @@ installation. Transfer world seeds separately; packaged preparation verifies the
 common specification's `worldFiles` checksums before producing an execution bundle.
 
 Cluster backups use `Quasar:BackupDirectory` under `Clusters`. Automatic-marked backups use
-existing server-backup retention settings. Manual backups are retained. Snapshot and restore
+existing server-backup retention settings. The Server rule's interval runs from the cluster's newest backup of
+any kind, so an update's own backup defers the next scheduled one by an hour (SE-2157). Manual backups are retained. Snapshot and restore
 require stopped managed processes on every Host. A restore requires rotated node, admin and
 executor credentials using new environment references; old accepted-token hashes, including
 previous-token slots, must not remain in the candidate scoped-token file. Host command

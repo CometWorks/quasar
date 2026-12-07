@@ -4,7 +4,9 @@
 (* backup: the updater stops and restarts Quasar, a backup holds a         *)
 (* registry copy on the Gateway, cluster-backup.lock keeps those two apart *)
 (* (SE-1351), and the daily restart stops and starts the cluster through   *)
-(* its goal while the scheduled backup waits (SE-2377). See README.md.     *)
+(* its goal while the scheduled backup waits (SE-2377). The schedule     *)
+(* counts a cluster update's own backup as its last one (SE-2157).        *)
+(* See README.md.                                                         *)
 (***************************************************************************)
 EXTENDS Naturals
 
@@ -18,6 +20,7 @@ CONSTANTS
     MaxHoldExpiries,    \* times the stop's 10 minute wait for a backup runs out
     MaxUncleanStops,    \* cluster stops that end needing a recovery
     MaxLongOutages,     \* times Quasar stays down past a counted-down stop by over 5 minutes
+    MaxClusterUpdates,  \* cluster updates (deploys), each storing a backup in its stop
     QuasarUsesLease,    \* quasar#394: Quasar holds the lease while it backs up
     UpdaterUsesLease,   \* quasar#394: the updater takes the lease before it stops Quasar
     StoredRelease,      \* quasar#394 + cluster#67: only a stored backup moves backupAt
@@ -38,6 +41,7 @@ VARIABLES
     mid,                \* in memory: the goal is Off, the run's Stopping phase is not saved yet
     holdOut,            \* this run's wait for a running backup ran out
     missed,             \* Quasar was down from the countdown until over 5 minutes past the stop
+    recent,             \* the newest backup is a cluster update's, less than an hour old
     \* history
     stored,             \* verified backups stored
     cutShort,           \* a planned restart cut a running backup short before the wait ran out
@@ -45,27 +49,29 @@ VARIABLES
     owed,               \* the schedule stopped the cluster and has not brought it back
     lateStop,           \* a scheduled stop ran over 5 minutes late, unannounced
     \* budgets used
-    backups, updates, failures, expiries, qCrashes, runs, holdExpiries, uncleans, outages
+    backups, updates, failures, expiries, qCrashes, runs, holdExpiries, uncleans, outages, clUpdates
 
 sched == <<cl, run, mid, holdOut, missed, owed, lateStop>>
-cnt == <<backups, updates, failures, expiries, qCrashes, runs, holdExpiries, uncleans, outages>>
+cnt == <<backups, updates, failures, expiries, qCrashes, runs, holdExpiries, uncleans, outages,
+        clUpdates>>
 vars == <<qUp, backup, due, hold, lease, upd, waited, stored, cutShort, movedOnFailure,
-          sched, cnt>>
+          recent, sched, cnt>>
 
 Init ==
     /\ qUp = TRUE /\ backup = "idle" /\ due = FALSE /\ hold = FALSE /\ lease = "free"
     /\ upd = "idle" /\ waited = FALSE
     /\ stored = 0 /\ cutShort = FALSE /\ movedOnFailure = FALSE
     /\ cl = "running" /\ run = "none" /\ mid = FALSE /\ holdOut = FALSE /\ missed = FALSE
-    /\ owed = FALSE /\ lateStop = FALSE
+    /\ owed = FALSE /\ lateStop = FALSE /\ recent = FALSE
     /\ backups = 0 /\ updates = 0 /\ failures = 0 /\ expiries = 0 /\ qCrashes = 0
-    /\ runs = 0 /\ holdExpiries = 0 /\ uncleans = 0 /\ outages = 0
+    /\ runs = 0 /\ holdExpiries = 0 /\ uncleans = 0 /\ outages = 0 /\ clUpdates = 0
 
 \* The schedule makes a backup due
 BackupDue ==
-    /\ ~due /\ backup = "idle" /\ backups < MaxBackups
+    /\ ~due /\ backup = "idle" /\ backups < MaxBackups /\ ~recent
     /\ backups' = backups + 1 /\ due' = TRUE
-    /\ UNCHANGED <<qUp, backup, hold, lease, upd, waited, stored, cutShort, movedOnFailure, sched,
+    /\ UNCHANGED <<recent, clUpdates, qUp, backup, hold, lease, upd, waited, stored, cutShort,
+                   movedOnFailure, sched,
                    updates, failures, expiries, qCrashes, runs, holdExpiries, uncleans, outages>>
 
 \* CaptureDueAsync / EnterBackupLease: skipped for this pass while the updater holds the lease,
@@ -75,7 +81,7 @@ BackupStart ==
     /\ QuasarUsesLease => lease = "free"
     /\ lease' = IF QuasarUsesLease THEN "quasar" ELSE lease
     /\ backup' = "running" /\ due' = FALSE /\ hold' = TRUE
-    /\ UNCHANGED <<qUp, upd, waited, stored, cutShort, movedOnFailure, sched, cnt>>
+    /\ UNCHANGED <<recent, qUp, upd, waited, stored, cutShort, movedOnFailure, sched, cnt>>
 
 \* The attempt ends without Quasar stopping. Sets backup, hold, lease.
 Release == backup' = "idle" /\ hold' = FALSE /\ lease' = IF lease = "quasar" THEN "free" ELSE lease
@@ -84,7 +90,7 @@ Release == backup' = "idle" /\ hold' = FALSE /\ lease' = IF lease = "quasar" THE
 BackupStore ==
     /\ qUp /\ backup = "running"
     /\ Release /\ stored' = stored + 1
-    /\ UNCHANGED <<qUp, due, upd, waited, cutShort, movedOnFailure, sched, cnt>>
+    /\ UNCHANGED <<recent, qUp, due, upd, waited, cutShort, movedOnFailure, sched, cnt>>
 
 \* host_timeout and the like: the finally block releases the registry copy
 BackupFail ==
@@ -92,14 +98,15 @@ BackupFail ==
     /\ failures' = failures + 1
     /\ Release /\ due' = TRUE
     /\ movedOnFailure' = (movedOnFailure \/ ~StoredRelease)
-    /\ UNCHANGED <<qUp, upd, waited, stored, cutShort, sched,
+    /\ UNCHANGED <<recent, clUpdates, qUp, upd, waited, stored, cutShort, sched,
                    backups, updates, expiries, qCrashes, runs, holdExpiries, uncleans, outages>>
 
 \* The operator (or the schedule) starts an update; staging is done
 UpdateReady ==
     /\ upd = "idle" /\ updates < MaxUpdates
     /\ updates' = updates + 1 /\ upd' = "ready" /\ waited' = FALSE
-    /\ UNCHANGED <<qUp, backup, due, hold, lease, stored, cutShort, movedOnFailure, sched,
+    /\ UNCHANGED <<recent, clUpdates, qUp, backup, due, hold, lease, stored, cutShort,
+                   movedOnFailure, sched,
                    backups, failures, expiries, qCrashes, runs, holdExpiries, uncleans, outages>>
 
 \* AcquireBackupLeaseAsync
@@ -108,14 +115,16 @@ UpdAcquire ==
     /\ UpdaterUsesLease => lease = "free"
     /\ lease' = IF UpdaterUsesLease THEN "updater" ELSE lease
     /\ upd' = "stopping"
-    /\ UNCHANGED <<qUp, backup, due, hold, waited, stored, cutShort, movedOnFailure, sched, cnt>>
+    /\ UNCHANGED <<recent, qUp, backup, due, hold, waited, stored, cutShort, movedOnFailure, sched,
+                   cnt>>
 
 \* BackupWait (30 minutes) ran out: the restart goes on without the lease
 UpdWaitExpired ==
     /\ upd = "ready" /\ UpdaterUsesLease /\ lease # "free" /\ expiries < MaxExpiries
     /\ expiries' = expiries + 1
     /\ upd' = "stopping" /\ waited' = TRUE
-    /\ UNCHANGED <<qUp, backup, due, hold, lease, stored, cutShort, movedOnFailure, sched,
+    /\ UNCHANGED <<recent, clUpdates, qUp, backup, due, hold, lease, stored, cutShort,
+                   movedOnFailure, sched,
                    backups, updates, failures, qCrashes, runs, holdExpiries, uncleans, outages>>
 
 \* The updater stops Quasar. A running capture is cancelled (ApplicationStopping): its
@@ -129,20 +138,22 @@ UpdStop ==
        THEN /\ backup' = "idle" /\ hold' = FALSE /\ due' = TRUE
             /\ cutShort' = (cutShort \/ ~waited)
             /\ movedOnFailure' = (movedOnFailure \/ ~StoredRelease)
-       ELSE UNCHANGED <<backup, hold, due, cutShort, movedOnFailure>>
+       ELSE UNCHANGED <<recent, clUpdates, backup, hold, due, cutShort, movedOnFailure>>
     /\ lease' = IF lease = "quasar" THEN "free" ELSE lease
-    /\ UNCHANGED <<waited, stored, sched, cnt>>
+    /\ UNCHANGED <<recent, waited, stored, sched, cnt>>
 
 UpdStart ==
     /\ upd = "down"
     /\ qUp' = TRUE /\ upd' = "starting"
-    /\ UNCHANGED <<backup, due, hold, lease, waited, stored, cutShort, movedOnFailure, sched, cnt>>
+    /\ UNCHANGED <<recent, backup, due, hold, lease, waited, stored, cutShort, movedOnFailure,
+                   sched, cnt>>
 
 \* WaitHealthyAsync passed (or the rollback did): the updater lets go of the lease
 UpdHealthy ==
     /\ upd = "starting" /\ qUp
     /\ upd' = "idle" /\ lease' = IF lease = "updater" THEN "free" ELSE lease
-    /\ UNCHANGED <<qUp, backup, due, hold, waited, stored, cutShort, movedOnFailure, sched, cnt>>
+    /\ UNCHANGED <<recent, qUp, backup, due, hold, waited, stored, cutShort, movedOnFailure, sched,
+                   cnt>>
 
 \* Quasar dies without running its finally blocks; the OS frees its lock, the service
 \* manager starts it again. The Gateway's copy stays held until its own retention ends.
@@ -153,14 +164,14 @@ QuasarCrash ==
     /\ qUp' = FALSE /\ mid' = FALSE
     /\ due' = (due \/ backup = "running") /\ backup' = "idle"
     /\ lease' = IF lease = "quasar" THEN "free" ELSE lease
-    /\ UNCHANGED <<hold, upd, waited, stored, cutShort, movedOnFailure,
+    /\ UNCHANGED <<recent, clUpdates, hold, upd, waited, stored, cutShort, movedOnFailure,
                    cl, run, holdOut, missed, owed, lateStop,
                    backups, updates, failures, expiries, runs, holdExpiries, uncleans, outages>>
 
 QuasarRestart ==
     /\ ~qUp /\ upd \in {"idle", "ready"}
     /\ qUp' = TRUE
-    /\ UNCHANGED <<backup, due, hold, lease, upd, waited, stored, cutShort, movedOnFailure,
+    /\ UNCHANGED <<recent, backup, due, hold, lease, upd, waited, stored, cutShort, movedOnFailure,
                    sched, cnt>>
 
 (***************************************************************************)
@@ -176,21 +187,21 @@ SchedBegin ==
     /\ qUp /\ run = "none" /\ cl = "running" /\ runs < MaxRuns
     /\ runs' = runs + 1
     /\ run' = "countdown" /\ holdOut' = FALSE /\ missed' = FALSE
-    /\ UNCHANGED <<core, cl, mid, owed, lateStop,
+    /\ UNCHANGED <<recent, clUpdates, core, cl, mid, owed, lateStop,
                    backups, updates, failures, expiries, qCrashes, holdExpiries, uncleans, outages>>
 
 \* HoldLimit: the stop waited 10 minutes for the backup that copies the files
 HoldExpires ==
     /\ run = "countdown" /\ backup = "running" /\ ~holdOut /\ holdExpiries < MaxHoldExpiries
     /\ holdExpiries' = holdExpiries + 1 /\ holdOut' = TRUE
-    /\ UNCHANGED <<core, cl, run, mid, missed, owed, lateStop,
+    /\ UNCHANGED <<recent, clUpdates, core, cl, run, mid, missed, owed, lateStop,
                    backups, updates, failures, expiries, qCrashes, runs, uncleans, outages>>
 
 \* Quasar is down from the countdown until more than MissedStopGrace past the stop time
 LongOutage ==
     /\ ~qUp /\ run = "countdown" /\ ~missed /\ outages < MaxLongOutages
     /\ outages' = outages + 1 /\ missed' = TRUE
-    /\ UNCHANGED <<core, cl, run, mid, holdOut, owed, lateStop,
+    /\ UNCHANGED <<recent, clUpdates, core, cl, run, mid, holdOut, owed, lateStop,
                    backups, updates, failures, expiries, qCrashes, runs, holdExpiries, uncleans>>
 
 \* CountDownAsync at the stop time: the stop message, then target.StopAsync (goal Off), then
@@ -200,48 +211,48 @@ SchedStop ==
     /\ qUp /\ run = "countdown" /\ ~mid /\ cl = "running"
     /\ backup = "running" => holdOut
     /\ IF missed /\ FixMissedStop
-       THEN run' = "none" /\ UNCHANGED <<cl, mid, owed, lateStop>>
+       THEN run' = "none" /\ UNCHANGED <<recent, clUpdates, cl, mid, owed, lateStop>>
        ELSE /\ cl' = "stopping" /\ owed' = TRUE /\ lateStop' = (lateStop \/ missed)
             /\ IF FixStopIntent THEN run' = "stopping" /\ mid' = FALSE
                                 ELSE run' = run /\ mid' = TRUE
-    /\ UNCHANGED <<core, holdOut, missed, cnt>>
+    /\ UNCHANGED <<recent, core, holdOut, missed, cnt>>
 
 SchedStopSaved ==
     /\ qUp /\ mid
     /\ run' = "stopping" /\ mid' = FALSE
-    /\ UNCHANGED <<core, cl, holdOut, missed, owed, lateStop, cnt>>
+    /\ UNCHANGED <<recent, core, cl, holdOut, missed, owed, lateStop, cnt>>
 
 \* CountDownAsync: "Called off: it is not running". The run ends and nothing starts the cluster.
 SchedCalledOff ==
     /\ qUp /\ run = "countdown" /\ ~mid /\ cl # "running"
     /\ run' = "none"
-    /\ UNCHANGED <<core, cl, mid, holdOut, missed, owed, lateStop, cnt>>
+    /\ UNCHANGED <<recent, core, cl, mid, holdOut, missed, owed, lateStop, cnt>>
 
 \* The cluster drains and saves, and Quasar's reconciler records the clean-Down proof
 ClusterStopped ==
     /\ qUp /\ cl = "stopping"
     /\ cl' = "stopped"
-    /\ UNCHANGED <<core, run, mid, holdOut, missed, owed, lateStop, cnt>>
+    /\ UNCHANGED <<recent, core, run, mid, holdOut, missed, owed, lateStop, cnt>>
 
 \* The stop ends needing a recovery (shutdown_recovery_required and the like)
 ClusterStopUnclean ==
     /\ qUp /\ cl = "stopping" /\ uncleans < MaxUncleanStops
     /\ uncleans' = uncleans + 1 /\ cl' = "failed"
-    /\ UNCHANGED <<core, run, mid, holdOut, missed, owed, lateStop,
+    /\ UNCHANGED <<recent, clUpdates, core, run, mid, holdOut, missed, owed, lateStop,
                    backups, updates, failures, expiries, qCrashes, runs, holdExpiries, outages>>
 
 \* AdvanceAsync, Stopping: cleanly stopped, so the run waits for its start
 SchedSeesStopped ==
     /\ qUp /\ run = "stopping" /\ cl = "stopped"
     /\ run' = "waiting"
-    /\ UNCHANGED <<core, cl, mid, holdOut, missed, owed, lateStop, cnt>>
+    /\ UNCHANGED <<recent, core, cl, mid, holdOut, missed, owed, lateStop, cnt>>
 
 \* AdvanceAsync, Stopping: "The stop was not clean, so Quasar does not start it again".
 \* The cluster is the admin's from here, by design.
 SchedSeesFailed ==
     /\ qUp /\ run = "stopping" /\ cl = "failed"
     /\ run' = "none" /\ owed' = FALSE
-    /\ UNCHANGED <<core, cl, mid, holdOut, missed, lateStop, cnt>>
+    /\ UNCHANGED <<recent, core, cl, mid, holdOut, missed, lateStop, cnt>>
 
 \* WaitToStartAsync: earliest start time, network check and CanStartAsync passed; goal On.
 \* A crash between the goal and the saved phase is harmless: the resumed run sees the cluster
@@ -249,29 +260,50 @@ SchedSeesFailed ==
 SchedStart ==
     /\ qUp /\ run = "waiting" /\ cl = "stopped"
     /\ cl' = "starting" /\ run' = "starting"
-    /\ UNCHANGED <<core, mid, holdOut, missed, owed, lateStop, cnt>>
+    /\ UNCHANGED <<recent, core, mid, holdOut, missed, owed, lateStop, cnt>>
 
 \* The reconciler converges with the cluster Serving
 ClusterServing ==
     /\ qUp /\ cl = "starting"
     /\ cl' = "running" /\ owed' = FALSE
-    /\ UNCHANGED <<core, run, mid, holdOut, missed, lateStop, cnt>>
+    /\ UNCHANGED <<recent, core, run, mid, holdOut, missed, lateStop, cnt>>
 
 \* AdvanceAsync, Starting: "Back at ..."
 SchedDone ==
     /\ qUp /\ run = "starting" /\ cl = "running"
     /\ run' = "none"
-    /\ UNCHANGED <<core, cl, mid, holdOut, missed, owed, lateStop, cnt>>
+    /\ UNCHANGED <<recent, core, cl, mid, holdOut, missed, owed, lateStop, cnt>>
 
 Sched ==
     \/ SchedBegin \/ HoldExpires \/ LongOutage \/ SchedStop \/ SchedStopSaved \/ SchedCalledOff
     \/ ClusterStopped \/ ClusterStopUnclean \/ SchedSeesStopped \/ SchedSeesFailed
     \/ SchedStart \/ ClusterServing \/ SchedDone
 
+(***************************************************************************)
+(* A cluster update (a deploy) and the hour after it (SE-2157).            *)
+(***************************************************************************)
+\* The update's stop stores a backup of the stopped cluster (purpose "update"). It does not
+\* start under a running capture, and it calls a daily restart off (left out: run = "none").
+\* CaptureDueAsync takes the newest backup of any kind as the last one, so a scheduled
+\* backup that was due is not due any more.
+ClusterUpdateBackup ==
+    /\ qUp /\ backup = "idle" /\ run = "none" /\ clUpdates < MaxClusterUpdates
+    /\ clUpdates' = clUpdates + 1 /\ recent' = TRUE /\ due' = FALSE
+    /\ UNCHANGED <<qUp, backup, hold, lease, upd, waited, stored, cutShort, movedOnFailure, sched,
+                   backups, updates, failures, expiries, qCrashes, runs, holdExpiries, uncleans,
+                   outages>>
+
+\* An hour passes since the update's backup
+HourPasses ==
+    /\ recent /\ recent' = FALSE
+    /\ UNCHANGED <<qUp, backup, due, hold, lease, upd, waited, stored, cutShort, movedOnFailure,
+                   sched, cnt>>
+
 Next ==
     \/ BackupDue \/ BackupStart \/ BackupStore \/ BackupFail
     \/ UpdateReady \/ UpdAcquire \/ UpdWaitExpired \/ UpdStop \/ UpdStart \/ UpdHealthy
     \/ QuasarCrash \/ QuasarRestart
+    \/ ClusterUpdateBackup \/ HourPasses
     \/ Sched
 
 Spec == Init /\ [][Next]_vars
@@ -294,11 +326,12 @@ TypeOK ==
     /\ cl \in {"running", "stopping", "stopped", "failed", "starting"}
     /\ run \in {"none", "countdown", "stopping", "waiting", "starting"}
     /\ mid \in BOOLEAN /\ holdOut \in BOOLEAN /\ missed \in BOOLEAN
-    /\ owed \in BOOLEAN /\ lateStop \in BOOLEAN
+    /\ owed \in BOOLEAN /\ lateStop \in BOOLEAN /\ recent \in BOOLEAN
     /\ backups \in 0..MaxBackups /\ updates \in 0..MaxUpdates /\ failures \in 0..MaxFailures
     /\ expiries \in 0..MaxExpiries /\ qCrashes \in 0..MaxQCrashes
     /\ runs \in 0..MaxRuns /\ holdExpiries \in 0..MaxHoldExpiries
     /\ uncleans \in 0..MaxUncleanStops /\ outages \in 0..MaxLongOutages
+    /\ clUpdates \in 0..MaxClusterUpdates
 
 \* S1. A planned restart cuts a running backup short only after its wait ran out.
 NoBackupCutShort == ~cutShort
@@ -320,6 +353,10 @@ NoLateStop == ~lateStop
 
 \* S7. The scheduled stop goes ahead under a running backup only after its 10 minute wait.
 StopWaitsForBackup == (cl = "stopping" /\ run \in {"countdown", "stopping"} /\ backup = "running") => holdOut
+
+\* S8. In the hour after a cluster update's backup no scheduled backup copies the cluster, so a
+\* restore of that backup (the way back from a failed deploy) is not refused (SE-2157).
+RestoreFreeAfterUpdate == recent => backup = "idle"
 
 \* L1. A backup that is due gets stored once failures stop.
 DueGetsStored == due ~> ~due

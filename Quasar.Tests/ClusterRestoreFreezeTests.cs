@@ -261,6 +261,56 @@ public sealed class ClusterRestoreFreezeTests : IDisposable
         return new(Guid.NewGuid(), "demo", BackupStopped, consistency, saved, [], false);
     }
 
+    // SE-2031: a restore after a deploy that added four Octahedron options ran the backup's OctahedronConfig on the
+    // deploy's Octahedron build. Every node failed "Canonical schema, defaults or values differ" and restarted.
+    private static string Specification(string schema, string defaults, string values) =>
+        ("{'clusterId':'demo','pluginConfigurations':{'F7FB710B-7B41-45D6-B05C-A01DDE0FEE3A':"
+            + "{'configType':'ServerPlugin.OctahedronConfig','configuration':{'schema':" + schema + ",'defaults':" + defaults
+            + ",'values':" + values + "}},'17C928CE-4645-4E1B-9365-C3C46BFE061D':{'configurations':[{'configType':"
+            + "'ServerPlugin.PluginConfig','configuration':{'schema':{'fields':['a']},'defaults':{'a':1},'values':{'a':2}}}]}}}")
+        .Replace('\'', '"');
+
+    private static readonly string BackupSpecification = Specification(
+        """{"fields":["shipyard"]}""", """{"shipyard":true}""", """{"shipyard":false}""");
+
+    [Fact]
+    public void PluginConfigurationsMatchWhenOnlyValuesDiffer() =>
+        Assert.Empty(ClusterBackupService.PluginConfigurationDifferences(BackupSpecification,
+            Specification("""{"fields":["shipyard"]}""", """{"shipyard":true}""", """{"shipyard":true}""")));
+
+    [Theory]
+    [InlineData("""{"fields":["shipyard","marketProductionPercent"]}""", """{"shipyard":true}""")]
+    [InlineData("""{"fields":["shipyard"]}""", """{"shipyard":false}""")]
+    public void PluginConfigurationsDifferInSchemaOrDefaults(string schema, string defaults) =>
+        Assert.Equal(["ServerPlugin.OctahedronConfig"], ClusterBackupService.PluginConfigurationDifferences(
+            BackupSpecification, Specification(schema, defaults, """{"shipyard":false}""")));
+
+    [Fact]
+    public void APluginOnlyOneSideHasDiffers() =>
+        Assert.Equal(["ServerPlugin.OctahedronConfig"], ClusterBackupService.PluginConfigurationDifferences(
+            BackupSpecification, """
+            {"clusterId":"demo","pluginConfigurations":{"17C928CE-4645-4E1B-9365-C3C46BFE061D":
+              {"configurations":[{"configType":"ServerPlugin.PluginConfig","configuration":
+                {"schema":{"fields":["a"]},"defaults":{"a":1},"values":{"a":2}}}]}}}
+            """));
+
+    [Fact]
+    public void RestoreOntoPluginBuildsThatRefuseTheBackupsConfigurationIsRefused()
+    {
+        string deployed = Specification("""{"fields":["shipyard","marketProductionPercent"]}""",
+            """{"shipyard":true,"marketProductionPercent":100}""", """{"shipyard":true,"marketProductionPercent":100}""");
+        var cluster = Restored(BackupPreparation with { InputsSha256 = "inputs-deployed", SpecificationJson = deployed });
+
+        var refused = Assert.Throws<InvalidOperationException>(() =>
+            ClusterBackupService.RequireMatchingPluginConfigurations(cluster, BackupSpecification, "inputs-deployed"));
+        Assert.Contains("ServerPlugin.OctahedronConfig", refused.Message);
+        Assert.Contains("--dependencies backup", refused.Message);
+        // Same plugin builds as the backup's: the restore goes ahead.
+        ClusterBackupService.RequireMatchingPluginConfigurations(cluster, deployed, "inputs-deployed");
+        // No preparation of the current freeze to compare with: nothing to tell, the restore goes ahead as before.
+        ClusterBackupService.RequireMatchingPluginConfigurations(cluster, BackupSpecification, "inputs-staged-later");
+    }
+
     private ClusterCatalog Catalog(ClusterDefinition cluster)
     {
         string path = Path.Combine(root, "clusters", "demo", "cluster.json");

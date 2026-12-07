@@ -222,7 +222,10 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
             if (!offline && !online) continue;
             try
             {
-                rule.LastBackupUtc = List(cluster.UniqueName).Where(b => b.Automatic).Select(b => (DateTimeOffset?)b.CreatedAt).FirstOrDefault();
+                // SE-2157: the interval runs from the newest backup of any kind. An update's own backup holds what
+                // a scheduled one would, and an online one taken right after the update copied the runtime for
+                // half an hour, refusing the restore a failed update needs.
+                rule.LastBackupUtc = List(cluster.UniqueName).Select(b => (DateTimeOffset?)b.CreatedAt).FirstOrDefault();
                 if (!AutomaticBackupService.IsDue(rule, DateTimeOffset.UtcNow)) continue;
                 // SE-1405: a cluster that is starting or stopping is not a failed backup. Wait for it to serve.
                 if (online && (await gateway.GetStatusAsync(cluster, token)).Data.Phase is var phase && phase != Admin.ClusterPhase.Serving)
@@ -659,6 +662,7 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
             byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(inputs, Json);
             inputsSha256 = Quasar.ClusterDeployment.ClusterDeploymentFiles.Hash(bytes);
             if (inputsSha256 != original.InputsSha256) currentInputs = bytes;
+            RequireMatchingPluginConfigurations(cluster, original.SpecificationJson, inputsSha256);
         }
         string generation = restoreId.ToString("N");
         string purpose = "restore:" + generation + ":";
@@ -718,6 +722,52 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
         var deployment = staged.Result!.Value.Deserialize<ClusterDeploymentRequest>(Json)
             ?? throw new InvalidDataException("Restore preparation returned no deployment.");
         return new(snapshotId, restoreId, deployment);
+    }
+
+    /// <summary>SE-2031: the backup's specification carries each plugin's canonical configuration, its schema and
+    /// defaults as the backup's plugin builds made them. On another dependency freeze a plugin whose build changed
+    /// them refuses that configuration, so every node fails its managed plugin inventory and restarts in a loop.
+    /// The current freeze's own canonical configurations are in the preparation made for it, when there is one:
+    /// a restore whose plugins would not match them is refused before it changes anything.</summary>
+    internal static void RequireMatchingPluginConfigurations(ClusterDefinition cluster, string backupSpecification, string inputsSha256)
+    {
+        var current = new[] { cluster.Preparation, cluster.ActiveDeployment?.Provenance?.Preparation }
+            .FirstOrDefault(p => p?.InputsSha256 == inputsSha256);
+        if (current is null) return;
+        var differ = PluginConfigurationDifferences(backupSpecification, current.SpecificationJson);
+        if (differ.Count != 0)
+            throw new InvalidOperationException("The cluster's current plugin builds expect other configuration than the backup holds ("
+                + string.Join(", ", differ) + "); its nodes would restart in a loop. Restore with the backup's dependencies "
+                + "(--dependencies backup), which brings back the plugin builds the backup ran.");
+    }
+
+    /// <summary>The plugin configuration types whose schema or defaults differ between two specifications, and
+    /// those only one of them has. Values may differ: they are the restored settings.</summary>
+    internal static List<string> PluginConfigurationDifferences(string backupSpecification, string currentSpecification)
+    {
+        static Dictionary<string, JsonNode?> Shapes(string specification)
+        {
+            var shapes = new Dictionary<string, JsonNode?>(StringComparer.OrdinalIgnoreCase);
+            if (JsonNode.Parse(specification)?["pluginConfigurations"] is not JsonObject plugins) return shapes;
+            foreach (var (id, plugin) in plugins)
+            {
+                if (plugin is not JsonObject entry) continue;
+                var configs = entry["configurations"] is JsonArray array ? array.OfType<JsonObject>() : [entry];
+                foreach (var config in configs)
+                {
+                    var shape = config["configuration"]?.DeepClone() as JsonObject;
+                    shape?.Remove("values");
+                    shapes[config["configType"]?.GetValue<string>() ?? id] = shape;
+                }
+            }
+            return shapes;
+        }
+        var backup = Shapes(backupSpecification);
+        var current = Shapes(currentSpecification);
+        return backup.Keys.Union(current.Keys, StringComparer.OrdinalIgnoreCase)
+            .Where(type => !backup.TryGetValue(type, out var saved) || !current.TryGetValue(type, out var now)
+                || !JsonNode.DeepEquals(saved, now))
+            .Order(StringComparer.Ordinal).ToList();
     }
 
     public Task<ClusterOperation> RestoreAsync(string clusterId, ClusterRestoreRequest request, string key, string actor, CancellationToken token, IProgress<string>? progress = null) =>
