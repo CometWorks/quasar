@@ -841,6 +841,28 @@ public sealed class ClusterDependencyTests
         Assert.Equal(candidate, await fixture.Service.InspectAsync(fixture.Cluster, reused, default));
     }
 
+    // SE-2423: a Wine-style "C:" folder in the DS install was pinned, then collection refused its name with the
+    // archive path rule and was deferred every minute for weeks, keeping unreferenced snapshots.
+    [LinuxFact]
+    public async Task CollectionKeepsASnapshotWithAColonInAPathAndPrunesTheUnreferencedOnes()
+    {
+        using var fixture = await Fixture.CreateAsync();
+        string stray = Path.Combine(fixture.Sources["DedicatedServer/DedicatedServer64"], "C:/users/steamuser/x.sbc");
+        Directory.CreateDirectory(Path.GetDirectoryName(stray)!);
+        File.WriteAllText(stray, "world settings");
+        var candidate = await fixture.Service.InspectAsync(fixture.Cluster, default);
+        await fixture.Service.StageAsync(fixture.Cluster, new(candidate.ManifestSha256, 1, null), default);
+        string unreferenced = Path.Combine(fixture.Store, new string('a', 64));
+        Directory.CreateDirectory(Path.Combine(unreferenced, "payload"));
+
+        await fixture.Service.CollectAsync(new HashSet<string> { candidate.ManifestSha256 }, default);
+
+        Assert.False(Directory.Exists(unreferenced));
+        Assert.True(File.Exists(Path.Combine(fixture.Store, candidate.ManifestSha256,
+            "payload/DedicatedServer/DedicatedServer64/C:/users/steamuser/x.sbc")));
+        Assert.Equal(candidate, await fixture.Service.VerifyAsync(fixture.Cluster, candidate.ManifestSha256, default));
+    }
+
     [LinuxFact]
     public async Task ChangedInputsCannotBeProvisionedUnderAnOldApproval()
     {
