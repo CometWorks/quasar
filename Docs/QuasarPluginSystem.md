@@ -1154,11 +1154,14 @@ replaces `QuasarForm`, `QuasarTextField`, `QuasarNumberField<T>`, `QuasarSelect<
 (with `Items` or child `QuasarSelectItem<T>`), `QuasarCheckbox`, `QuasarSwitch`,
 `QuasarRadioGroup<T>`, `QuasarDateField` and `QuasarTimeField`; the last two now bind
 `DateTime?`/`TimeSpan?` as the #477 pages expect, and the new `QuasarDateOnlyField` /
-`QuasarTimeOnlyField` bind `DateOnly`/`TimeOnly`. The old
+`QuasarTimeOnlyField` bind `DateOnly`/`TimeOnly`. The navigation slice replaces
+`QuasarMenu`, `QuasarMenuItem`, `QuasarSubmenu`, `QuasarContextMenu`, `QuasarPopover`,
+`QuasarTabs` with `QuasarTabItem` or `QuasarTabPanel`, `QuasarDisclosure`,
+`QuasarAccordion`, `QuasarList` and `QuasarListItem`. The old
 `Quasar.Components.Shared` copies of `QuasarProgress` and `QuasarOperationLoader` are
-gone; rebuild a plugin that used them. The navigation and table controls below are still
-the #477 versions. See [Native controls](QuasarNativeControls.md) for the new parameters
-and examples.
+gone; rebuild a plugin that used them. The table controls below are still the #477
+versions. See [Native controls](QuasarNativeControls.md) for the new parameters and
+examples.
 
 - Form controls: `QuasarForm`, `QuasarTextField`, `QuasarNumberField<T>`,
   `QuasarSelect<T>` with `QuasarSelectItem<T>`, `QuasarCheckbox`, `QuasarSwitch`,
@@ -1167,8 +1170,9 @@ and examples.
   and `QuasarValidators.From`, which wraps a synchronous check that returns an
   error message.
 - Display and navigation: `QuasarChip`, `QuasarTooltip`, `QuasarMenu` and
-  `QuasarMenuItem`, `QuasarTabs` with `QuasarTabItem` or `QuasarTabPanel`, `QuasarDisclosure`,
-  `QuasarList` and `QuasarListItem`, `QuasarTable<T>`,
+  `QuasarMenuItem`, `QuasarSubmenu`, `QuasarContextMenu`, `QuasarPopover`,
+  `QuasarTabs` with `QuasarTabItem` or `QuasarTabPanel`, `QuasarDisclosure` and
+  `QuasarAccordion`, `QuasarList` and `QuasarListItem`, `QuasarTable<T>`,
   `QuasarTableColumn<T>`, `QuasarTableCell`, `QuasarTablePager`,
   `QuasarCopyablePath`, `QuasarIcon`, `QuasarIconButton`, and `QuasarIcons`.
   `QuasarCopyablePath` shows a path with a copy button and reports the result
@@ -1207,10 +1211,12 @@ and examples.
 - `QuasarSelect<T>` takes options from `Items`, from `QuasarSelectItem<T>`
   children declared in markup, or both; markup items follow `Items`.
 - `QuasarTabs` takes tabs from `Tabs`, from `QuasarTabPanel` children, or both.
-  A panel renders its own content when active, or always but hidden with
-  `KeepAlive`. Bind the active tab by id with `ActiveTab` or by position with
-  `ActiveIndex`. Panels take `Disabled`, `Icon` and `Tooltip`; arrow keys skip
-  disabled tabs.
+  A panel renders its own content when active; with `KeepAlive` (on the tab bar
+  or the panel) a panel stays rendered, hidden, once it has been shown. Bind the
+  active tab by id with `ActiveTab` or by position with `ActiveIndex`. Panels
+  take `Disabled`, `Icon` and `Tooltip`; arrow keys move focus onto a disabled
+  tab, which is announced as disabled, but do not open it. See "Navigation and
+  popups" in `QuasarNativeControls.md` for the rest.
 - `QuasarTable<T>` shows every row when `ShowPager` is false. `RowClass` adds
   classes per row, `OnRowMouseClick` reports modifier keys for multi-selection,
   `SortedItems` lists the rows in display order across pages, and

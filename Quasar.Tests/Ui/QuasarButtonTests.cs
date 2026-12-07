@@ -39,6 +39,27 @@ public sealed class QuasarButtonTests
     }
 
     [Fact]
+    public void AnEnabledLinkDropsACallerAriaDisabled()
+    {
+        using var context = new BunitContext();
+        using var cut = context.Render<QuasarButton>(parameters => parameters
+            .Add(p => p.Href, "/servers")
+            .AddUnmatched("aria-disabled", "true"));
+
+        Assert.Null(cut.Find("a").GetAttribute("aria-disabled"));
+    }
+
+    [Fact]
+    public void AnEnabledButtonDropsACallerAriaDisabled()
+    {
+        using var context = new BunitContext();
+        using var cut = context.Render<QuasarButton>(parameters => parameters
+            .AddUnmatched("aria-disabled", "true"));
+
+        Assert.Null(cut.Find("button").GetAttribute("aria-disabled"));
+    }
+
+    [Fact]
     public void UnsafeHrefRendersADisabledLinkWithoutHrefOrHandler()
     {
         var clicks = 0;

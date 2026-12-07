@@ -18,8 +18,25 @@
 // both cases the browser's native close event calls
 // dotNetRef.OnNativeClosedAsync(reason), which lets the service complete the
 // caller's result and remove the entry from the render tree.
+
 (function () {
     "use strict";
+
+    // A second copy of the script would add every document listener again. The marker is an own symbol on window, so
+    // neither a polluted Object.prototype nor an inherited quasarUi object can make the first copy believe it already
+    // ran; the whole file installs once.
+    const installedKey = Symbol.for("quasar.ui.installed");
+    if (Object.prototype.hasOwnProperty.call(window, installedKey)) return;
+    Object.defineProperty(window, installedKey, { value: true, configurable: true });
+
+    if (!Object.prototype.hasOwnProperty.call(window, "quasarUi")
+        || !window.quasarUi || typeof window.quasarUi !== "object")
+        window.quasarUi = {};
+
+    // The element that opened a context menu, so closing the menu can return focus there. A context menu has no trigger
+    // button of its own (its trigger is the right-click), so the generic aria-controls lookup cannot find one. It is local
+    // to this script, shared by the control and popup blocks, so no page global can replace it.
+    const contextReturnFocus = new WeakMap();
 
     // Per-element state. A WeakMap lets the element be garbage collected once
     // Blazor removes it; dispose() also deletes the entry eagerly.
@@ -499,7 +516,81 @@
         }
     }
 
-    window.quasarUi = window.quasarUi || {};
+    // The one place the script asks whether a popover is open. ":popover-open" is a syntax error for matches() in a browser
+    // without popovers (Safari before 17, Firefox before 125, Chrome before 114); there nothing is open, so the answer is
+    // false and no handler throws.
+    window.quasarUi.isPopoverOpen = (element) => {
+        try {
+            return element instanceof Element && element.matches(':popover-open');
+        } catch {
+            return false;
+        }
+    };
+
+    // The control that owns a menu or popover: the real trigger names the panel in popovertarget. A page element may
+    // also mention the panel in aria-controls; it is only a fallback when no real trigger exists, so a decoy cannot
+    // shadow the trigger for the disabled guard or the focus return. A panel without an id has no owner: an empty id
+    // would build [aria-controls=""], which matches any element with an empty aria-controls.
+    window.quasarUi.popoverOwner = (panel) => {
+        if (!panel || !panel.id)
+            return null;
+
+        const id = CSS.escape(panel.id);
+
+        // A menu's own items and a ClosePopover control also carry popovertarget for the panel, but they only hide it.
+        // The real opener is an outside candidate without popovertargetaction="hide"; the component's trigger carries
+        // data-quasar-popover-trigger, which a bare page decoy does not. An enabled real trigger wins, then another
+        // enabled opener; among disabled candidates the marked component trigger wins, then one with aria-controls, then
+        // any other, so the disabled guard can decide on the component's state.
+        let enabledOther = null;
+        let disabledReal = null;
+        let disabledWithControls = null;
+        let disabledOnly = null;
+        for (const candidate of document.querySelectorAll(`[popovertarget="${id}"]`)) {
+            if (panel.contains(candidate)
+                || candidate.getAttribute('popovertargetaction')?.toLowerCase() === 'hide')
+                continue;
+
+            const disabled = candidate.matches(':disabled, [aria-disabled="true"]');
+            if (!disabled) {
+                if (candidate.hasAttribute('data-quasar-popover-trigger'))
+                    return candidate;
+
+                enabledOther ??= candidate;
+                continue;
+            }
+
+            if (candidate.hasAttribute('data-quasar-popover-trigger'))
+                disabledReal ??= candidate;
+            else if (candidate.getAttribute('aria-controls') === panel.id)
+                disabledWithControls ??= candidate;
+            else
+                disabledOnly ??= candidate;
+        }
+
+        if (enabledOther)
+            return enabledOther;
+        if (disabledReal)
+            return disabledReal;
+
+        // A context menu's region is an aria-controls owner without popovertarget; it is checked before a bare disabled
+        // popovertarget decoy so the region (and the context-focus map) wins. Hide and disabled controls are skipped.
+        for (const candidate of document.querySelectorAll(`[aria-controls="${id}"]`)) {
+            if (panel.contains(candidate)
+                || candidate.getAttribute('popovertargetaction')?.toLowerCase() === 'hide'
+                || candidate.matches(':disabled, [aria-disabled="true"]'))
+                continue;
+
+            return candidate;
+        }
+
+        if (disabledWithControls)
+            return disabledWithControls;
+        if (disabledOnly)
+            return disabledOnly;
+
+        return null;
+    };
 
     // Copies text to the clipboard. Returns false when the browser refuses. Used by
     // QuasarCopyablePath. The textarea fallback covers non-secure contexts such as
@@ -580,14 +671,38 @@
     // and keep working when they render later or inside a native dialog. Without
     // this script the controls still work; they only lose these refinements.
     (function installControlBehaviour() {
-        const tabKeys = new Set(['ArrowLeft', 'ArrowRight', 'Home', 'End']);
+        const tabKeys = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End']);
         const menuKeys = new Set(['ArrowDown', 'ArrowUp', 'Home', 'End']);
         // A whole-number field cannot hold these. A native number input accepts them
         // as typed text and only drops the value later.
         const integerBlockedKeys = new Set(['.', ',', 'e', 'E', '+']);
+        const popoverOpen = window.quasarUi.isPopoverOpen;
+        // The real trigger of a panel names it in popovertarget. aria-controls alone can belong to a context menu's
+        // region or to a page control that merely describes the panel; it is not a trigger and must not be one.
+        const triggerOf = (panel) => {
+            const owner = window.quasarUi.popoverOwner(panel);
+            return owner && owner.getAttribute('popovertarget') === panel.id
+                && owner.getAttribute('popovertargetaction')?.toLowerCase() !== 'hide' ? owner : null;
+        };
+        // A pointer press on a trigger is a click in progress. Focus moving to the trigger then is not the user tabbing
+        // away, so the focusout close leaves the click to toggle the panel.
+        let triggerPressed = false;
+        document.addEventListener('pointerdown', (event) => {
+            triggerPressed = event.target instanceof Element && event.target.closest('[popovertarget]') !== null;
+        }, true);
+        const releaseTrigger = () => { triggerPressed = false; };
+        document.addEventListener('pointerup', releaseTrigger, true);
+        document.addEventListener('pointercancel', releaseTrigger, true);
+        document.addEventListener('keydown', releaseTrigger, true);
+        window.addEventListener('blur', releaseTrigger);
+        // Alt, Ctrl and Meta with an arrow, Home or End are the browser's (history, page top and bottom) or the screen
+        // reader's: the controls below leave them alone, and so does the script.
+        const plainKey = (event) => !event.altKey && !event.ctrlKey && !event.metaKey;
 
+        // Items of this menu only: a submenu keeps its own items.
         const menuItems = (menu) =>
-            Array.from(menu.querySelectorAll('[role="menuitem"]:not(:disabled)'));
+            Array.from(menu.querySelectorAll('[role="menuitem"]:not(:disabled)'))
+                .filter((item) => item.closest('[data-quasar-menu]') === menu);
 
         document.addEventListener('keydown', (event) => {
             const target = event.target;
@@ -608,13 +723,19 @@
 
             // Tabs: Blazor moves the selection and focus. This only stops the
             // browser from also scrolling the page for the same keys.
-            if (tabKeys.has(event.key) && target.closest('.quasar-tablist')) {
+            const tablist = target.closest('.quasar-tablist');
+            const upDown = event.key === 'ArrowUp' || event.key === 'ArrowDown';
+            if (tabKeys.has(event.key) && tablist && plainKey(event) && (!upDown || tablist.getAttribute('aria-orientation') === 'vertical')) {
                 event.preventDefault();
                 return;
             }
 
             const menu = target.closest('[data-quasar-menu]');
-            if (menu && menuKeys.has(event.key)) {
+            // A text field, a text area, a select or editable text inside the menu keeps its own keys (caret, line start and end,
+            // the options of a select); only the menu's items take the menu's keys.
+            const inField = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement
+                || target instanceof HTMLSelectElement || target.isContentEditable;
+            if (menu && menuKeys.has(event.key) && plainKey(event) && !inField) {
                 const items = menuItems(menu);
                 if (items.length === 0)
                     return;
@@ -629,7 +750,8 @@
                 else if (event.key === 'ArrowDown')
                     next = (current + 1) % items.length;
                 else
-                    next = (current - 1 + items.length) % items.length;
+                    // From a focus that is not an item (current is -1), ArrowUp goes to the last item.
+                    next = current < 0 ? items.length - 1 : (current - 1 + items.length) % items.length;
                 items[next].focus();
                 return;
             }
@@ -641,6 +763,10 @@
                     .forEach((tooltip) => tooltip.classList.add('is-dismissed'));
             }
         });
+
+        // No key typed in the tab bar is kept from other listeners here: a handler of the page on an element around the tabs, a
+        // shortcut script and the dialog's Escape all see every key as they would anywhere else. The tab bar's own key handler
+        // (in QuasarTabs) is what skips a key the bar does not act on, without drawing the tabs again.
 
         // Capturing, because pointerleave does not bubble.
         document.addEventListener('pointerleave', (event) => {
@@ -659,28 +785,114 @@
 
             // A menu closes when focus moves to something outside it. A null
             // target means a click on a non-focusable part of the menu itself.
-            const menu = target.closest('[data-quasar-menu]');
+            // A submenu sits inside its parent menu, so when focus leaves both, every menu in the chain that does not
+            // hold the next focus target closes, from the innermost out; it stops at the first one that holds it.
             const next = event.relatedTarget;
-            if (menu && menu.matches(':popover-open') && next instanceof Node && !menu.contains(next))
+            if (!(next instanceof Node))
+                return;
+
+            for (let menu = target.closest('[data-quasar-menu], [data-quasar-popover]'); menu;
+                menu = menu.parentElement ? menu.parentElement.closest('[data-quasar-menu], [data-quasar-popover]') : null) {
+                if (menu.contains(next))
+                    break;
+
+                if (!popoverOpen(menu))
+                    continue;
+
+                // A click on the button that owns the panel must toggle it. Hiding it
+                // here would let the same click open it again. A keyboard Tab to the
+                // same trigger is not a click and still closes the panel.
+                const invoker = next instanceof Element ? next.closest('[popovertarget]') : null;
+                if (invoker && invoker.getAttribute('popovertarget') === menu.id && triggerPressed)
+                    return;
+
                 menu.hidePopover();
+            }
         });
+
 
         // The toggle event does not bubble, so listen while it is captured.
         document.addEventListener('toggle', (event) => {
             const menu = event.target;
-            if (!(menu instanceof HTMLElement) || !menu.hasAttribute('data-quasar-menu'))
+            if (!(menu instanceof HTMLElement))
+                return;
+
+            // (A QuasarDisclosure's own toggle is handled in installDisclosureToggle.)
+            const isMenu = menu.hasAttribute('data-quasar-menu');
+            if (!isMenu && !menu.hasAttribute('data-quasar-popover'))
                 return;
 
             const open = event.newState === 'open';
-            const trigger = document.querySelector(`[aria-controls="${CSS.escape(menu.id)}"]`);
+            const hadFocus = menu.dataset.quasarHadFocus === '1';
+            if (!open) {
+                delete menu.dataset.quasarHoverOpen;
+                delete menu.dataset.quasarHadFocus;
+            }
+            // A real trigger names the panel in popovertarget. An aria-controls alone can also belong to a context
+            // menu's region, which is not a trigger and cannot take focus; it must not take the focus-return path.
+            const trigger = triggerOf(menu);
             if (trigger)
                 trigger.setAttribute('aria-expanded', open ? 'true' : 'false');
 
             if (open) {
-                const first = menuItems(menu)[0];
-                if (first)
+                // A menu focuses its first item; a popover its first control.
+                const first = isMenu
+                    ? menuItems(menu)[0]
+                    : menu.querySelector('input:not(:disabled), button:not(:disabled), select:not(:disabled), textarea:not(:disabled), [href], [tabindex]:not([tabindex="-1"])');
+                if (first && !menu.dataset.quasarHoverOpen)
                     first.focus();
+            } else if (!popoverOpen(menu)) {
+                // The map holds the opener only while the menu is really closed. A close queued by hiding a menu that
+                // is shown again at a new place (a second right click) must not drop it.
+                const returnFocus = contextReturnFocus.get(menu);
+                contextReturnFocus.delete(menu);
+                if (trigger && (hadFocus || menu.contains(document.activeElement))) {
+                    // Light dismiss and Escape return focus to the trigger of a menu or a popover. A trigger disabled
+                    // while the panel was open cannot take focus; try its nearest usable ancestor, otherwise let the
+                    // browser place focus.
+                    if (trigger.matches(':disabled, [aria-disabled="true"]')) {
+                        const fallback = trigger.parentElement?.closest(
+                            '[tabindex]:not(:disabled):not([aria-disabled="true"]):not([inert]), '
+                            + 'a[href]:not([aria-disabled="true"]):not([inert]), '
+                            + 'button:not(:disabled):not([aria-disabled="true"]), '
+                            + 'input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [contenteditable="true"]');
+                        fallback?.focus();
+                    } else {
+                        trigger.focus();
+                    }
+                } else if (!trigger && (hadFocus || menu.contains(document.activeElement))) {
+                    // A context menu has no trigger button: return focus to the element that was focused when it opened.
+                    if (returnFocus && returnFocus.isConnected)
+                        returnFocus.focus();
+                }
             }
+        }, true);
+
+        // A popover or menu whose trigger is disabled stays closed, whoever asks: a page script's showPopover(), the
+        // component's own Open, a click that got through. The browser refuses only a click on a disabled button; a call to
+        // showPopover() ignores the trigger. The event can be cancelled only for an open, and it runs before the other
+        // beforetoggle listeners of this file, which then skip the open that was refused.
+        document.addEventListener('beforetoggle', (event) => {
+            const panel = event.target;
+            if (!(panel instanceof HTMLElement)
+                || !(panel.hasAttribute('data-quasar-menu') || panel.hasAttribute('data-quasar-popover')))
+                return;
+
+            // Firefox can move focus out of a popover before the toggle event, so note whether the panel held focus while
+            // it is still open: the close handler uses this to return focus even after the browser moved it.
+            if (event.newState === 'closed') {
+                if (panel.contains(document.activeElement))
+                    panel.dataset.quasarHadFocus = '1';
+                return;
+            }
+
+            if (event.newState !== 'open')
+                return;
+
+            delete panel.dataset.quasarHadFocus;
+            const trigger = triggerOf(panel);
+            if (trigger && trigger.matches(':disabled, [aria-disabled="true"]'))
+                event.preventDefault();
         }, true);
     })();
 
@@ -740,7 +952,6 @@
                 element.close();
         }
     };
-})();
 
 // Native drag and drop: Firefox only starts a drag when it carries data. Rows marked
 // with data-quasar-drag handle the drop in Blazor, so an empty payload is enough.
@@ -1159,4 +1370,698 @@ document.addEventListener("dragstart", event => {
         if (closed)
             event.preventDefault();
     });
+})();
+
+(function installMenuOpenState() {
+    const resetAfter = 500;
+
+    // Popover id -> the .NET observer to tell when it opens or closes. Filled only for popovers a component
+    // listens to (OpenChanged has a handler, or the menu is lazy), so other popovers cost nothing.
+    const observers = new Map();
+    // Menu -> the lowercase texts of its items, read once and dropped when the menu opens or closes.
+    const itemTexts = new WeakMap();
+    let buffer = '';
+    let bufferMenu = null;
+    // A space that was typed as text, so its release must not activate the focused item even after the buffer has reset.
+    let spaceTyped = false;
+    let timer = 0;
+
+    // Items of this menu only: a submenu keeps its own items.
+    const popoverItems = (menu) =>
+        Array.from(menu.querySelectorAll('[role="menuitem"]:not(:disabled)'))
+            .filter((item) => item.closest('[data-quasar-menu]') === menu);
+
+    // The text a user sees and types against: an icon drawn from a font ligature is not part of it.
+    const visibleText = (node) => {
+        let text = '';
+        for (const child of node.childNodes) {
+            if (child.nodeType === Node.TEXT_NODE)
+                text += child.textContent;
+            else if (child.nodeType === Node.ELEMENT_NODE && !child.matches('.quasar-icon, [aria-hidden="true"]'))
+                text += visibleText(child);
+        }
+
+        return text;
+    };
+
+    // Texts are read when a typed run starts and kept for the run (it ends after half a second), so an item whose text
+    // changed while the menu stayed open is picked up by the next run.
+    const textsOf = (menu, list, fresh) => {
+        const known = itemTexts.get(menu);
+        if (!fresh && known && known.length === list.length)
+            return known;
+
+        const texts = list.map((item) => visibleText(item).trim().toLocaleLowerCase());
+        itemTexts.set(menu, texts);
+        return texts;
+    };
+
+    // Called by QuasarOpenObserver: start (reference) or stop (null) telling .NET about this popover. Starting
+    // answers whether the popover is already open, so a first open that came before this call is not lost.
+    window.quasarUi.menuObserve = (id, reference) => {
+        if (!reference) {
+            observers.delete(id);
+            return false;
+        }
+
+        observers.set(id, reference);
+        const panel = document.getElementById(id);
+        return panel instanceof HTMLElement && window.quasarUi.isPopoverOpen(panel);
+    };
+
+    // Opens or closes a popover from code (Open="true" / Open="false"). Answers whether it is open afterwards, so the
+    // component can tell the page when the browser refused: null when there is no such popover.
+    window.quasarUi.setPopoverOpen = (id, open) => {
+        const panel = document.getElementById(id);
+        if (!(panel instanceof HTMLElement))
+            return null;
+
+        try {
+            const isOpen = panel.matches(':popover-open');
+            if (open && !isOpen)
+                panel.showPopover();
+            else if (!open && isOpen)
+                panel.hidePopover();
+        } catch {
+            // A popover that is not connected cannot be shown, and one whose trigger is disabled is refused by the beforetoggle
+            // listener in installControlBehaviour: the answer below says so.
+        }
+
+        return window.quasarUi.isPopoverOpen(panel);
+    };
+
+    // Items of a lazy menu arrive after it opened, so the first one gets focus here.
+    window.quasarUi.menuFocusFirst = (id) => {
+        const menu = document.getElementById(id);
+        if (!(menu instanceof HTMLElement) || !window.quasarUi.isPopoverOpen(menu) || menu.dataset.quasarHoverOpen)
+            return;
+
+        itemTexts.delete(menu);
+        const first = popoverItems(menu)[0];
+        if (first)
+            first.focus();
+    };
+
+    // The toggle event does not bubble, so listen while it is captured. This is a second listener beside the one
+    // that already sets aria-expanded and moves focus; it only reports and tidies up.
+    document.addEventListener('toggle', (event) => {
+        const panel = event.target;
+        if (!(panel instanceof HTMLElement))
+            return;
+
+        const open = event.newState === 'open';
+        itemTexts.delete(panel);
+
+        // The menu/popover focus return is handled by the first toggle listener (installControlBehaviour), which now
+        // covers menus as well as popovers; there is no lazy-only special case here.
+
+        const reference = observers.get(panel.id);
+        if (reference)
+            reference.invokeMethodAsync('OnToggled', open).catch(() => { /* the component is gone */ });
+    }, true);
+
+    // Type-ahead in menus: typing letters moves focus to the next enabled item whose text starts with them.
+    // Typing the same letter again steps through the items that start with it. The typed text resets after half a second.
+    document.addEventListener('keydown', (event) => {
+        if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || typeof event.key !== 'string' || event.key.length !== 1)
+            return;
+
+        const target = event.target;
+        if (!(target instanceof Element) || target.closest('input, textarea, select, [contenteditable="true"]'))
+            return;
+
+        const menu = target.closest('[data-quasar-menu]');
+        if (!menu)
+            return;
+
+        // The typed text belongs to one menu: typing in another menu starts again.
+        if (bufferMenu !== menu) {
+            buffer = '';
+            bufferMenu = menu;
+        }
+
+        // A space with nothing typed activates the focused item, as it always did.
+        if (event.key === ' ' && buffer === '')
+            return;
+
+        const list = popoverItems(menu);
+        if (list.length === 0)
+            return;
+
+        const fresh = buffer === '';
+        clearTimeout(timer);
+        timer = setTimeout(() => { buffer = ''; }, resetAfter);
+        buffer += event.key.toLocaleLowerCase();
+
+        // One letter typed over and over cycles; several different letters narrow the match. A first letter moves to the
+        // next item that starts with it, so pressing it again after a pause steps on.
+        const cycling = buffer.length > 1 && [...buffer].every((letter) => letter === buffer[0]);
+        const needle = cycling ? buffer[0] : buffer;
+        const texts = textsOf(menu, list, fresh);
+        const current = list.indexOf(document.activeElement);
+        const begin = cycling || buffer.length === 1 ? current + 1 : Math.max(current, 0);
+
+        // A space typed while text is being typed belongs to the text, found or not, and never activates the item.
+        if (event.key === ' ') {
+            spaceTyped = true;
+            event.preventDefault();
+        }
+
+        for (let step = 0; step < list.length; step++) {
+            const index = (begin + step) % list.length;
+            if (texts[index].startsWith(needle)) {
+                event.preventDefault();
+                list[index].focus();
+                return;
+            }
+        }
+    });
+
+    // A button also activates when the space key is released; while text is being typed that must not happen.
+    document.addEventListener('keyup', (event) => {
+        if (event.key !== ' ' || !spaceTyped)
+            return;
+
+        spaceTyped = false;
+        if (event.target instanceof Element && event.target.closest('[data-quasar-menu]'))
+            event.preventDefault();
+    });
+})();
+
+(function installMenuFit() {
+    const gap = 8;
+    const smallest = 48;
+    const property = '--quasar-menu-fit-height';
+    // The width at or below which the stylesheet centres a menu in the window instead of anchoring it to its trigger.
+    const narrow = window.matchMedia('(max-width: 600px)');
+    const anchored = typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('position-area: top');
+    const centred = () => !anchored || narrow.matches;
+
+    // Open menus that are watched: held weakly, so a menu that Blazor removes while it is open is not kept alive, and
+    // dropped from the set on the next look. Each one's state (its trigger and the value last set) is in a WeakMap.
+    const open = new Set();
+    const states = new WeakMap();
+    let frame = 0;
+
+    const triggerOf = (menu, state) => {
+        if (state.trigger && state.trigger.isConnected)
+            return state.trigger;
+
+        // The trigger is outside the menu: a context menu's own items name the menu in popovertarget (to close it), and a menu
+        // is never fitted against its own item.
+        const id = menu.id;
+        let trigger = null;
+        if (id) {
+            for (const candidate of document.querySelectorAll(`[popovertarget="${CSS.escape(id)}"]`)) {
+                if (candidate instanceof HTMLElement && !menu.contains(candidate)) {
+                    trigger = candidate;
+                    break;
+                }
+            }
+        }
+
+        state.trigger = trigger;
+        return state.trigger;
+    };
+
+    const fit = (menu, state) => {
+        const trigger = triggerOf(menu, state);
+        if (!trigger || centred()) {
+            state.value = null;
+            menu.style.removeProperty(property);
+            return;
+        }
+
+        const box = trigger.getBoundingClientRect();
+        const height = document.documentElement.clientHeight;
+
+        // The cap is on the menu's height; its margin, and its padding and border when the box is content-sized, come on top.
+        // They are taken off, so the capped menu really fits on the larger side and the browser can flip it there.
+        const style = getComputedStyle(menu);
+        const px = (text) => parseFloat(text) || 0;
+        const margins = px(style.marginTop) + px(style.marginBottom);
+        const chrome = style.boxSizing === 'border-box'
+            ? 0
+            : px(style.paddingTop) + px(style.paddingBottom) + px(style.borderTopWidth) + px(style.borderBottomWidth);
+        const space = Math.max(box.top, height - box.bottom) - margins - chrome - gap;
+        const value = `${Math.max(smallest, Math.floor(space))}px`;
+        state.value = value;
+        if (menu.style.getPropertyValue(property) !== value)
+            menu.style.setProperty(property, value);
+    };
+
+    let listening = false;
+
+    // The watched menus that still exist and are open; the others are dropped.
+    const each = (action) => {
+        for (const ref of Array.from(open)) {
+            const menu = ref.deref();
+            if (!menu || !menu.isConnected || !window.quasarUi.isPopoverOpen(menu)) {
+                open.delete(ref);
+                if (menu) {
+                    // A removed or closed menu must not stay strongly held by its observer (nor its cached trigger).
+                    states.get(menu)?.observer?.disconnect();
+                    states.delete(menu);
+                }
+                continue;
+            }
+
+            action(menu, states.get(menu));
+        }
+
+        if (open.size === 0)
+            listen(false);
+    };
+
+    const refit = () => {
+        frame = 0;
+        each((menu, state) => fit(menu, state));
+    };
+
+    const schedule = () => {
+        if (!frame)
+            frame = requestAnimationFrame(refit);
+    };
+
+    // A scroll inside an open menu does not move its trigger, so it is not a reason to measure again.
+    const onScroll = (event) => {
+        const target = event.target;
+        if (target instanceof Node) {
+            for (const ref of open) {
+                const menu = ref.deref();
+                if (menu && menu.contains(target))
+                    return;
+            }
+        }
+
+        schedule();
+    };
+
+    function listen(on) {
+        if (on === listening)
+            return;
+
+        listening = on;
+        const method = on ? 'addEventListener' : 'removeEventListener';
+        window[method]('resize', schedule);
+        window[method]('scroll', onScroll, true);
+        if (typeof narrow.addEventListener === 'function')
+            narrow[method]('change', schedule);
+    }
+
+    // Measured just before the menu shows, so it is placed with its final height; measured again on every open.
+    document.addEventListener('beforetoggle', (event) => {
+        const menu = event.target;
+        if (event.defaultPrevented || !(menu instanceof HTMLElement) || !menu.hasAttribute('data-quasar-menu') || menu.classList.contains('quasar-submenu'))
+            return;
+
+        if (event.newState === 'open') {
+            let state = states.get(menu);
+            if (!state) {
+                state = { trigger: null, value: null, ref: new WeakRef(menu), observer: null };
+                states.set(menu, state);
+            }
+
+            if (!state.observer) {
+                // One observer per open menu: a MutationObserver has disconnect(), not unobserve(), and this keeps a removed
+                // menu out of a module-level observer's strong roots. Blazor writes the whole style attribute when a menu's
+                // own style changes (a new MaxHeight or placement while it is open), which drops the fit; it is put back.
+                state.observer = new MutationObserver(() => {
+                    if (state.value && menu.style.getPropertyValue(property) !== state.value)
+                        menu.style.setProperty(property, state.value);
+                });
+                state.observer.observe(menu, { attributes: true, attributeFilter: ['style'] });
+            }
+
+            fit(menu, state);
+            if (state.trigger) {
+                open.add(state.ref);
+                listen(true);
+            }
+        } else {
+            const state = states.get(menu);
+            if (state) {
+                open.delete(state.ref);
+                state.observer?.disconnect();
+                states.delete(menu);
+            }
+
+            each(() => { });
+        }
+    }, true);
+})();
+
+// Behaviour for submenus, context menus and touch tooltips. Delegated from the
+// document like the rest, so it needs no interop and works for controls that
+// render later or inside a native dialog.
+(function installPopupExtras() {
+    const popoverOpen = window.quasarUi.isPopoverOpen;
+    // A browser without popovers (see isPopoverOpen) has no submenu or context menu to open.
+    const hasPopovers = typeof HTMLElement.prototype.showPopover === 'function';
+
+    // Submenus: the right arrow, a click or a mouse hover opens one; the left
+    // arrow closes it and returns to the item that owns it.
+    document.addEventListener('keydown', (event) => {
+        const target = event.target;
+        if (!(target instanceof Element) || event.ctrlKey || event.metaKey || event.altKey)
+            return;
+
+        // Only the two arrows need the direction below, so no other key press reads a computed style.
+        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')
+            return;
+
+        // In a right-to-left page the submenu opens towards the left, so the two arrows swap.
+        const rtl = getComputedStyle(target).direction === 'rtl';
+        const openKey = rtl ? 'ArrowLeft' : 'ArrowRight';
+        const closeKey = rtl ? 'ArrowRight' : 'ArrowLeft';
+
+        if (event.key === openKey && target.matches('[data-quasar-submenu]')) {
+            event.preventDefault();
+            const panel = document.getElementById(target.getAttribute('aria-controls') || '');
+            if (target.getAttribute('aria-expanded') !== 'true' || !panel || !popoverOpen(panel)) {
+                target.click();
+                return;
+            }
+
+            // Already open (a mouse hover opened it, or focus came back to its item): the key moves into it, as a click
+            // on the item does, and a hover-opened submenu stays open once the keyboard is in it.
+            delete panel.dataset.quasarHoverOpen;
+            const first = panel.querySelector('[role="menuitem"]:not(:disabled)');
+            if (first)
+                first.focus();
+            return;
+        }
+
+        // In a text field the arrow keys move the caret (a submenu holds arbitrary content, a field among it).
+        if (event.key === closeKey && !target.closest('input, textarea, select, [contenteditable="true"]')) {
+            const menu = target.closest('[data-quasar-menu]');
+            const parent = menu && menu.parentElement ? menu.parentElement.closest('[data-quasar-menu]') : null;
+            if (menu && parent) {
+                event.preventDefault();
+                try {
+                    menu.hidePopover();
+                } catch {
+                    // A menu that is not a popover, or one that has left the page, has nothing to close.
+                }
+
+                const owner = window.quasarUi.popoverOwner(menu);
+                if (owner instanceof HTMLElement && owner.getAttribute('popovertarget') === menu.id)
+                    owner.focus();
+            }
+        }
+    });
+
+    document.addEventListener('pointerover', (event) => {
+        if (event.pointerType !== 'mouse' || !(event.target instanceof Element))
+            return;
+
+        const row = event.target.closest('[role="menuitem"]');
+        if (!row)
+            return;
+
+        // Resting on another item of the same menu closes the submenus that hovering opened.
+        const menu = row.closest('[data-quasar-menu]');
+        if (menu) {
+            menu.querySelectorAll('[data-quasar-submenu]').forEach((other) => {
+                const panel = other !== row ? document.getElementById(other.getAttribute('aria-controls') || '') : null;
+                if (!panel || !panel.dataset.quasarHoverOpen || !popoverOpen(panel))
+                    return;
+
+                try {
+                    panel.hidePopover();
+                } catch {
+                    // A menu that is not a popover, or one that has left the page, has nothing to close.
+                }
+            });
+        }
+
+        // A disabled submenu item does not open its submenu by hovering either.
+        if (!hasPopovers || !row.matches('[data-quasar-submenu]') || row.matches(':disabled, [aria-disabled="true"]'))
+            return;
+
+        const panel = document.getElementById(row.getAttribute('aria-controls') || '');
+        if (!panel || popoverOpen(panel))
+            return;
+
+        panel.dataset.quasarHoverOpen = '1';
+        try {
+            panel.showPopover();
+        } catch {
+            // A menu that is not a popover, or one that has left the page, cannot be opened.
+            delete panel.dataset.quasarHoverOpen;
+        }
+    });
+
+    // A click on a submenu item that hovering has already opened keeps it open and moves into it.
+    document.addEventListener('click', (event) => {
+        const item = event.target instanceof Element ? event.target.closest('[data-quasar-submenu]') : null;
+        const panel = item ? document.getElementById(item.getAttribute('aria-controls') || '') : null;
+        if (!panel || !panel.dataset.quasarHoverOpen || !popoverOpen(panel))
+            return;
+
+        event.preventDefault();
+        delete panel.dataset.quasarHoverOpen;
+        const first = panel.querySelector('[role="menuitem"]:not(:disabled)');
+        if (first)
+            first.focus();
+    }, true);
+
+    // Context menus: a right click, the menu key or Shift+F10 inside the region
+    // opens the menu where the pointer is, or at the focused element. Text fields
+    // keep the browser's own menu, which has copy and paste.
+    //
+    // Browsers that raise the event while the button is still down (Firefox and Safari on Linux and
+    // macOS) would close the menu again when the button comes up, because a popover shown inside a
+    // pointer press is light dismissed by its release. So the menu waits for the release.
+    let pointerIsDown = false;
+    // Drops the menu that is waiting for the button release, if there is one.
+    let cancelPendingMenu = null;
+    for (const name of ['pointerdown', 'pointerup', 'pointercancel'])
+        document.addEventListener(name, (event) => { pointerIsDown = event.type === 'pointerdown'; }, true);
+    // A release can be lost (the window lost focus during the press), and a keyboard-origin context menu (the menu key,
+    // Shift+F10) would then wait for a release that never comes. A key press or a lost focus means no press is in progress,
+    // and a menu still waiting for the release is dropped, so an unrelated later release does not open it.
+    document.addEventListener('keydown', () => { pointerIsDown = false; cancelPendingMenu?.(); }, true);
+    window.addEventListener('blur', () => { pointerIsDown = false; cancelPendingMenu?.(); });
+
+    document.addEventListener('contextmenu', (event) => {
+        const target = event.target;
+        const region = target instanceof Element ? target.closest('[data-quasar-context]') : null;
+        if (!region || target.closest('input, textarea, select, [contenteditable="true"]'))
+            return;
+
+        // Without popovers there is no menu to show: the browser's own menu stays.
+        const menu = hasPopovers ? document.getElementById(region.getAttribute('data-quasar-context')) : null;
+        if (!(menu instanceof HTMLElement))
+            return;
+
+        event.preventDefault();
+        let x = event.clientX;
+        let y = event.clientY;
+        if (!x && !y) {
+            const box = target.getBoundingClientRect();
+            x = box.left + 8;
+            y = box.bottom;
+        }
+
+        const place = (left, top) => {
+            menu.style.setProperty('--quasar-x', `${Math.max(4, left)}px`);
+            menu.style.setProperty('--quasar-y', `${Math.max(4, top)}px`);
+        };
+        const open = () => {
+            place(x, y);
+            const wasOpen = popoverOpen(menu);
+            // Only a closed menu records its opener; a second open while it is already showing would record a menu item
+            // and focus that hidden item on close. A right click does not always focus its target, so the target (or its
+            // nearest focusable ancestor) is the opener; the element focused before the click is only the fallback.
+            if (!wasOpen) {
+                const focusable = target instanceof Element
+                    ? target.closest('button:not(:disabled), a[href], [tabindex], summary, audio[controls], video[controls], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [contenteditable="true"]')
+                    : null;
+                const opener = focusable instanceof HTMLElement
+                    ? focusable
+                    : document.activeElement instanceof HTMLElement
+                        && document.activeElement !== document.body
+                        && !menu.contains(document.activeElement)
+                        ? document.activeElement
+                        : null;
+                contextReturnFocus.set(menu, opener && !menu.contains(opener) ? opener : null);
+            }
+            try {
+                if (wasOpen)
+                    menu.hidePopover();
+                menu.showPopover();
+            } catch {
+                // A menu that is not a popover, or one removed before the deferred open ran, cannot be shown.
+                return;
+            }
+
+            // Keep the menu inside the window.
+            const box = menu.getBoundingClientRect();
+            place(x + Math.min(0, window.innerWidth - box.right - 4), y + Math.min(0, window.innerHeight - box.bottom - 4));
+        };
+
+        cancelPendingMenu?.();
+        if (pointerIsDown) {
+            const stopWaiting = () => {
+                document.removeEventListener('pointerup', afterPress, true);
+                document.removeEventListener('pointercancel', afterPress, true);
+                cancelPendingMenu = null;
+            };
+            const afterPress = () => {
+                stopWaiting();
+                setTimeout(open, 0);
+            };
+            cancelPendingMenu = stopWaiting;
+            document.addEventListener('pointerup', afterPress, true);
+            document.addEventListener('pointercancel', afterPress, true);
+        } else {
+            open();
+        }
+    });
+
+    // Choosing an item closes the whole chain of menus it sits in, not only the innermost one.
+    document.addEventListener('click', (event) => {
+        const item = event.target instanceof Element
+            ? event.target.closest('[role="menuitem"]:not([data-quasar-submenu])')
+            : null;
+        if (!item)
+            return;
+
+        for (let menu = item.closest('[data-quasar-menu]'); menu; menu = menu.parentElement?.closest('[data-quasar-menu]')) {
+            if (popoverOpen(menu))
+                menu.hidePopover();
+        }
+    });
+
+    // Touch tooltips: a long press shows the tooltip for a few seconds.
+    let showTimer = 0;
+    let hideTimer = 0;
+    document.addEventListener('pointerdown', (event) => {
+        document.querySelectorAll('.quasar-tip.is-touch-open').forEach((tip) => {
+            if (!(event.target instanceof Node) || !tip.contains(event.target))
+                tip.classList.remove('is-touch-open');
+        });
+
+        clearTimeout(showTimer);
+        if (event.pointerType !== 'touch' || !(event.target instanceof Element))
+            return;
+
+        const tip = event.target.closest('.quasar-tip');
+        if (!tip)
+            return;
+
+        showTimer = setTimeout(() => {
+            tip.classList.add('is-touch-open');
+            clearTimeout(hideTimer);
+            hideTimer = setTimeout(() => tip.classList.remove('is-touch-open'), 3000);
+        }, 450);
+    });
+    ['pointerup', 'pointercancel'].forEach((name) =>
+        document.addEventListener(name, () => clearTimeout(showTimer)));
+})();
+
+// Right-to-left keyboard: a control that moves with the left and right arrow keys marks its key root with
+// data-quasar-mirror-keys. When the page around it really is right to left (the computed direction, not the language),
+// the two arrow keys are swapped before the control sees them, so "right" always means "towards the next item on
+// screen". Typing in a field, menus and slide content keep their own keys.
+(function installKeyMirroring() {
+    const swapped = { ArrowLeft: 'ArrowRight', ArrowRight: 'ArrowLeft' };
+    const own = 'input:not([type="radio"]):not([type="checkbox"]):not([type="button"]), textarea, select, [contenteditable="true"], [data-quasar-menu], [popover], .quasar-carousel-slide, .quasar-tree-label';
+
+    document.addEventListener('keydown', (event) => {
+        // Only a real key press is swapped. The copy sent below is not trusted, so it is not swapped again.
+        if (!event.isTrusted || !(event.key in swapped) || !(event.target instanceof Element))
+            return;
+
+        // Alt, Ctrl and Meta with an arrow are the browser's (history) or the screen reader's, so they are left alone.
+        if (event.altKey || event.ctrlKey || event.metaKey)
+            return;
+
+        // Only a field, menu or slide inside the control keeps its own keys. One around the control (a tab bar in a
+        // popover or a menu) does not: the control's keys are still swapped.
+        const host = event.target.closest('[data-quasar-mirror-keys]');
+        const inner = event.target.closest(own);
+        if (!host || (inner && host.contains(inner)) || getComputedStyle(host).direction !== 'rtl')
+            return;
+
+        event.stopImmediatePropagation();
+        event.preventDefault();
+        const copy = new KeyboardEvent('keydown', {
+            key: swapped[event.key],
+            code: swapped[event.key],
+            bubbles: true,
+            cancelable: true,
+            ctrlKey: event.ctrlKey,
+            shiftKey: event.shiftKey,
+            altKey: event.altKey,
+            metaKey: event.metaKey,
+            repeat: event.repeat,
+        });
+        event.target.dispatchEvent(copy);
+    }, true);
+})();
+
+(function installDisclosureToggle() {
+        // A click on the summary of a QuasarDisclosure. The component toggles from the quasardisclosuretoggle event, so the
+        // browser's own toggle is cancelled and cannot reverse it. A click inside a link, button, field or other native
+        // control placed in the summary is that control's own and keeps its default action. A click inside a custom control
+        // (an element with a control role or a tabindex) has no default action of its own, so it is cancelled too, to keep the
+        // browser from toggling the details; its own handlers still run and it does not toggle the disclosure. A click that
+        // ends a drag selection of the summary's text toggles nothing.
+        const nativeControls = 'a[href], button, input, select, textarea, label, audio[controls], video[controls], [contenteditable]:not([contenteditable="false"])';
+        const customControls = '[role="button"], [role="link"], [role="checkbox"], [role="switch"], [role="menuitem"], [role="tab"]';
+        // 'native' when a native control holds the target, 'custom' when only a custom control does, otherwise null.
+        const summaryControlKind = (target, summary) => {
+            let kind = null;
+            for (let node = target; node && node !== summary; node = node.parentElement) {
+                if (node.matches(nativeControls))
+                    return 'native';
+                if (node.matches(customControls) || (node.hasAttribute('tabindex') && node.tabIndex >= 0))
+                    kind = 'custom';
+            }
+            return kind;
+        };
+        // Whether text of the summary was already selected when the mouse button went down: a click on selected text is a
+        // plain click, while a selection that appears during the press was made by dragging.
+        let selectedAtPress = false;
+        const summarySelected = (summary) => {
+            const selection = window.getSelection();
+            return !!selection && !selection.isCollapsed && summary.contains(selection.anchorNode) && summary.contains(selection.focusNode);
+        };
+        document.addEventListener('mousedown', (event) => {
+            const summary = event.target instanceof Element ? event.target.closest('summary.quasar-disclosure-summary') : null;
+            selectedAtPress = !!summary && summarySelected(summary);
+        }, true);
+        document.addEventListener('click', (event) => {
+            const target = event.target;
+            if (!(target instanceof Element))
+                return;
+            const summary = target.closest('summary.quasar-disclosure-summary');
+            if (!summary)
+                return;
+            const kind = summaryControlKind(target, summary);
+            if (kind === 'native')
+                return;
+            event.preventDefault();
+            if (kind === 'custom')
+                return;
+            const pressed = event.detail > 0 && selectedAtPress;
+            selectedAtPress = false;
+            // A keyboard or script click (detail 0) is a plain click, even when text in the summary is selected: only a
+            // selection left by a mouse press toggles nothing.
+            if (event.detail > 0 && !pressed && summarySelected(summary))
+                return;
+            summary.dispatchEvent(new CustomEvent('quasardisclosuretoggle', { bubbles: true }));
+        });
+
+    // The browser can open or close a details element itself (find in page opens the one holding the match).
+    document.addEventListener('toggle', (event) => {
+        const details = event.target;
+        if (!(details instanceof HTMLDetailsElement) || !details.classList.contains('quasar-disclosure'))
+            return;
+        if (details.open !== (details.getAttribute('data-quasar-open') === 'true'))
+            (details.querySelector(':scope > summary') ?? details).dispatchEvent(new CustomEvent(details.open ? 'quasardisclosureopen' : 'quasardisclosureclose', { bubbles: true }));
+    }, true);
+})();
 })();

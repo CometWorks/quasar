@@ -44,11 +44,14 @@ The page-parity slices add the native display controls `QuasarButton`,
 `QuasarForm`, `QuasarTextField`, `QuasarNumberField`, `QuasarSelect` (with `Items` or
 `QuasarSelectItem`), `QuasarCheckbox`, `QuasarSwitch`, `QuasarRadioGroup`,
 `QuasarDateField`/`QuasarTimeField` (`DateTime?`/`TimeSpan?`, kept for the #477 pages)
-and `QuasarDateOnlyField`/`QuasarTimeOnlyField` (`DateOnly`/`TimeOnly`), all in
-`Quasar.Ui.Components`. See
+and `QuasarDateOnlyField`/`QuasarTimeOnlyField` (`DateOnly`/`TimeOnly`), and the native
+navigation controls `QuasarMenu`, `QuasarMenuItem`, `QuasarSubmenu`, `QuasarContextMenu`,
+`QuasarPopover`, `QuasarTabs` with `QuasarTabItem` or `QuasarTabPanel`, `QuasarDisclosure`,
+`QuasarAccordion`, `QuasarList` and `QuasarListItem`, all in `Quasar.Ui.Components`. A disabled
+`QuasarMenu` trigger disables only the trigger; disable its `QuasarMenuItem`s too when the menu
+is unavailable. See
 [Native controls](https://github.com/CometWorks/quasar/blob/main/Docs/QuasarNativeControls.md)
-for their parameters. The navigation and table controls are still the #477 versions in
-these slices.
+for their parameters. The table controls are still the #477 versions in these slices.
 
 `Modal = false` gives a modeless dialog that leaves
 the page interactive and shows a keyboard-operable drag handle by default;
