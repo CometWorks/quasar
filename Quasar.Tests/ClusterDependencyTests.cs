@@ -863,6 +863,24 @@ public sealed class ClusterDependencyTests
         Assert.Equal(candidate, await fixture.Service.VerifyAsync(fixture.Cluster, candidate.ManifestSha256, default));
     }
 
+    // SE-2429: staging a new release reads the dev-folder builds the cluster runs from the active deployment's snapshot.
+    // The selection names the new release by then; verifying against it refused the staging of every package roll.
+    [LinuxFact]
+    public async Task TheRunningSnapshotVerifiesAgainstItsOwnPackageAfterTheSelectionMoved()
+    {
+        using var fixture = await Fixture.CreateAsync();
+        var candidate = await fixture.Service.InspectAsync(fixture.Cluster, default);
+        await fixture.Service.StageAsync(fixture.Cluster, new(candidate.ManifestSha256, 1, null), default);
+        var running = new ClusterDeploymentProvenance(fixture.Cluster.PackageSelection!, candidate.ManifestSha256, null!);
+        fixture.Cluster.PackageSelection = fixture.Cluster.PackageSelection! with { Version = "0.3.57", Sha256 = new string('e', 64) };
+        // The selected release's view refuses it: the snapshot belongs to another package.
+        await Assert.ThrowsAnyAsync<Exception>(() => fixture.Service.VerifyAsync(fixture.Cluster, candidate.ManifestSha256, default));
+        var sources = await fixture.Service.RunningSourcesAsync(running, default);
+        Assert.True(Directory.Exists(sources["CommonPlugins"]));
+        File.WriteAllText(Path.Combine(fixture.Store, candidate.ManifestSha256, "manifest.json"), "{}");
+        await Assert.ThrowsAsync<InvalidDataException>(() => fixture.Service.RunningSourcesAsync(running, default));
+    }
+
     [LinuxFact]
     public async Task ChangedInputsCannotBeProvisionedUnderAnOldApproval()
     {
