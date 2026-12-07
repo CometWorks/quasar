@@ -368,6 +368,43 @@ public sealed class ClusterDeploymentTests : IDisposable
         Assert.NotEqual(catalog.GetCluster("demo")!.GetLifecycleId(), handler.Captures[0].Request.CaptureFence);
     }
 
+    // SE-2157: a deploy turned the hourly backups on and Quasar copied the running cluster at once, for 25 minutes on
+    // a live-sized world, minutes after the update's own backup. A restore after a failed deploy was refused meanwhile.
+    [Fact]
+    public async Task ScheduledBackupCountsTheUpdatesBackupAsTheLastOne()
+    {
+        using var catalog = Catalog();
+        var handler = new Handler(credential);
+        await Service(catalog, handler).ActivateAsync("demo", Request(), "initial", "test", default);
+        await catalog.SetGoalStateAsync("demo", DedicatedServerGoalState.On);
+        var gatewayHandler = new OnlineGatewayHandler(handler);
+        string backupRoot = Path.Combine(root, "after-update-backups");
+        var backups = new ClusterBackupService(catalog, new ClusterHostClient(new HttpClient(handler)),
+            new ClusterOperationStore(Path.Combine(root, "after-update-operations")), null!,
+            new WebServiceOptions { BackupDirectory = backupRoot }, null!,
+            new ClusterGatewayClient(new HttpClient(gatewayHandler)));
+        var settings = new QuasarBackupSettings { Server = new() { Enabled = true, Frequency = BackupFrequency.Hourly }, OnlineClusterMiBPerSecond = 8 };
+        string manifest = Path.Combine(ClusterBackupService.Root(backupRoot, "demo"), Guid.NewGuid().ToString("N"), "backup.json");
+        void UpdateBackup(DateTimeOffset at)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(manifest)!);
+            File.WriteAllText(manifest, JsonSerializer.Serialize(new ClusterBackup(Guid.Parse(Path.GetFileName(Path.GetDirectoryName(manifest))!),
+                "demo", at, CometWorks.ClusterGateway.AdminContract.V1.ExportConsistency.Quiescent, catalog.GetCluster("demo")!, [], false,
+                Purpose: "update"), Json));
+        }
+
+        // The update's backup is 20 minutes old: the first scheduled one waits for the rest of the hour.
+        UpdateBackup(DateTimeOffset.UtcNow.AddMinutes(-20));
+        await backups.CaptureDueAsync(settings, default);
+        Assert.Empty(handler.Captures);
+        Assert.Empty(gatewayHandler.Calls.Where(c => c.StartsWith("POST")));
+
+        // An hour after it, the schedule copies the running cluster as before.
+        UpdateBackup(DateTimeOffset.UtcNow.AddMinutes(-61));
+        await backups.CaptureDueAsync(settings, default);
+        Assert.Single(backups.List("demo"), b => b.Automatic && b.Online);
+    }
+
     // SE-1351: a planned Quasar restart stopped the service during an online capture. The Host request broke
     // (host_timeout), and the release in the finally block moved the Gateway's backup time: the bot ship cleanup
     // removed ships against a backup that was never stored.

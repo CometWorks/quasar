@@ -21,7 +21,7 @@ public sealed class HostRollCandidateTests : IDisposable
 
     private sealed record Variant(string Revision, Dictionary<string, string> Installation, Dictionary<string, string> Plugins,
         Dictionary<string, string> Configuration, string[] ModIds, string Gc = "server",
-        Dictionary<string, string>? ModFiles = null);
+        Dictionary<string, string>? ModFiles = null, string ArtifactRoot = "/artifacts");
 
     // What every mod of a variant holds, by path inside its folder.
     private static readonly Dictionary<string, string> ModFiles = new()
@@ -84,9 +84,11 @@ public sealed class HostRollCandidateTests : IDisposable
                 foreach ((string file, string content) in variant.ModFiles ?? ModFiles)
                     File($"seed/{slot}/Mods/{mod}.sbm/{file}", mod + content);
             nodes.Add(new(slot, slot == "wa" ? Admin.NodeRole.WorldAuthority : Admin.NodeRole.Regular, slot,
-                "Dependencies/payload/Magnetar/MagnetarInterim.bin", "{runDirectory}", ["-config", "/run/" + slot],
+                "Dependencies/payload/Magnetar/MagnetarInterim.bin", "{runDirectory}",
+                ["-config", "/run/" + slot, "-ds64", variant.ArtifactRoot + "/Dependencies/payload/DedicatedServer/DedicatedServer64"],
                 new()
                 {
+                    ["SPACE_ENGINEERS_ROOT"] = variant.ArtifactRoot + "/Dependencies/payload/DedicatedServer",
                     ["CLUSTER_CONFIG_HASH"] = variant.Revision,
                     ["CLUSTER_PLUGIN_CONFIGURATION"] = directory + $"/config/{slot}/canonical.json",
                     ["DOTNET_gcServer"] = variant.Gc == "server" ? "1" : "0",
@@ -100,7 +102,7 @@ public sealed class HostRollCandidateTests : IDisposable
         var manifest = new HostApp.BundleManifest(1, variant.Revision,
             [.. variant.Installation.Select(file => new HostApp.BundleFile(file.Key, file.Value)),
                 new("inputs.json", variant.Revision)],
-            [.. nodes], null, "/artifacts", [.. configFiles], "/run", null, "demo", "host-a", ["host-a"],
+            [.. nodes], null, variant.ArtifactRoot, [.. configFiles], "/run", null, "demo", "host-a", ["host-a"],
             new() { ["world"] = "1", ["registry"] = "1", ["plugins"] = "1" },
             new("seed/world/Sandbox.sbc", variant.ModIds,
                 new[] { "node-1", "wa" }.ToDictionary(slot => slot, slot => $"seed/{slot}/Mods")));
@@ -146,6 +148,41 @@ public sealed class HostRollCandidateTests : IDisposable
             } });
         Assert.Empty(status.Refusals);
         Assert.Equal(["cluster"], status.Components);
+    }
+
+    // SE-2428: a new cluster package is a new installation folder; the slots name it and the dependency manifest changes.
+    [Fact]
+    public void ClusterReleaseInANewInstallationIsOneComponent()
+    {
+        static Dictionary<string, string> Installation(string package) => new(Base().Installation)
+        {
+            ["Package/plugins/ClusterNode/ClusterNode.dll"] = "cluster-" + package,
+            ["Package/registry/ClusterRegistry.dll"] = "registry-" + package,
+            ["Dependencies/manifest.json"] = "{\"packageVersion\":\"0.3." + package + "\"}",
+        };
+        var active = Write("active-installation", Base() with { Installation = Installation("54"),
+            ArtifactRoot = "/state/installations/35397cbd" });
+        var staged = Write("candidate-installation", Base() with { Revision = "rev-b", Installation = Installation("57"),
+            Plugins = new(Base().Plugins) { ["ClusterNode"] = "cluster-57" }, ArtifactRoot = "/state/installations/72eaa7c1" });
+        var status = HostApp.RollCandidates.Classify("host-a", "demo", active.Manifest, active.Path, staged.Manifest,
+            staged.Path, "sha");
+        Assert.Empty(status.Refusals);
+        Assert.Equal(["cluster"], status.Components);
+    }
+
+    [Fact]
+    public void ANewInstallationStillRefusesADifferentLaunch()
+    {
+        var staged = Base() with { Revision = "rev-b", ArtifactRoot = "/state/installations/72eaa7c1",
+            Plugins = new(Base().Plugins) { ["ClusterNode"] = "cluster-2" },
+            Installation = new(Base().Installation) { ["Package/plugins/ClusterNode/ClusterNode.dll"] = "cluster-2" } };
+        var active = Write("active-launch", Base());
+        var candidate = Write("candidate-launch", staged);
+        var node = candidate.Manifest.Nodes[0];
+        var changed = candidate.Manifest with { Nodes = [node with { Arguments = [.. node.Arguments, "-noconsole"] },
+            .. candidate.Manifest.Nodes[1..]] };
+        Assert.Contains("slot node-1: arguments differs", HostApp.RollCandidates.Classify("host-a", "demo",
+            active.Manifest, active.Path, changed, candidate.Path, "sha").Refusals);
     }
 
     // SE-2104: the Gateway is swapped onto the candidate, no node restarts.

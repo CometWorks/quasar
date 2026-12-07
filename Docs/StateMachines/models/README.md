@@ -141,12 +141,12 @@ On sirius (8 workers, 8 GB heap), 2026-12-05:
 | QuasarLifecycle, 3 launches, 2 operator actions, 1 of each failure and job | 146,000 | 1 s | 5 s |
 | QuasarLifecycle, 4 launches, 3 operator actions, 2 Quasar stops, 2 process crashes | 1,590,000 | 4 s | |
 | QuasarLifecycle, 4 launches, 3 operator actions, 2 Quasar stops | 650,000 | | 16 s |
-| QuasarUpdate, 2 backups, 2 updates, 1 daily restart, 1 of each failure | 14,700 | 1 s | 1 s |
+| QuasarUpdate, 2 backups, 2 updates, 1 daily restart, 1 cluster update, 1 of each failure | 74,000 | 1 s | 4 s |
 | QuasarCluster, one host, 3 operator actions, 1 update, 1 of each failure | 1,420,000 | 4 s | |
 | QuasarCluster, region host, 3 operator actions, 1 update, 1 cut, 1 kill, 1 Quasar stop | 2,750,000 | 8 s | |
 | QuasarCluster, region host, 2 operator actions, 1 update, 1 cut | 18,000 | | 2 s |
 
-The whole CI set (45 runs on 2026-12-06) takes about two minutes there. On a 4-core CI runner expect two to three times
+The whole CI set (43 runs on 2026-12-07) takes about two minutes there. On a 4-core CI runner expect two to three times
 that.
 
 ## A new model
