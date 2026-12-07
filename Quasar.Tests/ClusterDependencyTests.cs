@@ -641,8 +641,8 @@ public sealed class ClusterDependencyTests
         </PluginData>
         """;
 
-    // The export format agreed for CometWorks/magnetar#134: a pinned plugin's RepoId and Commit are removed and its
-    // pin is added as 64 lowercase hexadecimal characters.
+    // What CometWorks/magnetar#134 (ManagedPreparation.WriteMetadata at 2e59439) writes for a pinned plugin: the
+    // serializer's output without RepoId and Commit, and the pin as 64 lowercase hexadecimal characters.
     private static string ExportedPrebuilt(string pin) =>
         ExportedPrebuiltUnpinned.Replace("<RepoId>example</RepoId>", $"<AssemblySha256>{pin}</AssemblySha256>");
 
