@@ -2,9 +2,43 @@ using System.Text.Json.Serialization;
 
 namespace Quasar.Services.Discord;
 
+[JsonConverter(typeof(JsonStringEnumConverter<DiscordBotMode>))]
+public enum DiscordBotMode
+{
+    /// <summary>The installation's own Discord application and bot token.</summary>
+    OwnBot,
+    /// <summary>The CometWorks bot through Nebula, with this installation's credential and its verified server.</summary>
+    Managed,
+}
+
 public sealed class DiscordOptions
 {
+    public const string DefaultManagedUrl = "https://bot.se-servers.net";
+
+    public const int MaxBioLength = 190;
+
+    public DiscordBotMode Mode { get; set; }
+
     public string BotToken { get; set; } = string.Empty;
+
+    /// <summary>Managed mode: this installation's Nebula credential, used as the bot token. Stored protected.</summary>
+    public string ManagedCredential { get; set; } = string.Empty;
+
+    /// <summary>Managed mode: Nebula's address, serving the bot's REST and gateway and server verification.</summary>
+    public string ManagedUrl { get; set; } = DefaultManagedUrl;
+
+    /// <summary>Managed mode: the server Nebula verified for this installation. In managed mode it is the guild ID.</summary>
+    public ulong ManagedGuildId { get; set; }
+
+    /// <summary>Managed mode: the verified server's name, for display.</summary>
+    public string ManagedGuildName { get; set; } = string.Empty;
+
+    /// <summary>Bio in the connected server. Null uses the generated status, empty explicitly clears it.</summary>
+    public string? ManagedBio { get; set; }
+
+    /// <summary>The token the bot logs in with in this mode.</summary>
+    [JsonIgnore]
+    public string ActiveToken => Mode == DiscordBotMode.Managed ? ManagedCredential : BotToken;
 
     public ulong GuildId { get; set; }
 
@@ -21,7 +55,13 @@ public sealed class DiscordOptions
     {
         return new DiscordOptions
         {
+            Mode = Mode,
             BotToken = BotToken,
+            ManagedCredential = ManagedCredential,
+            ManagedUrl = ManagedUrl,
+            ManagedGuildId = ManagedGuildId,
+            ManagedGuildName = ManagedGuildName,
+            ManagedBio = ManagedBio,
             GuildId = GuildId,
             Enabled = Enabled,
             UseProxy = UseProxy,
@@ -34,11 +74,19 @@ public sealed class DiscordOptions
     public static DiscordOptions Normalize(DiscordOptions? options)
     {
         options ??= new DiscordOptions();
+        var mode = Enum.IsDefined(options.Mode) ? options.Mode : DiscordBotMode.OwnBot;
 
         return new DiscordOptions
         {
+            Mode = mode,
             BotToken = options.BotToken?.Trim() ?? string.Empty,
-            GuildId = options.GuildId,
+            ManagedCredential = options.ManagedCredential?.Trim() ?? string.Empty,
+            ManagedUrl = NormalizeManagedUrl(options.ManagedUrl),
+            ManagedGuildId = options.ManagedGuildId,
+            ManagedGuildName = options.ManagedGuildName?.Trim() ?? string.Empty,
+            ManagedBio = NormalizeBio(options.ManagedBio),
+            // The CometWorks bot serves only the server Nebula verified.
+            GuildId = mode == DiscordBotMode.Managed ? options.ManagedGuildId : options.GuildId,
             Enabled = options.Enabled,
             UseProxy = options.UseProxy,
             TrackMembers = options.TrackMembers,
@@ -50,6 +98,20 @@ public sealed class DiscordOptions
                 .ToList(),
         };
     }
+
+    private static string? NormalizeBio(string? value)
+    {
+        var bio = value?.Trim();
+        if (bio is null || bio.Length <= MaxBioLength) return bio;
+        var end = char.IsHighSurrogate(bio[MaxBioLength - 1]) ? MaxBioLength - 1 : MaxBioLength;
+        return bio[..end];
+    }
+
+    /// <summary>An http(s) address without a path, or the CometWorks default.</summary>
+    internal static string NormalizeManagedUrl(string? url) =>
+        Uri.TryCreate(url?.Trim(), UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http" && string.IsNullOrEmpty(uri.UserInfo)
+            ? uri.GetLeftPart(UriPartial.Authority)
+            : DefaultManagedUrl;
 }
 
 public sealed class DiscordServerOptions

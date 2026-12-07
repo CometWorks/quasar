@@ -24,7 +24,7 @@
         <div class="quasar-stack">
             @if (_step >= 0)
             {
-                <QuasarProgress Label="Loading" Value="@Progress" />
+                <QuasarProgress Label="Server import steps completed" Value="@Progress" />
                 <span class="quasar-text quasar-type-caption">Step @Math.Min(_step + 1, 4) of 4 · @StepTitle</span>
             }
 
@@ -34,13 +34,13 @@
             }
             @if (_busy)
             {
-                <QuasarOperationLoader Title="@(_step == 1 ? (_zipMode ? "Uploading and checking your server" : "Finding your server and worlds") : "Importing your server")"
-                                       Message="@(_step == 1 ? "Reading the server configuration and checking save folders. Your source files stay unchanged during discovery. Review the detected worlds and settings next." : ImportProgressMessage)" />
+                <StagedOperationProgress Title="@(_step == 1 ? "Checking the source server" : "Importing your server")"
+                    Message="@(_progress?.Description ?? (_step == 1 ? "Reading server settings and save folders…" : ImportProgressMessage))"
+                    Stage="@(_progress?.Stage ?? 0)" StageCount="@(_progress?.StageCount ?? 0)" StagePercent="@_progress?.FilePercent" />
             }
 
             @if (_busy && _step == 1 && _zipMode)
             {
-                <p role="status" aria-live="polite">@(_progress?.Phase ?? "Reading ZIP") · @((_progress?.Bytes ?? 0) / 1048576) MiB</p>
                 <QuasarButton Variant="QuasarVariant.Text" OnClick="CancelTransfer">Cancel upload</QuasarButton>
             }
 
@@ -333,7 +333,7 @@
 
     public sealed record DialogOutcome(bool StartClusterSetup, bool StartNewSetup, string? ImportedServerName);
 
-    private int Progress => _step >= 4 ? 100 : (_step + 1) * 25;
+    private int Progress => _step >= 4 ? 100 : _step * 25;
 
     private string DialogHeading => _step == -1 ? "Set up first server" : "Import existing server";
 
@@ -463,7 +463,7 @@
         if (_kind is null)
             return;
         _busy = true;
-        _progress = null;
+        _progress = new("Checking the source server", 0, Stage: 1, StageCount: _zipMode ? 4 : 2);
         _cancellation = new();
         try
         {
@@ -482,6 +482,8 @@
                 }
                 finally { await _cancellation.CancelAsync(); await poll; }
             }
+            _progress = new("Reading the detected worlds and settings", 0, Stage: _zipMode ? 4 : 2, StageCount: _zipMode ? 4 : 2);
+            StateHasChanged();
             _analysis = await JS.InvokeAsync<ServerImportReview>("quasarSdk.readJson", "quasar.core", "server-import.review", _staged);
             // Analyzing the same source again (after Back) keeps the names, worlds and
             // categories chosen for it. Only a different source starts from the suggestions.
@@ -533,7 +535,11 @@
             var request = new ImportServerSelection(_zipMode ? ExistingServerTransferMode.Copy : _transferMode,
                 _displayName, _uniqueName, _selectedWorldPaths.ToArray(), _primaryWorldPath, _sections, _sourceStoppedConfirmed);
             _transfers ??= await LoadTransfers();
-            _result = await _transfers.InvokeAsync<ImportedServer>("write", _staged.Id, "server-import.commit", _staged, request, null, null, null);
+            _progress = new("Checking the import settings", 0, Stage: 1, StageCount: 4);
+            _cancellation = new();
+            var poll = PollProgressAsync(_staged, _cancellation.Token);
+            try { _result = await _transfers.InvokeAsync<ImportedServer>("write", _staged.Id, "server-import.commit", _staged, request, null, null, null); }
+            finally { await _cancellation.CancelAsync(); await poll; _cancellation.Dispose(); _cancellation = null; }
             _staged = null;
             _step = 4;
             await ImportCompleted.InvokeAsync(_result.TemplateId ?? "");
@@ -622,7 +628,7 @@
             using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
             while (await timer.WaitForNextTickAsync(token))
             {
-                _progress = await Sdk.RequestAsync<WorldTransferProgress?>("server-import.progress", target, token);
+                if (await Sdk.RequestAsync<WorldTransferProgress?>("server-import.progress", target, token) is { Stage: > 0 } progress) _progress = progress;
                 if (!_disposed) await InvokeAsync(StateHasChanged);
             }
         }

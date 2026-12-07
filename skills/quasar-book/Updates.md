@@ -61,6 +61,8 @@ An old Bootstrap installation also shows a warning that 1.4.1 prepares the migra
 
 ## How a Quasar UI update works
 
+The Updates page shows a seven-stage bar from package download through the new release’s health check. During the restart, the popup follows the connection and reload stages.
+
 The UI and the server supervisor run in one application process. An update replaces that whole application.
 
 1. **Update Quasar**, `Quasar update --version <v>` or an automatic check writes an operation to `<data directory>/Updates/operation.json` (stage `Queued`). A second request for the same version reuses it.
@@ -80,7 +82,7 @@ These changes apply to updates started from a release that has them. An update s
 
 The updater never replaces its own files or the installation metadata (`service-installation.json`). Upgrade the updater by running the installer from a newer complete package with both services stopped.
 
-Quasar records its version with all four parts, for example `1.5.0.0`. The sidebar shows `1.5.0`, while Updates, the command line, packages and health checks keep the full version.
+Stable releases use three numbers, for example `1.8.1`. Updates, the command line, packages and health checks also recognize older four-part releases such as `1.8.0.20`.
 
 ### Running game servers during a cutover
 
@@ -260,7 +262,7 @@ At startup Quasar prepares SteamCMD, the Dedicated Server and Magnetar under `<i
 | Dedicated Server | `ManagedRuntime/Tools/SpaceEngineersDedicatedServer/DedicatedServer64/` |
 | Magnetar | `ManagedRuntime/Tools/Magnetar/` |
 
-The Dashboard shows a **Managed Runtime** panel with progress for each component until all are ready. Running tasks on the Dashboard and Updates show the current step, the elapsed time and the download percentage SteamCMD reports. Steps without a percentage show a moving bar, and a note appears after 30 seconds. The elapsed time is not an estimate. A first-time download can take several minutes.
+The Dashboard shows a **Managed Runtime** panel with progress for each component until all are ready. Running tasks on the Dashboard and Updates show the current step, the elapsed time and the download percentage SteamCMD reports. The bar advances through the component’s numbered stages. SteamCMD can report a separate percentage for the activity it is running. A first-time download can take several minutes.
 
 While warmup is not complete, starting a managed server stops with "Managed SteamCMD, Magnetar, and Dedicated Server runtime are still preparing." If warmup fails, the start shows the failure message instead, and the Dashboard shows a **Retry** button on a failed Dedicated Server or Magnetar row (needs permission to edit servers).
 

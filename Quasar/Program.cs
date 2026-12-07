@@ -326,6 +326,7 @@ public class Program
             builder.Services.AddSingleton<ClusterBackupService>();
             builder.Services.AddSingleton<ClusterUpdateService>();
             builder.Services.AddSingleton<ClusterRollService>();
+            builder.Services.AddSingleton<ClusterGatewaySwapService>();
             builder.Services.AddHostedService(provider => provider.GetRequiredService<ClusterUpdateService>());
             builder.Services.AddSingleton<ClusterFleetService>();
             builder.Services.AddSingleton<ClusterReconciler>();
@@ -342,7 +343,6 @@ public class Program
             builder.Services.AddHostedService(serviceProvider => serviceProvider.GetRequiredService<DedicatedServerSupervisor>());
             builder.Services.AddHostedService<WebServiceManifestHostedService>();
             builder.Services.AddSingleton<DiscordOptionsCatalog>();
-            builder.Services.AddSingleton<DiscordRateLimiter>();
             builder.Services.AddSingleton<DeathMessagesCatalog>();
             builder.Services.AddSingleton<DiscordClusterBridge>();
             builder.Services.AddSingleton<DiscordCommandDispatcher>();
@@ -354,6 +354,7 @@ public class Program
             builder.Services.AddSingleton<DiscordLogRelayService>();
             builder.Services.AddSingleton<Quasar.Plugin.Abstractions.Discord.IQuasarDiscordChannels, QuasarDiscordChannels>();
             builder.Services.AddSingleton<DiscordAnalyticsExportService>();
+            builder.Services.AddSingleton<DiscordManagedConnection>();
             builder.Services.AddSingleton<DiscordBotService>();
             builder.Services.AddHostedService(serviceProvider => serviceProvider.GetRequiredService<DiscordBotService>());
             builder.Services.AddSingleton<QuasarShutdownService>();
@@ -365,6 +366,9 @@ public class Program
             builder.Services.AddSingleton<QuasarBackupService>();
             builder.Services.AddSingleton<AutomaticBackupService>();
             builder.Services.AddHostedService(serviceProvider => serviceProvider.GetRequiredService<AutomaticBackupService>());
+            builder.Services.AddSingleton<Quasar.Services.Restart.RestartScheduleStore>();
+            builder.Services.AddSingleton<Quasar.Services.Restart.ScheduledRestartService>();
+            builder.Services.AddHostedService(serviceProvider => serviceProvider.GetRequiredService<Quasar.Services.Restart.ScheduledRestartService>());
             if (uiPluginCatalog != null)
             {
                 builder.Services.AddScoped<WorldTemplateImportLocationService>();

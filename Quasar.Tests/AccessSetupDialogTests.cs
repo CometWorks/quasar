@@ -510,7 +510,7 @@ public sealed class AccessSetupDialogTests : IDisposable
         var provider = await HostedDialogAsync(context, handler);
         var starting = provider.FindAll("button").Single(b => b.TextContent.Contains("Start hosted enrollment")).ClickAsync();
         await provider.WaitForAssertionAsync(() => Assert.Contains("Creating your enrollment", provider.Markup));
-        Assert.False(provider.Find("progress[aria-label='Hosted panel connection']").HasAttribute("value"));
+        Assert.Equal("0", provider.Find("progress[aria-label='Hosted panel connection']").GetAttribute("value"));
         Assert.Equal("Cancel", Assert.Single(provider.FindAll(".access-setup-actions button")).TextContent.Trim());
         await provider.Find(".access-setup-actions button").ClickAsync();
         await starting;
@@ -553,6 +553,7 @@ public sealed class AccessSetupDialogTests : IDisposable
         await service.RefreshAsync();
         await provider.WaitForAssertionAsync(() => Assert.Contains("Bootstrap is connecting", provider.Markup), TimeSpan.FromSeconds(6));
         Assert.DoesNotContain("Open Quasar dashboard", provider.Markup);
+        Assert.Equal("2", provider.Find("progress[aria-label='Hosted panel connection']").GetAttribute("value"));
         Assert.DoesNotContain("Continue enrollment with Steam", provider.Markup);
 
         await new HostedConnectorHealth("test-panel", true, false, DateTimeOffset.UtcNow.ToUnixTimeSeconds()).SaveAsync(default);
@@ -576,7 +577,7 @@ public sealed class AccessSetupDialogTests : IDisposable
         Assert.Equal("https://dash.se-servers.net/test-panel/", dashboard.GetAttribute("href"));
         Assert.Null(dashboard.GetAttribute("target"));
         Assert.Contains("quasar-button", dashboard.ClassList);
-        Assert.Equal("1", provider.Find("progress[aria-label='Hosted panel connection']").GetAttribute("value"));
+        Assert.Equal("4", provider.Find("progress[aria-label='Hosted panel connection']").GetAttribute("value"));
         Assert.True(HostedPanelState.Read()!.IsSetupComplete);
         Assert.True(new HostedPanelService(context.Services.GetRequiredService<IHttpClientFactory>(), NullLogger<HostedPanelService>.Instance).State.IsSetupComplete);
         Assert.DoesNotContain("Self-deploy", provider.Markup);

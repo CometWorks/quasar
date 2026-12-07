@@ -204,11 +204,8 @@ else
         }
         @if (_busy)
         {
-            <QuasarProgress Label="@_phase" Indeterminate="true" />
-            <p role="status">@(_progress?.Phase ?? _phase)
-                @if (_progress?.Total > 0) { <span> · @_progress.Completed of @_progress.Total files</span> }
-                @if (_progress?.Bytes > 0) { <span> · @(_progress.Bytes / 1048576) MiB</span> }
-            </p>
+            <StagedOperationProgress Title="@_phase" Message="@(_progress?.Description ?? _phase)"
+                Stage="@(_progress?.Stage ?? 0)" StageCount="@(_progress?.StageCount ?? 0)" StagePercent="@TransferPercent" />
             @if (!InDialog)
             {
                 <QuasarButton Variant="QuasarVariant.Text" OnClick="CancelTransferAsync">Cancel transfer</QuasarButton>
@@ -268,6 +265,8 @@ else
     private InstalledWorlds? _installed;
     private WorldFolders? _folders;
     private WorldTransferProgress? _progress;
+    private double? TransferPercent => _progress is { Stage: 1, Bytes: > 0 } upload && _file is { Size: > 0 }
+        ? 100d * upload.Bytes / _file.Size : _progress?.FilePercent;
     private ElementReference _stepHeading;
     private bool _busy, _transferActive, _discovering, _hidden, _disposed, _focusStep;
     private string _folderFilter = "", _phase = "";
@@ -482,7 +481,11 @@ else
             {
                 if (_busy)
                 {
-                    try { _progress = await Sdk.RequestAsync<WorldTransferProgress?>(Prefix + "progress", _target, token); }
+                    try
+                    {
+                        if (await Sdk.RequestAsync<WorldTransferProgress?>(Prefix + "progress", _target, token) is { Stage: > 0 } progress)
+                            _progress = progress;
+                    }
                     catch (JSException) { }
                 }
                 else if (_mode == "installed" && _world is null && _installed?.RuntimeReady == false && ++ticks % 5 == 0) await DiscoverAsync();

@@ -108,7 +108,7 @@ public sealed class AgentChatCaptureTests
     [Fact]
     public void AcceptedQuasarBroadcastTravelsThroughSnapshotAndRelaysOnce()
     {
-        var relay = new DiscordChatRelayService(null!, null!, NullLogger<DiscordChatRelayService>.Instance);
+        var relay = new DiscordChatRelayService(null!, NullLogger<DiscordChatRelayService>.Instance);
         var settings = new DiscordServerOptions { UniqueName = "survival", ChatRelayChannelId = 10 };
         Assert.Empty(relay.CollectFreshMessages(settings, []));
 

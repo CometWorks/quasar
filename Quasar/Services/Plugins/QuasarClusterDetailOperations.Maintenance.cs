@@ -18,8 +18,10 @@ internal static partial class QuasarClusterDetailOperations
         services.AddSingleton<ClusterMaintenanceJobs>();
         services.AddQuasarRead<MaintenanceInput>(Plugin, "cluster.maintenance.status", Manage, async (caller, input, _) =>
         {
-            var cluster = Cluster(caller, input.UniqueName);
             var sp = caller.Services;
+            // A completed submission has already persisted the workflow it started.
+            var job = string.IsNullOrWhiteSpace(input.UniqueName) ? null : sp.GetRequiredService<ClusterMaintenanceJobs>().Get(input.UniqueName);
+            var cluster = Cluster(caller, input.UniqueName);
             var latest = sp.GetRequiredService<ClusterReleaseMonitor>().GetSnapshot().Release;
             var state = new ClusterMaintenance(cluster.ActiveDeployment?.Revision, ClusterReleaseMonitor.IsOnLatestRelease(cluster, latest), latest?.Version,
                 cluster.Preparation is not null, cluster.PackageSelection is not null, cluster.DependencyManifestSha256 is not null, cluster.ConfigProfileId,
@@ -27,9 +29,9 @@ internal static partial class QuasarClusterDetailOperations
                 cluster.GoalState == DedicatedServerGoalState.Off, cluster.Gateway is not null, cluster.IsProvenStopped(),
                 cluster.PendingDeploymentHash is not null || cluster.PendingRestoreHash is not null, cluster.PreviousDeployment is not null,
                 await MayEditConfigs(caller), cluster.QueuedContentUpdates?.Items.Select(i => new MaintenanceContent(i.Name, i.Kind, i.TargetVersion)).ToArray(),
-                cluster.Update is {} update ? new(update.Id, update.Phase.ToString(), update.BackupRequired || update.Backup is not null, update.LastError) : null,
+                cluster.Update is {} update ? UpdateStatus(cluster, update) : null,
                 sp.GetRequiredService<ClusterBackupService>().List(cluster.UniqueName).Select(b => new MaintenanceBackup(b.SnapshotId, b.CreatedAt, b.Consistency.ToString(), b.Online)).ToArray(),
-                sp.GetRequiredService<ClusterMaintenanceJobs>().Get(cluster.UniqueName));
+                job);
             return MaintenanceRead(state);
         }, Read with { Description = "Returns deployment state and latest maintenance job progress." });
         services.AddQuasarRead<MaintenanceInput>(Plugin, "cluster.maintenance.preparation", Manage, (caller, input, _) =>
@@ -61,6 +63,31 @@ internal static partial class QuasarClusterDetailOperations
                     }));
                 }, Change with { Description = $"Starts the {action} maintenance job on the selected cluster and returns its status." });
         }
+    }
+
+    internal static MaintenanceUpdate UpdateStatus(ClusterDefinition cluster, ClusterUpdate update)
+    {
+        int total = ClusterUpdateService.StaysStopped(update) ? 4 : 5;
+        var (stage, activity) = update.Phase switch
+        {
+            ClusterUpdatePhase.Stopping when cluster.IsProvenStopped() || update.FencedStop => (3, "Checking the stopped deployment and any required backup"),
+            ClusterUpdatePhase.Stopping => (2, "Waiting for the cluster to stop"),
+            ClusterUpdatePhase.Activating => (4, "Activating the deployment on the hosts"),
+            ClusterUpdatePhase.Starting => (5, "Waiting for the updated cluster to serve"),
+            ClusterUpdatePhase.Complete when update.LastError is null => (total, ClusterUpdateService.StaysStopped(update)
+                ? "Update complete. The deployment was activated and the cluster was left stopped."
+                : "Update complete. The updated cluster reached Serving."),
+            _ => (0, (string?)null)
+        };
+        if (update.Phase == ClusterUpdatePhase.Reverting)
+        {
+            total = update.GoalBefore == DedicatedServerGoalState.On ? 3 : 2;
+            (stage, activity) = update.Revert is null ? (1, "Preparing to restore the previous deployment")
+                : cluster.GoalState == DedicatedServerGoalState.On ? (3, "Waiting for the restored cluster to serve")
+                : (2, "Restoring the previous deployment and world");
+        }
+        return new(update.Id, update.Phase.ToString(), update.Backup is not null,
+            update.LastError, stage, total, activity);
     }
 
     private static async Task<MaintenanceJob> BeginMaintenance(QuasarOperationContext caller, MaintenanceInput input, string action, JsonElement document = default)
@@ -98,29 +125,36 @@ internal static partial class QuasarClusterDetailOperations
         var backups = services.GetRequiredService<ClusterBackupService>();
         var updates = services.GetRequiredService<ClusterUpdateService>();
         ClusterOperation? result;
+        if (action is "apply" or "apply-dirty" or "update-json" or "rollback")
+        {
+            bool staysStopped = cluster.GoalState == DedicatedServerGoalState.Off && action != "apply-dirty";
+            OperationStageProgress.Report(progress, 1, staysStopped ? 4 : 5, "Checking the candidate deployment on the hosts…");
+        }
         switch (action)
         {
-            case "archive": result = await backups.ArchiveExportAsync(name, input.ArtifactId ?? "", key, actor, token); break;
+            case "archive": result = await backups.ArchiveExportAsync(name, input.ArtifactId ?? "", key, actor, token, progress); break;
             case "backup":
             case "online-backup":
                 var online = action == "online-backup";
-                result = await backups.CaptureAsync(name, new(Guid.NewGuid(), AllowCrashConsistent: online, Online: online), key, actor, token);
+                result = await backups.CaptureAsync(name, new(Guid.NewGuid(), AllowCrashConsistent: online, Online: online), key, actor, token, progress);
                 break;
-            case "restore": result = await backups.RestoreAsync(name, Required<ClusterRestoreRequest>(document), key, actor, token); break;
-            case "prepare-restore": result = await backups.PrepareRestoreAsync(name, input.SnapshotId, Guid.NewGuid(), key, actor, token); break;
+            case "restore": result = await backups.RestoreAsync(name, Required<ClusterRestoreRequest>(document), key, actor, token, progress); break;
+            case "prepare-restore": result = await backups.PrepareRestoreAsync(name, input.SnapshotId, Guid.NewGuid(), key, actor, token, progress: progress); break;
             case "prepare":
                 var request = Required<ClusterPreparationRequest>(document);
                 using (var spec = JsonDocument.Parse(request.SpecificationJson))
                     if (request.Hosts is not { Length: > 0 } || !spec.RootElement.TryGetProperty("clusterId", out var id) || id.GetString() != name)
                         throw new InvalidDataException("Preparation must identify this cluster and at least one Host.");
-                result = await deployments.PrepareAsync(name, request, key, actor, token);
+                result = await deployments.PrepareAsync(name, request, key, actor, token, progress);
                 break;
             case "stage-latest": result = await preparation.StageLatestReleaseAsync(name, actor, token, progress, mayEdit); break;
             case "stage-selected": result = await preparation.PrepareAsync(name, actor, token, progress, mayEdit); break;
             case "stage-content": result = await preparation.StageProfileSelectionAsync(name, cluster.ConfigProfileId, actor, token, progress); break;
-            case "clear-content": await services.GetRequiredService<ClusterCatalog>().ClearQueuedContentUpdatesAsync(name, token); return null;
-            case "select-release": await preparation.SelectReleaseAsync(name, null, null, token); return null;
-            case "freeze": await preparation.FreezeDependenciesAsync(name, null, token); return null;
+            case "clear-content":
+                OperationStageProgress.Report(progress, 1, 1, "Removing queued content changes…");
+                await services.GetRequiredService<ClusterCatalog>().ClearQueuedContentUpdatesAsync(name, token); return null;
+            case "select-release": await preparation.SelectReleaseAsync(name, null, null, token, progress); return null;
+            case "freeze": await preparation.FreezeDependenciesAsync(name, null, token, progress); return null;
             case "apply":
             case "apply-dirty":
                 result = await updates.BeginAsync(name, new(Guid.NewGuid(), cluster.PreparedDeployment ?? throw new InvalidDataException("Prepare a deployment first."),
@@ -128,10 +162,12 @@ internal static partial class QuasarClusterDetailOperations
                 break;
             case "update-json": result = await updates.BeginAsync(name, new(Guid.NewGuid(), Required<ClusterDeploymentRequest>(document)), key, actor, token); break;
             case "rollback": result = await updates.BeginAsync(name, new(Guid.NewGuid(), Rollback: true), key, actor, token); break;
-            case "abandon": result = await updates.AbandonAsync(name, key, actor, token); break;
-            case "activate": result = await deployments.ActivateAsync(name, Required<ClusterDeploymentRequest>(document), key, actor, token); break;
-            case "recover": result = await deployments.RecoverGatewayAsync(name, key, actor, token); break;
-            case "recover-stopped": result = await deployments.RecoverClusterAsync(name, Guid.NewGuid(), key, actor, token); break;
+            case "abandon":
+                OperationStageProgress.Report(progress, 1, 1, "Abandoning the update…");
+                result = await updates.AbandonAsync(name, key, actor, token); break;
+            case "activate": result = await deployments.ActivateAsync(name, Required<ClusterDeploymentRequest>(document), key, actor, token, progress); break;
+            case "recover": result = await deployments.RecoverGatewayAsync(name, key, actor, token, progress); break;
+            case "recover-stopped": result = await deployments.RecoverClusterAsync(name, Guid.NewGuid(), key, actor, token, progress); break;
             default: throw new InvalidOperationException("Unknown cluster maintenance action.");
         }
         if (result.State != ClusterOperationState.Succeeded) throw new InvalidOperationException(result.Error?.Message ?? $"{result.State}: {result.OperationId}");
@@ -160,18 +196,22 @@ internal sealed class ClusterMaintenanceJobs(IServiceScopeFactory scopes, IHostA
                 try
                 {
                     await using var scope = scopes.CreateAsyncScope();
-                    var progress = new Progress<string>(message =>
+                    var progress = new OperationStageProgress((stage, total, message) =>
                     {
                         lock (_gate) if (_last[cluster] is { Complete: false } current && current.Id == job.Id)
-                            _last[cluster] = current with { Message = message };
+                            _last[cluster] = current with { Message = message, Stage = stage ?? current.Stage, StageCount = total ?? current.StageCount };
                     });
                     var result = await run(scope.ServiceProvider, progress, lifetime.ApplicationStopping);
-                    lock (_gate) _last[cluster] = job with { Complete = true, Message = "Completed.", Document = result };
+                    lock (_gate)
+                    {
+                        var last = _last[cluster];
+                        _last[cluster] = last with { Complete = true, Stage = last.StageCount, Message = "Completed.", Document = result };
+                    }
                 }
                 catch (Exception error)
                 {
                     logger.LogWarning(error, "Cluster {Cluster} maintenance {Action} failed", cluster, action);
-                    lock (_gate) _last[cluster] = job with { Complete = true, Failed = true, Message = error.Message };
+                    lock (_gate) _last[cluster] = _last[cluster] with { Complete = true, Failed = true, Message = error.Message };
                 }
             });
             return job;

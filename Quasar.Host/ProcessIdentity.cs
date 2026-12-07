@@ -42,6 +42,34 @@ internal static class ProcessIdentity
         }
     }
 
+    // SE-2402: a process that has exited but is not reaped yet, or that is still tearing down its memory after its
+    // exit, keeps its PID and start time while /proc/<pid>/exe no longer resolves. It runs no code any more.
+    internal static bool Exited(int processId)
+    {
+        if (!OperatingSystem.IsLinux())
+            return false;
+        try
+        {
+            string stat = File.ReadAllText($"/proc/{processId}/stat");
+            string state = stat[(stat.LastIndexOf(')') + 1)..].TrimStart().Split(' ', 2)[0];
+            if (state is "Z" or "X" or "x")
+                return true;
+            return File.ResolveLinkTarget($"/proc/{processId}/exe", returnFinalTarget: true) is null;
+        }
+        catch (FileNotFoundException)
+        {
+            return true; // gone between the reads, or the exe link with it
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return true;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
     // True: same process. False: the PID now belongs to another process, so the recorded one is gone.
     // Null: unknown (record without identity, or not Linux); the caller falls back to the start time.
     internal static bool? Matches(string? recorded, int processId)

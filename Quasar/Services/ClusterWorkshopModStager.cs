@@ -20,7 +20,6 @@ public sealed class ClusterWorkshopModStager(ManagedDedicatedServerRuntimeResolv
     internal static string StorageDirectory => Path.Combine(MagnetarPaths.GetQuasarManagedRuntimeToolsDirectory(), "ClusterModVersions");
     internal sealed record Receipt(long Id, long Version, Dictionary<string, DeploymentFile> Files);
     public sealed record StagedMods(string Directory, IReadOnlyDictionary<long, long> Versions);
-    private const long MagnetarModId = 3750200326;
 
     /// <summary>A profile with its resolved mod list, and the exact Workshop payload staged for it.</summary>
     public sealed record StagedProfileMods(QuasarConfigProfile Profile, string Directory,
@@ -32,18 +31,18 @@ public sealed class ClusterWorkshopModStager(ManagedDedicatedServerRuntimeResolv
         IProgress<string>? progress, ClusterContentUpdateQueue? queued = null)
     {
         progress?.Report("Resolving the profile's Workshop dependencies...");
-        var resolved = await workshop.ResolveDependenciesAsync(selected.Mods, sortLoadOrder: true, cancellationToken: token);
-        var unresolved = resolved.Warnings.Where(w => !w.StartsWith("Reordered dependency ", StringComparison.Ordinal)).ToArray();
-        if (unresolved.Length != 0)
-            throw new InvalidOperationException("Resolve Workshop dependencies before staging: " + string.Join(" ", unresolved));
         var effective = JsonSerializer.Deserialize<QuasarConfigProfile>(JsonSerializer.Serialize(selected, Json), Json)!;
-        effective.Mods = resolved.Mods.ToList();
-        // Magnetar adds its Steam companion to every managed node, even for a crossplay profile: the node
-        // configuration the cluster writes never enables crossplay. Nodes load mods only from the staged
-        // payload, so pin it here. It has no dependencies; appending it after resolution, as Magnetar does,
-        // keeps a mod-less profile working without a Web API key.
-        if (effective.Mods.All(m => m.WorkshopId != MagnetarModId))
-            effective.Mods.Add(new() { WorkshopId = MagnetarModId, DisplayName = "MagnetarMod" });
+        effective.ClusterProfile = true; // Also applies to older, unmarked profiles bound to a cluster.
+        QuasarClusterProfileRules.EnsureRequiredMod(effective);
+        // The companion has no Workshop dependencies. A companion-only profile can stage without a Web API key.
+        if (effective.Mods.Any(mod => mod.WorkshopId != QuasarClusterProfileRules.MagnetarModId))
+        {
+            var resolved = await workshop.ResolveDependenciesAsync(effective.Mods, sortLoadOrder: true, cancellationToken: token);
+            var unresolved = resolved.Warnings.Where(w => !w.StartsWith("Reordered dependency ", StringComparison.Ordinal)).ToArray();
+            if (unresolved.Length != 0)
+                throw new InvalidOperationException("Resolve Workshop dependencies before staging: " + string.Join(" ", unresolved));
+            effective.Mods = resolved.Mods.ToList();
+        }
         var observations = await workshop.CheckUpdatesAsync(effective.Mods.Select(m => m.WorkshopId), token);
         if (queued is not null) ClusterUpdatePreparationService.ValidateQueuedMods(queued, effective.Mods, observations);
         var (mods, modVersions) = await StageAsync(effective.Mods, work, token, progress, observations);
@@ -152,9 +151,32 @@ public sealed class ClusterWorkshopModStager(ManagedDedicatedServerRuntimeResolv
                 foreach (var (name, pin) in receipt.Files)
                     await content.ReferenceAsync(Path.Combine(versionPath, "payload", name), Path.Combine(destination, id + ".sbm", name), pin, token);
             }
+            ApplyTestOverlay(destination);
             return new(destination, versions);
         }
         finally { gate.Release(); }
+    }
+
+    /// <summary>Test rigs only (SE-2154): QUASAR_CLUSTER_TEST_MOD_OVERLAY names a folder whose <c>ID.sbm</c> folders are
+    /// copied over the staged mods of the same ID, so a rig can build a new mod version without publishing one.</summary>
+    internal const string TestOverlayVariable = "QUASAR_CLUSTER_TEST_MOD_OVERLAY";
+
+    private static void ApplyTestOverlay(string destination)
+    {
+        if (Environment.GetEnvironmentVariable(TestOverlayVariable) is not { Length: > 0 } overlay || !Directory.Exists(overlay))
+            return;
+        foreach (string mod in Directory.EnumerateDirectories(overlay, "*.sbm"))
+        {
+            string target = Path.Combine(destination, Path.GetFileName(mod));
+            if (!Directory.Exists(target)) continue;
+            foreach (string file in Directory.EnumerateFiles(mod, "*", SearchOption.AllDirectories))
+            {
+                string copy = Path.Combine(target, Path.GetRelativePath(mod, file));
+                Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+                File.Delete(copy); // A staged file is a read-only link into the content store.
+                File.Copy(file, copy);
+            }
+        }
     }
 
     /// <summary>The observed version, or null for a hidden item whose download decides it.</summary>

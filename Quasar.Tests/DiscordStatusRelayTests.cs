@@ -9,7 +9,7 @@ namespace Quasar.Tests;
 
 public sealed class DiscordStatusRelayTests
 {
-    private readonly DiscordStatusRelayService _relay = new(null!, null!, null!, NullLogger<DiscordStatusRelayService>.Instance);
+    private readonly DiscordStatusRelayService _relay = new(null!, null!, NullLogger<DiscordStatusRelayService>.Instance);
     private readonly DiscordServerOptions _options = new() { UniqueName = "survival" };
     private readonly DedicatedServerRuntimeSnapshot _server = new() { UniqueName = "survival" };
 

@@ -1,10 +1,13 @@
-using Discord;
 using Magnetar.Protocol.Model;
 using Magnetar.Protocol.Transport;
 using Quasar.Models;
 using Quasar.Services.Analytics;
+using SimpleDiscordNet;
 
 namespace Quasar.Services.Discord;
+
+/// <summary>A guild text message Quasar acts on, with a way to answer in its channel without pinging anyone.</summary>
+public sealed record DiscordCommandMessage(ulong Id, ulong ChannelId, ulong AuthorId, string AuthorName, Func<MessageBuilder, Task> ReplyAsync);
 
 public sealed class DiscordCommandDispatcher
 {
@@ -35,7 +38,7 @@ public sealed class DiscordCommandDispatcher
         DiscordServerOptions serverOptions,
         string verb,
         string args,
-        IMessage message,
+        DiscordCommandMessage message,
         CancellationToken cancellationToken = default)
     {
         try
@@ -43,7 +46,7 @@ public sealed class DiscordCommandDispatcher
             if (serverOptions.IsCluster && verb is "start" or "stop" or "restart" or "save" or "kick" or "ban" or "unban")
             {
                 var reply = await RequireClusters().ExecuteAsync(serverOptions, verb, args,
-                    $"discord:{message.Id}", $"discord:{message.Author.Id}", cancellationToken);
+                    $"discord:{message.Id}", $"discord:{message.AuthorId}", cancellationToken);
                 await ReplyAsync(message, reply);
                 return;
             }
@@ -104,18 +107,18 @@ public sealed class DiscordCommandDispatcher
                     return;
 
                 case "status":
-                    await message.Channel.SendMessageAsync(embed: (serverOptions.IsCluster
+                    await ReplyAsync(message, serverOptions.IsCluster
                         ? await RequireClusters().BuildStatusAsync(serverOptions, cancellationToken)
-                        : BuildStatusEmbed(serverOptions.UniqueName)).Build());
+                        : BuildStatusEmbed(serverOptions.UniqueName));
                     return;
 
                 case "help":
-                    await message.Channel.SendMessageAsync(embed: BuildHelpEmbed(serverOptions).Build());
+                    await ReplyAsync(message, BuildHelpEmbed(serverOptions));
                     return;
 
                 default:
                     await ReplyAsync(message, $"Unknown command `{verb}`.");
-                    await message.Channel.SendMessageAsync(embed: BuildHelpEmbed(serverOptions).Build());
+                    await ReplyAsync(message, BuildHelpEmbed(serverOptions));
                     return;
             }
         }
@@ -129,7 +132,7 @@ public sealed class DiscordCommandDispatcher
     public async Task RelayChatAsync(
         DiscordServerOptions serverOptions,
         string text,
-        IMessage message,
+        DiscordCommandMessage message,
         CancellationToken cancellationToken = default)
     {
         try
@@ -178,7 +181,7 @@ public sealed class DiscordCommandDispatcher
         DiscordServerOptions serverOptions,
         string factionTag,
         string text,
-        IMessage message,
+        DiscordCommandMessage message,
         CancellationToken cancellationToken = default)
     {
         try
@@ -206,7 +209,7 @@ public sealed class DiscordCommandDispatcher
     }
 
     private async Task DispatchSteamIdCommandAsync(
-        IMessage message,
+        DiscordCommandMessage message,
         DiscordServerOptions serverOptions,
         string args,
         ServerCommandType commandType,
@@ -301,7 +304,7 @@ public sealed class DiscordCommandDispatcher
 
         var builder = new EmbedBuilder()
             .WithTitle($"{title} status")
-            .WithColor(agent?.IsConnected == true ? Color.Green : Color.Orange)
+            .WithColor(agent?.IsConnected == true ? DiscordColor.Green : DiscordColor.Orange)
             .WithTimestamp(DateTimeOffset.UtcNow)
             .AddField("Server", $"`{uniqueName}`", inline: false)
             .AddField("Goal", runtime?.GoalState.ToString() ?? definition?.GoalState.ToString() ?? "Unknown", inline: true)
@@ -354,7 +357,7 @@ public sealed class DiscordCommandDispatcher
 
         return new EmbedBuilder()
             .WithTitle("Quasar Discord Commands")
-            .WithColor(Color.Blue)
+            .WithColor(DiscordColor.Blue)
             .WithDescription(string.Join('\n', new[]
             {
                 $"`{prefix} help`",
@@ -385,7 +388,7 @@ public sealed class DiscordCommandDispatcher
         };
     }
 
-    private static string FormatDiscordGameMessage(IMessage message, string text)
+    private static string FormatDiscordGameMessage(DiscordCommandMessage message, string text)
     {
         return FormatDiscordGameMessage(ResolveDiscordAuthorName(message), text);
     }
@@ -400,9 +403,9 @@ public sealed class DiscordCommandDispatcher
         return $"[Discord] {(string.IsNullOrWhiteSpace(normalizedAuthor) ? "Discord user" : normalizedAuthor)}: {content}";
     }
 
-    private static string ResolveDiscordAuthorName(IMessage message)
+    private static string ResolveDiscordAuthorName(DiscordCommandMessage message)
     {
-        var author = message.Author?.Username?.Trim();
+        var author = message.AuthorName?.Trim();
         return string.IsNullOrWhiteSpace(author) ? "Discord user" : author;
     }
 
@@ -425,8 +428,9 @@ public sealed class DiscordCommandDispatcher
         return $"{Math.Max(0, duration.Seconds)}s";
     }
 
-    private static Task ReplyAsync(IMessage message, string text)
-    {
-        return message.Channel.SendMessageAsync(text: text);
-    }
+    private static Task ReplyAsync(DiscordCommandMessage message, string text) =>
+        message.ReplyAsync(DiscordMessenger.Text(text));
+
+    private static Task ReplyAsync(DiscordCommandMessage message, EmbedBuilder embed) =>
+        message.ReplyAsync(new MessageBuilder().WithEmbed(embed).WithNoMentions());
 }

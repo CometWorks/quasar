@@ -1,4 +1,4 @@
-using Discord;
+using SimpleDiscordNet.Commands;
 
 namespace Quasar.Plugin.Abstractions.Discord;
 
@@ -10,7 +10,7 @@ public interface IQuasarDiscordInteractionHandler
     /// <c>prefix:action</c>, for example <c>my-plugin:refresh</c>.</summary>
     string CustomIdPrefix { get; }
 
-    /// <summary>Checks feature permissions and acknowledges an <see cref="IComponentInteraction"/> or
-    /// <see cref="IModalInteraction"/>. Calls can run concurrently.</summary>
-    Task HandleAsync(IDiscordInteraction interaction, CancellationToken cancellationToken);
+    /// <summary>Checks feature permissions and acknowledges the component click or modal submission.
+    /// Calls can run concurrently.</summary>
+    Task HandleAsync(InteractionContext interaction, CancellationToken cancellationToken);
 }

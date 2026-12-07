@@ -1,5 +1,5 @@
 using System.Text.Json;
-using Discord;
+using SimpleDiscordNet.Gateway;
 using Magnetar.Protocol.Model;
 using Quasar.Models;
 using Quasar.Services;
@@ -18,11 +18,23 @@ public sealed class DiscordPresenceTests
     ];
 
     [Fact]
+    public void ManagedBioShowsTheStatusAsADotAndTheActivity()
+    {
+        Assert.Equal("🔴 2/3 servers online, 16 players, 1 issues", DiscordPresence.Bio(DiscordPresence.Build(new(), Servers)));
+        Assert.Equal("🟡 Alpha", DiscordPresence.Bio(new(PresenceStatus.Idle, "Alpha", ActivityType.Watching)));
+        Assert.Equal("Alpha", DiscordPresence.Bio(new(PresenceStatus.Invisible, "Alpha", ActivityType.Watching)));
+        Assert.Null(DiscordPresence.Bio(DiscordPresence.Build(new() { ShowActivity = false }, Servers)));
+        var longest = DiscordPresence.Bio(new(PresenceStatus.Online, new string('x', 400), ActivityType.Watching))!;
+        Assert.Equal(DiscordOptions.MaxBioLength, longest.Length);
+        Assert.EndsWith("…", longest, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void SelectionFiltersCountsNamesHealthAndAutomaticIndicatorTogether()
     {
         var options = new DiscordPresenceOptions { AllServers = false, SelectedTargets = ["ALPHA", "cluster:beta"], ShowServerNames = true };
         var result = DiscordPresence.Build(options, Servers);
-        Assert.Equal(UserStatus.Online, result.Status);
+        Assert.Equal(PresenceStatus.Online, result.Status);
         Assert.Equal("2/2 servers online, 11 players, Alpha, Beta", result.Activity);
         Assert.DoesNotContain("Private", result.Activity);
     }
@@ -34,7 +46,7 @@ public sealed class DiscordPresenceTests
         Assert.Equal("1/1 servers online, 8 players", DiscordPresence.Build(options, Servers).Activity);
         options.SelectedTargets = ["removed"];
         Assert.Null(DiscordPresence.Build(options, Servers).Activity);
-        Assert.Equal(UserStatus.Idle, DiscordPresence.Build(options, Servers).Status);
+        Assert.Equal(PresenceStatus.Idle, DiscordPresence.Build(options, Servers).Status);
     }
 
     [Fact]
@@ -43,7 +55,7 @@ public sealed class DiscordPresenceTests
         var result = DiscordPresence.Build(new() { ShowServerCount = false, ShowPlayerCount = false,
             ShowHealth = false, ShowServerStates = true }, Servers);
         Assert.Equal("Alpha: Running, Beta: Serving, Private: Faulted", result.Activity);
-        Assert.Equal(UserStatus.DoNotDisturb, result.Status);
+        Assert.Equal(PresenceStatus.DoNotDisturb, result.Status);
     }
 
     [Fact]
@@ -69,17 +81,17 @@ public sealed class DiscordPresenceTests
     }
 
     [Theory]
-    [InlineData(DiscordPresenceStatus.Online, UserStatus.Online)]
-    [InlineData(DiscordPresenceStatus.Idle, UserStatus.Idle)]
-    [InlineData(DiscordPresenceStatus.DoNotDisturb, UserStatus.DoNotDisturb)]
-    [InlineData(DiscordPresenceStatus.Invisible, UserStatus.Invisible)]
-    public void FixedIndicatorAndHiddenActivityAreIndependent(DiscordPresenceStatus configured, UserStatus expected)
+    [InlineData(DiscordPresenceStatus.Online, PresenceStatus.Online)]
+    [InlineData(DiscordPresenceStatus.Idle, PresenceStatus.Idle)]
+    [InlineData(DiscordPresenceStatus.DoNotDisturb, PresenceStatus.DoNotDisturb)]
+    [InlineData(DiscordPresenceStatus.Invisible, PresenceStatus.Invisible)]
+    public void FixedIndicatorAndHiddenActivityAreIndependent(DiscordPresenceStatus configured, PresenceStatus expected)
     {
         var result = DiscordPresence.Build(new() { Status = configured, ShowActivity = false,
             ActivityType = DiscordPresenceActivity.Playing }, Servers);
         Assert.Equal(expected, result.Status);
         Assert.Null(result.Activity);
-        Assert.Equal(ActivityType.Playing, result.ActivityType);
+        Assert.Equal(ActivityType.Game, result.ActivityType);
     }
 
     [Fact]

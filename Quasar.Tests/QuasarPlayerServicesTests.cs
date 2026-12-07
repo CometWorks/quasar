@@ -142,6 +142,62 @@ public sealed class QuasarPlayerServicesTests : IDisposable
         Assert.Empty(links.GetLinks());
     }
 
+    [Fact]
+    public async Task GameAuthorizationProvesTheConnectedSteamAccountAndExplainsTheDiscordRequirement()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
+        services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
+        services.AddSingleton<DiscordOptionsCatalog>();
+        services.AddSingleton<DedicatedServerCatalog>();
+        services.AddSingleton<ClusterCatalog>();
+        services.AddSingleton<QuasarPlayerLinks>();
+        services.AddPlayerAuthentication();
+        services.AddSingleton(sp => new DiscordBotService(sp.GetRequiredService<DiscordOptionsCatalog>(), _registry,
+            null!, null!, null!, null!, null!, null!, null!, null!, NullLogger<DiscordBotService>.Instance, null!));
+        services.AddHttpClient(nameof(SharedAccountVerification))
+            .ConfigurePrimaryHttpMessageHandler(() => new SharedLinkService());
+        using var provider = services.BuildServiceProvider();
+        await provider.GetRequiredService<DedicatedServerCatalog>().UpsertAsync(
+            new Quasar.Models.DedicatedServerDefinition { UniqueName = "alpha", DisplayName = "Alpha", WorldSaveName = "world" });
+        await provider.GetRequiredService<DiscordOptionsCatalog>().SaveAsync(new() { Enabled = true, GuildId = 42, BotToken = "fixture-token" });
+        var authorization = provider.GetRequiredService<PrivatePlayerAuthorization>();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        Uri? sent = null;
+        Task Send(Uri url) { sent = url; return Task.CompletedTask; }
+
+        Assert.Contains("not available", await authorization.AuthorizeFromGameAsync("server:alpha", Pilot, Send, deadline.Token));
+        Assert.Null(sent);
+        await provider.GetRequiredService<PlayerAccessCatalog>().SaveSettingsAsync(
+            new() { Policies = [new() { Target = "server:alpha", Enabled = true, GuildId = 42 }] });
+
+        // The broker proves a different Steam account than the one connected to the game.
+        Assert.Contains("did not match", await authorization.AuthorizeFromGameAsync("server:alpha", "76561198000000099", Send, deadline.Token));
+        Assert.Empty(provider.GetRequiredService<QuasarPlayerLinks>().GetLinks());
+
+        // A configured bot with no live Discord connection cannot confirm membership: the link stays, access does not.
+        var answer = await authorization.AuthorizeFromGameAsync("server:alpha", Pilot, Send, deadline.Token);
+        Assert.Equal(new Uri("https://auth.se-servers.net/link?request=" + SharedLinkService.RequestId), sent);
+        Assert.Contains("access was not granted: Discord membership could not be verified", answer);
+        Assert.EndsWith("Then type !authorize again.", answer);
+        var link = Assert.Single(provider.GetRequiredService<QuasarPlayerLinks>().GetLinks());
+        Assert.Equal(Pilot, link.SteamId);
+        Assert.False(provider.GetRequiredService<PlayerAccessCatalog>().IsAuthorized("server:alpha", link.AuthenticationId!));
+    }
+
+    [Fact]
+    public void TheOverlayLinkGoesThroughSteamsLinkFilterWhichTheAgentAccepts()
+    {
+        var link = new Uri("https://auth.se-servers.net/link?request=" + SharedLinkService.RequestId);
+        var overlay = QuasarChatCommands.SteamLinkFilter(link);
+        Assert.Equal("https://steamcommunity.com/linkfilter/?u=https%3A%2F%2Fauth.se-servers.net%2Flink%3Frequest%3D" + SharedLinkService.RequestId, overlay);
+        Assert.True(Quasar.Agent.SteamOverlay.IsAllowed(overlay));
+        Assert.False(Quasar.Agent.SteamOverlay.IsAllowed(link.AbsoluteUri));
+        Assert.False(Quasar.Agent.SteamOverlay.IsAllowed("https://steamcommunity.com.example.net/"));
+        Assert.False(Quasar.Agent.SteamOverlay.IsAllowed(null!));
+    }
+
     private sealed class SharedLinkService : HttpMessageHandler
     {
         internal static readonly string RequestId = new('a', 43);

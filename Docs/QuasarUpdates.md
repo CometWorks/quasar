@@ -108,6 +108,7 @@ stop them. Machine reboot cannot preserve processes; normal persisted goals appl
 While an update runs, the operation notice on Updates lists its steps and marks
 the current one: download package, verify package, hand over to the updater,
 stop current Quasar, replace application, start new release, confirm health.
+The bar advances with the numbered stages and reaches 100% when the updater confirms the new release is healthy.
 **Update Quasar** stays disabled and **Retry update** is hidden until the operation
 ends. A `Ready` operation counts as running when it waits for activation and the
 native updater is verified. A stage-only release, or `Ready` without a verified

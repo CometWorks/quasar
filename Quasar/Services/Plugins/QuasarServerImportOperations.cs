@@ -80,7 +80,7 @@ internal static class QuasarServerImportOperations
                         throw new QuasarOperationException(400, "Select the primary world from the reviewed source.");
                     var request = new ExistingServerImportRequest(target.Kind, source.SourcePath, input.TransferMode, input.DisplayName, input.UniqueName,
                         input.Worlds, input.PrimaryWorld, input.Sections, input.Stopped);
-                    var result = entry.Stage.Zip is {} archive ? await importer.ImportArchiveAsync(archive, request, token) : await importer.ImportAsync(request, token);
+                    var result = entry.Stage.Zip is {} archive ? await importer.ImportArchiveAsync(archive, request, token, entry) : await importer.ImportAsync(request, token, entry);
                     return new(result.Server.UniqueName, result.Server.DisplayName, result.Server.WorldTemplateId, result.WorldTemplates.Count, result.Warnings);
                 }
                 finally { registry.Release(entry, true); }
@@ -111,7 +111,7 @@ internal static class QuasarServerImportOperations
             await using var scope = scopeFactory.CreateAsyncScope();
             var service = scope.ServiceProvider.GetRequiredService<ExistingServerImportService>();
             entry.Stage.Zip = await service.StageZipAsync(input.Target.Kind, archive, Path.Combine(Path.GetTempPath(), "quasar-server-imports"),
-                new Progress<WorldImportProgress>(p => entry.Progress = new(p.Phase, p.Bytes, p.CompletedFiles, p.TotalFiles)), ct);
+                entry, ct);
             entry.Stage.Analysis = entry.Stage.Zip.Analysis;
         }, failed => registry.Release(entry, failed), token);
     }

@@ -9,9 +9,13 @@ namespace Quasar.Host;
 /// one at a time on the candidate while the Gateway and the World Authority keep running, so it can carry only what
 /// nodes on both bundles can run side by side with: plugin code and plugin configuration. Each changed plugin is a
 /// component; the cluster's own plugins (ClusterNode, WorldAuthority) and the rest of its package are one component,
-/// <c>cluster</c>. Everything else is refused here and needs the full-stop update: the Dedicated Server, Magnetar, Direct
-/// Transport, the slot inventory and launch settings, the world seed, world settings and mods (a respawned node never
-/// re-seeds its data, so a mod update would not reach it), and a Gateway-only change (SE-2104).
+/// <c>cluster</c>. SE-2154: a new build of one world mod is a component too (<c>mod:ID</c>) when the world keeps its mod
+/// list and the build changes only scripts and assets; a respawning slot takes its revision's mods
+/// (<see cref="ProfileContentMigration.RefreshNodeMods"/>). Everything else is refused here and needs the full-stop
+/// update: the Dedicated Server, Magnetar, Direct Transport, the slot inventory and launch settings, the world seed and
+/// settings, a changed mod list and a mod build that changes definitions, models or world data (nodes on both revisions
+/// would disagree on them). A change of the cluster package without its node plugins is the <c>gateway</c> component: no
+/// node restarts for it, the Gateway is swapped onto the candidate instead (SE-2104).
 /// </summary>
 internal static class RollCandidates
 {
@@ -47,8 +51,9 @@ internal static class RollCandidates
         {
             refusals.Add(error.Message);
         }
-        if (!(active.ProfileContent?.ModIds ?? []).SequenceEqual(candidate.ProfileContent?.ModIds ?? []))
-            refusals.Add("the world mods differ: a mod update is not rolled online yet (SE-2154)");
+        string[] activeMods = active.ProfileContent?.ModIds ?? [], candidateMods = candidate.ProfileContent?.ModIds ?? [];
+        if (!activeMods.SequenceEqual(candidateMods))
+            refusals.Add(ModListDifference(activeMods, candidateMods));
 
         // The slot inventory and how each node is launched.
         var activeNodes = active.Nodes.ToDictionary(node => node.SlotKey, StringComparer.Ordinal);
@@ -57,14 +62,18 @@ internal static class RollCandidates
             refusals.Add("the slot inventory differs");
         else
             foreach (NodeSpawnSpec node in candidate.Nodes)
-                if (LaunchDifference(activeNodes[node.SlotKey], node) is { } difference)
+                if (LaunchDifference(activeNodes[node.SlotKey], active.ArtifactRoot, node, candidate.ArtifactRoot) is
+                    { } difference)
                     refusals.Add($"slot {node.SlotKey}: {difference} differs");
 
         // The installation: package, Dedicated Server, Magnetar, transport, common plugins.
         bool package = false;
         foreach (string path in Differing(active.Files, candidate.Files))
         {
-            if (path == "inputs.json" || path.StartsWith("Package/plugins/", StringComparison.Ordinal)
+            // SE-2428: the dependency manifest names the package and every installed file's hash, so it changes with
+            // every package; each file it lists is compared here on its own.
+            if (path is "inputs.json" or "Dependencies/manifest.json"
+                || path.StartsWith("Package/plugins/", StringComparison.Ordinal)
                 || path.StartsWith("Dependencies/payload/CommonPlugins/", StringComparison.Ordinal))
                 continue; // The plugins are compared as each node's Local copy below.
             if (path.StartsWith("Package/", StringComparison.Ordinal))
@@ -126,8 +135,18 @@ internal static class RollCandidates
             }
             if (parts is ["seed", _, "Mods", ".quasar-profile-mods"])
                 continue; // Names the revision.
-            if (parts is ["seed", _, "Mods", ..])
-                refusals.Add("the world mods differ: a mod update is not rolled online yet (SE-2154)");
+            if (parts is ["seed", _, "Mods", var modFolder, .. var inside] && inside.Length != 0
+                && modFolder.EndsWith(".sbm", StringComparison.Ordinal) && modFolder[..^4] is var mod
+                && activeMods.Contains(mod) && candidateMods.Contains(mod))
+            {
+                string file = string.Join('/', inside);
+                if (ModFileRefusal(file) is { } why) refusals.Add($"mod {mod}: {file} {why}");
+                else components.Add("mod:" + mod);
+            }
+            else if (parts is ["seed", _, "Mods", ..])
+            {
+                if (activeMods.SequenceEqual(candidateMods)) refusals.Add("the world mods differ (" + path + ")");
+            }
             else if (parts is ["seed", "world", ..])
                 refusals.Add("the world seed differs (" + path + ")");
             else
@@ -143,14 +162,58 @@ internal static class RollCandidates
                          Path.Combine(candidateRoot, seed, "canonical.json"), refusals))
                 components.Add(Component(id));
 
-        if (package && !components.Contains("cluster"))
-            refusals.Add("the cluster package differs without its node plugins: a Gateway or tool update (SE-2104)");
-        else if (package)
-            components.Add("cluster");
+        if (package)
+            components.Add(components.Contains("cluster") ? "cluster" : "gateway");
         if (components.Count == 0 && refusals.Count == 0)
             refusals.Add("the candidate changes nothing a roll carries");
         return new(clusterId, hostId, active.Revision, candidate.Revision, candidateSha256,
-            [.. components], [.. refusals]);
+            [.. components], [.. refusals], CandidateContract(candidate));
+    }
+
+    /// <summary>SE-2104: the compatibility contract of the candidate's cluster build, as the Gateway's admission reads it
+    /// (<c>name=writes:from-to;...</c>, cluster Docs/Compatibility.md), from its package's deployment capabilities; null
+    /// for a build before the contract.</summary>
+    internal static string? CandidateContract(BundleManifest candidate)
+    {
+        if (candidate.ArtifactRoot is not { } root) return null;
+        string path = Path.Combine(root, "Package/cli/deployment-capabilities.json");
+        if (!File.Exists(path)) return null;
+        if (JsonNode.Parse(File.ReadAllText(path))?["compatibility"]?["surfaces"] is not JsonObject surfaces) return null;
+        return string.Join(";", surfaces.Select(surface =>
+            $"{surface.Key}={(int)surface.Value!["writes"]!}:{(int)surface.Value["reads"]![0]!}-{(int)surface.Value["reads"]![1]!}"));
+    }
+
+    /// <summary>SE-2154: clients and the World Authority load mods by the world's list, which only a full-stop update
+    /// (or a World Authority swap) changes, so a roll keeps it.</summary>
+    private static string ModListDifference(string[] active, string[] candidate)
+    {
+        string[] added = [.. candidate.Except(active)], removed = [.. active.Except(candidate)];
+        string change = added.Length + removed.Length == 0 ? "reorders them"
+            : string.Join(", ", new[] { ("adds", added), ("removes", removed) }
+                .Where(item => item.Item2.Length != 0).Select(item => item.Item1 + " " + string.Join(" ", item.Item2)));
+        return $"the world mod list differs (the candidate {change}): clients and the World Authority load mods by the "
+            + "world's list, so adding, removing or reordering a mod needs the full-stop update";
+    }
+
+    /// <summary>SE-2154: why a changed file inside a mod cannot run on nodes next to the mod's previous build, or null
+    /// when it can. Scripts and client-side assets can: a node runs its own copy of a script and a server never shows
+    /// an asset. Definitions, models (the server builds collision shapes from them) and anything else, like planet
+    /// maps or voxel files, decide what nodes simulate, so nodes on both revisions would disagree.</summary>
+    internal static string? ModFileRefusal(string file)
+    {
+        bool Under(string folder) => file.StartsWith(folder + "/", StringComparison.OrdinalIgnoreCase);
+        string extension = Path.GetExtension(file).ToLowerInvariant();
+        if (extension is ".sbc" or ".sbcb5" or ".sbcpb") // The game loads every .sbc below Data, Scripts too.
+            return "changes definitions, so nodes on both revisions would disagree on blocks, items or entities";
+        if (extension is ".mwm" or ".hkt")
+            return "changes a model, and the server builds collision shapes from models";
+        if (Under("Data/Scripts") || Under("Textures") || Under("Audio") || Under("Videos") || Under("Fonts")
+            || Under("Data/Localization"))
+            return null;
+        if (!file.Contains('/') && (extension is ".mod" or ".sbmi" or ".txt" or ".md"
+            || Path.GetFileNameWithoutExtension(file).Equals("thumb", StringComparison.OrdinalIgnoreCase)))
+            return null; // Workshop metadata, thumbnail and readme.
+        return "is neither a script nor a client asset, so a roll cannot prove that nodes on both revisions agree on it";
     }
 
     private static IEnumerable<string> Differing(BundleFile[] active, BundleFile[] candidate)
@@ -163,18 +226,26 @@ internal static class RollCandidates
             .Order(StringComparer.Ordinal);
     }
 
-    private static string? LaunchDifference(NodeSpawnSpec active, NodeSpawnSpec candidate)
+    /// <summary>SE-2428: a new cluster package is a new installation folder, and launch arguments and environment name
+    /// it (<c>-ds64</c>, SPACE_ENGINEERS_ROOT). They are compared with each bundle's artifact root as a placeholder, so
+    /// only a change of what the installation holds counts, and that is compared file by file.</summary>
+    private static string? LaunchDifference(NodeSpawnSpec active, string? activeRoot, NodeSpawnSpec candidate,
+        string? candidateRoot)
     {
+        static Func<string?, string?> Relative(string? root) => value =>
+            root is null || value is null ? value : value.Replace(root, "{artifactRoot}", StringComparison.Ordinal);
+        Func<string?, string?> before = Relative(activeRoot), after = Relative(candidateRoot);
         if (active.Role != candidate.Role || active.NodeId != candidate.NodeId) return "role or node ID";
         if (active.Executable != candidate.Executable || active.WorkingDirectory != candidate.WorkingDirectory)
             return "executable";
-        if (!active.Arguments.SequenceEqual(candidate.Arguments)) return "arguments";
+        if (!active.Arguments.Select(before).SequenceEqual(candidate.Arguments.Select(after))) return "arguments";
         if (!active.ReservedPorts.SequenceEqual(candidate.ReservedPorts)) return "ports";
         if (active.ConfigurationSeed != candidate.ConfigurationSeed) return "configuration seed";
         if (!SameMap(active.SecretEnvironment, candidate.SecretEnvironment)) return "secret environment";
         string? key = active.Environment.Keys.Union(candidate.Environment.Keys, StringComparer.Ordinal)
             .Where(key => !RevisionBound.Contains(key, StringComparer.Ordinal))
-            .FirstOrDefault(key => active.Environment.GetValueOrDefault(key) != candidate.Environment.GetValueOrDefault(key));
+            .FirstOrDefault(key =>
+                before(active.Environment.GetValueOrDefault(key)) != after(candidate.Environment.GetValueOrDefault(key)));
         return key is null ? null : "environment " + key;
     }
 

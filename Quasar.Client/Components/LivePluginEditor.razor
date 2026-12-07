@@ -3,12 +3,13 @@
 @using Quasar.Client.Fleet
 @implements IDisposable
 @inject IJSRuntime JS
+@inject DashboardSdk Sdk
 
 @if (_error is not null) { <QuasarInlineNotice Severity="QuasarSeverity.Warning" Variant="QuasarInlineNoticeVariant.Text">@_error</QuasarInlineNotice> }
 else if (_config is null) { <QuasarProgress Label="Loading plugin configuration" Indeterminate="true" /> }
 else
 {
-    <SchemaConfigEditor PluginId="@Selection.PluginId" DisplayName="@DisplayName" ConfigJson="@_config" SaveValues="ApplyAsync" />
+    <SchemaConfigEditor PluginId="@Selection.PluginId" DisplayName="@DisplayName" ConfigJson="@_config" SaveValues="ApplyAsync" Lookup="LookupAsync" />
 }
 
 @code {
@@ -35,6 +36,15 @@ else
 
     private async Task ApplyAsync(string values) =>
         await JS.InvokeVoidAsync("quasarSdk.uploadJson", _stop.Token, "quasar.core", "liveplugins.apply", Selection, values);
+
+    // Searches run on the server this editor reads from, so they offer what that server has loaded.
+    private async Task<IReadOnlyList<PluginLookupItem>> LookupAsync(string source, string query, CancellationToken token)
+    {
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(token, _stop.Token);
+        var result = await Sdk.RequestAsync<PluginLookupResult>("liveplugins.lookup",
+            new PluginLookupRequest(Selection.AgentId, Selection.ConnectionId, Selection.PluginId, source, query, ConfigLookupSearch.Limit), stop.Token);
+        return result.Items ?? [];
+    }
 
     public void Dispose() { _stop.Cancel(); _stop.Dispose(); }
 }

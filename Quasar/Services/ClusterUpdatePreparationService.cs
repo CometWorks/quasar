@@ -1,5 +1,7 @@
+using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Xml.Linq;
 using Magnetar.Protocol.Runtime;
 using Quasar.ClusterDeployment;
 using Quasar.Models;
@@ -41,7 +43,7 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
             ClusterWorldFiles.Private(work);
             try
             {
-                progress?.Report("Verifying the selected release and dependency pins...");
+                OperationStageProgress.Report(progress, 1, 5, "Verifying the selected release and dependency pins…");
                 var inputs = await dependencies.GetDeploymentInputsAsync(cluster, token);
                 ClusterDeploymentFiles.RequireProfileUpdates(inputs.PackageDirectory);
                 // The retained seed/topology can belong to the old release. This path rebuilds
@@ -49,6 +51,7 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
                 if (activeDeployment.Provenance is null)
                     await catalog.RecordActiveProvenanceAsync(cluster, token);
 
+                OperationStageProgress.Report(progress, 2, 5, "Preparing Workshop mods and plugins…");
                 var staged = await modStager.StageProfileAsync(selected, work, token, progress, queued);
                 var effective = staged.Profile;
                 string mods = staged.Directory;
@@ -70,6 +73,7 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
                 var exportedData = JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(exported, "preparation.json"), token))!.AsObject();
                 if (queued is not null) ValidateQueuedPlugins(queued, exportedData);
                 string? exporterSdk = exportedData["pluginSdkSha256"]?.GetValue<string>();
+                KeepFrozenBuilds(exported, sources, exporterSdk);
                 sources["Magnetar"] = ExportingMagnetar(inputs.PackageDirectory, sources["Magnetar"],
                     runtime.ResolveInstalledMagnetarInstallDirectory(), exporterSdk);
                 sources["CommonPlugins"] = Path.Combine(exported, "CommonPlugins");
@@ -102,6 +106,7 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
                 string json = spec.ToJsonString();
                 var transfer = Guid.NewGuid();
                 var preparationHosts = new List<ClusterPreparationHost>();
+                OperationStageProgress.Report(progress, 3, 5, "Transferring deployment files to the hosts…");
                 foreach (var old in request.Hosts)
                 {
                     var active = activeDeployment.Hosts.Single(h => h.HostId == old.HostId);
@@ -127,12 +132,13 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
                 await catalog.SelectDependenciesAsync(clusterId,
                     new(candidate.ManifestSha256, cluster.PackageSelection.Revision, cluster.DependencyManifestSha256), token);
                 cluster = catalog.GetCluster(clusterId)!;
-                progress?.Report("Preparing and validating the combined deployment on every Host...");
+                OperationStageProgress.Report(progress, 4, 5, "Preparing and validating the combined deployment on every Host...");
                 var result = await deployments.PrepareAsync(clusterId, request, Guid.NewGuid().ToString("N"), actor, token);
                 if (result.State == ClusterOperationState.Succeeded)
                 {
                     var deployment = result.Result!.Value.Deserialize<ClusterDeploymentRequest>(Json)
                         ?? throw new InvalidDataException("Host preparation returned no deployment.");
+                    OperationStageProgress.Report(progress, 5, 5, "Recording the prepared deployment…");
                     // Recorded also when refused: it holds the earlier staged changes for the next staging. Its profile
                     // hash keeps it from activating, and the queue stays for that staging.
                     bool unchanged = profiles.GetProfile(profileId) is { } latest && ProfileHash(latest) == selectedHash;
@@ -152,6 +158,53 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
     /// Magnetar updated itself the installed one is the exporter, and it replaces the snapshot's when
     /// both it and the cluster release declare a PluginSdk contract and its contract satisfies the release's.
     /// </summary>
+    /// <summary>SE-2154: Magnetar's export compiles every plugin again, and two builds of the same source differ in their
+    /// bytes. An exported plugin built from the same pinned GitHub commit as the frozen one, by the frozen Magnetar, with
+    /// every file but its assemblies unchanged, keeps the frozen build. Otherwise staging a mod update would change every
+    /// plugin and the installation with it, and a roll could not carry the update. Dev-folder builds stay as exported.</summary>
+    internal static void KeepFrozenBuilds(string exported, IReadOnlyDictionary<string, string> frozen, string? exporterSdk)
+    {
+        string sdk = Path.Combine(frozen["Magnetar"], PluginSdkPath);
+        if (exporterSdk is null || !File.Exists(sdk) || ClusterDeploymentFiles.Hash(File.ReadAllBytes(sdk)) != exporterSdk)
+            return;
+        var devIds = (JsonNode.Parse(File.ReadAllText(Path.Combine(exported, "preparation.json")))?["plugins"]?.AsArray() ?? [])
+            .Where(plugin => plugin?["source"]?.GetValue<string>() == "dev-folder")
+            .Select(plugin => plugin!["id"]?.GetValue<string>()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        string common = Path.Combine(exported, "CommonPlugins");
+        var folders = (Directory.Exists(common) ? Directory.GetDirectories(common) : [])
+            .Select(folder => (folder, Path.Combine(frozen["CommonPlugins"], Path.GetFileName(folder))))
+            .Append((Path.Combine(exported, "DirectTransport"), frozen["DirectTransport"]));
+        foreach (var (folder, old) in folders)
+        {
+            if (!SameSource(folder, old, devIds)) continue;
+            Directory.Delete(folder, true);
+            foreach (string file in Directory.EnumerateFiles(old, "*", SearchOption.AllDirectories))
+            {
+                string copy = Path.Combine(folder, Path.GetRelativePath(old, file));
+                Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+                File.Copy(file, copy);
+            }
+        }
+    }
+
+    private static bool SameSource(string exported, string frozen, ISet<string?> devIds)
+    {
+        string metadata = Path.Combine(exported, "source-metadata.xml");
+        if (!Directory.Exists(exported) || !Directory.Exists(frozen) || !File.Exists(metadata)) return false;
+        var root = XDocument.Load(metadata).Root;
+        XNamespace xsi = "http://www.w3.org/2001/XMLSchema-instance";
+        if (root?.Attribute(xsi + "type")?.Value != "GitHubPlugin" || string.IsNullOrWhiteSpace(root.Element("Commit")?.Value)
+            || devIds.Contains(root.Element("Id")?.Value))
+            return false;
+        string[] Files(string directory) => [.. Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories)
+            .Select(file => Path.GetRelativePath(directory, file)).Order(StringComparer.Ordinal)];
+        string[] names = Files(exported);
+        return names.SequenceEqual(Files(frozen)) && names
+            .Where(name => !name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) && !name.EndsWith(".pdb", StringComparison.OrdinalIgnoreCase))
+            .All(name => File.ReadAllBytes(Path.Combine(exported, name)).AsSpan()
+                .SequenceEqual(File.ReadAllBytes(Path.Combine(frozen, name))));
+    }
+
     internal static string ExportingMagnetar(string package, string snapshotMagnetar, string installedMagnetar,
         string? exporterSdkSha256)
     {
@@ -204,6 +257,17 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
             profile.ClusterProfile = false;
         }
         return ClusterDeploymentFiles.Hash(JsonSerializer.SerializeToUtf8Bytes(profile, Json));
+    }
+
+    internal static bool MatchesPreparedProfile(QuasarConfigProfile profile, string hash)
+    {
+        if (ProfileHash(profile) == hash) return true;
+        // A pre-migration candidate already staged this exact companion at the end of the list.
+        if (!profile.ClusterProfile || profile.Mods.LastOrDefault() is not
+            { WorkshopId: QuasarClusterProfileRules.MagnetarModId, DisplayName: "MagnetarMod", IsDependency: false }) return false;
+        var legacy = JsonSerializer.Deserialize<QuasarConfigProfile>(JsonSerializer.SerializeToUtf8Bytes(profile, Json), Json)!;
+        legacy.Mods.RemoveAt(legacy.Mods.Count - 1);
+        return ProfileHash(legacy) == hash;
     }
 
     internal static bool RequiresProfileMigration(ClusterDefinition cluster, string revision)
@@ -280,6 +344,67 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
             SetHotSpares(spec, hotSpares);
             return await PrepareSpecificationAsync(cluster, request, spec, actor, token);
         }, token);
+
+    /// <summary>SE-2155: stages a deployment with or without the warm standby World Authority, a second World Authority
+    /// slot. Like a hot spare it changes the approved inventory, so it applies through the stopped-fleet update; from
+    /// then on a roll restarts the standby on the candidate and the Gateway's swap moves the World Authority to it.</summary>
+    public Task<ClusterOperation> StageStandbyWorldAuthorityAsync(string clusterId, bool standby, string actor,
+        CancellationToken token) =>
+        catalog.WithLifecycleAsync(clusterId, async cluster =>
+        {
+            if (cluster.ActiveDeployment is null || cluster.Update is { Phase: not ClusterUpdatePhase.Complete }
+                || cluster.PendingDeploymentHash is not null || cluster.PendingRestoreHash is not null)
+                throw new InvalidOperationException(cluster.BusyMessage("changing the standby World Authority"));
+            var request = BasePreparation(cluster) ?? throw new InvalidOperationException("Complete guided setup before changing the standby World Authority.");
+            var inputs = await dependencies.GetDeploymentInputsAsync(cluster, token);
+            if (ClusterDeploymentFiles.Hash(JsonSerializer.SerializeToUtf8Bytes(inputs, Json)) != request.InputsSha256)
+                throw new InvalidOperationException("Stage the selected release before changing the standby World Authority.");
+            if (standby) ClusterDeploymentFiles.RequireStandbyWorldAuthority(inputs.PackageDirectory);
+            var spec = JsonNode.Parse(request.SpecificationJson)!.AsObject();
+            SetStandbyWorldAuthority(spec, standby);
+            return await PrepareSpecificationAsync(cluster, request, spec, actor, token);
+        }, token);
+
+    internal const string StandbySlot = "world-authority-standby";
+
+    /// <summary>Adds the standby World Authority slot next to the World Authority's, on the same host with the next free
+    /// backend port above the World Authority's and the next free control port below its own (setup reserves the ports
+    /// up to the World Authority's control port), and the next catalog slot; or removes it. Both World Authority slots start parked and the first to ask is
+    /// promoted, so which one serves changes with every swap; a removed standby slot takes its mod Storage with it when it
+    /// was the one that served last.</summary>
+    internal static void SetStandbyWorldAuthority(JsonObject specification, bool standby)
+    {
+        var nodes = specification["nodes"]!.AsArray();
+        var authorities = nodes.Where(n => n!["role"]!.GetValue<string>() == "WA").ToArray();
+        if (authorities.Length == 2 == standby)
+            throw new InvalidOperationException(standby ? "The cluster already has a standby World Authority."
+                : "The cluster has no standby World Authority.");
+        if (!standby)
+        {
+            nodes.Remove(authorities.SingleOrDefault(n => n!["slotKey"]!.GetValue<string>() == StandbySlot)
+                ?? throw new InvalidOperationException("This cluster's standby World Authority was not added by Quasar."));
+            return;
+        }
+        var authority = authorities.Single()!;
+        string host = HostOf(authority);
+        var used = nodes.Where(n => HostOf(n!) == host)
+            .SelectMany(n => new[] { n!["backend"]!.GetValue<string>(), n["control"]!.GetValue<string>() })
+            .Select(IPEndPoint.Parse).ToHashSet();
+        IPEndPoint Next(IPEndPoint endpoint, int step)
+        {
+            var next = new IPEndPoint(endpoint.Address, endpoint.Port + step);
+            while (used.Contains(next)) next = new IPEndPoint(next.Address, next.Port + step);
+            used.Add(next);
+            return next;
+        }
+        var slot = authority.DeepClone().AsObject();
+        slot["slotKey"] = StandbySlot;
+        slot["nodeId"] = StandbySlot;
+        slot["catalogSlot"] = nodes.Max(n => n!["catalogSlot"]!.GetValue<int>()) + 1;
+        slot["backend"] = Next(IPEndPoint.Parse(authority["backend"]!.GetValue<string>()), 1).ToString();
+        slot["control"] = Next(IPEndPoint.Parse(authority["control"]!.GetValue<string>()), -1).ToString();
+        nodes.Insert(nodes.IndexOf(authority) + 1, slot);
+    }
 
     /// <summary>Stages a deployment with <paramref name="regularNodes"/> regular nodes on <paramref name="hostId"/> (the
     /// only host when null), keeping the world. Like a hot spare change it applies through the stopped-fleet update, and
@@ -626,7 +751,7 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
         var prior = catalog.GetCluster(clusterId) ?? throw new KeyNotFoundException(clusterId);
         if (prior.QueuedContentUpdates is not null && !allowQueuedContent)
             throw new InvalidOperationException("Configuration editing permission is required to stage queued content with a release update.");
-        progress?.Report("Checking and staging the latest cluster release...");
+        OperationStageProgress.Report(progress, 1, 7, "Checking and staging the latest cluster release...");
         var release = await packages.GetReleaseAsync(null, token);
         bool changingPackage = prior.PackageSelection?.Version != release.Version || prior.PackageSelection.Sha256 != release.Sha256;
         var reusable = changingPackage && prior.DependencyManifestSha256 is not null
@@ -634,22 +759,23 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
         if (!await SelectReleaseAsync(clusterId, release, reusable, token)) reusable = null;
         if (catalog.GetCluster(clusterId)!.DependencyManifestSha256 is null)
         {
-            progress?.Report("Freezing the selected release's runtime dependencies...");
+            OperationStageProgress.Report(progress, 2, 7, "Freezing the selected release's runtime dependencies...");
             await FreezeDependenciesAsync(clusterId, reusable, token);
         }
-        progress?.Report("Transferring and preparing the selected release on all Hosts...");
-        return await PrepareAsync(clusterId, actor, token, progress, allowQueuedContent);
+        return await PrepareAsync(clusterId, actor, token, OperationStageProgress.After(progress, 2), allowQueuedContent);
     }
 
     /// <summary>Stages and selects <paramref name="release"/> (the latest one when null) unless it is selected already.
     /// Returns whether the <paramref name="reusable"/> snapshot sources fit its PluginSdk and Space Engineers version.</summary>
     public async Task<bool> SelectReleaseAsync(string clusterId, ClusterPackageRelease? release,
-        Dictionary<string, string>? reusable, CancellationToken token)
+        Dictionary<string, string>? reusable, CancellationToken token, IProgress<string>? progress = null)
     {
+        OperationStageProgress.Report(progress, 1, 3, "Checking the available release…");
         release ??= await packages.GetReleaseAsync(null, token);
         var cluster = catalog.GetCluster(clusterId) ?? throw new KeyNotFoundException(clusterId);
         if (cluster.PackageSelection is { } selected && selected.Version == release.Version && selected.Sha256 == release.Sha256)
             return reusable is not null;
+        OperationStageProgress.Report(progress, 2, 3, "Staging and checking the release package…");
         var package = await packages.StageAsync(new(release.Version, release.Sha256), token);
         // The snapshot's server must also be the one the release was built for, else freeze the installed one (SE-1992).
         bool reuse = reusable is not null
@@ -665,6 +791,7 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
             if (ClusterDeploymentFiles.GameVersionMismatch(package.PackagePath, installedServer) is { } game)
                 throw new InvalidOperationException($"Cluster release {release.Version} cannot run on the installed Dedicated Server: {game}");
         }
+        OperationStageProgress.Report(progress, 3, 3, "Saving the release selection…");
         await catalog.SelectPackageAsync(clusterId, cluster.PackageSelection?.Revision ?? 0, package,
             "release-" + Guid.NewGuid().ToString("N"), token);
         return reuse;
@@ -672,13 +799,16 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
 
     /// <summary>Freezes the selected release's dependencies from <paramref name="sources"/>, or from the configured
     /// dependency sources when null.</summary>
-    public async Task FreezeDependenciesAsync(string clusterId, Dictionary<string, string>? sources, CancellationToken token)
+    public async Task FreezeDependenciesAsync(string clusterId, Dictionary<string, string>? sources, CancellationToken token, IProgress<string>? progress = null)
     {
         using var storage = await ClusterStorageActivity.BeginAsync(token);
         var cluster = catalog.GetCluster(clusterId) ?? throw new KeyNotFoundException(clusterId);
+        OperationStageProgress.Report(progress, 1, 3, "Inspecting the selected dependencies…");
         var candidate = await dependencies.InspectAsync(cluster, sources, token);
         var request = new ClusterDependencyRequest(candidate.ManifestSha256, cluster.PackageSelection!.Revision, cluster.DependencyManifestSha256);
+        OperationStageProgress.Report(progress, 2, 3, "Staging the dependency snapshot…");
         await dependencies.StageAsync(cluster, request, sources, token);
+        OperationStageProgress.Report(progress, 3, 3, "Recording the frozen snapshot…");
         await catalog.SelectDependenciesAsync(clusterId, request, token);
     }
 
@@ -703,8 +833,9 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
             || previous.Hosts.Any(host => cluster.ActiveDeployment.Hosts.All(active => active.HostId != host.HostId)))
             throw new InvalidOperationException("Saved preparation has a different Host inventory. Import a current deployment request.");
 
-        progress?.Report("Verifying the selected release and dependency pins...");
+        OperationStageProgress.Report(progress, 1, 5, "Verifying the selected release and dependency pins…");
         var inputs = await dependencies.GetDeploymentInputsAsync(cluster, token);
+        OperationStageProgress.Report(progress, 2, 5, "Building the deployment inputs…");
         byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(inputs, Json);
         string hash = ClusterDeploymentFiles.Hash(bytes);
         string workspace = Path.Combine(MagnetarPaths.GetQuasarDirectory(), "ClusterUpdates", Guid.NewGuid().ToString("N"));
@@ -715,6 +846,7 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
             string archive = Path.Combine(workspace, "installation.tar");
             var transfer = Guid.NewGuid();
             var preparationHosts = new List<ClusterPreparationHost>();
+            OperationStageProgress.Report(progress, 3, 5, "Transferring deployment files to the hosts…");
             foreach (var old in previous.Hosts)
             {
                 var active = cluster.ActiveDeployment.Hosts.Single(host => host.HostId == old.HostId);
@@ -735,12 +867,13 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
             if (catalog.GetCluster(clusterId)?.PackageSelection != cluster.PackageSelection
                 || catalog.GetCluster(clusterId)?.DependencyManifestSha256 != cluster.DependencyManifestSha256)
                 throw new InvalidOperationException("Package inputs changed during transfer. Prepare again.");
-            progress?.Report("Preparing and validating the selected deployment on every Host...");
+            OperationStageProgress.Report(progress, 4, 5, "Preparing and validating the selected deployment on every Host...");
             var result = await deployments.PrepareAsync(clusterId, request, Guid.NewGuid().ToString("N"), actor, token);
             if (result.State == ClusterOperationState.Succeeded)
             {
                 var deployment = result.Result!.Value.Deserialize<ClusterDeploymentRequest>(Json)
                     ?? throw new InvalidDataException("Host preparation returned no deployment.");
+                OperationStageProgress.Report(progress, 5, 5, "Recording the prepared deployment…");
                 await catalog.RecordSelectedReleasePreparationAsync(cluster, deployment, token,
                     cluster.PreparedProfile?.ProfileId, cluster.PreparedProfile?.ProfileSha256);
             }

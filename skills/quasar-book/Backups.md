@@ -27,7 +27,7 @@ Every ZIP has a `quasar-backup.json` manifest at its root with the backup type, 
 
 From the install root, when present: `known-players.json`, `known-player-settings.json`, `data-handling-consent.json`, `server-list.json`, `discord.json`, `death-messages.json`, `branding.json`, `steam-workshop.json`, `rbac.json`, `dev-folders.json`, `plugin-hubs.json`, `prebuilt-plugins.json`, every `Magnetars/*/server.json`, every `ConfigProfiles/*/profile.json`, every `WorldTemplates/*/template.json`, and all files in `Branding/`.
 
-It does not include `appsettings.json`, `backup-settings.json`, `github-updates.json`, the `DataProtection-Keys/` folder, server history, world template world files, or logs. Without the Data Protection keys, encrypted secrets such as the Steam Workshop API key do not decrypt on another machine. Re-enter them after moving a backup to a new machine.
+It does not include `appsettings.json`, `backup-settings.json`, `restart-schedules.json`, `github-updates.json`, the `DataProtection-Keys/` folder, server history, world template world files, or logs. Without the Data Protection keys, encrypted secrets such as the Steam Workshop API key do not decrypt on another machine. Re-enter them after moving a backup to a new machine.
 
 ### What server backups skip
 
@@ -137,7 +137,7 @@ Take a fresh configuration backup after each Quasar update that changes the majo
 
 ## Cluster backups
 
-Managed clusters follow the **Servers** rule's schedule and retention. A cluster that is proven stopped gets a clean backup. A running cluster is copied without downtime at up to **Running cluster copy rate (MiB/s)** (default 32, range 1 to 4096). Each Host counts the full tar archive, including file headers and the manifest. The backup restores to the state of a crash at the start of the copy. Retention always keeps the newest clean backup in addition to the last N. A failed scheduled cluster backup is retried one hour later.
+Managed clusters follow the **Servers** rule's schedule and retention. A cluster that is proven stopped gets a clean backup. A running cluster is copied without downtime at up to **Running cluster copy rate (MiB/s)** (default 32, range 1 to 4096). Each Host counts the full tar archive, including file headers and the manifest. The backup restores to the state of a crash at the start of the copy. Retention always keeps the newest clean backup in addition to the last N. A failed scheduled cluster backup is retried one hour later. The hour runs from the cluster's newest backup of any kind, so the backup an update takes when it stops the cluster, or one you take by hand, puts the next scheduled one an hour after it. Copying a running cluster blocks a restore until the copy ends (about 25 minutes for a 48 GB world at 32 MiB/s), and this keeps that copy out of the first hour after an update, when a failed update may need its backup restored.
 
 Quasar also backs up a cluster before each managed update and before converting it to a standalone server. It keeps the three newest backups of each of these two kinds; older ones are deleted when a new one is taken. The backup just taken is never deleted, since it is the way back from that update or conversion.
 

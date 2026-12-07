@@ -1,0 +1,15 @@
+@namespace Quasar.Components.Shared
+@using Quasar.Services
+
+<StagedOperationProgress Title="@Component.DisplayName" Message="@Activity"
+    Stage="@Stage" StageCount="@(IsDedicatedServer ? 2 : 3)" StagePercent="@(IsDedicatedServer ? null : Component.Percent)" />
+
+@code {
+    [Parameter, EditorRequired] public ManagedRuntimeComponentSnapshot Component { get; set; } = null!;
+
+    // SteamCMD can alternate between downloading, allocating and validating. Its percentage describes that activity.
+    private bool IsDedicatedServer => Component.Component == ManagedRuntimeInstallComponent.DedicatedServer;
+    private int Stage => Component.State == ManagedRuntimeComponentState.Checking ? 1
+        : IsDedicatedServer || Component.State == ManagedRuntimeComponentState.Downloading ? 2 : 3;
+    private string Activity => Component.Percent is { } percent ? $"{Component.Message} ({percent}%)" : Component.Message;
+}

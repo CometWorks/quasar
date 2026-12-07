@@ -772,8 +772,17 @@ UI plugins can use Quasar's existing Discord bot to add slash commands, user
 and message context-menu commands, and handlers for buttons, select menus and
 modal submissions. Reference `Quasar.Plugin.Abstractions` and use the
 contracts in `Quasar.Plugin.Abstractions.Discord`. The SDK uses
-`Discord.Net.Core` 3.16.0. If your plugin references the Quasar SDK DLL
-directly, add a matching `Discord.Net.Core` package reference to your project.
+[SimpleDiscordDotNet](https://github.com/Simple-DotNet/SimpleDiscordDotNet), and the
+worker ships `SimpleDiscordDotNet.dll` beside `Quasar.Plugin.Abstractions.dll`. If
+your plugin references the Quasar SDK DLL directly, reference that DLL from the
+same folder so your plugin builds against the worker's copy:
+
+```xml
+<Reference Include="SimpleDiscordDotNet">
+  <HintPath>$([System.IO.Path]::GetDirectoryName('$(QuasarPluginAbstractionsAssembly)'))/SimpleDiscordDotNet.dll</HintPath>
+  <Private>false</Private>
+</Reference>
+```
 
 In `IQuasarPlugin.ConfigureServices`, register each command or handler as a
 singleton under its interface.
@@ -784,44 +793,55 @@ services.AddSingleton<IQuasarDiscordInteractionHandler, DemoDiscordButtons>();
 ```
 
 ```csharp
-using Discord;
 using Quasar.Plugin.Abstractions.Discord;
+using SimpleDiscordNet;
+using SimpleDiscordNet.Commands;
+using SimpleDiscordNet.Models;
 
 public sealed class DemoDiscordCommand : IQuasarDiscordCommand
 {
-    public ApplicationCommandProperties BuildCommand() => new SlashCommandBuilder()
-        .WithName("demo-status")
-        .WithDescription("Check whether the demo plugin is responding.")
-        .Build();
+    public ApplicationCommandDefinition BuildCommand() => new()
+    {
+        name = "demo-status",
+        type = 1,
+        description = "Check whether the demo plugin is responding.",
+    };
 
-    public Task HandleAsync(IApplicationCommandInteraction interaction, CancellationToken token) =>
-        interaction.RespondAsync("The demo plugin is running.", ephemeral: true,
-            components: new ComponentBuilder().WithButton("Refresh", "example.demo:refresh").Build(),
-            allowedMentions: AllowedMentions.None, options: new RequestOptions { CancelToken = token });
+    public Task HandleAsync(InteractionContext interaction, CancellationToken token) =>
+        interaction.RespondAsync(new MessageBuilder()
+            .WithContent("The demo plugin is running.")
+            .WithButton("Refresh", "example.demo:refresh")
+            .WithNoMentions(), ephemeral: true, token);
 }
 
 public sealed class DemoDiscordButtons : IQuasarDiscordInteractionHandler
 {
     public string CustomIdPrefix => "example.demo";
 
-    public Task HandleAsync(IDiscordInteraction interaction, CancellationToken token)
+    public Task HandleAsync(InteractionContext interaction, CancellationToken token)
     {
-        var reply = interaction is IComponentInteraction { Data.CustomId: "example.demo:refresh" }
+        var reply = interaction.CustomId == "example.demo:refresh"
             ? "The demo plugin is running."
             : "This action is unavailable.";
-        return interaction.RespondAsync(reply, ephemeral: true,
-            allowedMentions: AllowedMentions.None, options: new RequestOptions { CancelToken = token });
+        return interaction.RespondAsync(new MessageBuilder().WithContent(reply).WithNoMentions(), ephemeral: true, token);
     }
 }
 ```
 
-Use Discord.Net's command builders to define options, subcommands and default
-member permissions. Use `UserCommandBuilder` or `MessageCommandBuilder` for a
-context-menu command. To provide autocomplete, enable it on a slash command
-option and implement `HandleAutocompleteAsync`. Use IDs like
-`example.demo:action` for components and modals. Quasar matches the
-case-sensitive prefix before the first colon and passes the full interaction
-to your handler. Use your plugin ID as the prefix to avoid collisions.
+`BuildCommand` returns the definition Discord receives. Set `type` to 1 for a
+slash command, 2 for a user context-menu command or 3 for a message
+context-menu command. Context-menu commands use an empty description. Add
+options, subcommands (option type 1), subcommand groups (option type 2) and
+`default_member_permissions` as Discord's API describes them. Quasar routes
+every subcommand to the same `HandleAsync`; read
+`interaction.Command.SubcommandGroup` and `interaction.Command.Subcommand` to
+tell them apart, and `interaction.GetOption` for option values. To provide autocomplete, set
+`autocomplete = true` on an option and implement `AutocompleteAsync`. Use IDs
+like `example.demo:action` for components and modals. Quasar matches the
+case-sensitive prefix up to the first colon and passes the full interaction to
+your handler. Use your plugin ID as the prefix to avoid collisions. Plain text
+replies resolve mentions, so add `WithNoMentions()` to messages that echo user
+or game text.
 
 Quasar dispatches interactions from the configured guild. Your handlers check
 the caller's authorization and validate any targets, options and custom ID
@@ -838,8 +858,8 @@ Quasar shutdown. Quasar logs handler exceptions and attempts a generic error
 reply, or empty choices for an autocomplete request awaiting a response.
 
 Quasar syncs one guild command list when the bot is ready. Built-in and
-`IQuasarChatCommand` slash names are reserved. Other duplicate names are
-resolved by command type, with the first registration winning. The first
+`IQuasarChatCommand` slash names are reserved. Command names are unique across
+all three command types, and the first registration wins. The first
 handler registered for a custom ID prefix also wins. Quasar logs skipped
 registrations and guild command sync failures. After disabling or removing a
 plugin, restart Quasar. Its application commands disappear on the next
@@ -963,6 +983,15 @@ Envelope fields:
 - `correlationId`
 - `payloadJson`
 
+The operation `quasar.config.lookup` (`ConfigLookupRequest.Operation` in
+`Magnetar.Protocol`) is reserved. The agent answers it itself: it runs one
+search on a PluginSdk `[Lookup]` config field through the SDK's `ConfigLookups`
+registry and returns `{"items":[{"value","caption","detail"}]}`. The plugin
+config editor sends it through the `liveplugins.lookup` operation, and the
+cluster plugin editor through `cluster.settings.plugin.lookup`, which asks a
+connected node of the cluster and moves on to the next one (up to three) when a
+node cannot answer. Companion plugins never receive it.
+
 Quasar performs web auth at the UI/plugin endpoint layer and binds requests to a
 connected managed server. Companion plugins handle only their own operation
 names and own the typed request/response DTOs for those operations.
@@ -1082,7 +1111,8 @@ Quasar 1.7.1 adds a native dialog and toast host with a public contract in
   box. If no host ever mounts, the task stays pending until the token is
   canceled; cancellation completes it with `null`.
 - The host supplies focus trapping, focus return, Escape/backdrop policy, top-layer
-  stacking, scroll locking, accessible roles, and the active palette.
+  stacking, scroll locking, accessible roles, and the active palette. Opening
+  and closing a modal preserves the dashboard's scroll position.
 - Set `QuasarDialogOptions.Modal = false` for a modeless dialog. It uses the
   native `show()` behavior: no backdrop, no focus trap, no scroll lock, and the
   page stays interactive. Modeless dialogs show a small drag handle by default;

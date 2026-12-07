@@ -113,7 +113,7 @@ public sealed class DiscordClusterBridgeTests
             var status = Status(Node("wa", 7, "host-1") with { Role = Admin.NodeRole.WorldAuthority }, Node("b", 8, "host-2"))
                 with { WorldAuthority = new("wa", 7, 1, Now.AddMinutes(1)) };
             using var http = new HttpClient(new GatewayHandler(status));
-            var bridge = new DiscordClusterBridge(catalog, new ClusterGatewayClient(http), null!, registry, null!, null!,
+            var bridge = new DiscordClusterBridge(catalog, new ClusterGatewayClient(http), null!, registry, null!,
                 NullLogger<DiscordClusterBridge>.Instance);
             if (ready && success) await bridge.SendCommandAsync(Settings, ServerCommandType.SendChat, "hello");
             else await Assert.ThrowsAsync<InvalidOperationException>(() => bridge.SendCommandAsync(Settings, ServerCommandType.SendChat, "hello"));
@@ -157,7 +157,7 @@ public sealed class DiscordClusterBridgeTests
                 Node("expired", 11, "host-2") with { LeaseExpires = DateTimeOffset.UtcNow.AddSeconds(-1) });
             status = status with { Counts = status.Counts with { ConnectedClients = 12 } };
             using var http = new HttpClient(new GatewayHandler(status));
-            var bridge = new DiscordClusterBridge(catalog, new ClusterGatewayClient(http), null!, registry, null!, null!,
+            var bridge = new DiscordClusterBridge(catalog, new ClusterGatewayClient(http), null!, registry, null!,
                 NullLogger<DiscordClusterBridge>.Instance);
             // No Discord client or relay dependencies are needed for presence-only observation.
             await bridge.PollAsync(null!, new DiscordOptions(), default);

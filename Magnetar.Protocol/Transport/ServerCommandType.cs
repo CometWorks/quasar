@@ -40,4 +40,10 @@ public enum ServerCommandType
     /// (<see cref="Model.EntityActionRequest"/> in Payload).
     /// </summary>
     EntityAction = 22,
+
+    /// <summary>
+    /// Opens Text, a steamcommunity.com URL, in the Steam overlay of the online player SteamId.
+    /// The game client opens only its whitelisted hosts, so other sites go through Steam's link filter.
+    /// </summary>
+    OpenPlayerUrl = 23,
 }

@@ -30,6 +30,7 @@ Files and folders in the data directory:
 | `steam-workshop.json`, `github-updates.json` | Stored Workshop and GitHub credentials (encrypted) |
 | `branding.json`, `Branding/` | Appearance settings and uploaded logos |
 | `backup-settings.json`, `Backups/` | Backup settings and stored backups, see [Backups](Backups.md) |
+| `restart-schedules.json` | Daily restart schedules, runs in progress and measured start times, see [Daily restart](DailyRestart.md#files) |
 | `dev-folders.json` | Magnetar plugin dev folders, see [Plugins](Plugins.md) |
 | `plugin-hubs.json` | Extra Magnetar plugin hubs, see [Plugins](Plugins.md#plugin-hubs) |
 | `prebuilt-plugins.json` | Folders of prebuilt Magnetar plugins, see [Plugins](Plugins.md#prebuilt-plugins) |

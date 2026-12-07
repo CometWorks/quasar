@@ -14,7 +14,7 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
     ClusterDeploymentService deployments, WebServiceOptions options, QuasarBackupSettingsService settings, ClusterGatewayClient gateway,
     ILogger<ClusterBackupService>? logger = null, ClusterDependencyService? dependencies = null,
     ClusterCredentialStore? credentials = null, QuasarConfigProfileCatalog? profiles = null,
-    IHostApplicationLifetime? lifetime = null)
+    IHostApplicationLifetime? lifetime = null, Restart.ScheduledRestartService? restarts = null)
 {
     // A failed scheduled capture is tried again this long after its failure. One a Quasar stop interrupted
     // is tried again as soon as Quasar is back.
@@ -135,9 +135,10 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
         }
     }
 
-    public Task<ClusterOperation> ArchiveExportAsync(string clusterId, string artifactId, string key, string actor, CancellationToken token) =>
+    public Task<ClusterOperation> ArchiveExportAsync(string clusterId, string artifactId, string key, string actor, CancellationToken token, IProgress<string>? progress = null) =>
         operations.ExecuteAsync(clusterId, "cluster.export.archive", key, actor, new { artifactId }, async ct => await catalog.WithLifecycleAsync(clusterId, async cluster =>
         {
+            OperationStageProgress.Report(progress, 1, 3, "Reading the world export…");
             if (cluster.ActiveDeployment is null) throw new InvalidOperationException("Export retrieval needs a managed Gateway Host.");
             var owner = cluster.ActiveDeployment.Hosts.Single(h => h.Deployment.Gateway is not null);
             string directory = Path.Combine(Root(clusterId), "exports", Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(artifactId))));
@@ -163,6 +164,7 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
                 }
                 finally { if (Directory.Exists(staging)) Directory.Delete(staging, true); }
             }
+            OperationStageProgress.Report(progress, 2, 3, "Verifying the archived files…");
             string manifest = string.Join('\n', descriptor.FileChecksums.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => p.Key + ":" + p.Value));
             if (!Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(manifest))).Equals(descriptor.ManifestSha256, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("Stored export manifest checksum mismatch.");
@@ -181,6 +183,7 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
             }
             if (bytes != descriptor.SizeBytes) throw new InvalidDataException("Stored export size mismatch.");
             // Release only after a complete verified local copy. Release itself is a durable Gateway operation.
+            OperationStageProgress.Report(progress, 3, 3, "Releasing the verified export…");
             await operations.ExecuteGatewayAsync(cluster, "cluster.artifact.release", "DELETE", "artifacts/" + Uri.EscapeDataString(artifactId),
                 new { }, "archived-" + descriptor.ManifestSha256, actor, gateway, ct);
             return new Admin.AdminEnvelope<Admin.ArtifactDescriptor>(Admin.AdminProtocol.Version, DateTimeOffset.UtcNow, descriptor);
@@ -206,6 +209,12 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
         {
             if (cluster.ActiveDeployment is null || cluster.PendingDeploymentHash is not null || cluster.PendingRestoreHash is not null
                 || cluster.Update is { Phase: not ClusterUpdatePhase.Complete }) continue;
+            // SE-2377: a scheduled restart neither waits behind a backup nor starts late because of an offline one.
+            if (restarts?.IsRestarting(RestartTargetKind.Cluster, cluster.UniqueName) == true)
+            {
+                logger?.LogInformation("Scheduled backup of cluster {Cluster} waits: a scheduled restart is under way.", cluster.UniqueName);
+                continue;
+            }
             // A proven stopped cluster gets an offline backup. A running one gets an online backup, which is
             // crash-consistent: without it a cluster that never stops would never be backed up.
             bool offline = cluster.GoalState == DedicatedServerGoalState.Off && cluster.IsProvenStopped();
@@ -213,7 +222,10 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
             if (!offline && !online) continue;
             try
             {
-                rule.LastBackupUtc = List(cluster.UniqueName).Where(b => b.Automatic).Select(b => (DateTimeOffset?)b.CreatedAt).FirstOrDefault();
+                // SE-2157: the interval runs from the newest backup of any kind. An update's own backup holds what
+                // a scheduled one would, and an online one taken right after the update copied the runtime for
+                // half an hour, refusing the restore a failed update needs.
+                rule.LastBackupUtc = List(cluster.UniqueName).Select(b => (DateTimeOffset?)b.CreatedAt).FirstOrDefault();
                 if (!AutomaticBackupService.IsDue(rule, DateTimeOffset.UtcNow)) continue;
                 // SE-1405: a cluster that is starting or stopping is not a failed backup. Wait for it to serve.
                 if (online && (await gateway.GetStatusAsync(cluster, token)).Data.Phase is var phase && phase != Admin.ClusterPhase.Serving)
@@ -268,20 +280,20 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
         CollectObjects(clusterId);
     }
 
-    public async Task<ClusterOperation> CaptureAsync(string clusterId, ClusterBackupRequest request, string key, string actor, CancellationToken token)
+    public async Task<ClusterOperation> CaptureAsync(string clusterId, ClusterBackupRequest request, string key, string actor, CancellationToken token, IProgress<string>? progress = null)
     {
         using var lease = EnterBackupLease()
             ?? throw new InvalidOperationException("Quasar is restarting for an update. Take the backup once it is back.");
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, Stopping);
-        return await CaptureAsync(clusterId, request, key, actor, request.Online ? settings.GetSettings().OnlineClusterMiBPerSecond * 1024L * 1024 : 0, linked.Token);
+        return await CaptureAsync(clusterId, request, key, actor, request.Online ? settings.GetSettings().OnlineClusterMiBPerSecond * 1024L * 1024 : 0, linked.Token, progress);
     }
 
     internal Task<ClusterOperation> CaptureAsync(string clusterId, ClusterBackupRequest request, string key, string actor,
-        long bytesPerSecond, CancellationToken token) =>
+        long bytesPerSecond, CancellationToken token, IProgress<string>? progress = null) =>
         operations.ExecuteAsync(clusterId, "cluster.backup.create", key, actor, request,
             async ct => new Admin.AdminEnvelope<ClusterBackup>(Admin.AdminProtocol.Version, DateTimeOffset.UtcNow, request.Online
-                ? await CaptureOnlineCoreAsync(catalog.GetCluster(clusterId) ?? throw new KeyNotFoundException(clusterId), request, key, bytesPerSecond, ct)
-                : await catalog.WithLifecycleAsync(clusterId, cluster => CaptureCoreAsync(cluster, request, ct), ct)), token);
+                ? await CaptureOnlineCoreAsync(catalog.GetCluster(clusterId) ?? throw new KeyNotFoundException(clusterId), request, key, bytesPerSecond, ct, progress)
+                : await catalog.WithLifecycleAsync(clusterId, cluster => CaptureCoreAsync(cluster, request, ct, progress: progress), ct)), token);
 
     // #1397: how many pre-update and how many pre-conversion backups a cluster keeps. They were never pruned:
     // one full backup per managed update. The newest is the way back from the update that took it.
@@ -301,8 +313,9 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
     }
 
     internal async Task<ClusterBackup> CaptureCoreAsync(ClusterDefinition cluster, ClusterBackupRequest request, CancellationToken token,
-        Guid? updateId = null, string? purpose = null)
+        Guid? updateId = null, string? purpose = null, IProgress<string>? progress = null)
     {
+        OperationStageProgress.Report(progress, 1, 3, "Checking the stopped cluster and backup destination…");
         purpose ??= updateId is null ? null : "update";
         if (cluster.Update is { Phase: not ClusterUpdatePhase.Complete } activeUpdate
             && (updateId is null || activeUpdate.Id != updateId || activeUpdate.Phase != ClusterUpdatePhase.Stopping)
@@ -332,6 +345,7 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
             foreach (var host in cluster.ActiveDeployment.Hosts)
             {
                 var target = Target(cluster, host);
+                OperationStageProgress.Report(progress, 2, 3, $"Copying snapshot from host {host.HostId} ({snapshots.Count + 1} of {cluster.ActiveDeployment.Hosts.Length})…");
                 var snapshot = (await hosts.CaptureSnapshotAsync(target,
                     new(cluster.UniqueName, request.SnapshotId, host.Deployment.BundleManifestSha256, cluster.GetLifecycleId()), token)).Data;
                 if (snapshot.ClusterId != cluster.UniqueName || snapshot.HostId != host.HostId
@@ -341,13 +355,14 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
                 await StoreArchiveAsync(target, snapshot, Path.Combine(staging, FileName(snapshot.HostId)), token);
                 snapshots.Add(snapshot);
             }
+            OperationStageProgress.Report(progress, 3, 3, "Verifying and storing the backup…");
             var backup = new ClusterBackup(request.SnapshotId, cluster.UniqueName, DateTimeOffset.UtcNow,
                 clean ? Admin.ExportConsistency.Quiescent : Admin.ExportConsistency.CrashConsistent,
                 cluster.Clone(), snapshots.ToArray(), request.Automatic, Purpose: purpose);
             await File.WriteAllBytesAsync(Path.Combine(staging, "backup.json"), JsonSerializer.SerializeToUtf8Bytes(backup, Json), token);
             Verify(staging, cluster.UniqueName);
             Directory.Move(staging, destination);
-            await ReleaseHostCopiesAsync(backup, token);
+            await ReleaseStoredAsync(backup, token);
             if (purpose is not null) PrunePurpose(cluster.UniqueName, purpose, KeptPurposeBackups, request.SnapshotId);
             return backup;
         }
@@ -361,8 +376,9 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
     // No lifecycle gate: a stop or an emergency shutdown must not wait for the copy. Hosts refuse to
     // activate or restore a cluster while they copy it.
     internal async Task<ClusterBackup> CaptureOnlineCoreAsync(ClusterDefinition cluster, ClusterBackupRequest request, string key,
-        long bytesPerSecond, CancellationToken token)
+        long bytesPerSecond, CancellationToken token, IProgress<string>? progress = null)
     {
+        OperationStageProgress.Report(progress, 1, 3, "Checking the running cluster and saving its registry…");
         if (request.SnapshotId == Guid.Empty || !request.AllowCrashConsistent || bytesPerSecond <= 0
             || cluster.GoalState != DedicatedServerGoalState.On || cluster.ActiveDeployment is null || cluster.Gateway is null
             || cluster.PendingDeploymentHash is not null || cluster.PendingRestoreHash is not null
@@ -409,6 +425,7 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
             {
                 bool owner = host.Deployment.Gateway is not null;
                 var target = Target(cluster, host);
+                OperationStageProgress.Report(progress, 2, 3, $"Copying snapshot from host {host.HostId} ({snapshots.Count + 1} of {cluster.ActiveDeployment.Hosts.Length})…");
                 var snapshot = (await hosts.CaptureSnapshotAsync(target, new(cluster.UniqueName, request.SnapshotId,
                     host.Deployment.BundleManifestSha256, fence, Online: true, RegistryArtifactId: owner ? artifactId : null,
                     RegistrySha256: owner ? registrySha256 : null, BytesPerSecond: bytesPerSecond), token)).Data;
@@ -419,20 +436,14 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
                 await StoreArchiveAsync(target, snapshot, Path.Combine(staging, FileName(snapshot.HostId)), token);
                 snapshots.Add(snapshot);
             }
+            OperationStageProgress.Report(progress, 3, 3, "Verifying and storing the backup…");
             var backup = new ClusterBackup(request.SnapshotId, cluster.UniqueName, DateTimeOffset.UtcNow,
                 Admin.ExportConsistency.CrashConsistent, cluster.Clone(), snapshots.ToArray(), request.Automatic, Online: true);
             await File.WriteAllBytesAsync(Path.Combine(staging, "backup.json"), JsonSerializer.SerializeToUtf8Bytes(backup, Json), token);
             Verify(staging, cluster.UniqueName);
             Directory.Move(staging, destination);
             stored = true;
-            // SE-1405: the backup is complete here. A Host busy with a stop or another capture must not fail it;
-            // the Host removes an unreleased copy itself after a day.
-            try { await ReleaseHostCopiesAsync(backup, token); }
-            catch (ClusterHostException error)
-            {
-                logger?.LogWarning("Online backup {Snapshot} of cluster {Cluster} is stored, but a Host kept its copy: {Message}",
-                    backup.SnapshotId, cluster.UniqueName, error.Message);
-            }
+            await ReleaseStoredAsync(backup, token);
             return backup;
         }
         // SE-1351: a Quasar stop can break the Host request before the token says so (a tunnel closing), which
@@ -527,6 +538,19 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
         return roots;
     }
 
+    // SE-1405, SE-2419: the backup is complete once stored, so releasing the Hosts' copies must not fail it. A
+    // release hashes the whole archive first, over a minute for a 37 GB one, so a Quasar stop or a Host busy
+    // with a stop or another capture often breaks it. The Host collects an unreleased copy itself after a day.
+    private async Task ReleaseStoredAsync(ClusterBackup backup, CancellationToken token)
+    {
+        try { await ReleaseHostCopiesAsync(backup, token); }
+        catch (Exception error)
+        {
+            logger?.LogWarning("Backup {Snapshot} of cluster {Cluster} is stored, but a Host kept its copy: {Message}",
+                backup.SnapshotId, backup.ClusterId, error.Message);
+        }
+    }
+
     private async Task ReleaseHostCopiesAsync(ClusterBackup backup, CancellationToken token)
     {
         foreach (var host in backup.Deployment.ActiveDeployment!.Hosts)
@@ -534,7 +558,7 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
     }
 
     public Task<ClusterOperation> PrepareRestoreAsync(string clusterId, Guid snapshotId, Guid restoreId,
-        string key, string actor, CancellationToken token, string? dependencies = null)
+        string key, string actor, CancellationToken token, string? dependencies = null, IProgress<string>? progress = null)
     {
         bool backupDependencies = BackupDependencies(dependencies);
         return operations.ExecuteAsync(clusterId, "cluster.backup.prepare-restore", key, actor,
@@ -542,7 +566,7 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
             async ct => new Admin.AdminEnvelope<ClusterRestoreRequest>(Admin.AdminProtocol.Version, DateTimeOffset.UtcNow,
                 await catalog.WithLifecycleAsync(clusterId,
                     cluster => PrepareRestoreCoreAsync(cluster, snapshotId, restoreId, actor, ct,
-                        backupDependencies: backupDependencies), ct)), token);
+                        backupDependencies: backupDependencies, progress: progress), ct)), token);
     }
 
     // SE-1988: a restore brings back the world. It runs on the cluster's current package and dependency freeze
@@ -600,9 +624,10 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
         string actor,
         CancellationToken token,
         Guid? updateId = null,
-        bool backupDependencies = false
+        bool backupDependencies = false, IProgress<string>? progress = null
     )
     {
+        OperationStageProgress.Report(progress, 1, 3, "Checking the saved backup and deployment…");
         if (snapshotId == Guid.Empty || restoreId == Guid.Empty || cluster.GoalState != DedicatedServerGoalState.Off
             || cluster.ActiveDeployment is null || cluster.PendingDeploymentHash is not null && updateId is null
             || cluster.PendingRestoreHash is not null || !RevertsOrIsSettled(cluster, updateId))
@@ -637,6 +662,7 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
             byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(inputs, Json);
             inputsSha256 = Quasar.ClusterDeployment.ClusterDeploymentFiles.Hash(bytes);
             if (inputsSha256 != original.InputsSha256) currentInputs = bytes;
+            RequireMatchingPluginConfigurations(cluster, original.SpecificationJson, inputsSha256);
         }
         string generation = restoreId.ToString("N");
         string purpose = "restore:" + generation + ":";
@@ -664,6 +690,7 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
         {
             foreach (var old in original.Hosts)
             {
+                OperationStageProgress.Report(progress, 2, 3, $"Preparing restore credentials and files on host {old.HostId}…");
                 var active = cluster.ActiveDeployment.Hosts.Single(h => h.HostId == old.HostId);
                 var target = Target(cluster, active);
                 await hosts.InstallCredentialsAsync(target, values, token);
@@ -687,6 +714,7 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
         }
         finally { if (Directory.Exists(workspace)) Directory.Delete(workspace, recursive: true); }
         var preparation = original with { InputsSha256 = inputsSha256, SpecificationJson = specification, Hosts = preparedHosts.ToArray() };
+        OperationStageProgress.Report(progress, 3, 3, "Validating the restore deployment…");
         var staged = await deployments.PrepareAsync(cluster.UniqueName, preparation,
             "restore-prepare-" + generation, actor, token);
         if (staged.State != ClusterOperationState.Succeeded)
@@ -696,10 +724,56 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
         return new(snapshotId, restoreId, deployment);
     }
 
-    public Task<ClusterOperation> RestoreAsync(string clusterId, ClusterRestoreRequest request, string key, string actor, CancellationToken token) =>
+    /// <summary>SE-2031: the backup's specification carries each plugin's canonical configuration, its schema and
+    /// defaults as the backup's plugin builds made them. On another dependency freeze a plugin whose build changed
+    /// them refuses that configuration, so every node fails its managed plugin inventory and restarts in a loop.
+    /// The current freeze's own canonical configurations are in the preparation made for it, when there is one:
+    /// a restore whose plugins would not match them is refused before it changes anything.</summary>
+    internal static void RequireMatchingPluginConfigurations(ClusterDefinition cluster, string backupSpecification, string inputsSha256)
+    {
+        var current = new[] { cluster.Preparation, cluster.ActiveDeployment?.Provenance?.Preparation }
+            .FirstOrDefault(p => p?.InputsSha256 == inputsSha256);
+        if (current is null) return;
+        var differ = PluginConfigurationDifferences(backupSpecification, current.SpecificationJson);
+        if (differ.Count != 0)
+            throw new InvalidOperationException("The cluster's current plugin builds expect other configuration than the backup holds ("
+                + string.Join(", ", differ) + "); its nodes would restart in a loop. Restore with the backup's dependencies "
+                + "(--dependencies backup), which brings back the plugin builds the backup ran.");
+    }
+
+    /// <summary>The plugin configuration types whose schema or defaults differ between two specifications, and
+    /// those only one of them has. Values may differ: they are the restored settings.</summary>
+    internal static List<string> PluginConfigurationDifferences(string backupSpecification, string currentSpecification)
+    {
+        static Dictionary<string, JsonNode?> Shapes(string specification)
+        {
+            var shapes = new Dictionary<string, JsonNode?>(StringComparer.OrdinalIgnoreCase);
+            if (JsonNode.Parse(specification)?["pluginConfigurations"] is not JsonObject plugins) return shapes;
+            foreach (var (id, plugin) in plugins)
+            {
+                if (plugin is not JsonObject entry) continue;
+                var configs = entry["configurations"] is JsonArray array ? array.OfType<JsonObject>() : [entry];
+                foreach (var config in configs)
+                {
+                    var shape = config["configuration"]?.DeepClone() as JsonObject;
+                    shape?.Remove("values");
+                    shapes[config["configType"]?.GetValue<string>() ?? id] = shape;
+                }
+            }
+            return shapes;
+        }
+        var backup = Shapes(backupSpecification);
+        var current = Shapes(currentSpecification);
+        return backup.Keys.Union(current.Keys, StringComparer.OrdinalIgnoreCase)
+            .Where(type => !backup.TryGetValue(type, out var saved) || !current.TryGetValue(type, out var now)
+                || !JsonNode.DeepEquals(saved, now))
+            .Order(StringComparer.Ordinal).ToList();
+    }
+
+    public Task<ClusterOperation> RestoreAsync(string clusterId, ClusterRestoreRequest request, string key, string actor, CancellationToken token, IProgress<string>? progress = null) =>
         operations.ExecuteAsync(clusterId, "cluster.backup.restore", key, actor, request,
             async ct => new Admin.AdminEnvelope<ClusterActiveRevision>(Admin.AdminProtocol.Version, DateTimeOffset.UtcNow,
-                await catalog.WithLifecycleAsync(clusterId, cluster => RestoreCoreAsync(cluster, request, ct), ct)), token);
+                await catalog.WithLifecycleAsync(clusterId, cluster => RestoreCoreAsync(cluster, request, ct, progress: progress), ct)), token);
 
     // A failed update reverts through the operator's own restore path; nothing else may run during an update.
     private static bool RevertsOrIsSettled(ClusterDefinition cluster, Guid? updateId) =>
@@ -740,9 +814,10 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
         ClusterDefinition cluster,
         ClusterRestoreRequest request,
         CancellationToken token,
-        Guid? updateId = null
+        Guid? updateId = null, IProgress<string>? progress = null
     )
     {
+        OperationStageProgress.Report(progress, 1, 3, "Verifying the backup and stopped deployment…");
         if (!RevertsOrIsSettled(cluster, updateId) || request.RestoreId == Guid.Empty || cluster.GoalState != DedicatedServerGoalState.Off || cluster.ActiveDeployment is null)
             throw new InvalidOperationException("Restore requires a restore ID and a stopped managed cluster.");
         string hash = RequestHash(request);
@@ -773,6 +848,7 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
         var prepared = new List<(ClusterDefinition Target, HostContract.HostSnapshotRestore Request)>();
         foreach (var host in cluster.ActiveDeployment.Hosts)
         {
+            OperationStageProgress.Report(progress, 2, 3, $"Transferring and checking the snapshot on host {host.HostId}…");
             var candidate = request.Deployment.Hosts.Single(h => h.HostId == host.HostId);
             if (candidate.CommandUrl != host.CommandUrl || candidate.TokenEnvironmentVariable != host.TokenEnvironmentVariable)
                 throw new InvalidDataException("Restore cannot relocate Hosts.");
@@ -792,6 +868,7 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
             await hosts.RestoreSnapshotAsync(target, restore, token, preview: true);
             prepared.Add((target, restore));
         }
+        OperationStageProgress.Report(progress, 3, 3, "Restoring host snapshots and activating the deployment…");
         await catalog.RecordPendingDeploymentAsync(cluster, hash, token, restore: true);
         await operations.FenceGatewayOperationsForRestoreAsync(cluster.UniqueName, token);
         foreach (var (target, restore) in prepared) await hosts.RestoreSnapshotAsync(target, restore, token);

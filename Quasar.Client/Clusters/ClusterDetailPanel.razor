@@ -132,9 +132,9 @@
     private Admin.AdminCapabilities? _capabilities => Runtime?.Capabilities;
     private Admin.RecoveryReadiness? _recovery => Runtime?.Recovery;
     private bool IsCleanlyStopped => Runtime?.Stopped == true;
-    private bool RecoveryRequired => !Cluster.GoalOn && Runtime?.ReconcileState == "ConfigurationRequired";
-    private string PhaseText => RecoveryRequired ? "Recovery required" : IsCleanlyStopped ? "Stopped" : _stale ? "Unavailable" : _status?.Phase.ToString() ?? "Unavailable";
-    private QuasarTone PhaseColor => RecoveryRequired ? QuasarTone.Error : _stale ? QuasarTone.Default : _status?.Health switch
+    private bool RecoveryRequired => Cluster.UpdatePhase is null && !Cluster.GoalOn && Runtime?.ReconcileState == "ConfigurationRequired";
+    private string PhaseText => Cluster.UpdatePhase is { } phase ? $"Updating · {phase}" : RecoveryRequired ? "Recovery required" : IsCleanlyStopped ? "Stopped" : _stale ? "Unavailable" : _status?.Phase.ToString() ?? "Unavailable";
+    private QuasarTone PhaseColor => Cluster.UpdatePhase is not null ? QuasarTone.Info : RecoveryRequired ? QuasarTone.Error : _stale ? QuasarTone.Default : _status?.Health switch
     {
         Admin.AdminHealth.Healthy => QuasarTone.Success,
         Admin.AdminHealth.Warning => QuasarTone.Warning,

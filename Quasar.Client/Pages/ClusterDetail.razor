@@ -78,16 +78,23 @@ else
                         @onclick="@(() => SelectView(view.Key))">@view.Label</button>
             }
         </nav>
-        @if (_gatewayAvailable != true)
+        @if (Cluster.UpdatePhase is { } updatePhase)
+        {
+            <p id="cluster-gateway-connection" role="status">Cluster update · @updatePhase. @(_gatewayAvailable == false
+                ? "The Gateway is offline during maintenance. Live views will return when it reconnects." : "")</p>
+        }
+        else if (_gatewayAvailable != true)
         {
             <p id="cluster-gateway-connection" class="quasar-muted" role="status">@(_gatewayAvailable is null
                 ? "Checking Gateway admin connection. Nodes, Partitions and Events will be available when it responds."
+                : _runtime?.Stopped == true ? "The cluster is stopped. Live views will be available when its Gateway starts."
                 : "Gateway admin connection unavailable. Nodes, Partitions and Events will be available when it reconnects. Maintenance and Settings remain available.")</p>
         }
         <section id="cluster-settings" aria-label="Cluster controls and settings">
             <ClusterAdminPanel @ref="_admin" Changed="RefreshAsync" Cluster="Cluster" Capabilities="_runtime?.Capabilities" CapabilityError="@_runtimeError" Compact="@(_view != "settings")" GatewayAvailable="@(_gatewayAvailable == true)" />
             @if (_view == "settings")
             {
+                <RestartScheduleCard UniqueName="@Cluster.UniqueName" CanManage="@Cluster.CanManage" />
                 @if (Cluster.CanManage) {
                     <details class="quasar-details"><summary>Remove cluster</summary><p>Stop the cluster before removing it. Review the removal dialog before continuing.</p><ClusterDeleteButton UniqueName="@Cluster.UniqueName" DisplayName="@Cluster.DisplayName" ReturnToServers="true" /></details>
                 } else { <p>Cluster management permission is required to edit settings.</p> }
@@ -144,7 +151,7 @@ else
                     }
                 </section>
                 @if (Cluster.Deployed) { <ClusterContentPanel UniqueName="@Cluster.UniqueName" CanManage="@Cluster.CanManage" /> }
-                <ClusterDeploymentPanel UniqueName="@Cluster.UniqueName" />
+                <ClusterDeploymentPanel @key="Cluster.UniqueName" UniqueName="@Cluster.UniqueName" RefreshVersion="@(_view == "configuration" ? _request : -1)" />
                 </details>
             }
         </section>
@@ -237,6 +244,8 @@ else
             var dashboard = await Sdk.ReadClusterAsync<ClusterDashboard>("cluster.dashboard", name, selection.Token);
             if (!Current()) return;
             Cluster = dashboard; _error = null;
+            // Maintenance reads the durable workflow even while the Gateway probe waits for a reply.
+            StateHasChanged();
         }
         catch (OperationCanceledException) when (selection.IsCancellationRequested) { return; }
         catch (JSException error)

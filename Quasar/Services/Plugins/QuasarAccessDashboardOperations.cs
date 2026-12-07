@@ -1,5 +1,5 @@
 using System.Text.Json;
-using Discord;
+using SimpleDiscordNet.Context;
 using Quasar.Plugin.Abstractions.Operations;
 using Quasar.Services.Auth;
 using Quasar.Services.Discord;
@@ -26,12 +26,11 @@ internal static class QuasarAccessDashboardOperations
             settings.Policies.RemoveAll(p => !InScope(caller, p.Target));
             var bot = scope.GetRequiredService<DiscordOptionsCatalog>().GetOptions();
             var botService = scope.GetService<DiscordBotService>();
-            var client = botService?.CurrentClient;
-            var guild = bot.Enabled && client?.ConnectionState == ConnectionState.Connected ? client.GetGuild(bot.GuildId) : null;
+            var guild = bot.Enabled && botService?.ConnectedMessenger is not null ? DiscordContext.GetGuild(bot.GuildId) : null;
             var worker = scope.GetRequiredService<PlayerAccessWorker>();
             return Task.FromResult(new AccessDashboard(JsonSerializer.Serialize(settings), bot.GuildId.ToString(), bot.Enabled && bot.GuildId != 0, guild is not null,
                 guild?.Name ?? (bot.GuildId == 0 ? "Not configured" : bot.GuildId.ToString()),
-                guild?.Roles.Where(r => !r.IsEveryone).OrderByDescending(r => r.Position).Select(r => new AccessRole(r.Id.ToString(), r.Name + " (" + r.Id + ")")).ToArray() ?? [],
+                guild?.Roles?.Where(r => r.Id != guild.Id).OrderByDescending(r => r.Position).Select(r => new AccessRole(r.Id.ToString(), r.Name + " (" + r.Id + ")")).ToArray() ?? [],
                 scope.GetRequiredService<PlayerAccessService>().Targets().Where(t => InScope(caller, t.Key)).Select(t => new AccessTarget(t.Key, t.Name, worker.Status(t.Key))).ToArray(),
                 botService?.GetStatus().Problems ?? [], bot.TrackMembers));
         }, read with { Description = "Returns the server access policies and enforcement status." });
@@ -66,6 +65,15 @@ internal static class QuasarAccessDashboardOperations
             }
             settings.Policies.AddRange(current.Policies.Where(p => !InScope(caller, p.Target)));
             await store.SaveSettingsAsync(settings, ct);
+            // Member events apply Discord role changes at once instead of at the next 30-second membership refresh.
+            if (settings.Policies.Any(p => p.Enabled) && !bot.TrackMembers && scope.GetService<DiscordBotService>() is { } botService
+                && await botService.CanTrackMembersAsync(bot, ct))
+            {
+                var discord = scope.GetRequiredService<DiscordOptionsCatalog>();
+                var options = discord.GetOptions();
+                options.TrackMembers = true;
+                await discord.SaveAsync(options, ct);
+            }
             return true;
         }, change with { Description = "Saves the selected server's access settings." });
         services.AddQuasarOperation<Selection, List<AccessRow>>(PluginId, "access.players.check", manage, async (caller, input, ct) =>

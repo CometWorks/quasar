@@ -368,6 +368,43 @@ public sealed class ClusterDeploymentTests : IDisposable
         Assert.NotEqual(catalog.GetCluster("demo")!.GetLifecycleId(), handler.Captures[0].Request.CaptureFence);
     }
 
+    // SE-2157: a deploy turned the hourly backups on and Quasar copied the running cluster at once, for 25 minutes on
+    // a live-sized world, minutes after the update's own backup. A restore after a failed deploy was refused meanwhile.
+    [Fact]
+    public async Task ScheduledBackupCountsTheUpdatesBackupAsTheLastOne()
+    {
+        using var catalog = Catalog();
+        var handler = new Handler(credential);
+        await Service(catalog, handler).ActivateAsync("demo", Request(), "initial", "test", default);
+        await catalog.SetGoalStateAsync("demo", DedicatedServerGoalState.On);
+        var gatewayHandler = new OnlineGatewayHandler(handler);
+        string backupRoot = Path.Combine(root, "after-update-backups");
+        var backups = new ClusterBackupService(catalog, new ClusterHostClient(new HttpClient(handler)),
+            new ClusterOperationStore(Path.Combine(root, "after-update-operations")), null!,
+            new WebServiceOptions { BackupDirectory = backupRoot }, null!,
+            new ClusterGatewayClient(new HttpClient(gatewayHandler)));
+        var settings = new QuasarBackupSettings { Server = new() { Enabled = true, Frequency = BackupFrequency.Hourly }, OnlineClusterMiBPerSecond = 8 };
+        string manifest = Path.Combine(ClusterBackupService.Root(backupRoot, "demo"), Guid.NewGuid().ToString("N"), "backup.json");
+        void UpdateBackup(DateTimeOffset at)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(manifest)!);
+            File.WriteAllText(manifest, JsonSerializer.Serialize(new ClusterBackup(Guid.Parse(Path.GetFileName(Path.GetDirectoryName(manifest))!),
+                "demo", at, CometWorks.ClusterGateway.AdminContract.V1.ExportConsistency.Quiescent, catalog.GetCluster("demo")!, [], false,
+                Purpose: "update"), Json));
+        }
+
+        // The update's backup is 20 minutes old: the first scheduled one waits for the rest of the hour.
+        UpdateBackup(DateTimeOffset.UtcNow.AddMinutes(-20));
+        await backups.CaptureDueAsync(settings, default);
+        Assert.Empty(handler.Captures);
+        Assert.Empty(gatewayHandler.Calls.Where(c => c.StartsWith("POST")));
+
+        // An hour after it, the schedule copies the running cluster as before.
+        UpdateBackup(DateTimeOffset.UtcNow.AddMinutes(-61));
+        await backups.CaptureDueAsync(settings, default);
+        Assert.Single(backups.List("demo"), b => b.Automatic && b.Online);
+    }
+
     // SE-1351: a planned Quasar restart stopped the service during an online capture. The Host request broke
     // (host_timeout), and the release in the finally block moved the Gateway's backup time: the bot ship cleanup
     // removed ships against a backup that was never stored.
@@ -483,6 +520,34 @@ public sealed class ClusterDeploymentTests : IDisposable
             "kept", "test", 1024, default);
         Assert.Equal(ClusterOperationState.Succeeded, result.State);
         Assert.Single(backups.List("demo"));
+    }
+
+    // SE-2419: the live cluster's 17:18Z backup of 2026-12-06 was stored at 17:42:21Z, then a Quasar update stopped
+    // the service while the Host hashed its 37 GB copy to release it. The stored, listed backup was reported as
+    // failed (operation_cancelled).
+    [Fact]
+    public async Task QuasarStopWhileAHostReleasesItsCopyKeepsTheStoredBackupDone()
+    {
+        using var catalog = Catalog();
+        var handler = new Handler(credential);
+        await Service(catalog, handler).ActivateAsync("demo", Request(), "initial", "test", default);
+        await catalog.SetGoalStateAsync("demo", DedicatedServerGoalState.On);
+        var gatewayHandler = new OnlineGatewayHandler(handler);
+        var settings = new QuasarBackupSettings { Server = new() { Enabled = true }, OnlineClusterMiBPerSecond = 8 };
+        var operations = new ClusterOperationStore(Path.Combine(root, "release-stop-operations"));
+        var stopping = new StopLifetime();
+        var backups = new ClusterBackupService(catalog, new ClusterHostClient(new HttpClient(handler)), operations, null!,
+            new WebServiceOptions { BackupDirectory = Path.Combine(root, "release-stop-backups") }, null!,
+            new ClusterGatewayClient(new HttpClient(gatewayHandler)), lifetime: stopping)
+            { BackupLeasePath = Path.Combine(root, "release-stop-lease", "lock") };
+        handler.ReleaseObserved = async token => { stopping.StopApplication(); await Task.Delay(Timeout.Infinite, token); };
+
+        await backups.CaptureDueAsync(settings, default);
+
+        Assert.True(Assert.Single(backups.List("demo")).Online);
+        var done = Assert.Single(operations.GetRecent(["demo"], 10));
+        Assert.Equal(ClusterOperationState.Succeeded, done.State);
+        Assert.Equal("DELETE /admin/v1/artifacts/registry-r1?backup=stored", gatewayHandler.Calls.Last());
     }
 
     // SE-1351: a restart waits for a running backup within a bound, then goes ahead and interrupts it.
@@ -976,6 +1041,18 @@ public sealed class ClusterDeploymentTests : IDisposable
         await update.AdvanceAllAsync(default);
         Assert.Equal(ClusterUpdatePhase.Starting, recovered.GetCluster("demo")!.Update!.Phase);
         Assert.Equal("revision", recovered.GetCluster("demo")!.PreviousDeployment!.Revision);
+        gateway.Offline = true;
+        await update.AdvanceAllAsync(default);
+        var starting = recovered.GetCluster("demo")!;
+        Assert.Equal(ClusterUpdatePhase.Starting, starting.Update!.Phase);
+        Assert.Null(starting.Update.LastError);
+        Assert.Equal(DedicatedServerGoalState.On, starting.GoalState);
+        await recovered.RecordUpdateAsync(starting, starting.Update with {
+            PhaseStartedAt = DateTimeOffset.UtcNow - ClusterUpdateService.StartingDeadline
+        }, default);
+        await update.AdvanceAllAsync(default);
+        Assert.Contains("Still waiting for the updated Gateway", recovered.GetCluster("demo")!.Update!.LastError);
+        gateway.Offline = false;
         await update.AdvanceAllAsync(default);
         Assert.Equal(ClusterUpdatePhase.Starting, recovered.GetCluster("demo")!.Update!.Phase);
         gateway.Ready = true;
@@ -1803,7 +1880,7 @@ public sealed class ClusterDeploymentTests : IDisposable
 
     private sealed class GatewayHandler : HttpMessageHandler
     {
-        internal bool Ready;
+        internal bool Ready, Offline;
         internal string Revision = "candidate";
         internal bool SpawnHalted;
         internal ClusterPhase Phase = ClusterPhase.Serving;
@@ -1811,6 +1888,7 @@ public sealed class ClusterDeploymentTests : IDisposable
         internal readonly List<(string Path, string Body)> Posts = [];
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
+            if (Offline) throw new HttpRequestException("Gateway restarting.");
             if (request.Method == HttpMethod.Post)
                 Posts.Add((request.RequestUri!.AbsolutePath, request.Content?.ReadAsStringAsync(token).GetAwaiter().GetResult() ?? ""));
             if (request.RequestUri!.AbsolutePath.EndsWith("/plan", StringComparison.Ordinal))
@@ -1869,6 +1947,7 @@ public sealed class ClusterDeploymentTests : IDisposable
         internal readonly List<string> Applied = [];
         internal int FailCaptures;
         internal bool FailReleases;
+        internal Func<CancellationToken, Task>? ReleaseObserved;
         internal Action<string>? CaptureObserved;
         internal readonly List<(string Host, HostSnapshotRequest Request)> Captures = [];
         internal byte[] Archive = [1, 2, 3]; // what each Host's snapshot download returns
@@ -1895,6 +1974,7 @@ public sealed class ClusterDeploymentTests : IDisposable
                         Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(archive)), archive.Length);
                 }
                 else if (request.Method == HttpMethod.Delete && FailReleases) throw new TaskCanceledException("Host busy");
+                else if (request.Method == HttpMethod.Delete && ReleaseObserved is not null) { await ReleaseObserved(token); data = new { }; }
                 else data = new { };
             }
             else if (request.Method == HttpMethod.Delete && request.RequestUri.AbsolutePath == HostProtocol.ClusterRoute("demo"))

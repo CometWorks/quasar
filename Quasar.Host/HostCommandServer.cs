@@ -813,10 +813,13 @@ internal sealed class HostCommandServer : IDisposable
                 context.Request, cancellationToken);
             if (!clusterId.Equals(spec.ClusterId, StringComparison.OrdinalIgnoreCase))
                 throw new ArgumentException("Route cluster ID does not match the Gateway spec body");
+            // SE-2104: or the staged roll candidate, onto which a Gateway swap moves it.
             if (_deployments.IsManaged(clusterId)
                 && (spec.StartGeneration is null || spec.StartGeneration == Guid.Empty
-                    || _attachments.GetAll().Single(item => item.ClusterId == clusterId).BundleManifestSha256 != spec.BundleManifestSha256))
-                throw new InvalidOperationException("Gateway must use the active managed deployment and a nonempty start generation.");
+                    || _attachments.GetAll().Single(item => item.ClusterId == clusterId) is var attachment
+                        && attachment.BundleManifestSha256 != spec.BundleManifestSha256
+                        && attachment.CandidateBundleManifestSha256 != spec.BundleManifestSha256))
+                throw new InvalidOperationException("Gateway must use the active managed deployment or its staged candidate and a nonempty start generation.");
             _gatewayActualizer.RefuseOffOverLiveProcess(GatewaySpecStore.Validate(spec));
             spec = _gateways.Apply(spec);
             HostContract.GatewayStatus status = await _gatewayActualizer.ReconcileAsync(spec, cancellationToken);

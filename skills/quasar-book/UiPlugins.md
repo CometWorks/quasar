@@ -62,9 +62,9 @@ the public `.quasar-dialog`/`.quasar-toast`/`.quasar-notice` classes cover
 plugin-specific styling. Plugins that do not use the shared hosts keep the
 native HTML/CSS path and need no new reference.
 
-A native modal makes the page behind it inert. The native controls render their
-popups inside their own subtree or the top layer, so they work inside either
-dialog mode.
+A native modal makes the page behind it inert. Opening and closing it keeps
+your place on the dashboard. The native controls render their popups inside
+their own subtree or the top layer, so they work inside either dialog mode.
 
 Quasar no longer ships MudBlazor. A UI plugin that references MudBlazor, uses
 `<Mud*>` components, `ISnackbar` or `IDialogService`, or relies on `.mud-*`
@@ -156,8 +156,10 @@ line breaks into spaces.
 
 ## Installing and updating
 
-Plugin changes and private .NET SDK installation show an activity panel with
-elapsed time and a note after 30 seconds for longer waits. Restart feedback shows
+Plugin installation shows four stages as Quasar prepares the pinned source,
+builds the UI plugin, checks and builds its companions, and installs the result.
+The private .NET SDK installer reports download, verification, extraction and
+installation in its own four-stage bar. Restart feedback shows
 a progress bar for completed stages, the current status and elapsed time, and
 continues working while Quasar is offline.
 

@@ -92,6 +92,8 @@ public sealed class ClusterGatewayClient
 
     public Task<Admin.AdminEnvelope<Admin.RollStatus>> GetRollAsync(ClusterDefinition cluster, CancellationToken token) =>
         GetAsync<Admin.RollStatus>(cluster, "roll", token);
+    public Task<Admin.AdminEnvelope<Admin.GatewaySwapStatus>> GetGatewaySwapAsync(ClusterDefinition cluster,
+        CancellationToken token) => GetAsync<Admin.GatewaySwapStatus>(cluster, "gateway/swap", token);
     public Task<Admin.AdminEnvelope<Admin.RotationStatus>> GetRotationAsync(
         ClusterDefinition cluster, CancellationToken token) => GetAsync<Admin.RotationStatus>(cluster, "rotation", token);
     public Task<Admin.AdminEnvelope<Admin.DiagnosticsSnapshot>> GetClientDiagnosticsAsync(
