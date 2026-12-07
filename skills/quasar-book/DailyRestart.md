@@ -35,7 +35,7 @@ If the stop isn't clean (the cluster needs a recovery), Quasar doesn't start it 
 
 While a cluster's restart runs, from the first reminder to the start, the automatic cluster backup waits. So a backup due at 04:00 doesn't hold up a 03:55 restart, and Quasar doesn't take an offline backup of the stopped cluster that would delay the start.
 
-If Quasar itself restarts in the middle, it picks the run up where it was: the reminders not yet sent, the stop, or the wait for the start. A stop missed by more than 5 minutes, such as while Quasar was down, is skipped, also when the reminders had already begun: Quasar then tells the players the restart is called off. A stop held up by a backup may still go ahead up to 15 minutes late. If the goal is already Off when Quasar picks the run up at or after the stop time, Quasar takes that stop as the run's own and starts the cluster again as usual. That also covers a stop made by hand in that window.
+If Quasar itself restarts in the middle, it picks the run up where it was: the reminders not yet sent, the stop, or the wait for the start. A stop missed by more than 5 minutes, such as while Quasar was down, is skipped, also when the reminders had already begun. If the cluster already answers at that moment, Quasar tells the players the restart is called off. A stop held up by a backup may still go ahead up to 15 minutes late. If the goal is already Off when Quasar picks the run up at or after the stop time, Quasar takes that stop as the run's own and starts the cluster again as usual. That also covers a stop made by hand in that window.
 
 ## When it's back
 
