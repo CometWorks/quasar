@@ -62,14 +62,18 @@ internal static class RollCandidates
             refusals.Add("the slot inventory differs");
         else
             foreach (NodeSpawnSpec node in candidate.Nodes)
-                if (LaunchDifference(activeNodes[node.SlotKey], node) is { } difference)
+                if (LaunchDifference(activeNodes[node.SlotKey], active.ArtifactRoot, node, candidate.ArtifactRoot) is
+                    { } difference)
                     refusals.Add($"slot {node.SlotKey}: {difference} differs");
 
         // The installation: package, Dedicated Server, Magnetar, transport, common plugins.
         bool package = false;
         foreach (string path in Differing(active.Files, candidate.Files))
         {
-            if (path == "inputs.json" || path.StartsWith("Package/plugins/", StringComparison.Ordinal)
+            // SE-2428: the dependency manifest names the package and every installed file's hash, so it changes with
+            // every package; each file it lists is compared here on its own.
+            if (path is "inputs.json" or "Dependencies/manifest.json"
+                || path.StartsWith("Package/plugins/", StringComparison.Ordinal)
                 || path.StartsWith("Dependencies/payload/CommonPlugins/", StringComparison.Ordinal))
                 continue; // The plugins are compared as each node's Local copy below.
             if (path.StartsWith("Package/", StringComparison.Ordinal))
@@ -222,18 +226,26 @@ internal static class RollCandidates
             .Order(StringComparer.Ordinal);
     }
 
-    private static string? LaunchDifference(NodeSpawnSpec active, NodeSpawnSpec candidate)
+    /// <summary>SE-2428: a new cluster package is a new installation folder, and launch arguments and environment name
+    /// it (<c>-ds64</c>, SPACE_ENGINEERS_ROOT). They are compared with each bundle's artifact root as a placeholder, so
+    /// only a change of what the installation holds counts, and that is compared file by file.</summary>
+    private static string? LaunchDifference(NodeSpawnSpec active, string? activeRoot, NodeSpawnSpec candidate,
+        string? candidateRoot)
     {
+        static Func<string?, string?> Relative(string? root) => value =>
+            root is null || value is null ? value : value.Replace(root, "{artifactRoot}", StringComparison.Ordinal);
+        Func<string?, string?> before = Relative(activeRoot), after = Relative(candidateRoot);
         if (active.Role != candidate.Role || active.NodeId != candidate.NodeId) return "role or node ID";
         if (active.Executable != candidate.Executable || active.WorkingDirectory != candidate.WorkingDirectory)
             return "executable";
-        if (!active.Arguments.SequenceEqual(candidate.Arguments)) return "arguments";
+        if (!active.Arguments.Select(before).SequenceEqual(candidate.Arguments.Select(after))) return "arguments";
         if (!active.ReservedPorts.SequenceEqual(candidate.ReservedPorts)) return "ports";
         if (active.ConfigurationSeed != candidate.ConfigurationSeed) return "configuration seed";
         if (!SameMap(active.SecretEnvironment, candidate.SecretEnvironment)) return "secret environment";
         string? key = active.Environment.Keys.Union(candidate.Environment.Keys, StringComparer.Ordinal)
             .Where(key => !RevisionBound.Contains(key, StringComparer.Ordinal))
-            .FirstOrDefault(key => active.Environment.GetValueOrDefault(key) != candidate.Environment.GetValueOrDefault(key));
+            .FirstOrDefault(key =>
+                before(active.Environment.GetValueOrDefault(key)) != after(candidate.Environment.GetValueOrDefault(key)));
         return key is null ? null : "environment " + key;
     }
 
