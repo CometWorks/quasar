@@ -349,6 +349,100 @@ public sealed class ScheduledRestartTests : IDisposable
         Assert.Empty(_target.Stops);
     }
 
+    // SE-2415: the goal went Off but the run's Stopping phase was not saved. The retry finds the cluster stopping.
+    [Fact]
+    public async Task AStopThatFailsAfterTheGoalWentOffStillStartsTheClusterAgain()
+    {
+        var (store, service) = Create(Octahedron());
+        _target.FailNextStop = true;
+
+        await RunAsync(service, Utc(2, 54, 30), Utc(3, 10), Lifecycle);
+
+        Assert.Equal([Utc(2, 55)], _target.Stops);
+        Assert.Equal([Utc(3, 2)], _target.Starts);
+        var result = store.Get(RestartTargetKind.Cluster, "octahedron-test")!.LastResult!;
+        Assert.True(result.Success, result.Message);
+    }
+
+    // SE-2415: Quasar dies between the goal Off and the saved Stopping phase; the next one resumes the countdown.
+    [Fact]
+    public async Task AQuasarCrashRightAfterTheGoalWentOffStillStartsTheClusterAgain()
+    {
+        var (store, service) = Create(Octahedron());
+        _target.FailNextStop = true;
+        await RunAsync(service, Utc(2, 54, 30), Utc(2, 55), Lifecycle);
+        Assert.Equal(RestartTargetState.Stopping, _target.State);
+        Assert.Equal(
+            RestartRunPhase.Countdown,
+            store.Get(RestartTargetKind.Cluster, "octahedron-test")!.Run!.Phase
+        );
+
+        var reopened = new RestartScheduleStore(_path);
+        var restarted = Service(reopened);
+        await RunAsync(restarted, Utc(2, 57), Utc(3, 10), Lifecycle);
+
+        Assert.Equal([Utc(2, 55)], _target.Stops);
+        Assert.Equal([Utc(3, 2)], _target.Starts);
+        var result = reopened.Get(RestartTargetKind.Cluster, "octahedron-test")!.LastResult!;
+        Assert.True(result.Success, result.Message);
+    }
+
+    // SE-2416: Quasar was down from the countdown until 10 minutes past the stop time.
+    [Fact]
+    public async Task AStopMissedWhileQuasarWasDownDuringTheCountdownIsSkipped()
+    {
+        var (store, service) = Create(Octahedron());
+        await RunAsync(service, Utc(2, 45), Utc(2, 51));
+        Assert.Equal(2, _target.Chats.Count);
+
+        var reopened = new RestartScheduleStore(_path);
+        var restarted = Service(reopened);
+        await RunAsync(restarted, Utc(3, 5), Utc(3, 10));
+
+        Assert.Empty(_target.Stops);
+        Assert.Equal(RestartTargetState.Running, _target.State);
+        Assert.Equal(ScheduledRestartService.CalledOffMessage, _target.Chats[^1].Text);
+        var entry = reopened.Get(RestartTargetKind.Cluster, "octahedron-test")!;
+        Assert.Null(entry.Run);
+        Assert.StartsWith("Skipped: the stop time passed 10 min ago", entry.LastResult!.Message);
+    }
+
+    // SE-2416: back within the 5 minute grace, the stop still goes ahead.
+    [Fact]
+    public async Task AStopMissedByLessThanTheGraceStillRuns()
+    {
+        var (_, service) = Create(Octahedron());
+        await RunAsync(service, Utc(2, 45), Utc(2, 51));
+
+        var restarted = Service(new RestartScheduleStore(_path));
+        await RunAsync(restarted, Utc(2, 59), Utc(3, 10), Lifecycle);
+
+        Assert.Equal([Utc(2, 59)], _target.Stops);
+        Assert.Equal([Utc(3, 2)], _target.Starts);
+    }
+
+    // SE-2416: a backup may hold the stop past the 5 minute grace, up to the hold limit.
+    [Fact]
+    public async Task ABackupHoldsTheStopPastTheGrace()
+    {
+        var (_, service) = Create(Octahedron());
+        _target.Hold = "a backup is running";
+        await RunAsync(
+            service,
+            Utc(2, 54, 30),
+            Utc(3, 20),
+            now =>
+            {
+                if (now == Utc(3, 3))
+                    _target.Hold = null;
+                Lifecycle(now);
+            }
+        );
+
+        Assert.Equal([Utc(3, 3)], _target.Stops);
+        Assert.Single(_target.Starts);
+    }
+
     [Fact]
     public void LocalTimesFollowDaylightSavingTime()
     {
@@ -498,10 +592,18 @@ public sealed class ScheduledRestartTests : IDisposable
             return Task.CompletedTask;
         }
 
+        /// <summary>The next stop sets the goal Off and then fails, as when its operation record can't be saved.</summary>
+        public bool FailNextStop { get; set; }
+
         public Task StopAsync(CancellationToken token)
         {
             Stops.Add(Now);
             State = RestartTargetState.Stopping;
+            if (FailNextStop)
+            {
+                FailNextStop = false;
+                throw new InvalidOperationException("the operation record was not saved");
+            }
             return Task.CompletedTask;
         }
 

@@ -32,13 +32,13 @@ servers preserved, and the daily restart does not apply).
   `Quasar/Services/Restart/ScheduledRestartService.cs`, `RestartTargets.cs` and
   `RestartScheduleStore.cs`.
 - Tickets SE-1351 (fixed by quasar#394 and cluster#67), SE-2040 (open), SE-2377 (daily restart),
-  SE-2415 and SE-2416 (found here), SE-2157 (the scheduled backup after a cluster update).
+  SE-2415 and SE-2416 (found here, now fixed), SE-2157 (the scheduled backup after a cluster update).
 
-Last compared with the code on 2026-12-06, Quasar `main` at `3463911e`. The updater, the lease and
-the capture are as they were; the daily restart and the backup's wait for it are new. The release
-workflow now publishes only on a version bump (quasar#528), which changes how often an update is
-offered and nothing in this model. 2026-12-07, for SE-2157: `CaptureDueAsync` counts the newest
-backup of any kind as the last one, not only the scheduled ones.
+Last compared with the code on 2026-12-07, Quasar `main` at `a9453fab` with the SE-2415 and SE-2416
+fixes. The updater, the lease and the capture are as they were on 2026-12-06, except that
+`CaptureDueAsync` counts the newest backup of any kind as the last one, not only the scheduled ones
+(SE-2157). The release workflow now publishes only on a version bump (quasar#528), which changes
+how often an update is offered and nothing in this model.
 
 ## Actors and state
 
@@ -52,7 +52,7 @@ backup of any kind as the last one, not only the scheduled ones.
 | `cl` | The cluster as the restart reads it: `running`, `stopping`, `stopped` (clean-Down proof), `failed` (needs a recovery), `starting` | `RestartTargets.ClusterTarget.State`: goal, `ClusterReconcileStatus`, `IsProvenStopped` |
 | `run` | The restart run on disk: `none`, `countdown`, `stopping`, `waiting`, `starting` | `RestartRun.Phase` in `restart-schedules.json` |
 | `mid` | The goal is Off and the run's `Stopping` phase is not saved yet (in memory) | between `target.StopAsync` and `Save` in `CountDownAsync` |
-| `holdOut`, `missed` | The stop's wait for a backup ran out; Quasar was down until over 5 minutes past the stop | `HoldLimit`, `MissedStopGrace` |
+| `holdOut`, `missed` | The stop's wait for a backup ran out; Quasar was down until the stop's grace was over (5 minutes past the stop, or past the 10 minute hold when a backup held it) | `HoldLimit`, `MissedStopGrace`, `RestartRun.HeldUtc` |
 | `recent` | The newest backup is a cluster update's and less than an hour old | `List(...).FirstOrDefault()` in `CaptureDueAsync` as `LastBackupUtc`, `AutomaticBackupService.IsDue` |
 | `stored`, `cutShort`, `movedOnFailure`, `owed`, `lateStop` | History for the properties | |
 
@@ -69,16 +69,16 @@ backup of any kind as the last one, not only the scheduled ones.
 | `UpdStop`, `UpdStart`, `UpdHealthy` | Stop Quasar (a running capture is cancelled), start it, release the lease when healthy | `QuasarUpdater` |
 | `QuasarCrash`, `QuasarRestart` | Unplanned crash and the service manager's restart; the OS frees Quasar's lock, the run on disk stays | |
 | `SchedBegin` | First reminder due, cluster running and not busy: the run starts | `BeginAsync` |
-| `HoldExpires`, `LongOutage` | Time passing: the 10 minute hold; Quasar down past the stop time by over 5 minutes | `HoldLimit`, `MissedStopGrace` |
-| `SchedStop`, `SchedStopSaved` | Stop time: goal Off, then the saved `Stopping` phase (two steps in the code, one with `FixStopIntent`) | `CountDownAsync` |
-| `SchedCalledOff` | The countdown finds the cluster not running and ends the run | `CountDownAsync` |
+| `HoldExpires`, `LongOutage` | Time passing: the 10 minute hold; Quasar down past the stop's grace | `HoldLimit`, `MissedStopGrace` |
+| `SchedStop`, `SchedStopSaved` | Stop time: goal Off, then the saved `Stopping` phase. Past the grace the run ends as skipped instead (SE-2416) | `CountDownAsync`, `Stopping` |
+| `SchedAdopt` | A countdown at or past its stop time finds the goal already Off: the stop is its own, it saves `Stopping` (SE-2415) | `CountDownAsync`, its first check |
 | `ClusterStopped`, `ClusterStopUnclean`, `ClusterServing` | The reconciler's outcomes of a stop and a start | `ClusterReconciler` (detail in QuasarCluster) |
 | `SchedSeesStopped`, `SchedSeesFailed` | Clean stop: wait for the start. Unclean stop: the run ends, the admin recovers | `AdvanceAsync`, `Stopping` |
 | `SchedStart`, `SchedDone` | Earliest start time, network check and `CanStartAsync` passed: goal On; the run ends when the cluster serves | `WaitToStartAsync`, `AdvanceAsync` |
 
 Reminders, chat messages, time zones, the measured start and stop times and the network probe are
 left out, and so are the run's other exits: an admin starting or stopping the cluster during the
-run, the schedule turned off, an update or roll-out that calls the countdown off, and the one hour
+run (an admin's stop before the stop time calls the run off: "it is not running"), the schedule turned off, an update or roll-out that calls the countdown off, and the one hour
 limit on a stop or start. A manual backup during a run is left out as well; only the scheduled one
 waits.
 
@@ -92,11 +92,6 @@ waits.
 
 The SE-1351 fix is merged, so its switches would normally be gone. They stay because SE-2040 keeps
 the half-fixed combination alive on existing installs.
-
-| Constant | `FALSE` (the code) | `TRUE` (the fix its ticket suggests) |
-| --- | --- | --- |
-| `FixStopIntent` (SE-2415) | goal Off first, `Stopping` saved after | the run records its stop before the goal changes, or a resumed countdown recognizes its own stop |
-| `FixMissedStop` (SE-2416) | a run in its countdown stops the cluster however late Quasar comes back | a stop missed by over 5 minutes is skipped, as for a run that had not begun |
 
 ## Properties
 
@@ -121,13 +116,11 @@ Bounds: 2 backups, 2 updates, 1 failed capture, 1 expired wait, 1 Quasar crash, 
 
 | Configuration | Variant | Expectation | Distinct states | Time |
 | --- | --- | --- | --- | --- |
-| `Fixed.cfg` | lock on, both restart fixes | S1 to S8 hold | 47,097 | 1 s |
-| `FixedLive.cfg` | lock on, both restart fixes | L1 to L3 hold | 47,097 | 4 s |
+| `Fixed.cfg` | lock on | S1 to S8 hold | 73,995 | 1 s |
+| `FixedLive.cfg` | lock on | L1 to L3 hold | 73,995 | 4 s |
 | `Se1351Restart.cfg` | lock off | violates S1: the incident of 2026-11-11 | | under 1 s |
 | `Se1351Cleanup.cfg` | lock off | violates S2: ships cleaned up after a failed backup | | 1 s |
 | `Se2040OldUpdater.cfg` | Quasar on, updater off | violates S1: the incident of 2026-11-28 | | under 1 s |
-| `MainStopNotSaved.cfg` | all but SE-2415 | violates S5 | | 1 s |
-| `MainLateStop.cfg` | all but SE-2416 | violates S6 | | 1 s |
 
 ## Findings
 
@@ -135,14 +128,15 @@ SE-1351 is reproduced in 5 steps (backup due, capture starts, update ready, the 
 without the lease, it stops Quasar), and the fix carries S1 to S3. SE-2040 is the same trace with
 a new Quasar and an old updater: Quasar's half of the lock does nothing alone.
 
-The daily restart has two defects. Both were checked against the code by reading it; neither was
-reproduced on a running Quasar. Each `Fix...` constant and its `Main...` configuration go when the
-fix is merged.
+The daily restart had two defects, both fixed. The model found them before any rig did; the unit
+tests in `ScheduledRestartTests` reproduce each one on the code before the fix.
 
-| Ticket | Constant | What TLC found |
+| Ticket | What TLC found | The fix |
 | --- | --- | --- |
-| SE-2415 | `FixStopIntent` | A Quasar crash between the goal Off and the saved `Stopping` phase: the resumed run is still in its countdown, finds the cluster not running, calls itself off, and nothing starts the cluster again (6 states) |
-| SE-2416 | `FixMissedStop` | Quasar goes down during the countdown and comes back long after the stop time: the run stops the cluster at once, late and without reminders. The 5 minute grace applies only to a run that had not begun |
+| SE-2415 | A Quasar crash between the goal Off and the saved `Stopping` phase: the resumed run is still in its countdown, finds the cluster not running, calls itself off, and nothing starts the cluster again (6 states, violates S5) | `SchedAdopt`: a countdown at or past its stop time that finds the goal Off takes the stop as its own. The same covers a stop request that fails after the goal was written |
+| SE-2416 | Quasar goes down during the countdown and comes back long after the stop time: the run stops the cluster at once, late and without reminders (violates S6). The 5 minute grace applied only to a run that had not begun | `SchedStop` skips a stop whose grace is over and tells the players the restart is called off |
+
+Taking either fix back out of the model brings its violation back (checked 2026-12-07).
 
 Holds as built: the scheduled backup does not start during a run and the stop waits for a running
 one up to its limit (S7), so the two do not hold each other up; with the two fixes every run ends

@@ -177,6 +177,9 @@ public sealed class RestartRun
     /// <summary>What the messages promised.</summary>
     public DateTimeOffset BackAtUtc { get; set; }
 
+    /// <summary>When the stop first waited for a backup; such a stop may go up to the hold limit late.</summary>
+    public DateTimeOffset? HeldUtc { get; set; }
+
     public DateTimeOffset? StopRequestedUtc { get; set; }
 
     public DateTimeOffset? StoppedUtc { get; set; }

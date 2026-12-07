@@ -314,6 +314,31 @@ public sealed class ScheduledRestartService : BackgroundService
     )
     {
         var schedule = entry.Schedule;
+        // The goal went Off at the stop time but the Stopping phase was not saved: Quasar died between the two, or
+        // the stop request failed after the goal was written. The stop is this run's, so it starts the cluster
+        // again (SE-2415). Before the schedule check: a run that stopped the cluster must not drop it.
+        if (
+            now >= run.StopAtUtc
+            && state
+                is RestartTargetState.Stopping
+                    or RestartTargetState.Stopped
+                    or RestartTargetState.Failed
+        )
+        {
+            _logger.LogWarning(
+                "Scheduled restart of {Kind} {Name}: the cluster is already stopping, the run takes it as its own stop.",
+                entry.Kind,
+                entry.UniqueName
+            );
+            Stopping(
+                entry,
+                run,
+                zone,
+                now,
+                "Stopping; the stop was requested before Quasar saved it."
+            );
+            return;
+        }
         if (!schedule.Enabled)
         {
             await CallOffAsync(entry, run, target, now, "the schedule was turned off", token);
@@ -354,11 +379,28 @@ public sealed class ScheduledRestartService : BackgroundService
             Save(entry, run);
             return;
         }
-        if (target.Hold is { } hold && now - run.StopAtUtc < HoldLimit)
+        // A stop missed while Quasar was down is skipped, as one that had not begun (SE-2416). A backup may hold it
+        // up to HoldLimit; the grace counts from there.
+        var late = now - run.StopAtUtc;
+        if (late > (run.HeldUtc is null ? TimeSpan.Zero : HoldLimit) + MissedStopGrace)
+        {
+            if (run.Reminded.Count > 0)
+                await SayAsync(entry, target, CalledOffMessage, token);
+            End(
+                entry,
+                run,
+                now,
+                false,
+                $"Skipped: the stop time passed {FormatSpan(late)} ago, such as while Quasar was down."
+            );
+            return;
+        }
+        if (target.Hold is { } hold && late < HoldLimit)
         {
             if (run.Message != $"The stop waits: {hold}.")
             {
                 run.Message = $"The stop waits: {hold}.";
+                run.HeldUtc ??= now;
                 _logger.LogInformation(
                     "Scheduled restart of {Kind} {Name}: the stop waits, {Hold}.",
                     entry.Kind,
@@ -369,7 +411,6 @@ public sealed class ScheduledRestartService : BackgroundService
             }
             return;
         }
-        run.EarliestStartUtc = EarliestStart(schedule, zone, run.StopAtUtc);
         run.BackAtUtc = EstimateBack(entry, zone, run.StopAtUtc, now);
         var said = await SayAsync(
             entry,
@@ -378,9 +419,22 @@ public sealed class ScheduledRestartService : BackgroundService
             token
         );
         await target.StopAsync(token);
+        Stopping(entry, run, zone, now, said ?? "Stopping.");
+    }
+
+    private void Stopping(
+        RestartScheduleEntry entry,
+        RestartRun run,
+        TimeZoneInfo zone,
+        DateTimeOffset now,
+        string message
+    )
+    {
         run.Phase = RestartRunPhase.Stopping;
         run.StopRequestedUtc = now;
-        run.Message = said ?? "Stopping.";
+        run.EarliestStartUtc = EarliestStart(entry.Schedule, zone, run.StopAtUtc);
+        run.BackAtUtc = EstimateBack(entry, zone, run.StopAtUtc, now);
+        run.Message = message;
         _logger.LogInformation(
             "Scheduled restart of {Kind} {Name}: stop requested, back at about {Back:u}.",
             entry.Kind,
