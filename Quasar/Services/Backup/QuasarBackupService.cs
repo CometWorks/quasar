@@ -61,6 +61,7 @@ public sealed class QuasarBackupService
         "rbac.json",
         "dev-folders.json",
         "plugin-hubs.json",
+        "prebuilt-plugins.json",
     ];
 
     // Per-entity definition files. The fixed file names mean History/ (timestamped

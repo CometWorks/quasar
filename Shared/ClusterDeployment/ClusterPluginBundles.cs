@@ -20,13 +20,12 @@ internal static class ClusterPluginBundles
                 { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, MaxCharactersInDocument = 1024 * 1024 });
             var data = XDocument.Load(reader).Root;
             string? id = data?.Element("Id")?.Value;
-            string? commit = data?.Element("Commit")?.Value;
             if (data?.Name != "PluginData"
                 || data.Attribute(XName.Get("type", "http://www.w3.org/2001/XMLSchema-instance"))?.Value != "GitHubPlugin"
                 || string.IsNullOrWhiteSpace(id) || !ids.Add(id)
                 || id is "direct-transport" or "cluster-node" or "cluster-wa"
-                || commit?.Length != 40 || !commit.All(Uri.IsHexDigit))
-                throw new InvalidDataException("Common plugins require unique non-infrastructure IDs and exact source commits.");
+                || !IsPinned(data))
+                throw new InvalidDataException("Common plugins require unique non-infrastructure IDs and exact source commits or prebuilt pins.");
             if (data.Element("Runtimes")?.Value != "CoreCLR"
                 || (data.Element("Platforms") is { } platform && platform.Value != "Linux"))
                 throw new InvalidDataException("Common plugin bundles must support the selected CoreCLR/Linux runtime.");
@@ -51,4 +50,11 @@ internal static class ClusterPluginBundles
         if (dependencies.Any(id => !ids.Contains(id) && id != "direct-transport"))
             throw new InvalidDataException("A common plugin dependency is absent from the pinned deployment.");
     }
+
+    // An exact source commit, or none and no repository: Magnetar exports a prebuilt plugin, which it
+    // verified against its assembly hash, that way.
+    internal static bool IsPinned(XElement metadata) =>
+        metadata.Element("Commit")?.Value is { } commit
+            ? commit.Length == 40 && commit.All(Uri.IsHexDigit)
+            : metadata.Element("RepoId") is null;
 }

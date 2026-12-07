@@ -62,8 +62,8 @@ Each server has its own Magnetar app-data folder, by default `{Quasar install di
 | File | Content |
 | --- | --- |
 | `Sources/sources.xml` | The MagnetarHub hub source, every registered plugin hub (`LocalHub` or `RemoteHub`), per-plugin `RemotePlugin` entries pointing at MagnetarHub manifests, every registered dev folder as a `LocalPlugin`, and the profile's Workshop mods |
-| `Profiles/Current.xml` | Profile named after the config profile: selected hub plugins of any hub under `GitHub`, selected dev folders under `DevFolder`, and Quasar.Agent plus UI plugin companions under `Local` |
-| `Local/` | `Quasar.Agent.dll`, `Magnetar.Protocol.dll`, `0Harmony.dll` and built companions of enabled UI plugins |
+| `Profiles/Current.xml` | Profile named after the config profile: selected hub plugins of any hub under `GitHub`, selected dev folders under `DevFolder`, and Quasar.Agent, UI plugin companions and selected [prebuilt plugins](#prebuilt-plugins) under `Local` |
+| `Local/` | `Quasar.Agent.dll`, `Magnetar.Protocol.dll`, `0Harmony.dll`, built companions of enabled UI plugins, and a `{id}/` folder per selected prebuilt plugin |
 
 Quasar uses one GitHub token for its own hub reads and passes the same token to Magnetar in the `PULSAR_GITHUB_TOKEN` environment variable for plugin hub downloads. It takes `QUASAR_GITHUB_TOKEN` from its environment first, then the token saved on the **Updates** page, then `GITHUB_TOKEN`. It never puts the token on the command line for current Magnetar builds. See [Updates](Updates.md).
 
@@ -188,6 +188,18 @@ Running a branch build of linux-compat on a test cluster:
 
 To drop the override, remove the dev folder (one click in the **Developer** list), then stage and apply again. The next staging pins the hub build.
 
+## Prebuilt plugins
+
+A prebuilt plugin is a built DLL you give to Quasar directly, for a plugin whose source is private or that Magnetar doesn't build from source. There is no UI for it yet: list its folder in `{Quasar install directory}/prebuilt-plugins.json`, for example `[{ "folder": "/srv/quasar-plugins/example" }]`. Quasar reads the file each time it lists the catalog or starts a server, so no restart is needed.
+
+The folder path must be absolute, and the folder is named after the plugin id, using only letters, digits, `_`, `.` and `-`. Quasar logs and skips other entries, repeated ids, and the ids of Magnetar's core plugins and the Quasar Agent. The folder holds `example.dll`, the files it needs, and an `example.xml` manifest: a `GitHubPlugin` `PluginData` with `<Id>example</Id>` and `<AssemblySha256>`, the DLL's SHA-256 as 64 hexadecimal characters (`sha256sum example.dll` prints it). `RepoId` and `Commit` are not needed. Don't put a `plugin.dll` in it: Magnetar would load that instead.
+
+- The plugin appears in every profile's **Plugin catalog**, marked "Hub: prebuilt-plugins.json" and described as "Prebuilt plugin: {folder}" unless its manifest has a description. Tick it like a hub plugin.
+- At each start of a server whose profile selects it, Quasar copies the whole folder to the server's Magnetar `Local/example/` and adds `example` to the profile's `Local` list. The copy of a listed plugin the profile doesn't select is removed. After removing a plugin from the list, delete its copy by hand.
+- The server fails to start with "Prebuilt plugin example needs one AssemblySha256 ..." when the pin is missing or malformed, and with "Prebuilt plugin example does not match its manifest: ..." when the DLL has another hash. Update the pin after replacing the DLL.
+- An id that a plugin hub also lists is a conflict, handled like [two hubs with the same plugin id](#two-hubs-with-the-same-plugin-id). A dev folder with the same id overrides the prebuilt plugin.
+- Clusters freeze it like other plugins; see [Clusters](Clusters.md#plugins-on-clusters).
+
 ## Quasar.Agent
 
 Quasar.Agent is a Magnetar plugin (`Quasar.Agent.dll`) that Quasar installs into every managed server. It connects back to Quasar, reports telemetry and runs commands sent from the web UI.
@@ -301,6 +313,7 @@ collisions, limits and the required Magnetar version.
 - `Docs/QuickStart.md`
 - `Docs/WindowsDeploymentAndUpdates.md`
 - `Quasar/Services/QuasarPluginCatalogService.cs`
+- `Quasar/Services/QuasarPrebuiltPlugin.cs`
 - `Quasar/Services/PluginCatalogRefreshService.cs`
 - `Quasar/Services/PluginManifestReader.cs`
 - `Quasar/Services/QuasarDevFolderCatalog.cs`
