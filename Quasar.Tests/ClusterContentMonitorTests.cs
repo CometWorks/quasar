@@ -172,6 +172,26 @@ public sealed class ClusterContentMonitorTests
     }
 
     [Fact]
+    public void AReleaseThatLeftTheAgentAloneOffersNoAgentUpdate()
+    {
+        string pinned = new('a', 40), running = new('b', 40), older = new('c', 40);
+        var same = ClusterSetupService.AgentSourceCommits($"{older} {pinned.ToUpperInvariant()} {running} not-a-commit");
+        Assert.Equal(3, same.Count);
+        Assert.Equal(pinned, ClusterContentMonitor.AgentLatest(pinned, running, same));
+        Assert.Equal(running, ClusterContentMonitor.AgentLatest(new('d', 40), running, same));
+        // A build without git history knows only its own commit, as before.
+        Assert.Equal(running, ClusterContentMonitor.AgentLatest(pinned, running, ClusterSetupService.AgentSourceCommits("")));
+        Assert.Null(ClusterContentMonitor.AgentLatest(pinned, null, same));
+    }
+
+    [Fact]
+    public void ThisBuildRecordsTheCommitsSharingItsAgentSource()
+    {
+        // Tests run from a git checkout, so the build step must have recorded at least the last Agent change.
+        Assert.NotEmpty(ClusterSetupService.AgentSourceCommits());
+    }
+
+    [Fact]
     public void DevOverrideIsNamedAndNeverOffersTheHubBuildAsUpdate()
     {
         var pin = new ClusterPluginPin("linux-compat", "LinuxCompat", "CometWorks/linux-compat", new('a', 40));

@@ -60,6 +60,29 @@
     <_HarmonyPackageVersion>2.4.2</_HarmonyPackageVersion>
   </PropertyGroup>
 
+  <!-- Records the commits whose Agent source equals this build's: the last first-parent commit that changed an Agent
+       input and every commit after it. A cluster pinned to one of them already runs this Agent, so Quasar offers no
+       Agent update after a release that left the Agent alone. Directory.Build.props is no input: it only carries the
+       release version, which the Agent build omits. Without git or history the list is empty or short, and Quasar then
+       offers its own commit as an update, as before. -->
+  <PropertyGroup>
+    <_QuasarAgentInputs>Quasar.Agent Magnetar.Protocol Shared/Networking/QuasarControlAddress.cs Shared/Updates/UpdateDurability.cs Directory.Build.targets</_QuasarAgentInputs>
+  </PropertyGroup>
+  <Target Name="RecordQuasarAgentSourceCommits" BeforeTargets="GetAssemblyAttributes">
+    <Exec Command="git log -1 --first-parent --format=%25H -- $(_QuasarAgentInputs)" WorkingDirectory="$(MSBuildThisFileDirectory).."
+          ConsoleToMSBuild="true" StandardOutputImportance="low" StandardErrorImportance="low" IgnoreExitCode="true" ContinueOnError="true">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_QuasarAgentSourceCommit" />
+    </Exec>
+    <Exec Condition="'$(_QuasarAgentSourceCommit.Length)' == '40'" Command="git rev-list --first-parent --max-count=5000 $(_QuasarAgentSourceCommit)..HEAD"
+          WorkingDirectory="$(MSBuildThisFileDirectory).." ConsoleToMSBuild="true" StandardOutputImportance="low" StandardErrorImportance="low"
+          IgnoreExitCode="true" ContinueOnError="true">
+      <Output TaskParameter="ConsoleOutput" ItemName="_QuasarAgentLaterCommits" />
+    </Exec>
+    <ItemGroup Condition="'$(_QuasarAgentSourceCommit.Length)' == '40'">
+      <AssemblyMetadata Include="QuasarAgentSourceCommits" Value="$(_QuasarAgentSourceCommit) @(_QuasarAgentLaterCommits, ' ')" />
+    </ItemGroup>
+  </Target>
+
   <Target Name="BuildQuasarAgent"
           BeforeTargets="Build;Publish">
     <!-- Invoke dotnet directly so publish-time globals from the parent build do

@@ -166,7 +166,8 @@ public sealed class ClusterContentMonitor : BackgroundService
             {
                 var prior = old?.Items.FirstOrDefault(i => i.Kind == "plugin" && i.Id == pin.Id && i.PinnedVersion == pin.Commit);
                 var devFolder = devFolders.LastOrDefault(d => string.Equals(QuasarPluginCatalogService.GetDevFolderPluginId(d), pin.Id, StringComparison.OrdinalIgnoreCase));
-                var entry = pin.Id == AgentPluginId ? AgentEntry(ClusterSetupService.AgentCommit())
+                var entry = pin.Id == AgentPluginId
+                    ? AgentEntry(AgentLatest(pin.Commit, ClusterSetupService.AgentCommit(), ClusterSetupService.AgentSourceCommits()))
                     : hub.FirstOrDefault(e => e.PluginId == pin.Id);
                 items.Add(ObservePlugin(pin, entry, prior, pin.Id == AgentPluginId ? null : hubError, now, devFolder?.FolderPath));
             }
@@ -190,6 +191,12 @@ public sealed class ClusterContentMonitor : BackgroundService
     /// <summary>The Agent is on no plugin hub: staging pins it to the running Quasar's source commit, so that commit is
     /// its latest version. Releases reuse the frozen plugin builds, so without this a cluster keeps the Agent of the
     /// Quasar that set it up, missing every later Agent feature (the Steam overlay among them).</summary>
+    /// <summary>The Agent version to offer: the pinned commit when it carries the same Agent source as this Quasar,
+    /// so a release that left the Agent alone offers no Agent update (and no cluster restart); otherwise this
+    /// Quasar's commit.</summary>
+    internal static string? AgentLatest(string pinned, string? running, IReadOnlySet<string> sameSource) =>
+        running is not null && sameSource.Contains(pinned.ToLowerInvariant()) ? pinned : running;
+
     internal static QuasarPluginCatalogEntry? AgentEntry(string? quasarCommit) => quasarCommit is null ? null
         : new() { PluginId = AgentPluginId, SourceRepo = "CometWorks/quasar", SourceCommit = quasarCommit };
 

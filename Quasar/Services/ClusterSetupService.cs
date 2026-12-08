@@ -744,6 +744,14 @@ public sealed class ClusterSetupService(ClusterCatalog catalog, ClusterHostCatal
         return commit.Success ? Regex.Match(commit.Value, "[a-fA-F0-9]{40}").Value : null;
     }
 
+    /// <summary>The commits whose Agent source equals this build's (see RecordQuasarAgentSourceCommits in
+    /// Quasar.csproj); empty for a build made without git history.</summary>
+    internal static IReadOnlySet<string> AgentSourceCommits(string? metadata = null) =>
+        (metadata ?? System.Reflection.CustomAttributeExtensions.GetCustomAttributes<System.Reflection.AssemblyMetadataAttribute>(
+                typeof(ClusterSetupService).Assembly).FirstOrDefault(a => a.Key == "QuasarAgentSourceCommits")?.Value ?? "")
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(c => Regex.IsMatch(c, "^[a-fA-F0-9]{40}$"))
+            .Select(c => c.ToLowerInvariant()).ToHashSet(StringComparer.Ordinal);
+
     internal static void PrepareAgentMetadata(string config, string? informationalVersion = null)
     {
         string local = Path.Combine(config, "Local"), assembly = Path.Combine(local, "Quasar.Agent.dll");
