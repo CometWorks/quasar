@@ -201,6 +201,22 @@ public sealed class PlayerAccessTests : IDisposable
     }
 
     [Fact]
+    public void DeniedPlayersAreToldWhichRoleAndDiscordServerTheyNeed()
+    {
+        var policy = new PlayerAccessPolicy { RequiredRoles = [10, 20] };
+        var membership = new DiscordPlayerMembership(true, true, [30], DateTimeOffset.UtcNow.AddMinutes(1));
+        string? Names(ulong id) => id switch { 10 => "Member", 20 => "Veteran", _ => null };
+        Assert.Equal("Your Discord account needs one of these roles in the Captain Jack Discord: \"Member\", \"Veteran\".",
+            PlayerAccessService.Resolve(policy, Steam, membership, true, Names, "Captain Jack").Reason);
+        Assert.Equal("Your Discord account needs the \"Member\" role in the server's Discord.",
+            PlayerAccessService.Resolve(new PlayerAccessPolicy { RequiredRoles = [10, 40] }, Steam, membership, true, Names).Reason);
+        Assert.Equal("Your Discord account does not have a required access role.",
+            PlayerAccessService.Resolve(policy, Steam, membership, true).Reason);
+        Assert.Equal("Join the Captain Jack Discord server.",
+            PlayerAccessService.Resolve(policy, Steam, membership with { Member = false }, true, Names, "Captain Jack").Reason);
+    }
+
+    [Fact]
     public void AdmissionFailsClosedUntilFreshAndExpiresAtBothPolicyAndMemberBoundaries()
     {
         var now = DateTimeOffset.UtcNow;
