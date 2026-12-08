@@ -37,6 +37,31 @@ public sealed class QuasarIconButtonTests
     }
 
     [Fact]
+    public void AnEnabledLinkDropsACallerAriaDisabled()
+    {
+        using var context = new QuasarBunitContext();
+        using var cut = context.Render<QuasarIconButton>(parameters => parameters
+            .Add(p => p.Label, "Open")
+            .Add(p => p.Icon, QuasarIcons.OpenInNew)
+            .Add(p => p.Href, "/servers")
+            .AddUnmatched("aria-disabled", "true"));
+
+        Assert.Null(cut.Find("a").GetAttribute("aria-disabled"));
+    }
+
+    [Fact]
+    public void AnEnabledButtonDropsACallerAriaDisabled()
+    {
+        using var context = new QuasarBunitContext();
+        using var cut = context.Render<QuasarIconButton>(parameters => parameters
+            .Add(p => p.Label, "Open")
+            .Add(p => p.Icon, QuasarIcons.OpenInNew)
+            .AddUnmatched("aria-disabled", "true"));
+
+        Assert.Null(cut.Find("button").GetAttribute("aria-disabled"));
+    }
+
+    [Fact]
     public void ADisabledLinkCannotBeFollowed()
     {
         using var context = new QuasarBunitContext();

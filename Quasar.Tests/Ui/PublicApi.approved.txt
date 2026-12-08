@@ -8,6 +8,12 @@ interface Quasar.Ui.Components.IQuasarField
   virtual System.Collections.Generic.IReadOnlyList<System.String> Errors { get; }
   virtual System.String ElementId { get; }
   virtual System.String Label { get; }
+class Quasar.Ui.Components.QuasarAccordion : Microsoft.AspNetCore.Components.ComponentBase
+  [Parameter CaptureUnmatchedValues] System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> AdditionalAttributes { get; set; }
+  [Parameter] Microsoft.AspNetCore.Components.RenderFragment ChildContent { get; set; }
+  [Parameter] System.Boolean AllowMultiple { get; set; }
+  [Parameter] System.String Class { get; set; }
+  new()
 enum Quasar.Ui.Components.QuasarAlign
   Start = 0
   Center = 1
@@ -61,6 +67,15 @@ class Quasar.Ui.Components.QuasarChip : Quasar.Ui.Components.QuasarStyledCompone
   [Parameter] System.String CloseLabel { get; set; }
   [Parameter] System.String Icon { get; set; }
   new()
+class Quasar.Ui.Components.QuasarContextMenu : Microsoft.AspNetCore.Components.ComponentBase
+  [Parameter CaptureUnmatchedValues] System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> AdditionalAttributes { get; set; }
+  [Parameter] Microsoft.AspNetCore.Components.RenderFragment ChildContent { get; set; }
+  [Parameter] Microsoft.AspNetCore.Components.RenderFragment MenuContent { get; set; }
+  [Parameter] System.String Class { get; set; }
+  [Parameter] System.String RegionClass { get; set; }
+  [Parameter] [EditorRequired] System.String Label { get; set; }
+  new()
+  protected override System.Void OnParametersSet()
 class Quasar.Ui.Components.QuasarCopyablePath : Microsoft.AspNetCore.Components.ComponentBase
   [Parameter] System.Boolean Inline { get; set; }
   [Parameter] System.Boolean ShowValueTooltip { get; set; }
@@ -78,7 +93,9 @@ class Quasar.Ui.Components.QuasarDateField : Quasar.Ui.Components.QuasarFieldBas
   new()
 sealed class Quasar.Ui.Components.QuasarDateOnlyField : Quasar.Ui.Components.QuasarTemporalField<System.DateOnly>
   new()
-class Quasar.Ui.Components.QuasarDisclosure : Microsoft.AspNetCore.Components.ComponentBase
+class Quasar.Ui.Components.QuasarDisclosure : Microsoft.AspNetCore.Components.ComponentBase, System.IDisposable
+  System.Void Dispose()
+  [CascadingParameter] Quasar.Ui.Components.QuasarAccordion Group { get; set; }
   [Parameter CaptureUnmatchedValues] System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> AdditionalAttributes { get; set; }
   [Parameter] Microsoft.AspNetCore.Components.EventCallback<System.Boolean> OpenChanged { get; set; }
   [Parameter] Microsoft.AspNetCore.Components.RenderFragment ChildContent { get; set; }
@@ -87,6 +104,8 @@ class Quasar.Ui.Components.QuasarDisclosure : Microsoft.AspNetCore.Components.Co
   [Parameter] System.String Class { get; set; }
   [Parameter] System.String Summary { get; set; }
   new()
+  protected override System.Threading.Tasks.Task OnParametersSetAsync()
+  protected override System.Void OnInitialized()
   protected override System.Void OnParametersSet()
 abstract class Quasar.Ui.Components.QuasarFieldBase`1<T> : Quasar.Ui.Components.QuasarStyledComponent, Quasar.Ui.Components.IQuasarField, System.IDisposable
   System.Boolean IsDirty { get; }
@@ -384,22 +403,48 @@ class Quasar.Ui.Components.QuasarListItem : Microsoft.AspNetCore.Components.Comp
   [Parameter CaptureUnmatchedValues] System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> AdditionalAttributes { get; set; }
   [Parameter] Microsoft.AspNetCore.Components.EventCallback OnClick { get; set; }
   [Parameter] Microsoft.AspNetCore.Components.RenderFragment ChildContent { get; set; }
+  [Parameter] Microsoft.AspNetCore.Components.RenderFragment NestedContent { get; set; }
   [Parameter] System.Boolean Disabled { get; set; }
   [Parameter] System.Boolean Selected { get; set; }
+  [Parameter] System.Nullable<Quasar.Ui.QuasarTone> IconTone { get; set; }
   [Parameter] System.String Class { get; set; }
+  [Parameter] System.String Description { get; set; }
   [Parameter] System.String Href { get; set; }
   [Parameter] System.String Icon { get; set; }
+  [Parameter] System.String IconLabel { get; set; }
+  [Parameter] System.String Target { get; set; }
   new()
-class Quasar.Ui.Components.QuasarMenu : Microsoft.AspNetCore.Components.ComponentBase
+  protected override System.Void OnParametersSet()
+class Quasar.Ui.Components.QuasarMenu : Microsoft.AspNetCore.Components.ComponentBase, System.IAsyncDisposable
+  System.Threading.Tasks.ValueTask DisposeAsync()
   [Parameter CaptureUnmatchedValues] System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> AdditionalAttributes { get; set; }
+  [Parameter] Microsoft.AspNetCore.Components.EventCallback<System.Boolean> OpenChanged { get; set; }
   [Parameter] Microsoft.AspNetCore.Components.RenderFragment ChildContent { get; set; }
   [Parameter] Microsoft.AspNetCore.Components.RenderFragment TriggerContent { get; set; }
+  [Parameter] Quasar.Ui.Components.QuasarAlign Align { get; set; }
+  [Parameter] Quasar.Ui.QuasarPlacement Placement { get; set; }
+  [Parameter] Quasar.Ui.QuasarSize Size { get; set; }
+  [Parameter] Quasar.Ui.QuasarTone Tone { get; set; }
+  [Parameter] Quasar.Ui.QuasarVariant Variant { get; set; }
+  [Parameter] System.Boolean KeepRendered { get; set; }
+  [Parameter] System.Boolean Lazy { get; set; }
+  [Parameter] System.Boolean Loading { get; set; }
+  [Parameter] System.Boolean Open { get; set; }
+  [Parameter] System.Func<System.Threading.CancellationToken, System.Threading.Tasks.Task> OnOpening { get; set; }
   [Parameter] System.String Class { get; set; }
+  [Parameter] System.String EndIcon { get; set; }
+  [Parameter] System.String LoadingText { get; set; }
+  [Parameter] System.String MaxHeight { get; set; }
+  [Parameter] System.String StartIcon { get; set; }
+  [Parameter] System.String Text { get; set; }
   [Parameter] System.String TriggerClass { get; set; }
   [Parameter] [EditorRequired] System.String Label { get; set; }
   new()
+  protected override System.Threading.Tasks.Task OnAfterRenderAsync(System.Boolean firstRender)
+  protected override System.Void OnParametersSet()
 class Quasar.Ui.Components.QuasarMenuItem : Microsoft.AspNetCore.Components.ComponentBase
-  [CascadingParameter] System.String PopoverId { get; set; }
+  [CascadingParameter QuasarMenuPopoverId] System.String PopoverId { get; set; }
+  [Parameter CaptureUnmatchedValues] System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> AdditionalAttributes { get; set; }
   [Parameter] Microsoft.AspNetCore.Components.EventCallback OnClick { get; set; }
   [Parameter] Microsoft.AspNetCore.Components.RenderFragment ChildContent { get; set; }
   [Parameter] System.Boolean Disabled { get; set; }
@@ -456,6 +501,27 @@ sealed class Quasar.Ui.Components.QuasarOption`1<T> : System.IEquatable<Quasar.U
   override System.String ToString()
   static System.Boolean op_Equality(Quasar.Ui.Components.QuasarOption<T> left, Quasar.Ui.Components.QuasarOption<T> right)
   static System.Boolean op_Inequality(Quasar.Ui.Components.QuasarOption<T> left, Quasar.Ui.Components.QuasarOption<T> right)
+class Quasar.Ui.Components.QuasarPopover : Microsoft.AspNetCore.Components.ComponentBase, System.IAsyncDisposable
+  System.Threading.Tasks.ValueTask DisposeAsync()
+  [Parameter CaptureUnmatchedValues] System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> AdditionalAttributes { get; set; }
+  [Parameter] Microsoft.AspNetCore.Components.EventCallback<System.Boolean> OpenChanged { get; set; }
+  [Parameter] Microsoft.AspNetCore.Components.RenderFragment ChildContent { get; set; }
+  [Parameter] Microsoft.AspNetCore.Components.RenderFragment TriggerContent { get; set; }
+  [Parameter] Quasar.Ui.Components.QuasarAlign Align { get; set; }
+  [Parameter] Quasar.Ui.QuasarPlacement Placement { get; set; }
+  [Parameter] System.Boolean Disabled { get; set; }
+  [Parameter] System.Boolean MatchTriggerWidth { get; set; }
+  [Parameter] System.Boolean Open { get; set; }
+  [Parameter] System.Boolean TriggerInvalid { get; set; }
+  [Parameter] System.String Class { get; set; }
+  [Parameter] System.String TriggerClass { get; set; }
+  [Parameter] System.String TriggerDescribedBy { get; set; }
+  [Parameter] System.String TriggerId { get; set; }
+  [Parameter] System.String TriggerLabel { get; set; }
+  [Parameter] [EditorRequired] System.String Label { get; set; }
+  new()
+  protected override System.Threading.Tasks.Task OnAfterRenderAsync(System.Boolean firstRender)
+  protected override System.Void OnParametersSet()
 class Quasar.Ui.Components.QuasarProgress : Quasar.Ui.Components.QuasarStyledComponent
   [Parameter] System.Boolean Indeterminate { get; set; }
   [Parameter] System.Boolean ShowValueText { get; set; }
@@ -497,6 +563,15 @@ abstract class Quasar.Ui.Components.QuasarStyledComponent : Microsoft.AspNetCore
   [Parameter] System.String Class { get; set; }
   protected new()
   protected static System.String ToneClass(System.String control, System.Nullable<Quasar.Ui.QuasarTone> tone)
+class Quasar.Ui.Components.QuasarSubmenu : Microsoft.AspNetCore.Components.ComponentBase
+  [Parameter CaptureUnmatchedValues] System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> AdditionalAttributes { get; set; }
+  [Parameter] Microsoft.AspNetCore.Components.RenderFragment ChildContent { get; set; }
+  [Parameter] System.Boolean Disabled { get; set; }
+  [Parameter] System.String Class { get; set; }
+  [Parameter] System.String Icon { get; set; }
+  [Parameter] System.String MenuClass { get; set; }
+  [Parameter] [EditorRequired] System.String Label { get; set; }
+  new()
 class Quasar.Ui.Components.QuasarSwitch : Quasar.Ui.Components.QuasarFieldBase<System.Boolean>
   [Parameter] Quasar.Ui.QuasarLabelPlacement LabelPlacement { get; set; }
   [Parameter] System.Boolean FullWidth { get; set; }
@@ -504,11 +579,24 @@ class Quasar.Ui.Components.QuasarSwitch : Quasar.Ui.Components.QuasarFieldBase<S
   new()
   protected override System.Boolean IsEmpty(System.Boolean value)
   protected override System.Void OnParametersSet()
+sealed class Quasar.Ui.Components.QuasarTabChangingEventArgs
+  System.Boolean Cancel { get; set; }
+  System.Boolean IsDirty { get; }
+  System.String From { get; }
+  System.String To { get; }
+  new(System.String fromId, System.String toId, System.Boolean isDirty)
 sealed class Quasar.Ui.Components.QuasarTabItem : System.IEquatable<Quasar.Ui.Components.QuasarTabItem>
   Microsoft.AspNetCore.Components.RenderFragment Content { get; init; }
+  System.Boolean Disabled { get; init; }
   System.Boolean Equals(Quasar.Ui.Components.QuasarTabItem other)
+  System.Boolean KeepAlive { get; init; }
+  System.String Badge { get; init; }
+  System.String Class { get; init; }
+  System.String DisabledReason { get; init; }
+  System.String Icon { get; init; }
   System.String Id { get; init; }
   System.String Title { get; init; }
+  System.String Tooltip { get; init; }
   System.Void Deconstruct(out System.String Id, out System.String Title, out Microsoft.AspNetCore.Components.RenderFragment Content)
   new(System.String Id, System.String Title, Microsoft.AspNetCore.Components.RenderFragment Content)
   override System.Boolean Equals(System.Object obj)
@@ -519,6 +607,7 @@ sealed class Quasar.Ui.Components.QuasarTabItem : System.IEquatable<Quasar.Ui.Co
 class Quasar.Ui.Components.QuasarTabPanel : Microsoft.AspNetCore.Components.ComponentBase, System.IDisposable
   System.Void Dispose()
   [CascadingParameter] Quasar.Ui.Components.QuasarTabs Tabs { get; set; }
+  [Parameter CaptureUnmatchedValues] System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> AdditionalAttributes { get; set; }
   [Parameter] Microsoft.AspNetCore.Components.RenderFragment ChildContent { get; set; }
   [Parameter] System.Boolean Disabled { get; set; }
   [Parameter] System.Boolean KeepAlive { get; set; }
@@ -625,16 +714,29 @@ class Quasar.Ui.Components.QuasarTable`1<T> : Microsoft.AspNetCore.Components.Co
   new()
   protected override System.Threading.Tasks.Task OnInitializedAsync()
   protected override System.Threading.Tasks.Task OnParametersSetAsync()
-class Quasar.Ui.Components.QuasarTabs : Microsoft.AspNetCore.Components.ComponentBase
+class Quasar.Ui.Components.QuasarTabs : Microsoft.AspNetCore.Components.ComponentBase, System.IDisposable
+  System.Void Dispose()
   [Parameter CaptureUnmatchedValues] System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> AdditionalAttributes { get; set; }
+  [Parameter] Microsoft.AspNetCore.Components.EventCallback<Quasar.Ui.Components.QuasarTabChangingEventArgs> OnTabChanging { get; set; }
   [Parameter] Microsoft.AspNetCore.Components.EventCallback<System.Int32> ActiveIndexChanged { get; set; }
   [Parameter] Microsoft.AspNetCore.Components.EventCallback<System.String> ActiveTabChanged { get; set; }
+  [Parameter] Microsoft.AspNetCore.Components.EventCallback<System.String> OnClose { get; set; }
   [Parameter] Microsoft.AspNetCore.Components.RenderFragment ChildContent { get; set; }
+  [Parameter] Quasar.Ui.QuasarPlacement Position { get; set; }
+  [Parameter] System.Boolean GuardDirty { get; set; }
+  [Parameter] System.Boolean KeepAlive { get; set; }
   [Parameter] System.Collections.Generic.IReadOnlyList<Quasar.Ui.Components.QuasarTabItem> Tabs { get; set; }
   [Parameter] System.Nullable<System.Int32> ActiveIndex { get; set; }
   [Parameter] System.String ActiveTab { get; set; }
   [Parameter] System.String Class { get; set; }
+  [Parameter] System.String CloseLabelFormat { get; set; }
+  [Parameter] System.String DiscardText { get; set; }
+  [Parameter] System.String GuardMessage { get; set; }
+  [Parameter] System.String GuardTitle { get; set; }
+  [Parameter] System.String Label { get; set; }
+  [Parameter] System.String StayText { get; set; }
   new()
+  protected override System.Threading.Tasks.Task OnAfterRenderAsync(System.Boolean firstRender)
   protected override System.Void OnParametersSet()
 class Quasar.Ui.Components.QuasarTemporalField`1<TValue> : Quasar.Ui.Components.QuasarInputFieldBase<System.Nullable<TValue>> where TValue : struct
   [Parameter] System.Nullable<System.Int32> StepSeconds { get; set; }

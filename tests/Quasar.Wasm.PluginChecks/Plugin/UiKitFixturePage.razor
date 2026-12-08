@@ -87,6 +87,28 @@
             </QuasarList>
         </div>
 
+        <div class="quasar-row">
+            <QuasarContextMenu Label="Context actions">
+                <ChildContent>
+                    <button type="button" class="quasar-button" data-testid="context-region">Context region</button>
+                </ChildContent>
+                <MenuContent>
+                    <QuasarMenuItem Disabled="true">Context blocked</QuasarMenuItem>
+                    <QuasarMenuItem OnClick='() => _status = "Context edit chosen."'>Context edit</QuasarMenuItem>
+                </MenuContent>
+            </QuasarContextMenu>
+
+            <div tabindex="-1" data-testid="disabled-trigger-fallback">
+                <QuasarPopover Label="Popover panel" Disabled="@_popoverDisabled">
+                    <TriggerContent>Open popover</TriggerContent>
+                    <ChildContent>
+                        <QuasarButton>Inside popover</QuasarButton>
+                    </ChildContent>
+                </QuasarPopover>
+            </div>
+            <QuasarButton data-testid="disable-popover" OnClick='() => _popoverDisabled = !_popoverDisabled'>@(_popoverDisabled ? "Enable popover" : "Disable popover")</QuasarButton>
+        </div>
+
         <QuasarTabs Tabs="_tabs" ActiveTab="@_activeTab" ActiveTabChanged="OnTabChanged" />
 
         <QuasarDisclosure Summary="Advanced settings">
@@ -153,6 +175,7 @@
     private string _search = string.Empty;
     private string _status = "Untouched.";
     private string? _activeTab = "overview";
+    private bool _popoverDisabled;
 
     private readonly IReadOnlyList<QuasarOption<string>> _regions =
     [

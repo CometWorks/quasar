@@ -1,0 +1,125 @@
+@namespace Quasar.Ui.Components
+
+@* The extra attributes come first, so the trigger's own attributes win over an extra with the same name. A style of theirs joins the anchor. *@
+<button @attributes="TriggerAttributes"
+        type="button"
+        class="quasar-menu-item quasar-submenu-trigger @Class"
+        role="menuitem"
+        tabindex="-1"
+        popovertarget="@PopoverId"
+        data-quasar-popover-trigger
+        aria-haspopup="menu"
+        aria-expanded="false"
+        aria-controls="@PopoverId"
+        disabled="@IsDisabled"
+        data-quasar-submenu
+        style="@TriggerStyle">
+    @if (!string.IsNullOrWhiteSpace(Icon))
+    {
+        <QuasarIcon Icon="@Icon" />
+    }
+    <span class="quasar-submenu-label">@Label</span>
+    <QuasarIcon Icon="@QuasarIcons.ChevronRight" Class="quasar-submenu-chevron" />
+</button>
+
+<div id="@PopoverId"
+     popover
+     class="quasar-menu quasar-submenu @MenuClass"
+     role="menu"
+     aria-label="@(string.IsNullOrWhiteSpace(Label) ? null : Label)"
+     data-quasar-menu
+     style="@PanelStyle">
+    <CascadingValue Name="@QuasarMenuItem.PopoverCascadeName" Value="PopoverId" IsFixed="true">
+        <CascadingValue Name="@DisabledCascadeName" Value="IsDisabled">
+            @ChildContent
+        </CascadingValue>
+    </CascadingValue>
+</div>
+
+@code {
+    private readonly string _id = Guid.NewGuid().ToString("n");
+
+    // The name under which the submenu tells its items that it is disabled, so their own click check refuses too.
+    internal const string DisabledCascadeName = "QuasarSubmenuDisabled";
+
+    /// <summary>Text of the item that opens the submenu. It is also the accessible name of the submenu.</summary>
+    [Parameter, EditorRequired] public string Label { get; set; } = string.Empty;
+
+    /// <summary>Optional leading icon.</summary>
+    [Parameter] public string? Icon { get; set; }
+
+    /// <summary>Disables the item that opens the submenu, and every item in the submenu: their clicks are refused.</summary>
+    [Parameter] public bool Disabled { get; set; }
+
+    /// <summary>
+    /// The submenu items. Place a submenu among the items of a <see cref="QuasarMenu"/>. The right
+    /// arrow key, a click, or hovering with a mouse opens it; the left arrow key and Escape close it.
+    /// </summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>Additional class applied to the item.</summary>
+    [Parameter] public string? Class { get; set; }
+
+    /// <summary>Additional class applied to the submenu surface.</summary>
+    [Parameter] public string? MenuClass { get; set; }
+
+    /// <summary>
+    /// Additional attributes forwarded to the item that opens the submenu. The item's own attributes win; a <c>style</c> is
+    /// joined to the item's own.
+    /// </summary>
+    [Parameter(CaptureUnmatchedValues = true)]
+    public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+
+    // The caller's attributes without style, and the item's anchor joined with the caller's style. A normal caller
+    // declaration cannot replace the anchor the submenu is positioned against; caller style is trusted CSS, so an
+    // !important declaration or a comment can still affect it. Worked out when the attributes change, not on every
+    // render; Blazor passes a new dictionary on every parameter set, so they are compared by content.
+    private IReadOnlyDictionary<string, object>? _triggerAttributes;
+    private string? _triggerStyle;
+    private IReadOnlyDictionary<string, object>? _attributesSeen;
+
+    private void RefreshTrigger()
+    {
+        if (_triggerStyle is not null && QuasarAttributes.Same(AdditionalAttributes, _attributesSeen))
+            return;
+
+        _attributesSeen = QuasarAttributes.Snapshot(AdditionalAttributes);
+        _triggerAttributes = QuasarAttributes.WithoutName(AdditionalAttributes, "style");
+        _triggerStyle = QuasarAttributes.Text(AdditionalAttributes, "style") is { Length: > 0 } style && !string.IsNullOrWhiteSpace(style)
+            ? $"{style};anchor-name:{AnchorName}"
+            : $"anchor-name:{AnchorName}";
+    }
+
+    private IReadOnlyDictionary<string, object>? TriggerAttributes
+    {
+        get
+        {
+            RefreshTrigger();
+            return _triggerAttributes;
+        }
+    }
+
+    private string TriggerStyle
+    {
+        get
+        {
+            RefreshTrigger();
+            return _triggerStyle!;
+        }
+    }
+
+    // A submenu inside a disabled submenu is disabled too, and passes that on, so items at any depth refuse their clicks.
+    [CascadingParameter(Name = DisabledCascadeName)] internal bool InDisabledSubmenu { get; set; }
+
+    private bool IsDisabled => Disabled || InDisabledSubmenu;
+
+    private string? _popoverId;
+    private string? _anchorName;
+    private string? _panelStyle;
+
+    private string PopoverId => _popoverId ??= $"quasar-submenu-{_id}";
+
+    private string AnchorName => _anchorName ??= $"--quasar-submenu-{_id}";
+
+    private string PanelStyle => _panelStyle ??= $"position-anchor:{AnchorName};--quasar-pos-area:inline-end span-block-end";
+}

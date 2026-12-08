@@ -12,9 +12,9 @@ The enums and value types such as `QuasarTone`, `QuasarVariant`, `QuasarSize`,
 `Quasar.Ui.Components`. A plugin needs nothing else: the host already loads
 `quasar-ui.css` and `quasar-ui.js`.
 
-These first slices replace the display controls every dashboard page already uses and the
-form controls its pages bind. The navigation and table controls are still the ones the page
-migration in #477 shipped; they move to this library in the following slices.
+These slices replace the display, form and navigation controls every dashboard page already
+uses. The table controls are still the ones the page migration in #477 shipped; they move to
+this library in the following slice.
 
 ## Rules every control follows
 
@@ -26,13 +26,19 @@ migration in #477 shipped; they move to this library in the following slices.
   host's log and the control carries on with a safe fallback. Data from the page is cleaned
   and shortened before it is logged.
 - **Extra attributes are drawn on the control's main element.** The control's own class,
-  state, `role`, `aria-*` and `data-quasar-*` win over an extra with the same name. Use
+  state, `role`, `aria-*` and `data-quasar-*` win over an extra with the same name. The
+  exception is a `QuasarListItem` link: an enabled link forwards `role` (so a menu row can say
+  `menuitem`) but not `aria-disabled`, which would contradict a link that still follows its
+  address; a disabled link keeps a caller `role` (default `link`) and always draws its own
+  `aria-disabled="true"`. The enabled `QuasarButton` and `QuasarIconButton` links and their enabled
+  button branches also drop a caller's `aria-disabled`; they forward other extras. Use `Disabled` for
+  the state. Use
   `Class` and `Style` where the control has them. Names and values are trusted from the
   caller; a name must be a compile-time literal, never built from page or plugin data.
   Event handler names (`on*`), Blazor `__internal_*` directives, empty or malformed names, form
   submission overrides (`form`, `formaction`, `formmethod`, `formtarget`, `formenctype`,
-  `formnovalidate`), `srcdoc` and `xlink:href` are dropped.
-- **Links are checked.** `QuasarButton` and `QuasarIconButton` follow only relative,
+  `formnovalidate`), `srcdoc`, `ping`, `attributionsrc` and `xlink:href` are dropped.
+- **Links are checked.** `QuasarButton`, `QuasarIconButton` and `QuasarListItem` follow only relative,
   `http`, `https`, `mailto` and `tel` addresses. A refused address is logged without the
   address and the control does not follow it.
 - **A busy control does nothing.** A `QuasarButton` with `Loading` keeps its keyboard focus,
@@ -178,3 +184,66 @@ explicit `EditContext`, or a surrounding `EditForm`); `QuasarFormScope` only let
 container find the forms in its content. `OnSubmit` is raised with no arguments — read the
 model from the page field. The form does not replace the page's own checks: a disabled or
 busy submit button is not a gate.
+
+## Navigation and popups
+
+`QuasarDisclosure` and its `QuasarAccordion` group provide summary/content disclosures with
+`Open`/`OpenChanged`; `QuasarListItem` is the link/button row with an icon tone and a
+description. `QuasarMenu`, `QuasarMenuItem`, `QuasarSubmenu` and `QuasarContextMenu` cover
+button menus, submenus and right-click regions, with placement, a height cap that fits the
+window, lazy items and type-ahead. `QuasarPopover` is the anchored panel for custom content.
+`QuasarTabs` accepts either a `Tabs` list of `QuasarTabItem` or declared `QuasarTabPanel`
+children, and supports `ActiveTab`/`ActiveTabChanged` and `ActiveIndex`/`ActiveIndexChanged`
+over the same state, keyboard wrapping, closing, keep-alive panels and the
+`GuardDirty`/`OnTabChanging` unsaved-changes guard. The navigation assets ship in
+`quasar-ui.css` and `quasar-ui.js`; the remaining navigation extras (breadcrumbs, pagination,
+stepper, tree and carousel) are later slices.
+
+A few behaviours come with these controls as the kit draws them:
+
+- A disclosure opens and closes through `quasar-ui.js`: the script cancels the browser's
+  own toggle for a click on the summary and raises `quasardisclosuretoggle`, which the
+  component handles. A page that shows disclosures loads the script, and a bUnit test raises
+  `onquasardisclosuretoggle` on the summary instead of clicking it.
+- A menu passes its popover id to its items through the cascade named
+  `QuasarMenuPopoverId`. A component that sets a menu item's `PopoverId` through an unnamed
+  string cascade does not reach it.
+- The open state a menu or popover shows comes from the browser through a JS-invokable
+  callback, so a script on the same page can report it open or closed. `quasar-ui.js` installs
+  its listeners once: including the script a second time is a no-op, so a page or plugin shell
+  cannot double-toggle a disclosure or a menu. A disabled
+  `QuasarPopover` stays closed while `quasar-ui.js` is loaded: `Open` does not open it,
+  turning `Disabled` on closes an open panel, a report that opens it is closed again and not
+  passed on, and the page script refuses `showPopover()` for a panel whose trigger is
+  disabled (this holds for any menu or popover with a disabled trigger, such as a disabled
+  `QuasarSubmenu`). When `Open` asks for a panel that stays closed, or a panel is closed
+  because it was disabled, `OpenChanged` is raised with `false`, so a bound page follows.
+  Without the script the panel is hidden by its markup while disabled; re-enabling clears that hidden
+  state and a panel the browser still holds open may show again, because the component cannot close it.
+  A code-driven open is reported closed and a warning is written. `QuasarMenu` has no disabled state of its own: a
+  `disabled` attribute on the trigger disables only the trigger, so disable the items too when
+  the menu is unavailable.
+- A menu returns focus to its trigger when it closes; a context menu returns it to the
+  element that opened it. A menu's first item takes focus when it opens.
+- When no tab is active, the first enabled tab is shown. If every tab is disabled, the first tab is shown
+  and is the focus stop, so the tab bar stays reachable. A page can still name a disabled tab explicitly with
+  `ActiveTab` or `ActiveIndex`. `Disabled` is a UI state, not an authorization boundary: a disabled tab
+  that is the shown fallback still draws its panel, so give the content its own guard when it must not
+  exist while the tab is unavailable. With `GuardDirty` or `OnTabChanging` tracking the forms, a dirty form in
+  the fallback panel stops the automatic yield; a page `ActiveTab`/`ActiveIndex` change, a user choice, or a
+  guard that could not ask can still leave it.
+- Extra attribute values, including `style` and `Class`, are trusted markup on every
+  navigation control; do not pass server or plugin data. `MaxHeight` is the sanitized data
+  slot for a menu's height, not a style escape. A caller's normal style declaration is placed
+  before the control's anchor, so the anchor wins; an `!important` declaration or a CSS comment
+  in the trusted style can still override it.
+- `GuardDirty` needs `AddQuasarUi()` and a non-blank `GuardTitle`; otherwise it stays off and
+  writes a warning. Closing a tab is not checked by `GuardDirty`; ask the question in
+  `OnClose` when a closing tab can have unsaved changes.
+- Disabled and hidden states are UI only. The server operation behind a control keeps its
+  own permission check; do not use `Disabled` as the only authorization.
+- The tab bar's script keeps no key from other listeners: a key typed on a tab reaches a
+  handler on an element around the tabs, a shortcut script and the dialog's Escape as it
+  would anywhere else. The bar acts only on the arrow keys along its direction (up and
+  down when it is vertical), Home, End and, with `OnClose`, Delete, without Ctrl, Alt or
+  Meta. Any other key still reaches the component, which does not draw the tabs again for it.

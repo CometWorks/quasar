@@ -36,6 +36,25 @@ async function checkUiKit(page, prefix) {
 
     await page.goto("https://panel.invalid" + prefix + "?ui=kit");
     await page.getByRole("heading", { name: "Native UI kit (test plugin)" }).waitFor({ timeout: 15000 });
+
+    // A second copy of the script must return before installing a second set of listeners. The disclosure, menu and
+    // tab checks below would toggle twice or move two items per key if it did.
+    const pageErrors = [];
+    page.on("pageerror", error => pageErrors.push(error.message));
+    const scriptSrc = await page.locator('script[src*="quasar-ui"]').first().getAttribute("src");
+    assert.ok(scriptSrc, "quasar-ui.js must be loaded from a script element");
+    await page.evaluate(async src => {
+        await new Promise((resolve, reject) => {
+            const script = document.createElement("script");
+            script.src = src;
+            script.onload = resolve;
+            script.onerror = () => reject(new Error("the second quasar-ui.js did not load"));
+            document.head.append(script);
+        });
+    }, scriptSrc);
+    assert.deepEqual(pageErrors, [], "A second quasar-ui.js must not throw");
+    assert.equal(await page.evaluate(() => typeof window.quasarUi.isPopoverOpen), "function");
+
     const formState = page.getByTestId("form-state");
     assert.equal((await formState.textContent()).trim(), "valid / clean");
 
@@ -104,6 +123,50 @@ async function checkUiKit(page, prefix) {
     };
     const expanded = () => trigger.getAttribute("aria-expanded");
     await settle(expanded, "true", "Opening the menu must set aria-expanded");
+
+    // popoverOwner: a HIDE close control and a disabled decoy must not shadow the marked, disabled real trigger.
+    await page.evaluate(() => {
+        const panel = document.createElement("div");
+        panel.id = "owner-test-panel";
+        panel.setAttribute("popover", "");
+        panel.hidden = true;
+        document.body.append(panel);
+        const hide = document.createElement("button");
+        hide.setAttribute("popovertarget", panel.id);
+        hide.setAttribute("popovertargetaction", "HIDE");
+        hide.setAttribute("aria-controls", panel.id);
+        document.body.prepend(hide);
+        const decoy = document.createElement("button");
+        decoy.disabled = true;
+        decoy.setAttribute("popovertarget", panel.id);
+        decoy.setAttribute("aria-controls", panel.id);
+        decoy.setAttribute("aria-haspopup", "dialog");
+        document.body.prepend(decoy);
+        const real = document.createElement("button");
+        real.disabled = true;
+        real.setAttribute("data-quasar-popover-trigger", "");
+        real.setAttribute("popovertarget", panel.id);
+        real.setAttribute("aria-controls", panel.id);
+        real.setAttribute("aria-haspopup", "dialog");
+        document.body.append(real);
+    });
+    assert.equal(await page.evaluate(() => {
+        const owner = window.quasarUi.popoverOwner(document.getElementById("owner-test-panel"));
+        return owner ? owner.hasAttribute("data-quasar-popover-trigger") : false;
+    }), true, "popoverOwner must skip a HIDE close and a disabled decoy and keep the marked real trigger");
+
+    const menuId = await menu.getAttribute("id");
+    await page.evaluate(id => {
+        const close = document.createElement("button");
+        close.setAttribute("popovertarget", id);
+        close.setAttribute("popovertargetaction", "HIDE");
+        close.setAttribute("aria-controls", id);
+        document.body.prepend(close);
+    }, menuId);
+    assert.equal(await page.evaluate(id => {
+        const owner = window.quasarUi.popoverOwner(document.getElementById(id));
+        return owner ? owner.hasAttribute("data-quasar-popover-trigger") : false;
+    }, menuId), true, "popoverOwner must skip a HIDE close control and keep the marked menu trigger");
     const activeText = () => page.evaluate(() => document.activeElement?.textContent?.trim());
     await settle(activeText, "Edit", "Opening the menu must focus its first item");
     await page.keyboard.press("ArrowDown");
@@ -115,9 +178,79 @@ async function checkUiKit(page, prefix) {
     await settle(expanded, "false", "Closing the menu must clear aria-expanded");
     assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Row actions");
 
+    // A keyboard Tab back to the trigger is not a pointer click: the menu closes and focus stays on the trigger.
+    await trigger.click();
+    await menu.waitFor({ state: "visible" });
+    await settle(activeText, "Edit", "Opening the menu must focus its first item");
+    await page.keyboard.press("Shift+Tab");
+    await menu.waitFor({ state: "hidden" });
+    await settle(expanded, "false", "Tabbing to the trigger must close the menu");
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Row actions");
+
     await trigger.click();
     await page.getByRole("menuitem", { name: "Copy" }).click();
     await page.getByText("Copy chosen.").waitFor();
+
+    // A context menu returns focus to the element that opened it. Setting aria-controls on the region, as a page can,
+    // must not make the region look like the trigger: it cannot take focus.
+    const contextRegion = page.getByTestId("context-region");
+    const contextMenu = page.locator('[role="menu"][aria-label="Context actions"]');
+    await contextRegion.scrollIntoViewIfNeeded();
+    await contextRegion.click({ button: "right" });
+    await contextMenu.waitFor({ state: "visible" });
+    await settle(activeText, "Context edit", "A context menu must focus its first item");
+    const contextId = await contextMenu.getAttribute("id");
+    await page.locator("[data-quasar-context]").evaluate((element, id) => element.setAttribute("aria-controls", id), contextId);
+    await page.keyboard.press("Escape");
+    await contextMenu.waitFor({ state: "hidden" });
+    await settle(() => page.evaluate(() => document.activeElement?.getAttribute("data-testid")), "context-region",
+        "A context menu must return focus to its opener");
+
+    await contextRegion.click({ button: "right" });
+    await contextMenu.waitFor({ state: "visible" });
+    await page.keyboard.press("Escape");
+    await contextMenu.waitFor({ state: "hidden" });
+    await settle(() => page.evaluate(() => document.activeElement?.getAttribute("data-testid")), "context-region",
+        "A region with aria-controls must still get focus back");
+
+    // A trigger disabled while its panel is open hands focus to its nearest usable ancestor.
+    const popoverTrigger = page.getByRole("button", { name: "Open popover" });
+    const popoverPanel = page.locator('[role="dialog"][aria-label="Popover panel"]');
+    const popoverId = await popoverPanel.getAttribute("id");
+    await page.evaluate(id => {
+        const decoy = document.createElement("div");
+        decoy.setAttribute("aria-controls", id);
+        decoy.setAttribute("aria-disabled", "true");
+        document.body.prepend(decoy);
+    }, popoverId);
+    await page.evaluate(id => {
+        const decoy = document.createElement("button");
+        decoy.disabled = true;
+        decoy.setAttribute("data-testid", "disabled-decoy");
+        decoy.setAttribute("popovertarget", id);
+        decoy.setAttribute("aria-controls", id);
+        decoy.setAttribute("aria-haspopup", "dialog");
+        document.body.prepend(decoy);
+    }, popoverId);
+    assert.equal(await page.evaluate(id => window.quasarUi.popoverOwner(document.getElementById(id))?.getAttribute("popovertarget"), popoverId),
+        popoverId, "popoverOwner must prefer the real trigger over an aria-controls decoy");
+    assert.notEqual(await page.evaluate(id => {
+        const owner = window.quasarUi.popoverOwner(document.getElementById(id));
+        return owner ? (owner.getAttribute("data-testid") ?? owner.textContent.trim()) : null;
+    }, popoverId), "disabled-decoy", "popoverOwner must skip a disabled decoy trigger");
+    await popoverTrigger.scrollIntoViewIfNeeded();
+    await popoverTrigger.focus();
+    await popoverTrigger.click();
+    await popoverPanel.waitFor({ state: "visible" });
+    await settle(activeText, "Inside popover", "A popover must focus its first control");
+    await page.getByTestId("disable-popover").evaluate(button => button.click());
+    assert.notEqual(await page.evaluate(id => {
+        const owner = window.quasarUi.popoverOwner(document.getElementById(id));
+        return owner ? (owner.getAttribute("data-testid") ?? owner.textContent.trim()) : null;
+    }, popoverId), "disabled-decoy", "A disabled real trigger must beat a disabled decoy");
+    await popoverPanel.waitFor({ state: "hidden" });
+    await settle(() => page.evaluate(() => document.activeElement?.getAttribute("data-testid")), "disabled-trigger-fallback",
+        "A disabled trigger must hand focus to its focusable ancestor");
 
     // Tabs move with the arrow, Home and End keys and do not scroll the page.
     const overview = page.getByRole("tab", { name: "Overview" });
