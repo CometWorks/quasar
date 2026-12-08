@@ -258,6 +258,25 @@ public sealed class QuasarPlayerServicesTests : IDisposable
         var link = Assert.Single(provider.GetRequiredService<QuasarPlayerLinks>().GetLinks());
         Assert.Equal(Pilot, link.SteamId);
         Assert.False(provider.GetRequiredService<PlayerAccessCatalog>().IsAuthorized("server:alpha", link.AuthenticationId!));
+
+        // Linked now: !authorize answers at once instead of sending the player through the browser again.
+        sent = null;
+        var again = await authorization.AuthorizeFromGameAsync("server:alpha", Pilot, Send, deadline.Token);
+        Assert.Null(sent);
+        Assert.Contains("already linked, but access was not granted: Discord membership could not be verified", again);
+    }
+
+    [Fact]
+    public void GameAuthorizeSignsInOnlyWhenThatCanHelp()
+    {
+        PlayerAccessDecision Decision(bool allowed, string reason) => new(new() { SteamId = 1, Allowed = allowed }, reason);
+        Assert.Equal("You are already authorized for this server.", PrivatePlayerAuthorization.LinkedAnswer(Decision(true, "Authorized"), true));
+        Assert.Equal("You are already authorized for this server.", PrivatePlayerAuthorization.LinkedAnswer(Decision(true, "Explicit Steam allowlist"), false));
+        Assert.Null(PrivatePlayerAuthorization.LinkedAnswer(Decision(false, "Link Steam and Discord to authorize access."), false));
+        // Linked but not yet through this server's instructions: the browser shows them.
+        Assert.Null(PrivatePlayerAuthorization.LinkedAnswer(Decision(false, PlayerAccessService.NotAuthorizedReason), true));
+        Assert.Equal("Your accounts are already linked, but access was not granted: Your Discord account needs the \"VIP\" role. Then type !authorize again.",
+            PrivatePlayerAuthorization.LinkedAnswer(Decision(false, "Your Discord account needs the \"VIP\" role."), true));
     }
 
     [Fact]
