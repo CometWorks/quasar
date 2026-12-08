@@ -155,6 +155,23 @@ public sealed class ClusterContentMonitorTests
     }
 
     [Fact]
+    public void TheAgentIsOfferedTheRunningQuasarsCommit()
+    {
+        var pin = new ClusterPluginPin(ClusterContentMonitor.AgentPluginId, "Quasar Agent", "CometWorks/quasar", new('a', 40));
+        string running = new('b', 40);
+        Assert.Equal(running, ClusterSetupService.AgentCommit("1.8.7+" + running));
+        Assert.Null(ClusterSetupService.AgentCommit("1.8.7"));
+        var update = ClusterContentMonitor.ObservePlugin(pin, ClusterContentMonitor.AgentEntry(running), null, null, DateTimeOffset.UtcNow);
+        Assert.Null(update.Error);
+        Assert.True(update.HasUpdate);
+        Assert.EndsWith(pin.Commit + "..." + running, update.DetailsUrl);
+        Assert.False(ClusterContentMonitor.ObservePlugin(pin, ClusterContentMonitor.AgentEntry(pin.Commit), null, null,
+            DateTimeOffset.UtcNow).HasUpdate);
+        Assert.NotNull(ClusterContentMonitor.ObservePlugin(pin, ClusterContentMonitor.AgentEntry(null), null, null,
+            DateTimeOffset.UtcNow).Error);
+    }
+
+    [Fact]
     public void DevOverrideIsNamedAndNeverOffersTheHubBuildAsUpdate()
     {
         var pin = new ClusterPluginPin("linux-compat", "LinuxCompat", "CometWorks/linux-compat", new('a', 40));
