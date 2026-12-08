@@ -104,6 +104,7 @@ public sealed class DiscordClusterBridge(
                     {
                         // The history contract has no private recipient/faction metadata. Never treat it as public.
                         if (message.Channel != 0) continue;
+                        if (IsPresenceAnnouncement(message, clients)) continue;
                         var author = clients.FirstOrDefault(p => p.ClientId == message.Author)?.PlayerName ?? message.Author.ToString();
                         chat.EnqueueClusterGlobal(discord, settings, author, message.Text, token);
                     }
@@ -203,6 +204,16 @@ public sealed class DiscordClusterBridge(
 
     private ClusterDefinition RequireCluster(DiscordServerOptions settings) => catalog.GetCluster(settings.UniqueName)
         ?? throw new InvalidOperationException($"Cluster '{settings.UniqueName}' no longer exists.");
+
+    /// <summary>
+    /// The cluster's own "X joined the cluster" / "X left the cluster" line. Discord posts its own connect and
+    /// disconnect lines, so these are not relayed. Cluster 0.3.63 sends them on the scripted channel, which is never
+    /// relayed; older versions sent them as Global chat from the server's own id, which is no player's.
+    /// </summary>
+    internal static bool IsPresenceAnnouncement(Admin.ChatMessage message, Admin.ClientSummary[] clients) =>
+        (message.Text.EndsWith(" joined the cluster", StringComparison.Ordinal)
+            || message.Text.EndsWith(" left the cluster", StringComparison.Ordinal))
+        && clients.All(p => p.ClientId != message.Author);
 
     /// <summary>The name Discord shows for a cluster target, or its unique name once the cluster is gone.</summary>
     internal string NameOf(DiscordServerOptions settings) =>

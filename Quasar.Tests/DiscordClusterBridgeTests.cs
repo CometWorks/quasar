@@ -84,6 +84,18 @@ public sealed class DiscordClusterBridgeTests
         DiscordClusterBridge.StatusMessages(Settings, "CJ Public", Status(), before, previousAt ?? Now, Status(), after, at ?? Now);
 
     [Fact]
+    public void TheClustersOwnJoinAndLeaveLinesAreNotRelayed()
+    {
+        var player = new Admin.ClientSummary(123, "Player", 42, "Admitted", false, "a", 1, Now, Now);
+        Admin.ChatMessage Line(ulong author, string text) => new(1, Now, author, 0, text);
+        Assert.True(DiscordClusterBridge.IsPresenceAnnouncement(Line(999, "Player joined the cluster"), [player]));
+        Assert.True(DiscordClusterBridge.IsPresenceAnnouncement(Line(999, "Player left the cluster"), [player]));
+        // A player may still say it themselves.
+        Assert.False(DiscordClusterBridge.IsPresenceAnnouncement(Line(123, "Bob joined the cluster"), [player]));
+        Assert.False(DiscordClusterBridge.IsPresenceAnnouncement(Line(999, "hello"), [player]));
+    }
+
+    [Fact]
     public void AConnectWaitsForThePlayersNameAndUsesTheClustersDisplayName()
     {
         var nameless = new Admin.ClientSummary(76561190000000001, null, null, "Admitted", false, "a", 1, Now, Now);
