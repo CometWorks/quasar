@@ -64,12 +64,13 @@
        input and every commit after it. A cluster pinned to one of them already runs this Agent, so Quasar offers no
        Agent update after a release that left the Agent alone. Directory.Build.props is no input: it only carries the
        release version, which the Agent build omits. Without git or history the list is empty or short, and Quasar then
-       offers its own commit as an update, as before. -->
+       offers its own commit as an update, as before. rev-list prints bare hashes: Exec runs a cmd batch file on
+       Windows, which would strip the % of a format string such as %H. -->
   <PropertyGroup>
     <_QuasarAgentInputs>Quasar.Agent Magnetar.Protocol Shared/Networking/QuasarControlAddress.cs Shared/Updates/UpdateDurability.cs Directory.Build.targets</_QuasarAgentInputs>
   </PropertyGroup>
   <Target Name="RecordQuasarAgentSourceCommits" BeforeTargets="GetAssemblyAttributes">
-    <Exec Command="git log -1 --first-parent --format=%25H -- $(_QuasarAgentInputs)" WorkingDirectory="$(MSBuildThisFileDirectory).."
+    <Exec Command="git rev-list -1 --first-parent HEAD -- $(_QuasarAgentInputs)" WorkingDirectory="$(MSBuildThisFileDirectory).."
           ConsoleToMSBuild="true" StandardOutputImportance="low" StandardErrorImportance="low" IgnoreExitCode="true" ContinueOnError="true">
       <Output TaskParameter="ConsoleOutput" PropertyName="_QuasarAgentSourceCommit" />
     </Exec>
