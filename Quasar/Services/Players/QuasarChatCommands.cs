@@ -164,7 +164,7 @@ public sealed class QuasarChatCommands
             var authorization = services?.GetService<PrivatePlayerAuthorization>();
             if (authorization is null)
             {
-                await reply("Run /authorize in this game's Discord server and select this server or cluster.", token);
+                await reply("Run /authorize in this game's Discord server.", token);
                 return;
             }
             var answer = await authorization.AuthorizeFromGameAsync(target, steamId, async link =>
