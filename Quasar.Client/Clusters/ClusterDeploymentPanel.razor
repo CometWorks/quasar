@@ -23,10 +23,11 @@
         else if (Current.Job is { } job && (!job.Complete || job.Failed || (!job.StartsUpdate && !Updating)))
         {
             <StagedOperationProgress @key="job.Id" Title="@(job.Failed ? "Cluster maintenance failed" : job.StartsUpdate ? "Cluster update" : "Cluster maintenance")" Message="@job.Message"
-                Stage="job.Stage" StageCount="job.StageCount" Finished="job.Complete" Complete="@(job.Complete && !job.Failed)" />
+                Stage="job.Stage" StageCount="job.StageCount" Finished="job.Complete" Complete="@(job.Complete && !job.Failed)" FinishedBar="false" />
         }
         <p class="quasar-text quasar-type-body1 cluster-long-value">Active revision: @(Current.ActiveRevision ?? "None")</p>
-        @if (Current.ActiveRevision is not null && !Current.Latest)
+        @* Hidden once the latest release is selected and staged (or being applied): the pending update below covers it. *@
+        @if (Current.ActiveRevision is not null && !Current.Latest && !(Current.LatestSelected && (Current.Prepared || Updating)))
         {
             <div class="quasar-layout quasar-gap-2">
                 <h2 class="quasar-text quasar-type-h6">Release update</h2>
@@ -89,7 +90,7 @@
             {
                 <StagedOperationProgress @key="update.Id" Title="@(update.Phase == "Reverting" ? "Cluster update recovery" : "Cluster update")"
                     Message="@activity" Stage="update.Stage" StageCount="update.StageCount"
-                    Finished="@(update.Phase == "Complete")" Complete="@(update.Phase == "Complete")" />
+                    Finished="@(update.Phase == "Complete")" Complete="@(update.Phase == "Complete")" FinishedBar="false" />
             }
             @if (update.HasBackup || Current.Backups.Any(backup => backup.SnapshotId == update.Id))
             {
@@ -226,7 +227,9 @@ else if (_readError is not null)
         _reading = true;
         try
         {
-            var state = await JS.InvokeAsync<ClusterMaintenance>("quasarSdk.readJson", _stop.Token, "quasar.core", Prefix + "status", new { UniqueName });
+            // The first read of a visit asks the server to re-check the latest cluster release.
+            var state = await JS.InvokeAsync<ClusterMaintenance>("quasarSdk.readJson", _stop.Token, "quasar.core", Prefix + "status",
+                new { UniqueName, RefreshRelease = Current is null });
             if (read != _read || _stop.IsCancellationRequested) return;
             if (Current is null || state.PreparedActivation != Current.PreparedActivation) _activation = state.PreparedActivation ?? "";
             if (Current?.Job is { Complete: false } && state.Job is null)
