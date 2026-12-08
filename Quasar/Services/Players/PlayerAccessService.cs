@@ -44,10 +44,8 @@ public sealed class PlayerAccessService(PlayerAccessCatalog catalog, QuasarPlaye
     {
         if (!membership.Known || membership.ExpiresAt <= DateTimeOffset.UtcNow)
             return Denied(steamId, "Discord membership could not be verified. Try again shortly.", false);
-        if (!membership.Member)
-            return Denied(steamId, string.IsNullOrWhiteSpace(guildName) ? "Join the server's Discord guild." : $"Join the {guildName} Discord server.");
-        if (policy.RequiredRoles.Count != 0 && !policy.RequiredRoles.Intersect(membership.Roles).Any())
-            return Denied(steamId, MissingRoleReason(policy.RequiredRoles, roleName, guildName));
+        if (MembershipBlocker(policy, membership, roleName, guildName) is { } blocked)
+            return Denied(steamId, blocked);
         if (!authorized)
             return Denied(steamId, NotAuthorizedReason);
         return new(new()
@@ -57,6 +55,26 @@ public sealed class PlayerAccessService(PlayerAccessCatalog catalog, QuasarPlaye
             Promotion = policy.Promotions.Where(p => membership.Roles.Contains(p.RoleId)).Select(p => p.Level).DefaultIfEmpty(0).Max(),
             ExpiresAt = membership.ExpiresAt,
         }, "Authorized");
+    }
+
+    /// <summary>Why Discord definitely keeps this member out of the policy: not in the guild, or without a required
+    /// role. Null when the member qualifies or the membership is not known, which is never treated as a denial here.</summary>
+    internal static string? MembershipBlocker(PlayerAccessPolicy policy, DiscordPlayerMembership membership,
+        Func<ulong, string?>? roleName = null, string? guildName = null)
+    {
+        if (!membership.Known || membership.ExpiresAt <= DateTimeOffset.UtcNow) return null;
+        if (!membership.Member)
+            return string.IsNullOrWhiteSpace(guildName) ? "Join the server's Discord guild." : $"Join the {guildName} Discord server.";
+        return policy.RequiredRoles.Count != 0 && !policy.RequiredRoles.Intersect(membership.Roles).Any()
+            ? MissingRoleReason(policy.RequiredRoles, roleName, guildName) : null;
+    }
+
+    /// <summary><see cref="MembershipBlocker"/> for a Discord user, checked before they are sent to verify accounts.</summary>
+    internal async Task<string?> DiscordBlockerAsync(PlayerAccessPolicy policy, ulong discordUser, CancellationToken token)
+    {
+        var membership = await discord.GetAsync(policy.GuildId, discordUser, token);
+        var guild = DiscordContext.GetGuild(policy.GuildId);
+        return MembershipBlocker(policy, membership, id => guild?.Roles?.FirstOrDefault(r => r.Id == id)?.Name, guild?.Name);
     }
 
     internal static string MissingRoleReason(IEnumerable<ulong> required, Func<ulong, string?>? roleName, string? guildName)
