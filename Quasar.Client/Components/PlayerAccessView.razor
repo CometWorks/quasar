@@ -65,9 +65,9 @@
                 <QuasarTextField Multiline Lines="4" @bind-Value="_policy.Instructions" Label="Player instructions" MaxLength="5000" />
                 <div class="quasar-stack" @key="_policy">
                     <DiscordRolePicker Label="Required Discord roles" Roles="_guildRoles" @bind-Value="_policy.RequiredRoles" Disabled="_busy"
-                                      Help="Any selected role grants access. Leave empty to allow every member of the bot's Discord server." />
+                                      Help="Any selected role grants access, as do the priority and promotion roles below. Leave empty to allow every member of the bot's Discord server." />
                     <DiscordRolePicker Label="Priority Discord roles" Roles="_guildRoles" @bind-Value="_policy.PriorityRoles" Disabled="_busy"
-                                      Help="Selected roles bypass the normal player cap without kicking players or creating a queue." />
+                                      Help="Selected roles grant access and bypass the normal player cap without kicking players or creating a queue." />
                 </div>
                 <QuasarTextField Multiline Lines="3" @bind-Value="_allowedSteam" Label="Explicit Steam allowlist" Hint="SteamID64 values separated by commas or newlines. These accounts can pass the whitelist without Discord. Keep a recovery administrator here." />
                 <h4 class="quasar-text quasar-type-subtitle2">Promotion roles</h4>

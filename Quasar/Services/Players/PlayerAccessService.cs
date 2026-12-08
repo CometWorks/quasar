@@ -65,9 +65,14 @@ public sealed class PlayerAccessService(PlayerAccessCatalog catalog, QuasarPlaye
         if (!membership.Known || membership.ExpiresAt <= DateTimeOffset.UtcNow) return null;
         if (!membership.Member)
             return string.IsNullOrWhiteSpace(guildName) ? "Join the server's Discord guild." : $"Join the {guildName} Discord server.";
-        return policy.RequiredRoles.Count != 0 && !policy.RequiredRoles.Intersect(membership.Roles).Any()
-            ? MissingRoleReason(policy.RequiredRoles, roleName, guildName) : null;
+        return HasAccessRole(policy, membership.Roles) ? null : MissingRoleReason(policy.RequiredRoles, roleName, guildName);
     }
+
+    /// <summary>True when no role is required, or the member has a required role. Priority and promotion roles
+    /// grant access too, since they rank above the roles that only admit a player.</summary>
+    internal static bool HasAccessRole(PlayerAccessPolicy policy, IEnumerable<ulong> roles) =>
+        policy.RequiredRoles.Count == 0
+        || policy.RequiredRoles.Concat(policy.PriorityRoles).Concat(policy.Promotions.Select(p => p.RoleId)).Intersect(roles).Any();
 
     /// <summary><see cref="MembershipBlocker"/> for a Discord user, checked before they are sent to verify accounts.</summary>
     internal async Task<string?> DiscordBlockerAsync(PlayerAccessPolicy policy, ulong discordUser, CancellationToken token)
@@ -93,7 +98,7 @@ public sealed class PlayerAccessService(PlayerAccessCatalog catalog, QuasarPlaye
     internal async Task AuthorizeAsync(PlayerAccessPolicy policy, QuasarPlayerLink link, CancellationToken token)
     {
         var member = await discord.GetAsync(policy.GuildId, ulong.Parse(link.DiscordUserId, CultureInfo.InvariantCulture), token);
-        if (!member.Known || !member.Member || policy.RequiredRoles.Count != 0 && !member.Roles.Intersect(policy.RequiredRoles).Any())
+        if (!member.Known || !member.Member || !HasAccessRole(policy, member.Roles))
             throw new InvalidOperationException("Discord membership and required access roles must be verified first.");
         await catalog.AuthorizeAsync(policy, link.AuthenticationId!, token);
     }
