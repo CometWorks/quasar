@@ -10,7 +10,7 @@ namespace Quasar.Services.Plugins;
 internal static partial class QuasarClusterDetailOperations
 {
     internal sealed record MaintenanceInput(string UniqueName, string? ArtifactId = null, Guid SnapshotId = default,
-        string[]? Dirty = null, string? Revision = null, Guid? UpdateId = null);
+        string[]? Dirty = null, string? Revision = null, Guid? UpdateId = null, bool RefreshRelease = false);
     private static readonly JsonSerializerOptions MaintenanceJson = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
     internal static void AddQuasarClusterMaintenance(this IServiceCollection services)
@@ -22,7 +22,10 @@ internal static partial class QuasarClusterDetailOperations
             // A completed submission has already persisted the workflow it started.
             var job = string.IsNullOrWhiteSpace(input.UniqueName) ? null : sp.GetRequiredService<ClusterMaintenanceJobs>().Get(input.UniqueName);
             var cluster = Cluster(caller, input.UniqueName);
-            var latest = sp.GetRequiredService<ClusterReleaseMonitor>().GetSnapshot().Release;
+            var monitor = sp.GetRequiredService<ClusterReleaseMonitor>();
+            // The periodic check runs every 15 minutes; a page visit asks for a fresh one, picked up by the next poll.
+            if (input.RefreshRelease) monitor.RefreshIfStale(TimeSpan.FromMinutes(1));
+            var latest = monitor.GetSnapshot().Release;
             var state = new ClusterMaintenance(cluster.ActiveDeployment?.Revision, ClusterReleaseMonitor.IsOnLatestRelease(cluster, latest), latest?.Version,
                 cluster.Preparation is not null, cluster.PackageSelection is not null, cluster.DependencyManifestSha256 is not null, cluster.ConfigProfileId,
                 cluster.PreparedDeployment is {} prepared ? JsonSerializer.Serialize(prepared, MaintenanceJson) : null, cluster.HasPreparedUpdate,
@@ -31,7 +34,7 @@ internal static partial class QuasarClusterDetailOperations
                 await MayEditConfigs(caller), cluster.QueuedContentUpdates?.Items.Select(i => new MaintenanceContent(i.Name, i.Kind, i.TargetVersion)).ToArray(),
                 cluster.Update is {} update ? UpdateStatus(cluster, update) : null,
                 sp.GetRequiredService<ClusterBackupService>().List(cluster.UniqueName).Select(b => new MaintenanceBackup(b.SnapshotId, b.CreatedAt, b.Consistency.ToString(), b.Online)).ToArray(),
-                job);
+                job, latest is not null && !ClusterReleaseMonitor.IsUpdateAvailable(cluster, latest));
             return MaintenanceRead(state);
         }, Read with { Description = "Returns deployment state and latest maintenance job progress." });
         services.AddQuasarRead<MaintenanceInput>(Plugin, "cluster.maintenance.preparation", Manage, (caller, input, _) =>

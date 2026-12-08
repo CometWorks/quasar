@@ -15,6 +15,22 @@ public sealed class ClusterReleaseMonitor(ClusterCatalog catalog, ClusterPackage
 
     public ClusterReleaseSnapshot GetSnapshot() => Volatile.Read(ref _snapshot);
 
+    private int _refreshing;
+
+    /// <summary>Starts a background release check when the last one is older than <paramref name="maxAge"/>, so a
+    /// page visit sees a newly published release without waiting for the periodic check. Never blocks the caller.</summary>
+    public void RefreshIfStale(TimeSpan maxAge)
+    {
+        if (GetSnapshot().LastCheckedUtc is { } checkedAt && DateTimeOffset.UtcNow - checkedAt < maxAge) return;
+        if (Interlocked.Exchange(ref _refreshing, 1) == 1) return;
+        _ = Task.Run(async () =>
+        {
+            try { await CheckNowAsync(); }
+            catch (Exception error) { logger.LogWarning(error, "On-demand cluster release check failed."); }
+            finally { Volatile.Write(ref _refreshing, 0); }
+        });
+    }
+
     public static bool IsUpdateAvailable(ClusterDefinition cluster, ClusterPackageRelease? release) =>
         cluster.PackageSelection is { } selection && release is not null
         && (selection.Version != release.Version || !selection.Sha256.Equals(release.Sha256, StringComparison.OrdinalIgnoreCase));
