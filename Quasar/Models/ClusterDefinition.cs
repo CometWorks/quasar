@@ -136,6 +136,9 @@ public sealed record ClusterActiveRevision(string Revision, ClusterHostRevision[
     string? PackageVersion = null)
 {
     public ClusterDeploymentProvenance? Provenance { get; init; }
+    /// <summary>Hash of the configuration profile this deployment was staged from; null when unknown (a deployment
+    /// from before it was recorded, or from guided setup).</summary>
+    public string? ProfileSha256 { get; init; }
 }
 public sealed record ClusterDeploymentProvenance(ClusterPackageSelection PackageSelection,
     string DependencyManifestSha256, Quasar.Services.ClusterPreparationRequest Preparation);

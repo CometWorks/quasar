@@ -10,7 +10,7 @@ namespace Quasar.Services.Plugins;
 internal static partial class QuasarClusterDetailOperations
 {
     internal sealed record MaintenanceInput(string UniqueName, string? ArtifactId = null, Guid SnapshotId = default,
-        string[]? Dirty = null, string? Revision = null, Guid? UpdateId = null, bool RefreshRelease = false);
+        string[]? Dirty = null, string? Revision = null, Guid? UpdateId = null, bool RefreshRelease = false, string? ProfileId = null);
     private static readonly JsonSerializerOptions MaintenanceJson = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
     internal static void AddQuasarClusterMaintenance(this IServiceCollection services)
@@ -26,15 +26,20 @@ internal static partial class QuasarClusterDetailOperations
             // The periodic check runs every 15 minutes; a page visit asks for a fresh one, picked up by the next poll.
             if (input.RefreshRelease) monitor.RefreshIfStale(TimeSpan.FromMinutes(1));
             var latest = monitor.GetSnapshot().Release;
+            var profiles = sp.GetRequiredService<QuasarConfigProfileCatalog>();
+            var profile = string.IsNullOrEmpty(cluster.ConfigProfileId) ? null : profiles.GetProfile(cluster.ConfigProfileId);
+            var (profileChanged, profileStaged) = ProfileState(cluster, profile);
+            bool mayEdit = await MayEditConfigs(caller);
             var state = new ClusterMaintenance(cluster.ActiveDeployment?.Revision, ClusterReleaseMonitor.IsOnLatestRelease(cluster, latest), latest?.Version,
                 cluster.Preparation is not null, cluster.PackageSelection is not null, cluster.DependencyManifestSha256 is not null, cluster.ConfigProfileId,
                 cluster.PreparedDeployment is {} prepared ? JsonSerializer.Serialize(prepared, MaintenanceJson) : null, cluster.HasPreparedUpdate,
                 cluster.GoalState == DedicatedServerGoalState.Off, cluster.Gateway is not null, cluster.IsProvenStopped(),
                 cluster.PendingDeploymentHash is not null || cluster.PendingRestoreHash is not null, cluster.PreviousDeployment is not null,
-                await MayEditConfigs(caller), cluster.QueuedContentUpdates?.Items.Select(i => new MaintenanceContent(i.Name, i.Kind, i.TargetVersion)).ToArray(),
+                mayEdit, cluster.QueuedContentUpdates?.Items.Select(i => new MaintenanceContent(i.Name, i.Kind, i.TargetVersion)).ToArray(),
                 cluster.Update is {} update ? UpdateStatus(cluster, update) : null,
                 sp.GetRequiredService<ClusterBackupService>().List(cluster.UniqueName).Select(b => new MaintenanceBackup(b.SnapshotId, b.CreatedAt, b.Consistency.ToString(), b.Online)).ToArray(),
-                job, latest is not null && !ClusterReleaseMonitor.IsUpdateAvailable(cluster, latest));
+                job, latest is not null && !ClusterReleaseMonitor.IsUpdateAvailable(cluster, latest), profileChanged, profileStaged,
+                mayEdit ? ProfileChoices(profiles, cluster) : null, cluster.PreparedProfile?.ProfileId);
             return MaintenanceRead(state);
         }, Read with { Description = "Returns deployment state and latest maintenance job progress." });
         services.AddQuasarRead<MaintenanceInput>(Plugin, "cluster.maintenance.preparation", Manage, (caller, input, _) =>
@@ -67,6 +72,22 @@ internal static partial class QuasarClusterDetailOperations
                 }, Change with { Description = $"Starts the {action} maintenance job on the selected cluster and returns its status." });
         }
     }
+
+    /// <summary>The profiles a cluster can stage: cluster profiles, and its active and pending ones.</summary>
+    internal static ClusterProfileChoice[] ProfileChoices(QuasarConfigProfileCatalog profiles, ClusterDefinition cluster) =>
+        profiles.GetProfiles().Where(p => p.ClusterProfile || p.ConfigProfileId == cluster.ConfigProfileId
+                || p.ConfigProfileId == cluster.PreparedProfile?.ProfileId)
+            .Select(p => new ClusterProfileChoice(p.ConfigProfileId, p.Name, QuasarDefaultPlugins.Pending(p).Select(d => d.DisplayName).ToArray()))
+            .ToArray();
+
+    /// <summary>Whether the cluster's profile differs from the one its running deployment was staged from (null when
+    /// that is not recorded), and whether the prepared update already carries the current profile.</summary>
+    internal static (bool? Changed, bool Staged) ProfileState(ClusterDefinition cluster, QuasarConfigProfile? profile) => (
+        profile is not null && cluster.ActiveDeployment?.ProfileSha256 is { } deployed
+            ? !ClusterUpdatePreparationService.MatchesPreparedProfile(profile, deployed) : null,
+        profile is not null && cluster.PreparedProfile is { ProfileSha256: { } staged } prepared
+            && prepared.DeploymentRevision == cluster.PreparedDeployment?.Revision
+            && ClusterUpdatePreparationService.MatchesPreparedProfile(profile, staged));
 
     internal static MaintenanceUpdate UpdateStatus(ClusterDefinition cluster, ClusterUpdate update)
     {
@@ -152,7 +173,11 @@ internal static partial class QuasarClusterDetailOperations
                 break;
             case "stage-latest": result = await preparation.StageLatestReleaseAsync(name, actor, token, progress, mayEdit); break;
             case "stage-selected": result = await preparation.PrepareAsync(name, actor, token, progress, mayEdit); break;
-            case "stage-content": result = await preparation.StageProfileSelectionAsync(name, cluster.ConfigProfileId, actor, token, progress); break;
+            case "stage-content":
+                // The profile chosen on the Maintenance tab; queued content alone stages the cluster's own.
+                result = await preparation.StageProfileSelectionAsync(name,
+                    string.IsNullOrWhiteSpace(input.ProfileId) ? cluster.ConfigProfileId : input.ProfileId, actor, token, progress);
+                break;
             case "clear-content":
                 OperationStageProgress.Report(progress, 1, 1, "Removing queued content changes…");
                 await services.GetRequiredService<ClusterCatalog>().ClearQueuedContentUpdatesAsync(name, token); return null;

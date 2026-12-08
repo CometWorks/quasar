@@ -40,6 +40,54 @@
                 }
             </div>
         }
+        @if (Current.ActiveRevision is not null && !Updating && Current.MayEditConfigs)
+        {
+            <div class="quasar-layout quasar-gap-2">
+                <h2 class="quasar-text quasar-type-h6">Configuration profile</h2>
+                @if (string.IsNullOrEmpty(Current.ConfigProfile))
+                {
+                    <QuasarInlineNotice Severity="QuasarSeverity.Warning" Variant="QuasarInlineNoticeVariant.Text">The restored world has no matching saved profile because that profile changed after its deployment. Choose a profile and stage it before the next update.</QuasarInlineNotice>
+                }
+                <label class="quasar-field"><span>Configuration profile</span><select @bind="SelectedProfile" disabled="@_busy">
+                    @foreach (var profile in Current.Profiles ?? [])
+                    {
+                        <option value="@profile.ConfigProfileId">@profile.Name</option>
+                    }
+                </select><small>A different profile takes effect when the staged update is applied.</small></label>
+                @if (SelectedProfile == Current.ConfigProfile)
+                {
+                    <p class="quasar-text quasar-type-body1">@(Current.ProfileStaged ? "The pending update carries the current profile."
+                        : Current.ProfileChanged switch
+                        {
+                            true => "The configuration profile changed since the running deployment was staged.",
+                            false => "The running deployment uses the current configuration profile.",
+                            null => "Quasar has no record of the profile version the running deployment uses. Stage the profile to deploy any changes made to it.",
+                        })</p>
+                }
+                else if (Current.PendingProfile == SelectedProfile)
+                {
+                    <p class="quasar-text quasar-type-body1">The pending update switches the cluster to this profile.</p>
+                }
+                @if ((Current.Profiles ?? []).FirstOrDefault(p => p.ConfigProfileId == SelectedProfile) is { MissingDefaults.Length: > 0 } selectedProfile)
+                {
+                    var missingDefaults = selectedProfile.MissingDefaults;
+                    <QuasarInlineNotice Severity="QuasarSeverity.Info" Variant="QuasarInlineNoticeVariant.Text">
+                        Quasar enables @string.Join(" and ", missingDefaults) on new clusters, and profile @selectedProfile.Name doesn't have @(missingDefaults.Length == 1 ? "it" : "them"). Adding saves the profile with the MagnetarHub @(missingDefaults.Length == 1 ? "plugin" : "plugins") and default settings; stage the profile changes afterwards to deploy @(missingDefaults.Length == 1 ? "it" : "them"). Other servers and clusters that use this profile get @(missingDefaults.Length == 1 ? "it" : "them") at their next restart or profile update.
+                    </QuasarInlineNotice>
+                    <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-gap-1">
+                        <QuasarButton Tone="QuasarTone.Primary" Disabled="@_busy" OnClick="@(() => OfferDefaultPluginsAsync(true))">Add to profile</QuasarButton>
+                        <QuasarButton Disabled="@_busy" OnClick="@(() => OfferDefaultPluginsAsync(false))">Don't offer again</QuasarButton>
+                    </div>
+                }
+                <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-gap-1">
+                    <QuasarButton OnClick="StageProfileAsync" StartIcon="@QuasarIcons.SystemUpdateAlt"
+                                  Variant="@(Current.ProfileChanged == true && !Current.ProfileStaged || SelectedProfile != Current.ConfigProfile ? QuasarVariant.Filled : QuasarVariant.Outlined)"
+                                  Tone="QuasarTone.Primary" Disabled="@(_busy || UpdateLocked || !Current.HasPreparation || string.IsNullOrEmpty(SelectedProfile))">Stage profile changes</QuasarButton>
+                    <a class="quasar-button quasar-tone-primary" href="configs">Manage configuration profiles</a>
+                </div>
+                <span class="quasar-text quasar-type-caption">Quasar prepares the profile's world settings, administrators, mods, plugins and plugin configuration on every host machine, together with any staged release and queued content. The cluster stays online until you apply the update.</span>
+            </div>
+        }
         @if (!Updating && (Current.Prepared || Current.Queued is not null))
         {
             <section class="quasar-panel quasar-pa-4">
@@ -280,6 +328,28 @@ else if (_readError is not null)
     private Task PrepareSelectedAsync() => RunAsync("stage-selected");
     private Task PrepareLatestUpdateAsync() => RunAsync("stage-latest");
     private Task StageQueuedContentAsync() => RunAsync("stage-content");
+    private string? _selectedProfile;
+    // The pending profile, else the active one, until the administrator chooses another.
+    private string SelectedProfile
+    {
+        get => _selectedProfile ?? Current?.PendingProfile ?? Current?.ConfigProfile ?? "";
+        set => _selectedProfile = value;
+    }
+    private Task StageProfileAsync() => RunAsync("stage-content", new { uniqueName = UniqueName, profileId = SelectedProfile });
+    private async Task OfferDefaultPluginsAsync(bool enable)
+    {
+        if (_busy) return;
+        _sending = true;
+        _message = null;
+        try
+        {
+            await Sdk.RequestAsync<bool>("cluster.settings.defaults",
+                ClusterPanelRequest.For(UniqueName, new ClusterDefaultOffer(SelectedProfile, enable)), _stop.Token);
+        }
+        catch (JSException error) { _message = error.Message; }
+        finally { _sending = false; }
+        await RefreshAsync();
+    }
     private Task ClearQueuedContentAsync() => RunAsync("clear-content");
     private Task RollbackAsync() => RunAsync("rollback");
     private Task AbandonUpdateAsync() => RunAsync("abandon", new { UniqueName, updateId = Current?.Update?.Id });
