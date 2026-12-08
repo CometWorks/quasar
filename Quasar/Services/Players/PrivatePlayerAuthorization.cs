@@ -161,8 +161,9 @@ internal sealed class PrivatePlayerAuthorization(SharedAccountVerification verif
             return "Player authentication is not available for this server. Ask an administrator to configure it.";
         if (!IsConfiguredGuild(policy.GuildId))
             return "This server's Discord bot is not configured. Ask an administrator to check Quasar's Discord settings.";
-        if ((await access.EvaluateAsync(policy, steamId, token)).Grant.Allowed)
-            return "You are already authorized for this server.";
+        var decision = await access.EvaluateAsync(policy, steamId, token);
+        if (LinkedAnswer(decision, links.FindBySteamId(steamId) is { Authenticated: true }) is { } answer)
+            return answer;
         var guildName = DiscordContext.GetGuild(policy.GuildId)?.Name ?? "Discord";
         try
         {
@@ -181,6 +182,15 @@ internal sealed class PrivatePlayerAuthorization(SharedAccountVerification verif
             return $"Your accounts are linked, but access was not granted: {reason} Then type !authorize again.";
         }
     }
+
+    /// <summary>The answer to !authorize without a browser sign-in, or null when the player has to sign in. A player
+    /// with access is told so. A linked player is told why access is refused (Discord roles, membership or a
+    /// membership that could not be checked), since signing in again cannot change that; only a linked player who has
+    /// yet to review this server's instructions signs in.</summary>
+    internal static string? LinkedAnswer(PlayerAccessDecision decision, bool linked) =>
+        decision.Grant.Allowed ? "You are already authorized for this server."
+        : !linked || decision.Reason == PlayerAccessService.NotAuthorizedReason ? null
+        : $"Your accounts are already linked, but access was not granted: {decision.Reason} Then type !authorize again.";
 
     /// <summary>Proves the accounts in the browser, links them and hands the link to <paramref name="grant"/> with the
     /// targets whose policy is unchanged since the player saw it; otherwise returns why it stopped.</summary>
