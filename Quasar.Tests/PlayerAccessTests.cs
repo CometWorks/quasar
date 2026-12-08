@@ -194,7 +194,13 @@ public sealed class PlayerAccessTests : IDisposable
         Assert.True(removed.Grant.Allowed);
         Assert.Equal(1, removed.Grant.Promotion);
         Assert.False(removed.Grant.Priority);
-        Assert.False(PlayerAccessService.Resolve(policy, Steam, membership with { Roles = [30] }, true).Grant.Allowed);
+        // A priority or promotion role admits the player on its own; it ranks above the required roles.
+        var priority = PlayerAccessService.Resolve(policy, Steam, membership with { Roles = [30] }, true);
+        Assert.True(priority.Grant.Allowed);
+        Assert.True(priority.Grant.Priority);
+        Assert.Equal(4, priority.Grant.Promotion);
+        Assert.True(PlayerAccessService.Resolve(new PlayerAccessPolicy { RequiredRoles = [10], Promotions = [new(30, 4)] }, Steam, membership with { Roles = [30] }, true).Grant.Allowed);
+        Assert.False(PlayerAccessService.Resolve(policy, Steam, membership with { Roles = [50] }, true).Grant.Allowed);
         var unavailable = PlayerAccessService.Resolve(policy, Steam, membership with { Known = false }, true);
         Assert.False(unavailable.Grant.Allowed);
         Assert.False(unavailable.Grant.Confirmed);
