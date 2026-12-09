@@ -51,8 +51,11 @@ internal sealed record RunningServer(
                     state = (int)DedicatedServerProcessState.Running, startedAtUtc = DateTimeOffset.UtcNow.AddHours(-2) } },
             }));
             var coordinator = new ServerRestoreCoordinator();
+            var options = new WebServiceOptions();
+            var preparer = new DedicatedServerRuntimePreparer(NullLogger<DedicatedServerRuntimePreparer>.Instance,
+                options, null!, null!, null!, null!, null!, null!);
             using var supervisor = new DedicatedServerSupervisor(catalog, new(null!, null!, null!, null!),
-                null!, null!, null!, new WebServiceOptions(), coordinator,
+                preparer, null!, null!, options, coordinator,
                 NullLogger<DedicatedServerSupervisor>.Instance, lifetime: lifetime);
             var server = new RunningServer(supervisor, catalog, coordinator, child, lifetime);
             server.Invoke("SyncDefinitions");
@@ -86,6 +89,15 @@ internal sealed record RunningServer(
 
     public Task ReconcileAsync() =>
         ((Task)Invoke("ReconcileAsync", CancellationToken.None)!).WaitAsync(TimeSpan.FromSeconds(5));
+
+    /// <summary>Catalog writes no longer start a reconcile pass; the test runs each one itself.</summary>
+    public void DetachCatalogReconcile() => Catalog.Changed -= typeof(DedicatedServerSupervisor)
+        .GetMethod("HandleCatalogChanged", BindingFlags.NonPublic | BindingFlags.Instance)!
+        .CreateDelegate<Action>(Supervisor);
+
+    public Task RestartAsync(DedicatedServerRestartCause cause) =>
+        ((Task)Invoke("RestartServerAsync", "live", cause, "test", CancellationToken.None)!)
+            .WaitAsync(TimeSpan.FromSeconds(60));
 
     public DedicatedServerDefinition Definition => (DedicatedServerDefinition)Get("Definition")!;
 

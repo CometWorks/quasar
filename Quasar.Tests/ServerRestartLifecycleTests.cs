@@ -35,4 +35,22 @@ public sealed class ServerRestartLifecycleTests
         definition.RestartDelaySeconds = 0;
         definition.MaxRestartAttempts = 3;
     });
+
+    // SE-2356: reconcile decides a health, uptime or scheduled restart and runs it after the
+    // other actions of its pass. The restart wrote goal On from the definition it had read,
+    // so an admin's Off in between was lost and the server came back.
+    [Fact]
+    public Task AutomaticRestartKeepsAGoalSetOffAfterItWasQueued() => RunningServer.Run(async server =>
+    {
+        server.DetachCatalogReconcile();
+        await server.Catalog.SetGoalStateAsync("live", DedicatedServerGoalState.Off);
+        server.Invoke("SyncDefinitions");
+
+        await server.RestartAsync(DedicatedServerRestartCause.HealthPolicy);
+        Assert.Equal(DedicatedServerGoalState.Off, server.Catalog.GetServer("live")!.GoalState);
+
+        // The pass then waits up to 30 s for the stop, which has no agent to deliver it.
+        _ = server.Invoke("ReconcileAsync", CancellationToken.None);
+        await RunningServer.WaitUntilAsync(() => server.Snapshot().State == DedicatedServerProcessState.Stopping);
+    });
 }

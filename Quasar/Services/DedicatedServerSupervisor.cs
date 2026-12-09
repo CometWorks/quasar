@@ -624,11 +624,7 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
             throw new InvalidOperationException($"Unknown Quasar server '{uniqueName}'.");
 
         if (definition.GoalState != DedicatedServerGoalState.On || !definition.AutoStart)
-        {
-            definition.GoalState = DedicatedServerGoalState.On;
-            definition.AutoStart = true;
-            await _catalog.UpsertAsync(definition, cancellationToken);
-        }
+            await _catalog.SetGoalStateAsync(uniqueName, DedicatedServerGoalState.On, cancellationToken);
 
         var changed = false;
         var startNow = false;
@@ -681,12 +677,16 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
         if (definition is null)
             throw new InvalidOperationException($"Unknown Quasar server '{uniqueName}'.");
 
+        var manual = cause == DedicatedServerRestartCause.Manual;
         lock (_sync)
         {
             if (_states.TryGetValue(uniqueName, out var state) &&
-                state.State is DedicatedServerProcessState.Starting
+                (state.State is DedicatedServerProcessState.Starting
                     or DedicatedServerProcessState.Stopping
-                    or DedicatedServerProcessState.Restarting)
+                    or DedicatedServerProcessState.Restarting ||
+                // Reconcile queues an automatic restart and runs it after the pass's other
+                // actions. An admin may have set the goal Off meanwhile (SE-2356).
+                !manual && state.Definition.GoalState != DedicatedServerGoalState.On))
             {
                 return;
             }
@@ -703,20 +703,23 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
                 agentDeployment.BundledSha256,
                 string.IsNullOrWhiteSpace(agentDeployment.DeployedSha256) ? "missing" : agentDeployment.DeployedSha256);
         }
-        definition.GoalState = DedicatedServerGoalState.On;
-        definition.AutoStart = true;
-        await _catalog.UpsertAsync(definition, cancellationToken);
+        // Only the admin's restart turns the goal On. Writing the whole definition back would
+        // also undo edits saved since it was read (SE-2356).
+        if (manual)
+            await _catalog.SetGoalStateAsync(uniqueName, DedicatedServerGoalState.On, cancellationToken);
 
         var agentLifecycleMessage = cause == DedicatedServerRestartCause.HealthPolicy
             ? $"Quasar health policy requested a restart: {reason}"
             : string.Empty;
         await StopServerAsync(uniqueName, StopWaitBeforeReturn, agentLifecycleMessage, cancellationToken);
 
-        var oldProcessStillRunning = false;
+        var startNow = false;
         lock (_sync)
         {
+            // A goal set Off during the stop wins, as in the exit handler's relaunch.
             if (_states.TryGetValue(uniqueName, out var state) &&
-                state.LastRestart?.Outcome == DedicatedServerRestartOutcome.Pending)
+                state.LastRestart?.Outcome == DedicatedServerRestartOutcome.Pending &&
+                state.Definition.GoalState == DedicatedServerGoalState.On)
             {
                 state.StopRequested = false;
                 state.IsRestartPending = true;
@@ -724,15 +727,15 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
                 state.State = DedicatedServerProcessState.Restarting;
                 // The exit handler hasn't taken the old process yet. It relaunches the
                 // server when that process exits, so starting here would run two copies.
-                oldProcessStillRunning = state.Process is not null;
-                state.LastMessage = oldProcessStillRunning
-                    ? BuildRestartMessage(state.LastRestart) + " Waiting for the server to save and exit."
-                    : BuildRestartMessage(state.LastRestart);
+                startNow = state.Process is null;
+                state.LastMessage = startNow
+                    ? BuildRestartMessage(state.LastRestart)
+                    : BuildRestartMessage(state.LastRestart) + " Waiting for the server to save and exit.";
             }
         }
 
         NotifyChanged();
-        if (!oldProcessStillRunning)
+        if (startNow)
             await StartServerAsync(uniqueName, cancellationToken);
     }
 

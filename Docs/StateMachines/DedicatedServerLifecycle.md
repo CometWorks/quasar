@@ -218,6 +218,11 @@ confirmations as the card buttons. See [Cluster Lifecycle](ClusterLifecycle.md#t
   Quasar Agent `!restart [seconds]` command. Agent-requested restart is tracked
   as `Restarting` after the chat countdown and before the process exits; the
   subsequent clean exit is relaunched without consuming crash-restart budget.
+- Reconcile runs a planned restart after the other actions of its pass. The
+  restart re-reads the goal then and gives up when it is `Off`; it never writes
+  the goal. Only the admin's Restart and the in-game `!restart` set it `On`. A
+  goal set `Off` while the restart waits for the old process to stop cancels
+  the relaunch (SE-2356).
 - Every restart records its cause, human-readable reason, request time,
   completion time, and outcome (`Pending`, `Recovered`, or `Failed`). The latest
   record is persisted with supervisor runtime state and appears in both

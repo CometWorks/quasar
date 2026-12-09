@@ -2,7 +2,6 @@
 Fixed.cfg                QuasarLifecycle.tla pass                       ci
 FixedLive.cfg            QuasarLifecycle.tla pass                       ci
 Main.cfg                 QuasarLifecycle.tla pass                       ci
-MainGoalOverwritten.cfg  QuasarLifecycle.tla violates:GoalKept          ci
 MainBackupLiveWorld.cfg  QuasarLifecycle.tla violates:BackupReadsQuiet  ci
 MainTornRestore.cfg      QuasarLifecycle.tla violates:NoRunOnTornWorld  ci
 MainOrphan.cfg           QuasarLifecycle.tla violates:OneProcess        ci

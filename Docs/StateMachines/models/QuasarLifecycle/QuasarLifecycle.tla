@@ -20,7 +20,6 @@ CONSTANTS
     RestartOnCrash,     \* the server definition's RestartOnCrash
     HasSnapshot,        \* the world has a game-made Backup snapshot to archive
     OtherServerRuns,    \* another server runs from the shared Dedicated Server install
-    FixRestartKeepsGoal,\* SE-2356: an automatic restart does not write the goal
     FixBackupQuiet,     \* SE-2357: no archive of the live world folder of an active server
     FixRestoreMarker,   \* SE-2358: an interrupted restore is remembered and blocks the start
     FixLaunchIntent,    \* SE-2359: no Quasar crash between a launch and its saved pid
@@ -283,25 +282,25 @@ RcDecideRestart ==
 
 \* ---- automatic restart (RestartServerAsync) --------------------------------
 
+\* An automatic restart re-reads the goal under the lock and never writes it (SE-2356)
 RestartExec ==
     /\ qUp /\ queuedRestart
     /\ queuedRestart' = FALSE
-    /\ IF st \in {"Starting", "Stopping", "Restarting"} \/ (FixRestartKeepsGoal /\ goal = "Off")
-       THEN UNCHANGED <<goal, st, stopReq, restartPending, watch, delivered, restartRec,
+    /\ IF st \in {"Starting", "Stopping", "Restarting"} \/ goal = "Off"
+       THEN UNCHANGED <<st, stopReq, restartPending, watch, delivered, restartRec,
                         restartOf, restartStage>>
        ELSE /\ restartRec' = TRUE /\ restartOf' = proc
-            \* definition.GoalState = On; _catalog.UpsertAsync(definition)
-            /\ goal' = IF FixRestartKeepsGoal THEN goal ELSE "On"
             /\ Stop
             /\ restartStage' = "stopping"
-    /\ UNCHANGED <<pidFile, world, marker, os, proc, startInProgress, relaunch, conn, stopSent,
-                   hist, cnt, qUp, gate, persistDue>>
+    /\ UNCHANGED <<dur, os, proc, startInProgress, relaunch, conn, stopSent, hist, cnt, qUp, gate,
+                   persistDue>>
 
-\* After StopServerAsync returned: the process exited, or StopWaitBeforeReturn passed
+\* After StopServerAsync returned: the process exited, or StopWaitBeforeReturn passed.
+\* A goal set Off during the stop wins.
 RestartAfterStop ==
     /\ qUp /\ restartStage = "stopping"
     /\ restartStage' = "none"
-    /\ IF ~restartRec
+    /\ IF ~restartRec \/ goal = "Off"
        THEN UNCHANGED <<st, restartPending, stopReq, startInProgress>>
        ELSE IF proc # 0
        THEN \* old process still there: its exit handler relaunches

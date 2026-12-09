@@ -72,7 +72,7 @@ this model unless noted):
 | `ProcCrash` | Process dies with a non-zero code, at any time, also during a stop | |
 | `HandleProcessExited`, `Relaunch` | Exit handling and its delayed restart | `HandleProcessExitedAsync` |
 | `RcStoppingDone`, `RcRestartCancelled`, `RcOnline`, `RcStart`, `RcStop`, `RcDecideRestart` | Branches of one reconcile pass | `ReconcileAsync` |
-| `RestartExec`, `RestartAfterStop` | Automatic restart: goal write and stop, then the start or the wait for the old process | `RestartServerAsync` |
+| `RestartExec`, `RestartAfterStop` | Automatic restart: give up when the goal is Off, else stop; then the start (goal still On) or the wait for the old process | `RestartServerAsync` |
 | `SetGoal`, `Kill`, `ClearErrorStatus` | Operator | `SetGoalStateAsync`, `KillServerAsync`, `ClearErrorStatusAsync` |
 | `BackupLatest`, `BackupStopBegin`, `BackupSaved`, `BackupStopWaitDone`, `BackupStopTimeout`, `BackupDone` | World backup: latest save, or stop and back up | `WriteWorldBackupFileAsync`, `ResolveWorldSnapshotSource` |
 | `RestoreClaim`, `RestoreRecheck`, `RestoreDone` | World restore: claim the slot, re-check, overwrite in place | `TryBeginServerRestore`, `RestoreWorldEntries` |
@@ -111,7 +111,8 @@ SE-2324 (Quasar and cluster integration) builds on these names in `QuasarLifecyc
 - A game-made `Backup` snapshot is taken as safe to read at any time. Not checked against the game.
 - An adopted process is `Running` at once.
 - Config profile changes have no lifecycle gate: restart-required changes are read at the next
-  launch. They enter only through SE-2356 (a whole-definition write from a stale copy).
+  launch. They entered the model only through SE-2356 (a whole-definition write from a stale
+  copy), which is fixed.
 - Pid reuse by the operating system is ignored.
 
 ## Properties
@@ -145,7 +146,6 @@ running. sirius, 8 workers, 2026-12-05.
 | `FixedLive.cfg` | all fixes | L1, L2 hold | 145,638 | 5 s |
 | `FixedNoCrashRestart.cfg`, `FixedLiveNoCrashRestart.cfg` | all fixes, `RestartOnCrash` off, snapshot exists | S1 to S8; L1, L2 | 99,941 | 1 s, 4 s |
 | `Main.cfg` | no fix | `TypeOK` | 649,896 | 2 s |
-| `MainGoalOverwritten.cfg` | all but SE-2356 | violates S7 | | 1 s |
 | `MainBackupLiveWorld.cfg` | all but SE-2357 | violates S3 | | 1 s |
 | `MainTornRestore.cfg` | all but SE-2358 | violates S5 | | 1 s |
 | `MainOrphan.cfg`, `MainOrphanStop.cfg` | all but SE-2359 | violate S1, S2 | | 1 s |
@@ -165,7 +165,7 @@ and the model describes the fix as built. Each fixed one has a regression test i
 | Ticket | Constant | What TLC found |
 | --- | --- | --- |
 | SE-2355 | fixed | A relaunch (crash restart, automatic restart) that `StartServerAsync` defers because a backup or restore holds the slot is never retried: the server stays `Restarting` with no process. Reconcile only starts from `Stopped`. Fixed: the deferred relaunch falls back to `Stopped` |
-| SE-2356 | `FixRestartKeepsGoal` | A queued automatic restart writes goal On from a stale definition after the admin set it Off: the Off is lost and the server restarts |
+| SE-2356 | fixed | A queued automatic restart writes goal On from a stale definition after the admin set it Off: the Off is lost and the server restarts. Fixed: an automatic restart re-reads the goal under the lock and never writes it; the admin's Restart and in-game `!restart` set it with `SetGoalStateAsync`; a goal set Off during the restart's stop cancels the relaunch |
 | SE-2357 | `FixBackupQuiet` | A `LatestSave` backup of a world without a snapshot archives the live folder while a start is in flight or the server runs |
 | SE-2358 | `FixRestoreMarker` | A restore cut off by a Quasar stop leaves a half-written world; nothing remembers it and the server starts on it |
 | SE-2359 | `FixLaunchIntent` | A Quasar crash between the launch and the saved pid orphans the process: a second copy starts, and a stop goes to whichever agent holds the connection |
