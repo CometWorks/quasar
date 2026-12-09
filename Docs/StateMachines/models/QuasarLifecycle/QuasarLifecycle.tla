@@ -20,7 +20,6 @@ CONSTANTS
     RestartOnCrash,     \* the server definition's RestartOnCrash
     HasSnapshot,        \* the world has a game-made Backup snapshot to archive
     OtherServerRuns,    \* another server runs from the shared Dedicated Server install
-    FixDeferredRestart, \* SE-2355: a restart deferred by the gate is retried
     FixRestartKeepsGoal,\* SE-2356: an automatic restart does not write the goal
     FixBackupQuiet,     \* SE-2357: no archive of the live world folder of an active server
     FixRestoreMarker,   \* SE-2358: an interrupted restore is remembered and blocks the start
@@ -113,10 +112,11 @@ Claim(s, rp, sr) ==
               /\ stopReq' = FALSE
               /\ st' = IF rp THEN "Restarting" ELSE "Starting"
               /\ restartPending' = rp
-         ELSE \* "Start deferred": nothing is claimed and nothing is remembered
+         ELSE \* "Start deferred": nothing is claimed. A deferred relaunch falls back to
+              \* Stopped, where reconcile starts it once the slot is free (SE-2355).
               /\ startInProgress' = startInProgress
               /\ stopReq' = sr
-              /\ IF FixDeferredRestart /\ s = "Restarting"
+              /\ IF s = "Restarting"
                  THEN st' = "Stopped" /\ restartPending' = FALSE
                  ELSE st' = s /\ restartPending' = rp
     ELSE st' = s /\ restartPending' = rp /\ stopReq' = sr /\ UNCHANGED startInProgress

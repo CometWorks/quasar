@@ -274,6 +274,15 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
                     state.LastMessage = message;
                     notifyDeferred = true;
                 }
+
+                // The relaunch of a restart calls this once and never again, and reconcile
+                // starts only a Stopped server. Hand the start over to reconcile (SE-2355).
+                if (state.State == DedicatedServerProcessState.Restarting)
+                {
+                    state.State = DedicatedServerProcessState.Stopped;
+                    state.IsRestartPending = false;
+                    notifyDeferred = true;
+                }
             }
             else
             {

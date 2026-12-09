@@ -36,7 +36,6 @@ this model unless noted):
 | (nothing) | A Quasar restart forgets a restart that waits for the old process to exit, and any running backup or restore |
 | The maintenance slot is for restores and imports | World backups take it too, and reconcile skips the server while one runs |
 | `LatestSave` uses the latest `Backup` snapshot "when one exists" | Otherwise it archives the world folder itself, whatever the server's state (SE-2357) |
-| The start comment in `StartServerAsync`: reconcile starts the server once the file operation ends | Only from `Stopped`; a deferred relaunch stays `Restarting` (SE-2355). Code comment, not a page; left for the fix |
 | Self-update page: no word on cluster backups | `cluster-backup.lock`, see QuasarUpdate |
 
 ## Actors and state
@@ -64,7 +63,7 @@ this model unless noted):
 
 | Action | Meaning | Code |
 | --- | --- | --- |
-| `Claim` (definition) | Locked block of a start: refuse while stopping, active, starting; defer while the slot is held | `StartServerAsync` |
+| `Claim` (definition) | Locked block of a start: refuse while stopping, active, starting; defer while the slot is held, and a deferred relaunch falls back to `Stopped` | `StartServerAsync` |
 | `Stop` (definition) | Locked block of a stop, starts the watch | `StopServerAsync` |
 | `StartLaunch` | Launch, or give up a cancelled or refused start; launch-time update of the shared install | `StartProcessAsync`, `ResolveDedicatedServer64PathAsync` |
 | `PersistPid` | Save the pid | `PersistStateSnapshotAsync` |
@@ -146,8 +145,6 @@ running. sirius, 8 workers, 2026-12-05.
 | `FixedLive.cfg` | all fixes | L1, L2 hold | 145,638 | 5 s |
 | `FixedNoCrashRestart.cfg`, `FixedLiveNoCrashRestart.cfg` | all fixes, `RestartOnCrash` off, snapshot exists | S1 to S8; L1, L2 | 99,941 | 1 s, 4 s |
 | `Main.cfg` | no fix | `TypeOK` | 649,896 | 2 s |
-| `MainRestartDeferred.cfg` | all but SE-2355 | violates L1 | | 2 s |
-| `MainRestartStuck.cfg` | all but SE-2355 | violates S8 | | 1 s |
 | `MainGoalOverwritten.cfg` | all but SE-2356 | violates S7 | | 1 s |
 | `MainBackupLiveWorld.cfg` | all but SE-2357 | violates S3 | | 1 s |
 | `MainTornRestore.cfg` | all but SE-2358 | violates S5 | | 1 s |
@@ -161,11 +158,13 @@ running. sirius, 8 workers, 2026-12-05.
 
 Each was checked against the code by reading it; none was reproduced on a running Quasar. Every
 `Fix...` constant is `FALSE` for the code as it is and `TRUE` for the fix its ticket suggests; the
-constant and its `Main...` configuration go when the fix is merged.
+constant and its `Main...` configuration go when the fix is merged; the row then says `fixed`,
+and the model describes the fix as built. Each fixed one has a regression test in
+`Quasar.Tests/ServerRestartLifecycleTests.cs`.
 
 | Ticket | Constant | What TLC found |
 | --- | --- | --- |
-| SE-2355 | `FixDeferredRestart` | A relaunch (crash restart, automatic restart) that `StartServerAsync` defers because a backup or restore holds the slot is never retried: the server stays `Restarting` with no process. Reconcile only starts from `Stopped` |
+| SE-2355 | fixed | A relaunch (crash restart, automatic restart) that `StartServerAsync` defers because a backup or restore holds the slot is never retried: the server stays `Restarting` with no process. Reconcile only starts from `Stopped`. Fixed: the deferred relaunch falls back to `Stopped` |
 | SE-2356 | `FixRestartKeepsGoal` | A queued automatic restart writes goal On from a stale definition after the admin set it Off: the Off is lost and the server restarts |
 | SE-2357 | `FixBackupQuiet` | A `LatestSave` backup of a world without a snapshot archives the live folder while a start is in flight or the server runs |
 | SE-2358 | `FixRestoreMarker` | A restore cut off by a Quasar stop leaves a half-written world; nothing remembers it and the server starts on it |

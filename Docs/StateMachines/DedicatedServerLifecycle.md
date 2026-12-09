@@ -70,7 +70,9 @@ Backup restores, world backups and direct world imports share a per-server
 maintenance slot ([`ServerRestoreCoordinator`](../../Quasar/Services/Backup/ServerRestoreCoordinator.cs)),
 one operation per server at a time. The slot is in memory only.
 `StartServerAsync` checks that slot in the same locked block that claims a start,
-and returns without starting while it is held. A restore claims the slot and then
+and returns without starting while it is held. A deferred relaunch of a restart
+falls back from `Restarting` to `Stopped`, so reconcile starts the server once the
+slot is free and the goal is still On (SE-2355). A restore claims the slot and then
 re-checks that the process is inactive. Reconcile skips a server for as long as
 its world backup runs, so a goal-`Off` stop waits for the backup too.
 A direct import claims the slot before rechecking that the process is inactive
