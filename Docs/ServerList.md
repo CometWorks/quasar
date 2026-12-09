@@ -4,7 +4,7 @@ Quasar sends signed listing updates directly to `https://se-servers.net/v2/listi
 
 ## Select listings
 
-Open **Listings**, below Discord in navigation (`/settings/server-list`). Select **Publish this server**, enter the public name, hostname/IP and game port, then **Save listings**. Keep at least one explicit Steam admin mapping in RBAC; those Steam users can edit the website description. Other identity providers and editor roles do not confer website editing authority. Viewing the page requires view permission; saving requires security-management permission.
+Open **Listings**, below Discord in navigation (`/settings/server-list`). Select **Publish this server**, enter the public name, hostname/IP and game port, then **Save listings**. A host entered as `host:port` (or `[IPv6]:port`) is split on save: the port replaces the game port field. Invalid values are refused with a message naming the listing and field. Keep at least one explicit Steam admin mapping in RBAC; those Steam users can edit the website description. Other identity providers and editor roles do not confer website editing authority. Viewing the page requires view permission; saving requires security-management permission.
 
 The page discovers standalone servers and clusters and suggests names and ports. Use the cluster's public Steam gateway address, not its admin endpoint. The suggested cluster port comes from the deployed Steam configuration, otherwise it starts at 28000 for confirmation. Editing an address alone never opts in. New sources remain unselected. An earlier global `Enabled=false` remains an opt-out. The obsolete `listingGranted` data-handling field no longer controls publication.
 
