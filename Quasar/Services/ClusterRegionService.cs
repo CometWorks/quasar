@@ -14,7 +14,9 @@ public sealed class ClusterRegionService(
     ClusterHostClient hosts,
     ClusterGatewayClient gateway,
     ILogger<ClusterRegionService>? logger = null,
-    string? stateDirectory = null
+    string? stateDirectory = null,
+    ClusterCatalog? catalog = null,
+    ClusterOperationStore? operations = null
 )
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -225,8 +227,24 @@ public sealed class ClusterRegionService(
     }
 
     /// <summary>An operator's start, stop or restart of one region relay. Stopping or restarting drops the relay's
-    /// players, so it needs the client count the operator confirmed; a different count is refused, to ask again.</summary>
-    public async Task<HostContract.GatewayStatus?> RunActionAsync(
+    /// players, so it needs the client count the operator confirmed; a different count is refused, to ask again.
+    /// SE-2369: it runs under the cluster's lifecycle gate on the catalog's current record, so a Stop or an activation
+    /// cannot slip in between its check and its effect. Without a catalog (tests of the relay mechanics) it acts on
+    /// <paramref name="cluster"/> as given.</summary>
+    public Task<HostContract.GatewayStatus?> RunActionAsync(
+        ClusterDefinition cluster,
+        ClusterRelayAction action,
+        CancellationToken token
+    ) =>
+        catalog is null
+            ? RunActionCoreAsync(cluster, action, token)
+            : catalog.WithLifecycleAsync(
+                cluster.UniqueName,
+                current => RunActionCoreAsync(current, action, token),
+                token
+            );
+
+    private async Task<HostContract.GatewayStatus?> RunActionCoreAsync(
         ClusterDefinition cluster,
         ClusterRelayAction action,
         CancellationToken token
@@ -243,6 +261,17 @@ public sealed class ClusterRegionService(
         if (verb != "stop" && cluster.GoalState != DedicatedServerGoalState.On)
             throw new InvalidOperationException(
                 "Start the cluster first: its relays start with it."
+            );
+        if (
+            verb != "stop"
+            && (
+                cluster.PendingDeploymentHash is not null
+                || cluster.PendingRestoreHash is not null
+                || operations?.HasPendingShutdown(cluster.UniqueName) == true
+            )
+        )
+            throw new InvalidOperationException(
+                "Wait for the cluster's shutdown, activation or restore to finish: its relays start with the cluster."
             );
         if (verb != "start")
         {

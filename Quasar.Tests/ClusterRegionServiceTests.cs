@@ -39,6 +39,7 @@ public sealed class ClusterRegionServiceTests : IDisposable
     private bool _steam = true;
     private string? _regionsJson;
     private Admin.ClusterPhase _phase = Admin.ClusterPhase.Serving;
+    private bool _usCut; // the region host does not answer
 
     public ClusterRegionServiceTests()
     {
@@ -203,6 +204,8 @@ public sealed class ClusterRegionServiceTests : IDisposable
     private HttpResponseMessage Host(HttpRequestMessage request)
     {
         bool us = request.RequestUri!.Host == "us1.test";
+        if (us && _usCut)
+            throw new HttpRequestException("region link cut");
         if (
             request.Method == HttpMethod.Put
             && request.RequestUri.AbsolutePath.StartsWith("/host/v1/relays/")
@@ -577,6 +580,82 @@ public sealed class ClusterRegionServiceTests : IDisposable
         await reconciler.ReconcileAllAsync(CancellationToken.None);
         Assert.Equal(["relay On", "relay Off", "gateway Off"], _order);
         Assert.Equal(GatewayObservedState.Missing, _relay!.Observed);
+    }
+
+    private ClusterCatalog Catalog(ClusterDefinition cluster)
+    {
+        string catalogDirectory = Path.Combine(_directory, "catalog");
+        Directory.CreateDirectory(Path.Combine(catalogDirectory, "demo"));
+        File.WriteAllText(
+            Path.Combine(catalogDirectory, "demo", "cluster.json"),
+            JsonSerializer.Serialize(cluster, JsonOptions)
+        );
+        return new ClusterCatalog(
+            NullLogger<ClusterCatalog>.Instance,
+            new ConfigurationBuilder()
+                .AddInMemoryCollection(
+                    new Dictionary<string, string?> { ["Quasar:ClusterCatalogPath"] = catalogDirectory }
+                )
+                .Build()
+        );
+    }
+
+    // SE-2369: a relay whose Host does not answer keeps running there. The stop is not clean until that Host confirmed
+    // the relay's Off: no evidence, no fenced Gateway stop. Once the Host answers again, the stop completes.
+    [Fact]
+    public async Task AStopIsNotCleanWhileARegionRelayHasNotConfirmedItsStop()
+    {
+        using var catalog = Catalog(Cluster(DedicatedServerGoalState.On));
+        var hosts = new ClusterHostClient(new HttpClient(new Handler(Host)));
+        var gateway = new ClusterGatewayClient(new HttpClient(new Handler(Registry)));
+        var operations = new ClusterOperationStore(Path.Combine(_directory, "operations"));
+        var regions = new ClusterRegionService(hosts, gateway, null, _directory);
+        var reconciler = new ClusterReconciler(catalog, gateway, hosts, operations,
+            NullLogger<ClusterReconciler>.Instance, regions);
+        await reconciler.ReconcileAllAsync(CancellationToken.None);
+        Assert.Equal(["relay On"], _order);
+
+        await catalog.SetGoalStateAsync("demo", DedicatedServerGoalState.Off, CancellationToken.None);
+        _phase = Admin.ClusterPhase.Down;
+        _usCut = true;
+        await reconciler.ReconcileAllAsync(CancellationToken.None);
+
+        var status = reconciler.GetStatus("demo");
+        Assert.Equal(ClusterReconcileState.Converging, status.State);
+        Assert.Equal("region_relay_stop_pending", status.ErrorCode);
+        Assert.Equal(["relay On"], _order);
+        Assert.Equal(GatewayObservedState.Running, _relay!.Observed);
+        Assert.False(catalog.GetCluster("demo")!.IsProvenStopped());
+
+        _usCut = false;
+        await reconciler.ReconcileAllAsync(CancellationToken.None);
+        status = reconciler.GetStatus("demo");
+        Assert.True(status.State == ClusterReconcileState.Converged, $"{status.State}: {status.ErrorCode} {status.Message}");
+        Assert.Equal(["relay On", "relay Off", "gateway Off"], _order);
+        Assert.True(catalog.GetCluster("demo")!.IsProvenStopped());
+    }
+
+    // SE-2369: an operator's relay start or restart checked the goal on a snapshot and took no lifecycle gate, so it
+    // could land after a Stop and leave a relay with goal On under a cluster with goal Off.
+    [Theory]
+    [InlineData("start")]
+    [InlineData("restart")]
+    public async Task AnOperatorRelayStartDoesNotLandAfterAStop(string verb)
+    {
+        using var catalog = Catalog(Cluster(DedicatedServerGoalState.On));
+        var regions = new ClusterRegionService(
+            new ClusterHostClient(new HttpClient(new Handler(Host))),
+            new ClusterGatewayClient(new HttpClient(new Handler(Registry))),
+            null, _directory, catalog, new ClusterOperationStore(Path.Combine(_directory, "operations")));
+        _clients = 0;
+        var snapshot = catalog.GetCluster("demo")!; // what the API read before the Stop
+
+        await catalog.SetGoalStateAsync("demo", DedicatedServerGoalState.Off, CancellationToken.None);
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            regions.RunActionAsync(snapshot, new("us1", verb, 0), CancellationToken.None));
+
+        Assert.Contains("Start the cluster first", refused.Message);
+        Assert.Empty(_relayApplies);
     }
 
     [Fact]

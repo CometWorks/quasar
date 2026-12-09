@@ -172,9 +172,9 @@ Plugins and their AI agents read the same entries with `cluster.events.tail` and
 
 The Regions view reads the region layout from the active deployment and the live state from the Cluster Registry every 10 seconds. A single-region cluster shows "This cluster runs in one region." A cluster release whose Registry does not report regions shows the layout and the relay processes without player counts or links.
 
-The home region's relay runs on the Gateway machine, inside the Gateway or, with a release that runs it separately, as a process beside it. Each region relay is a process that the Host on its machine runs like the Gateway: Quasar starts the relays after the Gateway runs and stops them before the Gateway at a stop, an update, a backup that stops the cluster and a delete. A relay that does not start does not stop the cluster; the status line on the cluster page names it.
+The home region's relay runs on the Gateway machine, inside the Gateway or, with a release that runs it separately, as a process beside it. Each region relay is a process that the Host on its machine runs like the Gateway: Quasar starts the relays after the Gateway runs and stops them before the Gateway at a stop, an update, a backup that stops the cluster and a delete. A relay that does not start does not stop the cluster; the status line on the cluster page names it. A stop waits for every relay's machine to confirm the relay stopped: while one does not answer, the cluster stays Down with its Gateway running and the status `region_relay_stop_pending` names the relay, and the stop completes once that machine answers.
 
-**Stop** and **Restart** on a region relay disconnect the players connected through it. When players are connected, Quasar asks for confirmation and names their number; a different number at the time of the action asks again. A stopped relay stays stopped until **Start** or the next cluster stop and start.
+**Stop** and **Restart** on a region relay disconnect the players connected through it. When players are connected, Quasar asks for confirmation and names their number; a different number at the time of the action asks again. A stopped relay stays stopped until **Start** or the next cluster stop and start. **Start** and **Restart** need the cluster's goal On and are refused while it stops or a deployment or restore is being activated.
 
 Alerts in the view:
 
@@ -270,6 +270,7 @@ updates, separate from world backups. Hover or focus these labels for explanatio
 | Code | Meaning and action |
 | --- | --- |
 | `shutdown_pending` | A shutdown is still running. "Waiting for clean Down before starting the next generation." Wait. |
+| `region_relay_stop_pending` | The cluster is Down, but a region relay's machine has not confirmed that its relay stopped. The Gateway keeps running until it does. Check that machine and its Host. |
 | `shutdown_unverified` | The Gateway is gone but Quasar has no matching clean-shutdown proof, also after goal Off stopped the respawn of a Gateway that did not stay up (three launches in a row, no node running), and after restoring a running cluster's (crash-consistent) backup. Use Recovery. |
 | `gateway_recovery_required` | Gateway process identity does not match the record. Use Recovery. |
 | `shutdown_recovery_required` | The shutdown left something dirty or failed with no active nodes. "In Maintenance → Recovery, recover the stopped cluster after an unclean shutdown." |

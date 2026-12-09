@@ -362,8 +362,14 @@ public sealed class ClusterReconciler : BackgroundService
                 + "after an unclean shutdown. Clean shutdown was not verified.");
             return;
         }
-        // SE-2198: the cluster is Down; its region relays stop before the Gateway does.
-        await RelaysAsync(cluster, false, cancellationToken);
+        // SE-2198: the cluster is Down; its region relays stop before the Gateway does. SE-2369: a relay whose Host did
+        // not confirm its stop keeps running there, so the stop is not clean yet: no evidence, no fenced stop.
+        if (await RelaysAsync(cluster, false, cancellationToken) is { Length: > 0 } relaysLeft)
+        {
+            Set(cluster, ClusterReconcileState.Converging, hostGateway.Observed, gateway.Phase, "region_relay_stop_pending",
+                "The cluster is Down; waiting for every region relay to stop before the Gateway." + relaysLeft);
+            return;
+        }
         var stopFence = new HostContract.GatewayStopFence(hostGateway.ProcessId!.Value, hostGateway.LaunchedAt!.Value);
         await _catalog.RecordShutdownProofAsync(cluster,
             new(cluster.GetLifecycleId(), gateway.LastCleanShutdown!.Value, stopFence), cancellationToken);
