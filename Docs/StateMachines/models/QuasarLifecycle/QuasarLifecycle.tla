@@ -20,12 +20,8 @@ CONSTANTS
     RestartOnCrash,     \* the server definition's RestartOnCrash
     HasSnapshot,        \* the world has a game-made Backup snapshot to archive
     OtherServerRuns,    \* another server runs from the shared Dedicated Server install
-    FixDeferredRestart, \* SE-2355: a restart deferred by the gate is retried
-    FixRestartKeepsGoal,\* SE-2356: an automatic restart does not write the goal
     FixRestoreMarker,   \* SE-2358: an interrupted restore is remembered and blocks the start
-    FixLaunchIntent,    \* SE-2359: no Quasar crash between a launch and its saved pid
-    FixUpdateGate,      \* SE-2360: no launch-time update while another server runs
-    FixCancelStart      \* SE-2361: reconcile and the exit handler leave a claimed start alone
+    FixUpdateGate       \* SE-2360: no launch-time update while another server runs
 
 VARIABLES
     \* durable (files)
@@ -33,6 +29,7 @@ VARIABLES
     pidFile,            \* supervisor-state.json: pid of the launched process, 0 = none
     world,              \* "ok", or "torn" while a restore has rewritten only part of it
     marker,             \* restore-in-progress marker (exists only with FixRestoreMarker)
+    intent,             \* LaunchingSinceUtc on disk: a launch whose pid is not saved yet (SE-2359)
     \* operating system
     alive,              \* running server processes
     crashed,            \* processes that exited with a non-zero code
@@ -46,6 +43,7 @@ VARIABLES
     restartPending,     \* IsRestartPending
     startInProgress,    \* StartInProgress
     persistDue,         \* the pid of the last launch is not on disk yet
+    orphanWait,         \* OrphanWatchUntilUtc: waiting for the agent of a launch without a pid
     relaunch,           \* the exit handler's delayed StartServerAsync is waiting
     queuedRestart,      \* reconcile queued ReconcileAction.Restart, not run yet
     restartRec,         \* LastRestart.Outcome == Pending
@@ -71,7 +69,8 @@ rst == <<relaunch, queuedRestart, restartRec, restartOf, restartStage>>
 agt == <<conn, stopSent, delivered, watch>>
 hist == <<wanted, misdelivered, updatedWhileUp>>
 cnt == <<ops, qCrashes, procCrashes, drops, autoRestarts, backups, restores>>
-vars == <<dur, os, sup, rst, agt, hist, cnt, qUp, gate, persistDue>>
+lw == <<intent, orphanWait>>
+vars == <<dur, os, sup, rst, agt, hist, cnt, qUp, gate, persistDue, lw>>
 
 Pids == 1..MaxStarts
 States == {"Stopped", "Starting", "Running", "Stopping", "Restarting", "Crashed"}
@@ -84,8 +83,11 @@ RestoreHeld == gate \in {"rsClaimed", "rsWrite"}                      \* IsResto
 Jobs == {"start", "stop", "restart", "backup", "restore"}
 \* IsProcessActive(state.Process)
 Active == proc # 0 /\ proc \in alive
-\* DedicatedServerSupervisor.IsServerProcessActive
-ServerActive == Active \/ st \in {"Starting", "Running", "Restarting", "Stopping"}
+\* DedicatedServerSupervisor.IsServerProcessActive; counts a claimed start (SE-2361)
+\* and a process launched before Quasar stopped that may run (SE-2359)
+ServerActive ==
+    \/ Active \/ startInProgress \/ orphanWait
+    \/ st \in {"Starting", "Running", "Restarting", "Stopping"}
 \* IsAwaitingRestartExit: the current process is the one a pending restart asked to exit
 Awaiting == restartRec /\ restartOf # 0 /\ restartOf = proc
 \* ---------------------------------------------------------------------------
@@ -95,7 +97,7 @@ Init ==
     /\ alive = {} /\ crashed = {} /\ nextPid = 1
     /\ qUp = TRUE
     /\ st = "Stopped" /\ proc = 0 /\ stopReq = FALSE /\ restartPending = FALSE
-    /\ startInProgress = FALSE /\ persistDue = FALSE
+    /\ startInProgress = FALSE /\ persistDue = FALSE /\ intent = FALSE /\ orphanWait = FALSE
     /\ relaunch = FALSE /\ queuedRestart = FALSE /\ restartRec = FALSE /\ restartOf = 0
     /\ restartStage = "none" /\ watch = 0 /\ delivered = FALSE /\ gate = "none"
     /\ conn = 0 /\ stopSent = FALSE
@@ -112,10 +114,11 @@ Claim(s, rp, sr) ==
               /\ stopReq' = FALSE
               /\ st' = IF rp THEN "Restarting" ELSE "Starting"
               /\ restartPending' = rp
-         ELSE \* "Start deferred": nothing is claimed and nothing is remembered
+         ELSE \* "Start deferred": nothing is claimed. A deferred relaunch falls back to
+              \* Stopped, where reconcile starts it once the slot is free (SE-2355).
               /\ startInProgress' = startInProgress
               /\ stopReq' = sr
-              /\ IF FixDeferredRestart /\ s = "Restarting"
+              /\ IF s = "Restarting"
                  THEN st' = "Stopped" /\ restartPending' = FALSE
                  ELSE st' = s /\ restartPending' = rp
     ELSE st' = s /\ restartPending' = rp /\ stopReq' = sr /\ UNCHANGED startInProgress
@@ -141,13 +144,15 @@ StartLaunch ==
        THEN \* "Killing cancelled start", SetStopped
             /\ st' = "Stopped" /\ restartPending' = FALSE
             /\ restartRec' = FALSE /\ restartOf' = 0
-            /\ UNCHANGED <<proc, stopReq, os, persistDue, updatedWhileUp>>
+            /\ UNCHANGED <<proc, stopReq, os, persistDue, updatedWhileUp, intent>>
        ELSE IF (FixRestoreMarker /\ marker) \/ nextPid > MaxStarts
        THEN \* SetFaulted: launch preparation refused
             /\ st' = "Crashed" /\ restartPending' = FALSE
             /\ restartRec' = FALSE /\ restartOf' = 0
-            /\ UNCHANGED <<proc, stopReq, os, persistDue, updatedWhileUp>>
-       ELSE /\ alive' = alive \cup {nextPid} /\ nextPid' = nextPid + 1
+            /\ UNCHANGED <<proc, stopReq, os, persistDue, updatedWhileUp, intent>>
+       ELSE \* the launch is saved first (LaunchingSinceUtc), then the process starts (SE-2359)
+            /\ intent' = TRUE
+            /\ alive' = alive \cup {nextPid} /\ nextPid' = nextPid + 1
             /\ proc' = nextPid /\ st' = "Starting"
             /\ restartPending' = FALSE /\ stopReq' = FALSE
             /\ persistDue' = TRUE
@@ -155,13 +160,13 @@ StartLaunch ==
             /\ updatedWhileUp' = (updatedWhileUp \/ (OtherServerRuns /\ ~FixUpdateGate))
             /\ UNCHANGED <<crashed, restartRec, restartOf>>
     /\ UNCHANGED <<dur, relaunch, queuedRestart, restartStage, agt, wanted, misdelivered,
-                   cnt, qUp, gate>>
+                   cnt, qUp, gate, orphanWait>>
 
-\* PersistStateSnapshotAsync right after the launch
+\* PersistStateSnapshotAsync right after the launch or an adoption; the launch's intent goes
 PersistPid ==
     /\ qUp /\ persistDue
-    /\ pidFile' = proc /\ persistDue' = FALSE
-    /\ UNCHANGED <<goal, world, marker, os, sup, rst, agt, hist, cnt, qUp, gate>>
+    /\ pidFile' = proc /\ persistDue' = FALSE /\ intent' = FALSE
+    /\ UNCHANGED <<goal, world, marker, os, sup, rst, agt, hist, cnt, qUp, gate, orphanWait>>
 
 \* ---- agent ----------------------------------------------------------------
 
@@ -170,6 +175,7 @@ AgentConnect(p) ==
     /\ qUp /\ p \in alive /\ conn = 0
     /\ conn' = p /\ stopSent' = FALSE /\ delivered' = FALSE
     /\ UNCHANGED <<dur, os, sup, rst, watch, hist, cnt, qUp, gate, persistDue>>
+    /\ UNCHANGED lw
 
 \* MarkDisconnected: commands queued on the connection are cancelled with it
 AgentDrop ==
@@ -178,14 +184,17 @@ AgentDrop ==
     /\ conn' = 0 /\ stopSent' = FALSE /\ delivered' = FALSE
     /\ UNCHANGED <<dur, os, sup, rst, watch, hist, qUp, gate, persistDue,
                    ops, qCrashes, procCrashes, autoRestarts, backups, restores>>
+    /\ UNCHANGED lw
 
-\* WatchStopAsync: save and stop go to whatever agent FindConnectedAgent returns by name
+\* WatchStopAsync: save and stop go to the agent FindConnectedAgent returns by name, only when
+\* its hello names the process being stopped (SE-2359)
 WatchDeliver ==
-    /\ qUp /\ watch # 0 /\ watch = proc /\ Active /\ conn # 0 /\ ~delivered
+    /\ qUp /\ watch # 0 /\ watch = proc /\ Active /\ conn = watch /\ ~delivered
     /\ stopSent' = TRUE /\ delivered' = TRUE
     /\ misdelivered' = (misdelivered \/ conn # watch)
     /\ UNCHANGED <<dur, os, sup, rst, conn, watch, wanted, updatedWhileUp, cnt, qUp, gate,
                    persistDue>>
+    /\ UNCHANGED lw
 
 \* The agent runs StopServer: the process saves and exits with code 0
 AgentStop ==
@@ -193,6 +202,7 @@ AgentStop ==
     /\ alive' = alive \ {conn}
     /\ conn' = 0 /\ stopSent' = FALSE /\ delivered' = FALSE
     /\ UNCHANGED <<dur, crashed, nextPid, sup, rst, watch, hist, cnt, qUp, gate, persistDue>>
+    /\ UNCHANGED lw
 
 ProcCrash(p) ==
     /\ p \in alive /\ procCrashes < MaxProcCrashes
@@ -203,6 +213,7 @@ ProcCrash(p) ==
        ELSE UNCHANGED <<conn, stopSent, delivered>>
     /\ UNCHANGED <<dur, nextPid, sup, rst, watch, hist, qUp, gate, persistDue,
                    ops, qCrashes, drops, autoRestarts, backups, restores>>
+    /\ UNCHANGED lw
 
 \* ---- exit handling --------------------------------------------------------
 
@@ -214,8 +225,8 @@ HandleProcessExited ==
            clean == proc \notin crashed
        IN  /\ proc' = 0
            /\ watch' = IF watch = proc THEN 0 ELSE watch
-           /\ IF FixCancelStart /\ startInProgress
-              THEN \* a start is claimed: the old exit must not touch its state
+           /\ IF startInProgress
+              THEN \* a start is claimed: the old exit must not touch its state (SE-2361)
                    UNCHANGED <<st, restartPending, relaunch, restartRec, restartOf>>
               ELSE IF ~stopReq /\ restartExit /\ goal = "On"
               THEN /\ st' = "Restarting" /\ restartPending' = TRUE /\ relaunch' = TRUE
@@ -228,6 +239,7 @@ HandleProcessExited ==
                    /\ UNCHANGED <<relaunch, restartRec, restartOf>>
     /\ UNCHANGED <<dur, os, stopReq, startInProgress, queuedRestart, restartStage,
                    conn, stopSent, delivered, hist, cnt, qUp, gate, persistDue>>
+    /\ UNCHANGED lw
 
 \* The exit handler's StartServerAsync after RestartDelaySeconds
 Relaunch ==
@@ -238,6 +250,7 @@ Relaunch ==
        ELSE Claim(st, restartPending, stopReq)
     /\ UNCHANGED <<dur, os, proc, queuedRestart, restartRec, restartOf, restartStage,
                    agt, hist, cnt, qUp, gate, persistDue>>
+    /\ UNCHANGED lw
 
 \* ---- reconcile (ReconcileAsync); skipped for a server whose world backup runs ----
 
@@ -247,29 +260,35 @@ RcStoppingDone ==
     /\ Reconciling /\ ~Active /\ ~startInProgress /\ st = "Stopping"
     /\ st' = "Stopped" /\ stopReq' = FALSE /\ restartPending' = FALSE
     /\ UNCHANGED <<dur, os, proc, startInProgress, rst, agt, hist, cnt, qUp, gate, persistDue>>
+    /\ UNCHANGED lw
 
+\* Not while a relaunch prepares its launch; RcStop cancels that one (SE-2361)
 RcRestartCancelled ==
-    /\ Reconciling /\ ~Active /\ goal = "Off" /\ st = "Restarting"
-    /\ FixCancelStart => ~startInProgress
+    /\ Reconciling /\ ~Active /\ goal = "Off" /\ st = "Restarting" /\ ~startInProgress
     /\ st' = "Stopped" /\ stopReq' = FALSE /\ restartPending' = FALSE
     /\ UNCHANGED <<dur, os, proc, startInProgress, rst, agt, hist, cnt, qUp, gate, persistDue>>
+    /\ UNCHANGED lw
 
 RcOnline ==
     /\ Reconciling /\ Active /\ st \in {"Starting", "Restarting"} /\ conn = proc /\ ~Awaiting
     /\ st' = "Running" /\ restartRec' = FALSE /\ restartOf' = 0
     /\ UNCHANGED <<dur, os, proc, stopReq, restartPending, startInProgress, relaunch,
                    queuedRestart, restartStage, agt, hist, cnt, qUp, gate, persistDue>>
+    /\ UNCHANGED lw
 
 RcStart ==
-    /\ Reconciling /\ goal = "On" /\ ~Active /\ st = "Stopped"
+    /\ Reconciling /\ goal = "On" /\ ~Active /\ st = "Stopped" /\ ~orphanWait
     /\ Claim(st, restartPending, stopReq)
     /\ UNCHANGED <<dur, os, proc, rst, agt, hist, cnt, qUp, gate, persistDue>>
+    /\ UNCHANGED lw
 
+\* Stops a process, or cancels a start that is still preparing its launch (SE-2361)
 RcStop ==
-    /\ Reconciling /\ goal = "Off" /\ Active /\ st # "Stopping"
+    /\ Reconciling /\ goal = "Off" /\ (Active \/ startInProgress) /\ st # "Stopping"
     /\ Stop
     /\ UNCHANGED <<dur, os, proc, startInProgress, rst, conn, stopSent, hist, cnt, qUp, gate,
                    persistDue>>
+    /\ UNCHANGED lw
 
 \* Unhealthy with AutoRestartOnUnhealthy, MaximumUptime or DailyRestartTimeLocal
 RcDecideRestart ==
@@ -279,28 +298,30 @@ RcDecideRestart ==
     /\ queuedRestart' = TRUE
     /\ UNCHANGED <<dur, os, sup, relaunch, restartRec, restartOf, restartStage, agt, hist,
                    qUp, gate, persistDue, ops, qCrashes, procCrashes, drops, backups, restores>>
+    /\ UNCHANGED lw
 
 \* ---- automatic restart (RestartServerAsync) --------------------------------
 
+\* An automatic restart re-reads the goal under the lock and never writes it (SE-2356)
 RestartExec ==
     /\ qUp /\ queuedRestart
     /\ queuedRestart' = FALSE
-    /\ IF st \in {"Starting", "Stopping", "Restarting"} \/ (FixRestartKeepsGoal /\ goal = "Off")
-       THEN UNCHANGED <<goal, st, stopReq, restartPending, watch, delivered, restartRec,
+    /\ IF st \in {"Starting", "Stopping", "Restarting"} \/ goal = "Off"
+       THEN UNCHANGED <<st, stopReq, restartPending, watch, delivered, restartRec,
                         restartOf, restartStage>>
        ELSE /\ restartRec' = TRUE /\ restartOf' = proc
-            \* definition.GoalState = On; _catalog.UpsertAsync(definition)
-            /\ goal' = IF FixRestartKeepsGoal THEN goal ELSE "On"
             /\ Stop
             /\ restartStage' = "stopping"
-    /\ UNCHANGED <<pidFile, world, marker, os, proc, startInProgress, relaunch, conn, stopSent,
-                   hist, cnt, qUp, gate, persistDue>>
+    /\ UNCHANGED <<dur, os, proc, startInProgress, relaunch, conn, stopSent, hist, cnt, qUp, gate,
+                   persistDue>>
+    /\ UNCHANGED lw
 
-\* After StopServerAsync returned: the process exited, or StopWaitBeforeReturn passed
+\* After StopServerAsync returned: the process exited, or StopWaitBeforeReturn passed.
+\* A goal set Off during the stop wins.
 RestartAfterStop ==
     /\ qUp /\ restartStage = "stopping"
     /\ restartStage' = "none"
-    /\ IF ~restartRec
+    /\ IF ~restartRec \/ goal = "Off"
        THEN UNCHANGED <<st, restartPending, stopReq, startInProgress>>
        ELSE IF proc # 0
        THEN \* old process still there: its exit handler relaunches
@@ -309,6 +330,7 @@ RestartAfterStop ==
        ELSE Claim("Restarting", TRUE, FALSE)
     /\ UNCHANGED <<dur, os, proc, relaunch, queuedRestart, restartRec, restartOf, agt, hist,
                    cnt, qUp, gate, persistDue>>
+    /\ UNCHANGED lw
 
 \* ---- operator -------------------------------------------------------------
 
@@ -321,6 +343,7 @@ SetGoal(g) ==
     /\ goal' = g /\ wanted' = g
     /\ UNCHANGED <<pidFile, world, marker, os, sup, rst, agt, misdelivered, updatedWhileUp,
                    OpCntRest, qUp, gate, persistDue>>
+    /\ UNCHANGED lw
 
 \* KillServerAsync, with the exit handling of the killed process
 Kill ==
@@ -340,6 +363,7 @@ Kill ==
     /\ UNCHANGED <<pidFile, world, marker, crashed, nextPid, startInProgress, relaunch,
                    queuedRestart, restartStage, misdelivered, updatedWhileUp, OpCntRest,
                    qUp, gate, persistDue>>
+    /\ UNCHANGED lw
 
 ClearErrorStatus ==
     /\ Op /\ st = "Crashed" /\ ~Active
@@ -347,6 +371,7 @@ ClearErrorStatus ==
     /\ st' = "Stopped" /\ proc' = 0 /\ stopReq' = FALSE /\ restartPending' = FALSE
     /\ UNCHANGED <<pidFile, world, marker, os, startInProgress, rst, agt, misdelivered,
                    updatedWhileUp, OpCntRest, qUp, gate, persistDue>>
+    /\ UNCHANGED lw
 
 \* ---- world backup (WriteWorldBackupFileAsync) -------------------------------
 
@@ -361,12 +386,14 @@ BackupLatest ==
     /\ HasSnapshot \/ ~ServerActive
     /\ gate' = IF HasSnapshot THEN "bkSnap" ELSE "bkLive"
     /\ UNCHANGED <<dur, os, sup, rst, agt, hist, BkCntRest, qUp, persistDue>>
+    /\ UNCHANGED lw
 
 \* StopAndBackUp: the dashboard offers it for a Running server
 BackupStopBegin ==
     /\ NewBackup /\ st = "Running"
     /\ gate' = "bkSave"
     /\ UNCHANGED <<dur, os, sup, rst, agt, hist, BkCntRest, qUp, persistDue>>
+    /\ UNCHANGED lw
 
 \* SaveWorldAsync answered (or failed: no agent), then goal Off and StopServerAsync
 BackupSaved ==
@@ -379,23 +406,27 @@ BackupSaved ==
             /\ UNCHANGED <<goal, wanted, st, stopReq, restartPending, watch, delivered>>
     /\ UNCHANGED <<pidFile, world, marker, os, proc, startInProgress, rst, conn, stopSent,
                    misdelivered, updatedWhileUp, cnt, qUp, persistDue>>
+    /\ UNCHANGED lw
 
 \* The stop watch ended; "The server has not stopped" releases the slot without an archive
 BackupStopWaitDone ==
     /\ qUp /\ gate = "bkStopping" /\ ~Active /\ proc = 0
     /\ gate' = IF ServerActive THEN "none" ELSE "bkLive"
     /\ UNCHANGED <<dur, os, sup, rst, agt, hist, cnt, qUp, persistDue>>
+    /\ UNCHANGED lw
 
 \* The 6 minute limit of the stop
 BackupStopTimeout ==
     /\ qUp /\ gate = "bkStopping"
     /\ gate' = "none"
     /\ UNCHANGED <<dur, os, sup, rst, agt, hist, cnt, qUp, persistDue>>
+    /\ UNCHANGED lw
 
 BackupDone ==
     /\ qUp /\ gate \in {"bkSnap", "bkLive"}
     /\ gate' = "none"
     /\ UNCHANGED <<dur, os, sup, rst, agt, hist, cnt, qUp, persistDue>>
+    /\ UNCHANGED lw
 
 \* ---- world restore (TryBeginServerRestore, RestoreWorldEntries) --------------
 
@@ -405,6 +436,7 @@ RestoreClaim ==
     /\ gate' = "rsClaimed"
     /\ UNCHANGED <<dur, os, sup, rst, agt, hist, qUp, persistDue,
                    ops, qCrashes, procCrashes, drops, autoRestarts, backups>>
+    /\ UNCHANGED lw
 
 \* The re-check after the slot is held, then files are overwritten in place
 RestoreRecheck ==
@@ -413,36 +445,53 @@ RestoreRecheck ==
        THEN gate' = "none" /\ UNCHANGED <<world, marker>>
        ELSE gate' = "rsWrite" /\ world' = "torn" /\ marker' = FixRestoreMarker
     /\ UNCHANGED <<goal, pidFile, os, sup, rst, agt, hist, cnt, qUp, persistDue>>
+    /\ UNCHANGED lw
 
 RestoreDone ==
     /\ qUp /\ gate = "rsWrite"
     /\ gate' = "none" /\ world' = "ok" /\ marker' = FALSE
     /\ UNCHANGED <<goal, pidFile, os, sup, rst, agt, hist, cnt, qUp, persistDue>>
+    /\ UNCHANGED lw
 
 \* ---- Quasar stops (update, restart, crash) and starts again ------------------
 
 \* Servers are preserved; everything in memory is gone, a running job with it
 QuasarCrash ==
     /\ qUp /\ qCrashes < MaxQCrashes
-    /\ FixLaunchIntent => ~persistDue
     /\ qCrashes' = qCrashes + 1
     /\ qUp' = FALSE
     /\ st' = "Stopped" /\ proc' = 0 /\ stopReq' = FALSE /\ restartPending' = FALSE
     /\ startInProgress' = FALSE /\ persistDue' = FALSE
     /\ relaunch' = FALSE /\ queuedRestart' = FALSE /\ restartRec' = FALSE /\ restartOf' = 0
     /\ restartStage' = "none" /\ watch' = 0 /\ delivered' = FALSE /\ gate' = "none"
-    /\ conn' = 0 /\ stopSent' = FALSE
-    /\ UNCHANGED <<dur, os, hist, ops, procCrashes, drops, autoRestarts, backups, restores>>
+    /\ conn' = 0 /\ stopSent' = FALSE /\ orphanWait' = FALSE
+    /\ UNCHANGED <<dur, os, hist, ops, procCrashes, drops, autoRestarts, backups, restores,
+                   intent>>
 
 \* RestorePersistedRuntimeState: adopt the process of the saved pid if it still runs
 QuasarStart ==
     /\ ~qUp
     /\ qUp' = TRUE
     /\ IF pidFile \in alive
-       THEN proc' = pidFile /\ st' = "Running"
-       ELSE proc' = 0 /\ st' = "Stopped"
+       THEN proc' = pidFile /\ st' = "Running" /\ orphanWait' = FALSE
+       ELSE \* a saved launch without a pid: its process may run (SE-2359)
+            proc' = 0 /\ st' = "Stopped" /\ orphanWait' = intent
     /\ UNCHANGED <<dur, os, stopReq, restartPending, startInProgress, rst, agt, hist, cnt,
-                   gate, persistDue>>
+                   gate, persistDue, intent>>
+
+\* Reconcile adopts the process whose agent said hello while it waits (SE-2359)
+RcAdopt ==
+    /\ Reconciling /\ orphanWait /\ ~Active /\ ~startInProgress /\ conn # 0 /\ conn \in alive
+    /\ proc' = conn /\ st' = "Starting" /\ orphanWait' = FALSE /\ persistDue' = TRUE
+    /\ UNCHANGED <<dur, os, stopReq, restartPending, startInProgress, rst, agt, hist, cnt, qUp,
+                   gate, intent>>
+
+\* The window ends: OrphanWatchSeconds, at least the startup hard limit. Assumption: a process
+\* that runs has connected by then (its agent connects at plugin init, before the world loads).
+OrphanTimeout ==
+    /\ Reconciling /\ orphanWait /\ conn = 0 /\ alive = {}
+    /\ orphanWait' = FALSE /\ intent' = FALSE
+    /\ UNCHANGED <<dur, os, sup, rst, agt, hist, cnt, qUp, gate, persistDue>>
 
 \* ---------------------------------------------------------------------------
 
@@ -460,7 +509,7 @@ Next ==
     \/ BackupLatest \/ BackupStopBegin \/ BackupSaved \/ BackupStopWaitDone
     \/ BackupStopTimeout \/ BackupDone
     \/ RestoreClaim \/ RestoreRecheck \/ RestoreDone
-    \/ QuasarCrash \/ QuasarStart
+    \/ QuasarCrash \/ QuasarStart \/ RcAdopt \/ OrphanTimeout
 
 Spec == Init /\ [][Next]_vars
 
@@ -476,7 +525,7 @@ FairSpec ==
     /\ WF_vars(RestartExec) /\ WF_vars(RestartAfterStop)
     /\ WF_vars(BackupSaved) /\ WF_vars(BackupStopWaitDone \/ BackupStopTimeout)
     /\ WF_vars(BackupDone) /\ WF_vars(RestoreRecheck) /\ WF_vars(RestoreDone)
-    /\ WF_vars(QuasarStart)
+    /\ WF_vars(QuasarStart) /\ WF_vars(RcAdopt) /\ WF_vars(OrphanTimeout)
 
 \* ---- properties -----------------------------------------------------------
 
@@ -486,7 +535,8 @@ TypeOK ==
     /\ alive \subseteq Pids /\ crashed \subseteq Pids /\ nextPid \in 1..(MaxStarts + 1)
     /\ qUp \in BOOLEAN /\ st \in States /\ proc \in 0..MaxStarts
     /\ stopReq \in BOOLEAN /\ restartPending \in BOOLEAN /\ startInProgress \in BOOLEAN
-    /\ persistDue \in BOOLEAN /\ relaunch \in BOOLEAN /\ queuedRestart \in BOOLEAN
+    /\ persistDue \in BOOLEAN /\ intent \in BOOLEAN /\ orphanWait \in BOOLEAN
+    /\ relaunch \in BOOLEAN /\ queuedRestart \in BOOLEAN
     /\ restartRec \in BOOLEAN /\ restartOf \in 0..MaxStarts
     /\ restartStage \in {"none", "stopping"}
     /\ watch \in 0..MaxStarts /\ delivered \in BOOLEAN /\ gate \in Gates

@@ -124,7 +124,7 @@ Restore extracts and overwrites files. It does not delete files that exist on di
 
 ### Server must be stopped
 
-Server and world restores refuse to run while that server is Starting, Running, Restarting or Stopping. The restore buttons are disabled with the tooltip "Stop the server before restoring." While a restore runs, Quasar will not start that server. Configuration restores are never blocked by running servers.
+Server and world restores refuse to run while that server is Starting, Running, Restarting or Stopping. The restore buttons are disabled with the tooltip "Stop the server before restoring." While a restore runs, Quasar will not start that server. The same holds while a world backup of that server runs. A crash restart or an automatic restart that comes due meanwhile waits and starts the server once the restore or backup ends. Before SE-2355 was fixed, such a server stayed "Restarting" until an admin pressed Kill and then Start. Configuration restores are never blocked by running servers.
 
 ### Version rules
 

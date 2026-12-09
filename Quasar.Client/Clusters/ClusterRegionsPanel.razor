@@ -1,0 +1,214 @@
+@implements IDisposable
+@using Quasar.Services
+@inject DashboardSdk Sdk
+@inject ViewerTimeZone ViewerTime
+@inject IQuasarDialogService Dialogs
+@inject IQuasarToastService Toasts
+@* SE-2198: players, relays and link latency per region, relay controls, and the region layout. *@
+
+<section class="quasar-panel quasar-card-content quasar-stack" aria-label="Regions">
+    <div class="quasar-row quasar-between quasar-wrap-wrap">
+        <h2 class="quasar-text quasar-type-h6">Regions</h2>
+        <button type="button" class="quasar-button" @onclick="RefreshAsync" disabled="@_busy">Refresh regions</button>
+    </div>
+    @if (_view is null && _error is null) { <QuasarProgress Label="Reading regions" Indeterminate="true" /> }
+    @if (_error is not null) { <p class="quasar-notice quasar-notice-warning" role="status">@_error</p> }
+    @if (_view is { } view)
+    {
+        @foreach (var alert in view.Alerts)
+        {
+            <QuasarInlineNotice Severity="@(alert.Severity == "error" ? QuasarSeverity.Error : QuasarSeverity.Warning)" Variant="QuasarInlineNoticeVariant.Text" Role="status">@alert.Message</QuasarInlineNotice>
+        }
+        @if (view.Plan is null)
+        {
+            <p>@view.RegistryError</p>
+        }
+        else
+        {
+            @if (view.RegistryError is { } registryError) { <p class="quasar-muted" role="status">@registryError</p> }
+            @if (view.Registry?.BalancingPaused is { } paused) { <p class="quasar-notice quasar-notice-warning" role="status">Balancing is paused: @paused</p> }
+            <div class="quasar-table-scroll" tabindex="0" role="region" aria-label="Players and relays per region"><table class="quasar-server-table">
+                <caption>Players and relays per region</caption>
+                <thead><tr><th scope="col">Region</th><th scope="col">Players</th><th scope="col">Cross-region</th><th scope="col">Moves / h</th><th scope="col">Reserved</th><th scope="col">Relay host</th><th scope="col">Process</th><th scope="col">Registry link</th><th scope="col">Steam</th><th scope="col">Actions</th></tr></thead>
+                <tbody>
+                @foreach (var relay in view.Relays)
+                {
+                    var region = view.Registry?.Regions.FirstOrDefault(r => r.Name == relay.Region);
+                    var live = region?.Relay;
+                    <tr @key="relay.HostId">
+                        <th scope="row">@Display(view, relay.Region)@(relay.Main ? " (home)" : "")</th>
+                        <td>@(region?.PlayersOnline.ToString() ?? "–")</td>
+                        <td>@(region?.CrossRegionPlayers.ToString() ?? "–")</td>
+                        <td>@(region is null ? "–" : region.RegionMovesPerHour.ToString("0.#"))</td>
+                        <td>@(view.Plan.Regions.GetValueOrDefault(relay.Region)?.Reserve ?? 0)</td>
+                        <td class="mono">@relay.HostId</td>
+                        <td>
+                            <QuasarChip Size="QuasarSize.Small" Variant="QuasarVariant.Filled" Tone="@(relay.Process == "Running" ? QuasarTone.Success : relay.Goal == "Off" ? QuasarTone.Default : QuasarTone.Warning)">@(relay.Main ? "Gateway " : "")@relay.Process</QuasarChip>
+                            @if (relay.Failure is { } failure) { <p class="quasar-muted quasar-caption">@failure</p> }
+                        </td>
+                        <td>@(live is null ? "–" : live.Ipc + (live.HoldSecondsLeft is { } left ? $" ({left} s)" : ""))</td>
+                        <td>@(!relay.SteamEntry ? "No Steam entry" : live?.SteamLoggedOn switch { true => "Listed" + (live.SteamServerId is { } id ? " · " + id : ""), false => "Not logged on", null => "–" })</td>
+                        <td>
+                            @if (!relay.Main && CanManage)
+                            {
+                                <div class="quasar-layout quasar-layout-row quasar-gap-1">
+                                    <button type="button" class="quasar-button" disabled="@_busy" @onclick="@(() => RelayAsync(relay.HostId, "restart"))">Restart</button>
+                                    @if (relay.Goal != "Off") { <button type="button" class="quasar-button" disabled="@_busy" @onclick="@(() => RelayAsync(relay.HostId, "stop"))">Stop</button> }
+                                    else { <button type="button" class="quasar-button" disabled="@_busy" @onclick="@(() => RelayAsync(relay.HostId, "start"))">Start</button> }
+                                </div>
+                            }
+                        </td>
+                    </tr>
+                }
+                </tbody>
+            </table></div>
+            <div class="quasar-table-scroll" tabindex="0" role="region" aria-label="Links between hosts"><table class="quasar-server-table">
+                <caption>Links between host machines</caption>
+                <thead><tr><th scope="col">Hosts</th><th scope="col">RTT p50</th><th scope="col">RTT p99</th><th scope="col">State</th></tr></thead>
+                <tbody>
+                @foreach (var link in view.Registry?.Links ?? [])
+                {
+                    <tr @key="link.HostA + link.HostB">
+                        <th scope="row" class="mono">@link.HostA – @link.HostB</th>
+                        <td>@Ms(link.RttP50Ms)</td>
+                        <td>@Ms(link.RttP99Ms)</td>
+                        <td>@(link.State switch { "up" => "Up", "hold" => "Hold" + (link.HoldSecondsLeft is { } left ? $", {left} s left" : ""), "lost" => "Lost, taken over", var other => other })</td>
+                    </tr>
+                }
+                @if (view.Registry is null) { <tr><td colspan="4">Unavailable</td></tr> }
+                </tbody>
+            </table></div>
+            @if (view.Registry?.LinkLoss is { Length: > 0 } windows)
+            {
+                <div class="quasar-table-scroll" tabindex="0" role="region" aria-label="Link-loss windows of the region hosts"><table class="quasar-server-table">
+                    <caption>Link-loss windows of the region hosts</caption>
+                    <thead><tr><th scope="col">Region host</th><th scope="col">Node link</th><th scope="col">Hold left</th><th scope="col">Window opened</th><th scope="col">Resumed</th></tr></thead>
+                    <tbody>
+                    @foreach (var window in windows)
+                    {
+                        <tr @key="window.Host">
+                            <th scope="row" class="mono">@window.Host</th>
+                            <td>
+                                <QuasarChip Size="QuasarSize.Small" Variant="QuasarVariant.Filled" Tone="@(window.State switch { "up" => QuasarTone.Success, "held" => QuasarTone.Warning, _ => QuasarTone.Error })">@(window.State switch { "up" => "Up", "held" => "Held, partitions kept", "lost" => "Lost, taken over", var other => other })</QuasarChip>
+                            </td>
+                            <td>@(window.HoldSecondsLeft is { } left ? $"{left} s of {window.HoldSeconds:0} s" : "–")</td>
+                            <td>@ViewerTime.Format(window.OpenedAt, "–")</td>
+                            <td>@ViewerTime.Format(window.ResumedAt, "–")</td>
+                        </tr>
+                    }
+                    </tbody>
+                </table></div>
+            }
+            <p class="quasar-muted quasar-caption">Configured RTT @(view.Plan.Link?.RttMs ?? 0) ms · MTU @(view.Plan.Link?.Mtu is > 0 and var mtu ? mtu.ToString() : "default") · link-loss hold @(view.Plan.Link?.HoldSeconds ?? 180) s · read @ViewerTime.Format(view.CapturedAt)</p>
+            @if (view.FirewallRules is { Length: > 0 } rules)
+            {
+                <details class="quasar-details"><summary>Firewall rules for these regions</summary>
+                    <p class="quasar-text quasar-type-body2">Quasar does not change firewalls. Each host machine needs:</p>
+                    <ul class="quasar-pl-4">@foreach (string rule in rules) { <li class="mono">@rule</li> }</ul>
+                </details>
+            }
+        }
+        @if (CanEdit && view.Hosts is { Length: > 1 } hosts && view.GatewayHost is { } gatewayHost)
+        {
+            <details class="quasar-details"><summary>Change regions</summary>
+                <p class="quasar-text quasar-type-body2">A change is staged like other deployment changes and applies with the next cluster update, which stops the cluster and updates every relay with it.</p>
+                <ClusterRegionEditor Hosts="@hosts.Select(h => KeyValuePair.Create(h, h)).ToList()" GatewayHost="@gatewayHost" Disabled="_busy"
+                                     Value="_edit" ValueChanged="@((ClusterRegionPlan? plan) => { _edit = plan; _edited = true; })" />
+                <button type="button" class="quasar-button quasar-tone-primary" disabled="@(_busy || !_edited)" @onclick="StageAsync">Stage region change</button>
+            </details>
+        }
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public string UniqueName { get; set; } = "";
+    [Parameter] public bool CanManage { get; set; }
+    [Parameter] public bool CanEdit { get; set; }
+    [Parameter] public EventCallback Changed { get; set; }
+
+    private readonly CancellationTokenSource _stop = new();
+    private ClusterRegionsView? _view;
+    private ClusterRegionPlan? _edit;
+    private bool _busy, _edited;
+    private string? _error;
+
+    private static string Display(ClusterRegionsView view, string region) =>
+        view.Plan?.Regions.GetValueOrDefault(region)?.DisplayName is { Length: > 0 } name ? name : region.ToUpperInvariant();
+    // The first line: the message without the script stack.
+    private static string Text(Microsoft.JSInterop.JSException error) => error.Message.Split('\n')[0];
+    private static string Ms(double? value) => value is { } ms ? $"{ms:0} ms" : "–";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await RefreshAsync();
+        _ = PollAsync(_stop.Token);
+    }
+
+    private async Task PollAsync(CancellationToken token)
+    {
+        try
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(10));
+            while (await timer.WaitForNextTickAsync(token))
+                await InvokeAsync(async () => { if (!_busy) await RefreshAsync(); StateHasChanged(); });
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+    }
+
+    private async Task RefreshAsync()
+    {
+        try
+        {
+            _view = await Sdk.ReadClusterAsync<ClusterRegionsView>("cluster.regions", UniqueName, _stop.Token);
+            _error = null;
+            if (!_edited) _edit = _view.Plan;
+        }
+        catch (Microsoft.JSInterop.JSException error) { _error = Text(error); }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
+    }
+
+    private async Task RelayAsync(string hostId, string action, int? confirmed = null)
+    {
+        if (_busy) return;
+        _busy = true;
+        try
+        {
+            var result = await Sdk.RequestAsync<ClusterRelayActionResult>("cluster.regions.relay",
+                ClusterPanelRequest.For(UniqueName, new ClusterRelayAction(hostId, action, confirmed)), _stop.Token);
+            if (!result.Done && result.Clients is { } clients)
+            {
+                _busy = false;
+                string verb = action == "stop" ? "Stop" : "Restart";
+                if (await Dialogs.ShowMessageBoxAsync($"{verb} the relay on {hostId}?",
+                        $"{clients} player(s) are connected through this relay. {verb}ping it disconnects them; they can join again through another region's relay"
+                        + (action == "restart" ? " or once it is back." : "."), yesText: verb, cancelText: "Cancel") == true)
+                    await RelayAsync(hostId, action, clients);
+                return;
+            }
+            Toasts.Add($"Relay on {hostId}: {result.Message}.", QuasarSeverity.Success);
+        }
+        catch (Microsoft.JSInterop.JSException error) { Toasts.Add(Text(error), QuasarSeverity.Error); }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested) { return; }
+        finally { _busy = false; }
+        await RefreshAsync();
+    }
+
+    private async Task StageAsync()
+    {
+        if (_busy) return;
+        _busy = true;
+        try
+        {
+            var operation = await Sdk.RequestAsync<PanelOperation>("cluster.settings.regions", ClusterPanelRequest.For(UniqueName, _edit), _stop.Token);
+            if (operation.Error is { } error) Toasts.Add(error.Message, QuasarSeverity.Error);
+            else { Toasts.Add("Region change staged. Apply it with a cluster update in Maintenance.", QuasarSeverity.Success); _edited = false; }
+            await Changed.InvokeAsync();
+        }
+        catch (Microsoft.JSInterop.JSException error) { Toasts.Add(Text(error), QuasarSeverity.Error); }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
+        finally { _busy = false; }
+        await RefreshAsync();
+    }
+
+    public void Dispose() { _stop.Cancel(); _stop.Dispose(); }
+}

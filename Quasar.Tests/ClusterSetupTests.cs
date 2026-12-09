@@ -78,9 +78,11 @@ public sealed class ClusterSetupTests
     {
         // Steam 27016 next to Direct Transport 27116 (#1242): the nodes moved from P+100 to P+1100.
         Assert.Equal(28116, ClusterSetupService.NodePortBase(27016));
-        Assert.Equal(new[] { (27016, 27032), (28116, 28280) }, ClusterSetupService.ReservedPorts(27016));
+        // P+200 to P+215: one Registry port per region relay of a multi-region cluster (SE-2198).
+        Assert.Equal(new[] { (27016, 27032), (27216, 27231), (28116, 28280) }, ClusterSetupService.ReservedPorts(27016));
         Assert.False(ClusterSetupService.IsReserved(27016, 27116));
-        foreach (int port in new[] { 27016, 27032, 28116, 28180, 28216, 28280 })
+        Assert.False(ClusterSetupService.IsReserved(27016, 27232));
+        foreach (int port in new[] { 27016, 27032, 27216, 27231, 28116, 28180, 28216, 28280 })
             Assert.True(ClusterSetupService.IsReserved(27016, port));
         Assert.False(ClusterSetupService.IsReserved(27016, 28281));
         // The highest player port still gets its whole node range below 65536.
