@@ -329,7 +329,16 @@ public sealed class AutomaticBackupService : BackgroundService
                 foreach (var server in _servers.GetServers())
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    await _backupService.WriteWorldBackupFileAsync(server.UniqueName, timestamp, automatic: true, cancellationToken);
+                    try
+                    {
+                        await _backupService.WriteWorldBackupFileAsync(server.UniqueName, timestamp, automatic: true, cancellationToken);
+                    }
+                    catch (LiveWorldBackupRefusedException exception)
+                    {
+                        // Skip this server until the next due time; the others still get their backup.
+                        _logger.LogWarning("Scheduled world backup skipped: {Message}", exception.Message);
+                        continue;
+                    }
                     _backupService.PruneAutomaticBackups(QuasarBackupKind.World, rule.RetentionCount, server.UniqueName);
                     created++;
                 }

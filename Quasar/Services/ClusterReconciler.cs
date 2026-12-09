@@ -13,12 +13,15 @@ public sealed class ClusterReconciler : BackgroundService
     private readonly ClusterHostClient _hostClient;
     private readonly ClusterOperationStore _operations;
     private readonly ILogger<ClusterReconciler> _logger;
+    private readonly ClusterRegionService? _regions;
     private readonly ConcurrentDictionary<string, ClusterReconcileStatus> _status =
         new(StringComparer.OrdinalIgnoreCase);
 
     public ClusterReconciler(ClusterCatalog catalog, ClusterGatewayClient gatewayClient,
-        ClusterHostClient hostClient, ClusterOperationStore operations, ILogger<ClusterReconciler> logger)
+        ClusterHostClient hostClient, ClusterOperationStore operations, ILogger<ClusterReconciler> logger,
+        ClusterRegionService? regions = null)
     {
+        _regions = regions;
         _catalog = catalog;
         _gatewayClient = gatewayClient;
         _hostClient = hostClient;
@@ -177,6 +180,8 @@ public sealed class ClusterReconciler : BackgroundService
                 _logger.LogInformation("Cluster {Cluster}: the Host still shows the last clean stop; its evidence is bound again.",
                     cluster.UniqueName);
             }
+            // SE-2198: no region relay outlives its Gateway; an activation needs them stopped too.
+            await RelaysAsync(cluster, false, cancellationToken);
             if (current is { Goal: HostContract.GatewayGoal.Off, Failure: null, CompletedStopFence: null }
                 && MatchesSpec(current, on) && cluster.HasActivationProof())
             {
@@ -302,12 +307,15 @@ public sealed class ClusterReconciler : BackgroundService
         }
         if (cluster.GoalState == DedicatedServerGoalState.On)
         {
+            // SE-2198: the region relays join once the Gateway runs. A relay that does not come up leaves its region's
+            // players without a way in, but the cluster itself serves: it is reported, not waited for.
+            string relays = await RelaysAsync(cluster, true, cancellationToken);
             Set(cluster, gateway.Phase == Admin.ClusterPhase.Serving
                     ? ClusterReconcileState.Converged : ClusterReconcileState.Converging,
                 hostGateway.Observed, gateway.Phase, null,
-                gateway.Phase == Admin.ClusterPhase.Serving
+                (gateway.Phase == Admin.ClusterPhase.Serving
                     ? "Gateway reports Serving."
-                    : $"Gateway is {gateway.Phase}; waiting for Registry readiness.");
+                    : $"Gateway is {gateway.Phase}; waiting for Registry readiness.") + relays);
             return;
         }
 
@@ -366,6 +374,8 @@ public sealed class ClusterReconciler : BackgroundService
                 + "after an unclean shutdown. Clean shutdown was not verified.");
             return;
         }
+        // SE-2198: the cluster is Down; its region relays stop before the Gateway does.
+        await RelaysAsync(cluster, false, cancellationToken);
         var stopFence = new HostContract.GatewayStopFence(hostGateway.ProcessId!.Value, hostGateway.LaunchedAt!.Value);
         await _catalog.RecordShutdownProofAsync(cluster,
             new(cluster.GetLifecycleId(), gateway.LastCleanShutdown!.Value, stopFence), cancellationToken);
@@ -478,6 +488,16 @@ public sealed class ClusterReconciler : BackgroundService
         && current.ConfigRevision == desired.ConfigRevision
         && current.RunRoot == desired.RunRoot
         && current.Ports.SequenceEqual(desired.Ports);
+
+    /// <summary>Region relays to goal On or Off; "" when there are none or all are fine, else the problems to show.</summary>
+    private async Task<string> RelaysAsync(ClusterDefinition cluster, bool on, CancellationToken token)
+    {
+        if (_regions is null || ClusterRegionService.RelayHosts(cluster).Length == 0) return "";
+        string[] problems = await _regions.EnsureRelaysAsync(cluster, on, token);
+        foreach (string problem in problems)
+            _logger.LogWarning("Cluster {Cluster}: {Problem}", cluster.UniqueName, problem);
+        return problems.Length == 0 ? "" : " " + string.Join(" ", problems);
+    }
 
     private async Task<string?> DirtyShutdownAsync(ClusterDefinition cluster, Admin.ClusterStatus status,
         CancellationToken cancellationToken) =>

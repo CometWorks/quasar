@@ -73,6 +73,14 @@ DS validation requires `DedicatedServer64` to contain the SpaceEngineers
 dedicated executable plus `VRage.dll`, `Sandbox.Game.dll`, and
 `SpaceEngineers.Game.dll`; Linux additionally prepares the native steam runtime.
 
+Updating an installed DS (`app_update` at a server launch, **Check Dedicated
+Server**, cluster setup) checks under `_dedicatedServerInstallLock` whether another
+managed server has a claimed start or a live process
+(`DedicatedServerSupervisor.GetServersUsingInstall`). If one has, the update is
+postponed and the component goes `Ready` with "Dedicated Server update postponed
+while ... run from this install" (SE-2360). A start that comes later waits on the
+lock until the update ends; one that got past it earlier counts as a user.
+
 ---
 
 ## Related
