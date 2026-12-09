@@ -90,6 +90,26 @@ public sealed class QuasarKitMigrationTests
     }
 
     [Fact]
+    public void TurningThePagerBackOnPagesTheRowsAgain()
+    {
+        var rows = Enumerable.Range(1, 25).Select(index => new Row("Row " + index.ToString(System.Globalization.CultureInfo.InvariantCulture))).ToList();
+        using var context = new BunitContext();
+        using var cut = context.Render<QuasarTable<Row>>(parameters => parameters
+            .Add(p => p.Items, rows)
+            .Add(p => p.ShowPager, false)
+            .Add(p => p.RowTemplate, row => builder => Cell(builder, row.Name)));
+
+        Assert.Equal(25, cut.FindAll("tbody tr").Count);
+
+        cut.Render(p => p.Add(x => x.ShowPager, true));
+        Assert.Equal(10, cut.FindAll("tbody tr").Count);
+        Assert.NotEmpty(cut.FindAll("button[aria-label='Next page']"));
+
+        cut.Render(p => p.Add(x => x.ShowPager, false));
+        Assert.Equal(25, cut.FindAll("tbody tr").Count);
+    }
+
+    [Fact]
     public void ColumnRendersCustomHeadingAndClass()
     {
         using var context = new BunitContext();
@@ -187,6 +207,33 @@ public sealed class QuasarKitMigrationTests
         Assert.Equal(1, clicked.Index);
         Assert.True(clicked.Mouse.CtrlKey);
         Assert.Contains("quasar-table-row-clickable", cut.FindAll("tbody tr")[0].ClassList);
+    }
+
+    [Fact]
+    public async Task RowMouseClickWithRowKeyUsesTheCurrentRowAndIndex()
+    {
+        QuasarTableRowClickEventArgs<Row>? clicked = null;
+        using var context = new BunitContext();
+        using var cut = context.Render<QuasarTable<Row>>(parameters => parameters
+            .Add(p => p.Items, [new Row("Alpha"), new Row("Bravo"), new Row("Charlie")])
+            .Add(p => p.RowKey, row => row.Name)
+            .Add(p => p.OnRowMouseClick, args => clicked = args)
+            .Add(p => p.RowTemplate, row => builder => Cell(builder, row.Name)));
+
+        await cut.FindAll("tbody tr")[1].ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs { ShiftKey = true });
+
+        Assert.NotNull(clicked);
+        Assert.Equal("Bravo", clicked.Item.Name);
+        Assert.Equal(1, clicked.Index);
+        Assert.True(clicked.Mouse.ShiftKey);
+
+        cut.Render(p => p.Add(x => x.Items, (IReadOnlyList<Row>)[new Row("Charlie"), new Row("Bravo"), new Row("Alpha")]));
+        await cut.FindAll("tbody tr")[0].ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs { CtrlKey = true });
+
+        Assert.NotNull(clicked);
+        Assert.Equal("Charlie", clicked.Item.Name);
+        Assert.Equal(0, clicked.Index);
+        Assert.True(clicked.Mouse.CtrlKey);
     }
 
     [Theory]

@@ -12,9 +12,8 @@ The enums and value types such as `QuasarTone`, `QuasarVariant`, `QuasarSize`,
 `Quasar.Ui.Components`. A plugin needs nothing else: the host already loads
 `quasar-ui.css` and `quasar-ui.js`.
 
-These slices replace the display, form and navigation controls every dashboard page already
-uses. The table controls are still the ones the page migration in #477 shipped; they move to
-this library in the following slice.
+These slices replace the display, form, navigation and table controls every dashboard page
+uses. The whole page-parity set now comes from this library.
 
 ## Rules every control follows
 
@@ -247,3 +246,176 @@ A few behaviours come with these controls as the kit draws them:
   would anywhere else. The bar acts only on the arrow keys along its direction (up and
   down when it is vertical), Home, End and, with `OnClose`, Delete, without Ctrl, Alt or
   Meta. Any other key still reaches the component, which does not draw the tabs again for it.
+
+## Tables
+
+The table family is `QuasarTable`, `QuasarDataGrid` and `QuasarCompareTable`. They share one
+engine, so a parameter learned on one applies to the others where it makes sense. Every
+feature is off until it is set, except moving columns in a data grid, which is on until
+`Reorderable="false"`.
+
+| Component | Use it for |
+| --- | --- |
+| `QuasarTable` | Rows with sorting, filters, paging and selection. The simple table. |
+| `QuasarDataGrid` | A table people work in: totals, grouping, editing, moving and resizing, saved views. |
+| `QuasarCompareTable` | Records side by side, with the fields running down. A grid turned on its side. |
+
+### The shortest table
+
+```razor
+<QuasarTable T="Server" Items="servers" RowKey="s => s.Id">
+    <HeaderContent>
+        <QuasarTableColumn T="Server" Property="s => s.Name" />
+        <QuasarTableColumn T="Server" Property="s => s.Players" Format="N0" />
+        <QuasarTableColumn T="Server" Property="s => s.Owner.Name" Title="Run by" />
+    </HeaderContent>
+</QuasarTable>
+```
+
+`QuasarTable` learns `T` from its `T` attribute and passes it to the columns, so
+`<QuasarTableColumn Title="Name" />` needs no `T` of its own. A column with a `Property` takes
+its title (a `Display` attribute, or the property name in words), its key, its cell text,
+sorting, filtering and export from the property. Set `Title`, `CellText`, `CellTemplate`,
+`SortBy` or `FilterBy` to change any one of them. A `Format` the value's type cannot use
+shows the plain value and does not throw. A null parent shows an empty cell.
+
+A custom heading and extra heading class are set on the column itself:
+
+```razor
+<QuasarTableColumn T="Server" Title="Select" Class="narrow">
+    <ChildContent><input type="checkbox" aria-label="Select all" /></ChildContent>
+</QuasarTableColumn>
+```
+
+`Title` still names the column for sorting and the accessible name. The older way of writing
+cells still works: give the table a `RowTemplate` and use `QuasarTableCell` with a `Label`.
+
+### What every table has
+
+- `ShowPager="false"` draws every in-memory row and no pager; a `LoadData` table still asks for one
+  page. Leave it on for a paged table; the pager is hidden by itself when it would offer nothing.
+- `InitialSortKey` and `InitialSortDescending` set the first sort before the columns register.
+  `SortedItems` is the rows after the filters and the sort, across pages. For a windowed grid
+  with `LoadData`, it lists the blocks currently loaded, in item order.
+- `OnRowClick` raises when a click was meant for the row rather than a control in it.
+  `OnRowMouseClick` raises a raw click on the row with the row, its index on the page and the
+  mouse details, which a page uses for Ctrl/Shift multi-selection. Unlike `OnRowClick`, it does
+  not filter controls inside the row, so a page that uses it and also puts buttons in its rows
+  keeps the page's own `@onclick:stopPropagation` on those controls. A click that starts in a
+  link, button, field, label, summary, popover or dialog, or that ends a text selection, is not
+  a row click for `OnRowClick`. The page script `quasar-ui.js` raises the row-click event; a
+  bUnit test raises `TriggerEvent("onquasarrowclick", EventArgs.Empty)` on the row instead of
+  calling `Click()`.
+- `RowClass` is `Func<T, int, string?>`: the row and its index on the current page, then the
+  extra classes. `RowAttributes` adds checked `data-*`, `title` and other row attributes.
+  The table's own classes are `quasar-table-row`, `quasar-table-row-clickable` (when either
+  row click callback is set), `is-selected` and `is-expanded`. Row and cell attributes are
+  for data and accessible labels; script and style names are removed, but structural names
+  such as `id`, `colspan` and `hidden` are the page's own, so do not build them from
+  untrusted data.
+- `RowKey` keeps a row's focus, typed text and selection when rows move. Give it a unique,
+  stable value whenever rows can change. Without it rows are matched by position for drawing
+  and by the row object's own equality for selection: two equal records (for example two
+  identical values of a record type) are selected together, so give them a `RowKey`.
+- `Caption` is a visible title and the table's name; `Label` is an accessible name for a
+  table without a caption. The pager takes the same name.
+- A selected row that is no longer shown is deselected quietly, and `SelectedItemsChanged`
+  reports the smaller selection. `KeepHiddenSelection` keeps rows on other pages and rows a
+  filter hides. With `LoadData`, set `RowKey`.
+- `Pin="QuasarColumnPin.Start"` or `End` keeps a column in view while the table scrolls
+  sideways, one at each side. `Priority="2"` hides a column below 700 px and `Priority="3"`
+  below 1,000 px. A column with an active filter stays visible below its breakpoint, so the
+  filter box can be seen and cleared. They need columns that draw their own cells and do not
+  apply with a `RowTemplate` or in a compare table.
+- Screen readers hear a short message after a sort, page, filter or selection change; each
+  message has a label parameter (`SortAnnouncement`, `SortChainAnnouncement`,
+  `PageAnnouncement`, `FilterAnnouncement`, `SelectionAnnouncement`). With more than one sort
+  column, the chain announcement names every column and direction. The filter, resize, column
+  menu, loading, error, copy and header texts are string parameters with English defaults. The
+  old rows stay on screen, dimmed, while a reload runs.
+- A filter box takes plain text or `=exact`, `!leave out`, `>10`, `<=5`. Set `ShowFilters`
+  for every column with a `Property` or a `FilterBy`; a yes/no or enum property gets a list
+  of values. The box and the CSV export match the text the cell shows unless `FilterBy` is
+  set. Filter text is limited to 200 characters and goes away with its column. With
+  `LoadData`, treat the filter text as untrusted: parameterize it in your query and re-check
+  permissions on the server.
+- `QuasarTableColumnGroup Title="Network"` puts a heading across some columns and gives a
+  column with no property a distinct key ("Network > In"). Columns in different groups with
+  the same title are separate columns.
+- `OnLoadError` receives the exception when `LoadData` fails.
+
+### Live data and server paging
+
+The table applies the chosen sort and filters again when the page passes changed rows. A
+render that changes none of the values keeps the last result. For `LoadData`, call
+`ReloadAsync()` when data changes; the page and sort are kept. `LoadData` receives a
+`QuasarTableState` (one-based page, page size, sort key, direction, filters and tie-breakers)
+and returns `QuasarTableData<T>` with its rows and total. `Items` and `LoadData` cannot both
+be set.
+
+### What a data grid adds
+
+```razor
+<QuasarDataGrid T="Server" Items="servers" RowKey="s => s.Id" StateKey="servers"
+                ExportCsv="true" RowReorder="true" OnRowReorder="m => m.Apply(servers)">
+    <HeaderContent>
+        <QuasarTableColumn T="Server" Property="s => s.Name" />
+        <QuasarTableColumn T="Server" Property="s => s.Players" Format="N0" Aggregate="QuasarAggregate.Sum" />
+    </HeaderContent>
+</QuasarDataGrid>
+```
+
+- `Aggregate` draws a footer total (Sum, Average, Count, Min or Max) over every row that
+  passes the filters. It needs in-memory `Items` and columns that draw their own cells.
+- `GroupBy` puts rows with the same text under a heading. Shift-click a heading for a second
+  sort key, again to reverse it, and once more to drop it.
+- `EditTemplate` and `EditedItem` (or `BeginEditAsync`) edit a row in place; Escape ends it.
+- `Resizable` lets the user drag a heading edge or use the arrow keys. `Reorderable` moves
+  columns with the grip, the column menu or Alt plus an arrow. `Reorderable="false"` turns
+  the moves off.
+- `RowReorder` draws a grip and two move buttons. The grid does not change your list: it
+  raises `OnRowReorder`, and `m.Apply(list)` applies the move. The controls are disabled
+  with a reason while a sort, filter or grouping is active.
+- `Virtualize` draws only the rows in view. Set `Height`; `RowHeight` is the first guess.
+  With `LoadData`, the grid asks for blocks of rows as they scroll and draws placeholders
+  until they arrive. A failed block shows one retry button and the rest keeps working. A
+  server total above 200,000 items is capped at 200,000.
+- `HighlightChanges` flashes a changed cell; it needs `RowKey` and columns that draw their
+  own cells. Reduced-motion users get a steady outline instead.
+- `CopyRows` copies selected rows (or every filtered row when none is selected) as
+  tab-separated text. `ExportCsv` saves the filtered and sorted rows as CSV. Both guard
+  cells that a spreadsheet could run as a formula.
+- `CellNavigation` makes the grid one tab stop; the arrow keys, Home, End, PageUp and
+  PageDown move between cells, Enter enters a control, and Escape comes back out.
+- `StateKey` remembers the sort, hidden columns, column order and page size in the browser.
+  `RememberFilters="true"` also stores filter text, in plain text, so it is off by default.
+  Use a stable key that is configuration, not data: do not derive it from a URL or another
+  untrusted input. Everyone who uses the browser shares what is stored.
+
+### Comparing records side by side
+
+```razor
+<QuasarCompareTable T="Server" Items="servers" RowKey="s => s.Id" RowLabel="s => s.Name"
+                    HighlightDifferences="true">
+    <HeaderContent>
+        <QuasarTableColumn T="Server" Property="s => s.Version" />
+        <QuasarTableColumn T="Server" Property="s => s.Players" Format="N0" />
+    </HeaderContent>
+</QuasarCompareTable>
+```
+
+A compare table takes the same columns and most of the grid parameters. Each record is a
+column headed by `RowLabel`, each field is a row, and `HighlightDifferences` marks values
+that are not the same for every record. `Virtualize` windows the record columns and needs
+`Items`. `RowTemplate`, `DetailTemplate`, `EditTemplate`, `FooterContent`, `OnRowClick`,
+`OnRowMouseClick`, `Resizable`, `Pin`, `Priority` and `StateKey` have no meaning sideways;
+setting one writes a warning to the host's log and the page keeps working.
+
+### Tables in a plugin
+
+The table family and its helpers ship in `Quasar.Ui.Abstractions.dll`. The host loads
+`quasar-ui.css` and `quasar-ui.js`; the script adds row-click isolation, cell navigation,
+column resizing, column moves, windowing and saved views. Without the script the table still
+renders and sorts in memory; the browser-only features do nothing. A plugin that uses a table
+in its own shell must load both files, as the host does. A plugin that calls
+`quasarUi.downloadText` directly must sanitize its file name as the library export does.

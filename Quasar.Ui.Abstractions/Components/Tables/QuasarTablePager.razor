@@ -1,34 +1,64 @@
 @namespace Quasar.Ui.Components
+@using System.Globalization
 
 @if (TotalItems > 0)
 {
-    <nav class="quasar-table-pager" aria-label="Table pagination">
+    @* The extra attributes come first, so the pager's own attributes win over an extra with the same name. *@
+    <nav @attributes="QuasarAttributes.Safe(AdditionalAttributes)" class="quasar-table-pager @QuasarAttributes.Text(AdditionalAttributes, "class")" aria-label="@NavName">
         <span class="quasar-table-pageinfo">@StartItem&ndash;@EndItem of @TotalItems</span>
-        <div class="quasar-table-pages">
-            <button type="button" class="quasar-page-button" aria-label="First page"
-                    disabled="@(Page <= 1)" @onclick="() => GoAsync(1)">&laquo;</button>
-            <button type="button" class="quasar-page-button" aria-label="Previous page"
-                    disabled="@(Page <= 1)" @onclick="() => GoAsync(Page - 1)">&lsaquo;</button>
+        @if (ShowsPageSize)
+        {
+            <label class="quasar-table-pagesize">
+                <span class="quasar-table-pagesize-label">@QuasarText.Fill(PageSizeLabel, "Rows per page")</span>
+                <select class="quasar-table-pagesize-select" value="@_sizeText" @onchange="OnPageSizeAsync">
+                    @foreach (var text in _optionTexts)
+                    {
+                        <option value="@text">@text</option>
+                    }
+                </select>
+            </label>
+        }
 
-            @for (var number = FirstVisible; number <= LastVisible; number++)
+        <div class="quasar-table-pages">
+            @* The end buttons use aria-disabled and ignore the click, not disabled: a disabled button that has just been pressed
+               would lose the keyboard focus the moment the last or first page is reached. *@
+            <button type="button" class="quasar-page-button" aria-label="First page"
+                    aria-disabled="@(CurrentPage <= 1 ? "true" : null)" @onclick="() => AtFirst ? Task.CompletedTask : GoAsync(1)">&laquo;</button>
+            <button type="button" class="quasar-page-button" aria-label="Previous page"
+                    aria-disabled="@(CurrentPage <= 1 ? "true" : null)" @onclick="() => AtFirst ? Task.CompletedTask : GoAsync(CurrentPage - 1)">&lsaquo;</button>
+
+            @* At most five numbers, counted by an offset, so the loop ends even when the last page is int.MaxValue. *@
+            @for (var offset = 0; offset < VisibleCount; offset++)
             {
-                var pageNumber = number;
+                var pageNumber = FirstVisible + offset;
                 <button type="button"
                         class="quasar-page-button"
                         aria-label="Page @pageNumber"
-                        aria-current="@(pageNumber == Page ? "page" : null)"
+                        aria-current="@(pageNumber == CurrentPage ? "page" : null)"
                         @onclick="() => GoAsync(pageNumber)">@pageNumber</button>
             }
 
             <button type="button" class="quasar-page-button" aria-label="Next page"
-                    disabled="@(Page >= PageCount)" @onclick="() => GoAsync(Page + 1)">&rsaquo;</button>
+                    aria-disabled="@(CurrentPage >= PageCount ? "true" : null)" @onclick="() => AtLast ? Task.CompletedTask : GoAsync(CurrentPage + 1L)">&rsaquo;</button>
             <button type="button" class="quasar-page-button" aria-label="Last page"
-                    disabled="@(Page >= PageCount)" @onclick="() => GoAsync(PageCount)">&raquo;</button>
+                    aria-disabled="@(CurrentPage >= PageCount ? "true" : null)" @onclick="() => AtLast ? Task.CompletedTask : GoAsync(PageCount)">&raquo;</button>
         </div>
     </nav>
 }
 
 @code {
+    /// <summary>Additional attributes forwarded to the root element. The control's own attributes win over an extra with the same name.</summary>
+    [Parameter(CaptureUnmatchedValues = true)]
+    public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+
+    /// <summary>
+    /// Names this pager for assistive technology, so two paged tables on one page do not both offer a navigation called
+    /// "Table pagination". The name becomes "Table pagination, {Caption}". The tables set it from their <c language="text">Label</c> or caption.
+    /// </summary>
+    [Parameter] public string? Caption { get; set; }
+
+    private string NavName => string.IsNullOrWhiteSpace(Caption) ? "Table pagination" : "Table pagination, " + Caption.Trim();
+
     /// <summary>One-based current page.</summary>
     [Parameter] public int Page { get; set; } = 1;
 
@@ -41,16 +71,121 @@
     /// <summary>Raised when the user requests another page.</summary>
     [Parameter] public EventCallback<int> PageChanged { get; set; }
 
-    private int PageCount => Math.Max(1, (int)Math.Ceiling(TotalItems / (double)Math.Max(1, PageSize)));
+    /// <summary>
+    /// The page sizes to offer in a "rows per page" list. A value below 1 is left out, and the size in use is added when
+    /// it is not in the list, so the list always shows the size the pager is on. The list is drawn only when it has more
+    /// than one entry and <see cref="PageSizeChanged"/> has a handler.
+    /// </summary>
+    [Parameter] public IReadOnlyList<int>? PageSizeOptions { get; set; }
 
-    private int FirstVisible => Math.Max(1, Math.Min(Page - 2, PageCount - 4));
+    /// <summary>Label of the "rows per page" list.</summary>
+    [Parameter] public string PageSizeLabel { get; set; } = "Rows per page";
 
-    private int LastVisible => Math.Min(PageCount, FirstVisible + 4);
+    /// <summary>Raised with the new size when the user picks another page size.</summary>
+    [Parameter] public EventCallback<int> PageSizeChanged { get; set; }
 
-    private int StartItem => TotalItems == 0 ? 0 : (Page - 1) * PageSize + 1;
+    // The texts of the sizes on offer and of the size in use. The list holds the options that are positive and distinct,
+    // plus the size in use, sorted, as the table's own list does: a page that uses the pager on its own still sees the
+    // size it is on, and cannot report a size of 0. Built again only when the options or the size change, and the option
+    // values are compared too, so a list changed in place is seen.
+    private string[] _optionTexts = [];
+    private int[] _optionValues = [];
+    private int[] _optionsRaw = [];
+    private IReadOnlyList<int>? _optionsFor;
+    private int _optionsSize = int.MinValue;
+    private int _sizeFor = -1;
+    private string _sizeText = string.Empty;
 
-    private int EndItem => Math.Min(TotalItems, Page * PageSize);
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        var options = PageSizeOptions;
+        var size = Math.Max(1, PageSize);
+        if (!OptionsUnchanged(options, size))
+            BuildChoices(options, size);
 
-    private Task GoAsync(int page) =>
-        PageChanged.InvokeAsync(Math.Clamp(page, 1, PageCount));
+        if (PageSize != _sizeFor)
+        {
+            _sizeFor = PageSize;
+            _sizeText = PageSize.ToString(CultureInfo.InvariantCulture);
+        }
+    }
+
+    private bool OptionsUnchanged(IReadOnlyList<int>? options, int size)
+    {
+        if (!ReferenceEquals(options, _optionsFor) || size != _optionsSize)
+            return false;
+
+        var count = options?.Count ?? 0;
+        if (count != _optionsRaw.Length)
+            return false;
+
+        for (var index = 0; index < count; index++)
+        {
+            if (options![index] != _optionsRaw[index])
+                return false;
+        }
+
+        return true;
+    }
+
+    private void BuildChoices(IReadOnlyList<int>? options, int size)
+    {
+        _optionsFor = options;
+        _optionsSize = size;
+
+        var count = options?.Count ?? 0;
+        if (_optionsRaw.Length != count)
+            _optionsRaw = new int[count];
+
+        var choices = new List<int>(count + 1);
+        for (var index = 0; index < count; index++)
+        {
+            var option = options![index];
+            _optionsRaw[index] = option;
+            if (option > 0 && !choices.Contains(option))
+                choices.Add(option);
+        }
+
+        if (!choices.Contains(size))
+            choices.Add(size);
+
+        choices.Sort();
+        _optionValues = [.. choices];
+        _optionTexts = new string[_optionValues.Length];
+        for (var index = 0; index < _optionValues.Length; index++)
+            _optionTexts[index] = _optionValues[index].ToString(CultureInfo.InvariantCulture);
+    }
+
+    private bool ShowsPageSize => _optionTexts.Length > 1 && PageSizeChanged.HasDelegate;
+
+    private Task OnPageSizeAsync(ChangeEventArgs args) =>
+        int.TryParse(args.Value?.ToString(), NumberStyles.None, CultureInfo.InvariantCulture, out var size)
+            && size > 0 && Array.IndexOf(_optionValues, size) >= 0
+            ? PageSizeChanged.InvokeAsync(size)
+            : Task.CompletedTask;
+
+    // The numbers are worked out in long: a total near int.MaxValue (a server's "very many") would overflow an int, and the
+    // page loop would never end.
+    private int Size => Math.Max(1, PageSize);
+
+    private int PageCount => (int)Math.Max(1, Math.Min(int.MaxValue, ((long)Math.Max(0, TotalItems) + Size - 1) / Size));
+
+    // The page shown, kept inside the pages there are.
+    private int CurrentPage => Math.Clamp(Page, 1, PageCount);
+
+    private bool AtFirst => CurrentPage <= 1;
+
+    private bool AtLast => CurrentPage >= PageCount;
+
+    private int FirstVisible => Math.Max(1, Math.Min(CurrentPage - 2, PageCount - 4));
+
+    private int VisibleCount => Math.Min(5, PageCount - FirstVisible + 1);
+
+    private long StartItem => TotalItems <= 0 ? 0 : ((long)(CurrentPage - 1) * Size) + 1;
+
+    private long EndItem => Math.Min(TotalItems, (long)CurrentPage * Size);
+
+    private Task GoAsync(long page) =>
+        PageChanged.InvokeAsync((int)Math.Clamp(page, 1, PageCount));
 }

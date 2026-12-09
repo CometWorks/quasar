@@ -12,6 +12,8 @@
 //   quasarUi.dialogs.show(element, options, dotNetRef)
 //   quasarUi.dialogs.close(element)
 //   quasarUi.dialogs.dispose(element)
+//   quasarUi.downloadText(name, text, type), readLocal(key), writeLocal(key, value)
+//   quasarUi.windows.attach(id, axis, dotNetRef), windows.detach(id), windows.measure(id, axis, changedOnly)
 //
 // The host component calls show once after its first render. A dialog is closed
 // either by the host calling close or by the user (Escape, backdrop click). In
@@ -423,8 +425,18 @@
 
         // Native modal dialogs fire "cancel" for Escape before closing. A
         // non-modal dialog does not, so modeless Escape handling is a keydown
-        // listener below.
+        // listener below. While focus is inside a row being edited
+        // (data-quasar-editing), Escape ends that edit and must not also close
+        // the dialog; the second Escape, with the mark gone, closes it.
+        const editingInFocus = () => document.activeElement instanceof Element
+            && dialog.contains(document.activeElement)
+            && document.activeElement.closest("[data-quasar-editing]") !== null;
+
         state.cancel = event => {
+            if (editingInFocus()) {
+                event.preventDefault();
+                return;
+            }
             if (options.closeOnEscapeKey === false)
                 event.preventDefault();
         };
@@ -440,6 +452,10 @@
         state.keydown = event => {
             if (event.key !== "Escape")
                 return;
+            if (editingInFocus()) {
+                event.preventDefault();
+                return;
+            }
             if (options.closeOnEscapeKey === false) {
                 event.preventDefault();
                 event.stopPropagation();
@@ -1998,6 +2014,9 @@ document.addEventListener("dragstart", event => {
             metaKey: event.metaKey,
             repeat: event.repeat,
         });
+        // The copy already says "towards the next item on screen". Script listeners that turn the arrow keys round for a
+        // right-to-left page themselves (cell movement, column resizing) read this mark and do not turn them again.
+        copy.quasarMirrored = true;
         event.target.dispatchEvent(copy);
     }, true);
 })();
@@ -2063,5 +2082,835 @@ document.addEventListener("dragstart", event => {
         if (details.open !== (details.getAttribute('data-quasar-open') === 'true'))
             (details.querySelector(':scope > summary') ?? details).dispatchEvent(new CustomEvent(details.open ? 'quasardisclosureopen' : 'quasardisclosureclose', { bubbles: true }));
     }, true);
+})();
+
+// ------------------------------------------------------------------
+// Table family (A4): saved views, column resizing, cell navigation,
+// windowing, column moves and row click isolation.
+// ------------------------------------------------------------------
+(function installTableHelpers() {
+    window.quasarUi = window.quasarUi || {};
+
+    // Saves text as a file. The link is clicked from a blob URL and released at once.
+    window.quasarUi.downloadText = (name, text, type) => {
+        const url = URL.createObjectURL(new Blob([text], { type }));
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = name;
+        link.hidden = true;
+        document.body.append(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+    };
+
+    // The host adds the panel's address in front of its own storage keys (quasar-configs.js, panelStorageKey), so two panels on
+    // one origin do not share them. The saved table views use the same prefix: the same StateKey in two panels is two views.
+    // The host's own page, served from the root, keeps the key as it is. A page without that script uses the same rule here.
+    const panelKey = (key) => typeof window.panelStorageKey === 'function'
+        ? window.panelStorageKey(key)
+        : (new URL(document.baseURI).pathname === '/' ? key : document.baseURI + key);
+
+    // Browser storage can be missing or blocked, so every call guards itself.
+    window.quasarUi.readLocal = (key) => {
+        try {
+            return window.localStorage.getItem(panelKey(key));
+        } catch {
+            return null;
+        }
+    };
+
+    window.quasarUi.writeLocal = (key, value) => {
+        try {
+            window.localStorage.setItem(panelKey(key), value);
+        } catch {
+            // Storage is full or blocked; the table simply does not remember.
+        }
+    };
+
+    // Keeps a spanning row's colspan equal to the columns actually visible. Priority hiding is a CSS media query, so the
+    // component's colspan (which cannot know the viewport) is narrowed here after each render and on every resize.
+    const syncSpans = (table) => {
+        const reference = table.querySelector("tbody tr:not(.quasar-table-group):not(.quasar-table-detail):not(.quasar-window-spacer):not(.quasar-table-placeholder)");
+        if (!reference)
+            return;
+
+        let visible = 0;
+        for (const cell of reference.children) {
+            if ((cell.tagName === "TD" || cell.tagName === "TH") && !cell.hidden && cell.getClientRects().length > 0)
+                visible++;
+        }
+
+        if (visible === 0)
+            return;
+
+        table.querySelectorAll("[data-quasar-span]").forEach((cell) => {
+            if (cell.colSpan !== visible)
+                cell.colSpan = visible;
+        });
+    };
+
+    window.quasarUi.syncTableSpans = (host) => {
+        const table = host instanceof Element
+            ? (host.matches("table.quasar-table") ? host : host.querySelector("table.quasar-table"))
+            : null;
+        if (table)
+            syncSpans(table);
+    };
+
+    let spansFrame = 0;
+    window.addEventListener("resize", () => {
+        if (spansFrame)
+            return;
+
+        spansFrame = requestAnimationFrame(() => {
+            spansFrame = 0;
+            document.querySelectorAll("table.quasar-table").forEach(syncSpans);
+        });
+    }, { passive: true });
+})();
+
+(function installTableResize() {
+    let drag = null;
+    const minimum = 48;
+
+    // The table's class attribute is written by Blazor, and a render that changes it (Dense, Hover, the narrow layout) writes it
+    // whole, which would drop the classes added here while the widths set below stay. The state is also kept in a data attribute,
+    // which Blazor never writes, and the classes are put back whenever the class attribute is rewritten.
+    const resizedTables = new WeakSet();
+    const keepResizedClasses = (table) => {
+        table.setAttribute('data-quasar-resized', 'true');
+        if (resizedTables.has(table))
+            return;
+
+        resizedTables.add(table);
+        new MutationObserver(() => {
+            if (!table.classList.contains('is-resized'))
+                table.classList.add('is-resized');
+
+            const grouped = table.querySelector('thead tr.quasar-table-groups') !== null;
+            if (table.classList.contains('is-resized-auto') !== grouped)
+                table.classList.toggle('is-resized-auto', grouped);
+        }).observe(table, { attributes: true, attributeFilter: ['class'] });
+    };
+
+    // A fixed layout keeps the other columns where they are, so every heading gets its current width first. The widths are
+    // measured before the fixed layout is applied: applying it first makes every column the same width, and those equal
+    // widths would then be pinned.
+    const freeze = (heading) => {
+        const table = heading.closest('table');
+        if (!table)
+            return;
+
+        // A fixed layout takes the column widths from the first row only, and with a group heading row that row holds the
+        // headings that span several columns, so a width set on a heading below them would do nothing. Such a table keeps
+        // the automatic layout, where the widths pinned below hold in every row. The group row itself is not pinned: a width
+        // on a heading that spans columns would stop one of its columns from getting narrower.
+        const grouped = table.querySelector('thead tr.quasar-table-groups') !== null;
+        const measured = [];
+        table.querySelectorAll(grouped ? 'thead tr:not(.quasar-table-groups) th' : 'thead th').forEach((cell) => {
+            // A heading that is not drawn (hidden, or hidden by the narrow-window rules of its priority) measures nothing and
+            // must not be pinned to the minimum: it would keep that width when the window grows again.
+            if (!cell.hidden && cell.getClientRects().length > 0 && !cell.style.width)
+                measured.push([cell, cell.getBoundingClientRect().width]);
+        });
+
+        table.classList.add('is-resized');
+        keepResizedClasses(table);
+        table.classList.toggle('is-resized-auto', grouped);
+        // Every width was measured before any is set: setting one moves the others.
+        measured.forEach(([cell, width]) => pinWidth(cell, width));
+        fitGroupedTable(table);
+    };
+
+    // The automatic layout of a table with group headings scales every column to fit the table's own width, so a column
+    // would not keep the width it was given. Such a table is given the width its columns add up to, and then each column
+    // is as wide as it was set.
+    const fitGroupedTable = (table) => {
+        if (!table.classList.contains('is-resized-auto'))
+            return;
+
+        let total = 0;
+        table.querySelectorAll('thead tr:not(.quasar-table-groups) th').forEach((cell) => {
+            if (!cell.hidden && cell.getClientRects().length > 0)
+                total += parseFloat(cell.style.width) || cell.getBoundingClientRect().width;
+        });
+        table.style.width = `${Math.round(total)}px`;
+    };
+
+    const pinWidth = (heading, width) => {
+        const value = `${Math.max(minimum, Math.round(width))}px`;
+        heading.style.width = value;
+        heading.style.minWidth = value;
+    };
+
+    const setWidth = (heading, width) => {
+        pinWidth(heading, width);
+        const table = heading.closest('table');
+        if (table)
+            fitGroupedTable(table);
+    };
+
+    const isRtl = (element) => getComputedStyle(element).direction === 'rtl';
+
+    document.addEventListener('pointerdown', (event) => {
+        const handle = event.target instanceof Element ? event.target.closest('.quasar-table-resize') : null;
+        const heading = handle ? handle.closest('th') : null;
+        if (!handle || !heading || event.button !== 0)
+            return;
+
+        freeze(heading);
+        drag = { heading, handle, pointer: event.pointerId, startX: event.clientX, startWidth: heading.getBoundingClientRect().width, flip: isRtl(heading) ? -1 : 1 };
+        handle.setPointerCapture(event.pointerId);
+        event.preventDefault();
+    });
+
+    document.addEventListener('pointermove', (event) => {
+        if (drag && event.pointerId === drag.pointer)
+            setWidth(drag.heading, drag.startWidth + (event.clientX - drag.startX) * drag.flip);
+    });
+
+    const finish = (event) => {
+        if (drag && event.pointerId === drag.pointer)
+            drag = null;
+    };
+    document.addEventListener('pointerup', finish);
+    document.addEventListener('pointercancel', finish);
+
+    document.addEventListener('keydown', (event) => {
+        const handle = event.target instanceof Element ? event.target.closest('.quasar-table-resize') : null;
+        const heading = handle ? handle.closest('th') : null;
+        if (!heading || event.altKey || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight'))
+            return;
+
+        event.preventDefault();
+        freeze(heading);
+        // A key the mirroring already swapped (the heading is reorderable) is not swapped twice.
+        const step = (event.shiftKey ? 50 : 10) * (event.key === 'ArrowRight' ? 1 : -1) * (isRtl(heading) && event.quasarMirrored !== true ? -1 : 1);
+        setWidth(heading, heading.getBoundingClientRect().width + step);
+    });
+})();
+
+(function installCellNavigation() {
+    const visible = (element) => !element.hidden && element.getClientRects().length > 0;
+    const rowsOf = (host) => Array.from(host.querySelectorAll('tr')).filter((row) => visible(row) && !row.classList.contains('quasar-window-spacer'));
+    const cellsOf = (row) => Array.from(row.children).filter((cell) =>
+        (cell.tagName === 'TD' || cell.tagName === 'TH') && visible(cell) && !cell.classList.contains('quasar-window-spacer'));
+    const isRtl = (element) => getComputedStyle(element).direction === 'rtl';
+    const inner = 'button, a[href], input:not([type="hidden"]), select, textarea, [tabindex]:not([tabindex="-1"])';
+    // An open popover (a menu) or a click-opened tooltip inside the cell, around the target, closes on Escape itself; the
+    // tooltip script runs after this one, so its open mark is still there. (A table that sits in a popover is not one.)
+    const escapeClosesPopup = (target, cell) => {
+        let popover = null;
+        try {
+            popover = target.closest(':popover-open');
+        } catch { /* a browser without :popover-open has no popover to close */ }
+
+        const tip = target.closest('.quasar-tip[data-quasar-tip-open]');
+        return (popover !== null && cell.contains(popover)) || (tip !== null && cell.contains(tip));
+    };
+
+    const focusCell = (host, cell) => {
+        host.querySelectorAll('[data-quasar-cell-active]').forEach((previous) => {
+            previous.removeAttribute('data-quasar-cell-active');
+            previous.tabIndex = -1;
+        });
+        cell.tabIndex = 0;
+        cell.setAttribute('data-quasar-cell-active', '');
+        cell.focus();
+    };
+
+    // The wrapper and the active cell are both tab stops, so tabbing back into the table from before it would land on the
+    // wrapper and the next arrow key would start from the first cell. The wrapper hands focus to the cell that was active
+    // instead, which keeps the reader's place. Focus that comes from inside the table (Shift+Tab out of the cell) is not
+    // sent back, so the table can still be left backwards.
+    document.addEventListener('focusin', (event) => {
+        const host = event.target;
+        if (!(host instanceof Element) || !host.matches('[data-quasar-cellnav]'))
+            return;
+
+        if (event.relatedTarget instanceof Node && host.contains(event.relatedTarget))
+            return;
+
+        const active = host.querySelector('[data-quasar-cell-active]');
+        if (active && active.isConnected && visible(active))
+            active.focus();
+    });
+
+    // A windowed table draws only the rows (or record columns) in view, so a key can name an item that is not in the page
+    // yet. The table marks itself with data-quasar-win-count (how many items there are) and data-quasar-win-axis. The
+    // keys then scroll the item into view, wait for the table to draw it (a server table may have to fetch it first), and
+    // focus the cell there. Items that are already drawn are reached the ordinary way.
+    const windowOf = (host) => {
+        const table = host.querySelector('table[data-quasar-win-count]');
+        if (!table)
+            return null;
+
+        const total = Number(table.getAttribute('data-quasar-win-count'));
+        return Number.isFinite(total) && total > 0 ? { table, total, axis: table.getAttribute('data-quasar-win-axis') === 'x' ? 'x' : 'y' } : null;
+    };
+
+    const itemIndex = (win, element) => win.axis === 'y'
+        ? Number(element.getAttribute('data-quasar-win-index'))
+        : Number(element.getAttribute('aria-colindex')) - 2;
+
+    // Indexes of the items drawn with their data (a placeholder is a row still being fetched).
+    const drawnItems = (win) => Array.from(win.table.querySelectorAll(win.axis === 'y'
+        ? 'tbody tr[data-quasar-win-index]:not(.quasar-table-placeholder)'
+        : 'thead th[data-quasar-win-index]')).map((element) => itemIndex(win, element));
+
+    const pause = () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 50)));
+
+    // One reach per table: a key press replaces the loop an earlier press started, so holding a key at the last drawn row
+    // starts one loop and not one more per key repeat. The loop also stops when its table has left the page.
+    const pendingReach = new WeakMap();
+
+    // Scrolls until the item is drawn, then focuses the cell. Gives up after a few seconds; the reader's own scroll wins
+    // when they scroll or move focus in the meantime.
+    const reachItem = async (host, win, cell, targetIndex, columnIndex) => {
+        const token = {};
+        pendingReach.set(host, token);
+        const scroller = host.querySelector('.quasar-table-viewport') ?? host;
+        const row = cell.parentElement;
+        const startFocus = document.activeElement;
+        const rtl = isRtl(scroller);
+        const deadline = performance.now() + 5000;
+
+        while (host.isConnected && performance.now() < deadline) {
+            if (pendingReach.get(host) !== token)
+                return;
+
+            if (document.activeElement !== startFocus && document.activeElement !== document.body)
+                return;
+
+            let found;
+            if (win.axis === 'y') {
+                found = win.table.querySelector('tbody tr[data-quasar-win-index="' + CSS.escape(String(targetIndex)) + '"]:not(.quasar-table-placeholder)');
+                if (found) {
+                    const list = cellsOf(found);
+                    found = list[Math.min(Math.max(columnIndex, 0), list.length - 1)] ?? null;
+                }
+            } else {
+                found = row.querySelector('[aria-colindex="' + CSS.escape(String(targetIndex + 2)) + '"]');
+            }
+
+            if (found) {
+                focusCell(host, found);
+                found.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+                return;
+            }
+
+            const drawn = drawnItems(win);
+            if (drawn.length > 0) {
+                const first = Math.min(...drawn);
+                const last = Math.max(...drawn);
+                const items = win.table.querySelectorAll(win.axis === 'y'
+                    ? 'tbody tr[data-quasar-win-index]:not(.quasar-table-placeholder)'
+                    : 'thead th[data-quasar-win-index]');
+                let size = 0;
+                items.forEach((item) => { const box = item.getBoundingClientRect(); size += win.axis === 'y' ? box.height : box.width; });
+                size = items.length > 0 && size > 0 ? size / items.length : 40;
+
+                let delta = 0;
+                if (targetIndex > last)
+                    delta = (targetIndex - last) * size;
+                else if (targetIndex < first)
+                    delta = -(first - targetIndex) * size;
+
+                if (delta !== 0) {
+                    // At most a few screens at a time, so the table gets to draw on the way and the estimate is corrected.
+                    const view = win.axis === 'y' ? scroller.clientHeight : scroller.clientWidth;
+                    delta = Math.sign(delta) * Math.min(Math.abs(delta), Math.max(view, size) * 20);
+                    if (win.axis === 'y')
+                        scroller.scrollTop += delta;
+                    else
+                        scroller.scrollLeft += delta * (rtl ? -1 : 1);
+                }
+            }
+
+            await pause();
+        }
+    };
+
+    // Whether a row (axis y) or cell (axis x) is one of the items, as opposed to a heading or totals row or column around
+    // them. Such a row or cell has no item number, or one past the last item (a record table's totals column).
+    const isItem = (win, element) => {
+        const attribute = win.axis === 'y' ? 'data-quasar-win-index' : 'aria-colindex';
+        if (!element || !element.hasAttribute(attribute))
+            return false;
+        const index = itemIndex(win, element);
+        return Number.isFinite(index) && index >= 0 && index < win.total;
+    };
+
+    // The item a row (axis y) or a cell (axis x) stands for. The heading row or row heading right before the items counts
+    // as -1 and the totals row or column right after them as the item count, so an arrow key from there goes to the first
+    // or last item wherever the table is scrolled. NaN for anything else, which then moves the ordinary way.
+    const placeOf = (win, rows, row, cell, cells) => {
+        const own = win.axis === 'y' ? row : cell;
+        if (own.hasAttribute(win.axis === 'y' ? 'data-quasar-win-index' : 'aria-colindex'))
+            return itemIndex(win, own);
+
+        const list = win.axis === 'y' ? rows : cells;
+        const index = list.indexOf(own);
+        if (isItem(win, list[index + 1]))
+            return -1;
+        return win.axis === 'y' && isItem(win, list[index - 1]) ? win.total : NaN;
+    };
+
+    // True when the key names an item that is not drawn and the move has been started.
+    const moveInWindow = (event, host, win, row, cell, cells, column, flip) => {
+        const drawn = drawnItems(win);
+        if (drawn.length === 0)
+            return false;
+
+        const first = Math.min(...drawn);
+        const last = Math.max(...drawn);
+        const lastItem = win.total - 1;
+        const rows = win.axis === 'y' ? rowsOf(host) : [];
+        let target = null;
+        let columnIndex = column;
+
+        // The first and last row of the grid (Ctrl+Home, Ctrl+End) or cell of the row (Home, End on a record table). A
+        // heading or totals row or column at that end is always drawn and is reached the ordinary way; an item at that end
+        // may need scrolling to. Neither depends on where the key was pressed.
+        const toEnd = win.axis === 'y'
+            ? (event.ctrlKey && (event.key === 'Home' || event.key === 'End'))
+            : (!event.ctrlKey && (event.key === 'Home' || event.key === 'End'));
+        if (toEnd) {
+            const ends = win.axis === 'y' ? rows : cells;
+            if (event.key === 'Home' && isItem(win, ends[0])) {
+                target = 0;
+            } else if (event.key === 'End' && isItem(win, ends[ends.length - 1])) {
+                target = lastItem;
+                if (win.axis === 'y')
+                    columnIndex = Number.MAX_SAFE_INTEGER;
+            }
+        } else {
+            const current = placeOf(win, rows, row, cell, cells);
+            if (!Number.isFinite(current))
+                return false;
+
+            // Moving further out from a heading or totals row stays on the drawn rows (the ordinary way below).
+            if ((current < 0 && (event.key === 'ArrowUp' || event.key === 'PageUp'))
+                || (current > lastItem && (event.key === 'ArrowDown' || event.key === 'PageDown')))
+                return false;
+
+            if (win.axis === 'y') {
+                switch (event.key) {
+                    case 'ArrowDown': target = current + 1; break;
+                    case 'ArrowUp': target = current - 1; break;
+                    case 'PageDown': target = Math.min(current + 10, lastItem); break;
+                    case 'PageUp': target = Math.max(current - 10, 0); break;
+                    default: return false;
+                }
+            } else {
+                switch (event.key) {
+                    case 'ArrowRight': target = current + flip; break;
+                    case 'ArrowLeft': target = current - flip; break;
+                    default: return false;
+                }
+            }
+        }
+
+        if (target === null || target < 0 || target > lastItem || (target >= first && target <= last))
+            return false;
+
+        event.preventDefault();
+        void reachItem(host, win, cell, target, columnIndex);
+        return true;
+    };
+
+    document.addEventListener('keydown', (event) => {
+        const target = event.target;
+        if (!(target instanceof Element) || event.altKey || event.metaKey)
+            return;
+
+        const host = target.closest('[data-quasar-cellnav]');
+        if (!host)
+            return;
+
+        // The wrapper itself is the tab stop: the first arrow key moves into the cells.
+        if (target === host) {
+            if (['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
+                const first = rowsOf(host).flatMap(cellsOf)[0];
+                if (first) {
+                    event.preventDefault();
+                    focusCell(host, first);
+                }
+            }
+
+            return;
+        }
+
+        const cell = target.closest('td, th');
+        if (!cell || !host.contains(cell))
+            return;
+
+        // Inside a cell, Escape goes back to the cell; the keys of the control stay with the control. Escape that the control
+        // already used (it closed a suggestion list) or that belongs to an open menu, popover or click-opened tooltip there
+        // closes only that popup.
+        if (target !== cell) {
+            if (event.key === 'Escape' && !event.defaultPrevented && !escapeClosesPopup(target, cell)) {
+                event.preventDefault();
+                focusCell(host, cell);
+            }
+
+            return;
+        }
+
+        const row = cell.parentElement;
+        const rows = rowsOf(host);
+        const rowIndex = rows.indexOf(row);
+        const cells = cellsOf(row);
+        const column = cells.indexOf(cell);
+        // A key the mirroring below already swapped (a reorderable heading in a right-to-left page) is not swapped twice.
+        const flip = isRtl(cell) && event.quasarMirrored !== true ? -1 : 1;
+        const win = windowOf(host);
+        if (win && moveInWindow(event, host, win, row, cell, cells, column, flip))
+            return;
+
+        let next;
+
+        const inRow = (r, index) => {
+            const list = cellsOf(r);
+            return list[Math.min(Math.max(index, 0), list.length - 1)] ?? null;
+        };
+
+        switch (event.key) {
+            case 'ArrowRight': next = inRow(row, column + flip); break;
+            case 'ArrowLeft': next = inRow(row, column - flip); break;
+            case 'ArrowDown': next = rows[rowIndex + 1] ? inRow(rows[rowIndex + 1], column) : null; break;
+            case 'ArrowUp': next = rows[rowIndex - 1] ? inRow(rows[rowIndex - 1], column) : null; break;
+            case 'PageDown': next = inRow(rows[Math.min(rowIndex + 10, rows.length - 1)], column); break;
+            case 'PageUp': next = inRow(rows[Math.max(rowIndex - 10, 0)], column); break;
+            case 'Home': next = event.ctrlKey ? inRow(rows[0], 0) : inRow(row, 0); break;
+            case 'End': next = event.ctrlKey ? inRow(rows[rows.length - 1], Number.MAX_SAFE_INTEGER) : inRow(row, Number.MAX_SAFE_INTEGER); break;
+            case 'Enter':
+            case 'F2': {
+                const control = cell.querySelector(inner);
+                if (control instanceof HTMLElement) {
+                    event.preventDefault();
+                    control.focus();
+                }
+
+                return;
+            }
+
+            default:
+                return;
+        }
+
+        event.preventDefault();
+        if (next)
+            focusCell(host, next);
+    });
+
+    // A click on a cell, or on text or a picture inside it, makes it the active one, so the keys continue from where the
+    // pointer was. A click on a control inside the cell is left alone. Only a control inside the cell counts: the table
+    // wrapper and the active cell can take focus too, and a click inside them is still a click on the cell.
+    document.addEventListener('click', (event) => {
+        const target = event.target;
+        const host = target instanceof Element ? target.closest('[data-quasar-cellnav]') : null;
+        const cell = host && target instanceof Element ? target.closest('td, th') : null;
+        if (!host || !cell || !host.contains(cell) || cell.classList.contains('quasar-window-spacer'))
+            return;
+
+        const control = target === cell ? null : target.closest(inner);
+        if (control && control !== cell && cell.contains(control))
+            return;
+
+        focusCell(host, cell);
+    });
+})();
+
+(function installWindowing() {
+    window.quasarUi = window.quasarUi || {};
+    const watchers = new Map();
+
+    const sizeOf = (element, axis) => axis === 'x' ? element.clientWidth : element.clientHeight;
+    const offsetOf = (element, axis) => axis === 'x' ? Math.abs(element.scrollLeft) : element.scrollTop;
+
+    const detach = (id) => {
+        const watcher = watchers.get(id);
+        if (!watcher)
+            return;
+
+        watcher.element.removeEventListener('scroll', watcher.onScroll);
+        watcher.observer.disconnect();
+        watcher.mutations.disconnect();
+        if (watcher.frame)
+            cancelAnimationFrame(watcher.frame);
+
+        // A report still in flight must not schedule another frame for a table that is gone.
+        watcher.closed = true;
+        watchers.delete(id);
+    };
+
+    window.quasarUi.windows = {
+        attach(id, axis, reference) {
+            detach(id);
+            const element = document.getElementById(id);
+            if (!element)
+                return;
+
+            const horizontal = axis === 'x';
+            const watcher = { element, frame: 0, observer: null, mutations: null, schedule: null, onScroll: null, busy: false, pending: false, anchor: null, anchorItem: null, sizes: new Map() };
+
+            // The first item in view, and how far it sits from the edge. When the table draws other items and the content
+            // moves, the scroll position is put back so that item stays where the reader sees it. The mutation observer
+            // runs before the next paint, so nothing visibly jumps.
+            const reaches = (rect, edge) => (horizontal ? rect.right : rect.bottom) > edge + 1;
+            const neighbour = (item, step) => {
+                for (let other = step > 0 ? item.nextElementSibling : item.previousElementSibling; other;
+                    other = step > 0 ? other.nextElementSibling : other.previousElementSibling) {
+                    if (other.hasAttribute('data-quasar-win-index'))
+                        return other;
+                }
+
+                return null;
+            };
+            const setAnchor = (item, rect, edge) => {
+                const offset = (horizontal ? rect.left : rect.top) - edge;
+                if (watcher.anchor && item === watcher.anchorItem) {
+                    watcher.anchor.offset = offset;
+                    return;
+                }
+
+                watcher.anchorItem = item;
+                watcher.anchor = { index: item.getAttribute('data-quasar-win-index'), offset };
+            };
+            const capture = () => {
+                const box = element.getBoundingClientRect();
+                const edge = horizontal ? box.left : box.top;
+
+                // Start from the item that was first in view at the last scroll and move to its neighbours, so a scroll looks
+                // at a few items instead of every drawn one. Items that are not siblings fall back to a full scan.
+                let item = watcher.anchorItem;
+                if (item && item.isConnected && element.contains(item) && item.hasAttribute('data-quasar-win-index')) {
+                    let rect = item.getBoundingClientRect();
+                    if (reaches(rect, edge)) {
+                        for (let before = neighbour(item, -1); before; before = neighbour(item, -1)) {
+                            const beforeRect = before.getBoundingClientRect();
+                            if (!reaches(beforeRect, edge))
+                                break;
+                            item = before;
+                            rect = beforeRect;
+                        }
+
+                        setAnchor(item, rect, edge);
+                        return;
+                    }
+
+                    for (let after = neighbour(item, 1); after; after = neighbour(item, 1)) {
+                        item = after;
+                        rect = item.getBoundingClientRect();
+                        if (reaches(rect, edge)) {
+                            setAnchor(item, rect, edge);
+                            return;
+                        }
+                    }
+                }
+
+                for (const candidate of element.querySelectorAll('[data-quasar-win-index]')) {
+                    const rect = candidate.getBoundingClientRect();
+                    if (reaches(rect, edge)) {
+                        setAnchor(candidate, rect, edge);
+                        return;
+                    }
+                }
+
+                watcher.anchor = null;
+                watcher.anchorItem = null;
+            };
+
+            const restore = () => {
+                const anchor = watcher.anchor;
+                if (!anchor)
+                    return;
+
+                // The index was read from the page, where cell markup could also have written the attribute: escaped, so an
+                // odd value cannot make the selector throw and stop the scroll anchoring.
+                const item = element.querySelector('[data-quasar-win-index="' + CSS.escape(String(anchor.index)) + '"]');
+                if (!item)
+                    return;
+
+                const box = element.getBoundingClientRect();
+                const rect = item.getBoundingClientRect();
+                const delta = ((horizontal ? rect.left : rect.top) - (horizontal ? box.left : box.top)) - anchor.offset;
+                if (Math.abs(delta) < 1)
+                    return;
+
+                if (horizontal)
+                    element.scrollLeft += delta * (getComputedStyle(element).direction === 'rtl' ? -1 : 1);
+                else
+                    element.scrollTop += delta;
+            };
+
+            // One report in flight at a time, so a fast scroll on a slow connection does not queue up round trips.
+            const report = () => {
+                watcher.frame = 0;
+                if (watcher.busy) {
+                    watcher.pending = true;
+                    return;
+                }
+
+                watcher.busy = true;
+                reference.invokeMethodAsync('OnWindowScroll', offsetOf(element, axis), sizeOf(element, axis))
+                    .catch(() => { /* the table is gone */ })
+                    .finally(() => {
+                        watcher.busy = false;
+                        if (watcher.pending && !watcher.closed) {
+                            watcher.pending = false;
+                            watcher.schedule();
+                        }
+                    });
+            };
+
+            watcher.schedule = () => {
+                if (!watcher.frame && !watcher.closed)
+                    watcher.frame = requestAnimationFrame(report);
+            };
+            watcher.onScroll = () => {
+                capture();
+                watcher.schedule();
+            };
+            watcher.observer = new ResizeObserver(watcher.schedule);
+            watcher.observer.observe(element);
+            watcher.mutations = new MutationObserver(restore);
+            watcher.mutations.observe(element, { childList: true, subtree: true });
+            element.addEventListener('scroll', watcher.onScroll, { passive: true });
+            watchers.set(id, watcher);
+            capture();
+            report();
+        },
+
+        detach,
+
+        // The sizes of the drawn items, as a flat list of index, size, index, size. Placeholders are not measured. A caller
+        // that asks for changed sizes only gets the ones that differ from what the watcher last reported: the component keeps
+        // them, and each pair otherwise costs an interop call, a SetSize call and a dictionary read per drawn row. Every item
+        // is still measured, because a row's own content can change its height without the container resizing. `false`
+        // reports every drawn item again, for a table that dropped its sizes (a new estimate, or a list that shrank). A caller
+        // that says nothing (a list box) gets every item and leaves the cache alone.
+        measure(id, axis, changedOnly) {
+            const element = document.getElementById(id);
+            const watcher = watchers.get(id);
+            if (!element || sizeOf(element, axis) === 0) {
+                // A hidden container measures nothing. Drop the remembered sizes when this is a table window, so the next
+                // visible measurement reports every drawn item rather than skipping items whose old sizes are still cached.
+                if (watcher && changedOnly !== undefined)
+                    watcher.sizes.clear();
+
+                return [];
+            }
+
+            const tracksSizes = watcher !== undefined && changedOnly !== undefined;
+            if (tracksSizes && !changedOnly)
+                watcher.sizes.clear();
+
+            const result = [];
+            element.querySelectorAll('[data-quasar-win-index]:not(.quasar-table-placeholder)').forEach((item) => {
+                const rect = item.getBoundingClientRect();
+                const index = Number(item.getAttribute('data-quasar-win-index'));
+                const size = axis === 'x' ? rect.width : rect.height;
+
+                if (tracksSizes) {
+                    // The same half-pixel tolerance the component applies, so a skipped pair could not have changed it.
+                    const reported = watcher.sizes.get(index);
+                    if (changedOnly && reported !== undefined && Math.abs(reported - size) < 0.5)
+                        return;
+
+                    // A table scrolled through completely would keep one entry per item; the component has the same sizes,
+                    // so the cache is dropped rather than held for ever. The next draw reports every drawn item once.
+                    if (watcher.sizes.size > 20000)
+                        watcher.sizes.clear();
+
+                    watcher.sizes.set(index, size);
+                }
+
+                result.push(index, size);
+            });
+            return result;
+        },
+    };
+})();
+
+(function installColumnMoveKeys() {
+    const arrows = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
+
+    document.addEventListener('keydown', (event) => {
+        if (!event.altKey || !arrows.has(event.key) || !(event.target instanceof Element))
+            return;
+
+        const heading = event.target.closest('[data-quasar-move-keys]');
+        if (!heading)
+            return;
+
+        if (event.target.closest('input, select, textarea')) {
+            event.stopPropagation();
+            return;
+        }
+
+        event.preventDefault();
+        // A heading in a right-to-left page moves visually the other way for the same left/right key. Alt+arrow is skipped
+        // by the key mirroring, so the horizontal pair is swapped here.
+        const rtl = getComputedStyle(heading).direction === 'rtl';
+        const name = event.key === 'ArrowUp' ? 'up'
+            : event.key === 'ArrowDown' ? 'down'
+                : (event.key === 'ArrowLeft') === !rtl ? 'left' : 'right';
+        // It bubbles to the document, where the component's event handler is delegated to; the heading acts on the arrows of
+        // its own axis only.
+        heading.dispatchEvent(new CustomEvent('quasarmovecolumn' + name, { bubbles: true }));
+    }, true);
+})();
+
+/* Row click isolation for tables. A row of a table with OnRowClick carries data-quasar-row-click. A click inside it raises
+   a quasarrowclick event on the row, which the table listens for through the onquasarrowclick attribute on the row,
+   unless the click started in an interactive element of the row or ended a text selection. Only the elements in the
+   list below are skipped by themselves; any other element that must not count as a row click carries
+   data-quasar-no-row-click. */
+(() => {
+    // A symbol keeps the one-install guard out of the page's string globals, like the script's own installed marker.
+    const rowClickInstalledKey = Symbol.for("quasar.ui.rowClick.installed");
+    if (Object.prototype.hasOwnProperty.call(window, rowClickInstalledKey)) {
+        return;
+    }
+
+    Object.defineProperty(window, rowClickInstalledKey, { value: true, configurable: true });
+
+    const interactive = [
+        'a[href]', 'button', 'input', 'select', 'textarea', 'label', 'summary', 'dialog', '[popover]',
+        '[contenteditable=""]', '[contenteditable="true"]',
+        '[role="button"]', '[role="link"]', '[role="menu"]', '[role="menuitem"]', '[role="menuitemcheckbox"]', '[role="menuitemradio"]',
+        '[role="checkbox"]', '[role="radio"]', '[role="switch"]', '[role="tab"]', '[role="option"]', '[role="listbox"]', '[role="dialog"]',
+        '[data-quasar-no-row-click]',
+    ].join(',');
+
+    document.addEventListener('click', (event) => {
+        const target = event.target instanceof Element ? event.target : null;
+        if (!target) {
+            return;
+        }
+
+        const row = target.closest('tr[data-quasar-row-click]');
+        if (!row) {
+            return;
+        }
+
+        // An interactive element between the target and the row means the click was meant for that element.
+        const hit = target.closest(interactive);
+        if (hit && row.contains(hit)) {
+            return;
+        }
+
+        // Selecting text in a row to copy it is not a click on the row.
+        const selection = window.getSelection ? window.getSelection() : null;
+        if (selection && !selection.isCollapsed && selection.toString().length > 0
+            && (row.contains(selection.anchorNode) || row.contains(selection.focusNode))) {
+            return;
+        }
+
+        row.dispatchEvent(new CustomEvent('quasarrowclick', { bubbles: true, composed: true }));
+    });
 })();
 })();

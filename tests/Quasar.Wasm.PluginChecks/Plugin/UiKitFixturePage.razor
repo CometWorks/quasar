@@ -156,6 +156,37 @@
                 <QuasarTableCell Label="State">@row.State</QuasarTableCell>
             </RowTemplate>
         </QuasarTable>
+
+        <QuasarDataGrid T="SampleRow" Items="_rows" RowKey="row => row.Name"
+                        ShowFilters="true" ColumnChooser="true"
+                        NarrowLayout="QuasarTableNarrowLayout.Stack"
+                        Breakpoint="QuasarBreakpoint.Large"
+                        Caption="Filtered stack" data-testid="stack-priority">
+            <HeaderContent>
+                <QuasarTableColumn T="SampleRow" Title="Name" Property="row => row.Name" />
+                <QuasarTableColumn T="SampleRow" Title="State" Property="row => row.State" Priority="3" />
+            </HeaderContent>
+        </QuasarDataGrid>
+
+        <QuasarDataGrid T="SampleRow" Items="_rows" RowKey="row => row.Name"
+                        ShowFilters="true"
+                        Caption="Grouped priority filters" data-testid="grouped-priority">
+            <HeaderContent>
+                <QuasarTableColumnGroup Title="Servers">
+                    <QuasarTableColumn T="SampleRow" Title="Name" Property="row => row.Name" Priority="2" />
+                    <QuasarTableColumn T="SampleRow" Title="State" Property="row => row.State" Priority="3" />
+                </QuasarTableColumnGroup>
+            </HeaderContent>
+        </QuasarDataGrid>
+
+        <QuasarDataGrid T="SampleRow" Items="_rows" RowKey="row => row.Name" Resizable="true" CellNavigation="true"
+                        Caption="Resizable servers" data-testid="resizable-grid">
+            <HeaderContent>
+                <QuasarTableColumn T="SampleRow" Title="Name" Property="row => row.Name" />
+                <QuasarTableColumn T="SampleRow" Title="Players" Property="row => row.Port" Align="QuasarAlign.End" />
+                <QuasarTableColumn T="SampleRow" Title="State" Property="row => row.State" />
+            </HeaderContent>
+        </QuasarDataGrid>
     </div>
 </section>
 

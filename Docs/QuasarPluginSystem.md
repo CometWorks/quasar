@@ -1048,7 +1048,7 @@ catalog must move to the native component library described below.
 | `MudButton`, `MudIconButton`, `MudChip`, `MudAlert` | `QuasarButton`, `QuasarIconButton`, `QuasarChip`, `QuasarInlineNotice` |
 | `MudTextField`, `MudNumericField`, `MudSelect`, `MudCheckBox`, `MudSwitch`, `MudRadioGroup` | `QuasarTextField`, `QuasarNumberField<T>`, `QuasarSelect<T>` with `QuasarSelectItem<T>`, `QuasarCheckbox`, `QuasarSwitch`, `QuasarRadioGroup<T>` |
 | `MudDatePicker`, `MudTimePicker` | `QuasarDateField`, `QuasarTimeField` |
-| `MudTable`, `MudTh`, `MudTd` | `QuasarTable<T>`, `QuasarTableColumn<T>`, `QuasarTableCell` |
+| `MudTable`, `MudTh`, `MudTd` | `QuasarTable<T>`, `QuasarTableColumn<T>`, `QuasarTableCell`; `QuasarDataGrid<T>` adds totals, grouping, editing, moves and windowing, and `QuasarCompareTable<T>` is the side-by-side form |
 | `MudTabs`, `MudTabPanel` | `QuasarTabs` with `QuasarTabPanel` |
 | `MudExpansionPanel`, `MudMenu`, `MudList`, `MudTooltip` | `QuasarDisclosure`, `QuasarMenu`, `QuasarList`, `QuasarTooltip` |
 | `Color`, `Variant`, `Size`, `Severity` | `QuasarTone`, `QuasarVariant`, `QuasarSize`, `QuasarSeverity` |
@@ -1157,11 +1157,15 @@ replaces `QuasarForm`, `QuasarTextField`, `QuasarNumberField<T>`, `QuasarSelect<
 `QuasarTimeOnlyField` bind `DateOnly`/`TimeOnly`. The navigation slice replaces
 `QuasarMenu`, `QuasarMenuItem`, `QuasarSubmenu`, `QuasarContextMenu`, `QuasarPopover`,
 `QuasarTabs` with `QuasarTabItem` or `QuasarTabPanel`, `QuasarDisclosure`,
-`QuasarAccordion`, `QuasarList` and `QuasarListItem`. The old
+`QuasarAccordion`, `QuasarList` and `QuasarListItem`. The table slice replaces
+`QuasarTable<T>`, `QuasarTableColumn<T>`, `QuasarTableCell`, `QuasarTablePager` and
+`QuasarTableState`/`QuasarTableData<T>`, and adds the whole table family:
+`QuasarDataGrid<T>`, `QuasarCompareTable<T>`, `QuasarTableColumnGroup`,
+`QuasarAggregate`, `QuasarColumnPin`, `QuasarTableSelectionMode` and the row, selection,
+aggregate and export helpers. The old
 `Quasar.Components.Shared` copies of `QuasarProgress` and `QuasarOperationLoader` are
-gone; rebuild a plugin that used them. The table controls below are still the #477
-versions. See [Native controls](QuasarNativeControls.md) for the new parameters and
-examples.
+gone; rebuild a plugin that used them. See [Native controls](QuasarNativeControls.md) for
+the new parameters and examples.
 
 - Form controls: `QuasarForm`, `QuasarTextField`, `QuasarNumberField<T>`,
   `QuasarSelect<T>` with `QuasarSelectItem<T>`, `QuasarCheckbox`, `QuasarSwitch`,
@@ -1177,6 +1181,11 @@ examples.
   `QuasarCopyablePath`, `QuasarIcon`, `QuasarIconButton`, and `QuasarIcons`.
   `QuasarCopyablePath` shows a path with a copy button and reports the result
   through `IQuasarToastService`.
+- Tables: `QuasarDataGrid<T>` adds totals, grouping, editing, row and column moves,
+  windowing, changed-cell highlights, copy, CSV export and saved views. `QuasarCompareTable<T>`
+  shows records side by side. `QuasarTableColumnGroup` groups headings, `QuasarAggregate`
+  and `QuasarColumnPin` are column options, and `QuasarTableSelectionMode` chooses the
+  selection model. See "Tables" in `QuasarNativeControls.md`.
 - Each control has its own CSS classes and its own section in the host's
   `quasar-ui.css`, so a control can be restyled or replaced without touching
   another. Shared vocabulary is the exception: the tone, variant and size
@@ -1218,8 +1227,9 @@ examples.
   tab, which is announced as disabled, but do not open it. See "Navigation and
   popups" in `QuasarNativeControls.md` for the rest.
 - `QuasarTable<T>` shows every row when `ShowPager` is false. `RowClass` adds
-  classes per row, `OnRowMouseClick` reports modifier keys for multi-selection,
-  `SortedItems` lists the rows in display order across pages, and
+  classes per row (the item and its page index), `OnRowMouseClick` reports modifier keys for
+  multi-selection (it is the raw row click, so stop propagation on controls in such rows),
+  `SortedItems` lists the rows in display order (with `LoadData`, the rows the loader returned), and
   `InitialSortKey` with `InitialSortDescending` sorts the first render.
   `QuasarTableColumn<T>` takes custom heading content and a `Class`, and infers
   its row type from the table.
@@ -1243,9 +1253,12 @@ examples.
   false. A field's `Errors` holds only the messages to show, so read `IsValid`,
   not `Errors`, to decide whether a value is acceptable.
 - Tables take either `Items` or `LoadData`, never both. `LoadData` receives a
-  `QuasarTableState` (one-based page, page size, sort key, direction) and
-  returns `QuasarTableData<T>`; it is called again on a page, sort or
-  `RowsPerPage` change and on `ReloadAsync()`. Rows are matched by position
+  `QuasarTableState` (one-based page, page size, sort key, direction, filters and
+  tie-breakers) and returns `QuasarTableData<T>`; it is called again on a page, sort or
+  `RowsPerPage` change and on `ReloadAsync()`. The old four-value `QuasarTableState`
+  constructor is gone; rebuild a plugin that constructed the state directly. `QuasarTable<T>` now
+  derives from `QuasarTableBase<T>`, and `QuasarTableColumn<T>.Table` is a cascading parameter of
+  that base type; a component that declared the old `QuasarTable<T>` cascading parameter must change. Rows are matched by position
   unless `RowKey` is set; set it, with a unique value per row, when rows contain
   popovers, inputs or other stateful content. `Hover`, `Dense`, `FixedHeader`
   and `Height` style the table. `OnRowClick` raises for a click on a row; it has
@@ -1254,7 +1267,7 @@ examples.
   `QuasarTableColumn<T>` provides `aria-sort` and the sort button, which needs a
   `SortBy` selector for in-memory rows or a `SortKey` for a `LoadData` table;
   `QuasarTablePager` is the built-in pager.
-- Table cells center their contents vertically within each row. A table
+- Table cells align to the top of each row. A table
   scrolls sideways on a narrow screen by default. Set
   `NarrowLayout="QuasarTableNarrowLayout.Stack"` to turn each row into a card
   below `Breakpoint` (`Small` 600 px, `Medium` 960 px, `Large` 1280 px) and use

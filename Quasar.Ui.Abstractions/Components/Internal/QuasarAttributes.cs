@@ -189,7 +189,7 @@ internal static class QuasarAttributes
     /// <c language="html">formaction</c>, <c language="html">formmethod</c>, <c language="html">formtarget</c>,
     /// <c language="html">formenctype</c>, <c language="html">formnovalidate</c>), <c language="html">srcdoc</c>,
     /// <c language="html">xlink:href</c>, <c language="html">ping</c> and <c language="html">attributionsrc</c> are
-    /// dropped even when a page passes them as extras. Values remain trusted markup; a name that can install script,
+    /// dropped even when a page passes them as extras, as is a name the browser cannot write. Values remain trusted markup; a name that can install script,
     /// navigate, switch a submission or send link beacons is never drawn.
     /// </summary>
     public static IReadOnlyDictionary<string, object>? Safe(IReadOnlyDictionary<string, object>? attributes)
@@ -222,6 +222,7 @@ internal static class QuasarAttributes
 
     private static bool IsDangerousName(string name) =>
         name.Length == 0
+        || HasInvalidNameStart(name)
         || HasInvalidNameCharacter(name)
         || name.StartsWith("on", StringComparison.OrdinalIgnoreCase)
         || name.StartsWith("__internal_", StringComparison.Ordinal)
@@ -248,6 +249,10 @@ internal static class QuasarAttributes
 
         return false;
     }
+
+    // The browser refuses a name whose first character is a digit, '-', '.' or ':'; it needs a letter or '_'.
+    private static bool HasInvalidNameStart(string name) =>
+        !(char.IsAsciiLetter(name[0]) || name[0] == '_');
 
     // A control's own names are a string[] it keeps, so they are searched without an enumerator: Enumerable.Contains with a
     // comparer allocates one, and these helpers run while drawing.

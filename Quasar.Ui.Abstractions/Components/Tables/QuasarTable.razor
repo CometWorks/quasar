@@ -1,523 +1,475 @@
 @namespace Quasar.Ui.Components
 @typeparam T
+@inherits QuasarTableBase<T>
 @attribute [CascadingTypeParameter(nameof(T))]
-@implements IDisposable
+@using static Quasar.Ui.Components.QuasarTableParts
 @using Microsoft.AspNetCore.Components.Web
 
-<div class="quasar-table-wrap @Class" aria-busy="@(_loading ? "true" : null)" @attributes="AdditionalAttributes">
+@{
+    _ordered = OrderedColumns();
+    Rich?.BeginRender();
+    Rich?.SyncWindow();
+}
+
+@* The extra attributes come first, so an attribute of the same name that the table sets itself comes after and wins. *@
+<div class="quasar-table-wrap @Class" @ref="TableHost" @attributes="QuasarAttributes.Safe(AdditionalAttributes)" aria-busy="@(_loading ? "true" : null)"
+     data-quasar-cellnav="@CellNavAttr" tabindex="@(CellNavAttr is null ? null : "0")"
+     role="@(CellNavAttr is null ? null : "group")" aria-label="@(CellNavAttr is null ? null : AccessibleName)">
+    <QuasarTableToolbar T="T" Table="this"
+                        ColumnsLabel="@ColumnsLabel"
+                        VisibleColumnsLabel="@VisibleColumnsLabel"
+                        MoveEarlierLabel="@MoveEarlierLabel"
+                        MoveLaterLabel="@MoveLaterLabel" />
+    <div class="quasar-sr-only" role="status" aria-live="polite">@_announcement</div>
+
     @if (_loading)
     {
-        <div class="quasar-table-progress" role="status"><span class="quasar-sr-only">Loading</span></div>
+        @* The bar is only for the eye. "Loading" is said through the live region above, which is always in the page. *@
+        <div class="quasar-table-progress" aria-hidden="true"></div>
     }
 
-    <div class="@ScrollClass" style="@HeightStyle">
-        <table class="@TableClass">
+    <div class="@ScrollClass" style="@HeightStyle" id="@(Rich is { Windowed: true } windowHost ? windowHost.WindowId : null)">
+        <table class="@TableClass" aria-label="@TableLabel" aria-rowcount="@AriaRowCount" data-quasar-win-count="@(Rich is { Windowed: true } windowed ? windowed.Window.Count : null)" data-quasar-win-axis="@(Rich is { Windowed: true } ? "y" : null)">
             @if (!string.IsNullOrWhiteSpace(Caption))
             {
                 <caption class="quasar-table-caption">@Caption</caption>
             }
 
             <CascadingValue Value="this" IsFixed="true">
+            <CascadingValue Name="QuasarTableHiddenColumns" Value="_hiddenTitles">
                 @if (HeaderContent is not null)
                 {
-                    <thead><tr>@HeaderContent</tr></thead>
+                    <thead>
+                        @if (OwnsColumns && _ordered.Exists(column => column.Group is not null))
+                        {
+                            <tr class="quasar-table-groups">
+                                @* Spacers over the selection and move columns: cells with no content, not headings with no name. *@
+                                @if (SelectionMode != QuasarTableSelectionMode.None)
+                                {
+                                    <td></td>
+                                }
+
+                                @if (Rich is { RowReorderShown: true })
+                                {
+                                    <td></td>
+                                }
+
+                                @foreach (var run in GroupHeadings())
+                                {
+                                    @* A part of a group whose columns a narrow screen hides carries their class and goes with them. *@
+                                    @if (run.Title is null)
+                                    {
+                                        @* The columns outside every group have no heading to give: a cell with no content, not a heading with no name. *@
+                                        <td colspan="@run.Count" class="@GroupHeadingClass(run.Priority) @(run.Filtered ? "quasar-table-filtered" : null)"></td>
+                                    }
+                                    else
+                                    {
+                                        <th @attributes="run.ShowsTitle ? QuasarAttributes.WithoutNames(run.Attributes, GroupOwnedNames) : null" scope="colgroup" colspan="@run.Count" class="@GroupHeadingClass(run.Priority) @(run.Filtered ? "quasar-table-filtered" : null) @QuasarAttributes.Text(run.Attributes, "class")">@if (run.ShowsTitle) { @run.Title } else { <span class="quasar-sr-only">@run.Title</span> }</th>
+                                    }
+                                }
+                            </tr>
+                        }
+
+                        <tr>
+                            @if (SelectionMode != QuasarTableSelectionMode.None)
+                            {
+                                <th scope="col" class="quasar-table-select">
+                                    @if (SelectionMode == QuasarTableSelectionMode.Multiple && !Virtualized)
+                                    {
+                                        <input type="checkbox"
+                                               id="@_selectAllId"
+                                               aria-label="@SelectAllLabel"
+                                               checked="@(DrawnPageSelectionState == "all")"
+                                               @onchange="args => SelectPageAsync(args.Value is true)" />
+                                    }
+                                    else
+                                    {
+                                        <span class="quasar-sr-only">@SelectHeaderLabel</span>
+                                    }
+                                </th>
+                            }
+
+                            @if (Rich is { RowReorderShown: true })
+                            {
+                                <th scope="col" class="quasar-table-handle"><span class="quasar-sr-only">@MoveHeaderLabel</span></th>
+                            }
+
+                            @HeaderContent
+                            @if (OwnsColumns)
+                            {
+                                @Headings
+                            }
+                        </tr>
+                    </thead>
                 }
 
                 <tbody>
-                    @if (RowTemplate is not null)
+                    @if (RowTemplate is not null || OwnsColumns)
                     {
-                        @for (var index = 0; index < _items.Count; index++)
+                        @if (Rich is { Windowed: true } grid)
                         {
-                            var item = _items[index];
-                            var key = KeyOf(item, index);
-                            <tr @key="key"
-                                class="@RowCss(item, index)"
-                                @onclick="RowClickHandler(item, index)">@RowTemplate(item)</tr>
-
-                            @if (DetailTemplate is not null && IsExpanded?.Invoke(item) == true)
+                            BeginRowKeys();
+                            BeginRowControls();
+                            @* Only the rows in view are drawn, between two spacers that stand in for the rest. *@
+                            <tr class="quasar-window-spacer" aria-hidden="true"><td colspan="@ColumnSpan" data-quasar-span="true" style="height:@Px(grid.Window.Before)"></td></tr>
+                            @for (var position = grid.Window.First; position <= grid.Window.Last; position++)
                             {
-                                <tr @key="(key, DetailKey)" class="quasar-table-detail">
-                                    <td colspan="@Math.Max(1, _columns.Count)">@DetailTemplate(item)</td>
+                                var rowIndex = position;
+                                @if (grid.TryWindowItem(rowIndex, out var windowItem))
+                                {
+                                    var windowRawKey = RawKeyOf(windowItem);
+                                    var windowSelected = IsSelected(windowItem, windowRawKey);
+                                    var windowKey = KeyFor(windowRawKey, rowIndex);
+                                    <tr @key="windowKey"
+                                        data-quasar-win-index="@rowIndex"
+                                        aria-rowindex="@(rowIndex + 1 + HeaderRowCount)"
+                                        class="@RowClassFor(windowItem, rowIndex, windowSelected, false)"
+                                        data-quasar-row-click="@RowClickMarker"
+                                        data-quasar-editing="@EditingMarker(windowItem)"
+                                        @onkeydown="EditKey(windowItem)"
+                                        @attributes="RowAttributesFor(windowItem, rowIndex, windowKey)">
+                                        @RowCells(windowItem, windowSelected, -1, windowKey)
+                                    </tr>
+                                }
+                                else
+                                {
+                                    var failed = grid.IsBlockFailed(rowIndex);
+                                    var retry = failed && grid.ShowBlockRetry(rowIndex);
+                                    <tr @key="rowIndex" data-quasar-win-index="@rowIndex" aria-rowindex="@(rowIndex + 1 + HeaderRowCount)" class="quasar-table-placeholder"
+                                        aria-hidden="@(retry ? null : "true")">
+                                        <td colspan="@ColumnSpan" data-quasar-span="true" style="height:@Px(grid.Window.Estimate)">
+                                            @if (retry)
+                                            {
+                                                <button type="button" class="quasar-table-retry" @onclick="() => grid.RetryBlock(rowIndex)">@grid.RetryLabel</button>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            }
+
+                            <tr class="quasar-window-spacer" aria-hidden="true"><td colspan="@ColumnSpan" data-quasar-span="true" style="height:@Px(grid.Window.After)"></td></tr>
+                        }
+                        else
+                        {
+                            string? previousGroup = null;
+                            BeginRowKeys();
+                            BeginRowControls();
+                            @for (var index = 0; index < _items.Count; index++)
+                            {
+                                var item = _items[index];
+                                var rawKey = RawKeyOf(item);
+                                var key = KeyFor(rawKey, index);
+                                var selected = IsSelected(item, rawKey);
+                                var expanded = DetailTemplate is not null && IsExpanded?.Invoke(item) == true;
+                                @if (Rich?.GroupBy is { } groupBy)
+                                {
+                                    var group = groupBy(item);
+                                    @if (index == 0 || !StringComparer.CurrentCultureIgnoreCase.Equals(group, previousGroup))
+                                    {
+                                        <tr class="quasar-table-group">
+                                            <th scope="rowgroup" colspan="@ColumnSpan" data-quasar-span="true">@group</th>
+                                        </tr>
+                                    }
+
+                                    previousGroup = group;
+                                }
+
+                                <tr @key="key"
+                                    class="@RowClassFor(item, index, selected, expanded)"
+                                    data-quasar-row-click="@RowClickMarker"
+                                    data-quasar-editing="@EditingMarker(item)"
+                                    @onkeydown="EditKey(item)"
+                                    @ondragover:preventDefault="@(Rich is { CanMoveRows: true })"
+                                    @ondrop="RowDrop(index, key)"
+                                    @attributes="RowAttributesFor(item, index, key)">
+                                    @RowCells(item, selected, index, key)
                                 </tr>
+
+                                @if (expanded && DetailTemplate is { } detail)
+                                {
+                                    <tr @key="(key ?? index, DetailKey)" class="quasar-table-detail">
+                                        <td colspan="@ColumnSpan" data-quasar-span="true">@detail(item)</td>
+                                    </tr>
+                                }
                             }
                         }
                     }
                 </tbody>
+
+                @if (Rich?.FooterContent is { } footer)
+                {
+                    <tfoot>
+                        <tr class="quasar-table-foot">
+                            @if (SelectionMode != QuasarTableSelectionMode.None)
+                            {
+                                <td></td>
+                            }
+
+                            @if (Rich is { RowReorderShown: true })
+                            {
+                                <td></td>
+                            }
+
+                            @footer
+                        </tr>
+                    </tfoot>
+                }
+                else if (OwnsColumns && Rich is { HasAggregates: true } totals)
+                {
+                    var sums = totals.AggregateTexts();
+                    var labelColumn = totals.TotalLabelColumn(_ordered, sums);
+                    <tfoot>
+                        <tr class="quasar-table-foot">
+                            @if (SelectionMode != QuasarTableSelectionMode.None)
+                            {
+                                <td></td>
+                            }
+
+                            @if (Rich is { RowReorderShown: true })
+                            {
+                                <td></td>
+                            }
+
+                            @foreach (var column in _ordered)
+                            {
+                                <td @key="column" class="@column.AlignClass @(IsFiltered(column.Key) && !_hiddenView.Contains(column.ViewName) ? "quasar-table-filtered" : null)" hidden="@_hiddenView.Contains(column.ViewName)">@(sums.TryGetValue(column, out var total) ? total : ReferenceEquals(column, labelColumn) ? totals.TotalLabel : null)</td>
+                            }
+                        </tr>
+                    </tfoot>
+                }
+            </CascadingValue>
             </CascadingValue>
         </table>
 
-        @if (!_loading && _loadError is null && _items.Count == 0 && EmptyContent is not null)
+        @if (!_loading && _loadError is null && VisibleCount == 0 && EmptyContent is not null)
         {
             <div class="quasar-table-empty">@EmptyContent</div>
         }
 
         @if (_loadError is not null)
         {
-            <div class="quasar-table-empty quasar-table-error" role="alert">@_loadError</div>
+            <div class="quasar-table-empty quasar-table-error" role="alert">
+                @_loadError
+                @if (Rich is { Windowed: true } failed && failed.IsBlockFailed(0))
+                {
+                    <button type="button" class="quasar-table-retry" @onclick="() => failed.RetryBlock(0)">@failed.RetryLabel</button>
+                }
+            </div>
         }
     </div>
 
-    @if (ShowPager)
+    @if (ShowPager && !Virtualized)
     {
         <QuasarTablePager Page="_page"
                           PageSize="EffectivePageSize"
                           TotalItems="_totalItems"
-                          PageChanged="SetPageAsync" />
+                          PageChanged="SetPageAsync"
+                          PageSizeOptions="PageSizeChoicesShown"
+                          Caption="@AccessibleName"
+                          PageSizeLabel="@PageSizeLabel"
+                          PageSizeChanged="SetPageSizeAsync" />
     }
 </div>
 
 @code {
-    private const string DetailKey = "detail";
-
-    // A column can sort in-memory rows with a selector, or only name a key for LoadData
-    // to sort by, in which case the selector is null. The owner is the column that
-    // registered the key, so a column that is going away cannot remove the entry of the
-    // column that replaced it.
-    private readonly record struct SortRegistration(object Owner, Func<T, object?>? Selector);
-
-    private readonly Dictionary<string, SortRegistration> _sorters = new(StringComparer.Ordinal);
-    private readonly HashSet<object> _columns = new(ReferenceEqualityComparer.Instance);
-    private IReadOnlyList<T> _items = [];
-    private IReadOnlyList<T> _sortedAll = [];
-    private CancellationTokenSource? _load;
-    private int _generation;
-    private int _page = 1;
-    private int _totalItems;
-    private int _loadedPageSize;
-    private string? _sortKey;
-    private bool _descending;
-    private bool _loading;
-    private bool _initialized;
-    private bool _disposed;
-    private string? _loadError;
-
-    /// <summary>In-memory rows. Use either this or <see cref="LoadData"/>, never both.</summary>
-    [Parameter] public IEnumerable<T>? Items { get; set; }
-
-    /// <summary>
-    /// Server-side loader, called for the first page and again whenever the page,
-    /// sort or <see cref="RowsPerPage"/> changes, or <see cref="ReloadAsync"/> is
-    /// called. Use either this or <see cref="Items"/>, never both.
-    /// </summary>
-    [Parameter] public Func<QuasarTableState, CancellationToken, Task<QuasarTableData<T>>>? LoadData { get; set; }
-
-    /// <summary>
-    /// Stable, unique row key. Set it when rows contain popovers, inputs or other
-    /// stateful content so the state follows the row when the page or sort
-    /// changes. Without it rows are matched by position.
-    /// </summary>
-    [Parameter] public Func<T, string>? RowKey { get; set; }
-
-    /// <summary>Header cells, normally <see cref="QuasarTableColumn{T}"/> elements.</summary>
-    [Parameter] public RenderFragment? HeaderContent { get; set; }
-
-    /// <summary>
-    /// Row template rendering the cells for one row. Use
-    /// <see cref="QuasarTableCell"/> so a stacked layout can label each value.
-    /// </summary>
-    [Parameter] public RenderFragment<T>? RowTemplate { get; set; }
-
-    /// <summary>Content rendered below a row for which <see cref="IsExpanded"/> returns true.</summary>
-    [Parameter] public RenderFragment<T>? DetailTemplate { get; set; }
-
-    /// <summary>Tells the table whether to render the <see cref="DetailTemplate"/> for a row.</summary>
-    [Parameter] public Func<T, bool>? IsExpanded { get; set; }
-
-    /// <summary>
-    /// Raised when a row is clicked. A row click has no keyboard equivalent, so
-    /// give keyboard users a button or link in the row for the same action.
-    /// Controls inside the row should stop click propagation.
-    /// </summary>
-    [Parameter] public EventCallback<T> OnRowClick { get; set; }
-
-    /// <summary>
-    /// Raised with the row, its index on the page and the mouse details, for example to
-    /// extend a selection with Ctrl or Shift. Raised after <see cref="OnRowClick"/>.
-    /// </summary>
-    [Parameter] public EventCallback<QuasarTableRowClickEventArgs<T>> OnRowMouseClick { get; set; }
-
-    /// <summary>
-    /// The sort key, a column's <c>SortKey</c> or <c>Title</c>, that orders the rows when the
-    /// table first renders.
-    /// </summary>
-    [Parameter] public string? InitialSortKey { get; set; }
-
-    /// <summary>Sorts by <see cref="InitialSortKey"/> in descending order.</summary>
-    [Parameter] public bool InitialSortDescending { get; set; }
-
-    /// <summary>Extra CSS classes for a row, given the row and its index on the page.</summary>
-    [Parameter] public Func<T, int, string?>? RowClass { get; set; }
-
-    /// <summary>
-    /// Every row in display order, across all pages, after sorting. With
-    /// <see cref="LoadData"/> it holds only the loaded page.
-    /// </summary>
-    public IReadOnlyList<T> SortedItems => _sortedAll;
-
-    /// <summary>Content shown when there are no rows.</summary>
-    [Parameter] public RenderFragment? EmptyContent { get; set; }
-
-    /// <summary>Optional table caption.</summary>
-    [Parameter] public string? Caption { get; set; }
-
-    /// <summary>Uses tighter row spacing.</summary>
-    [Parameter] public bool Dense { get; set; }
-
-    /// <summary>Highlights rows on hover.</summary>
-    [Parameter] public bool Hover { get; set; }
-
-    /// <summary>Keeps the header visible while the body scrolls.</summary>
-    [Parameter] public bool FixedHeader { get; set; }
-
-    /// <summary>Optional CSS height for the scroll container.</summary>
-    [Parameter] public string? Height { get; set; }
-
-    /// <summary>Rows per page.</summary>
-    [Parameter] public int RowsPerPage { get; set; } = 10;
-
-    /// <summary>
-    /// Shows the built-in pager. Without it, a table with <see cref="Items"/> shows every
-    /// row; <see cref="LoadData"/> still receives <see cref="RowsPerPage"/>.
-    /// </summary>
-    [Parameter] public bool ShowPager { get; set; } = true;
-
-    /// <summary>
-    /// What the table does below <see cref="Breakpoint"/>. The default scrolls the
-    /// table sideways inside its box.
-    /// </summary>
-    [Parameter] public QuasarTableNarrowLayout NarrowLayout { get; set; }
-
-    /// <summary>The width below which <see cref="NarrowLayout"/> applies when it is Stack.</summary>
-    [Parameter] public QuasarBreakpoint Breakpoint { get; set; }
-
-    /// <summary>Additional class applied to the table wrapper.</summary>
-    [Parameter] public string? Class { get; set; }
-
-    /// <summary>Additional attributes forwarded to the wrapper.</summary>
-    [Parameter(CaptureUnmatchedValues = true)]
-    public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
-
-    private string ScrollClass => FixedHeader ? "quasar-table-viewport quasar-table-fixed" : "quasar-table-viewport";
-
-    private string? HeightStyle => string.IsNullOrWhiteSpace(Height) ? null : $"height:{Height}";
-
-    private string TableClass
+    // The handlers of the selection box and the two move buttons of the rows the last render drew, by row key, kept the way the
+    // other row handlers are: a row with a usable key (the text KeyFor gave) keeps them while it is drawn and each finds the row
+    // by its key when the event comes. A render forgets the controls of rows the render before it did not draw.
+    private sealed class RowControls
     {
-        get
+        internal int Pass;
+        internal EventCallback<ChangeEventArgs>? Select;
+        internal EventCallback<MouseEventArgs>? Up;
+        internal EventCallback<MouseEventArgs>? Down;
+    }
+
+    private readonly Dictionary<string, RowControls> _rowControls = new(StringComparer.Ordinal);
+    private readonly List<string> _unusedControlKeys = [];
+    private int _controlPass;
+
+    private void BeginRowControls()
+    {
+        if (_rowControls.Count > 0)
         {
-            var classes = "quasar-table";
-            if (Dense)
-                classes += " quasar-table-dense";
-            if (Hover)
-                classes += " quasar-table-hover";
-            if (NarrowLayout == QuasarTableNarrowLayout.Stack)
+            _unusedControlKeys.Clear();
+            foreach (var (rowKey, controls) in _rowControls)
             {
-                classes += Breakpoint switch
-                {
-                    QuasarBreakpoint.Medium => " quasar-table-stack quasar-table-stack-md",
-                    QuasarBreakpoint.Large => " quasar-table-stack quasar-table-stack-lg",
-                    _ => " quasar-table-stack quasar-table-stack-sm",
-                };
+                if (controls.Pass != _controlPass)
+                    _unusedControlKeys.Add(rowKey);
             }
 
-            return classes;
-        }
-    }
-
-    private int EffectivePageSize => Math.Max(1, RowsPerPage);
-
-    /// <inheritdoc />
-    protected override async Task OnInitializedAsync()
-    {
-        if (!string.IsNullOrWhiteSpace(InitialSortKey))
-        {
-            _sortKey = InitialSortKey;
-            _descending = InitialSortDescending;
+            foreach (var rowKey in _unusedControlKeys)
+                _rowControls.Remove(rowKey);
         }
 
-        if (LoadData is not null)
-            await LoadAsync();
-
-        _initialized = true;
+        _controlPass++;
     }
 
-    /// <inheritdoc />
-    protected override async Task OnParametersSetAsync()
+    private RowControls ControlsFor(string rowKey)
     {
-        if (Items is not null && LoadData is not null)
-            throw new InvalidOperationException("QuasarTable takes either Items or LoadData, not both.");
+        if (!_rowControls.TryGetValue(rowKey, out var controls))
+            _rowControls[rowKey] = controls = new RowControls();
 
-        if (LoadData is null)
+        controls.Pass = _controlPass;
+        return controls;
+    }
+
+    private EventCallback<ChangeEventArgs> SelectHandler(T item, object? key)
+    {
+        if (key is string text)
+            return ControlsFor(text).Select ??= EventCallback.Factory.Create<ChangeEventArgs>(this, args => SelectRowByKeyAsync(text, args));
+
+        return EventCallback.Factory.Create<ChangeEventArgs>(this, args => SelectRowAsync(item, SelectionMode == QuasarTableSelectionMode.Single || args.Value is true));
+    }
+
+    // The row the table shows now for the key is selected. A row that is gone is not selected, but a row that was selected can still
+    // be unselected by its key.
+    private Task SelectRowByKeyAsync(string key, ChangeEventArgs args)
+    {
+        var selected = SelectionMode == QuasarTableSelectionMode.Single || args.Value is true;
+        if (TryCurrentRow(key, out var current))
+            return SelectRowAsync(current, selected);
+
+        return !selected && _selected.TryGetValue(key, out var kept) ? SelectRowAsync(kept, false) : Task.CompletedTask;
+    }
+
+    private EventCallback<MouseEventArgs> MoveHandler(T item, object? key, int position, int step)
+    {
+        var up = step < 0;
+        if (key is string text)
         {
-            ApplyLocal();
+            var controls = ControlsFor(text);
+            return up
+                ? controls.Up ??= EventCallback.Factory.Create<MouseEventArgs>(this, () => MoveRowByKeyAsync(text, -1))
+                : controls.Down ??= EventCallback.Factory.Create<MouseEventArgs>(this, () => MoveRowByKeyAsync(text, 1));
         }
-        else if (_initialized && EffectivePageSize != _loadedPageSize)
+
+        return EventCallback.Factory.Create<MouseEventArgs>(this, () => Rich is { } grid
+            ? grid.MoveRowAsync(position, position + step, item, up ? RowUp : RowDown)
+            : Task.CompletedTask);
+    }
+
+    // The row moves from the place it holds now, so a handler kept from an earlier render never moves a row that has since moved.
+    private Task MoveRowByKeyAsync(string key, int step)
+    {
+        if (Rich is not { } grid || !TryCurrentIndex(key, out var local))
+            return Task.CompletedTask;
+
+        var position = grid.RowPosition(local);
+        return grid.MoveRowAsync(position, position + step, _items[local], step < 0 ? RowUp : RowDown);
+    }
+
+    // The cells of one row. The row element itself sits in the loops above, so its key is matched among its siblings.
+    private RenderFragment RowCells(T item, bool selected, int index, object? key) => @<text>
+        @if (SelectionMode != QuasarTableSelectionMode.None)
         {
-            _page = 1;
-            await LoadAsync();
+            <td class="quasar-table-select">
+                <input type="@(SelectionMode == QuasarTableSelectionMode.Single ? "radio" : "checkbox")"
+                       name="@(SelectionMode == QuasarTableSelectionMode.Single ? _selectAllId : null)"
+                       aria-label="@(RowLabel is null ? SelectRowLabel : $"{SelectRowLabel} {RowLabel(item)}")"
+                       checked="@selected"
+                       @onclick:stopPropagation="true"
+                       @onchange="SelectHandler(item, key)" />
+            </td>
         }
-    }
 
-    /// <summary>Reloads the current page, optionally returning to the first page.</summary>
-    public async Task ReloadAsync(bool resetPage = false)
-    {
-        if (resetPage)
-            _page = 1;
-        await LoadAsync();
-    }
-
-    /// <summary>
-    /// Raised when the active sort changes. A column re-renders only when its own
-    /// parameters change, which is never true for one that has just a sort key, so
-    /// columns listen to this to keep their sort state current.
-    /// </summary>
-    internal event Action? SortChanged;
-
-    /// <summary>True when rows come from <see cref="LoadData"/>, whose callback sorts them.</summary>
-    internal bool UsesLoadData => LoadData is not null;
-
-    internal void RegisterColumn(object column) => _columns.Add(column);
-
-    internal void UnregisterColumn(object column) => _columns.Remove(column);
-
-    /// <summary>
-    /// Records that <paramref name="owner"/> can sort by <paramref name="key"/>. The
-    /// selector sorts in-memory rows; it is null when <see cref="LoadData"/> sorts.
-    /// </summary>
-    internal void RegisterSort(object owner, string key, Func<T, object?>? selector)
-    {
-        var registered = _sorters.TryGetValue(key, out var previous) && previous.Selector is not null;
-        _sorters[key] = new SortRegistration(owner, selector);
-
-        // The initial sort is set before the columns exist. Once its column provides a
-        // selector, sort the in-memory rows by it.
-        if (!registered && selector is not null && LoadData is null
-            && string.Equals(_sortKey, key, StringComparison.Ordinal))
+        @if (Rich is { RowReorderShown: true } grid && index >= 0)
         {
-            _ = InvokeAsync(() =>
-            {
-                if (_disposed)
-                    return;
-                ApplyLocal();
-                SortChanged?.Invoke();
-                StateHasChanged();
-            });
+            var position = grid.RowPosition(index);
+            var name = RowLabel?.Invoke(item) ?? "row";
+            var moveUp = grid.MoveUpText(name);
+            var moveDown = grid.MoveDownText(name);
+            <td class="quasar-table-handle">
+                <span class="quasar-table-grip" draggable="@(grid.CanMoveRows ? "true" : "false")" data-quasar-drag="true" aria-hidden="true"
+                      title="@(grid.CanMoveRows ? grid.RowMoveHint : grid.RowReorderBlockedLabel)"
+                      @ondragstart="grid.RowDragStartHandler(index, item, key)" @ondragend="grid.RowDragEndHandler"><QuasarIcon Icon="@QuasarIcons.DragIndicator" /></span>
+                <button type="button" id="@grid.RowButtonId(position, "up")" class="quasar-icon-button quasar-table-move"
+                        title="@(grid.CanMoveRows ? moveUp : grid.RowReorderBlockedLabel)"
+                        aria-label="@moveUp"
+                        disabled="@(!grid.CanMoveRows || position == 0)"
+                        @onclick:stopPropagation="true"
+                        @onclick="MoveHandler(item, key, position, -1)">
+                    <QuasarIcon Icon="@QuasarIcons.ArrowUpward" />
+                </button>
+                <button type="button" id="@grid.RowButtonId(position, "down")" class="quasar-icon-button quasar-table-move"
+                        title="@(grid.CanMoveRows ? moveDown : grid.RowReorderBlockedLabel)"
+                        aria-label="@moveDown"
+                        disabled="@(!grid.CanMoveRows || position >= _totalItems - 1)"
+                        @onclick:stopPropagation="true"
+                        @onclick="MoveHandler(item, key, position, 1)">
+                    <QuasarIcon Icon="@QuasarIcons.ArrowDownward" />
+                </button>
+            </td>
         }
-    }
 
-    /// <summary>
-    /// Withdraws <paramref name="owner"/>'s registration of <paramref name="key"/>. When
-    /// the active sort uses that key and no column provides it any more, the sort is
-    /// cleared and the rows are refreshed.
-    /// </summary>
-    internal void UnregisterSort(object owner, string key)
-    {
-        if (_sorters.TryGetValue(key, out var registration) && ReferenceEquals(registration.Owner, owner))
-            _sorters.Remove(key);
-
-        if (!_disposed && string.Equals(_sortKey, key, StringComparison.Ordinal))
-            _ = DropSortWithoutColumnAsync();
-    }
-
-    private async Task DropSortWithoutColumnAsync()
-    {
-        try
+        @if (Rich is { EditTemplate: { } editForm } editor && editor.IsEditing(item))
         {
-            // Let the render that withdrew the key finish first, so a column that
-            // took the key over has registered it by the time this checks.
-            await Task.Yield();
-            await InvokeAsync(async () =>
-            {
-                if (_disposed || _sortKey is null || _sorters.ContainsKey(_sortKey))
-                    return;
-
-                _sortKey = null;
-                _descending = false;
-                _page = 1;
-                SortChanged?.Invoke();
-                await LoadAsync();
-            });
+            @editForm(item)
         }
-        catch (Exception ex)
+        else if (RowTemplate is not null)
         {
-            await DispatchExceptionAsync(ex);
-        }
-    }
-
-    internal string SortDirection(string key)
-    {
-        if (!string.Equals(_sortKey, key, StringComparison.Ordinal))
-            return "none";
-        return _descending ? "descending" : "ascending";
-    }
-
-    internal async Task SortAsync(string key, bool initialDescending)
-    {
-        if (string.Equals(_sortKey, key, StringComparison.Ordinal))
-        {
-            _descending = !_descending;
+            @RowTemplate(item)
         }
         else
         {
-            _sortKey = key;
-            _descending = initialDescending;
+            // One small component for the whole row, not one per cell. It draws after the columns have taken their
+            // new parameters, so a cell that captures a changed value shows it on this redraw.
+            @Deferred(OwnedCells(item))
         }
+    </text>;
 
-        _page = 1;
-        SortChanged?.Invoke();
-        await LoadAsync();
-    }
-
-    internal async Task SetPageAsync(int page)
+    // The headings of columns that the table places itself. QuasarTableHeading is internal and the Razor compiler does not find an
+    // internal component by its tag, so it is built here; the sequence numbers are this fragment's own, and each heading is keyed by its
+    // column so a moved column keeps its heading (and the width a drag gave it).
+    private RenderFragment Headings => builder =>
     {
-        var pageCount = Math.Max(1, (int)Math.Ceiling(_totalItems / (double)EffectivePageSize));
-        page = Math.Clamp(page, 1, pageCount);
-        if (page == _page)
-            return;
+        foreach (var column in _ordered)
+        {
+            builder.OpenComponent<QuasarTableHeading>(0);
+            builder.SetKey(column);
+            builder.AddComponentParameter(1, nameof(QuasarTableHeading.Content), column.Header);
+            builder.CloseComponent();
+        }
+    };
 
-        _page = page;
-        await LoadAsync();
-    }
+    // A plain table has no edit form and no row drop target; the grid supplies both.
+    private EventCallback<KeyboardEventArgs> EditKey(T item) => Rich is { } grid ? grid.EditKeyHandler(item) : default;
 
-    private EventCallback<MouseEventArgs> RowClickHandler(T item, int index) =>
-        OnRowClick.HasDelegate || OnRowMouseClick.HasDelegate
-            ? EventCallback.Factory.Create<MouseEventArgs>(this, async mouse =>
-            {
-                await OnRowClick.InvokeAsync(item);
-                await OnRowMouseClick.InvokeAsync(new QuasarTableRowClickEventArgs<T>(item, index, mouse));
-            })
-            : default;
+    // Marks the row in its edit form, whose Escape ends the edit. A dialog around the table reads the mark, so that Escape is
+    // not also a request to close the dialog.
+    private string? EditingMarker(T item) => Rich is { EditTemplate: not null } grid && grid.IsEditing(item) ? "true" : null;
 
-    private string RowCss(T item, int index)
+    // A group heading's class, with the priority class of its columns so a narrow screen hides it with them.
+    // The names a group heading draws itself; an extra with one of them (in any letter case) is not drawn.
+    private static readonly string[] GroupOwnedNames = ["scope", "colspan", "class"];
+
+    private static string GroupHeadingClass(int priority) => priority switch
     {
-        var classes = OnRowClick.HasDelegate || OnRowMouseClick.HasDelegate
-            ? "quasar-table-row quasar-table-row-clickable"
-            : "quasar-table-row";
-        var extra = RowClass?.Invoke(item, index);
-        return string.IsNullOrWhiteSpace(extra) ? classes : classes + " " + extra;
-    }
+        2 => "quasar-table-groupheading quasar-table-p2",
+        3 => "quasar-table-groupheading quasar-table-p3",
+        _ => "quasar-table-groupheading",
+    };
 
-    // Rows are matched by position unless the caller supplies a stable key.
-    // Using the row object itself would throw when two rows compare equal.
-    private object KeyOf(T item, int index) => RowKey is null ? index : RowKey(item);
+    private EventCallback<DragEventArgs> RowDrop(int index, object? key) => Rich is { } grid ? grid.RowDropHandler(index, key) : default;
 
-    // Without a pager there is no way to reach a second page, so every row shows.
-    private void ApplyLocal()
+    // The cells of one row for columns that own their cells. They are plain elements, because the table draws them itself.
+    private RenderFragment OwnedCells(T item) => @<text>
+        @foreach (var column in _ordered)
+        {
+            <td @attributes="CellAttributesFor(column, item)" @key="column" class="@CellClassOf(column, item) @(IsFiltered(column.Key) && !_hiddenView.Contains(column.ViewName) ? "quasar-table-filtered" : null)" data-label="@column.Title" hidden="@_hiddenView.Contains(column.ViewName)">@column.Cell!(item)</td>
+        }
+    </text>;
+
+    // The class of a body cell: the column's alignment, plus the cell's own classes when it has any. Without those the
+    // alignment alone is the class text, so a table of many rows builds no string for a cell on each render. A column
+    // without an alignment has no class attribute.
+    private string? CellClassOf(QuasarTableColumnInfo<T> column, T item)
     {
-        IEnumerable<T> source = Items ?? [];
+        var changed = Rich?.ChangedClass(item, column);
+        var extra = CellClassFor(column, item);
+        if (string.IsNullOrEmpty(changed) && string.IsNullOrEmpty(extra))
+            return column.AlignClass;
 
-        if (_sortKey is not null && _sorters.TryGetValue(_sortKey, out var registration)
-            && registration.Selector is { } selector)
-        {
-            source = source.OrderBy(selector, _descending
-                ? QuasarNullsLastComparer.Descending
-                : QuasarNullsLastComparer.Ascending);
-        }
-        else if (source is IReadOnlyList<T> list)
-        {
-            // Unsorted rows are paged in place, without copying the whole list.
-            _totalItems = list.Count;
-            _page = ClampPage(_page);
-            _sortedAll = list;
-            _items = ShowPager ? Slice(list) : list;
-            return;
-        }
-
-        var all = source.ToList();
-        _sortedAll = all;
-        _totalItems = all.Count;
-        _page = ClampPage(_page);
-        _items = ShowPager ? Slice(all) : all;
-    }
-
-    private int ClampPage(int page)
-    {
-        var pageCount = Math.Max(1, (int)Math.Ceiling(_totalItems / (double)EffectivePageSize));
-        return Math.Clamp(page, 1, pageCount);
-    }
-
-    private List<T> Slice(IReadOnlyList<T> list)
-    {
-        var start = (_page - 1) * EffectivePageSize;
-        var end = Math.Min(list.Count, start + EffectivePageSize);
-        var page = new List<T>(Math.Max(0, end - start));
-        for (var index = start; index < end; index++)
-            page.Add(list[index]);
-        return page;
-    }
-
-    private async Task LoadAsync()
-    {
-        if (LoadData is null)
-        {
-            ApplyLocal();
-            StateHasChanged();
-            return;
-        }
-
-        var generation = ++_generation;
-        _loadError = null;
-        _loadedPageSize = EffectivePageSize;
-
-        if (_load is { } previous)
-        {
-            _load = null;
-            await previous.CancelAsync();
-            previous.Dispose();
-        }
-
-        var cts = new CancellationTokenSource();
-        _load = cts;
-        _loading = true;
-        StateHasChanged();
-
-        try
-        {
-            var data = await LoadData(
-                new QuasarTableState(_page, EffectivePageSize, _sortKey, _descending),
-                cts.Token);
-
-            if (generation != _generation || cts.IsCancellationRequested)
-                return;
-
-            _items = data.Items;
-            _sortedAll = data.Items;
-            _totalItems = data.TotalItems;
-        }
-        catch (OperationCanceledException) when (cts.IsCancellationRequested)
-        {
-            return;
-        }
-        catch (Exception ex)
-        {
-            if (generation == _generation)
-            {
-                _items = [];
-                _totalItems = 0;
-                _loadError = "Could not load the table.";
-                System.Diagnostics.Trace.TraceError("Quasar table load failed: {0}", ex);
-            }
-        }
-        finally
-        {
-            if (generation == _generation)
-                _loading = false;
-        }
-
-        if (generation == _generation)
-            StateHasChanged();
-    }
-
-    /// <inheritdoc />
-    public void Dispose()
-    {
-        _disposed = true;
-        var load = _load;
-        _load = null;
-        if (load is not null)
-        {
-            load.Cancel();
-            load.Dispose();
-        }
+        return $"{column.AlignClass} {changed} {extra}";
     }
 }

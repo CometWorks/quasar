@@ -3009,6 +3009,204 @@ label.quasar-choice.quasar-switch.is-label-top > .quasar-switch-track, label.qua
     cursor: var(--quasar-tab-disabled-cursor, not-allowed);
 }
 
+/* ------------------------------------------------------------------
+   Table family (A4): the plain table, the data grid, the compare table
+   and the windowed table. The base table rules above are the #477
+   versions; these override the parts the new components changed and add
+   the opt-in features (selection, filters, toolbar, pinning, resizing,
+   grouping, row moves, cell navigation and windowing).
+   ------------------------------------------------------------------ */
+.quasar-table caption { text-align: start; }
+.quasar-table th,
+.quasar-table td { text-align: start; vertical-align: top; }
+.quasar-table-hover .quasar-table-row:hover td { color: var(--quasar-palette-hover-contrast-text); }
+.quasar-table th.quasar-table-align-end, .quasar-table td.quasar-table-align-end { text-align: end; }
+
+/* The stacked layouts use logical sides so the label stays at the start in both directions. */
+@media (max-width: 599.98px) {
+    .quasar-table-stack-sm td { text-align: end; }
+    .quasar-table-stack-sm td[data-label]::before { text-align: start; }
+}
+
+@media (max-width: 959.98px) {
+    .quasar-table-stack-md td { text-align: end; }
+    .quasar-table-stack-md td[data-label]::before { text-align: start; }
+}
+
+@media (max-width: 1279.98px) {
+    .quasar-table-stack-lg td { text-align: end; }
+    .quasar-table-stack-lg td[data-label]::before { text-align: start; }
+}
+
+/* Pager sizes and disabled page buttons. */
+.quasar-table-pagesize { display: inline-flex; align-items: center; gap: var(--quasar-table-pagesize-gap, 6px); }
+
+.quasar-table-pagesize-select {
+    min-height: var(--quasar-table-pagesize-height, 28px);
+    padding: var(--quasar-table-pagesize-padding, 3px 6px);
+    border: var(--quasar-table-pagesize-border-width, 1px) solid var(--quasar-palette-lines-default);
+    border-radius: var(--quasar-table-pagesize-radius, 4px);
+    background: var(--quasar-palette-surface);
+    color: var(--quasar-palette-text-primary);
+    font: inherit;
+}
+
+.quasar-table-pagesize-select:focus-visible { outline: var(--quasar-focus-width, 2px) solid var(--quasar-palette-primary); outline-offset: var(--quasar-table-pagesize-focus-offset, 1px); }
+.quasar-page-button:hover:not(:disabled):not([aria-disabled="true"]) { background: var(--quasar-palette-hover-background); color: var(--quasar-palette-hover-contrast-text); }
+.quasar-page-button:disabled, .quasar-page-button[aria-disabled="true"] { opacity: .4; cursor: default; }
+
+/* Data grid additions to the table: toolbar, selection, filters and hidden columns. */
+.quasar-table-toolbar { display: flex; justify-content: flex-end; padding: 4px 0; }
+.quasar-table-copystatus { align-self: center; margin-inline-start: 8px; font-size: 12px; color: var(--quasar-palette-text-secondary); }
+.quasar-table-columns-trigger { border-color: var(--quasar-palette-lines-inputs); font-size: 12px; }
+.quasar-table-columns-trigger .quasar-icon { width: 16px; height: 16px; }
+th.quasar-table-select, td.quasar-table-select { width: 36px; text-align: center; }
+table.quasar-table tr.is-selected { background: color-mix(in srgb, var(--quasar-palette-primary) 10%, transparent); }
+table.quasar-table tr.is-selected > :is(.quasar-table-pin-start, .quasar-table-pin-end) { background: color-mix(in srgb, var(--quasar-palette-primary) 10%, var(--quasar-palette-surface)); }
+
+.quasar-table-filter {
+    display: block;
+    width: 100%;
+    min-width: 80px;
+    margin-top: 4px;
+    padding: 3px 6px;
+    font: inherit;
+    font-size: 11px;
+    border: 1px solid var(--quasar-palette-lines-inputs);
+    border-radius: 4px;
+    background: var(--quasar-palette-surface);
+    color: var(--quasar-palette-text-primary);
+}
+
+/* Table: moving columns from the column menu. */
+.quasar-table-chooser-row { display: flex; align-items: center; gap: 2px; }
+.quasar-table-chooser-row > label { flex: 1 1 auto; }
+.quasar-table-move { padding: 2px; }
+.quasar-table-move .quasar-icon { width: 14px; height: 14px; }
+
+/* Table: grouping, footer, resizing and the order of a multi-column sort. */
+.quasar-table-group th { padding: 6px 12px; text-align: start; font-size: 11px; font-weight: 600; letter-spacing: .02em; background: var(--quasar-palette-background-gray); color: var(--quasar-palette-text-secondary); }
+.quasar-table-foot td { font-weight: 600; border-top: 2px solid var(--quasar-palette-table-lines); }
+.quasar-table.is-resized { table-layout: fixed; }
+.quasar-table.is-resized th { box-sizing: border-box; }
+.quasar-table.is-resized.is-resized-auto { table-layout: auto; }
+.quasar-table-heading { position: relative; }
+
+.quasar-table-resize {
+    padding: 0;
+    border: 0;
+    background: none;
+    position: absolute;
+    top: 0;
+    inset-inline-end: -3px;
+    z-index: 1;
+    width: 7px;
+    height: 100%;
+    cursor: col-resize;
+    touch-action: none;
+}
+
+.quasar-table-resize:hover, .quasar-table-resize:focus-visible { background: var(--quasar-palette-primary); opacity: .55; outline: none; }
+
+@media (pointer: coarse) { .quasar-table-resize { width: 24px; inset-inline-end: -8px; } }
+
+.quasar-table-rank { margin-inline-start: 2px; font-size: 9px; color: var(--quasar-palette-text-secondary); }
+
+/* Table: drag grips, row move controls and the side-by-side comparison table. */
+.quasar-table-grip { display: inline-flex; align-items: center; margin-inline-end: 2px; cursor: grab; color: var(--quasar-palette-text-secondary); vertical-align: middle; }
+.quasar-table-grip[draggable="false"] { cursor: not-allowed; opacity: .4; }
+.quasar-table-grip svg { width: 16px; height: 16px; }
+.quasar-table-handle { width: 1%; white-space: nowrap; }
+.quasar-table-handle .quasar-icon-button { width: 28px; height: 28px; min-height: 0; padding: 4px; }
+.quasar-compare-table { border-collapse: separate; border-spacing: 0; }
+.quasar-compare-table th[scope="row"] { position: sticky; inset-inline-start: 0; z-index: 1; text-align: start; white-space: nowrap; background: var(--quasar-palette-surface); }
+.quasar-compare-table th[scope="col"] { text-align: start; }
+.quasar-compare-table tr.is-different th[scope="row"], .quasar-compare-table tr.is-different td { background: color-mix(in srgb, var(--quasar-palette-warning) 14%, var(--quasar-palette-surface)); }
+.quasar-compare-mark { margin-inline-start: 6px; color: var(--quasar-palette-warning); font-weight: 700; }
+
+/* Table: pinned and priority columns, the dimmed state while reloading, and the totals column of a compare table. */
+.quasar-table-pin-start, .quasar-table-pin-end { position: sticky; z-index: 2; background: var(--quasar-palette-surface); }
+.quasar-table-pin-start { inset-inline-start: 0; }
+.quasar-table-pin-end { inset-inline-end: 0; }
+.quasar-table thead .quasar-table-pin-start, .quasar-table thead .quasar-table-pin-end { z-index: 3; }
+.quasar-table th:is(.quasar-table-pin-start, .quasar-table-pin-end) { position: sticky; }
+.quasar-table-fixed thead th:is(.quasar-table-pin-start, .quasar-table-pin-end) { z-index: 3; }
+@media (max-width: 1000px) { .quasar-table :is(th, td).quasar-table-p3 { display: none; } }
+@media (max-width: 700px) { .quasar-table :is(th, td).quasar-table-p2 { display: none; } }
+/* A filtered column stays visible, so its filter box can be seen and cleared, even below its priority breakpoint. */
+@media (max-width: 1000px) { .quasar-table :is(th, td).quasar-table-p3.quasar-table-filtered { display: table-cell; } }
+@media (max-width: 700px) { .quasar-table :is(th, td).quasar-table-p2.quasar-table-filtered { display: table-cell; } }
+/* In a stacked layout a filtered priority cell keeps the stack's flex layout instead of becoming a table cell. */
+@media (max-width: 599.98px) { .quasar-table-wrap .quasar-table.quasar-table-stack-sm td.quasar-table-filtered { display: flex; } }
+@media (max-width: 959.98px) { .quasar-table-wrap .quasar-table.quasar-table-stack-md td.quasar-table-filtered { display: flex; } }
+@media (max-width: 1279.98px) { .quasar-table-wrap .quasar-table.quasar-table-stack-lg td.quasar-table-filtered { display: flex; } }
+.quasar-table-wrap[aria-busy="true"] tbody { opacity: .55; transition: opacity .15s; }
+@media (prefers-reduced-motion: reduce) { .quasar-table-wrap[aria-busy="true"] tbody { transition: none; } }
+.quasar-compare-total { font-weight: 600; border-inline-start: 1px solid var(--quasar-palette-lines-inputs); }
+.quasar-compare-corner { min-width: 2.5rem; }
+
+/* Table: changed-cell flash, group headings, and the pick-a-value filter. */
+.quasar-table-groupheading { text-align: center; border-bottom: 1px solid var(--quasar-palette-lines-inputs); font-weight: 600; }
+select.quasar-table-filter { width: 100%; box-sizing: border-box; }
+
+@media (prefers-reduced-motion: no-preference) {
+    .quasar-table-changed { animation: quasar-cell-flash 1.4s ease-out; }
+    .quasar-table-pin-start.quasar-table-changed, .quasar-table-pin-end.quasar-table-changed { animation-name: quasar-cell-flash-pinned; }
+    .quasar-table-pin-start.quasar-table-changed-b, .quasar-table-pin-end.quasar-table-changed-b { animation-name: quasar-cell-flash-pinned-b; }
+    .quasar-table-changed-b { animation: quasar-cell-flash-b 1.4s ease-out; }
+    .quasar-table-placeholder td { animation: quasar-placeholder 1.2s linear infinite; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .quasar-table-changed { box-shadow: inset 0 0 0 2px var(--quasar-palette-primary); }
+    .quasar-table-changed-b { box-shadow: inset 0 0 0 2px var(--quasar-palette-primary); }
+}
+
+@keyframes quasar-cell-flash {
+    from { background: color-mix(in srgb, var(--quasar-palette-primary) 30%, transparent); }
+    to { background: transparent; }
+}
+
+@keyframes quasar-cell-flash-pinned {
+    from { background: color-mix(in srgb, var(--quasar-palette-primary) 30%, var(--quasar-palette-surface)); }
+    to { background: var(--quasar-palette-surface); }
+}
+
+@keyframes quasar-cell-flash-pinned-b {
+    from { background: color-mix(in srgb, var(--quasar-palette-primary) 30%, var(--quasar-palette-surface)); }
+    to { background: var(--quasar-palette-surface); }
+}
+
+@keyframes quasar-cell-flash-b {
+    from { background: color-mix(in srgb, var(--quasar-palette-primary) 30%, transparent); }
+    to { background: transparent; }
+}
+
+/* Cell navigation and windows. */
+[data-quasar-cellnav] [data-quasar-cell-active]:focus-visible { outline: 2px solid var(--quasar-palette-primary); outline-offset: -2px; }
+.quasar-table tr.quasar-window-spacer { padding: 0; border: 0; }
+.quasar-window-spacer > td, .quasar-window-spacer > th { padding: 0; border: 0; }
+.quasar-table-placeholder td { background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--quasar-palette-text-secondary) 12%, transparent), transparent); background-size: 200% 100%; padding-block: 0; }
+@keyframes quasar-placeholder { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+.quasar-table-viewport { overflow-anchor: none; scroll-padding-block-start: 3rem; scroll-padding-inline-start: 6rem; }
+.quasar-table-fixed .quasar-table-groups ~ tr th { top: var(--quasar-group-row-height, 2.25rem); }
+.quasar-table-retry { margin: 0; padding: 4px 8px; border: 1px solid var(--quasar-palette-lines-inputs); border-radius: 4px; background: var(--quasar-palette-surface); color: inherit; cursor: pointer; font: inherit; }
+.quasar-table-groups th { height: var(--quasar-group-row-height, 2.25rem); box-sizing: border-box; }
+
+/* Forced colours and print: the selected row, the compare difference and the resizer keep a real edge. */
+@media (forced-colors: active) {
+    table.quasar-table tr.is-selected, table.quasar-table tr.is-selected > :is(td, th) { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+    table.quasar-table tr.is-selected a, table.quasar-table tr.is-selected button { color: HighlightText; }
+    .quasar-table-resize:hover, .quasar-table-resize:focus-visible { background: Highlight; opacity: 1; }
+    .quasar-compare-table tr.is-different th[scope="row"] { border-inline-start: 4px solid Highlight; }
+}
+
+@media print {
+    .quasar-table-toolbar, .quasar-table-pager { display: none !important; }
+    .quasar-table-viewport { overflow: visible; height: auto !important; }
+}
+
+
 /* Navigation in forced colours (Windows contrast themes): a tab keeps the box border the other controls get from the first
    forced-colours block (the tab rule above comes after that block, so it is given again here), the selected tab is told
    apart by more than its weight, and menus and popovers keep an edge. In print, closing marks and hidden tab panels are
