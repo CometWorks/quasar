@@ -98,6 +98,18 @@ public static class QuasarClusterSetupDashboardOperations
             caller.Services.GetRequiredService<ClusterSetupDraftStore>().Clear();
             return true;
         }, Read with { Effect = QuasarOperationEffect.Change, Description = "Creates or resumes a managed cluster using a verified world, profile and connected host placements." });
+        services.AddQuasarOperation<ClusterSetupRequest, ClusterRegionCheck>(PluginId, "cluster.setup.regions.check", Deploy, async (caller, input, token) =>
+        {
+            if (input is null) throw new QuasarOperationException(400, "Setup request is required.");
+            if (!string.IsNullOrWhiteSpace(input.UniqueName)) CheckCluster(caller, input.UniqueName);
+            try
+            {
+                var (warnings, firewall) = await caller.Services.GetRequiredService<ClusterSetupService>().CheckRegionsAsync(input, token);
+                return new ClusterRegionCheck(warnings, firewall);
+            }
+            catch (Exception error) when (error is ArgumentException or InvalidDataException or InvalidOperationException)
+            { throw new QuasarOperationException(400, error.Message); }
+        }, Read with { Description = "Checks the regions of a multi-region cluster setup: the region rules, the SE-2088 Steam port check and the firewall rules to add." });
         services.AddQuasarOperation<SetupDraftSave, SetupDraftResult>(PluginId, "cluster.setup.draft.save", Deploy, (caller, input, _) =>
         {
             if (input.Draft is null) throw new QuasarOperationException(400, "Setup draft is required.");

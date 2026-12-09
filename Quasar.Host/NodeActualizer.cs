@@ -891,7 +891,9 @@ internal sealed record BundleManifest(
     BundleFile[]? ConfigFiles = null,
     string? RuntimeRoot = null, Dictionary<string, string>? InitialDirectories = null,
     string? ClusterId = null, string? HostId = null, string[]? RequiredHosts = null,
-    Dictionary<string, string>? StorageFormats = null, ProfileContentManifest? ProfileContent = null);
+    Dictionary<string, string>? StorageFormats = null, ProfileContentManifest? ProfileContent = null,
+    // SE-2198: the region relay on a region host (gateway-rs with its RelayIpc over TCP to the Registry).
+    GatewaySpawnSpec? Relay = null);
 
 internal sealed record ProfileContentManifest(string SettingsSeed, string[] ModIds,
     Dictionary<string, string> NodeModSeeds);

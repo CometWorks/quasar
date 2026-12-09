@@ -132,6 +132,12 @@ internal static class Program
             config.HostId,
             diagnostics
         );
+        var relayActualizer = new GatewayActualizer(
+            config.StateDirectory,
+            config.HostId,
+            diagnostics,
+            GatewayProcessRole.Relay
+        );
         Directory.CreateDirectory(config.StateDirectory);
         Quasar.ClusterDeployment.ClusterContentStore.RootDirectory = Path.Combine(
             config.StateDirectory,
@@ -151,18 +157,22 @@ internal static class Program
         );
         AttachmentStore attachments;
         GatewaySpecStore gateways;
+        GatewaySpecStore relays;
         HostCommandServer? commandServer = null;
         try
         {
             attachments = new AttachmentStore(config.StateDirectory, config.Attachments);
             gateways = new GatewaySpecStore(config.StateDirectory);
+            relays = new GatewaySpecStore(config.StateDirectory, "relays");
             var deployments = new DeploymentActivation(
                 config.StateDirectory,
                 config.HostId,
                 attachments,
                 gateways,
                 actualizer,
-                gatewayActualizer
+                gatewayActualizer,
+                relays,
+                relayActualizer
             );
             if (config.MaxSnapshotFiles is int maxSnapshotFiles)
                 DeploymentSnapshots.MaxManifestFiles = maxSnapshotFiles;
@@ -187,7 +197,9 @@ internal static class Program
                     gatewayActualizer,
                     executionGate,
                     deployments,
-                    diagnostics
+                    diagnostics,
+                    relays,
+                    relayActualizer
                 );
                 commandServer.Start(shutdown.Token);
             }
@@ -235,18 +247,26 @@ internal static class Program
                     await executionGate.WaitAsync(shutdown.Token);
                     try
                     {
-                        foreach (HostContract.GatewaySpec gateway in gateways.GetAll())
+                        // The Gateways, then the region relays (SE-2198): both are reconciled the same way.
+                        foreach (
+                            var (store, supervisor, kind) in new[]
+                            {
+                                (gateways, gatewayActualizer, "gateway"),
+                                (relays, relayActualizer, "relay"),
+                            }
+                        )
+                        foreach (HostContract.GatewaySpec gateway in store.GetAll())
                         {
                             if (PausedClusters.IsPaused(gateway.ClusterId))
                                 continue;
                             try
                             {
                                 HostContract.GatewayStatus status =
-                                    await gatewayActualizer.ReconcileAsync(gateway, shutdown.Token);
-                                gateways.SetStatus(status);
+                                    await supervisor.ReconcileAsync(gateway, shutdown.Token);
+                                store.SetStatus(status);
                                 if (once)
                                     Console.WriteLine(
-                                        $"cluster={gateway.ClusterId} gateway={status.Observed.ToString().ToLowerInvariant()}"
+                                        $"cluster={gateway.ClusterId} {kind}={status.Observed.ToString().ToLowerInvariant()}"
                                     );
                             }
                             catch (OperationCanceledException)
@@ -258,7 +278,7 @@ internal static class Program
                             catch (Exception exception)
                             {
                                 Console.Error.WriteLine(
-                                    $"cluster={gateway.ClusterId} gateway error={exception.GetType().Name}: {exception.Message}"
+                                    $"cluster={gateway.ClusterId} {kind} error={exception.GetType().Name}: {exception.Message}"
                                 );
                                 if (once)
                                     return 4;
