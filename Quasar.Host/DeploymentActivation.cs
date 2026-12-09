@@ -9,7 +9,8 @@ namespace Quasar.Host;
 
 /// <summary>Recoverable activation of attachment and Gateway specs. Caller holds Host's execution gate.</summary>
 internal sealed class DeploymentActivation(string stateDirectory, string hostId,
-    AttachmentStore attachments, GatewaySpecStore gateways, NodeActualizer nodes, GatewayActualizer gateway)
+    AttachmentStore attachments, GatewaySpecStore gateways, NodeActualizer nodes, GatewayActualizer gateway,
+    GatewaySpecStore? relays = null, GatewayActualizer? relay = null)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
         { Converters = { new JsonStringEnumConverter() } };
@@ -64,6 +65,7 @@ internal sealed class DeploymentActivation(string stateDirectory, string hostId,
         {
             nodes.EnsureStopped(request.ClusterId);
             gateway.EnsureStopped(request.ClusterId);
+            relay?.EnsureStopped(request.ClusterId);
         }
         var bundle = ExecutionBundle.Load(request.BundleManifestPath, request.BundleManifestSha256);
         ProfileContentMigration.Validate(bundle, request.BundleManifestPath);
@@ -85,9 +87,18 @@ internal sealed class DeploymentActivation(string stateDirectory, string hostId,
                 spawn.ReservedPorts ?? [], Path.Combine(runtime, "gateway"), StartGeneration: Guid.NewGuid())) : null;
         if (gatewaySpec is null && gateways.GetAll().Any(spec => spec.ClusterId == request.ClusterId))
             throw new InvalidOperationException("Gateway relocation requires explicit migration; activation cannot abandon an existing Gateway.");
+        // SE-2198: a region host runs its region's relay. On the Gateway host of a multi-region cluster the main relay
+        // can be a process of its own beside the Gateway, then the bundle has both. Like the Gateway a relay starts
+        // Off, and Quasar turns it on once the Gateway runs.
+        if (bundle.Manifest.Relay is not null && relays is null)
+            throw new InvalidDataException("This bundle has a region relay; update the Host executor (Quasar.Host) to run it.");
+        HostContract.GatewaySpec? relaySpec = bundle.Manifest.Relay is { } relaySpawn
+            ? GatewaySpecStore.Validate(new(request.ClusterId, HostContract.GatewayGoal.Off,
+                request.BundleManifestPath, request.BundleManifestSha256, bundle.Manifest.Revision,
+                relaySpawn.ReservedPorts ?? [], Path.Combine(runtime, "relay"), StartGeneration: Guid.NewGuid())) : null;
         var active = previous?.Request == request ? previous.Deployment
             : new HostContract.HostActiveDeployment(request.ClusterId, bundle.Manifest.Revision,
-                request.BundleManifestSha256, attachment, gatewaySpec, bundle.Manifest.RequiredHosts);
+                request.BundleManifestSha256, attachment, gatewaySpec, bundle.Manifest.RequiredHosts, relaySpec);
         if (preview) return active;
         var transaction = new Transaction(request, active, false);
         Write(path, transaction); // Intent precedes both writes; restart replays it before any process can start.
@@ -99,6 +110,7 @@ internal sealed class DeploymentActivation(string stateDirectory, string hostId,
         ExecutionBundle.LogStep(request.ClusterId, "activation: world files", started);
         attachments.Apply(active.Attachment);
         if (active.Gateway is not null) gateways.Apply(active.Gateway);
+        if (active.Relay is not null) relays!.Apply(active.Relay);
         bundle.CarryRestoreAuthorization();
         bundle.ConfirmRestoreActivation();
         Write(path, transaction with { Applied = true });
@@ -224,14 +236,18 @@ internal sealed class DeploymentActivation(string stateDirectory, string hostId,
             throw new InvalidOperationException("Active deployment changed; refresh before detaching the cluster.");
         if (spec is not null && spec.Goal != HostContract.GatewayGoal.Off)
             throw new InvalidOperationException("The Gateway goal must be Off before the cluster is detached.");
+        var relaySpec = relays?.GetAll().SingleOrDefault(g => g.ClusterId.Equals(clusterId, StringComparison.OrdinalIgnoreCase));
+        if (relaySpec is not null && relaySpec.Goal != HostContract.GatewayGoal.Off)
+            throw new InvalidOperationException("The region relay goal must be Off before the cluster is detached.");
         try
         {
             nodes.EnsureStopped(clusterId);
             gateway.EnsureStopped(clusterId);
+            relay?.EnsureStopped(clusterId);
         }
         catch (InvalidOperationException)
         {
-            throw new InvalidOperationException("Every node and the Gateway must be verifiably stopped before the cluster is detached.");
+            throw new InvalidOperationException("Every node, the Gateway and the region relay must be verifiably stopped before the cluster is detached.");
         }
         if (attachment is null && spec is null && transaction is null)
             return new(clusterId, [], null);
@@ -244,6 +260,7 @@ internal sealed class DeploymentActivation(string stateDirectory, string hostId,
         var detached = new List<string>();
         if (attachments.Detach(clusterId, archive)) detached.Add("attachment");
         if (gateways.Detach(clusterId, archive)) detached.Add("gateway");
+        if (relays?.Detach(clusterId, archive) == true) detached.Add("relay");
         if (transaction is not null)
         {
             File.Move(path, Path.Combine(archive, "deployment.json"));
@@ -262,10 +279,12 @@ internal sealed class DeploymentActivation(string stateDirectory, string hostId,
         if (clusterId.Length == 0 || clusterId.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('-' or '_')))
             throw new ArgumentException("Cluster ID must contain only letters, digits, underscores, and hyphens");
         if (attachments.GetAll().Any(a => a.ClusterId.Equals(clusterId, StringComparison.OrdinalIgnoreCase))
-            || gateways.GetAll().Any(g => g.ClusterId.Equals(clusterId, StringComparison.OrdinalIgnoreCase)) || IsManaged(clusterId))
+            || gateways.GetAll().Any(g => g.ClusterId.Equals(clusterId, StringComparison.OrdinalIgnoreCase))
+            || relays?.GetAll().Any(g => g.ClusterId.Equals(clusterId, StringComparison.OrdinalIgnoreCase)) == true || IsManaged(clusterId))
             throw new InvalidOperationException("Detach the deleted cluster before releasing its data.");
         nodes.EnsureStopped(clusterId);
         gateway.EnsureStopped(clusterId);
+        relay?.EnsureStopped(clusterId);
         string conversions = Path.GetFullPath(Path.Combine(stateDirectory, "conversions"));
         var used = attachments.GetAll().Where(a => a.BundleManifestPath is not null).SelectMany(a =>
         {
@@ -299,8 +318,11 @@ internal sealed class DeploymentActivation(string stateDirectory, string hostId,
                     if (document.RootElement.TryGetProperty("clusterId", out var id) && id.GetString() == clusterId) File.Delete(record);
                 }
                 catch (Exception exception) when (exception is IOException or JsonException or UnauthorizedAccessException) { }
-        string gatewayLaunch = Path.Combine(stateDirectory, "gateway-launch-records", ExecutionBundle.Hash(Encoding.UTF8.GetBytes(clusterId)) + ".json");
-        if (File.Exists(gatewayLaunch)) File.Delete(gatewayLaunch);
+        foreach (string kind in new[] { "gateway", "relay" })
+        {
+            string gatewayLaunch = Path.Combine(stateDirectory, kind + "-launch-records", ExecutionBundle.Hash(Encoding.UTF8.GetBytes(clusterId)) + ".json");
+            if (File.Exists(gatewayLaunch)) File.Delete(gatewayLaunch);
+        }
         Console.Error.WriteLine($"cluster={clusterId} released {removed.Count} workspaces of the deleted cluster");
         return removed.ToArray();
     }
