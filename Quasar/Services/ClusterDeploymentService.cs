@@ -201,6 +201,7 @@ public sealed class ClusterDeploymentService(ClusterCatalog catalog, ClusterHost
                     ? new(pid, launched)
                     : null,
         };
+        await catalog.ForgetKeptStopAsync(clusterId, ct);
         var stopped = (await hosts.ApplyGatewayAsync(cluster, off, ct)).Data;
         if (
             stopped.Observed != HostContract.GatewayObservedState.Missing
@@ -243,6 +244,7 @@ public sealed class ClusterDeploymentService(ClusterCatalog catalog, ClusterHost
                 // Explicit operator authorization to restart only the recorded Gateway generation.
                 // Registry replays its WAL and retains any drain or shutdown in progress.
                 OperationStageProgress.Report(progress, 2, 2, "Recovering the recorded Gateway…");
+                await catalog.ForgetKeptStopAsync(clusterId, cancellation);
                 var result = await hosts.ApplyGatewayAsync(cluster,
                     cluster.Gateway with { Goal = HostContract.GatewayGoal.On, StopFence = null }, cancellation);
                 return new Admin.AdminEnvelope<HostContract.GatewayStatus>(Admin.AdminProtocol.Version,

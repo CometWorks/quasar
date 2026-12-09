@@ -493,6 +493,54 @@ public sealed class ClusterReconcilerTests : IDisposable
         Assert.Equal(converged ? Admin.ClusterPhase.Down : null, status.ClusterPhase);
     }
 
+    // SE-2368: Start, then Stop before a pass applied the new spec (the Host did not answer). Nothing ran: the Host still
+    // shows the stopped Gateway the evidence was written for, so the cluster is cleanly Down and can start again. A Host
+    // that shows another stop (the Gateway ran since) is no evidence.
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, false)]
+    public async Task StartThenStopBeforeTheHostGotTheSpecKeepsTheEvidence(bool activated, bool ranSince, bool converged)
+    {
+        Environment.SetEnvironmentVariable(_tokenVariable, "test-token");
+        Guid generation = Guid.NewGuid();
+        var fence = new GatewayStopFence(42, DateTimeOffset.UnixEpoch);
+        using ClusterCatalog catalog = CreateCatalog(DedicatedServerGoalState.Off, managed: true, generation: generation,
+            activation: activated ? cluster => new(cluster.GetLifecycleId(), null) : null,
+            shutdown: activated ? null : cluster => new(cluster.GetLifecycleId(), DateTimeOffset.UnixEpoch, fence));
+        GatewayStatus hostState = GatewayStatus(GatewayGoal.Off, GatewayObservedState.Missing) with
+        {
+            StartGeneration = generation,
+            CompletedStopFence = activated ? null : ranSince ? new(77, DateTimeOffset.UnixEpoch) : fence,
+        };
+        int applies = 0;
+        var host = new ContractHandler((request, _) =>
+        {
+            if (request.Method != HttpMethod.Put) return HostResponse(Host([hostState]));
+            applies++;
+            throw new HttpRequestException("Host did not answer");
+        });
+        var gateway = new ContractHandler((_, _) => throw new InvalidOperationException("No Gateway call expected."));
+        var reconciler = CreateReconciler(catalog, gateway, host);
+        Assert.True(ClusterCommandService.CanStartFromHostState(catalog.GetCluster("demo")!, Host([hostState])) || ranSince);
+
+        await catalog.SetGoalStateAsync("demo", DedicatedServerGoalState.On);
+        await reconciler.ReconcileAllAsync(default);
+        Assert.Equal(1, applies);
+        await catalog.SetGoalStateAsync("demo", DedicatedServerGoalState.Off);
+        await reconciler.ReconcileAllAsync(default);
+
+        var status = reconciler.GetStatus("demo");
+        var cluster = catalog.GetCluster("demo")!;
+        Assert.Equal(converged ? ClusterReconcileState.Converged : ClusterReconcileState.ConfigurationRequired, status.State);
+        Assert.Equal(converged ? null : "shutdown_unverified", status.ErrorCode);
+        Assert.Equal(converged ? Admin.ClusterPhase.Down : null, status.ClusterPhase);
+        Assert.Equal(converged, cluster.IsProvenStopped());
+        Assert.Equal(converged, ClusterCommandService.CanStartFromHostState(cluster, Host([hostState])));
+        Assert.Equal(converged ? generation : cluster.Gateway!.StartGeneration, cluster.Gateway!.StartGeneration);
+        Assert.Equal(1, applies);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -1152,7 +1200,8 @@ public sealed class ClusterReconcilerTests : IDisposable
     }
 
     private ClusterCatalog CreateCatalog(DedicatedServerGoalState goal, bool observeOnly = false,
-        Func<ClusterDefinition, ClusterActivationProof>? activation = null, bool managed = false)
+        Func<ClusterDefinition, ClusterActivationProof>? activation = null, bool managed = false,
+        Guid? generation = null, Func<ClusterDefinition, ClusterShutdownProof>? shutdown = null)
     {
         string directory = Path.Combine(_directory, "demo");
         Directory.CreateDirectory(directory);
@@ -1165,14 +1214,15 @@ public sealed class ClusterReconcilerTests : IDisposable
             HostCommandTokenEnvironmentVariable = _tokenVariable,
             GoalState = goal,
             ShutdownGracePeriodSeconds = 0,
-            Gateway = observeOnly ? null : Spec(),
+            Gateway = observeOnly ? null : Spec() with { StartGeneration = generation },
             UpdatedAtUtc = DateTimeOffset.UnixEpoch,
         };
         cluster.ActivationProof = activation?.Invoke(cluster);
+        cluster.ShutdownProof = shutdown?.Invoke(cluster);
         if (managed)
             cluster.ActiveDeployment = new("r1", [new("host", "http://host.test", _tokenVariable, new HostActiveDeployment("demo", "r1",
                 new string('a', 64), new("demo", "http://gateway.test", "token", "/bundle/manifest.json", new string('a', 64), "/runs/demo"),
-                Spec(), ["host"]))], DateTimeOffset.UnixEpoch);
+                Spec() with { StartGeneration = generation }, ["host"]))], DateTimeOffset.UnixEpoch);
         File.WriteAllText(Path.Combine(directory, "cluster.json"), JsonSerializer.Serialize(cluster, JsonOptions));
         return OpenCatalog();
     }

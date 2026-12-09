@@ -140,7 +140,7 @@ public sealed class ClusterCatalog : IDisposable
                 current.GoalState = goal;
                 if (goal == DedicatedServerGoalState.On && current.Gateway?.StartGeneration is not null)
                     StartNewGeneration(current, Guid.NewGuid(), recover: false, recoveryUpdate: false);
-            }, cancellationToken), cancellationToken);
+            }, cancellationToken, keepStop: true), cancellationToken);
 
     public Task<ClusterDefinition> UpdateAdministrationAsync(string uniqueName, ClusterAdministrationSettings settings,
         CancellationToken cancellationToken = default)
@@ -391,6 +391,7 @@ public sealed class ClusterCatalog : IDisposable
             current.Update = workflow;
             if (goal is { } requested && current.GoalState != requested)
             {
+                current.KeptStop = ProvenStop(current) ?? current.KeptStop; // SE-2368, as SetGoalStateAsync
                 current.GoalState = requested;
                 current.UpdatedAtUtc = DateTimeOffset.UtcNow;
                 current.ShutdownProof = null;
@@ -476,7 +477,7 @@ public sealed class ClusterCatalog : IDisposable
             cluster.Gateway = cluster.Gateway with { StopFence = null };
             StartNewGeneration(cluster, generation, recover: true, recoveryUpdate: false);
             cluster.GoalState = DedicatedServerGoalState.On;
-        }, token);
+        }, token, keepStop: true);
 
     internal Task<ClusterDefinition> RecordStartGenerationAsync(ClusterDefinition expected, Guid? generation,
         CancellationToken token) => UpdateCoreAsync(expected.UniqueName, cluster =>
@@ -529,6 +530,58 @@ public sealed class ClusterCatalog : IDisposable
             return true;
         }
         finally { gate.Release(); }
+    }
+
+    /// <summary>SE-2368: the evidence of this lifecycle as a kept stop, null when it is not proven stopped.</summary>
+    private static ClusterKeptStop? ProvenStop(ClusterDefinition cluster) =>
+        cluster.Gateway is not { } gateway ? null
+        : cluster.HasCleanShutdownProof()
+            ? new(gateway with { Ports = [.. gateway.Ports] }, cluster.Roll, cluster.ShutdownProof!.CleanShutdownAt,
+                cluster.ShutdownProof.StopFence)
+        : cluster.HasActivationProof()
+            ? new(gateway with { Ports = [.. gateway.Ports] }, cluster.Roll, cluster.ActivationProof!.CleanShutdownAt, null)
+        : null;
+
+    /// <summary>SE-2368: the parts of a Gateway spec a new start generation changes, taken from the kept stop's.</summary>
+    internal static Quasar.Host.Contract.V1.GatewaySpec WithKeptStart(Quasar.Host.Contract.V1.GatewaySpec spec, Quasar.Host.Contract.V1.GatewaySpec kept) => spec with
+    {
+        StartGeneration = kept.StartGeneration,
+        Recover = kept.Recover,
+        RecoveryUpdate = kept.RecoveryUpdate,
+        BundleManifestPath = kept.BundleManifestPath,
+        BundleManifestSha256 = kept.BundleManifestSha256,
+        ConfigRevision = kept.ConfigRevision,
+    };
+
+    /// <summary>SE-2368: goal Off and the Host still shows the Gateway exactly as the kept stop left it, so nothing
+    /// was started since. The catalog takes that start generation (and bundle and roll) back and the evidence is bound
+    /// again.</summary>
+    internal Task<ClusterDefinition> RebindKeptStopAsync(ClusterDefinition expected, ClusterKeptStop kept, CancellationToken token) =>
+        UpdateCoreAsync(expected.UniqueName, cluster =>
+        {
+            if (cluster.GetLifecycleId() != expected.GetLifecycleId() || cluster.Gateway is null
+                || cluster.GoalState != DedicatedServerGoalState.Off)
+                throw new ClusterOperationConflictException(409, "lifecycle_changed",
+                    "Cluster lifecycle configuration changed during reconciliation.");
+            cluster.Gateway = WithKeptStart(cluster.Gateway, kept.Gateway);
+            cluster.Roll = kept.Roll; // a new generation ended the roll that a swapped Gateway still runs
+        }, token,
+            activationProof: kept.StopFence is null ? _ => new(string.Empty, kept.CleanShutdownAt) : null,
+            shutdownProof: kept.StopFence is { } fence ? new(string.Empty, kept.CleanShutdownAt!.Value, fence) : null);
+
+    /// <summary>SE-2368: Quasar applied a spec that does not start the Gateway (halted respawn, fenced stop) or started
+    /// it outside a goal change (Gateway recovery). The Host may show the kept stop's generation again although the
+    /// Gateway ran, so that stop is no evidence any more. The lifecycle identity does not change.</summary>
+    internal async Task ForgetKeptStopAsync(string uniqueName, CancellationToken token)
+    {
+        await _writeGate.WaitAsync(token);
+        try
+        {
+            if (GetCluster(uniqueName) is not { KeptStop: not null } current) return;
+            current.KeptStop = null;
+            await SaveAsync(current, token);
+        }
+        finally { _writeGate.Release(); }
     }
 
     // Caller holds the lifecycle gate. Preserve candidate package changes made
@@ -650,16 +703,18 @@ public sealed class ClusterCatalog : IDisposable
 
     private async Task<ClusterDefinition> UpdateCoreAsync(string uniqueName, Action<ClusterDefinition> update,
         CancellationToken cancellationToken, bool preserveProof = false,
-        Func<ClusterDefinition, ClusterActivationProof?>? activationProof = null)
+        Func<ClusterDefinition, ClusterActivationProof?>? activationProof = null, ClusterShutdownProof? shutdownProof = null,
+        bool keepStop = false)
     {
         await _writeGate.WaitAsync(cancellationToken);
         try
         {
             ClusterDefinition cluster = GetCluster(uniqueName)
                 ?? throw new KeyNotFoundException($"Unknown cluster '{uniqueName}'.");
-            var cleanProof = preserveProof && cluster.HasCleanShutdownProof() ? cluster.ShutdownProof : null;
+            var cleanProof = shutdownProof ?? (preserveProof && cluster.HasCleanShutdownProof() ? cluster.ShutdownProof : null);
             var activation = activationProof is not null ? activationProof(cluster)
                 : preserveProof && cluster.HasActivationProof() ? cluster.ActivationProof : null;
+            var proven = ProvenStop(cluster);
             update(cluster);
             cluster.UpdatedAtUtc = DateTimeOffset.UtcNow;
             cluster.ShutdownProof = null;
@@ -669,6 +724,10 @@ public sealed class ClusterCatalog : IDisposable
                 cluster.ShutdownProof = cleanProof with { LifecycleId = cluster.GetLifecycleId() };
             if (activation is not null)
                 cluster.ActivationProof = activation with { LifecycleId = cluster.GetLifecycleId() };
+            // SE-2368: a goal change keeps the evidence it drops; any other write that drops it changed what the Host
+            // would have to show, so an older kept stop goes too.
+            if (cleanProof is null && activation is null)
+                cluster.KeptStop = keepStop ? proven ?? cluster.KeptStop : null;
             await SaveAsync(cluster, cancellationToken);
             return cluster.Clone();
         }

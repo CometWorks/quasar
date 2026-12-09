@@ -25,6 +25,8 @@ public sealed class ClusterDefinition
     public DateTimeOffset UpdatedAtUtc { get; set; } = DateTimeOffset.UtcNow;
     public ClusterShutdownProof? ShutdownProof { get; set; }
     public ClusterActivationProof? ActivationProof { get; set; }
+    // SE-2368: the evidence a goal change dropped, with the spec it was for. Not part of the lifecycle identity.
+    public ClusterKeptStop? KeptStop { get; set; }
     public ClusterActiveRevision? ActiveDeployment { get; set; }
     public string? PendingDeploymentHash { get; set; }
     public string? PendingRestoreHash { get; set; }
@@ -93,6 +95,7 @@ public sealed class ClusterDefinition
         UpdatedAtUtc = UpdatedAtUtc,
         ShutdownProof = ShutdownProof,
         ActivationProof = ActivationProof,
+        KeptStop = KeptStop,
         ActiveDeployment = ActiveDeployment,
         PendingDeploymentHash = PendingDeploymentHash,
         PendingRestoreHash = PendingRestoreHash,
@@ -131,6 +134,12 @@ public sealed record ClusterShutdownProof(string LifecycleId, DateTimeOffset Cle
 // running the Gateway changes the lifecycle identity first, so while it matches, the activated Gateway
 // has not run. CleanShutdownAt is the clean Down it replaced, null for a first deployment.
 public sealed record ClusterActivationProof(string LifecycleId, DateTimeOffset? CleanShutdownAt);
+
+// SE-2368: the last proven stop, kept when a goal change or a recovery dropped its evidence. A Start followed by a
+// Stop before the Host got the new spec leaves the Host exactly as the evidence found it; under goal Off the reconciler
+// then binds the evidence again. StopFence is null for an activation that never ran.
+public sealed record ClusterKeptStop(HostContract.GatewaySpec Gateway, ClusterRoll? Roll, DateTimeOffset? CleanShutdownAt,
+    HostContract.GatewayStopFence? StopFence);
 
 public sealed record ClusterActiveRevision(string Revision, ClusterHostRevision[] Hosts, DateTimeOffset ActivatedAt,
     string? PackageVersion = null)

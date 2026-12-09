@@ -165,6 +165,18 @@ public sealed class ClusterReconciler : BackgroundService
         if (cluster.GoalState == DedicatedServerGoalState.Off
             && (current is null || current.Observed == HostContract.GatewayObservedState.Missing))
         {
+            // SE-2368: a Start and a Stop before the Host got the new spec dropped the evidence, but the Host still
+            // shows the Gateway exactly as that evidence found it: the same generation, bundle and completed stop.
+            if (!cluster.IsProvenStopped() && cluster.KeptStop is { } kept
+                && current is { Goal: HostContract.GatewayGoal.Off, Failure: null }
+                && current.CompletedStopFence == kept.StopFence && (kept.StopFence is null || host.GatewayStopFencing)
+                && MatchesSpec(current, ClusterCatalog.WithKeptStart(on, kept.Gateway)))
+            {
+                cluster = await _catalog.RebindKeptStopAsync(cluster, kept, cancellationToken);
+                on = ClusterCatalog.WithKeptStart(on, kept.Gateway);
+                _logger.LogInformation("Cluster {Cluster}: the Host still shows the last clean stop; its evidence is bound again.",
+                    cluster.UniqueName);
+            }
             if (current is { Goal: HostContract.GatewayGoal.Off, Failure: null, CompletedStopFence: null }
                 && MatchesSpec(current, on) && cluster.HasActivationProof())
             {
@@ -392,6 +404,7 @@ public sealed class ClusterReconciler : BackgroundService
         try
         {
             await _hostClient.RequireNodesStoppedAsync(cluster, cancellationToken);
+            await _catalog.ForgetKeptStopAsync(cluster.UniqueName, cancellationToken);
             halted = (await _hostClient.ApplyGatewayAsync(cluster,
                 on with { Goal = HostContract.GatewayGoal.Off, StopFence = null }, cancellationToken)).Data;
         }
