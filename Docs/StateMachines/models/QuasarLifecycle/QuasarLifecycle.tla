@@ -22,7 +22,6 @@ CONSTANTS
     OtherServerRuns,    \* another server runs from the shared Dedicated Server install
     FixDeferredRestart, \* SE-2355: a restart deferred by the gate is retried
     FixRestartKeepsGoal,\* SE-2356: an automatic restart does not write the goal
-    FixRestoreMarker,   \* SE-2358: an interrupted restore is remembered and blocks the start
     FixLaunchIntent,    \* SE-2359: no Quasar crash between a launch and its saved pid
     FixUpdateGate,      \* SE-2360: no launch-time update while another server runs
     FixCancelStart      \* SE-2361: reconcile and the exit handler leave a claimed start alone
@@ -32,7 +31,7 @@ VARIABLES
     goal,               \* catalog: "On" / "Off"
     pidFile,            \* supervisor-state.json: pid of the launched process, 0 = none
     world,              \* "ok", or "torn" while a restore has rewritten only part of it
-    marker,             \* restore-in-progress marker (exists only with FixRestoreMarker)
+    marker,             \* restore-in-progress marker next to the server (ServerRestoreMarker)
     \* operating system
     alive,              \* running server processes
     crashed,            \* processes that exited with a non-zero code
@@ -142,8 +141,8 @@ StartLaunch ==
             /\ st' = "Stopped" /\ restartPending' = FALSE
             /\ restartRec' = FALSE /\ restartOf' = 0
             /\ UNCHANGED <<proc, stopReq, os, persistDue, updatedWhileUp>>
-       ELSE IF (FixRestoreMarker /\ marker) \/ nextPid > MaxStarts
-       THEN \* SetFaulted: launch preparation refused
+       ELSE IF marker \/ nextPid > MaxStarts
+       THEN \* SetFaulted: an interrupted restore (checked first), or launch preparation refused
             /\ st' = "Crashed" /\ restartPending' = FALSE
             /\ restartRec' = FALSE /\ restartOf' = 0
             /\ UNCHANGED <<proc, stopReq, os, persistDue, updatedWhileUp>>
@@ -411,7 +410,7 @@ RestoreRecheck ==
     /\ qUp /\ gate = "rsClaimed"
     /\ IF ServerActive
        THEN gate' = "none" /\ UNCHANGED <<world, marker>>
-       ELSE gate' = "rsWrite" /\ world' = "torn" /\ marker' = FixRestoreMarker
+       ELSE gate' = "rsWrite" /\ world' = "torn" /\ marker' = TRUE
     /\ UNCHANGED <<goal, pidFile, os, sup, rst, agt, hist, cnt, qUp, persistDue>>
 
 RestoreDone ==

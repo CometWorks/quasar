@@ -635,7 +635,9 @@ public sealed class QuasarBackupService
 
         using (restoreScope)
         {
+            ServerRestoreMarker.Write(target.UniqueName, "Server");
             var restored = RestoreServerEntries(archive, target, includeWorldConfig: true, cancellationToken);
+            ServerRestoreMarker.Clear(target.UniqueName);
             _logger.LogInformation(
                 "Restored {Count} files from server backup for {UniqueName}.",
                 restored,
@@ -730,7 +732,9 @@ public sealed class QuasarBackupService
 
         using (restoreScope)
         {
+            ServerRestoreMarker.Write(target.UniqueName, "World");
             var restored = RestoreWorldEntries(archive, target, includeWorldConfig: false, cancellationToken);
+            ServerRestoreMarker.Clear(target.UniqueName);
             _logger.LogInformation(
                 "Restored {Count} world files from backup for {UniqueName}.",
                 restored,

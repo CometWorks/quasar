@@ -5,7 +5,6 @@ Main.cfg                 QuasarLifecycle.tla pass                       ci
 MainRestartDeferred.cfg  QuasarLifecycle.tla violates:Converges         ci
 MainRestartStuck.cfg    QuasarLifecycle.tla violates:RestartHasOwner   ci
 MainGoalOverwritten.cfg  QuasarLifecycle.tla violates:GoalKept          ci
-MainTornRestore.cfg      QuasarLifecycle.tla violates:NoRunOnTornWorld  ci
 MainOrphan.cfg           QuasarLifecycle.tla violates:OneProcess        ci
 MainOrphanStop.cfg       QuasarLifecycle.tla violates:StopFenced        ci
 MainSharedUpdate.cfg     QuasarLifecycle.tla violates:NoUpdateWhileUp   ci

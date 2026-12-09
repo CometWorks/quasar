@@ -45,7 +45,7 @@ this model unless noted):
 | --- | --- | --- | --- |
 | `goal` | Desired state On/Off, on disk | Lifecycle, Goal state | `DedicatedServerDefinition.GoalState`, `DedicatedServerCatalog.SetGoalStateAsync` |
 | `pidFile` | Saved pid of the launched process | Lifecycle, last bullet of Restart policy | `PersistStateSnapshotAsync`, `supervisor-state.json` |
-| `world`, `marker` | World files whole or half restored; the marker exists only with the SE-2358 fix | Backup Jobs | `QuasarBackupService.RestoreWorldEntries` |
+| `world`, `marker` | World files whole or half restored; the restore-in-progress marker (SE-2358) | Backup Jobs | `QuasarBackupService.RestoreWorldEntries`, `ServerRestoreMarker` |
 | `alive`, `crashed`, `nextPid` | Server processes of this server and their exit codes | | `Process`, `IsProcessActive` |
 | `qUp` | The Quasar process | Self-Update | |
 | `st` | Process state; `Faulted` is folded into `Crashed` | Lifecycle, Process state | `ManagedServerState.State` |
@@ -66,7 +66,7 @@ this model unless noted):
 | --- | --- | --- |
 | `Claim` (definition) | Locked block of a start: refuse while stopping, active, starting; defer while the slot is held | `StartServerAsync` |
 | `Stop` (definition) | Locked block of a stop, starts the watch | `StopServerAsync` |
-| `StartLaunch` | Launch, or give up a cancelled or refused start; launch-time update of the shared install | `StartProcessAsync`, `ResolveDedicatedServer64PathAsync` |
+| `StartLaunch` | Launch, or give up a cancelled or refused start (an interrupted restore's marker faults it); launch-time update of the shared install | `StartProcessAsync`, `ResolveDedicatedServer64PathAsync` |
 | `PersistPid` | Save the pid | `PersistStateSnapshotAsync` |
 | `AgentConnect`, `AgentDrop` | Hello accepted; socket lost, its queued commands cancelled | `AgentRegistry.TryUpsertHello`, `MarkDisconnected` |
 | `WatchDeliver`, `AgentStop` | Save and stop sent to the connected agent; the process saves and exits | `WatchStopAsync`, `RequestGracefulStopAsync`, Quasar.Agent `GameThreadCommandQueue` |
@@ -76,7 +76,7 @@ this model unless noted):
 | `RestartExec`, `RestartAfterStop` | Automatic restart: goal write and stop, then the start or the wait for the old process | `RestartServerAsync` |
 | `SetGoal`, `Kill`, `ClearErrorStatus` | Operator | `SetGoalStateAsync`, `KillServerAsync`, `ClearErrorStatusAsync` |
 | `BackupLatest`, `BackupStopBegin`, `BackupSaved`, `BackupStopWaitDone`, `BackupStopTimeout`, `BackupDone` | World backup: latest save (refused without a snapshot while the server is active), or stop and back up | `WriteWorldBackupFileAsync`, `ResolveWorldSnapshotSource`, `LiveWorldBackupRefusedException` |
-| `RestoreClaim`, `RestoreRecheck`, `RestoreDone` | World restore: claim the slot, re-check, overwrite in place | `TryBeginServerRestore`, `RestoreWorldEntries` |
+| `RestoreClaim`, `RestoreRecheck`, `RestoreDone` | World restore: claim the slot, re-check, write the marker, overwrite in place, remove the marker | `TryBeginServerRestore`, `RestoreWorldEntries` |
 | `QuasarCrash`, `QuasarStart` | Quasar stops for any reason with servers preserved; adoption by saved pid | `StopAsync` with `PreserveServersOnShutdown`, `RestorePersistedRuntimeState` |
 
 Failure actions: `QuasarCrash` at any step, `ProcCrash` (also during a stop), `AgentDrop` (a lost
@@ -145,11 +145,10 @@ running. sirius, 8 workers, 2026-12-05.
 | `Fixed.cfg` | all fixes | S1 to S8 hold | 145,638 | 1 s |
 | `FixedLive.cfg` | all fixes | L1, L2 hold | 145,638 | 5 s |
 | `FixedNoCrashRestart.cfg`, `FixedLiveNoCrashRestart.cfg` | all fixes, `RestartOnCrash` off, snapshot exists | S1 to S8; L1, L2 | 99,941 | 1 s, 4 s |
-| `Main.cfg` | no fix | `TypeOK` | 591,082 (sdx1, 2 workers, 2026-12-09) | 5 s |
+| `Main.cfg` | no fix | `TypeOK` | 524,883 (sdx1, 2 workers, 2026-12-09) | 19 s |
 | `MainRestartDeferred.cfg` | all but SE-2355 | violates L1 | | 2 s |
 | `MainRestartStuck.cfg` | all but SE-2355 | violates S8 | | 1 s |
 | `MainGoalOverwritten.cfg` | all but SE-2356 | violates S7 | | 1 s |
-| `MainTornRestore.cfg` | all but SE-2358 | violates S5 | | 1 s |
 | `MainOrphan.cfg`, `MainOrphanStop.cfg` | all but SE-2359 | violate S1, S2 | | 1 s |
 | `MainSharedUpdate.cfg` | all but SE-2360 | violates S6 | | 1 s |
 | `MainCancelStart.cfg` | all but SE-2361 | violates S4 | | 1 s |
@@ -166,7 +165,6 @@ constant and its `Main...` configuration go when the fix is merged.
 | --- | --- | --- |
 | SE-2355 | `FixDeferredRestart` | A relaunch (crash restart, automatic restart) that `StartServerAsync` defers because a backup or restore holds the slot is never retried: the server stays `Restarting` with no process. Reconcile only starts from `Stopped` |
 | SE-2356 | `FixRestartKeepsGoal` | A queued automatic restart writes goal On from a stale definition after the admin set it Off: the Off is lost and the server restarts |
-| SE-2358 | `FixRestoreMarker` | A restore cut off by a Quasar stop leaves a half-written world; nothing remembers it and the server starts on it |
 | SE-2359 | `FixLaunchIntent` | A Quasar crash between the launch and the saved pid orphans the process: a second copy starts, and a stop goes to whichever agent holds the connection |
 | SE-2360 | `FixUpdateGate` | The launch-time `app_update` of the shared install runs while another server runs from it |
 | SE-2361 | `FixCancelStart` | "Restart cancelled" in reconcile and a late exit handler set `Stopped` or `Crashed` while a start is in flight, so a restore passes its checks and writes under a launching server |
@@ -175,6 +173,7 @@ Fixed and modeled as built (the constant and its `Main...` configuration are gon
 
 | Ticket | Fix | What TLC found before |
 | --- | --- | --- |
+| SE-2358 | `ServerRestoreMarker`: the world and server restores write `Magnetars/<server>/restore-in-progress` before the first file and delete it after the last. `StartProcessAsync` checks it first and faults with "Restore was interrupted". In the model `RestoreRecheck` sets `marker`, `RestoreDone` clears it, `StartLaunch` faults on it | A restore cut off by a Quasar stop leaves a half-written world; nothing remembers it and the server starts on it |
 | SE-2357 | `WriteWorldBackupFileAsync` claims the slot, then fails a backup whose source is the live world folder while `IsServerProcessActive`; the automatic rule skips that server. `BackupLatest` carries the same guard | A `LatestSave` backup of a world without a snapshot archives the live folder while a start is in flight or the server runs |
 
 The SE-2357 check is the restore's `IsServerProcessActive`, so it shares the hole of SE-2361: with

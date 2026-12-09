@@ -306,6 +306,43 @@ public sealed class WorldBackupTests : IDisposable
         Assert.NotNull(settings.GetSettings().World.LastBackupUtc);
     }
 
+    // SE-2358: the restore slot is in memory only. A restore cut off midway (here by a file it
+    // can't write; a Quasar stop or crash leaves the same files behind) must keep the server
+    // from starting after a Quasar restart, until a restore completes.
+    [Fact]
+    public async Task InterruptedRestoreBlocksTheStartAfterAQuasarRestartUntilRestoredAgain()
+    {
+        var world = await CreateWorld();
+        var sectors = Path.Combine(world, "SANDBOX_0_0_0_.sbs");
+        await File.WriteAllTextAsync(sectors, "sectors");
+        var zip = Path.GetFileName(await backups.WriteWorldBackupFileAsync("test", DateTimeOffset.Now));
+        File.Delete(sectors);
+        Directory.CreateDirectory(sectors);
+        await Assert.ThrowsAnyAsync<Exception>(() => backups.RestoreFromFileAsync(zip));
+
+        // A new supervisor with a new, empty slot coordinator: what Quasar has after a restart.
+        var warmup = new ManagedRuntimeWarmupService(
+            new ManagedDedicatedServerRuntimeResolver(NullLogger<ManagedDedicatedServerRuntimeResolver>.Instance, null!, new(), null!, null!),
+            NullLogger<ManagedRuntimeWarmupService>.Instance);
+        using var restarted = new DedicatedServerSupervisor(servers, registry, null!, null!, warmup, options, new(),
+            NullLogger<DedicatedServerSupervisor>.Instance);
+        typeof(DedicatedServerSupervisor).GetMethod("SyncDefinitions", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(restarted, null);
+        await restarted.StartServerAsync("test");
+        var faulted = Assert.Single(restarted.GetSnapshots());
+        Assert.Equal(DedicatedServerProcessState.Faulted, faulted.State);
+        Assert.Contains("Restore was interrupted", faulted.LastMessage);
+
+        Directory.Delete(sectors);
+        Assert.True((await backups.RestoreFromFileAsync(zip)).Success);
+        Assert.Equal("sectors", await File.ReadAllTextAsync(sectors));
+        Assert.False(File.Exists(ServerRestoreMarker.GetPath("test")));
+        // Past the marker the start goes on to the next launch check: the runtime warmup, not started here.
+        await restarted.StartServerAsync("test");
+        var next = Assert.Single(restarted.GetSnapshots());
+        Assert.Equal(DedicatedServerProcessState.Stopped, next.State);
+        Assert.Equal(warmup.BlockLaunchMessage, next.LastMessage);
+    }
+
     [Fact]
     public async Task WorldBackupReservationBlocksStartsAndRestores()
     {

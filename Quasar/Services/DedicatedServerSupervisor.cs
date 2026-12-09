@@ -1258,6 +1258,12 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
             return;
         }
 
+        if (ServerRestoreMarker.GetInterruptedRestoreMessage(state.UniqueName) is { } interruptedRestore)
+        {
+            SetFaulted(state.UniqueName, interruptedRestore);
+            return;
+        }
+
         if (!_runtimeWarmup.IsReady)
         {
             SetStopped(state.UniqueName, _runtimeWarmup.BlockLaunchMessage);

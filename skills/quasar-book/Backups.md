@@ -126,6 +126,8 @@ Restore extracts and overwrites files. It does not delete files that exist on di
 
 Server and world restores refuse to run while that server is Starting, Running, Restarting or Stopping. The restore buttons are disabled with the tooltip "Stop the server before restoring." While a restore runs, Quasar will not start that server. Configuration restores are never blocked by running servers.
 
+A server or world restore writes `Magnetars/<server>/restore-in-progress` in the Quasar folder before it overwrites the first file and deletes it after the last. If the restore stops in between (Quasar stopped, crashed or updated, or a file could not be written), the file stays, and starting that server fails with "Restore was interrupted (...), so the server's files may be half restored." Restore the backup again; a completed restore removes the file. To start on the files as they are, delete the file named in the message.
+
 ### Version rules
 
 The manifest's Quasar version must have the same major.minor as the running Quasar. Patch differences are fine in both directions.

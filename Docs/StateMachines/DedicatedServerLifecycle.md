@@ -73,6 +73,11 @@ one operation per server at a time. The slot is in memory only.
 and returns without starting while it is held. A restore claims the slot and then
 re-checks that the process is inactive. Reconcile skips a server for as long as
 its world backup runs, so a goal-`Off` stop waits for the backup too.
+Since the slot dies with Quasar, world and server restores also write a
+`restore-in-progress` file in the server's Quasar folder before the first file and
+delete it after the last ([`ServerRestoreMarker`](../../Quasar/Services/Backup/ServerRestoreMarker.cs)).
+While it exists, `StartProcessAsync` faults the start with "Restore was interrupted"
+instead of launching on half restored files (SE-2358).
 A direct import claims the slot before rechecking that the process is inactive
 and the goal is Off. While import activation holds it, catalog edits, deletion,
 goal changes and restart requests are refused. A managed source world also holds
@@ -182,7 +187,8 @@ confirmations as the card buttons. See [Cluster Lifecycle](ClusterLifecycle.md#t
   saved PID as `Running`, or `Starting` if that was saved), not what was in
   flight: a restart that was waiting for the old process to exit is forgotten,
   a goal-`Off` stop is asked again by the next reconcile pass, and a world
-  backup or restore that was running ends with the process.
+  backup or restore that was running ends with the process. A restore cut off
+  this way leaves its marker behind, so the server faults instead of starting.
 - World preflight blocks a known Space Engineers init crash: if
   `Sandbox_config.sbc` has `EnableOxygen=false` and the save contains
   oxygen-capable blocks or definitions such as O2/H2 generators, Quasar faults
