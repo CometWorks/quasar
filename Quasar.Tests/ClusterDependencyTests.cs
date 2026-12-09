@@ -74,6 +74,27 @@ public sealed class ClusterDependencyTests
         ClusterDeploymentService.EnsurePreparedProfileCurrent(prepared, "another-revision", null);
     }
 
+    // A release staging stages a staged profile (or the cluster's own, for queued content) again on the new release,
+    // which takes configuration editing; a release on its own doesn't.
+    [Fact]
+    public void ReleaseStagingCarriesTheStagedProfile()
+    {
+        var cluster = new ClusterDefinition { UniqueName = "demo", ConfigProfileId = "active" };
+        Assert.Null(ClusterUpdatePreparationService.ProfileToStageWithRelease(cluster));
+        ClusterUpdatePreparationService.EnsureMayStageProfileWithRelease(cluster, mayEditConfigs: false);
+
+        cluster.QueuedContentUpdates = new("revision", DateTimeOffset.UtcNow, []);
+        Assert.Equal("active", ClusterUpdatePreparationService.ProfileToStageWithRelease(cluster));
+        cluster.PreparedProfile = new("staged", "old-revision", new string('e', 64));
+        Assert.Equal("staged", ClusterUpdatePreparationService.ProfileToStageWithRelease(cluster));
+        cluster.QueuedContentUpdates = null;
+        Assert.Equal("staged", ClusterUpdatePreparationService.ProfileToStageWithRelease(cluster));
+
+        Assert.Contains("Configuration editing permission", Assert.Throws<InvalidOperationException>(() =>
+            ClusterUpdatePreparationService.EnsureMayStageProfileWithRelease(cluster, mayEditConfigs: false)).Message);
+        ClusterUpdatePreparationService.EnsureMayStageProfileWithRelease(cluster, mayEditConfigs: true);
+    }
+
     [Theory]
     [InlineData(1700000010L, null, true)]
     [InlineData(1700000011L, null, false)]
@@ -357,9 +378,10 @@ public sealed class ClusterDependencyTests
         finally { Environment.SetEnvironmentVariable(credential, null); }
     }
 
-    // SE-845: a package selection discards a staged profile, so the next preparation builds on the active profile.
+    // A package selection keeps the staged changes, so the next preparation builds on them instead of the active
+    // deployment's (SE-845 discarded them, and a release staged after a profile went out without it).
     [LinuxFact]
-    public async Task PreparingAfterAPackageSelectionDropsTheStagedProfile()
+    public async Task PreparingAfterAPackageSelectionKeepsTheStagedChanges()
     {
         using var fixture = await Fixture.CreateAsync();
         var candidate = await fixture.Service.InspectAsync(fixture.Cluster, default);
@@ -371,11 +393,11 @@ public sealed class ClusterDependencyTests
         Environment.SetEnvironmentVariable(credential, "token");
         try
         {
-            ClusterPreparationRequest Selecting(string profile) => new(hash, $$"""
-                {"clusterId":"demo","hosts":[{"id":"one","runRoot":"/run"}],"selectedConfigProfileId":"{{profile}}"}
+            ClusterPreparationRequest Selecting(string serverName) => new(hash, $$"""
+                {"clusterId":"demo","hosts":[{"id":"one","runRoot":"/run"}],"selectedConfigProfileId":"active","serverName":"{{serverName}}"}
                 """, "http://gateway.test", [new("one", "http://one", credential, credential, "/installation", "/world", "/configuration/original")]);
-            var active = Selecting("active");
-            var staged = Selecting("staged");
+            var active = Selecting("Active");
+            var staged = Selecting("Renamed");
             string stagedRevision = ClusterDependencyService.DeploymentRevision(staged);
             fixture.Cluster.ActiveDeployment = new(ClusterDependencyService.DeploymentRevision(active),
                 [new("one", "http://one", credential, new("demo", "active", new string('a', 64), null!, null))], DateTimeOffset.UtcNow,
@@ -386,7 +408,6 @@ public sealed class ClusterDependencyTests
             fixture.Cluster.PreparedDeployment = new(fixture.Cluster.ActiveDeployment.Revision, stagedRevision, []);
             fixture.Cluster.PreparedForSelectedRelease = true;
             fixture.Cluster.StagedRevision = stagedRevision;
-            fixture.Cluster.PreparedProfile = new("staged", stagedRevision, new string('e', 64));
             string directory = Path.Combine(fixture.Root, "clusters");
             Directory.CreateDirectory(Path.Combine(directory, "demo"));
             File.WriteAllText(Path.Combine(directory, "demo", "cluster.json"), JsonSerializer.Serialize(fixture.Cluster, ClusterDeploymentFiles.JsonOptions));
@@ -414,7 +435,7 @@ public sealed class ClusterDependencyTests
             Assert.True(saved.PreparedForSelectedRelease);
             Assert.Null(saved.PreparedProfile);
             using var spec = JsonDocument.Parse(saved.Preparation!.SpecificationJson);
-            Assert.Equal("active", spec.RootElement.GetProperty("selectedConfigProfileId").GetString());
+            Assert.Equal("Renamed", spec.RootElement.GetProperty("serverName").GetString());
         }
         finally { Environment.SetEnvironmentVariable(credential, null); }
     }

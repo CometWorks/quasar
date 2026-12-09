@@ -1,0 +1,66 @@
+@namespace Quasar.Ui.Components
+@inject IServiceProvider QuasarServices
+
+<div @attributes="QuasarAttributes.Safe(AdditionalAttributes)" class="quasar-context-region @RegionClass" data-quasar-context="@PopoverId">
+    @ChildContent
+</div>
+
+<div id="@PopoverId"
+     popover
+     class="quasar-menu quasar-context-menu @Class"
+     role="menu"
+     aria-label="@(string.IsNullOrWhiteSpace(Label) ? null : Label)"
+     data-quasar-menu>
+    <CascadingValue Name="@QuasarMenuItem.PopoverCascadeName" Value="PopoverId" IsFixed="true">
+        @MenuContent
+    </CascadingValue>
+</div>
+
+@code {
+    private readonly string _id = Guid.NewGuid().ToString("n");
+    private QuasarWarnings? _warnings;
+
+    // Reports mistakes in the page's parameters or data to the host's log, once per mistake; created on the first one.
+    private QuasarWarnings Warnings => _warnings ??= new QuasarWarnings(QuasarServices, GetType());
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        if (string.IsNullOrWhiteSpace(Label))
+        {
+            Warnings.Once("label",
+                "Quasar QuasarContextMenu: Label is blank. It is the accessible name of the menu, so screen readers cannot name it.");
+        }
+    }
+
+    /// <summary>Accessible name of the menu.</summary>
+    [Parameter, EditorRequired] public string Label { get; set; } = string.Empty;
+
+    /// <summary>
+    /// The area that opens the menu when the user right-clicks it, or presses the menu key or Shift+F10 inside it. The area
+    /// itself cannot take keyboard focus: it needs content that can (a button, a link, a row with <c>tabindex</c>) for the
+    /// keys to work.
+    /// </summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>
+    /// The menu items. A context menu is only a shortcut: every action in it must also be reachable
+    /// some other way, because touch and some browsers have no right-click.
+    /// </summary>
+    [Parameter] public RenderFragment? MenuContent { get; set; }
+
+    /// <summary>Additional class applied to the area.</summary>
+    [Parameter] public string? RegionClass { get; set; }
+
+    /// <summary>Additional class applied to the menu surface.</summary>
+    [Parameter] public string? Class { get; set; }
+
+    /// <summary>Additional attributes forwarded to the area.</summary>
+    [Parameter(CaptureUnmatchedValues = true)]
+    public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+
+    // Built once: it depends only on the instance id and is read on every render.
+    private string? _popoverId;
+
+    private string PopoverId => _popoverId ??= $"quasar-context-{_id}";
+}

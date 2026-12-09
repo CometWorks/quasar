@@ -661,7 +661,23 @@ TimeoutStopSec=120
 WantedBy=$([[ "$INSTALL_MODE" == "system" ]] && echo multi-user.target || echo default.target)
 EOF
     write_clusters_unit "$scope_dir/$CLUSTERS_UNIT" "$([[ "$INSTALL_MODE" == "system" ]] && echo multi-user.target || echo default.target)" "$main_account"
+    write_needrestart_override
     if [[ "$INSTALL_MODE" == "system" ]]; then systemctl daemon-reload; else systemctl --user daemon-reload; fi
+}
+
+# needrestart (Debian, Ubuntu) restarts services after library upgrades, and unattended-upgrades
+# runs it daily. It restarted Quasar several times within seconds, each stop arriving mid-startup,
+# until systemd's start limit left Quasar down. Keep Quasar's units out of it; restart Quasar in a
+# maintenance window instead. The clusters run on in the Host either way (KillMode=process).
+write_needrestart_override() {
+    [[ "$INSTALL_MODE" == "system" && -d /etc/needrestart ]] || return 0
+    local path="/etc/needrestart/conf.d/50-quasar-$SERVICE_NAME.conf"
+    echo "Writing $path..."
+    install -d -m 0755 /etc/needrestart/conf.d
+    cat > "$path" <<EOF
+# Written by the Quasar installer: needrestart lists these units but does not restart them.
+\$nrconf{override_rc}{qr(^\Q$SERVICE_NAME\E(-updater|-clusters)?\.service\$)} = 0;
+EOF
 }
 
 # Quasar runs the local Host executor itself, and a Quasar stop or restart leaves its running

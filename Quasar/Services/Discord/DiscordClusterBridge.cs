@@ -79,7 +79,7 @@ public sealed class DiscordClusterBridge(
                     if (_observations.TryRemove(settings.UniqueName, out var stopped) && stopped.Status.Phase != Admin.ClusterPhase.Down
                         && settings.EnableServerNotifications)
                         Queue(discord, settings.StatusChannelId ?? settings.ChatRelayChannelId,
-                            $"[{DiscordMessenger.Escape(settings.UniqueName)}] Cluster: Down.");
+                            $"[{DiscordMessenger.Escape(NameOf(cluster))}] Cluster: Down.");
                     continue;
                 }
                 var status = (await gateway.GetStatusAsync(cluster, token)).Data;
@@ -89,7 +89,8 @@ public sealed class DiscordClusterBridge(
                 var current = new Observation(DateTimeOffset.UtcNow, status, clients);
                 _observations[settings.UniqueName] = current;
                 if (previous != null)
-                    foreach (var text in StatusMessages(settings, previous.Status, previous.Clients, status, clients))
+                    foreach (var text in StatusMessages(settings, NameOf(cluster), previous.Status, previous.Clients, previous.At,
+                        status, clients, current.At))
                         Queue(discord, settings.StatusChannelId ?? settings.ChatRelayChannelId, text);
                 if (settings.EnableChatRelay)
                 {
@@ -103,6 +104,7 @@ public sealed class DiscordClusterBridge(
                     {
                         // The history contract has no private recipient/faction metadata. Never treat it as public.
                         if (message.Channel != 0) continue;
+                        if (IsPresenceAnnouncement(message, clients)) continue;
                         var author = clients.FirstOrDefault(p => p.ClientId == message.Author)?.PlayerName ?? message.Author.ToString();
                         chat.EnqueueClusterGlobal(discord, settings, author, message.Text, token);
                     }
@@ -203,23 +205,60 @@ public sealed class DiscordClusterBridge(
     private ClusterDefinition RequireCluster(DiscordServerOptions settings) => catalog.GetCluster(settings.UniqueName)
         ?? throw new InvalidOperationException($"Cluster '{settings.UniqueName}' no longer exists.");
 
-    internal static IReadOnlyList<string> StatusMessages(DiscordServerOptions settings, Admin.ClusterStatus previous,
-        Admin.ClientSummary[] oldClients, Admin.ClusterStatus current, Admin.ClientSummary[] clients)
+    /// <summary>
+    /// The cluster's own "X joined the cluster" / "X left the cluster" line. Discord posts its own connect and
+    /// disconnect lines, so these are not relayed. Cluster 0.3.63 sends them on the scripted channel, which is never
+    /// relayed; older versions sent them as Global chat from the server's own id, which is no player's.
+    /// </summary>
+    internal static bool IsPresenceAnnouncement(Admin.ChatMessage message, Admin.ClientSummary[] clients) =>
+        (message.Text.EndsWith(" joined the cluster", StringComparison.Ordinal)
+            || message.Text.EndsWith(" left the cluster", StringComparison.Ordinal))
+        && clients.All(p => p.ClientId != message.Author);
+
+    /// <summary>The name Discord shows for a cluster target, or its unique name once the cluster is gone.</summary>
+    internal string NameOf(DiscordServerOptions settings) =>
+        catalog.GetCluster(settings.UniqueName) is { } cluster ? NameOf(cluster) : settings.UniqueName;
+
+    /// <summary>The name Discord shows for a cluster: its display name, else its unique name.</summary>
+    internal static string NameOf(ClusterDefinition cluster) =>
+        string.IsNullOrWhiteSpace(cluster.DisplayName) ? cluster.UniqueName : cluster.DisplayName.Trim();
+
+    /// <summary>
+    /// How long a connected player may stay nameless before Discord announces them by Steam ID. The Gateway lists a
+    /// client as soon as it connects, and learns its name a moment later.
+    /// </summary>
+    internal static readonly TimeSpan NameWait = TimeSpan.FromSeconds(30);
+
+    /// <summary>A client is announced once its name is known, or once it has waited <see cref="NameWait"/>.</summary>
+    internal static bool Announceable(Admin.ClientSummary client, DateTimeOffset at) =>
+        !string.IsNullOrWhiteSpace(client.PlayerName) || at - client.ConnectedAt >= NameWait;
+
+    internal static IReadOnlyList<string> StatusMessages(DiscordServerOptions settings, string clusterName,
+        Admin.ClusterStatus previous, Admin.ClientSummary[] oldClients, DateTimeOffset previousAt,
+        Admin.ClusterStatus current, Admin.ClientSummary[] clients, DateTimeOffset at)
     {
         var messages = new List<string>();
-        string prefix = $"[{DiscordMessenger.Escape(settings.UniqueName)}] ";
+        string prefix = $"[{DiscordMessenger.Escape(clusterName)}] ";
         if (settings.EnableServerNotifications && previous.Phase != current.Phase)
-            messages.Add(prefix + $"Cluster: {current.Phase}.");
+            messages.Add(prefix + (current.Phase == Admin.ClusterPhase.Serving
+                ? "Cluster: Serving, players can now join."
+                : $"Cluster: {current.Phase}."));
         if (settings.EnablePlayerNotifications)
         {
-            var oldIds = oldClients.Select(p => p.ClientId).ToHashSet();
+            var announced = oldClients.Where(p => Announceable(p, previousAt)).ToDictionary(p => p.ClientId);
             var ids = clients.Select(p => p.ClientId).ToHashSet();
-            foreach (var player in clients.Where(p => !oldIds.Contains(p.ClientId)))
-                messages.Add(prefix + $"🚀 **{DiscordMessenger.Escape(player.PlayerName ?? player.ClientId.ToString())}** connected.");
-            foreach (var player in oldClients.Where(p => !ids.Contains(p.ClientId)))
-                messages.Add(prefix + $"☄️ **{DiscordMessenger.Escape(player.PlayerName ?? player.ClientId.ToString())}** disconnected.");
+            foreach (var player in clients.Where(p => !announced.ContainsKey(p.ClientId) && Announceable(p, at)))
+                messages.Add(prefix + $"🚀 **{PlayerName(player)}** connected.");
+            foreach (var player in announced.Values.Where(p => !ids.Contains(p.ClientId)))
+                messages.Add(prefix + $"☄️ **{PlayerName(player)}** disconnected.");
         }
         return messages;
+    }
+
+    private static string PlayerName(Admin.ClientSummary player)
+    {
+        var name = TextSanitizer.CleanGameText(player.PlayerName);
+        return DiscordMessenger.Escape(string.IsNullOrWhiteSpace(name) ? player.ClientId.ToString() : name);
     }
 
     private static void Queue(DiscordMessenger discord, ulong? channelId, string text)

@@ -40,7 +40,7 @@ public sealed class ClusterDefinition
     public ClusterPreparedProfile? PreparedProfile { get; set; }
     public ClusterStagedNames? StagedNames { get; set; }
     // The saved preparation's revision while it is Quasar's own staging. Unlike PreparedDeployment it outlives a
-    // dependency selection, so the next staging still builds on it.
+    // dependency or package selection, so the next staging still builds on it.
     public string? StagedRevision { get; set; }
     public ClusterContentUpdateQueue? QueuedContentUpdates { get; set; }
 
@@ -136,6 +136,9 @@ public sealed record ClusterActiveRevision(string Revision, ClusterHostRevision[
     string? PackageVersion = null)
 {
     public ClusterDeploymentProvenance? Provenance { get; init; }
+    /// <summary>Hash of the configuration profile this deployment was staged from; null when unknown (a deployment
+    /// from before it was recorded, or from guided setup).</summary>
+    public string? ProfileSha256 { get; init; }
 }
 public sealed record ClusterDeploymentProvenance(ClusterPackageSelection PackageSelection,
     string DependencyManifestSha256, Quasar.Services.ClusterPreparationRequest Preparation);

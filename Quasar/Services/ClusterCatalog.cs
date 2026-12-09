@@ -172,12 +172,20 @@ public sealed class ClusterCatalog : IDisposable
 
     // Caller holds the lifecycle gate while remote Hosts converge. Commit active identity only
     // after every Host confirms the same revision; retries replay their durable activation receipts.
+    /// <summary>The profile a deployment being activated runs: the one staged with it, the one a rollback target was
+    /// staged with, or, for a release-only update, the profile the running deployment already had.</summary>
+    internal static string? DeployedProfile(ClusterDefinition cluster, string revision) =>
+        cluster.PreparedProfile is { } prepared && prepared.DeploymentRevision == revision ? prepared.ProfileSha256
+        : cluster.PreviousDeployment is { } previous && previous.Revision == revision ? previous.ProfileSha256
+        : cluster.ActiveDeployment?.ProfileSha256;
+
     internal Task<ClusterDefinition> RecordActiveDeploymentAsync(ClusterDefinition expected,
         ClusterActiveRevision active, CancellationToken token) => UpdateCoreAsync(expected.UniqueName, cluster =>
         {
             if (cluster.GetLifecycleId() != expected.GetLifecycleId())
                 throw new InvalidOperationException("Cluster lifecycle changed during deployment activation.");
             var host = active.Hosts.Single(host => host.Deployment.Gateway is not null);
+            active = active with { ProfileSha256 = DeployedProfile(cluster, active.Revision) };
             cluster.PreviousDeployment = cluster.ActiveDeployment;
             cluster.ActiveDeployment = active;
             if (cluster.PreparedProfile?.DeploymentRevision == active.Revision)
@@ -566,8 +574,9 @@ public sealed class ClusterCatalog : IDisposable
             cluster.DependencyManifestSha256 = null;
             cluster.PreparedDeployment = null;
             cluster.PreparedForSelectedRelease = false;
-            cluster.PreparedProfile = null;
-            cluster.StagedRevision = null;
+            // A staged profile and the other staged changes stay staged: the next preparation builds on them and stages
+            // the profile again on the new release, so a release and a profile update go out together. Discarding them
+            // (SE-845) left plugins exported for the staged profile next to the active profile's settings and mods.
             Normalize(cluster);
             // UpdatedAtUtc participates in lifecycle request identity. Package staging must not change it.
             await SaveAsync(cluster, cancellationToken);

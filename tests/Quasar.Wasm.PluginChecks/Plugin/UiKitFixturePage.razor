@@ -87,6 +87,28 @@
             </QuasarList>
         </div>
 
+        <div class="quasar-row">
+            <QuasarContextMenu Label="Context actions">
+                <ChildContent>
+                    <button type="button" class="quasar-button" data-testid="context-region">Context region</button>
+                </ChildContent>
+                <MenuContent>
+                    <QuasarMenuItem Disabled="true">Context blocked</QuasarMenuItem>
+                    <QuasarMenuItem OnClick='() => _status = "Context edit chosen."'>Context edit</QuasarMenuItem>
+                </MenuContent>
+            </QuasarContextMenu>
+
+            <div tabindex="-1" data-testid="disabled-trigger-fallback">
+                <QuasarPopover Label="Popover panel" Disabled="@_popoverDisabled">
+                    <TriggerContent>Open popover</TriggerContent>
+                    <ChildContent>
+                        <QuasarButton>Inside popover</QuasarButton>
+                    </ChildContent>
+                </QuasarPopover>
+            </div>
+            <QuasarButton data-testid="disable-popover" OnClick='() => _popoverDisabled = !_popoverDisabled'>@(_popoverDisabled ? "Enable popover" : "Disable popover")</QuasarButton>
+        </div>
+
         <QuasarTabs Tabs="_tabs" ActiveTab="@_activeTab" ActiveTabChanged="OnTabChanged" />
 
         <QuasarDisclosure Summary="Advanced settings">
@@ -134,6 +156,37 @@
                 <QuasarTableCell Label="State">@row.State</QuasarTableCell>
             </RowTemplate>
         </QuasarTable>
+
+        <QuasarDataGrid T="SampleRow" Items="_rows" RowKey="row => row.Name"
+                        ShowFilters="true" ColumnChooser="true"
+                        NarrowLayout="QuasarTableNarrowLayout.Stack"
+                        Breakpoint="QuasarBreakpoint.Large"
+                        Caption="Filtered stack" data-testid="stack-priority">
+            <HeaderContent>
+                <QuasarTableColumn T="SampleRow" Title="Name" Property="row => row.Name" />
+                <QuasarTableColumn T="SampleRow" Title="State" Property="row => row.State" Priority="3" />
+            </HeaderContent>
+        </QuasarDataGrid>
+
+        <QuasarDataGrid T="SampleRow" Items="_rows" RowKey="row => row.Name"
+                        ShowFilters="true"
+                        Caption="Grouped priority filters" data-testid="grouped-priority">
+            <HeaderContent>
+                <QuasarTableColumnGroup Title="Servers">
+                    <QuasarTableColumn T="SampleRow" Title="Name" Property="row => row.Name" Priority="2" />
+                    <QuasarTableColumn T="SampleRow" Title="State" Property="row => row.State" Priority="3" />
+                </QuasarTableColumnGroup>
+            </HeaderContent>
+        </QuasarDataGrid>
+
+        <QuasarDataGrid T="SampleRow" Items="_rows" RowKey="row => row.Name" Resizable="true" CellNavigation="true"
+                        Caption="Resizable servers" data-testid="resizable-grid">
+            <HeaderContent>
+                <QuasarTableColumn T="SampleRow" Title="Name" Property="row => row.Name" />
+                <QuasarTableColumn T="SampleRow" Title="Players" Property="row => row.Port" Align="QuasarAlign.End" />
+                <QuasarTableColumn T="SampleRow" Title="State" Property="row => row.State" />
+            </HeaderContent>
+        </QuasarDataGrid>
     </div>
 </section>
 
@@ -153,6 +206,7 @@
     private string _search = string.Empty;
     private string _status = "Untouched.";
     private string? _activeTab = "overview";
+    private bool _popoverDisabled;
 
     private readonly IReadOnlyList<QuasarOption<string>> _regions =
     [
