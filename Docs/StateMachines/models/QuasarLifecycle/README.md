@@ -150,7 +150,6 @@ running. sirius, 8 workers, 2026-12-05.
 | `MainRestartStuck.cfg` | all but SE-2355 | violates S8 | | 1 s |
 | `MainGoalOverwritten.cfg` | all but SE-2356 | violates S7 | | 1 s |
 | `MainOrphan.cfg`, `MainOrphanStop.cfg` | all but SE-2359 | violate S1, S2 | | 1 s |
-| `MainSharedUpdate.cfg` | all but SE-2360 | violates S6 | | 1 s |
 | `MainCancelStart.cfg` | all but SE-2361 | violates S4 | | 1 s |
 | `FixedLarge.cfg` (manual) | all fixes; 4 launches, 3 operator actions, 2 Quasar stops, 2 crashes | S1 to S8 | 1,590,134 | 4 s |
 | `FixedLiveLarge.cfg` (manual) | all fixes; 4 launches, 3 operator actions, 2 Quasar stops | L1, L2 | 650,076 | 16 s |
@@ -166,13 +165,13 @@ constant and its `Main...` configuration go when the fix is merged.
 | SE-2355 | `FixDeferredRestart` | A relaunch (crash restart, automatic restart) that `StartServerAsync` defers because a backup or restore holds the slot is never retried: the server stays `Restarting` with no process. Reconcile only starts from `Stopped` |
 | SE-2356 | `FixRestartKeepsGoal` | A queued automatic restart writes goal On from a stale definition after the admin set it Off: the Off is lost and the server restarts |
 | SE-2359 | `FixLaunchIntent` | A Quasar crash between the launch and the saved pid orphans the process: a second copy starts, and a stop goes to whichever agent holds the connection |
-| SE-2360 | `FixUpdateGate` | The launch-time `app_update` of the shared install runs while another server runs from it |
 | SE-2361 | `FixCancelStart` | "Restart cancelled" in reconcile and a late exit handler set `Stopped` or `Crashed` while a start is in flight, so a restore passes its checks and writes under a launching server |
 
 Fixed and modeled as built (the constant and its `Main...` configuration are gone):
 
 | Ticket | Fix | What TLC found before |
 | --- | --- | --- |
+| SE-2360 | `UpdateManagedDedicatedServerAsync` asks, under `_dedicatedServerInstallLock`, which other servers have a claimed start or a live process (`DedicatedServerSupervisor.GetServersUsingInstall`) and postpones `app_update` while there are any, at launch and for the manual check and cluster setup; the Updates page shows the postponement. `StartLaunch` updates only when `OtherServerRuns` is off. The model has one server, so the race of two launches is argued in the code: a later start waits on the install lock, an earlier one counts through `StartInProgress` | The launch-time `app_update` of the shared install runs while another server runs from it |
 | SE-2358 | `ServerRestoreMarker`: the world and server restores write `Magnetars/<server>/restore-in-progress` before the first file and delete it after the last. `StartProcessAsync` checks it first and faults with "Restore was interrupted". In the model `RestoreRecheck` sets `marker`, `RestoreDone` clears it, `StartLaunch` faults on it | A restore cut off by a Quasar stop leaves a half-written world; nothing remembers it and the server starts on it |
 | SE-2357 | `WriteWorldBackupFileAsync` claims the slot, then fails a backup whose source is the live world folder while `IsServerProcessActive`; the automatic rule skips that server. `BackupLatest` carries the same guard | A `LatestSave` backup of a world without a snapshot archives the live folder while a start is in flight or the server runs |
 

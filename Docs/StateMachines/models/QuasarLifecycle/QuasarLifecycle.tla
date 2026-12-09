@@ -23,7 +23,6 @@ CONSTANTS
     FixDeferredRestart, \* SE-2355: a restart deferred by the gate is retried
     FixRestartKeepsGoal,\* SE-2356: an automatic restart does not write the goal
     FixLaunchIntent,    \* SE-2359: no Quasar crash between a launch and its saved pid
-    FixUpdateGate,      \* SE-2360: no launch-time update while another server runs
     FixCancelStart      \* SE-2361: reconcile and the exit handler leave a claimed start alone
 
 VARIABLES
@@ -150,8 +149,10 @@ StartLaunch ==
             /\ proc' = nextPid /\ st' = "Starting"
             /\ restartPending' = FALSE /\ stopReq' = FALSE
             /\ persistDue' = TRUE
-            \* ResolveDedicatedServer64PathAsync runs app_update on the shared install
-            /\ updatedWhileUp' = (updatedWhileUp \/ (OtherServerRuns /\ ~FixUpdateGate))
+            \* ResolveDedicatedServer64PathAsync runs app_update on the shared install only
+            \* while no other server runs from it or is starting (GetServersUsingInstall)
+            /\ LET updates == ~OtherServerRuns
+               IN updatedWhileUp' = (updatedWhileUp \/ (updates /\ OtherServerRuns))
             /\ UNCHANGED <<crashed, restartRec, restartOf>>
     /\ UNCHANGED <<dur, relaunch, queuedRestart, restartStage, agt, wanted, misdelivered,
                    cnt, qUp, gate>>

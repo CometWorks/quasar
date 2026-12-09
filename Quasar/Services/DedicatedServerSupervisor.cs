@@ -88,6 +88,7 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
         _logger = logger;
         _diagnostics = diagnostics;
         _agentTokens = agentTokens;
+        runtimeResolver?.UseInstallUsers(GetServersUsingInstall);
 
         // When set (the default), Quasar leaves managed servers running on its own
         // shutdown instead of stopping them — they are detached (Magnetar -daemon /
@@ -225,6 +226,23 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
                     or DedicatedServerProcessState.Running
                     or DedicatedServerProcessState.Restarting
                     or DedicatedServerProcessState.Stopping;
+        }
+    }
+
+    /// <summary>
+    /// Servers other than <paramref name="exceptUniqueName"/> with a live process or a claimed start:
+    /// what may run from the shared Dedicated Server install. Over-counts servers that use another
+    /// install; that only postpones an update.
+    /// </summary>
+    internal IReadOnlyList<string> GetServersUsingInstall(string? exceptUniqueName)
+    {
+        lock (_sync)
+        {
+            return _states.Values
+                .Where(state => !string.Equals(state.UniqueName, exceptUniqueName, StringComparison.OrdinalIgnoreCase))
+                .Where(state => state.StartInProgress || IsProcessActive(state.Process))
+                .Select(state => string.IsNullOrWhiteSpace(state.Definition.DisplayName) ? state.UniqueName : state.Definition.DisplayName)
+                .ToList();
         }
     }
 
