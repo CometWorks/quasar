@@ -14,6 +14,13 @@ class Quasar.Ui.Components.QuasarAccordion : Microsoft.AspNetCore.Components.Com
   [Parameter] System.Boolean AllowMultiple { get; set; }
   [Parameter] System.String Class { get; set; }
   new()
+enum Quasar.Ui.Components.QuasarAggregate
+  None = 0
+  Sum = 1
+  Average = 2
+  Count = 3
+  Min = 4
+  Max = 5
 enum Quasar.Ui.Components.QuasarAlign
   Start = 0
   Center = 1
@@ -67,6 +74,16 @@ class Quasar.Ui.Components.QuasarChip : Quasar.Ui.Components.QuasarStyledCompone
   [Parameter] System.String CloseLabel { get; set; }
   [Parameter] System.String Icon { get; set; }
   new()
+enum Quasar.Ui.Components.QuasarColumnPin
+  None = 0
+  Start = 1
+  End = 2
+class Quasar.Ui.Components.QuasarCompareTable`1<T> : Quasar.Ui.Components.QuasarDataGrid<T>
+  [Parameter] System.Boolean HighlightDifferences { get; set; }
+  [Parameter] System.String DifferentLabel { get; set; }
+  new()
+  protected override System.Threading.Tasks.Task OnAfterRenderAsync(System.Boolean firstRender)
+  protected override System.Threading.Tasks.Task OnParametersSetAsync()
 class Quasar.Ui.Components.QuasarContextMenu : Microsoft.AspNetCore.Components.ComponentBase
   [Parameter CaptureUnmatchedValues] System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> AdditionalAttributes { get; set; }
   [Parameter] Microsoft.AspNetCore.Components.RenderFragment ChildContent { get; set; }
@@ -89,6 +106,43 @@ class Quasar.Ui.Components.QuasarCopyablePath : Microsoft.AspNetCore.Components.
   [Parameter] System.String ValueTooltip { get; set; }
   new()
   static Microsoft.AspNetCore.Components.RenderFragment WithPathBreaks(System.String value)
+class Quasar.Ui.Components.QuasarDataGrid`1<T> : Quasar.Ui.Components.QuasarTable<T>
+  System.Threading.Tasks.Task BeginEditAsync(T item)
+  System.Threading.Tasks.Task EndEditAsync()
+  [Parameter] Microsoft.AspNetCore.Components.EventCallback<Quasar.Ui.Components.QuasarReorderEventArgs> OnRowReorder { get; set; }
+  [Parameter] Microsoft.AspNetCore.Components.EventCallback<T> EditedItemChanged { get; set; }
+  [Parameter] Microsoft.AspNetCore.Components.RenderFragment FooterContent { get; set; }
+  [Parameter] Microsoft.AspNetCore.Components.RenderFragment<T> EditTemplate { get; set; }
+  [Parameter] System.Boolean CellNavigation { get; set; }
+  [Parameter] System.Boolean CopyRows { get; set; }
+  [Parameter] System.Boolean ExportCsv { get; set; }
+  [Parameter] System.Boolean HighlightChanges { get; set; }
+  [Parameter] System.Boolean RememberFilters { get; set; }
+  [Parameter] System.Boolean Reorderable { get; set; }
+  [Parameter] System.Boolean Resizable { get; set; }
+  [Parameter] System.Boolean RowReorder { get; set; }
+  [Parameter] System.Boolean Virtualize { get; set; }
+  [Parameter] System.Func<T, System.String> GroupBy { get; set; }
+  [Parameter] System.Int32 ColumnWidth { get; set; }
+  [Parameter] System.Int32 RowHeight { get; set; }
+  [Parameter] System.String CopiedAnnouncement { get; set; }
+  [Parameter] System.String CopyFailedText { get; set; }
+  [Parameter] System.String CopyLabel { get; set; }
+  [Parameter] System.String ExportFileName { get; set; }
+  [Parameter] System.String ExportLabel { get; set; }
+  [Parameter] System.String MoveRowDownLabel { get; set; }
+  [Parameter] System.String MoveRowUpLabel { get; set; }
+  [Parameter] System.String RetryLabel { get; set; }
+  [Parameter] System.String RowMoveHint { get; set; }
+  [Parameter] System.String RowReorderBlockedLabel { get; set; }
+  [Parameter] System.String StateKey { get; set; }
+  [Parameter] System.String TotalLabel { get; set; }
+  [Parameter] T EditedItem { get; set; }
+  new()
+  protected override System.Threading.Tasks.Task OnAfterRenderAsync(System.Boolean firstRender)
+  protected override System.Threading.Tasks.Task OnInitializedAsync()
+  protected override System.Threading.Tasks.Task OnParametersSetAsync()
+  protected override System.Void Dispose(System.Boolean disposing)
 class Quasar.Ui.Components.QuasarDateField : Quasar.Ui.Components.QuasarFieldBase<System.Nullable<System.DateTime>>
   new()
 sealed class Quasar.Ui.Components.QuasarDateOnlyField : Quasar.Ui.Components.QuasarTemporalField<System.DateOnly>
@@ -541,6 +595,18 @@ class Quasar.Ui.Components.QuasarRadioGroup`1<T> : Quasar.Ui.Components.QuasarFi
   [Parameter] System.Nullable<Quasar.Ui.QuasarTone> Tone { get; set; }
   new()
   protected override System.Void OnParametersSet()
+readonly struct Quasar.Ui.Components.QuasarReorderEventArgs : System.IEquatable<Quasar.Ui.Components.QuasarReorderEventArgs>
+  System.Boolean Equals(Quasar.Ui.Components.QuasarReorderEventArgs other)
+  System.Int32 From { get; init; }
+  System.Int32 To { get; init; }
+  System.Void Apply<T>(System.Collections.Generic.IList<T> list)
+  System.Void Deconstruct(out System.Int32 From, out System.Int32 To)
+  new(System.Int32 From, System.Int32 To)
+  override System.Boolean Equals(System.Object obj)
+  override System.Int32 GetHashCode()
+  override System.String ToString()
+  static System.Boolean op_Equality(Quasar.Ui.Components.QuasarReorderEventArgs left, Quasar.Ui.Components.QuasarReorderEventArgs right)
+  static System.Boolean op_Inequality(Quasar.Ui.Components.QuasarReorderEventArgs left, Quasar.Ui.Components.QuasarReorderEventArgs right)
 class Quasar.Ui.Components.QuasarSelectItem`1<T> : Microsoft.AspNetCore.Components.ComponentBase, System.IDisposable
   System.Void Dispose()
   [CascadingParameter] Quasar.Ui.Components.QuasarSelect<T> Select { get; set; }
@@ -558,6 +624,20 @@ class Quasar.Ui.Components.QuasarSelect`1<T> : Quasar.Ui.Components.QuasarFieldB
   new()
   protected override System.Void Dispose(System.Boolean disposing)
   protected override System.Void OnParametersSet()
+readonly struct Quasar.Ui.Components.QuasarSortKey : System.IEquatable<Quasar.Ui.Components.QuasarSortKey>
+  System.Boolean Descending { get; init; }
+  System.Boolean Equals(Quasar.Ui.Components.QuasarSortKey other)
+  System.String Key { get; init; }
+  System.Void Deconstruct(out System.String Key, out System.Boolean Descending)
+  new(System.String Key, System.Boolean Descending)
+  override System.Boolean Equals(System.Object obj)
+  override System.Int32 GetHashCode()
+  override System.String ToString()
+  static System.Boolean op_Equality(Quasar.Ui.Components.QuasarSortKey left, Quasar.Ui.Components.QuasarSortKey right)
+  static System.Boolean op_Inequality(Quasar.Ui.Components.QuasarSortKey left, Quasar.Ui.Components.QuasarSortKey right)
+sealed class Quasar.Ui.Components.QuasarStableRows`1<T> where T : class
+  System.Collections.Generic.IReadOnlyList<T> Reuse(System.Collections.Generic.IEnumerable<T> items)
+  new(System.Func<T, System.String> key)
 abstract class Quasar.Ui.Components.QuasarStyledComponent : Microsoft.AspNetCore.Components.ComponentBase
   [Parameter CaptureUnmatchedValues] System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> AdditionalAttributes { get; set; }
   [Parameter] System.String Class { get; set; }
@@ -619,22 +699,118 @@ class Quasar.Ui.Components.QuasarTabPanel : Microsoft.AspNetCore.Components.Comp
   new()
   protected override System.Void OnInitialized()
   protected override System.Void OnParametersSet()
+abstract class Quasar.Ui.Components.QuasarTableBase`1<T> : Microsoft.AspNetCore.Components.ComponentBase, System.IDisposable
+  System.Collections.Generic.IReadOnlyList<T> SortedItems { get; }
+  System.Threading.Tasks.Task MoveColumnAsync(System.String title, System.Int32 delta)
+  System.Threading.Tasks.Task ReloadAsync(System.Boolean resetPage = false)
+  System.Void Dispose()
+  [Parameter CaptureUnmatchedValues] System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> AdditionalAttributes { get; set; }
+  [Parameter] Microsoft.AspNetCore.Components.EventCallback<Quasar.Ui.Components.QuasarTableRowClickEventArgs<T>> OnRowMouseClick { get; set; }
+  [Parameter] Microsoft.AspNetCore.Components.EventCallback<System.Collections.Generic.IReadOnlyCollection<T>> SelectedItemsChanged { get; set; }
+  [Parameter] Microsoft.AspNetCore.Components.EventCallback<System.Exception> OnLoadError { get; set; }
+  [Parameter] Microsoft.AspNetCore.Components.EventCallback<System.Int32> RowsPerPageChanged { get; set; }
+  [Parameter] Microsoft.AspNetCore.Components.EventCallback<T> OnRowClick { get; set; }
+  [Parameter] Microsoft.AspNetCore.Components.RenderFragment EmptyContent { get; set; }
+  [Parameter] Microsoft.AspNetCore.Components.RenderFragment HeaderContent { get; set; }
+  [Parameter] Microsoft.AspNetCore.Components.RenderFragment<T> DetailTemplate { get; set; }
+  [Parameter] Microsoft.AspNetCore.Components.RenderFragment<T> RowTemplate { get; set; }
+  [Parameter] Quasar.Ui.Components.QuasarBreakpoint Breakpoint { get; set; }
+  [Parameter] Quasar.Ui.Components.QuasarTableNarrowLayout NarrowLayout { get; set; }
+  [Parameter] Quasar.Ui.Components.QuasarTableSelectionMode SelectionMode { get; set; }
+  [Parameter] System.Boolean ColumnChooser { get; set; }
+  [Parameter] System.Boolean Dense { get; set; }
+  [Parameter] System.Boolean FixedHeader { get; set; }
+  [Parameter] System.Boolean Hover { get; set; }
+  [Parameter] System.Boolean InitialSortDescending { get; set; }
+  [Parameter] System.Boolean KeepHiddenSelection { get; set; }
+  [Parameter] System.Boolean ShowFilters { get; set; }
+  [Parameter] System.Boolean ShowPager { get; set; }
+  [Parameter] System.Collections.Generic.IEnumerable<T> Items { get; set; }
+  [Parameter] System.Collections.Generic.IReadOnlyCollection<T> SelectedItems { get; set; }
+  [Parameter] System.Collections.Generic.IReadOnlyList<System.Int32> PageSizeOptions { get; set; }
+  [Parameter] System.Func<Quasar.Ui.Components.QuasarTableState, System.Threading.CancellationToken, System.Threading.Tasks.Task<Quasar.Ui.Components.QuasarTableData<T>>> LoadData { get; set; }
+  [Parameter] System.Func<T, System.Boolean> IsExpanded { get; set; }
+  [Parameter] System.Func<T, System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object>> RowAttributes { get; set; }
+  [Parameter] System.Func<T, System.Int32, System.String> RowClass { get; set; }
+  [Parameter] System.Func<T, System.String> RowKey { get; set; }
+  [Parameter] System.Func<T, System.String> RowLabel { get; set; }
+  [Parameter] System.Int32 RowsPerPage { get; set; }
+  [Parameter] System.String AscendingText { get; set; }
+  [Parameter] System.String Caption { get; set; }
+  [Parameter] System.String Class { get; set; }
+  [Parameter] System.String ColumnsLabel { get; set; }
+  [Parameter] System.String DescendingText { get; set; }
+  [Parameter] System.String FilterAllLabel { get; set; }
+  [Parameter] System.String FilterAnnouncement { get; set; }
+  [Parameter] System.String Height { get; set; }
+  [Parameter] System.String InitialSortKey { get; set; }
+  [Parameter] System.String Label { get; set; }
+  [Parameter] System.String LoadErrorText { get; set; }
+  [Parameter] System.String LoadingText { get; set; }
+  [Parameter] System.String MoveEarlierLabel { get; set; }
+  [Parameter] System.String MoveHeaderLabel { get; set; }
+  [Parameter] System.String MoveLaterLabel { get; set; }
+  [Parameter] System.String PageAnnouncement { get; set; }
+  [Parameter] System.String PageSizeLabel { get; set; }
+  [Parameter] System.String SelectAllLabel { get; set; }
+  [Parameter] System.String SelectHeaderLabel { get; set; }
+  [Parameter] System.String SelectRowLabel { get; set; }
+  [Parameter] System.String SelectionAnnouncement { get; set; }
+  [Parameter] System.String SortAnnouncement { get; set; }
+  [Parameter] System.String SortChainAnnouncement { get; set; }
+  [Parameter] System.String VisibleColumnsLabel { get; set; }
+  protected Microsoft.JSInterop.IJSRuntime Js { get; set; }
+  protected new()
+  protected override System.Threading.Tasks.Task OnAfterRenderAsync(System.Boolean firstRender)
+  protected override System.Threading.Tasks.Task OnInitializedAsync()
+  protected override System.Threading.Tasks.Task OnParametersSetAsync()
+  protected virtual System.Void Dispose(System.Boolean disposing)
 class Quasar.Ui.Components.QuasarTableCell : Microsoft.AspNetCore.Components.ComponentBase
+  [CascadingParameter QuasarTableHiddenColumns] System.Collections.Generic.IReadOnlySet<System.String> HiddenColumns { get; set; }
   [Parameter CaptureUnmatchedValues] System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> AdditionalAttributes { get; set; }
   [Parameter] Microsoft.AspNetCore.Components.RenderFragment ChildContent { get; set; }
   [Parameter] System.String Class { get; set; }
   [Parameter] System.String Label { get; set; }
   new()
+class Quasar.Ui.Components.QuasarTableColumnGroup : Microsoft.AspNetCore.Components.ComponentBase
+  [Parameter CaptureUnmatchedValues] System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> AdditionalAttributes { get; set; }
+  [Parameter] Microsoft.AspNetCore.Components.RenderFragment ChildContent { get; set; }
+  [Parameter] [EditorRequired] System.String Title { get; set; }
+  new()
 class Quasar.Ui.Components.QuasarTableColumn`1<T> : Microsoft.AspNetCore.Components.ComponentBase, System.IDisposable
   System.Void Dispose()
-  [CascadingParameter] Quasar.Ui.Components.QuasarTable<T> Table { get; set; }
+  [CascadingParameter] Quasar.Ui.Components.QuasarTableBase<T> Table { get; set; }
+  [CascadingParameter] Quasar.Ui.Components.QuasarTableColumnGroup Group { get; set; }
+  [Parameter CaptureUnmatchedValues] System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> AdditionalAttributes { get; set; }
   [Parameter] Microsoft.AspNetCore.Components.RenderFragment ChildContent { get; set; }
+  [Parameter] Microsoft.AspNetCore.Components.RenderFragment<T> CellTemplate { get; set; }
+  [Parameter] Quasar.Ui.Components.QuasarAggregate Aggregate { get; set; }
   [Parameter] Quasar.Ui.Components.QuasarAlign Align { get; set; }
+  [Parameter] Quasar.Ui.Components.QuasarColumnPin Pin { get; set; }
+  [Parameter] System.Boolean Filterable { get; set; }
+  [Parameter] System.Boolean Hideable { get; set; }
   [Parameter] System.Boolean InitialDescending { get; set; }
+  [Parameter] System.Boolean Sortable { get; set; }
+  [Parameter] System.Func<T, System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object>> CellAttributes { get; set; }
   [Parameter] System.Func<T, System.Object> SortBy { get; set; }
+  [Parameter] System.Func<T, System.String> CellClass { get; set; }
+  [Parameter] System.Func<T, System.String> CellText { get; set; }
+  [Parameter] System.Func<T, System.String> FilterBy { get; set; }
+  [Parameter] System.Int32 Priority { get; set; }
+  [Parameter] System.Linq.Expressions.Expression<System.Func<T, System.Object>> Property { get; set; }
   [Parameter] System.String Class { get; set; }
+  [Parameter] System.String FilterHint { get; set; }
+  [Parameter] System.String FilterLabel { get; set; }
+  [Parameter] System.String FilterPlaceholder { get; set; }
+  [Parameter] System.String Format { get; set; }
+  [Parameter] System.String MoveHint { get; set; }
+  [Parameter] System.String ResizeHint { get; set; }
+  [Parameter] System.String ResizeLabel { get; set; }
+  [Parameter] System.String SortHint { get; set; }
   [Parameter] System.String SortKey { get; set; }
-  [Parameter] [EditorRequired] System.String Title { get; set; }
+  [Parameter] System.String SortShiftHint { get; set; }
+  [Parameter] System.String ThenSortLabel { get; set; }
+  [Parameter] System.String Title { get; set; }
   new()
   protected override System.Void OnInitialized()
   protected override System.Void OnParametersSet()
@@ -653,11 +829,17 @@ enum Quasar.Ui.Components.QuasarTableNarrowLayout
   Scroll = 0
   Stack = 1
 class Quasar.Ui.Components.QuasarTablePager : Microsoft.AspNetCore.Components.ComponentBase
+  [Parameter CaptureUnmatchedValues] System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> AdditionalAttributes { get; set; }
   [Parameter] Microsoft.AspNetCore.Components.EventCallback<System.Int32> PageChanged { get; set; }
+  [Parameter] Microsoft.AspNetCore.Components.EventCallback<System.Int32> PageSizeChanged { get; set; }
+  [Parameter] System.Collections.Generic.IReadOnlyList<System.Int32> PageSizeOptions { get; set; }
   [Parameter] System.Int32 Page { get; set; }
   [Parameter] System.Int32 PageSize { get; set; }
   [Parameter] System.Int32 TotalItems { get; set; }
+  [Parameter] System.String Caption { get; set; }
+  [Parameter] System.String PageSizeLabel { get; set; }
   new()
+  protected override System.Void OnParametersSet()
 sealed class Quasar.Ui.Components.QuasarTableRowClickEventArgs`1<T> : System.IEquatable<Quasar.Ui.Components.QuasarTableRowClickEventArgs<T>>
   Microsoft.AspNetCore.Components.Web.MouseEventArgs Mouse { get; init; }
   System.Boolean Equals(Quasar.Ui.Components.QuasarTableRowClickEventArgs<T> other)
@@ -670,50 +852,35 @@ sealed class Quasar.Ui.Components.QuasarTableRowClickEventArgs`1<T> : System.IEq
   override System.String ToString()
   static System.Boolean op_Equality(Quasar.Ui.Components.QuasarTableRowClickEventArgs<T> left, Quasar.Ui.Components.QuasarTableRowClickEventArgs<T> right)
   static System.Boolean op_Inequality(Quasar.Ui.Components.QuasarTableRowClickEventArgs<T> left, Quasar.Ui.Components.QuasarTableRowClickEventArgs<T> right)
+enum Quasar.Ui.Components.QuasarTableSelectionMode
+  None = 0
+  Single = 1
+  Multiple = 2
 readonly struct Quasar.Ui.Components.QuasarTableState : System.IEquatable<Quasar.Ui.Components.QuasarTableState>
   System.Boolean Descending { get; init; }
   System.Boolean Equals(Quasar.Ui.Components.QuasarTableState other)
+  System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Filters { get; init; }
+  System.Collections.Generic.IReadOnlyList<Quasar.Ui.Components.QuasarSortKey> AlsoSortBy { get; init; }
   System.Int32 Page { get; init; }
   System.Int32 PageSize { get; init; }
   System.String SortKey { get; init; }
-  System.Void Deconstruct(out System.Int32 Page, out System.Int32 PageSize, out System.String SortKey, out System.Boolean Descending)
-  new(System.Int32 Page, System.Int32 PageSize, System.String SortKey, System.Boolean Descending)
+  System.Void Deconstruct(out System.Int32 Page, out System.Int32 PageSize, out System.String SortKey, out System.Boolean Descending, out System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Filters, out System.Collections.Generic.IReadOnlyList<Quasar.Ui.Components.QuasarSortKey> AlsoSortBy)
+  new(System.Int32 Page, System.Int32 PageSize, System.String SortKey, System.Boolean Descending, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Filters, System.Collections.Generic.IReadOnlyList<Quasar.Ui.Components.QuasarSortKey> AlsoSortBy)
   override System.Boolean Equals(System.Object obj)
   override System.Int32 GetHashCode()
   override System.String ToString()
   static System.Boolean op_Equality(Quasar.Ui.Components.QuasarTableState left, Quasar.Ui.Components.QuasarTableState right)
   static System.Boolean op_Inequality(Quasar.Ui.Components.QuasarTableState left, Quasar.Ui.Components.QuasarTableState right)
-class Quasar.Ui.Components.QuasarTable`1<T> : Microsoft.AspNetCore.Components.ComponentBase, System.IDisposable
-  System.Collections.Generic.IReadOnlyList<T> SortedItems { get; }
-  System.Threading.Tasks.Task ReloadAsync(System.Boolean resetPage = false)
-  System.Void Dispose()
+class Quasar.Ui.Components.QuasarTableToolbar`1<T> : Microsoft.AspNetCore.Components.ComponentBase
   [Parameter CaptureUnmatchedValues] System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> AdditionalAttributes { get; set; }
-  [Parameter] Microsoft.AspNetCore.Components.EventCallback<Quasar.Ui.Components.QuasarTableRowClickEventArgs<T>> OnRowMouseClick { get; set; }
-  [Parameter] Microsoft.AspNetCore.Components.EventCallback<T> OnRowClick { get; set; }
-  [Parameter] Microsoft.AspNetCore.Components.RenderFragment EmptyContent { get; set; }
-  [Parameter] Microsoft.AspNetCore.Components.RenderFragment HeaderContent { get; set; }
-  [Parameter] Microsoft.AspNetCore.Components.RenderFragment<T> DetailTemplate { get; set; }
-  [Parameter] Microsoft.AspNetCore.Components.RenderFragment<T> RowTemplate { get; set; }
-  [Parameter] Quasar.Ui.Components.QuasarBreakpoint Breakpoint { get; set; }
-  [Parameter] Quasar.Ui.Components.QuasarTableNarrowLayout NarrowLayout { get; set; }
-  [Parameter] System.Boolean Dense { get; set; }
-  [Parameter] System.Boolean FixedHeader { get; set; }
-  [Parameter] System.Boolean Hover { get; set; }
-  [Parameter] System.Boolean InitialSortDescending { get; set; }
-  [Parameter] System.Boolean ShowPager { get; set; }
-  [Parameter] System.Collections.Generic.IEnumerable<T> Items { get; set; }
-  [Parameter] System.Func<Quasar.Ui.Components.QuasarTableState, System.Threading.CancellationToken, System.Threading.Tasks.Task<Quasar.Ui.Components.QuasarTableData<T>>> LoadData { get; set; }
-  [Parameter] System.Func<T, System.Boolean> IsExpanded { get; set; }
-  [Parameter] System.Func<T, System.Int32, System.String> RowClass { get; set; }
-  [Parameter] System.Func<T, System.String> RowKey { get; set; }
-  [Parameter] System.Int32 RowsPerPage { get; set; }
-  [Parameter] System.String Caption { get; set; }
-  [Parameter] System.String Class { get; set; }
-  [Parameter] System.String Height { get; set; }
-  [Parameter] System.String InitialSortKey { get; set; }
+  [Parameter] System.String ColumnsLabel { get; set; }
+  [Parameter] System.String MoveEarlierLabel { get; set; }
+  [Parameter] System.String MoveLaterLabel { get; set; }
+  [Parameter] System.String VisibleColumnsLabel { get; set; }
+  [Parameter] [EditorRequired] Quasar.Ui.Components.QuasarTableBase<T> Table { get; set; }
   new()
-  protected override System.Threading.Tasks.Task OnInitializedAsync()
-  protected override System.Threading.Tasks.Task OnParametersSetAsync()
+class Quasar.Ui.Components.QuasarTable`1<T> : Quasar.Ui.Components.QuasarTableBase<T>
+  new()
 class Quasar.Ui.Components.QuasarTabs : Microsoft.AspNetCore.Components.ComponentBase, System.IDisposable
   System.Void Dispose()
   [Parameter CaptureUnmatchedValues] System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> AdditionalAttributes { get; set; }

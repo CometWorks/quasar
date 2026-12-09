@@ -1,41 +1,200 @@
 @namespace Quasar.Ui.Components
 @typeparam T
 @implements IDisposable
+@inject IServiceProvider QuasarServices
 
-<th scope="col" class="quasar-table-heading @AlignClass @Class" aria-sort="@AriaSort">
+@* A column outside a table draws nothing (OnInitialized logs it once). *@
+@if (Table is not null && !Table.OwnsColumns && !Table.Sideways)
+{
+    @HeaderCell
+}
+
+@code {
+    private QuasarWarnings? _warnings;
+
+    // Reports mistakes in the page's parameters or data to the host's log, once per mistake; created on the first one.
+    private QuasarWarnings Warnings => _warnings ??= new QuasarWarnings(QuasarServices, GetType());
+    // The heading is a fragment so a table whose columns own their cells can place it where the user
+    // moved the column to. Otherwise the column draws it here, in the order of the markup.
+    private RenderFragment HeaderCell => @<th @attributes="HeadingAttributes" @key="_info" id="@(Table?.CanReorder == true ? _info.Id : null)" tabindex="@HeadingTabIndex"
+                                              scope="@(Table?.Sideways == true ? "row" : "col")" class="quasar-table-heading @AlignClass @ExtraClass @Class @(HasFilter ? "quasar-table-filtered" : null)" aria-sort="@AriaSort" data-sort-rank="@SortRank"
+                                              hidden="@(Table?.IsHidden(_info.ViewName) == true)" data-quasar-mirror-keys="@(Table?.CanReorder == true && !Table.Sideways ? "true" : null)" data-quasar-move-keys="@(Table?.CanReorder == true ? "true" : null)"
+                                              @ondragover:preventDefault="@(Table?.CanReorder == true)" @ondrop="DropHandler">
+    @if (Table?.CanReorder == true)
+    {
+        <span class="quasar-table-grip" draggable="true" data-quasar-drag="true" aria-hidden="true" title="@MoveHint"
+              @ondragstart="DragStartHandler" @ondragend="DragEndHandler"><QuasarIcon Icon="@QuasarIcons.DragIndicator" /></span>
+    }
+
     @if (IsSortable)
     {
-        <button type="button" class="quasar-table-sort" @onclick="SortAsync">@(ChildContent ?? (RenderFragment)(b => b.AddContent(0, Title)))</button>
-    }
-    else if (ChildContent is not null)
-    {
-        @ChildContent
+        <button type="button" class="quasar-table-sort" title="@EffectiveSortHint" @onclick="SortAsync">@HeadingContent</button>
+        @if (SortRank is { } rank)
+        {
+            <span class="quasar-table-rank" aria-hidden="true">@rank@(Table!.SecondarySortDescending(Key) ? "▼" : "▲")</span>
+            <span class="quasar-sr-only">@QuasarText.Fill(ThenSortLabel, "then sorted {0}", Table.SecondarySortDescending(Key) ? (Table.DescendingText ?? "descending") : (Table.AscendingText ?? "ascending"))</span>
+        }
     }
     else
     {
-        @Title
+        @HeadingContent
     }
-</th>
 
-@code {
+    @if (Table is { FiltersVisible: true } && (Filterable || EffectiveFilterBy is not null))
+    {
+        @if (FilterChoices is { } choices)
+        {
+            @* A yes/no or enum property is filtered by picking a value, not by typing. *@
+            <select class="quasar-table-filter"
+                    aria-label="@QuasarText.Fill(FilterLabel, "Filter {0}", AccessibleColumnName)"
+                    @onchange="args => Table.SetFilterAsync(Key, args.Value?.ToString())">
+                <option value="" selected="@string.IsNullOrEmpty(Table.FilterText(Key))">@Table.FilterAllLabel</option>
+                @foreach (var choice in choices)
+                {
+                    <option value="@("=" + choice)" selected="@(Table.FilterText(Key) == "=" + choice)">@choice</option>
+                }
+            </select>
+        }
+        else
+        {
+            <input type="search"
+                   class="quasar-table-filter"
+                   aria-label="@QuasarText.Fill(FilterLabel, "Filter {0}", AccessibleColumnName)"
+                   maxlength="@QuasarTableStatics.MaxFilterLength"
+                   placeholder="@FilterPlaceholder"
+                   title="@FilterHint"
+                   value="@Table.FilterText(Key)"
+                   @onchange="args => Table.SetFilterAsync(Key, args.Value?.ToString())" />
+        }
+    }
+
+    @if (Table?.Rich is { Resizable: true } && !Table.Sideways)
+    {
+        <button type="button"
+                class="quasar-table-resize"
+                aria-label="@QuasarText.Fill(ResizeLabel, "Resize {0} column", AccessibleColumnName)"
+                title="@ResizeHint"></button>
+    }
+</th>;
+
+    // The two directions along the axis the headings run on: left and right for columns, up and down for the rows of a
+    // sideways table. The page script raises the event for the arrow it saw, and each callback is made once.
+    private EventCallback? _moveBackwardHandler;
+    private EventCallback? _moveForwardHandler;
+
+    private EventCallback MoveBackwardHandler => _moveBackwardHandler ??= EventCallback.Factory.Create(this, () => MoveColumn(-1));
+
+    private EventCallback MoveForwardHandler => _moveForwardHandler ??= EventCallback.Factory.Create(this, () => MoveColumn(1));
+
+    // A heading draws a control that takes focus itself with a sort button, a filter box or the resize handle. Without one
+    // the heading itself is the tab stop, or a keyboard user could reach the column and never move it: Alt and the arrow
+    // need focus inside the heading, and a heading that cannot be tabbed to never gets any.
+    private bool DrawsOwnFocusable =>
+        IsSortable
+        || (Table is { FiltersVisible: true } && (Filterable || EffectiveFilterBy is not null))
+        || Table is { Sideways: false, Rich: { Resizable: true } };
+
+    // -1 keeps a heading out of the tab order while one of its controls takes the focus, as before; 0 adds the heading where
+    // it has no control of its own.
+    private string? HeadingTabIndex => Table?.CanReorder == true ? (DrawsOwnFocusable ? "-1" : "0") : null;
+
+    // Moves the column one place earlier (-1) or later (1) along the axis the headings run on.
+    private Task MoveColumn(int step) => Table is null
+        ? Task.CompletedTask
+        : Table.MoveColumnCoreAsync(_info.ViewName, step, fromMenu: false);
+
+    // Dragging is only registered for a table that can move columns, so other tables listen for nothing.
+    private EventCallback<DragEventArgs> DragStartHandler => Table?.CanReorder == true
+        ? EventCallback.Factory.Create<DragEventArgs>(this, () => Table.BeginColumnDrag(_info.ViewName))
+        : default;
+
+    private EventCallback<DragEventArgs> DragEndHandler => Table?.CanReorder == true
+        ? EventCallback.Factory.Create<DragEventArgs>(this, () => Table.EndDrag())
+        : default;
+
+    private EventCallback<DragEventArgs> DropHandler => Table?.CanReorder == true
+        ? EventCallback.Factory.Create<DragEventArgs>(this, () => Table.DropColumnAsync(_info.ViewName))
+        : default;
+
+    private readonly QuasarTableColumnInfo<T> _info = new();
     private string? _registeredKey;
 
-    /// <summary>The owning table, supplied as a cascading value.</summary>
-    [CascadingParameter] public QuasarTable<T>? Table { get; set; }
+    /// <summary>The table that hosts this column, supplied as a cascading value.</summary>
+    [CascadingParameter] public QuasarTableBase<T>? Table { get; set; }
 
-    /// <summary>Visible column title.</summary>
-    [Parameter, EditorRequired] public string Title { get; set; } = string.Empty;
+    /// <summary>The group heading this column sits under, supplied when it is written inside a <see cref="QuasarTableColumnGroup"/>.</summary>
+    [CascadingParameter] public QuasarTableColumnGroup? Group { get; set; }
 
     /// <summary>
-    /// Sort selector for in-memory rows. Omit it for an unsortable column. With
-    /// <c>LoadData</c>, set <see cref="SortKey"/> instead.
+    /// The property of the row this column shows, for example <c language="text">Property="r => r.Name"</c>. It is the
+    /// shortest way to write a column: the title (from a <c>Display</c> attribute, or the property name in words), the key,
+    /// the cell text, sorting, filtering and CSV export all follow from it. Set <see cref="Title"/>,
+    /// <see cref="CellText"/>, <see cref="SortBy"/> or <see cref="FilterBy"/> to change any one of them.
+    /// A null parent, or a null row, shows an empty cell.
     /// </summary>
+    [Parameter] public System.Linq.Expressions.Expression<Func<T, object?>>? Property { get; set; }
+
+    /// <summary>
+    /// A format string for the value of <see cref="Property"/>, for example <c language="text">N0</c> or
+    /// <c language="text">yyyy-MM-dd</c>. It applies to numbers, dates and other values that support one.
+    /// </summary>
+    [Parameter] public string? Format { get; set; }
+
+    /// <summary>
+    /// Lets the column be sorted. Set it to false for a column that should not sort; it then does not sort even when it has
+    /// a <see cref="SortBy"/>, or a <see cref="SortKey"/> in a table that uses <c>LoadData</c> (the key still names its filter
+    /// there). Defaults to true.
+    /// </summary>
+    [Parameter] public bool Sortable { get; set; } = true;
+
+    /// <summary>Visible column title. A column with a <see cref="Property"/> has one without it.</summary>
+    [Parameter] public string Title { get; set; } = string.Empty;
+
+    /// <summary>Accessible name of the filter box; {0} is the column's view name (the group and the title for a grouped column).</summary>
+    [Parameter] public string FilterLabel { get; set; } = "Filter {0}";
+
+    /// <summary>Placeholder of the filter box.</summary>
+    [Parameter] public string FilterPlaceholder { get; set; } = "Filter";
+
+    /// <summary>Tooltip of the filter box, explaining the leading symbols.</summary>
+    [Parameter] public string FilterHint { get; set; } = "Matches text anywhere in the cell. Start with = for an exact match, ! to leave out, or > < to compare.";
+
+    /// <summary>Accessible name of the resize handle; {0} is the column's view name.</summary>
+    [Parameter] public string ResizeLabel { get; set; } = "Resize {0} column";
+
+    /// <summary>Tooltip of the resize handle.</summary>
+    [Parameter] public string ResizeHint { get; set; } = "Drag, or use the left and right arrow keys, to change the width";
+
+    /// <summary>Tooltip of the column's drag grip.</summary>
+    [Parameter] public string MoveHint { get; set; } = "Drag to move this column, or press Alt and the left or right arrow key";
+
+    /// <summary>Tooltip of the sort button in a plain table.</summary>
+    [Parameter] public string SortHint { get; set; } = "Sort by this column.";
+
+    /// <summary>Tooltip of the sort button in a data grid, where Shift adds a tie-breaker.</summary>
+    [Parameter] public string SortShiftHint { get; set; } = "Sort. Hold Shift to also sort by this column.";
+
+    /// <summary>Screen-reader text of a tie-breaker's rank; {0} is the direction word.</summary>
+    [Parameter] public string ThenSortLabel { get; set; } = "then sorted {0}";
+
+    /// <summary>
+    /// Custom heading content, such as a select-all checkbox, shown instead of <see cref="Title"/>.
+    /// <see cref="Title"/> still names the column for sorting, filtering and the accessible name.
+    /// </summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>Extra CSS classes for the heading cell.</summary>
+    [Parameter] public string? Class { get; set; }
+
+    /// <summary>Sort selector. A <see cref="Property"/> column sorts by its property without it.</summary>
     [Parameter] public Func<T, object?>? SortBy { get; set; }
 
     /// <summary>
-    /// Stable sort key, passed to <c>LoadData</c> as the sort key. Defaults to
-    /// <see cref="Title"/>. In a table that uses <c>LoadData</c>, setting it makes
-    /// the column sortable without a <see cref="SortBy"/> selector.
+    /// Stable sort key, passed to <c>LoadData</c> as the sort key. Defaults to the property path of a
+    /// <see cref="Property"/> (for example <c>Owner.Name</c>), otherwise to <see cref="Title"/>; a column in a
+    /// <see cref="QuasarTableColumnGroup"/> with no <see cref="Property"/> defaults to the group's title, then <c>" › "</c>, then its own
+    /// title (for example <c>CPU › Max</c>). In a table that uses <c>LoadData</c>, setting it makes
+    /// the column sortable without a <see cref="SortBy"/> selector, unless <see cref="Sortable"/> is false.
     /// </summary>
     [Parameter] public string? SortKey { get; set; }
 
@@ -46,62 +205,360 @@
     [Parameter] public QuasarAlign Align { get; set; }
 
     /// <summary>
-    /// Custom heading content, such as a select-all checkbox, shown instead of
-    /// <see cref="Title"/>. <see cref="Title"/> still names the column for sorting.
+    /// Shows a filter box in the header when the table sets <see cref="QuasarTableBase{T}.ShowFilters"/>. A column with a
+    /// <see cref="Property"/> is filterable without it, and so is one that sets <see cref="FilterBy"/>. The box matches text
+    /// anywhere in the cell, or follows the rules <c>=</c> (exact), <c>!</c> (leave out), <c>&gt;</c> and <c>&lt;</c>. With <c>LoadData</c> the text arrives
+    /// in <see cref="QuasarTableState.Filters"/> under this column's key; with
+    /// <c>Items</c> set <see cref="FilterBy"/> so the table can filter.
     /// </summary>
-    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public bool Filterable { get; set; }
 
-    /// <summary>Extra CSS classes for the heading cell.</summary>
-    [Parameter] public string? Class { get; set; }
+    /// <summary>
+    /// The text the filter box is matched against for in-memory rows. A row stays
+    /// when the text contains what was typed, ignoring case. Setting it also
+    /// makes the column filterable. It overrides the text the cell shows (from a
+    /// <see cref="Property"/> or <see cref="CellText"/>), which the filter and
+    /// the CSV export use otherwise.
+    /// </summary>
+    [Parameter] public Func<T, string?>? FilterBy { get; set; }
 
-    private string Key => SortKey ?? Title;
+    /// <summary>
+    /// What a cell of this column shows for a row. A table whose columns all give a cell does not need a
+    /// <see cref="QuasarTableBase{T}.RowTemplate"/>, and can then let the user move columns. Use either this or
+    /// <see cref="CellText"/>.
+    /// </summary>
+    [Parameter] public RenderFragment<T>? CellTemplate { get; set; }
 
-    private bool IsSortable => SortBy is not null || (Table?.UsesLoadData == true && SortKey is not null);
+    /// <summary>
+    /// The text a cell of this column shows for a row, when plain text is enough. Same effect as
+    /// <see cref="CellTemplate"/>. The filter box and the CSV export use this text unless
+    /// <see cref="FilterBy"/> is set.
+    /// </summary>
+    [Parameter] public Func<T, string?>? CellText { get; set; }
+
+    /// <summary>
+    /// A total drawn in a footer under this column: Sum, Average, Count, Min or Max. It needs a <see cref="Property"/>,
+    /// works on a <see cref="QuasarDataGrid{T}"/> that has <see cref="QuasarTableBase{T}.Items"/> and columns that give their
+    /// own cells (no row template), and covers every row
+    /// that passes the filters, not only the page on screen. It is not drawn when the grid has its own FooterContent.
+    /// </summary>
+    [Parameter] public QuasarAggregate Aggregate { get; set; }
+
+    /// <summary>
+    /// Keeps the column in view while the table scrolls sideways. Pin the first column to Start, or the last to End,
+    /// but only one at each side. It applies to columns that give their own cell, in a table that lists the records down:
+    /// it does nothing with a row template or in a compare table.
+    /// </summary>
+    [Parameter] public QuasarColumnPin Pin { get; set; }
+
+    /// <summary>
+    /// How important the column is on a narrow screen. 1, the default, is always shown. 2 is hidden below 700 pixels
+    /// and 3 below 1,000 pixels, so the table keeps its key columns instead of scrolling. Like <see cref="Pin"/>, it applies to
+    /// columns that give their own cell and does nothing in a compare table. In a <see cref="QuasarTableColumnGroup"/> the group
+    /// heading over a hidden column narrows with it.
+    /// </summary>
+    [Parameter] public int Priority { get; set; } = 1;
+
+    /// <summary>
+    /// Extra CSS class of each body cell of this column, by row, in the same way as <see cref="QuasarTableBase{T}.RowClass"/>:
+    /// <c language="text">CellClass="@(row => row.Late ? "late" : null)"</c>. It is added to the table's own cell classes. It applies to columns
+    /// that give their own cell (not with a row template).
+    /// </summary>
+    [Parameter] public Func<T, string?>? CellClass { get; set; }
+
+    /// <summary>
+    /// Extra attributes of each body cell of this column, by row, in the same way as <see cref="QuasarTableBase{T}.RowAttributes"/>.
+    /// The cell keeps its own <c language="text">class</c>, <c language="text">data-label</c> and <c language="text">hidden</c>. Names the table owns, event
+    /// handler names (those starting with "on"), <c language="text">style</c> and names that are not attribute names are left out and
+    /// written to the host's log. Use <see cref="CellClass"/> for classes. It applies to columns that give their own cell.
+    /// </summary>
+    [Parameter] public Func<T, IReadOnlyDictionary<string, object>?>? CellAttributes { get; set; }
+
+    /// <summary>
+    /// Additional attributes drawn on the column's heading cell. The table's own attributes (<c language="text">id</c>,
+    /// <c language="text">tabindex</c>, <c language="text">scope</c>, <c language="text">aria-sort</c>, <c language="text">data-sort-rank</c>,
+    /// <c language="text">hidden</c>, the keys that move the column) win over an extra with the same name, in any letter case, and
+    /// the extra is not drawn; <c language="text">class</c> is added to.
+    /// </summary>
+    [Parameter(CaptureUnmatchedValues = true)]
+    public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+
+    private string? ExtraClass => QuasarAttributes.Text(AdditionalAttributes, "class");
+
+    // True while this column has an active filter and is not hidden by the user, so its heading and cells stay visible
+    // under a Priority breakpoint. A user-hidden column stays hidden: the hidden attribute wins.
+    private bool HasFilter => Table?.IsFiltered(Key) == true && Table?.IsHidden(_info.ViewName) != true;
+
+    // The heading's attributes: the caller's extras plus the two move events the page script raises, so a heading that can
+    // move listens for them and a heading that cannot registers nothing. Made again only when one of those changes.
+    private IReadOnlyDictionary<string, object>? _headingAttributes;
+    private IReadOnlyDictionary<string, object>? _headingExtras;
+    private bool _headingAttributesBuilt;
+    private bool _headingCanReorder;
+    private bool _headingVertical;
+
+    private IReadOnlyDictionary<string, object>? HeadingAttributes
+    {
+        get
+        {
+            var extras = QuasarAttributes.WithoutNames(AdditionalAttributes, QuasarTableStatics.HeadingOwnedNames);
+            var canReorder = Table?.CanReorder == true;
+            var vertical = Table?.Sideways == true;
+            if (_headingAttributesBuilt && _headingCanReorder == canReorder && _headingVertical == vertical
+                && QuasarAttributes.Same(_headingExtras, extras))
+                return _headingAttributes;
+
+            _headingAttributesBuilt = true;
+            _headingCanReorder = canReorder;
+            _headingVertical = vertical;
+            _headingExtras = extras;
+            if (!canReorder)
+            {
+                _headingAttributes = extras;
+                return _headingAttributes;
+            }
+
+            var combined = new Dictionary<string, object>((extras?.Count ?? 0) + 2, StringComparer.Ordinal);
+            if (extras is not null)
+            {
+                foreach (var (name, value) in extras)
+                    combined[name] = value;
+            }
+
+            combined[vertical ? "onquasarmovecolumnup" : "onquasarmovecolumnleft"] = MoveBackwardHandler;
+            combined[vertical ? "onquasarmovecolumndown" : "onquasarmovecolumnright"] = MoveForwardHandler;
+            _headingAttributes = combined;
+            return _headingAttributes;
+        }
+    }
+
+    /// <summary>Lets the column be hidden from the table's column menu.</summary>
+    [Parameter] public bool Hideable { get; set; } = true;
+
+    private QuasarMemberAccess<T>? _member;
+    private object? _refusedProperty;
+    private string? _refusedPropertyText;
+
+    // A Property that is not a chain of properties is a mistake in the page: the column shows no value for it and the log says
+    // so, instead of throwing while the table draws.
+    private QuasarMemberAccess<T>? MemberOf(System.Linq.Expressions.Expression<Func<T, object?>>? property)
+    {
+        if (property is null)
+            return null;
+
+        // The same refused Property is not tried, and not logged, again on every parameter set. Razor builds a new expression
+        // object each render, so it is compared by reference first and then by its text, which is only built while one is refused.
+        if (ReferenceEquals(property, _refusedProperty))
+            return null;
+
+        string? text = null;
+        if (_refusedProperty is not null)
+            text = property.ToString();
+
+        if (text is not null && string.Equals(text, _refusedPropertyText, StringComparison.Ordinal))
+        {
+            _refusedProperty = property;
+            return null;
+        }
+
+        try
+        {
+            var member = QuasarMember.Of(property);
+            _refusedProperty = null;
+            _refusedPropertyText = null;
+            return member;
+        }
+        catch (ArgumentException)
+        {
+            text ??= property.ToString();
+            _refusedProperty = property;
+            _refusedPropertyText = text;
+            if (Warnings.Claim("property", text))
+            {
+                Warnings.Warning(
+                    $"Quasar QuasarTableColumn '{QuasarWarnings.Clean(Title)}': Property {QuasarWarnings.Clean(text)} is not a property of the row, such as r => r.Name or r => r.Owner.Name. "
+                    + "The column shows no value for it. Use CellText for anything else.");
+            }
+            return null;
+        }
+    }
+    private Type? _choicesFor;
+    private string[]? _choices;
+
+    // The values a filter can pick from: yes and no for a bool, the names of an enum, otherwise none and the box takes text.
+    // A pick is matched exactly against the cell's text, so an enum offers its names only when the cell shows one name: not
+    // with a Format (D shows the number) and not for a [Flags] enum (a cell can show "Read, Write"). Those get the text box.
+    private string[]? FilterChoices
+    {
+        get
+        {
+            // A column with its own FilterBy text is not filtered by the property's values.
+            var type = FilterBy is null ? _member?.ValueType : null;
+            if (type is { IsEnum: true } && (!string.IsNullOrEmpty(Format) || type.IsDefined(typeof(FlagsAttribute), inherit: false)))
+                type = null;
+
+            if (!ReferenceEquals(type, _choicesFor))
+            {
+                _choicesFor = type;
+                _choices = type == typeof(bool) ? ["True", "False"] : type is { IsEnum: true } ? Enum.GetNames(type) : null;
+            }
+
+            return _choices;
+        }
+    }
+
+    private string EffectiveTitle => !string.IsNullOrEmpty(Title) ? Title : _member?.Title ?? string.Empty;
+
+    // The accessible name of the filter and resize controls: the group-qualified view name, so two "Max" columns under
+    // different groups have different names.
+    private string AccessibleColumnName => _info.ViewName;
+
+    private RenderFragment HeadingContent => ChildContent ?? (RenderFragment)(builder => builder.AddContent(0, EffectiveTitle));
+
+    // A column in a group with no property of its own is keyed by the group's title and its own, so "CPU › Max" and "RAM › Max" do not
+    // share a key and sort and filter together.
+    private string Key
+    {
+        get
+        {
+            if (SortKey is not null)
+                return SortKey;
+
+            if (_member is not null)
+                return _member.Name;
+
+            return Group is { Title.Length: > 0 } group ? group.Title + " › " + EffectiveTitle : EffectiveTitle;
+        }
+    }
+
+    // Sortable false wins over a SortBy and a SortKey: the page said the column does not sort.
+    private Func<T, object?>? EffectiveSortBy => Sortable ? SortBy ?? _member?.Get : null;
+
+    private Func<T, string?>? EffectiveFilterBy => FilterBy
+        ?? CellText
+        ?? (_member is { } member ? item => QuasarMember.CellText(member.Get(item), Format) : null);
+
+    // A column sorts when it has a selector (a SortBy, or a Property), or, with LoadData, when it only names a key for the server to sort by.
+    private bool IsSortable => EffectiveSortBy is not null || (Sortable && Table?.UsesLoadData == true && SortKey is not null);
 
     /// <inheritdoc />
     protected override void OnInitialized()
     {
+        _member = MemberOf(Property);
+        Describe();
         if (Table is null)
+        {
+            // Written in the page outside a table: it draws nothing, and the log says so instead of leaving a stray heading.
+            Warnings.Once("no-table", "Quasar QuasarTableColumn: it is written outside a QuasarTable, QuasarDataGrid or QuasarCompareTable, so it draws nothing. Put it inside the table's HeaderContent.");
             return;
+        }
 
-        Table.RegisterColumn(this);
-        Table.SortChanged += OnSortChanged;
+        Table.RegisterColumn(_info);
+        Table.ViewChanged += OnViewChanged;
     }
 
-    // The heading shows the sort state, but the column's own parameters do not change
-    // when another column is sorted, so it must ask to render.
-    private void OnSortChanged() => _ = InvokeAsync(StateHasChanged);
+    // The heading shows the sort, the filter text, whether the column is hidden and some table parameters, but the column's own
+    // parameters do not change when those do, so it must ask to render.
+    private void OnViewChanged() => _ = InvokeAsync(StateHasChanged);
 
     /// <inheritdoc />
     protected override void OnParametersSet()
     {
-        // The selector or key can change between renders, for example when the
-        // selector captures state, so registration follows the parameters. The key is
-        // registered whenever the column is sortable, with or without a selector, and
-        // withdrawn as soon as it is not, so the table never keeps sorting by a column
-        // that cannot sort any more.
+        _member = MemberOf(Property);
+
+        // What the table reads from the column (its totals among them): a change has to reach the table, which drew before
+        // the column took its new parameters.
+        // The priority places the footer's total label and splits the group headings; a column that stops offering a filter
+        // box leaves its filter with nothing to clear it.
+        var before = (_info.Key, _info.Title, _info.Hideable, _info.AlignClass, _info.Group, _info.Aggregate, _info.Format, _info.Value, _info.Priority, _info.Pin, _info.Filterable);
+        var groupBefore = _info.GroupAttributes;
+        Describe();
+        if (before != (_info.Key, _info.Title, _info.Hideable, _info.AlignClass, _info.Group, _info.Aggregate, _info.Format, _info.Value, _info.Priority, _info.Pin, _info.Filterable)
+            || !QuasarAttributes.Same(_info.GroupAttributes, groupBefore))
+            Table?.ColumnChanged();
+
+        // The selector or key can change between renders, for example when the selector captures state, so registration
+        // follows the parameters. The key is registered whenever the column is sortable, with or without a selector, and
+        // withdrawn as soon as it is not, so the table never keeps sorting by a column that cannot sort any more.
         var key = IsSortable ? Key : null;
 
         if (_registeredKey is not null && !string.Equals(_registeredKey, key, StringComparison.Ordinal))
             Table?.UnregisterSort(this, _registeredKey);
 
         if (key is not null)
-            Table?.RegisterSort(this, key, SortBy);
+            Table?.RegisterSort(this, key, EffectiveSortBy);
 
         _registeredKey = key;
     }
 
-    private string AriaSort => Table?.SortDirection(Key) ?? "none";
+    private void Describe()
+    {
+        _info.Key = Key;
+        _info.Title = EffectiveTitle;
+        _info.Group = Group?.Title;
+        _info.GroupAttributes = Group?.AdditionalAttributes;
+        _info.CellClass = CellClass;
+        _info.CellAttributes = CellAttributes;
+        _info.Priority = Priority;
+        _info.Pin = Pin;
+        _info.ValueType = _member?.ValueType;
+        _info.Aggregate = Aggregate;
+        _info.Value = _member?.Get;
+        _info.Format = Format;
+        _info.Text = CellText ?? (_member is { } plain ? item => QuasarMember.CellText(plain.Get(item), Format) : null);
+        _info.Hideable = Hideable;
+        _info.FilterBy = EffectiveFilterBy;
+        _info.Filterable = Filterable || EffectiveFilterBy is not null;
+        _info.Header = HeaderCell;
+        _info.AlignClass = AlignClass;
+        _info.Cell = CellTemplate is { } template
+            ? item => template(item)
+            : CellText is { } text
+                ? item => builder => builder.AddContent(0, text(item))
+                : _member is { } member ? item => builder => builder.AddContent(0, QuasarMember.CellText(member.Get(item), Format))
+                : Property is not null ? EmptyCell : null;
+    }
 
-    private string AlignClass => Align switch
+    // A Property that was refused (see MemberOf) still gives the column a cell, so the table draws its rows with an empty
+    // cell in this column instead of drawing no rows at all.
+    private Func<T, RenderFragment> EmptyCell => _emptyCell ??= static _ => QuasarTableStatics.EmptyFragment;
+
+    private Func<T, RenderFragment>? _emptyCell;
+
+    // A heading that cannot sort says nothing about a sort: "none" would announce a sort button that is not there.
+    private string? AriaSort => IsSortable ? Table?.SortDirection(Key) ?? "none" : null;
+
+    // The alignment, the pin and the priority all travel as classes on the heading and on every cell.
+    // Pin and priority apply to heading and cells together, so only to columns that draw their own cells, in a table
+    // that lists the records down.
+    private bool KeepsPlace => Table is { OwnsColumns: true, Sideways: false };
+
+    private string AlignClass => AlignOnly
+        + Pin switch
+        {
+            QuasarColumnPin.Start when KeepsPlace => " quasar-table-pin-start",
+            QuasarColumnPin.End when KeepsPlace => " quasar-table-pin-end",
+            _ => string.Empty,
+        }
+        + Priority switch { 2 when KeepsPlace => " quasar-table-p2", >= 3 when KeepsPlace => " quasar-table-p3", _ => string.Empty };
+
+    private string AlignOnly => Align switch
     {
         QuasarAlign.Center => "quasar-table-align-center",
         QuasarAlign.End => "quasar-table-align-end",
         _ => "quasar-table-align-start",
     };
 
-    private Task SortAsync() =>
-        Table?.SortAsync(Key, InitialDescending) ?? Task.CompletedTask;
+    // Shift held while activating the header adds this column to the sort order instead of replacing it.
+    private Task SortAsync(Microsoft.AspNetCore.Components.Web.MouseEventArgs args) =>
+        Table?.SortAsync(Key, InitialDescending, args.ShiftKey) ?? Task.CompletedTask;
+
+    private string? SortRank => Table?.SecondarySortRank(Key) is > 0 and var rank
+        ? rank.ToString(System.Globalization.CultureInfo.InvariantCulture)
+        : null;
+
+    // Only a data grid sorts by more than one column; Shift does nothing extra in a plain table, so it is not offered there.
+    private string EffectiveSortHint => Table?.Rich is not null ? SortShiftHint : SortHint;
 
     /// <inheritdoc />
     public void Dispose()
@@ -109,11 +566,11 @@
         if (Table is null)
             return;
 
-        Table.SortChanged -= OnSortChanged;
+        Table.ViewChanged -= OnViewChanged;
 
         if (_registeredKey is not null)
             Table.UnregisterSort(this, _registeredKey);
 
-        Table.UnregisterColumn(this);
+        Table.UnregisterColumn(_info);
     }
 }

@@ -251,6 +251,7 @@ public sealed class QuasarA3FixRound5Tests
         Assert.DoesNotContain("tabOwnKeys", script, StringComparison.Ordinal);
 
         // The one plain stopPropagation left is the dialog's locked Escape; none belongs to a keydown on the tab bar.
+        // A4 adds the column-move guard's stopPropagation for a filter box inside a heading; it is not on the tab bar either.
         var stops = 0;
         for (var at = script.IndexOf(".stopPropagation()", StringComparison.Ordinal); at >= 0;
             at = script.IndexOf(".stopPropagation()", at + 1, StringComparison.Ordinal))
@@ -260,7 +261,7 @@ public sealed class QuasarA3FixRound5Tests
             Assert.DoesNotContain("quasar-tablist", before, StringComparison.Ordinal);
         }
 
-        Assert.Equal(1, stops);
+        Assert.Equal(2, stops);
     }
 
     // The text pins read the code without its comments and with white space collapsed (QuasarSourceText.Code).
