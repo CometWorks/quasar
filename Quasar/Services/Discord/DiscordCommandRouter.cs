@@ -74,7 +74,8 @@ public sealed class DiscordCommandRouter
                 return;
 
             var command = new DiscordCommandMessage(message.Id, channelId, message.Author.Id, message.Author.Username,
-                reply => discord.SendAsync(channelId, reply, _lifetime.ApplicationStopping));
+                reply => discord.SendAsync(channelId, reply, _lifetime.ApplicationStopping),
+                (channel, text) => discord.SendAsync(channel, text, _lifetime.ApplicationStopping));
             Task<bool> IsAdministratorAsync() => DiscordCommandRouter.IsAdministratorAsync(discord.Bot, options.GuildId, message.Author.Id, _lifetime.ApplicationStopping);
 
             foreach (var serverOptions in options.Servers)

@@ -98,9 +98,9 @@ public sealed class DiscordDeathRelayService
     private string BuildMessage(DeathMessagesConfig config, DiscordServerOptions serverOptions, DeathEventSnapshot death)
     {
         var template = config.GetRandomMessage(death.DeathType);
-        var killer = string.IsNullOrWhiteSpace(death.KillerName) ? "Unknown" : death.KillerName.Trim();
-        var weapon = string.IsNullOrWhiteSpace(death.WeaponName) ? "Unknown" : death.WeaponName.Trim();
-        var victim = string.IsNullOrWhiteSpace(death.VictimName) ? "Unknown" : death.VictimName.Trim();
+        var killer = DeathName(death.KillerName);
+        var weapon = DeathName(death.WeaponName);
+        var victim = DeathName(death.VictimName);
 
         var emotes = ParseEmotes(serverOptions.DeathMessageEmotes);
         var emote = emotes.Count == 0 ? "💀" : emotes[Random.Shared.Next(emotes.Count)];
@@ -111,6 +111,13 @@ public sealed class DiscordDeathRelayService
             .Replace("{weapon}", weapon, StringComparison.Ordinal);
 
         return $"{emote} {message}";
+    }
+
+    /// <summary>A game name as Discord shows it: without SE's platform icons and control characters, escaped.</summary>
+    internal static string DeathName(string? value)
+    {
+        var clean = TextSanitizer.CleanGameText(value);
+        return string.IsNullOrWhiteSpace(clean) ? "Unknown" : DiscordMessenger.Escape(clean);
     }
 
     private static List<string> ParseEmotes(string? value)
