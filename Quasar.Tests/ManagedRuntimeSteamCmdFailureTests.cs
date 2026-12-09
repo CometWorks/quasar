@@ -272,6 +272,68 @@ public sealed class ManagedRuntimeSteamCmdFailureTests : IDisposable
         }
     }
 
+    // SE-2360: app_update on the shared install replaced files under the servers running from it.
+    // The launch-time update of server "b" waits while server "a" is starting or running.
+    [Fact]
+    public async Task LaunchUpdateIsPostponedWhileAnotherServerUsesTheInstall()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        var resolver = CreateResolver(UpdateScript, withDedicatedServer: true);
+        var cache = typeof(Magnetar.Protocol.Runtime.MagnetarPaths).GetField("_cachedQuasarDirectory",
+            BindingFlags.Static | BindingFlags.NonPublic)!;
+        var previous = cache.GetValue(null);
+        cache.SetValue(null, _root);
+        try
+        {
+            using var servers = new DedicatedServerCatalog(NullLogger<DedicatedServerCatalog>.Instance);
+            await servers.UpsertAsync(new Quasar.Models.DedicatedServerDefinition { UniqueName = "a", DisplayName = "Alpha", WorldSaveName = "World" });
+            await servers.UpsertAsync(new Quasar.Models.DedicatedServerDefinition { UniqueName = "b", DisplayName = "Beta", WorldSaveName = "World", ServerPort = 27017 });
+            using var supervisor = new DedicatedServerSupervisor(servers, null!, null!, resolver, null!, new(), new(),
+                NullLogger<DedicatedServerSupervisor>.Instance);
+            typeof(DedicatedServerSupervisor).GetMethod("SyncDefinitions", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(supervisor, null);
+            var states = (System.Collections.IDictionary)typeof(DedicatedServerSupervisor)
+                .GetField("_states", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(supervisor)!;
+            void SetStarting(string name, bool starting) =>
+                states[name]!.GetType().GetProperty("StartInProgress")!.SetValue(states[name], starting);
+
+            // "b" is the server being launched: its own claimed start does not count.
+            SetStarting("b", true);
+            SetStarting("a", true);
+            await resolver.ResolveAsync(servers.GetServer("b")!);
+            Assert.DoesNotContain(SteamCmdCalls(), call => call.Contains("+app_update"));
+            Assert.Equal(["Alpha"], supervisor.GetServersUsingInstall("b"));
+
+            SetStarting("a", false);
+            await resolver.ResolveAsync(servers.GetServer("b")!);
+            Assert.Single(SteamCmdCalls(), call => call.Contains("+app_update"));
+        }
+        finally
+        {
+            cache.SetValue(null, previous);
+        }
+    }
+
+    // SE-2360: the manual check on the Updates page says why it did not update.
+    [Fact]
+    public async Task ManualCheckReportsAPostponedUpdate()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        var resolver = CreateResolver(UpdateScript, withDedicatedServer: true);
+        resolver.UseInstallUsers(_ => ["Alpha", "Beta"]);
+        var warmup = new ManagedRuntimeWarmupService(resolver, NullLogger<ManagedRuntimeWarmupService>.Instance);
+
+        await warmup.CheckDedicatedServerNowAsync();
+
+        Assert.DoesNotContain(SteamCmdCalls(), call => call.Contains("+app_update"));
+        var server = warmup.GetSnapshot().Components.Single(c => c.Component == ManagedRuntimeInstallComponent.DedicatedServer);
+        Assert.Equal(ManagedRuntimeComponentState.Ready, server.State);
+        Assert.Contains("postponed while Alpha, Beta run from this install", server.Message);
+    }
+
     private ManagedDedicatedServerRuntimeResolver CreateResolver(
         string steamCmdScript,
         bool withDedicatedServer,

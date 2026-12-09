@@ -7,7 +7,7 @@ using HostContract = Quasar.Host.Contract.V1;
 namespace Quasar.Services;
 
 public sealed class ClusterDeploymentService(ClusterCatalog catalog, ClusterHostClient hosts, ClusterOperationStore operations,
-    QuasarConfigProfileCatalog? profiles = null, ILogger<ClusterDeploymentService>? logger = null)
+    QuasarConfigProfileCatalog? profiles = null, ILogger<ClusterDeploymentService>? logger = null, ClusterRegionService? regions = null)
 {
     public Task ForgetAsync(string clusterId, string confirmation, CancellationToken token = default) =>
         catalog.WithLifecycleAsync(clusterId, async cluster =>
@@ -41,6 +41,9 @@ public sealed class ClusterDeploymentService(ClusterCatalog catalog, ClusterHost
                         clusterId, gateway.Goal, gateway.Observed);
                     await StopFencedAsync(cluster, token);
                 }
+                // SE-2198: region relays stop with the cluster; a leftover one is stopped here, and must be.
+                if (regions is not null && await regions.EnsureRelaysAsync(cluster, false, token) is { Length: > 0 } relayProblems)
+                    throw new InvalidOperationException(string.Join(" ", relayProblems));
                 foreach (var host in active.Hosts)
                 {
                     var target = cluster.Clone();
@@ -50,9 +53,9 @@ public sealed class ClusterDeploymentService(ClusterCatalog catalog, ClusterHost
                     if (status.HostId != host.HostId
                         || host.Deployment.Gateway is not null && (!status.GatewayStopFencing
                             || status.Gateways?.Count(g => g.ClusterId == clusterId) != 1)
-                        || status.Gateways?.Any(g => g.ClusterId == clusterId
-                        && (g.Goal != HostContract.GatewayGoal.Off || g.Observed != HostContract.GatewayObservedState.Missing)) == true)
-                        throw new InvalidOperationException("Every Host must report the cluster Gateway stopped with goal Off before deletion.");
+                        || (status.Gateways ?? []).Concat(status.Relays ?? []).Any(g => g.ClusterId == clusterId
+                        && (g.Goal != HostContract.GatewayGoal.Off || g.Observed != HostContract.GatewayObservedState.Missing)))
+                        throw new InvalidOperationException("Every Host must report the cluster Gateway and region relays stopped with goal Off before deletion.");
                     // Offline activation preview checks node and Gateway process identities under
                     // the Host execution gate, without changing the deployment or its data.
                     var preview = (await hosts.PreviewDeploymentAsync(target, new(clusterId,
@@ -210,6 +213,8 @@ public sealed class ClusterDeploymentService(ClusterCatalog catalog, ClusterHost
             || !ClusterReconciler.MatchesSpec(stopped, off)
         )
             throw new InvalidOperationException("Gateway stop has not been verified.");
+        if (regions is not null && await regions.EnsureRelaysAsync(cluster, false, ct) is { Length: > 0 } relayProblems)
+            throw new InvalidOperationException(string.Join(" ", relayProblems));
         // With Gateway stopped, no fresh executor lease can spawn anything. Recheck every
         // Host under its execution gate, including any action already in flight above.
         foreach (var host in cluster.ActiveDeployment.Hosts)

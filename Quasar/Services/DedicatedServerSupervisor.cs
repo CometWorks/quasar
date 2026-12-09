@@ -32,6 +32,8 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
     private static readonly TimeSpan ProcessTeardownTimeout = TimeSpan.FromSeconds(30);
     private const string ReniceHelperPath = "/usr/local/bin/quasar-renice";
     private const string RestoreInProgressMessage = "Start deferred: a backup restore is in progress for this server.";
+    private const string OrphanWatchMessage =
+        "Waiting for the agent of a server process launched just before Quasar stopped.";
     private const string WorldImportInProgressMessage = "Start deferred: a world import is in progress for this server.";
     private const int MaxModDownloadFailures = 20;
     private const int ErrorLogTailBytes = 256 * 1024;
@@ -88,6 +90,7 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
         _logger = logger;
         _diagnostics = diagnostics;
         _agentTokens = agentTokens;
+        runtimeResolver?.UseInstallUsers(GetServersUsingInstall);
 
         // When set (the default), Quasar leaves managed servers running on its own
         // shutdown instead of stopping them — they are detached (Magnetar -daemon /
@@ -206,7 +209,8 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
     }
 
     /// <summary>
-    /// True when the server's process is running or transitioning (starting,
+    /// True when the server's process is running or transitioning (a start in
+    /// flight, a process launched before Quasar stopped that may still run, starting,
     /// running, restarting or stopping). Used to refuse a restore that would
     /// rewrite the files of a live server.
     /// </summary>
@@ -221,10 +225,29 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
                 return false;
 
             return IsProcessActive(state.Process)
+                || state.StartInProgress
+                || state.OrphanWatchUntilUtc is not null
                 || state.State is DedicatedServerProcessState.Starting
                     or DedicatedServerProcessState.Running
                     or DedicatedServerProcessState.Restarting
                     or DedicatedServerProcessState.Stopping;
+        }
+    }
+
+    /// <summary>
+    /// Servers other than <paramref name="exceptUniqueName"/> with a live process or a claimed start:
+    /// what may run from the shared Dedicated Server install. Over-counts servers that use another
+    /// install; that only postpones an update.
+    /// </summary>
+    internal IReadOnlyList<string> GetServersUsingInstall(string? exceptUniqueName)
+    {
+        lock (_sync)
+        {
+            return _states.Values
+                .Where(state => !string.Equals(state.UniqueName, exceptUniqueName, StringComparison.OrdinalIgnoreCase))
+                .Where(state => state.StartInProgress || IsProcessActive(state.Process))
+                .Select(state => string.IsNullOrWhiteSpace(state.Definition.DisplayName) ? state.UniqueName : state.Definition.DisplayName)
+                .ToList();
         }
     }
 
@@ -254,6 +277,10 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
             if (state.StartInProgress)
                 return;
 
+            // Reconcile first adopts a process launched before Quasar stopped, or gives up on it.
+            if (state.OrphanWatchUntilUtc is not null)
+                return;
+
             // A restore rewrites files and a world backup may stop the server;
             // launching now would race the file operation. Claiming the
             // start (StartInProgress / State below) happens in the SAME locked block
@@ -272,6 +299,15 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
                 if (state.LastMessage != message)
                 {
                     state.LastMessage = message;
+                    notifyDeferred = true;
+                }
+
+                // The relaunch of a restart calls this once and never again, and reconcile
+                // starts only a Stopped server. Hand the start over to reconcile (SE-2355).
+                if (state.State == DedicatedServerProcessState.Restarting)
+                {
+                    state.State = DedicatedServerProcessState.Stopped;
+                    state.IsRestartPending = false;
                     notifyDeferred = true;
                 }
             }
@@ -320,6 +356,7 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
             lock (_sync)
             {
                 state.StartInProgress = false;
+                state.LaunchingSinceUtc = null;
                 if (ReferenceEquals(state.StartCancellation, startCancellation))
                     state.StartCancellation = null;
             }
@@ -441,6 +478,16 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
         string? deliveredConnectionId = null;
         var reportedMissingAgent = false;
         var raisedAttention = false;
+        var reportedForeignAgent = false;
+        int processId;
+        try
+        {
+            processId = process.Id;
+        }
+        catch (InvalidOperationException)
+        {
+            return;
+        }
 
         while (IsProcessActive(process))
         {
@@ -451,6 +498,21 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
             }
 
             var agent = FindConnectedAgent(uniqueName);
+            // The connection may belong to another process of this server, such as one launched
+            // before Quasar stopped without a saved pid. Its hello names the process (SE-2359).
+            if (agent?.Hello is { ProcessId: > 0 } hello && hello.ProcessId != processId)
+            {
+                if (!reportedForeignAgent)
+                {
+                    reportedForeignAgent = true;
+                    _logger.LogWarning(
+                        "Server {UniqueName}: the connected Quasar.Agent runs in process {AgentPid}, not in {Pid} which is being stopped; not sending it the stop.",
+                        uniqueName,
+                        hello.ProcessId,
+                        processId);
+                }
+                agent = null;
+            }
             if (agent is not null && !string.Equals(agent.ConnectionId, deliveredConnectionId, StringComparison.Ordinal))
             {
                 deliveredConnectionId = agent.ConnectionId;
@@ -615,11 +677,7 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
             throw new InvalidOperationException($"Unknown Quasar server '{uniqueName}'.");
 
         if (definition.GoalState != DedicatedServerGoalState.On || !definition.AutoStart)
-        {
-            definition.GoalState = DedicatedServerGoalState.On;
-            definition.AutoStart = true;
-            await _catalog.UpsertAsync(definition, cancellationToken);
-        }
+            await _catalog.SetGoalStateAsync(uniqueName, DedicatedServerGoalState.On, cancellationToken);
 
         var changed = false;
         var startNow = false;
@@ -672,12 +730,16 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
         if (definition is null)
             throw new InvalidOperationException($"Unknown Quasar server '{uniqueName}'.");
 
+        var manual = cause == DedicatedServerRestartCause.Manual;
         lock (_sync)
         {
             if (_states.TryGetValue(uniqueName, out var state) &&
-                state.State is DedicatedServerProcessState.Starting
+                (state.State is DedicatedServerProcessState.Starting
                     or DedicatedServerProcessState.Stopping
-                    or DedicatedServerProcessState.Restarting)
+                    or DedicatedServerProcessState.Restarting ||
+                // Reconcile queues an automatic restart and runs it after the pass's other
+                // actions. An admin may have set the goal Off meanwhile (SE-2356).
+                !manual && state.Definition.GoalState != DedicatedServerGoalState.On))
             {
                 return;
             }
@@ -694,20 +756,23 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
                 agentDeployment.BundledSha256,
                 string.IsNullOrWhiteSpace(agentDeployment.DeployedSha256) ? "missing" : agentDeployment.DeployedSha256);
         }
-        definition.GoalState = DedicatedServerGoalState.On;
-        definition.AutoStart = true;
-        await _catalog.UpsertAsync(definition, cancellationToken);
+        // Only the admin's restart turns the goal On. Writing the whole definition back would
+        // also undo edits saved since it was read (SE-2356).
+        if (manual)
+            await _catalog.SetGoalStateAsync(uniqueName, DedicatedServerGoalState.On, cancellationToken);
 
         var agentLifecycleMessage = cause == DedicatedServerRestartCause.HealthPolicy
             ? $"Quasar health policy requested a restart: {reason}"
             : string.Empty;
         await StopServerAsync(uniqueName, StopWaitBeforeReturn, agentLifecycleMessage, cancellationToken);
 
-        var oldProcessStillRunning = false;
+        var startNow = false;
         lock (_sync)
         {
+            // A goal set Off during the stop wins, as in the exit handler's relaunch.
             if (_states.TryGetValue(uniqueName, out var state) &&
-                state.LastRestart?.Outcome == DedicatedServerRestartOutcome.Pending)
+                state.LastRestart?.Outcome == DedicatedServerRestartOutcome.Pending &&
+                state.Definition.GoalState == DedicatedServerGoalState.On)
             {
                 state.StopRequested = false;
                 state.IsRestartPending = true;
@@ -715,15 +780,15 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
                 state.State = DedicatedServerProcessState.Restarting;
                 // The exit handler hasn't taken the old process yet. It relaunches the
                 // server when that process exits, so starting here would run two copies.
-                oldProcessStillRunning = state.Process is not null;
-                state.LastMessage = oldProcessStillRunning
-                    ? BuildRestartMessage(state.LastRestart) + " Waiting for the server to save and exit."
-                    : BuildRestartMessage(state.LastRestart);
+                startNow = state.Process is null;
+                state.LastMessage = startNow
+                    ? BuildRestartMessage(state.LastRestart)
+                    : BuildRestartMessage(state.LastRestart) + " Waiting for the server to save and exit.";
             }
         }
 
         NotifyChanged();
-        if (!oldProcessStillRunning)
+        if (startNow)
             await StartServerAsync(uniqueName, cancellationToken);
     }
 
@@ -856,6 +921,25 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
                 if (_restoreCoordinator.IsBackupInProgress(state.UniqueName))
                     continue;
 
+                // A process launched just before Quasar stopped, without a saved pid: its agent's
+                // hello names it. Adopt it, or give up waiting once the window has passed (SE-2359).
+                if (state.OrphanWatchUntilUtc is { } orphanWatchUntil && !processActive && !state.StartInProgress)
+                {
+                    if (agent?.Hello?.ProcessId is int orphanPid and > 0 && TryAdoptProcess(orphanPid, out var orphan))
+                    {
+                        state.StartedAtUtc = state.LaunchingSinceUtc ?? now;
+                        AdoptProcess(state, orphan, DedicatedServerProcessState.Starting);
+                        processActive = true;
+                        healthChanged = true;
+                    }
+                    else if (now >= orphanWatchUntil)
+                    {
+                        state.OrphanWatchUntilUtc = null;
+                        state.LaunchingSinceUtc = null;
+                        healthChanged = true;
+                    }
+                }
+
                 if (!processActive &&
                     !state.StartInProgress &&
                     state.State == DedicatedServerProcessState.Stopping)
@@ -868,7 +952,10 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
                     healthChanged = true;
                 }
 
+                // A relaunch in launch preparation is cancelled by the stop below instead;
+                // marking it Stopped here would let a restore or import pass its checks (SE-2361).
                 if (!processActive &&
+                    !state.StartInProgress &&
                     goalState == DedicatedServerGoalState.Off &&
                     state.State == DedicatedServerProcessState.Restarting)
                 {
@@ -971,7 +1058,9 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
                         // Quasar is going down: no starts or automatic restarts. The agents
                         // have just been disconnected, which would read as unhealthy servers.
                     }
-                    else if (!processActive && state.State == DedicatedServerProcessState.Stopped)
+                    else if (!processActive &&
+                             state.State == DedicatedServerProcessState.Stopped &&
+                             state.OrphanWatchUntilUtc is null)
                     {
                         actions.Add(new(state.UniqueName, ReconcileAction.Start, "goal state is on"));
                     }
@@ -1047,7 +1136,8 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
                 }
                 else
                 {
-                    if (processActive && state.State != DedicatedServerProcessState.Stopping)
+                    // A start still preparing its launch is cancelled rather than stopped later.
+                    if ((processActive || state.StartInProgress) && state.State != DedicatedServerProcessState.Stopping)
                         actions.Add(new(state.UniqueName, ReconcileAction.Stop, "goal state is off"));
                 }
             }
@@ -1258,6 +1348,12 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
             return;
         }
 
+        if (ServerRestoreMarker.GetInterruptedRestoreMessage(state.UniqueName) is { } interruptedRestore)
+        {
+            SetFaulted(state.UniqueName, interruptedRestore);
+            return;
+        }
+
         if (!_runtimeWarmup.IsReady)
         {
             SetStopped(state.UniqueName, _runtimeWarmup.BlockLaunchMessage);
@@ -1415,6 +1511,20 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
         process.Exited += async (_, _) => await HandleProcessExitedAsync(state.UniqueName, process);
         LogManagedServerLaunchEnvironment(definition, process.StartInfo);
 
+        // If Quasar dies before the pid is saved, the next worker can't adopt the server by pid.
+        // The launch goes on disk first, so that worker waits for the server's agent instead of
+        // starting a second copy (SE-2359).
+        lock (_sync)
+            state.LaunchingSinceUtc = DateTimeOffset.UtcNow;
+        try
+        {
+            await PersistStateSnapshotAsync(CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            _logger.LogWarning(exception, "Could not save the launch of server {UniqueName}.", state.UniqueName);
+        }
+
         var processStartedAtUtc = DateTimeOffset.UtcNow;
         try
         {
@@ -1451,6 +1561,7 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
             {
                 var restartPending = current.LastRestart?.Outcome == DedicatedServerRestartOutcome.Pending;
                 current.Process = process;
+                current.LaunchingSinceUtc = null;
                 current.DiagnosticDirectory = diagnosticDirectory;
                 current.State = DedicatedServerProcessState.Starting;
                 current.ProcessId = process.Id;
@@ -2053,6 +2164,22 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
             if (!_states.TryGetValue(uniqueName, out state) || !ReferenceEquals(state.Process, process))
                 return;
 
+            // StartServerAsync only checks that this process is gone, so a start can be claimed
+            // before this handler runs. That start owns the state now: drop the old process and
+            // leave the state, the restart record and the budget alone (SE-2361).
+            if (state.StartInProgress)
+            {
+                state.LastExitCode = SafeGetExitCode(process);
+                state.Process.Dispose();
+                state.Process = null;
+                state.ProcessId = null;
+                _logger.LogInformation(
+                    "Server {UniqueName}: an earlier process exited with code {ExitCode} while a new start was under way.",
+                    uniqueName,
+                    state.LastExitCode);
+                return;
+            }
+
             definition = state.Definition.Clone();
             exitCode = SafeGetExitCode(state.Process);
             stopRequested = state.StopRequested || IsShuttingDown;
@@ -2300,26 +2427,12 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
 
                 if (persistedState.ProcessId is > 0 && TryAdoptProcess(persistedState.ProcessId.Value, out var process))
                 {
-                    process.EnableRaisingEvents = true;
-                    process.Exited += async (_, _) => await HandleProcessExitedAsync(state.UniqueName, process);
-
-                    state.Process = process;
-                    state.ProcessId = process.Id;
-                    // Give the agent a fresh grace window. If an old agent is refused,
-                    // recovery remains paused until authenticated telemetry returns.
-                    state.AgentWatchSinceUtc = DateTimeOffset.UtcNow;
-                    state.LastStartupLogActivityUtc = null;
-                    state.LastStartupLogActivityKind = string.Empty;
-                    state.AwaitingAdoptedAgent = true;
-                    state.State = persistedState.State is DedicatedServerProcessState.Starting
-                        ? DedicatedServerProcessState.Starting
-                        : DedicatedServerProcessState.Running;
-                    state.LastMessage = "Process adopted after Quasar worker turnover.";
-                    state.StoppedAtUtc = null;
-                    // The adopted process was already pinned by the previous worker from the
-                    // same persisted config, so treat the current affinity as applied. This
-                    // keeps reconcile a no-op and honours "no need to set after reconnect".
-                    state.LastAppliedCpuAffinity = state.Definition.CpuAffinity;
+                    AdoptProcess(
+                        state,
+                        process,
+                        persistedState.State is DedicatedServerProcessState.Starting
+                            ? DedicatedServerProcessState.Starting
+                            : DedicatedServerProcessState.Running);
                 }
                 else
                 {
@@ -2333,6 +2446,15 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
                     {
                         state.State = DedicatedServerProcessState.Stopped;
                         state.LastMessage = "Previously running process not found during supervisor restore.";
+                    }
+
+                    // Quasar died between a launch and its saved pid: that process may still
+                    // run. Wait for its agent to adopt it rather than start a second copy (SE-2359).
+                    if (persistedState.LaunchingSinceUtc is { } launchedAt)
+                    {
+                        state.LaunchingSinceUtc = launchedAt;
+                        state.OrphanWatchUntilUtc = DateTimeOffset.UtcNow.AddSeconds(OrphanWatchSeconds(state.Definition));
+                        state.LastMessage = OrphanWatchMessage;
                     }
                 }
             }
@@ -3051,6 +3173,7 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
             // flight (crashed, faulted, or otherwise stopped while the goal is ON)
             // warrants an alert.
             var transitioning = state.StartInProgress
+                || state.OrphanWatchUntilUtc is not null
                 || state.StopRequested
                 || state.State is DedicatedServerProcessState.Starting
                     or DedicatedServerProcessState.Restarting;
@@ -3600,6 +3723,7 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
                         State = state.State,
                         RestartAttempts = state.RestartAttempts,
                         ProcessId = state.ProcessId,
+                        LaunchingSinceUtc = state.LaunchingSinceUtc,
                         LastExitCode = state.LastExitCode,
                         StartedAtUtc = state.StartedAtUtc,
                         DiagnosticDirectory = state.DiagnosticDirectory,
@@ -3732,6 +3856,35 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
 
     private static int EffectiveMaxRestartAttempts(DedicatedServerDefinition definition) =>
         Math.Max(1, definition.MaxRestartAttempts);
+
+    // Quasar gives its own launch this long before its agent must attach; an orphan's agent
+    // also needs a reconnect attempt after Quasar is back.
+    private int OrphanWatchSeconds(DedicatedServerDefinition definition) =>
+        Math.Max(definition.AgentStartupHardLimitSeconds, 3 * _options.AgentReconnectIntervalSeconds);
+
+    private void AdoptProcess(ManagedServerState state, Process process, DedicatedServerProcessState processState)
+    {
+        process.EnableRaisingEvents = true;
+        process.Exited += async (_, _) => await HandleProcessExitedAsync(state.UniqueName, process);
+
+        state.Process = process;
+        state.ProcessId = process.Id;
+        // Give the agent a fresh grace window. If an old agent is refused,
+        // recovery remains paused until authenticated telemetry returns.
+        state.AgentWatchSinceUtc = DateTimeOffset.UtcNow;
+        state.LastStartupLogActivityUtc = null;
+        state.LastStartupLogActivityKind = string.Empty;
+        state.AwaitingAdoptedAgent = true;
+        state.State = processState;
+        state.LastMessage = "Process adopted after Quasar worker turnover.";
+        state.StoppedAtUtc = null;
+        state.LaunchingSinceUtc = null;
+        state.OrphanWatchUntilUtc = null;
+        // The adopted process was already pinned by the previous worker from the
+        // same persisted config, so treat the current affinity as applied. This
+        // keeps reconcile a no-op and honours "no need to set after reconnect".
+        state.LastAppliedCpuAffinity = state.Definition.CpuAffinity;
+    }
 
     private static int EffectiveAgentAttachRetryAttempts(DedicatedServerDefinition definition) =>
         Math.Max(1, definition.AgentAttachRetryAttempts);
@@ -3911,6 +4064,13 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
 
         public bool AwaitingAdoptedAgent { get; set; }
 
+        // A launch whose process ID is not on disk yet. Saved with the state, so a worker that
+        // starts after Quasar died in that window knows a process may run without a saved pid.
+        public DateTimeOffset? LaunchingSinceUtc { get; set; }
+
+        // Until then reconcile waits for the agent of such a process to adopt it, and starts nothing.
+        public DateTimeOffset? OrphanWatchUntilUtc { get; set; }
+
         public string LastAgentDeploymentMismatchKey { get; set; } = string.Empty;
 
         public List<string> ModDownloadFailures { get; } = [];
@@ -3982,6 +4142,9 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
         public DateTimeOffset? StartedAtUtc { get; set; }
 
         public DateTimeOffset? StoppedAtUtc { get; set; }
+
+        // A launch whose process ID is not saved yet (SE-2359).
+        public DateTimeOffset? LaunchingSinceUtc { get; set; }
 
         public string? StandardOutputLogPath { get; set; }
 
