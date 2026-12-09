@@ -30,6 +30,7 @@ internal static partial class QuasarClusterDetailOperations
             var profile = string.IsNullOrEmpty(cluster.ConfigProfileId) ? null : profiles.GetProfile(cluster.ConfigProfileId);
             var (profileChanged, profileStaged) = ProfileState(cluster, profile);
             bool mayEdit = await MayEditConfigs(caller);
+            var (stagedRelease, stagedProfile, stagedProfileStale) = PendingContents(cluster, profiles);
             var state = new ClusterMaintenance(cluster.ActiveDeployment?.Revision, ClusterReleaseMonitor.IsOnLatestRelease(cluster, latest), latest?.Version,
                 cluster.Preparation is not null, cluster.PackageSelection is not null, cluster.DependencyManifestSha256 is not null, cluster.ConfigProfileId,
                 cluster.PreparedDeployment is {} prepared ? JsonSerializer.Serialize(prepared, MaintenanceJson) : null, cluster.HasPreparedUpdate,
@@ -39,7 +40,8 @@ internal static partial class QuasarClusterDetailOperations
                 cluster.Update is {} update ? UpdateStatus(cluster, update) : null,
                 sp.GetRequiredService<ClusterBackupService>().List(cluster.UniqueName).Select(b => new MaintenanceBackup(b.SnapshotId, b.CreatedAt, b.Consistency.ToString(), b.Online)).ToArray(),
                 job, latest is not null && !ClusterReleaseMonitor.IsUpdateAvailable(cluster, latest), profileChanged, profileStaged,
-                mayEdit ? ProfileChoices(profiles, cluster) : null, cluster.PreparedProfile?.ProfileId);
+                mayEdit ? ProfileChoices(profiles, cluster) : null, cluster.PreparedProfile?.ProfileId,
+                stagedRelease, stagedProfile, stagedProfileStale);
             return MaintenanceRead(state);
         }, Read with { Description = "Returns deployment state and latest maintenance job progress." });
         services.AddQuasarRead<MaintenanceInput>(Plugin, "cluster.maintenance.preparation", Manage, (caller, input, _) =>
@@ -89,6 +91,22 @@ internal static partial class QuasarClusterDetailOperations
             && prepared.DeploymentRevision == cluster.PreparedDeployment?.Revision
             && ClusterUpdatePreparationService.MatchesPreparedProfile(profile, staged));
 
+    /// <summary>What the prepared update changes besides the running deployment's settings: the release it moves to, the
+    /// name of the profile staged with it, and whether that profile was edited or deleted since (activation refuses it
+    /// then).</summary>
+    internal static (string? Release, string? Profile, bool ProfileStale) PendingContents(ClusterDefinition cluster,
+        QuasarConfigProfileCatalog profiles)
+    {
+        if (!cluster.HasPreparedUpdate) return (null, null, false);
+        string? release = cluster.PreparedForSelectedRelease && cluster.PackageSelection?.Version is { } version
+            && version != cluster.ActiveDeployment!.PackageVersion ? version : null;
+        if (cluster.PreparedProfile is not { } staged || staged.DeploymentRevision != cluster.PreparedDeployment!.Revision)
+            return (release, null, false);
+        var profile = profiles.GetProfile(staged.ProfileId);
+        return (release, profile?.Name ?? staged.ProfileId, profile is null || staged.ProfileSha256 is null
+            || !ClusterUpdatePreparationService.MatchesPreparedProfile(profile, staged.ProfileSha256));
+    }
+
     internal static MaintenanceUpdate UpdateStatus(ClusterDefinition cluster, ClusterUpdate update)
     {
         int total = ClusterUpdateService.StaysStopped(update) ? 4 : 5;
@@ -118,8 +136,9 @@ internal static partial class QuasarClusterDetailOperations
     {
         var cluster = Cluster(caller, input.UniqueName);
         var allowed = await MayEditConfigs(caller);
-        if (action is "stage-selected" or "stage-latest" && cluster.QueuedContentUpdates is not null && !allowed)
-            throw new QuasarOperationException(403, "Configuration editing permission is required to stage queued content.");
+        if (action is "stage-selected" or "stage-latest" && !allowed
+            && ClusterUpdatePreparationService.ProfileToStageWithRelease(cluster) is not null)
+            throw new QuasarOperationException(403, "Configuration editing permission is required to stage a release together with staged profile changes or queued content.");
         if (action is "apply" or "apply-dirty" && cluster.PreparedDeployment?.Revision != input.Revision)
             throw new QuasarOperationException(409, "The prepared deployment changed. Review it again.");
         if (action == "abandon" && cluster.Update?.Id != input.UpdateId)
@@ -174,9 +193,10 @@ internal static partial class QuasarClusterDetailOperations
             case "stage-latest": result = await preparation.StageLatestReleaseAsync(name, actor, token, progress, mayEdit); break;
             case "stage-selected": result = await preparation.PrepareAsync(name, actor, token, progress, mayEdit); break;
             case "stage-content":
-                // The profile chosen on the Maintenance tab; queued content alone stages the cluster's own.
-                result = await preparation.StageProfileSelectionAsync(name,
-                    string.IsNullOrWhiteSpace(input.ProfileId) ? cluster.ConfigProfileId : input.ProfileId, actor, token, progress);
+                // The profile chosen on the Maintenance tab; queued content alone stages the staged profile, else the
+                // cluster's own, so it doesn't drop a staged switch to another profile.
+                result = await preparation.StageProfileSelectionAsync(name, string.IsNullOrWhiteSpace(input.ProfileId)
+                    ? cluster.PreparedProfile?.ProfileId ?? cluster.ConfigProfileId : input.ProfileId, actor, token, progress);
                 break;
             case "clear-content":
                 OperationStageProgress.Report(progress, 1, 1, "Removing queued content changes…");

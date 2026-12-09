@@ -2306,15 +2306,18 @@ version and SHA-256 match the latest known cluster release. **Stage latest relea
 that release, freezes matching dependencies, and prepares every Host from the saved
 world seed and topology. The API equivalent is
 `POST /api/v1/clusters/{uniqueName}/release-update-preparation` (no body, cluster
-management and config editing permissions, because queued content is staged with it),
+management and config editing permissions, because queued content and a staged profile are staged with it),
 or `./Quasar cluster release-update-prepare NAME --idempotency-key KEY`. It returns the
 preparation operation; 502 `cluster_package_unavailable` means the release could not be
 read or staged, 409 `release_preparation_conflict` names any other refusal.
 Re-preparing steps (release update, hot spares, plugin configuration and profile staging)
 build on the saved preparation only while it describes the active deployment or the change
-Quasar staged on top of it (`preparedForSelectedRelease`). A failed restore preparation,
-a rollback, or a package or dependency selection that discarded a staged change leaves an
-older saved preparation; those steps then build on the active deployment's recorded
+Quasar staged on top of it (`stagedRevision`, which a package or dependency selection keeps).
+A release staging with a staged profile (`preparedProfile`, also kept by a package selection)
+or queued content stages that profile again on the selected release, so its plugins are
+exported by the release's Magnetar; the status read reports the staged release and profile
+(`stagedRelease`, `stagedProfile`, `stagedProfileStale`). A failed restore preparation or a
+rollback leaves an older saved preparation; those steps then build on the active deployment's recorded
 preparation, log a warning and report it, naming any `steamListen` or `directListen` that
 differs. **Pending update** remains visible for any staged configuration
 or deployment change, including changes on the current package version. **Apply pending

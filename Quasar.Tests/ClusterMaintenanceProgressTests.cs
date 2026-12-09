@@ -118,6 +118,21 @@ public sealed class ClusterMaintenanceProgressTests
         Assert.Contains("Apply pending update", panel.Markup);
     }
 
+    // A release and a profile staged together are listed, and a profile edited after staging blocks applying.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PendingUpdateListsTheStagedReleaseAndProfile(bool stale)
+    {
+        using var context = new QuasarBunitContext();
+        var panel = Render(context, Idle() with { StagedRelease = "0.3.57", StagedProfile = "Survival", StagedProfileStale = stale });
+        Assert.Contains("Cluster release 0.3.57", panel.Markup);
+        Assert.Contains("Configuration profile Survival", panel.Markup);
+        Assert.Equal(stale, panel.Markup.Contains("was edited or deleted after it was staged"));
+        var apply = panel.FindAll("button").Single(b => b.TextContent.Contains("Apply pending update"));
+        Assert.Equal(stale, apply.HasAttribute("disabled"));
+    }
+
     [Fact]
     public void OnlyTheFirstReadOfAVisitAsksForAFreshReleaseCheck()
     {

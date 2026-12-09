@@ -40,7 +40,7 @@ public sealed class ClusterDefinition
     public ClusterPreparedProfile? PreparedProfile { get; set; }
     public ClusterStagedNames? StagedNames { get; set; }
     // The saved preparation's revision while it is Quasar's own staging. Unlike PreparedDeployment it outlives a
-    // dependency selection, so the next staging still builds on it.
+    // dependency or package selection, so the next staging still builds on it.
     public string? StagedRevision { get; set; }
     public ClusterContentUpdateQueue? QueuedContentUpdates { get; set; }
 

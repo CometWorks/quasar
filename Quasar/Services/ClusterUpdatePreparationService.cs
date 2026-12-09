@@ -706,9 +706,9 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
 
     /// <summary>
     /// The preparation a re-prepare builds on. The saved <see cref="ClusterDefinition.Preparation"/> is whatever was
-    /// prepared last, so it can be a failed restore's backup specification, a rolled-back update's, or a change that a
-    /// later package selection discarded. It is the base only while it describes the active deployment or the change
-    /// from Quasar's own staging, which a dependency selection or a failed staging doesn't discard; otherwise the active
+    /// prepared last, so it can be a failed restore's backup specification or a rolled-back update's. It is the base
+    /// only while it describes the active deployment or the change from Quasar's own staging, which a dependency or
+    /// package selection or a failed staging doesn't discard; otherwise the active
     /// deployment's recorded preparation is, and the switch is reported with any frontend it keeps. Staged names apply
     /// to either.
     /// </summary>
@@ -762,12 +762,11 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
     /// satisfy the new release, so a cluster set up by guided setup needs no configured dependency sources.
     /// </summary>
     public async Task<ClusterOperation> StageLatestReleaseAsync(string clusterId, string actor, CancellationToken token,
-        IProgress<string>? progress = null, bool allowQueuedContent = false)
+        IProgress<string>? progress = null, bool mayEditConfigs = false)
     {
         using var storage = await ClusterStorageActivity.BeginAsync(token);
         var prior = catalog.GetCluster(clusterId) ?? throw new KeyNotFoundException(clusterId);
-        if (prior.QueuedContentUpdates is not null && !allowQueuedContent)
-            throw new InvalidOperationException("Configuration editing permission is required to stage queued content with a release update.");
+        EnsureMayStageProfileWithRelease(prior, mayEditConfigs);
         OperationStageProgress.Report(progress, 1, 7, "Checking and staging the latest cluster release...");
         var release = await packages.GetReleaseAsync(null, token);
         bool changingPackage = prior.PackageSelection?.Version != release.Version || prior.PackageSelection.Sha256 != release.Sha256;
@@ -779,7 +778,19 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
             OperationStageProgress.Report(progress, 2, 7, "Freezing the selected release's runtime dependencies...");
             await FreezeDependenciesAsync(clusterId, reusable, token);
         }
-        return await PrepareAsync(clusterId, actor, token, OperationStageProgress.After(progress, 2), allowQueuedContent);
+        return await PrepareAsync(clusterId, actor, token, OperationStageProgress.After(progress, 2), mayEditConfigs);
+    }
+
+    /// <summary>The profile a release staging stages with it: the staged profile, else the cluster's own when content
+    /// is queued, else none.</summary>
+    internal static string? ProfileToStageWithRelease(ClusterDefinition cluster) =>
+        cluster.PreparedProfile?.ProfileId ?? (cluster.QueuedContentUpdates is not null ? cluster.ConfigProfileId : null);
+
+    internal static void EnsureMayStageProfileWithRelease(ClusterDefinition cluster, bool mayEditConfigs)
+    {
+        if (!mayEditConfigs && ProfileToStageWithRelease(cluster) is not null)
+            throw new InvalidOperationException(
+                "Configuration editing permission is required to stage a release together with staged profile changes or queued content.");
     }
 
     /// <summary>Stages and selects <paramref name="release"/> (the latest one when null) unless it is selected already.
@@ -830,15 +841,17 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
     }
 
     public async Task<ClusterOperation> PrepareAsync(string clusterId, string actor, CancellationToken token,
-        IProgress<string>? progress = null, bool allowQueuedContent = false)
+        IProgress<string>? progress = null, bool mayEditConfigs = false)
     {
         using var storage = await ClusterStorageActivity.BeginAsync(token);
         var cluster = catalog.GetCluster(clusterId) ?? throw new KeyNotFoundException(clusterId);
-        if (cluster.QueuedContentUpdates is not null)
+        // A staged profile or queued content goes out with the release: the profile staging builds the selected
+        // release with the profile's mods, plugins (exported by the release's Magnetar) and plugin configuration.
+        EnsureMayStageProfileWithRelease(cluster, mayEditConfigs);
+        if (ProfileToStageWithRelease(cluster) is { } profileId)
         {
-            if (!allowQueuedContent)
-                throw new InvalidOperationException("Configuration editing permission is required to stage queued content with a release update.");
-            return await StageProfileSelectionAsync(clusterId, cluster.ConfigProfileId, actor, token, progress);
+            progress?.Report("Staging the configuration profile together with the selected release...");
+            return await StageProfileSelectionAsync(clusterId, profileId, actor, token, progress);
         }
         var previous = BasePreparation(cluster, progress) ?? throw new InvalidOperationException("No saved preparation exists. Import a deployment request first.");
         if (cluster.ActiveDeployment is null || cluster.PackageSelection is null || cluster.DependencyManifestSha256 is null)
