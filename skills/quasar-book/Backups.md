@@ -40,13 +40,13 @@ It does not include `appsettings.json`, `backup-settings.json`, `restart-schedul
 
 When you press **Back up world** for a running server, Quasar opens a modal with three choices:
 
-- **Save and back up** requests a world save and waits for the agent to confirm completion before creating the ZIP. The server keeps running. Quasar uses a valid Space Engineers snapshot at least as recent as the current save, or the current world folder when no such snapshot exists.
+- **Save and back up** requests a world save and waits for the agent to confirm completion before creating the ZIP. The server keeps running. Quasar uses a valid Space Engineers snapshot at least as recent as the current save. Without one (the world's Max Backup Saves is 0) the backup fails, because the running server can write the world folder while Quasar reads it: use **Stop and back up** instead.
 - **Stop and back up** first waits for a successful save, then stops the server gracefully and waits for it to exit. It backs up the current world folder and leaves the server stopped with auto-start disabled. Start it yourself when ready.
 - **Cancel** closes the modal without queuing a backup, saving, or stopping the server.
 
 A stopped server queues its backup immediately, without this modal. Wait for a server that is starting, stopping, or restarting to finish that transition before making a manual world backup. A missing agent, rejected save, disconnection, timeout, or incomplete stop fails the requested operation without creating a backup ZIP. If stopping has already begun, the server's goal remains Off even if the operation later fails.
 
-Automatic world backups keep their existing behavior: if the world folder has a Space Engineers `Backup` subfolder, Quasar copies the newest snapshot folder in it that contains `Sandbox.sbc`, instead of requesting a new save. Otherwise it copies the live world folder. World ZIPs exclude nested `Backup` history and the `.new` save staging folder. The server needs a selected world save containing `Sandbox.sbc`.
+Automatic world backups keep their existing behavior: if the world folder has a Space Engineers `Backup` subfolder, Quasar copies the newest snapshot folder in it that contains `Sandbox.sbc`, instead of requesting a new save. Otherwise it copies the world folder, but only while the server is stopped: a running, starting or stopping server without a snapshot is skipped with a warning in the log ("Scheduled world backup skipped"), and the other servers are still backed up. World ZIPs exclude nested `Backup` history and the `.new` save staging folder. The server needs a selected world save containing `Sandbox.sbc`.
 
 ## Making backups by hand
 

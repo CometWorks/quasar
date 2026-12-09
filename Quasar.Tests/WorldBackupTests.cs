@@ -72,6 +72,14 @@ public sealed class WorldBackupTests : IDisposable
         return world;
     }
 
+    // The game copies each save into a new World/Backup/<time> folder when MaxBackupSaves is above 0.
+    private static async Task WriteSnapshot(string world, string name, string content)
+    {
+        var snapshot = Path.Combine(world, "Backup", name);
+        Directory.CreateDirectory(snapshot);
+        await File.WriteAllTextAsync(Path.Combine(snapshot, "Sandbox.sbc"), content);
+    }
+
     private void SetProcessState(DedicatedServerProcessState state, Process? process = null)
     {
         var states = (IDictionary)typeof(DedicatedServerSupervisor).GetField("_states", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(supervisor)!;
@@ -108,6 +116,8 @@ public sealed class WorldBackupTests : IDisposable
         Assert.False(Directory.Exists(options.BackupDirectory));
         Assert.False(operations.TryBeginRestore("test", out _));
         await File.WriteAllTextAsync(Path.Combine(world, "Sandbox.sbc"), "fresh save");
+        if (action == WorldBackupAction.SaveAndBackUp)
+            await WriteSnapshot(world, "fresh", "fresh save");
         CompleteSave(save);
 
         var path = await backup.WaitAsync(TimeSpan.FromSeconds(5));
@@ -233,6 +243,69 @@ public sealed class WorldBackupTests : IDisposable
         return true;
     }
 
+    // SE-2357: without a game-made snapshot the only source is the live world folder, which a
+    // running server saves into and a starting one rewrites.
+    [Theory]
+    [InlineData(DedicatedServerProcessState.Running, WorldBackupAction.LatestSave)]
+    [InlineData(DedicatedServerProcessState.Starting, WorldBackupAction.LatestSave)]
+    [InlineData(DedicatedServerProcessState.Restarting, WorldBackupAction.LatestSave)]
+    [InlineData(DedicatedServerProcessState.Stopping, WorldBackupAction.LatestSave)]
+    [InlineData(DedicatedServerProcessState.Running, WorldBackupAction.SaveAndBackUp)]
+    public async Task BackupOfAnActiveServerWithoutSnapshotIsRefused(DedicatedServerProcessState state, WorldBackupAction action)
+    {
+        var world = await CreateWorld(running: true);
+        SetProcessState(state);
+        var backup = backups.WriteWorldBackupFileAsync("test", DateTimeOffset.Now, action: action);
+        if (action == WorldBackupAction.SaveAndBackUp)
+            CompleteSave(await commands.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5)));
+
+        var error = await Assert.ThrowsAsync<LiveWorldBackupRefusedException>(() => backup);
+        Assert.Contains("Stop and back up", error.Message);
+        Assert.False(Directory.Exists(options.BackupDirectory));
+        Assert.False(operations.IsFileOperationInProgress("test"));
+        Assert.True(File.Exists(Path.Combine(world, "Sandbox.sbc")));
+    }
+
+    [Fact]
+    public async Task LatestSaveOfARunningServerArchivesTheNewestSnapshot()
+    {
+        var world = await CreateWorld(running: true);
+        await WriteSnapshot(world, "2026-12-09 100000", "snapshot");
+        var path = await backups.WriteWorldBackupFileAsync("test", DateTimeOffset.Now);
+        using var zip = ZipFile.OpenRead(path);
+        using var reader = new StreamReader(zip.GetEntry("world/Sandbox.sbc")!.Open());
+        Assert.Equal("snapshot", await reader.ReadToEndAsync());
+    }
+
+    [Fact]
+    public async Task LatestSaveOfAStoppedServerArchivesTheWorldFolder()
+    {
+        await CreateWorld();
+        var path = await backups.WriteWorldBackupFileAsync("test", DateTimeOffset.Now);
+        using var zip = ZipFile.OpenRead(path);
+        using var reader = new StreamReader(zip.GetEntry("world/Sandbox.sbc")!.Open());
+        Assert.Equal("latest save", await reader.ReadToEndAsync());
+    }
+
+    [Fact]
+    public async Task ScheduledWorldBackupSkipsARefusedServerAndBacksUpTheOthers()
+    {
+        await CreateWorld(running: true);
+        await servers.UpsertAsync(new DedicatedServerDefinition { UniqueName = "other", DisplayName = "Other", WorldSaveName = "World" });
+        typeof(DedicatedServerSupervisor).GetMethod("SyncDefinitions", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(supervisor, null);
+        var otherWorld = servers.GetServer("other")!.GetWorldSavePath();
+        Directory.CreateDirectory(otherWorld);
+        await File.WriteAllTextAsync(Path.Combine(otherWorld, "Sandbox.sbc"), "other save");
+        var current = settings.GetSettings();
+        current.World.Enabled = true;
+        await settings.SaveAsync(current);
+
+        Assert.Equal(1, await queue.RunEnabledBackupsNowAsync());
+        var backup = Assert.Single(backups.ListBackups());
+        Assert.Equal("other", backup.ServerUniqueName);
+        Assert.NotNull(settings.GetSettings().World.LastBackupUtc);
+    }
+
     [Fact]
     public async Task WorldBackupReservationBlocksStartsAndRestores()
     {
@@ -275,6 +348,7 @@ public sealed class WorldBackupTests : IDisposable
             var id = queue.QueueWorldBackup("test", WorldBackupAction.SaveAndBackUp);
             var save = await commands.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
             Assert.False(completed.Task.IsCompleted);
+            await WriteSnapshot(servers.GetServer("test")!.GetWorldSavePath(), "fresh", "fresh save");
             CompleteSave(save);
             var result = await completed.Task.WaitAsync(TimeSpan.FromSeconds(5));
             Assert.Equal(id, result.Id);

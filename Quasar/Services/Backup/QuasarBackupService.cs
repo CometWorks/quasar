@@ -197,6 +197,11 @@ public sealed class QuasarBackupService
         var source = action == WorldBackupAction.StopAndBackUp
             ? worldPath
             : ResolveWorldSnapshotSource(worldPath, requireCurrentSave: action == WorldBackupAction.SaveAndBackUp);
+        // Without a game-made snapshot the source is the world folder itself, which a running
+        // server saves into and a starting one rewrites. The slot is held, so no start can be
+        // claimed from here on; one claimed before shows here as an active server (SE-2357).
+        if (action != WorldBackupAction.StopAndBackUp && source == worldPath && _supervisor.IsServerProcessActive(uniqueName))
+            throw new LiveWorldBackupRefusedException(definition.DisplayName);
         return await WriteBackupFileAsync(
             BuildFileName(timestamp, automatic, QuasarBackupKind.World, definition.UniqueName),
             archive => BuildWorldArchive(archive, definition, timestamp, source, cancellationToken),
@@ -1233,3 +1238,11 @@ public sealed class QuasarBackupService
         }
     }
 }
+
+/// <summary>
+/// A world backup that would have to read the world folder of a running or starting server.
+/// </summary>
+public sealed class LiveWorldBackupRefusedException(string serverName) : InvalidOperationException(
+    $"Server '{serverName}' is running and its world has no Backup snapshot from the game to archive, " +
+    "so the live world folder could change while it is read. No backup was created. " +
+    "Use Stop and back up, back it up while it is stopped, or set Max Backup Saves above 0 in its configuration profile.");

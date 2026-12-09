@@ -22,7 +22,6 @@ CONSTANTS
     OtherServerRuns,    \* another server runs from the shared Dedicated Server install
     FixDeferredRestart, \* SE-2355: a restart deferred by the gate is retried
     FixRestartKeepsGoal,\* SE-2356: an automatic restart does not write the goal
-    FixBackupQuiet,     \* SE-2357: no archive of the live world folder of an active server
     FixRestoreMarker,   \* SE-2358: an interrupted restore is remembered and blocks the start
     FixLaunchIntent,    \* SE-2359: no Quasar crash between a launch and its saved pid
     FixUpdateGate,      \* SE-2360: no launch-time update while another server runs
@@ -354,10 +353,12 @@ ClearErrorStatus ==
 NewBackup == qUp /\ backups < MaxBackups /\ GateFree /\ backups' = backups + 1
 BkCntRest == <<ops, qCrashes, procCrashes, drops, autoRestarts, restores>>
 
-\* LatestSave (automatic rules, stopped servers) and SaveAndBackUp: ResolveWorldSnapshotSource
+\* LatestSave (automatic rules, stopped servers) and SaveAndBackUp: ResolveWorldSnapshotSource.
+\* Without a snapshot the slot is claimed and IsServerProcessActive re-checked; an active
+\* server fails the job (LiveWorldBackupRefusedException), which is no step here.
 BackupLatest ==
     /\ NewBackup
-    /\ HasSnapshot \/ ~FixBackupQuiet \/ (~ServerActive /\ ~startInProgress)
+    /\ HasSnapshot \/ ~ServerActive
     /\ gate' = IF HasSnapshot THEN "bkSnap" ELSE "bkLive"
     /\ UNCHANGED <<dur, os, sup, rst, agt, hist, BkCntRest, qUp, persistDue>>
 
