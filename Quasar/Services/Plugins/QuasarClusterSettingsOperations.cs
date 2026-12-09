@@ -57,6 +57,24 @@ internal static partial class QuasarClusterDetailOperations
             await profiles.UpsertAsync(profile, token);
             return true;
         }, Change with { Description = "Applies the selected cluster settings defaults." });
+        // SE-2198: regions of a multi-region cluster.
+        services.AddQuasarRead<ClusterPanelRequest>(Plugin, "cluster.regions", Query, async (caller, input, token) =>
+            JsonRead(await caller.Services.GetRequiredService<ClusterRegionService>().GetViewAsync(Cluster(caller, input.UniqueName), token)),
+            Read with { Description = "Returns players, relays, link latency and alerts per region of the selected cluster." });
+        services.AddQuasarOperation<ClusterPanelRequest, ClusterRelayActionResult>(Plugin, "cluster.regions.relay", Manage, async (caller, input, token) =>
+        {
+            var cluster = Cluster(caller, input.UniqueName);
+            try
+            {
+                var status = await caller.Services.GetRequiredService<ClusterRegionService>().RunActionAsync(cluster, input.Arguments<ClusterRelayAction>(), token);
+                return new(true, null, status?.Observed.ToString() ?? "unchanged");
+            }
+            catch (ClusterRelayConfirmationException error) { return new(false, error.Clients, error.Message); }
+            catch (Exception error) when (error is KeyNotFoundException or ArgumentException or InvalidOperationException or ClusterHostException)
+            { throw new QuasarOperationException(409, error.Message); }
+        }, Change with { Description = "Starts, stops or restarts one region relay of the selected cluster." });
+        RegisterStage("cluster.settings.regions", "Stages the region layout of the selected cluster.", (s, id, i, actor, t) =>
+            s.StageRegionsAsync(id, i.Data is null or "null" ? null : i.Arguments<ClusterRegionPlan>(), actor, t));
         RegisterStage("cluster.settings.profile", "Changes the configuration profile for the selected cluster.", (s, id, i, actor, t) => s.StageProfileSelectionAsync(id, i.Arguments<string>(), actor, t));
         RegisterStage("cluster.settings.spares", "Updates the cluster's spare node settings.", (s, id, i, actor, t) => s.StageHotSparesAsync(id, i.Arguments<int>(), actor, t));
         RegisterStage("cluster.settings.nodes", "Changes node assignments for the selected cluster.", (s, id, i, actor, t) =>
