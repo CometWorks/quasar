@@ -99,7 +99,8 @@ if [[ -f "$UPDATER_PATH" ]]; then
     rm -f -- "$UPDATER_PATH"
 fi
 if [[ "$INSTALL_MODE" == "system" ]]; then
-    rm -f -- "/etc/quasar/$SERVICE_NAME.json" "/etc/polkit-1/rules.d/60-quasar-$SERVICE_NAME.rules"
+    rm -f -- "/etc/quasar/$SERVICE_NAME.json" "/etc/polkit-1/rules.d/60-quasar-$SERVICE_NAME.rules" \
+        "/etc/needrestart/conf.d/50-quasar-$SERVICE_NAME.conf"
 fi
 CLUSTERS_UNIT="${SERVICE_NAME}-clusters.service"
 CLUSTERS_PATH="$(dirname "$SERVICE_PATH")/$CLUSTERS_UNIT"
