@@ -70,14 +70,17 @@ public class DiscordMessenger(DiscordBot? bot)
     }
 
     /// <summary>Sends <paramref name="text"/> in a code block, or as a text file when it doesn't fit in one message,
-    /// so a long log costs one call. False when the channel isn't a cached message channel or the text is empty.</summary>
-    public Task<bool> SendLogAsync(ulong channelId, string text, string fileName, CancellationToken token)
+    /// so a long log costs one call. <paramref name="source"/> names the server or cluster node the lines come from,
+    /// so a channel shared by several targets shows whose log it is. False when the channel isn't a cached message
+    /// channel or the text is empty.</summary>
+    public Task<bool> SendLogAsync(ulong channelId, string text, string fileName, CancellationToken token, string? source = null)
     {
         if (string.IsNullOrWhiteSpace(text)) return Task.FromResult(false);
-        var block = $"```\n{EscapeCodeBlock(text)}\n```";
-        return SendAsync(channelId, block.Length <= FileThreshold
-            ? Text(block)
-            : new MessageBuilder().AddFile(fileName, Encoding.UTF8.GetBytes(text)).WithNoMentions(), token);
+        var title = string.IsNullOrWhiteSpace(source) ? "" : $"Log from **{Escape(source)}**";
+        var block = (title.Length == 0 ? "" : title + "\n") + $"```\n{EscapeCodeBlock(text)}\n```";
+        if (block.Length <= FileThreshold) return SendAsync(channelId, Text(block), token);
+        var file = new MessageBuilder().AddFile(fileName, Encoding.UTF8.GetBytes(text)).WithNoMentions();
+        return SendAsync(channelId, title.Length == 0 ? file : file.WithContent(title), token);
     }
 
     protected virtual Task PostAsync(ulong channelId, MessageBuilder message, CancellationToken token) =>
