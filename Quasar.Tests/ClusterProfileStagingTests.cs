@@ -94,6 +94,21 @@ public sealed class ClusterProfileStagingTests
         Assert.Equal("p", StagedProfile(context));
     }
 
+    [Theory]
+    [InlineData(true, false, true)]
+    [InlineData(null, false, true)]
+    [InlineData(false, false, false)]
+    [InlineData(true, true, false)]
+    public void TheProfilePanelOpensWhenTheProfileNeedsStaging(bool? changed, bool staged, bool open)
+    {
+        using var context = new QuasarBunitContext();
+        var panel = Render(context, State(changed, staged));
+        // Like Mod and plugin updates, the profile has an expansion panel of its own, outside Maintenance.
+        var disclosure = panel.FindAll("details").Single(d => d.QuerySelector("summary")?.TextContent.Trim() == "Configuration profile");
+        Assert.Equal(open, disclosure.HasAttribute("open"));
+        Assert.Null(disclosure.Closest("section.quasar-panel"));
+    }
+
     [Fact]
     public void ProfileStagingNeedsConfigEditing()
     {

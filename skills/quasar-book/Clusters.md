@@ -60,7 +60,7 @@ The cluster page is `/clusters/<Cluster ID>`. It opens on **Overview** and group
 | Overview | Status, Capacity, Players, Crash recovery readiness and a live map of Gateway, game nodes, hot spares and World Authority. Service addresses and expandable world/configuration/runtime details, including the last failed Gateway output. |
 | Nodes | Slots, registered nodes and performance. The **Drain** action, plugin statistics and recent plugin logs. |
 | Events | Cluster Registry event history, with sequence, time, actor and target. |
-| Maintenance | Deployed/latest versions, **Mod and plugin updates** (with an active deployment), release staging, pending updates, **Backups**, **Recovery**, **Convert to a standalone server**, **Advanced deployment tools**. |
+| Maintenance | Deployed/latest versions, **Mod and plugin updates** (with an active deployment), **Configuration profile** (with an active deployment and configuration editing), release staging, pending updates, **Backups**, **Recovery**, **Convert to a standalone server**, **Advanced deployment tools**. |
 | Settings | Server name, profile, hot spares, regular nodes, shutdown grace period, advanced controls and cluster removal. A link points to the cluster on the **Plugins** page for plugin configuration. Existing confirmations and permissions still apply. |
 
 Live and historical cluster players appear in the top-level [Players page](Monitoring.md#players), grouped under one server per cluster. Node moves do not create duplicate player entries. Kick, Ban and Unban apply to the cluster through the Gateway.
@@ -313,6 +313,8 @@ The same staging without the web UI is `POST /api/v1/clusters/{name}/plugin-conf
 With one host machine, Quasar sets the plugin shared directory (`PluginStorage.GetSharedDirectory`) to `<run root>/plugin-shared` on that Host, and Host backups include it. With several host machines Quasar leaves it unset. A multi-host cluster needs a filesystem mounted at the same path on every Host and an imported deployment specification with `sharedStorageRoot`; Quasar does not create that mount and does not back it up.
 
 ## Mods and content updates
+
+The **Configuration profile** panel under **Maintenance**, below **Mod and plugin updates**, chooses and stages the cluster's profile (the same **Configuration profile** and **Stage profile changes** as above). Like **Mod and plugin updates**, it is collapsible and opens by itself when the profile changed since the running deployment and isn't staged, when Quasar has no record of the deployed profile, or when the profile lacks the default plugins.
 
 The **Mod and plugin updates** panel under **Maintenance** on the cluster page tracks changes after deployment:
 
