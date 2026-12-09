@@ -26,8 +26,6 @@ CONSTANTS
     MaxManual,          \* Host actions outside Quasar: stop-clusters, gateway apply On
     MaxSwaps,           \* Gateway swaps onto the candidate bundle and back (SE-2104)
     FixKeepEvidence,    \* SE-2368: Start then Stop before the Host apply keeps the evidence
-    FixRelayStop,       \* SE-2369: a stop completes only with the region relays stopped
-    FixRelayGate,       \* SE-2369: an operator relay start checks goal and journal when it lands
     FixSwapAdopt,       \* SE-2420: the reconciler records a swap that Quasar did not see end
     FixSwapStart,       \* SE-2421: a new start generation starts from the active bundle
     FixStandbyGiveUp    \* SE-2422: a parked standby ends when no Gateway answers it
@@ -413,12 +411,13 @@ RcRelayOff ==
                    gwPid, nextPid, gwRev, gopLive, nUp, nRev, reg, cut, hist, cnt>>
     /\ UNCHANGED <<hSpec, hCand, sbUp, gsw>>
 
-\* EnsureRelaysAsync(off) inside a pass: the relay is stopped when its Host answers. A Host that
-\* does not answer is logged and the pass goes on; with FixRelayStop the pass waits for it.
+\* EnsureRelaysAsync(off) inside a pass: the relay is stopped when its Host answers. Before the
+\* evidence (strict) a Host that does not answer holds the pass: the cluster stays Converging with
+\* region_relay_stop_pending (SE-2369). Elsewhere it is logged and the pass goes on.
 RelayReachable == hUp["rg"] /\ ~cut
-RelayOffInPass ==
+RelayOffInPass(strict) ==
     IF Region /\ RelayReachable THEN relGoal' = "Off" /\ relUp' = FALSE
-    ELSE /\ FixRelayStop /\ Region => relGoal = "Off" /\ ~relUp
+    ELSE /\ ~(strict /\ Region)
          /\ UNCHANGED <<relGoal, relUp>>
 
 \* Goal Off over a running cluster: the shutdown request is journaled before it is sent
@@ -464,7 +463,7 @@ RcOpExpire ==
 RcRecordProof ==
     /\ Pass /\ goal = "Off" /\ HRun /\ hGoal = "On" /\ MatchH
     /\ rPhase = "Down" /\ rMarker = "clean"
-    /\ RelayOffInPass
+    /\ RelayOffInPass(TRUE)
     /\ proof' = [lid |-> lid, pid |-> gwPid]
     /\ gate' = "teardown"
     /\ UNCHANGED <<goal, gen, recover, lid, act, actGen, active, pending, upd, updBefore, kept,
@@ -505,7 +504,7 @@ RcCompleteStop ==
     /\ Pass /\ goal = "Off" /\ gwPid = 0 /\ hGoal = "Off" /\ MatchH
     /\ ProofValid /\ hFence # 0 /\ hFence = proof.pid
     /\ op = "Running" \/ ~cleanIdle
-    /\ RelayOffInPass
+    /\ RelayOffInPass(FALSE)
     /\ op' = Settled /\ cleanIdle' = TRUE
     /\ stoppedRunning' = (stoppedRunning \/ relUp' \/ \E h \in Hosts : nUp[h] /\ NodeWaited(h))
     /\ kept' = [gen |-> hGen, pid |-> proof.pid]
@@ -605,8 +604,9 @@ OpRecoverGateway ==
                    killedLive, launchedPending, stoppedRunning, activatedUnclean>>
     /\ UNCHANGED <<gRev, hCand>>
 
-\* Operator relay start (ClusterRegionService.RunActionAsync, SE-2198 branch): refused unless
-\* the goal is On in the snapshot it read. It takes no lifecycle gate, so it lands later.
+\* Operator relay start or restart (ClusterRegionService.RunActionAsync, SE-2198 branch): the API
+\* reads a snapshot first (RelayStartCheck). SE-2369: the action then takes the lifecycle gate and
+\* checks goal On, no pending shutdown and no pending activation on the current record.
 RelayStartCheck ==
     /\ Region /\ qUp /\ goal = "On" /\ ~relIntent
     /\ Left("ops") /\ Use("ops")
@@ -618,7 +618,7 @@ RelayStartApply ==
     /\ Region /\ qUp /\ relIntent
     /\ relIntent' = FALSE
     /\ IF hUp["rg"] /\ ~cut /\ hRev["rg"] = active
-          /\ (FixRelayGate => goal = "On" /\ ~PendingShutdown /\ gate = "free" /\ pending = 0)
+          /\ goal = "On" /\ ~PendingShutdown /\ gate = "free" /\ pending = 0
        THEN /\ relGoal' = "On"
             /\ launchedPending' = (launchedPending \/ goal = "Off" \/ PendingShutdown)
        ELSE UNCHANGED <<relGoal, launchedPending>>
