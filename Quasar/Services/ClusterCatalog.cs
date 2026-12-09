@@ -574,8 +574,9 @@ public sealed class ClusterCatalog : IDisposable
             cluster.DependencyManifestSha256 = null;
             cluster.PreparedDeployment = null;
             cluster.PreparedForSelectedRelease = false;
-            cluster.PreparedProfile = null;
-            cluster.StagedRevision = null;
+            // A staged profile and the other staged changes stay staged: the next preparation builds on them and stages
+            // the profile again on the new release, so a release and a profile update go out together. Discarding them
+            // (SE-845) left plugins exported for the staged profile next to the active profile's settings and mods.
             Normalize(cluster);
             // UpdatedAtUtc participates in lifecycle request identity. Package staging must not change it.
             await SaveAsync(cluster, cancellationToken);

@@ -1065,7 +1065,7 @@ internal static class ClusterApi
         if (!context.User.CanQueryCluster(uniqueName))
             return Error(403, "cluster_forbidden", "The credential cannot access this cluster.");
         try { return AcceptedOperation(uniqueName, context, await preparation.StageLatestReleaseAsync(uniqueName,
-            context.User.Identity?.Name ?? "anonymous", token, allowQueuedContent: true)); }
+            context.User.Identity?.Name ?? "anonymous", token, mayEditConfigs: true)); }
         catch (KeyNotFoundException) { return Error(404, "unknown_cluster", "Cluster was not found."); }
         catch (ClusterOperationConflictException error) { return Error(error.StatusCode, error.Code, error.Message); }
         catch (Exception error) when (error is ClusterPackageException or HttpRequestException)

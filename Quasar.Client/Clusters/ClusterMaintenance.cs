@@ -14,4 +14,5 @@ public sealed record ClusterMaintenance(string? ActiveRevision, bool Latest, str
     bool Stopped, bool HasGateway, bool CleanStop, bool PendingActivation, bool RollbackAvailable,
     bool MayEditConfigs, MaintenanceContent[]? Queued, MaintenanceUpdate? Update, MaintenanceBackup[] Backups, MaintenanceJob? Job,
     bool LatestSelected = false, bool? ProfileChanged = null, bool ProfileStaged = false,
-    ClusterProfileChoice[]? Profiles = null, string? PendingProfile = null);
+    ClusterProfileChoice[]? Profiles = null, string? PendingProfile = null,
+    string? StagedRelease = null, string? StagedProfile = null, bool StagedProfileStale = false);

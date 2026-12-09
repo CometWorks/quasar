@@ -84,7 +84,7 @@
                 <h2 class="quasar-text quasar-type-h6">Release update</h2>
                 <p class="quasar-text quasar-type-body1">Latest release: @(Current.LatestVersion ?? "Unknown")</p>
                 <QuasarButton OnClick="PrepareLatestUpdateAsync" Tone="QuasarTone.Primary" Disabled="@(_busy || UpdateLocked || !Current.HasPreparation)" StartIcon="@QuasarIcons.SystemUpdateAlt">Stage latest release</QuasarButton>
-                <span class="quasar-text quasar-type-caption">Quasar stages the release and any queued mod or plugin updates together. Unchanged pinned files are reused. The cluster stays online until you apply the combined update.</span>
+                <span class="quasar-text quasar-type-caption">Quasar stages the release together with any staged profile changes and queued mod or plugin updates, in either order: a profile staged before the release is staged again on the new release. Unchanged pinned files are reused. The cluster stays online until you apply the combined update.</span>
                 @if (!Current.HasPreparation)
                 {
                     <span class="quasar-text quasar-type-caption">Complete guided setup first. For externally provisioned clusters, import their preparation once using Advanced deployment tools.</span>
@@ -101,6 +101,18 @@
                         <p class="quasar-text quasar-type-body1">@(Current.Queued is null
                             ? "Deployment prepared on all host machines. Configuration and release changes are ready to apply."
                             : "Release prepared on all host machines. Queued content still needs staging before the combined update can be applied.")</p>
+                        @if (Current.StagedRelease is { } release)
+                        {
+                            <p class="quasar-text quasar-type-body1 cluster-long-value">Cluster release @release</p>
+                        }
+                        @if (Current.StagedProfile is { } profile)
+                        {
+                            <p class="quasar-text quasar-type-body1 cluster-long-value">Configuration profile @profile</p>
+                        }
+                        @if (Current.StagedProfileStale)
+                        {
+                            <QuasarInlineNotice Severity="QuasarSeverity.Warning" Variant="QuasarInlineNoticeVariant.Text">Profile @Current.StagedProfile was edited or deleted after it was staged, so the update cannot be applied. Stage profile changes again; the staged release stays and is staged with it.</QuasarInlineNotice>
+                        }
                     }
                     @if (Current.Queued is { } queued)
                     {
@@ -120,11 +132,11 @@
                     {
                         <QuasarInlineNotice Severity="QuasarSeverity.Warning" Variant="QuasarInlineNoticeVariant.Text">The stopped cluster has no clean shutdown proof. Recover it after its unclean shutdown before applying an update, or apply the update despite the recorded dirty shutdown.</QuasarInlineNotice>
                         <QuasarButton OnClick="StartUpdateDespiteDirtyShutdownAsync" Tone="QuasarTone.Warning"
-                                   Disabled="@(_busy || UpdateLocked || !Current.Prepared || Current.Queued is not null)">Update despite the recorded dirty shutdown</QuasarButton>
+                                   Disabled="@(_busy || UpdateLocked || !Current.Prepared || Current.Queued is not null || Current.StagedProfileStale)">Update despite the recorded dirty shutdown</QuasarButton>
                         <span class="quasar-text quasar-type-caption">Shows what the last shutdown left unsaved and asks to accept it. Quasar then stops the Gateway fenced once every node is proven stopped, backs up the stopped cluster (crash-consistent), activates the update and starts it as a recovery start. The listed parts come back from their newest saves; their unsaved changes are lost. Use it when every stop ends dirty and only the update can fix that.</span>
                     }
                     <QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary" OnClick="StartPreparedUpdateAsync"
-                               Disabled="@(_busy || UpdateLocked || !Current.Prepared || Current.Queued is not null || Current.Stopped && Current.HasGateway && !Current.CleanStop)"
+                               Disabled="@(_busy || UpdateLocked || !Current.Prepared || Current.Queued is not null || Current.StagedProfileStale || Current.Stopped && Current.HasGateway && !Current.CleanStop)"
                                StartIcon="@QuasarIcons.SystemUpdateAlt">Apply pending update</QuasarButton>
                     <span class="quasar-text quasar-type-caption">Applying stops the entire cluster, captures a verified backup for profile changes, activates the staged deployment on every host machine, and restarts it. Plan for full downtime. A cluster that is already stopped stays stopped; it runs the new deployment when you start it.</span>
                 </div>
@@ -261,6 +273,7 @@ else if (_readError is not null)
     private static bool ProfileNeedsAction(ClusterMaintenance state) =>
         string.IsNullOrEmpty(state.ConfigProfile)
         || state.ProfileChanged != false && !state.ProfileStaged
+        || state.StagedProfileStale
         || (state.Profiles ?? []).Any(p => p.ConfigProfileId == state.ConfigProfile && p.MissingDefaults.Length > 0);
     private Guid RestoreSnapshotId
     {
