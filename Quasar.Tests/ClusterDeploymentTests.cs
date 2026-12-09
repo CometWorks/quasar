@@ -843,6 +843,45 @@ public sealed class ClusterDeploymentTests : IDisposable
         await recovered.SetGoalStateAsync("demo", DedicatedServerGoalState.On);
     }
 
+    // SE-2370: the evidence is written before the fenced stop. A Gateway that dies before that stop is respawned by its
+    // Host; in the gap no process runs, so the Host's preview passes and the respawn then refuses the activation for
+    // good. The activation also needs the Gateway's Host to show the stop the evidence names.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ActivationNeedsTheHostToShowTheStopTheEvidenceNames(bool stopped)
+    {
+        using var catalog = Catalog();
+        var handler = new Handler(credential);
+        var service = Service(catalog, handler);
+        await service.ActivateAsync("demo", Request(), "first", "test", default);
+        await catalog.SetGoalStateAsync("demo", DedicatedServerGoalState.On);
+        var off = await catalog.SetGoalStateAsync("demo", DedicatedServerGoalState.Off);
+        var fence = new GatewayStopFence(123, DateTimeOffset.UnixEpoch);
+        await catalog.RecordShutdownProofAsync(off, new(off.GetLifecycleId(), DateTimeOffset.UnixEpoch, fence), default);
+        Assert.True(catalog.GetCluster("demo")!.IsProvenStopped());
+        var gateway = catalog.GetCluster("demo")!.Gateway!;
+        handler.GatewayView = new("demo", stopped ? GatewayGoal.Off : GatewayGoal.On,
+            stopped ? GatewayObservedState.Missing : GatewayObservedState.Failed, gateway.BundleManifestSha256,
+            gateway.ConfigRevision, gateway.Ports, gateway.RunRoot, null, null, stopped ? null : "exited with code 1",
+            stopped ? fence : null, gateway.StartGeneration);
+
+        handler.Revision = "second";
+        handler.Applied.Clear();
+        Task<ClusterOperation> Activate() =>
+            service.ActivateAsync("demo", Next("revision", "second", 'a', 'b'), "second", "test", default);
+
+        if (stopped)
+            Assert.Equal(ClusterOperationState.Succeeded, (await Activate()).State);
+        else
+            Assert.Contains("does not show the Gateway stopped",
+                (await Assert.ThrowsAsync<InvalidOperationException>(Activate)).Message);
+        var cluster = catalog.GetCluster("demo")!;
+        Assert.Equal(stopped ? "second" : "revision", cluster.ActiveDeployment!.Revision);
+        Assert.Null(cluster.PendingDeploymentHash);
+        Assert.Equal(stopped ? ["one", "two"] : [], handler.Applied);
+    }
+
     [Fact]
     public async Task ActivationIsProvenStoppedUntilTheGatewayFirstStarts()
     {
@@ -1938,6 +1977,7 @@ public sealed class ClusterDeploymentTests : IDisposable
         private readonly DateTimeOffset launched = DateTimeOffset.UtcNow;
         internal Guid StartGeneration = Guid.NewGuid();
         internal bool GatewayStopped; // GET reports the Gateway Off and Missing, as after a fresh activation
+        internal GatewayStatus? GatewayView; // GET reports this Gateway on host one
         internal string Revision = "revision";
         internal string? Deletion;
         internal HostNodeFailure[]? NodeFailures;
@@ -2014,6 +2054,8 @@ public sealed class ClusterDeploymentTests : IDisposable
                     spec.BundleManifestSha256, spec.ConfigRevision, spec.Ports, spec.RunRoot, null, null, null,
                     spec.StopFence, spec.StartGeneration);
             }
+            else if (request.Method == HttpMethod.Get && GatewayView is not null)
+                data = new HostStatus(host, host, [], host == "one" ? [GatewayView] : [], true);
             else if (request.Method == HttpMethod.Get && Recovery)
                 data = new HostStatus(host, host, [], [new("demo", GatewayGoal.On, GatewayObservedState.Running,
                     active[host], Revision, [29416], "/runs/one/gateway", 123, launched, null, StartGeneration: StartGeneration)], true);
