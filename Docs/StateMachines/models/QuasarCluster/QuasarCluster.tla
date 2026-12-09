@@ -651,21 +651,26 @@ UpdBegin ==
     /\ UNCHANGED <<gRev, sw, swTo, hSpec, hCand, sbUp, gsw, rGw>>
 
 AllPreview == \A h \in Hosts : hUp[h] /\ Reach(h) /\ HostStopped(h)
+\* SE-2370: the Gateway's Host shows the stop the evidence names (HostShowsProvenStop): goal Off,
+\* no process, the spec, and the evidence's completed fence (none after an activation)
+HostShowsStop == /\ hGoal = "Off" /\ gwPid = 0 /\ MatchH
+                 /\ IF hFence = 0 THEN ActValid ELSE ProofValid /\ proof.pid = hFence
 
 \* Stopping: waits for the proof, then the offline dry run on every Host.
 UpdStopped ==
-    /\ qUp /\ gate = "free" /\ upd = "Stopping" /\ Proven /\ AllPreview
+    /\ qUp /\ gate = "free" /\ upd = "Stopping" /\ Proven /\ AllPreview /\ HostShowsStop
     /\ upd' = "Activating"
     /\ UNCHANGED <<goal, gen, recover, lid, proof, act, actGen, active, pending, updBefore, kept,
                    nextGen,
                    jrn, qm, hst, prc, reg, cut, hist, cnt>>
     /\ UNCHANGED <<gRev>>
 
-\* ActivateCoreAsync: goal Off, no pending shutdown, proven stopped, every Host previewed; then
-\* the pending hash is recorded. A resumed activation finds its pending hash and goes on.
+\* ActivateCoreAsync: goal Off, no pending shutdown, proven stopped, the Gateway's Host shows that
+\* stop, every Host previewed; then the pending hash is recorded. A resumed activation finds its
+\* pending hash and goes on.
 UpdActivate ==
     /\ qUp /\ gate = "free" /\ upd = "Activating" /\ goal = "Off" /\ ~PendingShutdown
-    /\ \/ pending = 0 /\ Proven /\ AllPreview /\ pending' = active + 1
+    /\ \/ pending = 0 /\ Proven /\ AllPreview /\ HostShowsStop /\ pending' = active + 1
        \/ pending # 0 /\ UNCHANGED pending
     /\ gate' = "activating"
     /\ UNCHANGED <<goal, gen, recover, lid, proof, act, actGen, active, upd, updBefore, kept,
@@ -1091,6 +1096,8 @@ OffConverges ==
     (goal = "Off" /\ upd = "none") ~> (Stopped \/ goal = "On" \/ upd # "none" \/ NeedsRecovery)
 
 \* L3. An update ends: the new revision is active and the goal is what it was before.
+\* A stalled activation is left only to a manual Host action that starts the Gateway while it
+\* runs (FixedLiveFailures.cfg); Quasar's own steps no longer get there (S9, SE-2370).
 UpdateEnds == (upd # "none") ~> (upd = "none" \/ NeedsRecovery \/ OutsideDown \/ Stalled)
 
 \* L4. Non-dependency: with Quasar gone for good, a cluster that is wanted on its Host comes

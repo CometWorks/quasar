@@ -5,7 +5,7 @@ FixedManual.cfg              QuasarCluster.tla pass                             
 FixedLive.cfg                QuasarCluster.tla pass                               ci
 FixedLiveFailures.cfg        QuasarCluster.tla pass                               ci
 NoQuasar.cfg                 QuasarCluster.tla pass                               ci
-MainActivationStalled.cfg    QuasarCluster.tla violates:NoStalledActivation       ci
+MainActivationStalled.cfg    QuasarCluster.tla pass                               ci
 RegionMain.cfg               QuasarCluster.tla pass                               ci
 RegionRelayLeft.cfg          QuasarCluster.tla violates:StoppedMeansStopped       ci
 RegionRelayStart.cfg         QuasarCluster.tla violates:NoLaunchWhilePending      ci
