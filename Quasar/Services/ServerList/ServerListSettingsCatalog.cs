@@ -54,6 +54,7 @@ public sealed class ServerListSettingsCatalog
         {
             entry.Name = entry.Name.Trim();
             entry.PublicHost = entry.PublicHost.Trim();
+            entry.SplitJoinAddress();
         }
         saved.Validate(allowEmpty: true);
         await _writeGate.WaitAsync(token);
