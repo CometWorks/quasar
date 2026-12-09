@@ -272,6 +272,13 @@ confirmations as the card buttons. See [Cluster Lifecycle](ClusterLifecycle.md#t
   debounce after every change, and immediately after launching a process, so
   a Quasar crash right after a start still leaves the new PID on disk for
   adoption. Writes are serialized and each takes a fresh snapshot.
+- The launch itself is written before the process starts (`LaunchingSinceUtc`)
+  and cleared with the PID. If Quasar dies in between, the next worker finds a
+  launch without a PID: it starts nothing for `OrphanWatchSeconds` (at least the
+  startup hard limit), counts the server as active for restores and imports,
+  and adopts the process whose Quasar.Agent says hello for that server. The stop
+  watch sends save and stop only to an agent whose hello names the process
+  being stopped (SE-2359).
 
 ---
 

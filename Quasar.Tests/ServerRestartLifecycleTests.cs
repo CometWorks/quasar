@@ -84,4 +84,46 @@ public sealed class ServerRestartLifecycleTests
         Assert.Equal(DedicatedServerProcessState.Starting, server.Snapshot().State);
         Assert.True(server.Supervisor.IsServerProcessActive("live"));
     }, definition => definition.RestartOnCrash = false);
+
+    // SE-2359: Quasar died after launching the server and before saving its pid. The next
+    // worker found no process to adopt and started a second copy on the same world and port.
+    [Fact]
+    public Task ProcessLaunchedBeforeQuasarDiedIsAdoptedNotStartedAgain() => RunningServer.Run(async server =>
+    {
+        server.Definition.WorldSaveName = string.Empty;
+        await server.ReconcileAsync();
+        Assert.NotEqual(StartAttempted, server.Snapshot().LastMessage);
+        Assert.Null(server.Get("Process"));
+
+        server.ConnectAgent(server.Child.Id);
+        await server.ReconcileAsync();
+
+        Assert.Equal(server.Child.Id, server.Get("ProcessId"));
+        Assert.Equal(DedicatedServerProcessState.Starting, server.Snapshot().State);
+    }, pidSaved: false);
+
+    // SE-2359: with no agent within the window there is no such process to wait for.
+    [Fact]
+    public Task WithoutAnAgentTheStartWaitsOnlyForTheWindow() => RunningServer.Run(async server =>
+    {
+        server.Definition.WorldSaveName = string.Empty;
+        server.Set("OrphanWatchUntilUtc", DateTimeOffset.UtcNow.AddSeconds(-1));
+
+        await server.ReconcileAsync();
+
+        Assert.Equal(StartAttempted, server.Snapshot().LastMessage);
+    }, pidSaved: false);
+
+    // SE-2359: the stop watch sent save and stop to whatever agent held the server's
+    // connection, which could be another process of the server than the one being stopped.
+    [Fact]
+    public Task StopGoesOnlyToTheAgentOfTheProcessBeingStopped() => RunningServer.Run(async server =>
+    {
+        var foreign = server.ConnectAgent(server.Child.Id + 100_000);
+        await server.Supervisor.StopServerAsync("live", TimeSpan.FromSeconds(2));
+        lock (foreign) Assert.Empty(foreign);
+
+        var own = server.ConnectAgent(server.Child.Id);
+        await RunningServer.WaitUntilAsync(() => { lock (own) return own.Count > 0; });
+    }, definition => definition.AutoRestartOnUnhealthy = false);
 }

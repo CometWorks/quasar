@@ -2,6 +2,7 @@ using System.Collections;
 using System.Diagnostics;
 using System.Reflection;
 using System.Text.Json;
+using Magnetar.Protocol.Model;
 using Magnetar.Protocol.Runtime;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -20,17 +21,22 @@ internal sealed record RunningServer(
     DedicatedServerSupervisor Supervisor,
     DedicatedServerCatalog Catalog,
     ServerRestoreCoordinator Coordinator,
+    AgentRegistry Registry,
     Process Child,
     RunningServer.StoppingLifetime Lifetime)
 {
-    public static async Task Run(Func<RunningServer, Task> test, Action<DedicatedServerDefinition>? configure = null)
+    /// <param name="pidSaved">False: Quasar died after launching the process and before saving its pid.</param>
+    public static async Task Run(
+        Func<RunningServer, Task> test,
+        Action<DedicatedServerDefinition>? configure = null,
+        bool pidSaved = true)
     {
         if (!OperatingSystem.IsLinux()) return;
         string root = Path.Combine(Path.GetTempPath(), "recovery-policy-" + Guid.NewGuid().ToString("N"));
         var cache = typeof(MagnetarPaths).GetField("_cachedQuasarDirectory", BindingFlags.NonPublic | BindingFlags.Static)!;
         object? oldRoot = cache.GetValue(null);
         cache.SetValue(null, root);
-        Process? adoptedProcess = null;
+        RunningServer? server = null;
         using var child = Process.Start(new ProcessStartInfo("sleep", "60") { UseShellExecute = false })!;
         using var lifetime = new StoppingLifetime();
         try
@@ -45,30 +51,35 @@ internal sealed record RunningServer(
             await catalog.UpsertAsync(definition);
             string path = MagnetarPaths.GetQuasarSupervisorStatePath();
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            await File.WriteAllTextAsync(path, JsonSerializer.Serialize(new
-            {
-                servers = new[] { new { uniqueName = "live", processId = child.Id,
-                    state = (int)DedicatedServerProcessState.Running, startedAtUtc = DateTimeOffset.UtcNow.AddHours(-2) } },
-            }));
+            object saved = pidSaved
+                ? new { uniqueName = "live", processId = child.Id,
+                    state = (int)DedicatedServerProcessState.Running, startedAtUtc = DateTimeOffset.UtcNow.AddHours(-2) }
+                : new { uniqueName = "live", state = (int)DedicatedServerProcessState.Starting,
+                    launchingSinceUtc = DateTimeOffset.UtcNow.AddSeconds(-5) };
+            await File.WriteAllTextAsync(path, JsonSerializer.Serialize(new { servers = new[] { saved } }));
             var coordinator = new ServerRestoreCoordinator();
             var options = new WebServiceOptions();
             var preparer = new DedicatedServerRuntimePreparer(NullLogger<DedicatedServerRuntimePreparer>.Instance,
                 options, null!, null!, null!, null!, null!, null!);
-            using var supervisor = new DedicatedServerSupervisor(catalog, new(null!, null!, null!, null!),
+            var registry = new AgentRegistry(null!, null!, null!, null!);
+            using var supervisor = new DedicatedServerSupervisor(catalog, registry,
                 preparer, null!, null!, options, coordinator,
                 NullLogger<DedicatedServerSupervisor>.Instance, lifetime: lifetime);
-            var server = new RunningServer(supervisor, catalog, coordinator, child, lifetime);
+            server = new RunningServer(supervisor, catalog, coordinator, registry, child, lifetime);
             server.Invoke("SyncDefinitions");
             server.Invoke("RestorePersistedRuntimeState");
-            adoptedProcess = (Process)server.Get("Process")!;
-            // A running server whose agent had been online: past adoption, no startup watch.
-            server.Set("AwaitingAdoptedAgent", false);
-            server.Set("AgentWatchSinceUtc", null);
+            if (pidSaved)
+            {
+                // A running server whose agent had been online: past adoption, no startup watch.
+                server.Set("AwaitingAdoptedAgent", false);
+                server.Set("AgentWatchSinceUtc", null);
+            }
             await test(server);
         }
         finally
         {
-            if (adoptedProcess is not null) adoptedProcess.EnableRaisingEvents = false;
+            // The exit handler must not run after the supervisor is gone.
+            if (server?.Get("Process") is Process adopted) adopted.EnableRaisingEvents = false;
             if (!child.HasExited) child.Kill();
             await child.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
             cache.SetValue(null, oldRoot);
@@ -98,6 +109,22 @@ internal sealed record RunningServer(
     public Task RestartAsync(DedicatedServerRestartCause cause) =>
         ((Task)Invoke("RestartServerAsync", "live", cause, "test", CancellationToken.None)!)
             .WaitAsync(TimeSpan.FromSeconds(60));
+
+    /// <summary>An agent says hello for "live" from the given process; returns what it is sent.</summary>
+    public List<object> ConnectAgent(int processId)
+    {
+        var sent = new List<object>();
+        Assert.True(Registry.TryUpsertHello(
+            new AgentHello { AgentId = "live:" + processId, UniqueName = "live", ProcessId = processId },
+            "connection-" + processId,
+            (message, _) =>
+            {
+                lock (sent) sent.Add(message);
+                return Task.CompletedTask;
+            },
+            DateTimeOffset.MaxValue));
+        return sent;
+    }
 
     /// <summary>What StartServerAsync's locked block does: a start in launch preparation.</summary>
     public CancellationTokenSource ClaimStart(DedicatedServerProcessState state)
