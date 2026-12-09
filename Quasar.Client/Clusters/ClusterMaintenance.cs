@@ -12,4 +12,7 @@ public sealed record MaintenanceJob(Guid Id, string Action, string Message, bool
 public sealed record ClusterMaintenance(string? ActiveRevision, bool Latest, string? LatestVersion, bool HasPreparation,
     bool HasSelection, bool HasFrozenDependencies, string? ConfigProfile, string? PreparedActivation, bool Prepared,
     bool Stopped, bool HasGateway, bool CleanStop, bool PendingActivation, bool RollbackAvailable,
-    bool MayEditConfigs, MaintenanceContent[]? Queued, MaintenanceUpdate? Update, MaintenanceBackup[] Backups, MaintenanceJob? Job);
+    bool MayEditConfigs, MaintenanceContent[]? Queued, MaintenanceUpdate? Update, MaintenanceBackup[] Backups, MaintenanceJob? Job,
+    bool LatestSelected = false, bool? ProfileChanged = null, bool ProfileStaged = false,
+    ClusterProfileChoice[]? Profiles = null, string? PendingProfile = null,
+    string? StagedRelease = null, string? StagedProfile = null, bool StagedProfileStale = false);

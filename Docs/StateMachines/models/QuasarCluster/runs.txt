@@ -1,13 +1,11 @@
 # <configuration> <module> <pass|violates:Property> <ci|manual>     (see ../README.md)
 Main.cfg                     QuasarCluster.tla pass                               ci
-MainEvidenceLost.cfg         QuasarCluster.tla violates:EvidenceKept              ci
 Fixed.cfg                    QuasarCluster.tla pass                               ci
 FixedManual.cfg              QuasarCluster.tla pass                               ci
-MainOffStuck.cfg             QuasarCluster.tla violates:OffConverges              ci
 FixedLive.cfg                QuasarCluster.tla pass                               ci
 FixedLiveFailures.cfg        QuasarCluster.tla pass                               ci
 NoQuasar.cfg                 QuasarCluster.tla pass                               ci
-MainActivationStalled.cfg    QuasarCluster.tla violates:NoStalledActivation       ci
+MainActivationStalled.cfg    QuasarCluster.tla pass                               ci
 RegionMain.cfg               QuasarCluster.tla pass                               ci
 RegionRelayLeft.cfg          QuasarCluster.tla pass                               ci
 RegionRelayStart.cfg         QuasarCluster.tla pass                               ci
@@ -17,6 +15,8 @@ RegionNoQuasar.cfg           QuasarCluster.tla pass                             
 RegionMainLive.cfg           QuasarCluster.tla pass                               ci
 SwapMain.cfg                 QuasarCluster.tla pass                               ci
 MainSwapRestart.cfg          QuasarCluster.tla pass                               ci
+MainEvidenceLost.cfg         QuasarCluster.tla pass                               ci
+MainOffStuck.cfg             QuasarCluster.tla pass                               ci
 MainSwapLost.cfg             QuasarCluster.tla pass                               ci
 MainStandbyLeft.cfg          QuasarCluster.tla violates:StandbyEnds               ci
 SwapFixed.cfg                QuasarCluster.tla pass                               ci

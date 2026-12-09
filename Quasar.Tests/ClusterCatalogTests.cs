@@ -207,10 +207,10 @@ public sealed class ClusterCatalogTests : IDisposable
         Assert.Null(activated.StagedRevision);
     }
 
-    // SE-822: a dependency selection keeps Quasar's staging as the next base. A new preparation, a package
-    // selection or an activation end it.
+    // SE-822: a dependency selection keeps Quasar's staging as the next base, and so does a package selection, so a
+    // release staged after a profile carries it. A new preparation or an activation end it.
     [Fact]
-    public async Task StagedRevisionOutlivesOnlyADependencySelection()
+    public async Task StagedRevisionOutlivesADependencyAndAPackageSelection()
     {
         var selection = new ClusterPackageSelection(1, "1.0.3", new string('a', 64), new string('b', 40), "select");
         Directory.CreateDirectory(Path.Combine(_directory, "demo"));
@@ -242,7 +242,7 @@ public sealed class ClusterCatalogTests : IDisposable
         await StageAsync("staged");
         await catalog.SelectPackageAsync("demo", 1, new ClusterPackageInstallation(new("1.0.4", 1, 0, 4, new string('e', 64)),
             new string('f', 40), "/staged", []), "select-2", default);
-        Assert.Null(catalog.GetCluster("demo")!.StagedRevision);
+        Assert.Equal("staged", catalog.GetCluster("demo")!.StagedRevision);
     }
 
     [Fact]

@@ -73,10 +73,76 @@ public sealed class ClusterMaintenanceProgressTests
         Refresh();
         Assert.Contains("Active revision: new", panel.Markup);
         Assert.Contains(restart ? "reached Serving" : "left stopped", panel.Markup);
-        Check(total, 100);
+        // A finished update stays as its status line; no progress bar is left behind.
+        Assert.Contains($"Stage {total} of {total}", panel.Find("[role=status]").TextContent);
+        Assert.Empty(panel.FindAll("progress"));
         update = update with { LastError = "Update abandoned" };
         Refresh();
         Assert.Empty(panel.FindAll("progress"));
         Assert.Contains("Update abandoned", panel.Markup);
+    }
+
+    private static ClusterMaintenance Idle(MaintenanceJob? job = null, MaintenanceUpdate? update = null) =>
+        new("old", false, "0.3.57", true, true, true, null, null, Prepared: true, false, true, false, false, false, false,
+            null, update, [], job);
+
+    private static IRenderedComponent<ClusterDeploymentPanel> Render(QuasarBunitContext context, ClusterMaintenance state)
+    {
+        context.Services.AddScoped<DashboardSdk>();
+        context.JSInterop.Mode = JSRuntimeMode.Loose;
+        context.JSInterop.Setup<ClusterMaintenance>("quasarSdk.readJson",
+            call => Equals(call.Arguments[1], "cluster.maintenance.status")).SetResult(state);
+        return context.Render<ClusterDeploymentPanel>(p => p.Add(c => c.UniqueName, "cluster"));
+    }
+
+    [Fact]
+    public void FinishedMaintenanceAndUpdateLeaveNoProgressBars()
+    {
+        using var context = new QuasarBunitContext();
+        var job = new MaintenanceJob(Guid.NewGuid(), "stage-latest", "Completed.", true, false, Stage: 7, StageCount: 7);
+        var update = new MaintenanceUpdate(Guid.NewGuid(), "Complete", true, null, 5, 5, "Update complete. The updated cluster reached Serving.");
+        var panel = Render(context, Idle(job, update));
+        Assert.Empty(panel.FindAll("progress"));
+        Assert.Contains("Cluster maintenance · Stage 7 of 7 · Completed.", panel.Markup);
+        Assert.Contains("reached Serving", panel.Markup);
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void StagingTheLatestReleaseIsOfferedOnlyUntilItIsStaged(bool latestSelected, bool offered)
+    {
+        using var context = new QuasarBunitContext();
+        var panel = Render(context, Idle() with { LatestSelected = latestSelected });
+        Assert.Equal(offered, panel.Markup.Contains("Stage latest release"));
+        Assert.Contains("Apply pending update", panel.Markup);
+    }
+
+    // A release and a profile staged together are listed, and a profile edited after staging blocks applying.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PendingUpdateListsTheStagedReleaseAndProfile(bool stale)
+    {
+        using var context = new QuasarBunitContext();
+        var panel = Render(context, Idle() with { StagedRelease = "0.3.57", StagedProfile = "Survival", StagedProfileStale = stale });
+        Assert.Contains("Cluster release 0.3.57", panel.Markup);
+        Assert.Contains("Configuration profile Survival", panel.Markup);
+        Assert.Equal(stale, panel.Markup.Contains("was edited or deleted after it was staged"));
+        var apply = panel.FindAll("button").Single(b => b.TextContent.Contains("Apply pending update"));
+        Assert.Equal(stale, apply.HasAttribute("disabled"));
+    }
+
+    [Fact]
+    public void OnlyTheFirstReadOfAVisitAsksForAFreshReleaseCheck()
+    {
+        using var context = new QuasarBunitContext();
+        var panel = Render(context, Idle());
+        panel.Render(p => p.Add(c => c.RefreshVersion, 1));
+        var reads = context.JSInterop.Invocations.Where(i => i.Identifier == "quasarSdk.readJson").ToArray();
+        Assert.Equal(2, reads.Length);
+        static bool Refresh(object? input) => (bool)input!.GetType().GetProperty("RefreshRelease")!.GetValue(input)!;
+        Assert.True(Refresh(reads[0].Arguments[2]));
+        Assert.False(Refresh(reads[1].Arguments[2]));
     }
 }

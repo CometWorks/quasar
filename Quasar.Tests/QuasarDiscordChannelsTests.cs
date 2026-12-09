@@ -67,6 +67,45 @@ public sealed class QuasarDiscordChannelsTests
     }
 
     [Fact]
+    public async Task ALogNamesTheServerItCameFrom()
+    {
+        var discord = new FakeMessenger(Channel(7, Guild, 0));
+
+        Assert.True(await discord.SendLogAsync(7, "boot", "rec-log.txt", default, source: "cjs-recording-server"));
+        Assert.True(await discord.SendLogAsync(7, new string('x', 3000), "rec-log.txt", default, source: "cjs-recording-server"));
+
+        Assert.Equal("Log from **cjs\\-recording\\-server**\n```\nboot\n```", discord.Sent[0].Content);
+        Assert.Equal("Log from **cjs\\-recording\\-server**", discord.Sent[1].Content);
+        Assert.Equal(("rec-log.txt", 3000), Assert.Single(FakeMessenger.Files(discord.Sent[1])));
+    }
+
+    [Fact]
+    public async Task LogExportSendsOnlyLinesWrittenSinceQuasarStarted()
+    {
+        using var directory = new TempDirectory();
+        var old = Path.Combine(directory.Path, "SpaceEngineersDedicated_1.log");
+        await File.WriteAllTextAsync(old, "a whole session from a server stopped days ago\n");
+        var relay = new DiscordLogRelayService(null!, null!, Microsoft.Extensions.Logging.Abstractions.NullLogger<DiscordLogRelayService>.Instance);
+
+        // After a Quasar start the existing log is history: nothing is reposted, later lines are sent.
+        Assert.Equal("", await relay.ReadDeltaAsync("rec", old, default));
+        await File.AppendAllTextAsync(old, "stopping\n");
+        Assert.Equal("stopping\n", await relay.ReadDeltaAsync("rec", old, default));
+        Assert.Equal("", await relay.ReadDeltaAsync("rec", old, default));
+
+        // The server started again with a new log: that one is sent from its first line.
+        var next = Path.Combine(directory.Path, "SpaceEngineersDedicated_2.log");
+        await File.WriteAllTextAsync(next, "new session\n");
+        Assert.Equal("new session\n", await relay.ReadDeltaAsync("rec", next, default));
+    }
+
+    private sealed class TempDirectory : IDisposable
+    {
+        public string Path { get; } = Directory.CreateTempSubdirectory("quasar-log-relay-").FullName;
+        public void Dispose() => Directory.Delete(Path, recursive: true);
+    }
+
+    [Fact]
     public void EscapeShowsGameTextLiterally()
     {
         Assert.Equal("plain text", DiscordMessenger.Escape("plain text"));

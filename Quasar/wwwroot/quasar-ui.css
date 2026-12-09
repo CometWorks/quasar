@@ -1517,8 +1517,6 @@ label.quasar-choice input {
 .quasar-radio-group:disabled { opacity: .7; }
 
 /* Lists */
-.quasar-list { list-style: none; margin: 0; padding: 0; min-width: 0; }
-.quasar-list-row { min-width: 0; }
 
 .quasar-list-item {
     display: flex;
@@ -1533,13 +1531,15 @@ label.quasar-choice input {
     color: var(--quasar-palette-text-primary);
     font: inherit;
     font-size: 12px;
-    text-align: left;
+    text-align: start;
     text-decoration: none;
-    cursor: pointer;
 }
 
+/* Every item lights up under the pointer; only a link or a button is clickable, so a plain item (no Href, no OnClick) keeps
+   the arrow. The :where() keeps the weight of the rule at one class. */
+.quasar-list-item:where(a, button) { cursor: pointer; }
 .quasar-list-item:hover { background: var(--quasar-palette-hover-background); color: var(--quasar-palette-hover-contrast-text); }
-.quasar-list-item[aria-current="page"] { color: var(--quasar-palette-primary); background: color-mix(in srgb, var(--quasar-palette-primary) 10%, transparent); }
+.quasar-list-item:is([aria-current="page"], [aria-current="true"]) { color: var(--quasar-palette-primary); background: color-mix(in srgb, var(--quasar-palette-primary) 10%, transparent); }
 .quasar-list-item .quasar-icon { width: 16px; height: 16px; }
 
 /* Menus */
@@ -1560,34 +1560,6 @@ label.quasar-choice input {
 
 .quasar-menu-trigger:hover { background: var(--quasar-palette-hover-background); color: var(--quasar-palette-hover-contrast-text); }
 
-.quasar-menu {
-    min-width: 180px;
-    padding: 6px;
-    border: 1px solid var(--quasar-palette-lines-default);
-    border-radius: 6px;
-    background: var(--quasar-palette-surface);
-    color: var(--quasar-palette-text-primary);
-    box-shadow: 0 8px 32px #0004;
-}
-
-.quasar-menu::backdrop { background: transparent; }
-
-/* A popover opens centred in the viewport by default. Anchor it to its trigger,
-   as the fleet server menu does; where anchor positioning is unavailable the
-   centred default stays. */
-@supports (position-area: bottom) {
-    .quasar-menu {
-        inset: auto;
-        margin: 4px 0;
-        position-area: bottom span-right;
-        position-try-fallbacks: flip-block, flip-inline;
-    }
-}
-
-@media (max-width: 600px) {
-    .quasar-menu { inset: 0; margin: auto; position-area: none; }
-}
-
 .quasar-menu-item {
     display: flex;
     align-items: center;
@@ -1601,7 +1573,7 @@ label.quasar-choice input {
     color: inherit;
     font: inherit;
     font-size: 12px;
-    text-align: left;
+    text-align: start;
     cursor: pointer;
 }
 
@@ -1611,25 +1583,11 @@ label.quasar-choice input {
 .quasar-menu-item .quasar-icon { width: 16px; height: 16px; }
 
 /* Disclosure */
-.quasar-disclosure {
-    min-width: 0;
-    padding: 0 16px;
-    border: 1px solid var(--quasar-palette-lines-default);
-    border-radius: 6px;
-    background: var(--quasar-palette-surface);
-}
 
 .quasar-disclosure-summary {
     display: flex;
     align-items: center;
     gap: 10px;
-    min-height: 44px;
-    margin: 0 -16px;
-    padding: 12px 16px;
-    border-radius: inherit;
-    cursor: pointer;
-    font-weight: 600;
-    overflow-wrap: anywhere;
     list-style: none;
 }
 
@@ -1646,45 +1604,6 @@ label.quasar-choice input {
 
 .quasar-disclosure[open] > .quasar-disclosure-summary::before { transform: rotate(90deg); }
 .quasar-disclosure-summary > * { flex: 1 1 auto; min-width: 0; }
-
-.quasar-disclosure-summary:hover {
-    background: var(--quasar-palette-hover-background);
-    color: var(--quasar-palette-hover-contrast-text);
-}
-
-.quasar-disclosure-summary:focus-visible { outline: 2px solid var(--quasar-palette-primary); outline-offset: -2px; }
-.quasar-disclosure[open] { padding-bottom: 16px; }
-
-.quasar-disclosure[open] > .quasar-disclosure-summary {
-    margin-bottom: 12px;
-    border-bottom: 1px solid var(--quasar-palette-divider);
-    border-radius: 5px 5px 0 0;
-    background: var(--quasar-palette-background-gray);
-}
-
-.quasar-disclosure-body { min-width: 0; }
-
-/* Tabs */
-.quasar-tabs { min-width: 0; }
-.quasar-tablist { display: flex; flex-wrap: wrap; gap: 2px; border-bottom: 1px solid var(--quasar-palette-divider); }
-
-.quasar-tab {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 8px 12px;
-    border: 0;
-    border-bottom: 2px solid transparent;
-    background: none;
-    color: var(--quasar-palette-text-secondary);
-    font: inherit;
-    font-size: 12px;
-    cursor: pointer;
-}
-
-.quasar-tab:hover { color: var(--quasar-palette-text-primary); }
-.quasar-tab[aria-selected="true"] { color: var(--quasar-palette-primary); border-bottom-color: var(--quasar-palette-primary); font-weight: 600; }
-.quasar-tabpanel { padding: 14px 2px; min-width: 0; }
 
 /* Tables */
 .quasar-table-wrap {
@@ -2856,3 +2775,448 @@ label.quasar-choice.quasar-switch.is-label-start { padding-inline: 0 var(--quasa
 label.quasar-choice.quasar-switch.is-label-start > .quasar-switch-track { inset-inline-start: auto; inset-inline-end: 0; }
 label.quasar-choice.quasar-switch.is-label-top, label.quasar-choice.quasar-switch.is-label-bottom { padding-inline: 0; }
 label.quasar-choice.quasar-switch.is-label-top > .quasar-switch-track, label.quasar-choice.quasar-switch.is-label-bottom > .quasar-switch-track { position: relative; inset: auto; margin: 0; flex: 0 0 auto; }
+
+/* Lists */
+.quasar-list { list-style: none; margin: 0; padding: 0; min-width: 0; }
+.quasar-list-row { min-width: 0; }
+
+/* A disabled item (a disabled link or button) looks inactive and does not light up under the pointer. */
+.quasar-list-item[aria-disabled="true"], .quasar-list-item:disabled {
+    opacity: var(--quasar-list-item-disabled-opacity, .5);
+    cursor: default;
+}
+/* ...except that the current page or selection keeps its tint and colour when it is also disabled. */
+.quasar-list-item:is([aria-disabled="true"], :disabled):not([aria-current="page"]):not([aria-current="true"]) {
+    background: none;
+    color: inherit;
+}
+
+/* Menus */
+.quasar-menu {
+    min-width: 180px;
+    padding: 6px;
+    border: 1px solid var(--quasar-palette-lines-default);
+    border-radius: 6px;
+    background: var(--quasar-palette-surface);
+    color: var(--quasar-palette-text-primary);
+    box-shadow: 0 8px 32px #0004;
+}
+
+.quasar-menu::backdrop { background: transparent; }
+
+/* A popover opens centred in the viewport by default. Anchor it to its trigger,
+   as the fleet server menu does; where anchor positioning is unavailable the
+   centred default stays. */
+@supports (position-area: bottom) {
+    .quasar-menu {
+        inset: auto;
+        margin: 4px 0;
+        position-area: var(--quasar-pos-area, bottom span-right);
+        position-try-fallbacks: flip-block, flip-inline;
+    }
+}
+
+@media (max-width: 600px) {
+    .quasar-menu:not(.quasar-submenu):not(.quasar-context-menu) { inset: 0; margin: auto; position-area: none; }
+}
+
+/* Popovers: an anchored panel that can hold any control. */
+:where(.quasar-popover-trigger) {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 32px;
+    padding: 4px 8px;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+
+.quasar-popover-trigger:disabled { opacity: .6; cursor: default; }
+.quasar-popover-trigger:focus-visible { outline: 2px solid var(--quasar-palette-primary); outline-offset: 1px; }
+
+.quasar-popover {
+    /* As for menus: a popover with the default placement does not take the place of a placed panel around it. */
+    --quasar-pos-area: initial;
+    min-width: 180px;
+    max-width: min(480px, calc(100vw - 16px));
+    max-height: min(360px, 60vh);
+    overflow: auto;
+    padding: 8px;
+    border: 1px solid var(--quasar-palette-lines-default);
+    border-radius: 6px;
+    background: var(--quasar-palette-surface);
+    color: var(--quasar-palette-text-primary);
+    box-shadow: 0 8px 32px #0004;
+}
+
+.quasar-popover::backdrop { background: transparent; }
+
+@supports (position-area: bottom) {
+    .quasar-popover {
+        inset: auto;
+        margin: 4px 0;
+        position-area: var(--quasar-pos-area, bottom span-right);
+        position-try-fallbacks: flip-block, flip-inline;
+    }
+
+    .quasar-popover.is-anchor-width { min-width: anchor-size(width); }
+}
+
+@media (max-width: 600px) {
+    .quasar-popover:not(.quasar-autocomplete-list) { inset: 0; margin: auto; position-area: none; }
+}
+
+
+/* Disclosure */
+.quasar-disclosure {
+    min-width: 0;
+    padding: 0 16px;
+    border: 1px solid var(--quasar-palette-lines-default);
+    border-radius: 6px;
+    background: var(--quasar-palette-surface);
+}
+
+.quasar-disclosure-summary {
+    min-height: 44px;
+    margin: 0 -16px;
+    padding: 12px 16px;
+    border-radius: inherit;
+    cursor: pointer;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.quasar-disclosure-summary:hover {
+    background: var(--quasar-palette-hover-background);
+    color: var(--quasar-palette-hover-contrast-text);
+}
+
+.quasar-disclosure-summary:focus-visible { outline: 2px solid var(--quasar-palette-primary); outline-offset: -2px; }
+.quasar-disclosure[open] { padding-bottom: 16px; }
+
+.quasar-disclosure[open] > .quasar-disclosure-summary {
+    margin-bottom: 12px;
+    border-bottom: 1px solid var(--quasar-palette-divider);
+    border-radius: 5px 5px 0 0;
+    background: var(--quasar-palette-background-gray);
+}
+
+.quasar-disclosure-body { min-width: 0; }
+
+/* Tabs */
+.quasar-tabs { min-width: 0; }
+.quasar-tablist { display: flex; flex-wrap: wrap; gap: 2px; border-bottom: 1px solid var(--quasar-palette-divider); }
+
+.quasar-tab {
+    padding: 8px 12px;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: none;
+    color: var(--quasar-palette-text-secondary);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.quasar-tab:hover { color: var(--quasar-palette-text-primary); }
+.quasar-tab[aria-selected="true"] { color: var(--quasar-palette-primary); border-bottom-color: var(--quasar-palette-primary); font-weight: 600; }
+.quasar-tabpanel { padding: 14px 2px; min-width: 0; }
+
+/* Accordion: disclosures in one group sit together */
+.quasar-accordion > .quasar-disclosure + .quasar-disclosure { margin-top: 4px; }
+
+/* Submenu item and context menu */
+.quasar-submenu-trigger { width: 100%; }
+.quasar-submenu-label { flex: 1 1 auto; text-align: start; }
+.quasar-submenu-chevron { margin-inline-start: auto; }
+.quasar-submenu-trigger[aria-expanded="true"] { background: var(--quasar-palette-hover-background); color: var(--quasar-palette-hover-contrast-text); }
+.quasar-context-menu { position-area: none; position-anchor: none; inset: auto; left: var(--quasar-x, 0); top: var(--quasar-y, 0); margin: 0; }
+
+/* Tabs: position, icon and badge, close button */
+.quasar-tabs-bottom { display: flex; flex-direction: column-reverse; }
+.quasar-tabs-bottom > .quasar-tablist { border-bottom: 0; border-top: 1px solid var(--quasar-palette-divider); }
+.quasar-tabs-start, .quasar-tabs-end { display: flex; align-items: flex-start; gap: 12px; }
+.quasar-tabs-end { flex-direction: row-reverse; }
+.quasar-tabs-start > .quasar-tablist, .quasar-tabs-end > .quasar-tablist { flex-direction: column; flex-wrap: nowrap; border-bottom: 0; border-inline-end: 1px solid var(--quasar-palette-divider); }
+.quasar-tabs-end > .quasar-tablist { border-inline-end: 0; border-inline-start: 1px solid var(--quasar-palette-divider); }
+.quasar-tabs-start > .quasar-tabpanel, .quasar-tabs-end > .quasar-tabpanel { flex: 1 1 auto; }
+.quasar-tab { display: inline-flex; align-items: center; gap: 6px; }
+.quasar-tab .quasar-icon { width: 16px; height: 16px; }
+.quasar-tab-badge { padding: 0 6px; border-radius: 9px; background: var(--quasar-palette-primary); color: var(--quasar-palette-primary-contrast-text, #fff); font-size: 10px; line-height: 16px; }
+.quasar-tab-wrap { display: inline-flex; align-items: center; }
+.quasar-tab-close { display: inline-flex; padding: 2px; margin-inline-start: -4px; border-radius: 50%; color: inherit; cursor: pointer; opacity: .6; }
+.quasar-tab-close:hover { opacity: 1; background: var(--quasar-palette-hover-background); color: var(--quasar-palette-hover-contrast-text); }
+/* A disabled tab cannot be closed (the click is refused), so its mark does not look clickable. */
+.quasar-tab.is-disabled ~ .quasar-tab-close { cursor: default; opacity: .3; }
+.quasar-tab.is-disabled ~ .quasar-tab-close:hover { opacity: .3; background: none; }
+.quasar-tab-close .quasar-icon { width: 14px; height: 14px; }
+
+/* List: nested items and a description line */
+.quasar-list-nested { margin: 0; padding: 0; padding-inline-start: 16px; list-style: none; }
+.quasar-list-text { display: flex; flex-direction: column; min-width: 0; }
+.quasar-list-description { color: var(--quasar-palette-text-secondary); font-size: 11px; }
+
+/* Menus: long menus scroll (item N5), a lazy menu's loading row and a busy trigger (item C). */
+
+/* The same cap as .quasar-popover: 360px, never more than 60% of the window. A theme changes it with the token,
+   one menu changes it with the MaxHeight parameter. Submenus carry the same class and keep their own cap.
+   --quasar-menu-fit-height is set by the page script when a menu opens: the free space above or below its trigger,
+   whichever is larger, so a long menu in a short window scrolls inside the window instead of running off it. */
+.quasar-menu {
+    /* A menu's own MaxHeight (--quasar-menu-own-max-height) and the measured fit are set on its element only; every menu
+       resets them for itself, so a submenu drawn inside a menu does not inherit either and keeps the theme's cap. */
+    --quasar-menu-own-max-height: initial;
+    --quasar-menu-fit-height: initial;
+    /* The placement is set on the panel's own style too (QuasarPlacementCss), so a menu with the default placement inside
+       a placed menu or popover does not take the outer panel's place. */
+    --quasar-pos-area: initial;
+    max-height: min(var(--quasar-menu-own-max-height, var(--quasar-menu-max-height, 360px)), 60vh, var(--quasar-menu-fit-height, 100vh));
+    overflow-y: auto;
+}
+
+/* The row shown in a lazy menu while its items load. */
+.quasar-menu-status {
+    padding: var(--quasar-menu-status-padding, 8px 10px);
+    color: var(--quasar-palette-text-secondary);
+    font-size: var(--quasar-menu-status-font-size, 12px);
+}
+
+/* A trigger drawn as a button (Text, StartIcon or EndIcon set) is a .quasar-button and keeps the button's look.
+   It does not carry .quasar-menu-trigger, which styles the bare icon trigger. */
+.quasar-menu-button:focus-visible {
+    outline: var(--quasar-menu-button-focus-width, 2px) solid var(--quasar-palette-primary);
+    outline-offset: var(--quasar-menu-button-focus-offset, 2px);
+}
+
+/* List item icon: the tone class sets this control's own token and applies it to the icon. */
+.quasar-list-item-icon { display: inline-flex; align-items: center; }
+.quasar-list-item-icon-tone-primary { --quasar-list-item-icon-color: var(--quasar-palette-primary); color: var(--quasar-list-item-icon-color); }
+.quasar-list-item-icon-tone-secondary { --quasar-list-item-icon-color: var(--quasar-palette-secondary); color: var(--quasar-list-item-icon-color); }
+.quasar-list-item-icon-tone-info { --quasar-list-item-icon-color: var(--quasar-palette-info); color: var(--quasar-list-item-icon-color); }
+.quasar-list-item-icon-tone-success { --quasar-list-item-icon-color: var(--quasar-palette-success); color: var(--quasar-list-item-icon-color); }
+.quasar-list-item-icon-tone-warning { --quasar-list-item-icon-color: var(--quasar-palette-warning); color: var(--quasar-list-item-icon-color); }
+.quasar-list-item-icon-tone-error { --quasar-list-item-icon-color: var(--quasar-palette-error); color: var(--quasar-list-item-icon-color); }
+
+/* Disabled tabs (QuasarTabItem.Disabled). The tab stays focusable and only looks and acts disabled. */
+.quasar-tab.is-disabled,
+.quasar-tab.is-disabled:hover {
+    color: var(--quasar-tab-disabled-color, var(--quasar-palette-text-secondary));
+    opacity: var(--quasar-tab-disabled-opacity, .5);
+    cursor: var(--quasar-tab-disabled-cursor, not-allowed);
+}
+
+/* ------------------------------------------------------------------
+   Table family (A4): the plain table, the data grid, the compare table
+   and the windowed table. The base table rules above are the #477
+   versions; these override the parts the new components changed and add
+   the opt-in features (selection, filters, toolbar, pinning, resizing,
+   grouping, row moves, cell navigation and windowing).
+   ------------------------------------------------------------------ */
+.quasar-table caption { text-align: start; }
+.quasar-table th,
+.quasar-table td { text-align: start; vertical-align: top; }
+.quasar-table-hover .quasar-table-row:hover td { color: var(--quasar-palette-hover-contrast-text); }
+.quasar-table th.quasar-table-align-end, .quasar-table td.quasar-table-align-end { text-align: end; }
+
+/* The stacked layouts use logical sides so the label stays at the start in both directions. */
+@media (max-width: 599.98px) {
+    .quasar-table-stack-sm td { text-align: end; }
+    .quasar-table-stack-sm td[data-label]::before { text-align: start; }
+}
+
+@media (max-width: 959.98px) {
+    .quasar-table-stack-md td { text-align: end; }
+    .quasar-table-stack-md td[data-label]::before { text-align: start; }
+}
+
+@media (max-width: 1279.98px) {
+    .quasar-table-stack-lg td { text-align: end; }
+    .quasar-table-stack-lg td[data-label]::before { text-align: start; }
+}
+
+/* Pager sizes and disabled page buttons. */
+.quasar-table-pagesize { display: inline-flex; align-items: center; gap: var(--quasar-table-pagesize-gap, 6px); }
+
+.quasar-table-pagesize-select {
+    min-height: var(--quasar-table-pagesize-height, 28px);
+    padding: var(--quasar-table-pagesize-padding, 3px 6px);
+    border: var(--quasar-table-pagesize-border-width, 1px) solid var(--quasar-palette-lines-default);
+    border-radius: var(--quasar-table-pagesize-radius, 4px);
+    background: var(--quasar-palette-surface);
+    color: var(--quasar-palette-text-primary);
+    font: inherit;
+}
+
+.quasar-table-pagesize-select:focus-visible { outline: var(--quasar-focus-width, 2px) solid var(--quasar-palette-primary); outline-offset: var(--quasar-table-pagesize-focus-offset, 1px); }
+.quasar-page-button:hover:not(:disabled):not([aria-disabled="true"]) { background: var(--quasar-palette-hover-background); color: var(--quasar-palette-hover-contrast-text); }
+.quasar-page-button:disabled, .quasar-page-button[aria-disabled="true"] { opacity: .4; cursor: default; }
+
+/* Data grid additions to the table: toolbar, selection, filters and hidden columns. */
+.quasar-table-toolbar { display: flex; justify-content: flex-end; padding: 4px 0; }
+.quasar-table-copystatus { align-self: center; margin-inline-start: 8px; font-size: 12px; color: var(--quasar-palette-text-secondary); }
+.quasar-table-columns-trigger { border-color: var(--quasar-palette-lines-inputs); font-size: 12px; }
+.quasar-table-columns-trigger .quasar-icon { width: 16px; height: 16px; }
+th.quasar-table-select, td.quasar-table-select { width: 36px; text-align: center; }
+table.quasar-table tr.is-selected { background: color-mix(in srgb, var(--quasar-palette-primary) 10%, transparent); }
+table.quasar-table tr.is-selected > :is(.quasar-table-pin-start, .quasar-table-pin-end) { background: color-mix(in srgb, var(--quasar-palette-primary) 10%, var(--quasar-palette-surface)); }
+
+.quasar-table-filter {
+    display: block;
+    width: 100%;
+    min-width: 80px;
+    margin-top: 4px;
+    padding: 3px 6px;
+    font: inherit;
+    font-size: 11px;
+    border: 1px solid var(--quasar-palette-lines-inputs);
+    border-radius: 4px;
+    background: var(--quasar-palette-surface);
+    color: var(--quasar-palette-text-primary);
+}
+
+/* Table: moving columns from the column menu. */
+.quasar-table-chooser-row { display: flex; align-items: center; gap: 2px; }
+.quasar-table-chooser-row > label { flex: 1 1 auto; }
+.quasar-table-move { padding: 2px; }
+.quasar-table-move .quasar-icon { width: 14px; height: 14px; }
+
+/* Table: grouping, footer, resizing and the order of a multi-column sort. */
+.quasar-table-group th { padding: 6px 12px; text-align: start; font-size: 11px; font-weight: 600; letter-spacing: .02em; background: var(--quasar-palette-background-gray); color: var(--quasar-palette-text-secondary); }
+.quasar-table-foot td { font-weight: 600; border-top: 2px solid var(--quasar-palette-table-lines); }
+.quasar-table.is-resized { table-layout: fixed; }
+.quasar-table.is-resized th { box-sizing: border-box; }
+.quasar-table.is-resized.is-resized-auto { table-layout: auto; }
+.quasar-table-heading { position: relative; }
+
+.quasar-table-resize {
+    padding: 0;
+    border: 0;
+    background: none;
+    position: absolute;
+    top: 0;
+    inset-inline-end: -3px;
+    z-index: 1;
+    width: 7px;
+    height: 100%;
+    cursor: col-resize;
+    touch-action: none;
+}
+
+.quasar-table-resize:hover, .quasar-table-resize:focus-visible { background: var(--quasar-palette-primary); opacity: .55; outline: none; }
+
+@media (pointer: coarse) { .quasar-table-resize { width: 24px; inset-inline-end: -8px; } }
+
+.quasar-table-rank { margin-inline-start: 2px; font-size: 9px; color: var(--quasar-palette-text-secondary); }
+
+/* Table: drag grips, row move controls and the side-by-side comparison table. */
+.quasar-table-grip { display: inline-flex; align-items: center; margin-inline-end: 2px; cursor: grab; color: var(--quasar-palette-text-secondary); vertical-align: middle; }
+.quasar-table-grip[draggable="false"] { cursor: not-allowed; opacity: .4; }
+.quasar-table-grip svg { width: 16px; height: 16px; }
+.quasar-table-handle { width: 1%; white-space: nowrap; }
+.quasar-table-handle .quasar-icon-button { width: 28px; height: 28px; min-height: 0; padding: 4px; }
+.quasar-compare-table { border-collapse: separate; border-spacing: 0; }
+.quasar-compare-table th[scope="row"] { position: sticky; inset-inline-start: 0; z-index: 1; text-align: start; white-space: nowrap; background: var(--quasar-palette-surface); }
+.quasar-compare-table th[scope="col"] { text-align: start; }
+.quasar-compare-table tr.is-different th[scope="row"], .quasar-compare-table tr.is-different td { background: color-mix(in srgb, var(--quasar-palette-warning) 14%, var(--quasar-palette-surface)); }
+.quasar-compare-mark { margin-inline-start: 6px; color: var(--quasar-palette-warning); font-weight: 700; }
+
+/* Table: pinned and priority columns, the dimmed state while reloading, and the totals column of a compare table. */
+.quasar-table-pin-start, .quasar-table-pin-end { position: sticky; z-index: 2; background: var(--quasar-palette-surface); }
+.quasar-table-pin-start { inset-inline-start: 0; }
+.quasar-table-pin-end { inset-inline-end: 0; }
+.quasar-table thead .quasar-table-pin-start, .quasar-table thead .quasar-table-pin-end { z-index: 3; }
+.quasar-table th:is(.quasar-table-pin-start, .quasar-table-pin-end) { position: sticky; }
+.quasar-table-fixed thead th:is(.quasar-table-pin-start, .quasar-table-pin-end) { z-index: 3; }
+@media (max-width: 1000px) { .quasar-table :is(th, td).quasar-table-p3 { display: none; } }
+@media (max-width: 700px) { .quasar-table :is(th, td).quasar-table-p2 { display: none; } }
+/* A filtered column stays visible, so its filter box can be seen and cleared, even below its priority breakpoint. */
+@media (max-width: 1000px) { .quasar-table :is(th, td).quasar-table-p3.quasar-table-filtered { display: table-cell; } }
+@media (max-width: 700px) { .quasar-table :is(th, td).quasar-table-p2.quasar-table-filtered { display: table-cell; } }
+/* In a stacked layout a filtered priority cell keeps the stack's flex layout instead of becoming a table cell. */
+@media (max-width: 599.98px) { .quasar-table-wrap .quasar-table.quasar-table-stack-sm td.quasar-table-filtered { display: flex; } }
+@media (max-width: 959.98px) { .quasar-table-wrap .quasar-table.quasar-table-stack-md td.quasar-table-filtered { display: flex; } }
+@media (max-width: 1279.98px) { .quasar-table-wrap .quasar-table.quasar-table-stack-lg td.quasar-table-filtered { display: flex; } }
+.quasar-table-wrap[aria-busy="true"] tbody { opacity: .55; transition: opacity .15s; }
+@media (prefers-reduced-motion: reduce) { .quasar-table-wrap[aria-busy="true"] tbody { transition: none; } }
+.quasar-compare-total { font-weight: 600; border-inline-start: 1px solid var(--quasar-palette-lines-inputs); }
+.quasar-compare-corner { min-width: 2.5rem; }
+
+/* Table: changed-cell flash, group headings, and the pick-a-value filter. */
+.quasar-table-groupheading { text-align: center; border-bottom: 1px solid var(--quasar-palette-lines-inputs); font-weight: 600; }
+select.quasar-table-filter { width: 100%; box-sizing: border-box; }
+
+@media (prefers-reduced-motion: no-preference) {
+    .quasar-table-changed { animation: quasar-cell-flash 1.4s ease-out; }
+    .quasar-table-pin-start.quasar-table-changed, .quasar-table-pin-end.quasar-table-changed { animation-name: quasar-cell-flash-pinned; }
+    .quasar-table-pin-start.quasar-table-changed-b, .quasar-table-pin-end.quasar-table-changed-b { animation-name: quasar-cell-flash-pinned-b; }
+    .quasar-table-changed-b { animation: quasar-cell-flash-b 1.4s ease-out; }
+    .quasar-table-placeholder td { animation: quasar-placeholder 1.2s linear infinite; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .quasar-table-changed { box-shadow: inset 0 0 0 2px var(--quasar-palette-primary); }
+    .quasar-table-changed-b { box-shadow: inset 0 0 0 2px var(--quasar-palette-primary); }
+}
+
+@keyframes quasar-cell-flash {
+    from { background: color-mix(in srgb, var(--quasar-palette-primary) 30%, transparent); }
+    to { background: transparent; }
+}
+
+@keyframes quasar-cell-flash-pinned {
+    from { background: color-mix(in srgb, var(--quasar-palette-primary) 30%, var(--quasar-palette-surface)); }
+    to { background: var(--quasar-palette-surface); }
+}
+
+@keyframes quasar-cell-flash-pinned-b {
+    from { background: color-mix(in srgb, var(--quasar-palette-primary) 30%, var(--quasar-palette-surface)); }
+    to { background: var(--quasar-palette-surface); }
+}
+
+@keyframes quasar-cell-flash-b {
+    from { background: color-mix(in srgb, var(--quasar-palette-primary) 30%, transparent); }
+    to { background: transparent; }
+}
+
+/* Cell navigation and windows. */
+[data-quasar-cellnav] [data-quasar-cell-active]:focus-visible { outline: 2px solid var(--quasar-palette-primary); outline-offset: -2px; }
+.quasar-table tr.quasar-window-spacer { padding: 0; border: 0; }
+.quasar-window-spacer > td, .quasar-window-spacer > th { padding: 0; border: 0; }
+.quasar-table-placeholder td { background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--quasar-palette-text-secondary) 12%, transparent), transparent); background-size: 200% 100%; padding-block: 0; }
+@keyframes quasar-placeholder { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+.quasar-table-viewport { overflow-anchor: none; scroll-padding-block-start: 3rem; scroll-padding-inline-start: 6rem; }
+.quasar-table-fixed .quasar-table-groups ~ tr th { top: var(--quasar-group-row-height, 2.25rem); }
+.quasar-table-retry { margin: 0; padding: 4px 8px; border: 1px solid var(--quasar-palette-lines-inputs); border-radius: 4px; background: var(--quasar-palette-surface); color: inherit; cursor: pointer; font: inherit; }
+.quasar-table-groups th { height: var(--quasar-group-row-height, 2.25rem); box-sizing: border-box; }
+
+/* Forced colours and print: the selected row, the compare difference and the resizer keep a real edge. */
+@media (forced-colors: active) {
+    table.quasar-table tr.is-selected, table.quasar-table tr.is-selected > :is(td, th) { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+    table.quasar-table tr.is-selected a, table.quasar-table tr.is-selected button { color: HighlightText; }
+    .quasar-table-resize:hover, .quasar-table-resize:focus-visible { background: Highlight; opacity: 1; }
+    .quasar-compare-table tr.is-different th[scope="row"] { border-inline-start: 4px solid Highlight; }
+}
+
+@media print {
+    .quasar-table-toolbar, .quasar-table-pager { display: none !important; }
+    .quasar-table-viewport { overflow: visible; height: auto !important; }
+}
+
+
+/* Navigation in forced colours (Windows contrast themes): a tab keeps the box border the other controls get from the first
+   forced-colours block (the tab rule above comes after that block, so it is given again here), the selected tab is told
+   apart by more than its weight, and menus and popovers keep an edge. In print, closing marks and hidden tab panels are
+   left out. */
+@media (forced-colors: active) {
+    .quasar-tab { border: 1px solid ButtonText; }
+    .quasar-tab[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; forced-color-adjust: none; background: Highlight; color: HighlightText; }
+    .quasar-menu, .quasar-popover { border: 1px solid CanvasText; box-shadow: none; }
+}
+@media print {
+    .quasar-tab-close { display: none !important; }
+    .quasar-tabpanel[hidden] { display: none; }
+}

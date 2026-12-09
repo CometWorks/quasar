@@ -434,6 +434,15 @@ window.quasarConfigs = window.quasarConfigs || {
             window.quasarConfigs.clearRestartReloadState();
             return false;
         }
+        // A reconnect that only reloads the page that lost contact belongs to that page. Leaving it is no reason to come
+        // back: Firefox fails a page's in-flight requests as soon as a navigation starts, so the old page can begin a
+        // reconnect that the page navigated to would otherwise resume, sending it back where it came from.
+        const withoutHash = href => href.split("#")[0];
+        if (read("reloadsCurrentPage", "ReloadsCurrentPage", false)
+            && withoutHash(panelUrl(saved.url)) !== withoutHash(window.location.href)) {
+            window.quasarConfigs.clearRestartReloadState();
+            return false;
+        }
 
         window.quasarConfigs.reloadWhenHealthy(saved.url, {
             ...options,
@@ -466,6 +475,7 @@ window.quasarConfigs = window.quasarConfigs || {
         if (update) {
             window.quasarConfigs.reloadWhenHealthy(window.location.href, {
                 ...update,
+                reloadsCurrentPage: true,
                 requireUnhealthy: false,
                 observedUnhealthy: true,
                 initialDelayMs: 1000
@@ -474,6 +484,7 @@ window.quasarConfigs = window.quasarConfigs || {
         }
 
         window.quasarConfigs.reloadWhenHealthy(window.location.href, {
+            reloadsCurrentPage: true,
             showFeedback: true,
             initialDelayMs: 1000,
             maxWaitMs: 600000,

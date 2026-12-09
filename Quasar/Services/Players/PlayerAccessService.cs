@@ -3,6 +3,7 @@ using System.Text.Json;
 using Magnetar.Protocol.Model;
 using Magnetar.Protocol.Transport;
 using Quasar.Models;
+using SimpleDiscordNet.Context;
 using Admin = CometWorks.ClusterGateway.AdminContract.V1;
 
 namespace Quasar.Services.Players;
@@ -27,20 +28,24 @@ public sealed class PlayerAccessService(PlayerAccessCatalog catalog, QuasarPlaye
         var link = links.FindBySteamId(steamId);
         if (link is null) return Fallback(Denied(steamId, "Link Steam and Discord to authorize access."));
         var membership = await discord.GetAsync(policy.GuildId, ulong.Parse(link.DiscordUserId, CultureInfo.InvariantCulture), token);
-        var decision = Resolve(policy, steamId, membership, catalog.IsAuthorized(policy.Target, link.AuthenticationId!));
+        var guild = DiscordContext.GetGuild(policy.GuildId);
+        var decision = Resolve(policy, steamId, membership, catalog.IsAuthorized(policy.Target, link.AuthenticationId!),
+            id => guild?.Roles?.FirstOrDefault(r => r.Id == id)?.Name, guild?.Name);
         return decision.Grant.Allowed ? decision : Fallback(decision);
     }
 
     /// <summary>Linked and admitted by Discord, but the player has not yet authorized this server.</summary>
     internal const string NotAuthorizedReason = "Review the instructions and authorize this server.";
 
-    internal static PlayerAccessDecision Resolve(PlayerAccessPolicy policy, string steamId, DiscordPlayerMembership membership, bool authorized)
+    /// <param name="roleName">Looks up a Discord role's name, so a denied player is told which role to get.</param>
+    /// <param name="guildName">The Discord server's name, when known.</param>
+    internal static PlayerAccessDecision Resolve(PlayerAccessPolicy policy, string steamId, DiscordPlayerMembership membership, bool authorized,
+        Func<ulong, string?>? roleName = null, string? guildName = null)
     {
         if (!membership.Known || membership.ExpiresAt <= DateTimeOffset.UtcNow)
             return Denied(steamId, "Discord membership could not be verified. Try again shortly.", false);
-        if (!membership.Member) return Denied(steamId, "Join the server's Discord guild.");
-        if (policy.RequiredRoles.Count != 0 && !policy.RequiredRoles.Intersect(membership.Roles).Any())
-            return Denied(steamId, "Your Discord account does not have a required access role.");
+        if (MembershipBlocker(policy, membership, roleName, guildName) is { } blocked)
+            return Denied(steamId, blocked);
         if (!authorized)
             return Denied(steamId, NotAuthorizedReason);
         return new(new()
@@ -52,10 +57,48 @@ public sealed class PlayerAccessService(PlayerAccessCatalog catalog, QuasarPlaye
         }, "Authorized");
     }
 
+    /// <summary>Why Discord definitely keeps this member out of the policy: not in the guild, or without a required
+    /// role. Null when the member qualifies or the membership is not known, which is never treated as a denial here.</summary>
+    internal static string? MembershipBlocker(PlayerAccessPolicy policy, DiscordPlayerMembership membership,
+        Func<ulong, string?>? roleName = null, string? guildName = null)
+    {
+        if (!membership.Known || membership.ExpiresAt <= DateTimeOffset.UtcNow) return null;
+        if (!membership.Member)
+            return string.IsNullOrWhiteSpace(guildName) ? "Join the server's Discord guild." : $"Join the {guildName} Discord server.";
+        return HasAccessRole(policy, membership.Roles) ? null : MissingRoleReason(policy.RequiredRoles, roleName, guildName);
+    }
+
+    /// <summary>True when no role is required, or the member has a required role. Priority and promotion roles
+    /// grant access too, since they rank above the roles that only admit a player.</summary>
+    internal static bool HasAccessRole(PlayerAccessPolicy policy, IEnumerable<ulong> roles) =>
+        policy.RequiredRoles.Count == 0
+        || policy.RequiredRoles.Concat(policy.PriorityRoles).Concat(policy.Promotions.Select(p => p.RoleId)).Intersect(roles).Any();
+
+    /// <summary><see cref="MembershipBlocker"/> for a Discord user, checked before they are sent to verify accounts.</summary>
+    internal async Task<string?> DiscordBlockerAsync(PlayerAccessPolicy policy, ulong discordUser, CancellationToken token)
+    {
+        var membership = await discord.GetAsync(policy.GuildId, discordUser, token);
+        var guild = DiscordContext.GetGuild(policy.GuildId);
+        return MembershipBlocker(policy, membership, id => guild?.Roles?.FirstOrDefault(r => r.Id == id)?.Name, guild?.Name);
+    }
+
+    internal static string MissingRoleReason(IEnumerable<ulong> required, Func<ulong, string?>? roleName, string? guildName)
+    {
+        var names = required.Select(id => roleName?.Invoke(id)).Where(name => !string.IsNullOrWhiteSpace(name))
+            .Distinct(StringComparer.Ordinal).Select(name => $"\"{name}\"").ToArray();
+        var discord = string.IsNullOrWhiteSpace(guildName) ? "the server's Discord" : $"the {guildName} Discord";
+        return names.Length switch
+        {
+            0 => "Your Discord account does not have a required access role.",
+            1 => $"Your Discord account needs the {names[0]} role in {discord}.",
+            _ => $"Your Discord account needs one of these roles in {discord}: {string.Join(", ", names)}.",
+        };
+    }
+
     internal async Task AuthorizeAsync(PlayerAccessPolicy policy, QuasarPlayerLink link, CancellationToken token)
     {
         var member = await discord.GetAsync(policy.GuildId, ulong.Parse(link.DiscordUserId, CultureInfo.InvariantCulture), token);
-        if (!member.Known || !member.Member || policy.RequiredRoles.Count != 0 && !member.Roles.Intersect(policy.RequiredRoles).Any())
+        if (!member.Known || !member.Member || !HasAccessRole(policy, member.Roles))
             throw new InvalidOperationException("Discord membership and required access roles must be verified first.");
         await catalog.AuthorizeAsync(policy, link.AuthenticationId!, token);
     }

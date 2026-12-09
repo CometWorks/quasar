@@ -204,6 +204,7 @@ public sealed class ClusterDeploymentService(ClusterCatalog catalog, ClusterHost
                     ? new(pid, launched)
                     : null,
         };
+        await catalog.ForgetKeptStopAsync(clusterId, ct);
         var stopped = (await hosts.ApplyGatewayAsync(cluster, off, ct)).Data;
         if (
             stopped.Observed != HostContract.GatewayObservedState.Missing
@@ -248,11 +249,21 @@ public sealed class ClusterDeploymentService(ClusterCatalog catalog, ClusterHost
                 // Explicit operator authorization to restart only the recorded Gateway generation.
                 // Registry replays its WAL and retains any drain or shutdown in progress.
                 OperationStageProgress.Report(progress, 2, 2, "Recovering the recorded Gateway…");
+                await catalog.ForgetKeptStopAsync(clusterId, cancellation);
                 var result = await hosts.ApplyGatewayAsync(cluster,
                     cluster.Gateway with { Goal = HostContract.GatewayGoal.On, StopFence = null }, cancellation);
                 return new Admin.AdminEnvelope<HostContract.GatewayStatus>(Admin.AdminProtocol.Version,
                     DateTimeOffset.UtcNow, result.Data);
             }, cancellation), token);
+
+    /// <summary>SE-2370: the Host shows the stopped Gateway that the clean-Down evidence names: goal Off, no process, the
+    /// spec's generation and bundle, and the evidence's completed stop fence (none for an activation that never ran).</summary>
+    internal static bool HostShowsProvenStop(ClusterDefinition cluster, HostContract.GatewayStatus gateway) =>
+        gateway is { Goal: HostContract.GatewayGoal.Off, Observed: HostContract.GatewayObservedState.Missing, Failure: null }
+        && cluster.Gateway is not null && ClusterReconciler.MatchesSpec(gateway, cluster.Gateway)
+        && (gateway.CompletedStopFence is null
+            ? cluster.HasActivationProof()
+            : cluster.HasCleanShutdownProof() && cluster.ShutdownProof!.StopFence == gateway.CompletedStopFence);
 
     internal async Task<ClusterActiveRevision> ActivateCoreAsync(ClusterDefinition cluster,
         ClusterDeploymentRequest request, CancellationToken token, bool restore = false, bool dryRun = false, bool preflight = false, bool update = false,
@@ -306,14 +317,24 @@ public sealed class ClusterDeploymentService(ClusterCatalog catalog, ClusterHost
         string requestHash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(request)));
         if (!supersede && cluster.PendingDeploymentHash is { } pending && pending != requestHash)
             throw new InvalidOperationException("Resume the interrupted deployment with its original request before activating another revision.");
+        // SE-2370: the evidence is written before the fenced stop. A Gateway that died in between passes the Host's
+        // process check until its Host respawns it, and that respawn then refuses the activation for good. A first
+        // activation pass also needs the Gateway's Host to show the stop the evidence names.
+        bool hostStopNeeded = !preflight && !restore && !(update && dirtyShutdown) && cluster.Gateway is not null
+            && cluster.PendingDeploymentHash is null;
         var previews = new List<(ClusterHostActivation Host, ClusterDefinition Target, HostContract.HostActiveDeployment Preview)>();
         foreach (var host in request.Hosts)
         {
             var target = cluster.Clone();
             target.HostCommandUrl = host.CommandUrl.TrimEnd('/');
             target.HostCommandTokenEnvironmentVariable = host.TokenEnvironmentVariable;
-            if ((await hosts.GetStatusAsync(target, token)).Data.HostId != host.HostId)
+            var status = (await hosts.GetStatusAsync(target, token)).Data;
+            if (status.HostId != host.HostId)
                 throw new InvalidDataException("Host endpoint identifies a different host.");
+            if (hostStopNeeded && status.Gateways?.FirstOrDefault(g => g.ClusterId == cluster.UniqueName) is { } gateway
+                && !HostShowsProvenStop(cluster, gateway))
+                throw new InvalidOperationException($"Host {host.HostId} does not show the Gateway stopped as the clean-Down "
+                    + "evidence recorded it; wait for the cluster to finish stopping.");
             OperationStageProgress.Report(progress, 1, 3, $"Checking deployment on host {host.HostId} ({previews.Count + 1} of {hostIds.Length})…");
             var preview = (await hosts.PreviewDeploymentAsync(target, host.Activation, token, online: preflight)).Data;
             ValidateResult(preview, host, request, hostIds);

@@ -238,7 +238,7 @@ else
                                 {
                                     var reason = ActionUnavailableReason(context, choice.Action);
                                     <QuasarMenuItem Icon="@choice.Icon"
-                                                 Disabled="@(reason is not null)"
+                                                 Disabled="@(reason is not null || _loading || _deletingSelected)"
                                                  OnClick="@(() => RunEntityActionAsync(context, choice.Action))">@choice.Label</QuasarMenuItem>
                                 }
                             </ChildContent></QuasarMenu>
