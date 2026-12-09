@@ -408,6 +408,8 @@ public sealed class QuasarSessionSettings
 
     public bool EnableAutorespawn { get; set; } = true;
 
+    public bool StartInRespawnScreen { get; set; }
+
     public bool EnableBountyContracts { get; set; } = true;
 
     public bool EnableSupergridding { get; set; }

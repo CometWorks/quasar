@@ -24,9 +24,9 @@ public sealed class QuasarKitMigrationTests
             .Add(p => p.Items, new[] { new QuasarOption<string>("first", "First") })
             .Add(p => p.ChildContent, (RenderFragment)(builder =>
             {
-                Item(builder, 0, "a", "Alpha", disabled: false);
-                Item(builder, 10, "b", null, disabled: false);
-                Item(builder, 20, "c", "Charlie", disabled: true);
+                builder.AddContent(0, Item("a", "Alpha", disabled: false));
+                builder.AddContent(10, Item("b", null, disabled: false));
+                builder.AddContent(20, Item("c", "Charlie", disabled: true));
             })));
 
         var options = cut.FindAll("option");
@@ -90,6 +90,26 @@ public sealed class QuasarKitMigrationTests
     }
 
     [Fact]
+    public void TurningThePagerBackOnPagesTheRowsAgain()
+    {
+        var rows = Enumerable.Range(1, 25).Select(index => new Row("Row " + index.ToString(System.Globalization.CultureInfo.InvariantCulture))).ToList();
+        using var context = new BunitContext();
+        using var cut = context.Render<QuasarTable<Row>>(parameters => parameters
+            .Add(p => p.Items, rows)
+            .Add(p => p.ShowPager, false)
+            .Add(p => p.RowTemplate, row => builder => Cell(builder, row.Name)));
+
+        Assert.Equal(25, cut.FindAll("tbody tr").Count);
+
+        cut.Render(p => p.Add(x => x.ShowPager, true));
+        Assert.Equal(10, cut.FindAll("tbody tr").Count);
+        Assert.NotEmpty(cut.FindAll("button[aria-label='Next page']"));
+
+        cut.Render(p => p.Add(x => x.ShowPager, false));
+        Assert.Equal(25, cut.FindAll("tbody tr").Count);
+    }
+
+    [Fact]
     public void ColumnRendersCustomHeadingAndClass()
     {
         using var context = new BunitContext();
@@ -120,15 +140,16 @@ public sealed class QuasarKitMigrationTests
             .Add(p => p.ActiveIndex, 1)
             .Add(p => p.ChildContent, (RenderFragment)(builder =>
             {
-                Panel(builder, 0, "First", "first body", disabled: false);
-                Panel(builder, 10, "Second", "second body", disabled: false);
-                Panel(builder, 20, "Third", "third body", disabled: true);
+                builder.AddContent(0, Panel("First", "first body", disabled: false));
+                builder.AddContent(10, Panel("Second", "second body", disabled: false));
+                builder.AddContent(20, Panel("Third", "third body", disabled: true));
             })));
 
         var tabs = cut.FindAll("[role=tab]");
         Assert.Equal(["First", "Second", "Third"], tabs.Select(tab => tab.TextContent.Trim()));
         Assert.Equal("true", tabs[1].GetAttribute("aria-selected"));
-        Assert.True(tabs[2].HasAttribute("disabled"));
+        Assert.Equal("true", tabs[2].GetAttribute("aria-disabled"));
+        Assert.False(tabs[2].HasAttribute("disabled"));
         Assert.Contains("second body", cut.Markup, StringComparison.Ordinal);
         Assert.DoesNotContain("first body", cut.Markup, StringComparison.Ordinal);
 
@@ -136,7 +157,9 @@ public sealed class QuasarKitMigrationTests
         Assert.Contains("first body", cut.Markup, StringComparison.Ordinal);
         Assert.DoesNotContain("second body", cut.Markup, StringComparison.Ordinal);
 
-        // Arrow keys skip the disabled tab and wrap around.
+        // The first arrow moves focus to the disabled tab; the next one moves on from there and selects.
+        cut.Find("[role=tablist]").KeyDown(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "ArrowLeft" });
+        Assert.Equal("true", cut.FindAll("[role=tab]")[0].GetAttribute("aria-selected"));
         cut.Find("[role=tablist]").KeyDown(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "ArrowLeft" });
         Assert.Equal("true", cut.FindAll("[role=tab]")[1].GetAttribute("aria-selected"));
     }
@@ -184,6 +207,33 @@ public sealed class QuasarKitMigrationTests
         Assert.Equal(1, clicked.Index);
         Assert.True(clicked.Mouse.CtrlKey);
         Assert.Contains("quasar-table-row-clickable", cut.FindAll("tbody tr")[0].ClassList);
+    }
+
+    [Fact]
+    public async Task RowMouseClickWithRowKeyUsesTheCurrentRowAndIndex()
+    {
+        QuasarTableRowClickEventArgs<Row>? clicked = null;
+        using var context = new BunitContext();
+        using var cut = context.Render<QuasarTable<Row>>(parameters => parameters
+            .Add(p => p.Items, [new Row("Alpha"), new Row("Bravo"), new Row("Charlie")])
+            .Add(p => p.RowKey, row => row.Name)
+            .Add(p => p.OnRowMouseClick, args => clicked = args)
+            .Add(p => p.RowTemplate, row => builder => Cell(builder, row.Name)));
+
+        await cut.FindAll("tbody tr")[1].ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs { ShiftKey = true });
+
+        Assert.NotNull(clicked);
+        Assert.Equal("Bravo", clicked.Item.Name);
+        Assert.Equal(1, clicked.Index);
+        Assert.True(clicked.Mouse.ShiftKey);
+
+        cut.Render(p => p.Add(x => x.Items, (IReadOnlyList<Row>)[new Row("Charlie"), new Row("Bravo"), new Row("Alpha")]));
+        await cut.FindAll("tbody tr")[0].ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs { CtrlKey = true });
+
+        Assert.NotNull(clicked);
+        Assert.Equal("Charlie", clicked.Item.Name);
+        Assert.Equal(0, clicked.Index);
+        Assert.True(clicked.Mouse.CtrlKey);
     }
 
     [Theory]
@@ -253,22 +303,23 @@ public sealed class QuasarKitMigrationTests
         builder.CloseElement();
     }
 
-    private static void Panel(RenderTreeBuilder builder, int sequence, string title, string body, bool disabled)
+    // Each panel and each item is a fragment of its own; the caller places it with AddContent and a literal sequence number.
+    private static RenderFragment Panel(string title, string body, bool disabled) => builder =>
     {
-        builder.OpenComponent<QuasarTabPanel>(sequence);
-        builder.AddAttribute(sequence + 1, nameof(QuasarTabPanel.Title), title);
-        builder.AddAttribute(sequence + 2, nameof(QuasarTabPanel.Disabled), disabled);
-        builder.AddAttribute(sequence + 3, nameof(QuasarTabPanel.ChildContent), (RenderFragment)(inner => inner.AddContent(0, body)));
+        builder.OpenComponent<QuasarTabPanel>(0);
+        builder.AddAttribute(1, nameof(QuasarTabPanel.Title), title);
+        builder.AddAttribute(2, nameof(QuasarTabPanel.Disabled), disabled);
+        builder.AddAttribute(3, nameof(QuasarTabPanel.ChildContent), (RenderFragment)(inner => inner.AddContent(0, body)));
         builder.CloseComponent();
-    }
+    };
 
-    private static void Item(RenderTreeBuilder builder, int sequence, string value, string? text, bool disabled)
+    private static RenderFragment Item(string value, string? text, bool disabled) => builder =>
     {
-        builder.OpenComponent<QuasarSelectItem<string>>(sequence);
-        builder.AddAttribute(sequence + 1, nameof(QuasarSelectItem<string>.Value), value);
+        builder.OpenComponent<QuasarSelectItem<string>>(0);
+        builder.AddAttribute(1, nameof(QuasarSelectItem<string>.Value), value);
         if (text is not null)
-            builder.AddAttribute(sequence + 2, nameof(QuasarSelectItem<string>.Text), text);
-        builder.AddAttribute(sequence + 3, nameof(QuasarSelectItem<string>.Disabled), disabled);
+            builder.AddAttribute(2, nameof(QuasarSelectItem<string>.Text), text);
+        builder.AddAttribute(3, nameof(QuasarSelectItem<string>.Disabled), disabled);
         builder.CloseComponent();
-    }
+    };
 }

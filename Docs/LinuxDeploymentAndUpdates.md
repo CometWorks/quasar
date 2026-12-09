@@ -163,6 +163,9 @@ System installs use `--system --user <existing account>` and a scoped polkit rul
 the updater runs as that account, not root. Both unit scopes use restart-on-failure.
 The main unit uses `KillMode=process` to preserve detached game servers during
 application updates. Intentional **Shutdown Quasar** stays stopped.
+System installs on hosts with needrestart also get
+`/etc/needrestart/conf.d/50-quasar-<name>.conf`, which keeps unattended library
+upgrades from restarting the Quasar units; restart Quasar in a maintenance window.
 
 See [updates and migration](QuasarUpdates.md) before replacing a Bootstrap-era
 installation. The installer can repair registration without replacing binaries

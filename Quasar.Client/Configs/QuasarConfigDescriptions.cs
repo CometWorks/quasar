@@ -81,6 +81,7 @@ public static class QuasarConfigDescriptions
         ["RespawnShipDelete"] = "Removes a player's respawn ship when they log out.",
         ["EnableRespawnShips"] = "Lets players respawn in a new respawn ship or rover.",
         ["EnableAutorespawn"] = "Respawns players automatically at the nearest available respawn point.",
+        ["StartInRespawnScreen"] = "Shows the respawn screen to a player who joins without a living character, instead of spawning them automatically.",
         ["EnableSpaceSuitRespawn"] = "Lets players respawn in just a space suit.",
         ["BackpackDespawnTimer"] = "Minutes before a dead character's backpack is removed from the world.",
         ["EnableJetpack"] = "Lets players use the jetpack.",

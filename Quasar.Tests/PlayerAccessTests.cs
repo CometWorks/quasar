@@ -194,10 +194,32 @@ public sealed class PlayerAccessTests : IDisposable
         Assert.True(removed.Grant.Allowed);
         Assert.Equal(1, removed.Grant.Promotion);
         Assert.False(removed.Grant.Priority);
-        Assert.False(PlayerAccessService.Resolve(policy, Steam, membership with { Roles = [30] }, true).Grant.Allowed);
+        // A priority or promotion role admits the player on its own; it ranks above the required roles.
+        var priority = PlayerAccessService.Resolve(policy, Steam, membership with { Roles = [30] }, true);
+        Assert.True(priority.Grant.Allowed);
+        Assert.True(priority.Grant.Priority);
+        Assert.Equal(4, priority.Grant.Promotion);
+        Assert.True(PlayerAccessService.Resolve(new PlayerAccessPolicy { RequiredRoles = [10], Promotions = [new(30, 4)] }, Steam, membership with { Roles = [30] }, true).Grant.Allowed);
+        Assert.False(PlayerAccessService.Resolve(policy, Steam, membership with { Roles = [50] }, true).Grant.Allowed);
         var unavailable = PlayerAccessService.Resolve(policy, Steam, membership with { Known = false }, true);
         Assert.False(unavailable.Grant.Allowed);
         Assert.False(unavailable.Grant.Confirmed);
+    }
+
+    [Fact]
+    public void DeniedPlayersAreToldWhichRoleAndDiscordServerTheyNeed()
+    {
+        var policy = new PlayerAccessPolicy { RequiredRoles = [10, 20] };
+        var membership = new DiscordPlayerMembership(true, true, [30], DateTimeOffset.UtcNow.AddMinutes(1));
+        string? Names(ulong id) => id switch { 10 => "Member", 20 => "Veteran", _ => null };
+        Assert.Equal("Your Discord account needs one of these roles in the Captain Jack Discord: \"Member\", \"Veteran\".",
+            PlayerAccessService.Resolve(policy, Steam, membership, true, Names, "Captain Jack").Reason);
+        Assert.Equal("Your Discord account needs the \"Member\" role in the server's Discord.",
+            PlayerAccessService.Resolve(new PlayerAccessPolicy { RequiredRoles = [10, 40] }, Steam, membership, true, Names).Reason);
+        Assert.Equal("Your Discord account does not have a required access role.",
+            PlayerAccessService.Resolve(policy, Steam, membership, true).Reason);
+        Assert.Equal("Join the Captain Jack Discord server.",
+            PlayerAccessService.Resolve(policy, Steam, membership with { Member = false }, true, Names, "Captain Jack").Reason);
     }
 
     [Fact]

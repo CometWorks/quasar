@@ -6,15 +6,20 @@ namespace Quasar.Ui.Components;
 internal static class QuasarAttributes
 {
     /// <summary>
-    /// True when both sets hold the same names and values. Blazor passes a new dictionary on every parameter set, so a control
-    /// that keeps work built from the attributes compares them by content: a reference check would never match.
+    /// True when both sets hold the same names and values, except that the same non-null instance is never "same": the page
+    /// can have changed it in place since it was kept. Blazor passes a new dictionary on every parameter set, so a control
+    /// that keeps work built from the attributes compares them by content.
     /// </summary>
     public static bool Same(IReadOnlyDictionary<string, object>? current, IReadOnlyDictionary<string, object>? seen)
     {
-        if (ReferenceEquals(current, seen))
-            return true;
+        if (current is null || seen is null)
+            return current is null && seen is null;
 
-        if (current is null || seen is null || current.Count != seen.Count)
+        // The same instance can have been changed in place since it was kept, so it cannot prove that nothing changed.
+        if (ReferenceEquals(current, seen))
+            return false;
+
+        if (current.Count != seen.Count)
             return false;
 
         foreach (var (name, value) in new AttributePairs(current))
@@ -25,6 +30,12 @@ internal static class QuasarAttributes
 
         return true;
     }
+
+    /// <summary>
+    /// A copy of the attributes, for a control that keeps a set to notice when the page changes the same dictionary in place.
+    /// </summary>
+    public static IReadOnlyDictionary<string, object>? Snapshot(IReadOnlyDictionary<string, object>? attributes) =>
+        attributes is null ? null : new Dictionary<string, object>(attributes, StringComparer.Ordinal);
 
     /// <summary>
     /// The attributes without <c language="html">href</c>. A link draws its address from its own checked
@@ -60,8 +71,9 @@ internal static class QuasarAttributes
     }
 
     /// <summary>
-    /// The attributes without the ones with these names (any letter case), for a part that draws those itself: a name written in
-    /// another letter case would otherwise be drawn next to the part's own, and the browser keeps the first.
+    /// The attributes without the ones with these names (any letter case). A part uses this when an extra must not reach
+    /// the element under a name it owns; when the part draws its own attribute after the extras, Blazor already drops the
+    /// earlier duplicate case-insensitively and keeps the last.
     /// </summary>
     public static IReadOnlyDictionary<string, object>? WithoutNames(IReadOnlyDictionary<string, object>? attributes, IReadOnlyCollection<string> names)
     {
@@ -172,11 +184,13 @@ internal static class QuasarAttributes
     }
 
     /// <summary>
-    /// The attributes a control may draw: empty or malformed names, event handlers (<c>on*</c>), Blazor's
-    /// <c>__internal_*</c> directives, form submission overrides (<c>form</c>, <c>formaction</c>, <c>formmethod</c>,
-    /// <c>formtarget</c>, <c>formenctype</c>, <c>formnovalidate</c>), <c>srcdoc</c> and <c>xlink:href</c> are dropped even
-    /// when a page passes them as extras. Values remain trusted markup; a name that can install script, navigate or switch
-    /// a submission is never drawn.
+    /// The attributes a control may draw: empty or malformed names, event handlers (<c language="html">on*</c>), Blazor's
+    /// <c language="html">__internal_*</c> directives, form submission overrides (<c language="html">form</c>,
+    /// <c language="html">formaction</c>, <c language="html">formmethod</c>, <c language="html">formtarget</c>,
+    /// <c language="html">formenctype</c>, <c language="html">formnovalidate</c>), <c language="html">srcdoc</c>,
+    /// <c language="html">xlink:href</c>, <c language="html">ping</c> and <c language="html">attributionsrc</c> are
+    /// dropped even when a page passes them as extras, as is a name the browser cannot write. Values remain trusted markup; a name that can install script,
+    /// navigate, switch a submission or send link beacons is never drawn.
     /// </summary>
     public static IReadOnlyDictionary<string, object>? Safe(IReadOnlyDictionary<string, object>? attributes)
     {
@@ -208,6 +222,7 @@ internal static class QuasarAttributes
 
     private static bool IsDangerousName(string name) =>
         name.Length == 0
+        || HasInvalidNameStart(name)
         || HasInvalidNameCharacter(name)
         || name.StartsWith("on", StringComparison.OrdinalIgnoreCase)
         || name.StartsWith("__internal_", StringComparison.Ordinal)
@@ -218,6 +233,8 @@ internal static class QuasarAttributes
         || string.Equals(name, "formnovalidate", StringComparison.OrdinalIgnoreCase)
         || string.Equals(name, "form", StringComparison.OrdinalIgnoreCase)
         || string.Equals(name, "srcdoc", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(name, "ping", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(name, "attributionsrc", StringComparison.OrdinalIgnoreCase)
         || string.Equals(name, "xlink:href", StringComparison.OrdinalIgnoreCase);
 
     // The browser rejects these names in setAttribute, which breaks the whole render batch, and none of them can name an
@@ -226,12 +243,16 @@ internal static class QuasarAttributes
     {
         foreach (var character in name)
         {
-            if (character <= ' ' || character is '"' or '\'' or '<' or '=' or '>' or '/')
+            if (character <= ' ' || char.IsControl(character) || character is '"' or '\'' or '<' or '=' or '>' or '/')
                 return true;
         }
 
         return false;
     }
+
+    // The browser refuses a name whose first character is a digit, '-', '.' or ':'; it needs a letter or '_'.
+    private static bool HasInvalidNameStart(string name) =>
+        !(char.IsAsciiLetter(name[0]) || name[0] == '_');
 
     // A control's own names are a string[] it keeps, so they are searched without an enumerator: Enumerable.Contains with a
     // comparer allocates one, and these helpers run while drawing.

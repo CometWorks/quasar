@@ -164,7 +164,7 @@ public sealed class QuasarChatCommands
             var authorization = services?.GetService<PrivatePlayerAuthorization>();
             if (authorization is null)
             {
-                await reply("Run /authorize in this game's Discord server and select this server or cluster.", token);
+                await reply("Run /authorize in this game's Discord server.", token);
                 return;
             }
             var answer = await authorization.AuthorizeFromGameAsync(target, steamId, async link =>
@@ -173,8 +173,10 @@ public sealed class QuasarChatCommands
                 try { await OpenOverlayAsync(source, request.SteamId, SteamLinkFilter(link), token); }
                 catch (Exception error) when (error is not OperationCanceledException)
                 {
-                    // An older Agent, or the player left: the whispered address still works in a browser.
-                    logger.LogDebug(error, "Could not open the Steam overlay for {SteamId}", steamId);
+                    // An older Agent, or the player left: the whispered address still works in a browser. An Agent that
+                    // predates the overlay stays until the cluster stages its Quasar Agent update, so say so.
+                    logger.LogWarning("Could not open the Steam overlay for {SteamId} on {Server}: {Reason}", steamId,
+                        ServerOf(source), error.Message);
                 }
             }, token);
             await reply(answer, token);

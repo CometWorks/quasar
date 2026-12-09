@@ -177,6 +177,8 @@ New and repaired main units copy application messages to the journal at the conf
 
 The installer also writes the installation metadata: install and data directory (the same folder on Linux), service names, accounts, the release repository and package name the updater trusts, and the health URL and token the updater uses to confirm a new version. For user services the record is `<install-dir>/service-installation.json`. For system services it is `/etc/quasar/<name>.json` (mode 0600, owned by the run user), and `service-installation.json` in the install directory only points to it. A system install also writes `/etc/polkit-1/rules.d/60-quasar-<name>.rules`, which lets the run user start, stop and restart `<name>.service` and nothing else, so the updater doesn't need root.
 
+On a system with needrestart (Debian, Ubuntu), a system install also writes `/etc/needrestart/conf.d/50-quasar-<name>.conf`. needrestart runs after library upgrades, including the daily unattended upgrades, and restarts services that use the old libraries. The file stops it from restarting the main, updater and clusters units: it still lists them, and you restart Quasar in a maintenance window. Without it, a large upgrade can restart Quasar several times within seconds until systemd's start limit leaves it stopped. Older installs get the file from the current installer with `--repair-supervision`.
+
 Quasar checks this wiring on start and shows the result on Updates. The main PID must belong to the configured unit and run the installed executable as the recorded account, and the unit needs `Restart=on-failure` and `KillMode=process` without treating exit code 75 as success. When something doesn't match, Quasar reports that it can't restart itself; the fix is the current installer with `--repair-supervision`.
 
 ### Stopping and the Shutdown Quasar action
@@ -185,7 +187,7 @@ Quasar checks this wiring on start and shows the result on Updates. The main PID
 
 **Restart Quasar** hands the restart to the updater service; servers keep running. Restart is enabled only after native service verification succeeds for the current Quasar process. If verification is missing, stale, unreadable or denied, the button stays disabled and shows repair guidance. An unsupported restart request leaves Quasar running. Wait for the next verification on Updates or repair supervision with the current installer, preserving paths, service names, account and scope. A pending update must finish before a manual restart can be queued. **Save and stop all servers** saves and stops standalone servers and managed clusters and leaves Quasar running.
 
-`systemctl stop` follows `Quasar:PreserveManagedServersOnShutdown`. Updates always keep servers running and save their state for the next Quasar to adopt.
+`systemctl stop` follows `Quasar:PreserveManagedServersOnShutdown`. A stop that arrives while Quasar is still starting (for example while it loads its saved metrics) ends it cleanly with exit code 0 and the warning `Quasar was asked to stop while it was starting; stopped before startup finished.` The game servers keep running. Updates always keep servers running and save their state for the next Quasar to adopt.
 
 ### Raising game server priority
 

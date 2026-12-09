@@ -166,7 +166,10 @@ public sealed class ClusterContentMonitor : BackgroundService
             {
                 var prior = old?.Items.FirstOrDefault(i => i.Kind == "plugin" && i.Id == pin.Id && i.PinnedVersion == pin.Commit);
                 var devFolder = devFolders.LastOrDefault(d => string.Equals(QuasarPluginCatalogService.GetDevFolderPluginId(d), pin.Id, StringComparison.OrdinalIgnoreCase));
-                items.Add(ObservePlugin(pin, hub.FirstOrDefault(e => e.PluginId == pin.Id), prior, hubError, now, devFolder?.FolderPath));
+                var entry = pin.Id == AgentPluginId
+                    ? AgentEntry(AgentLatest(pin.Commit, ClusterSetupService.AgentCommit(), ClusterSetupService.AgentSourceCommits()))
+                    : hub.FirstOrDefault(e => e.PluginId == pin.Id);
+                items.Add(ObservePlugin(pin, entry, prior, pin.Id == AgentPluginId ? null : hubError, now, devFolder?.FolderPath));
             }
             // A candidate/activation racing network requests must not publish observations as its inventory.
             if (_clusters().FirstOrDefault(c => c.UniqueName == cluster.UniqueName)?.ActiveDeployment?.Revision != cluster.ActiveDeployment.Revision)
@@ -182,6 +185,20 @@ public sealed class ClusterContentMonitor : BackgroundService
         Volatile.Write(ref _snapshots, next);
         Changed?.Invoke();
     }
+
+    internal const string AgentPluginId = "quasar-agent";
+
+    /// <summary>The Agent is on no plugin hub: staging pins it to the running Quasar's source commit, so that commit is
+    /// its latest version. Releases reuse the frozen plugin builds, so without this a cluster keeps the Agent of the
+    /// Quasar that set it up, missing every later Agent feature (the Steam overlay among them).</summary>
+    /// <summary>The Agent version to offer: the pinned commit when it carries the same Agent source as this Quasar,
+    /// so a release that left the Agent alone offers no Agent update (and no cluster restart); otherwise this
+    /// Quasar's commit.</summary>
+    internal static string? AgentLatest(string pinned, string? running, IReadOnlySet<string> sameSource) =>
+        running is not null && sameSource.Contains(pinned.ToLowerInvariant()) ? pinned : running;
+
+    internal static QuasarPluginCatalogEntry? AgentEntry(string? quasarCommit) => quasarCommit is null ? null
+        : new() { PluginId = AgentPluginId, SourceRepo = "CometWorks/quasar", SourceCommit = quasarCommit };
 
     // A registered dev folder with the plugin's id replaces its hub build at every staging, so a
     // hub commit is no update for this cluster: name the override instead.

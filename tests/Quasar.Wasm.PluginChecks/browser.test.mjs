@@ -36,6 +36,29 @@ async function checkUiKit(page, prefix) {
 
     await page.goto("https://panel.invalid" + prefix + "?ui=kit");
     await page.getByRole("heading", { name: "Native UI kit (test plugin)" }).waitFor({ timeout: 15000 });
+
+    // A second copy of the script must return before installing a second set of listeners. The disclosure, menu and
+    // tab checks below would toggle twice or move two items per key if it did.
+    const pageErrors = [];
+    page.on("pageerror", error => pageErrors.push(error.message));
+    const scriptSrc = await page.locator('script[src*="quasar-ui"]').first().getAttribute("src");
+    assert.ok(scriptSrc, "quasar-ui.js must be loaded from a script element");
+    await page.evaluate(async src => {
+        await new Promise((resolve, reject) => {
+            const script = document.createElement("script");
+            script.src = src;
+            script.onload = resolve;
+            script.onerror = () => reject(new Error("the second quasar-ui.js did not load"));
+            document.head.append(script);
+        });
+    }, scriptSrc);
+    assert.deepEqual(pageErrors, [], "A second quasar-ui.js must not throw");
+    assert.equal(await page.evaluate(() => typeof window.quasarUi.isPopoverOpen), "function");
+    assert.equal(await page.evaluate(() => typeof window.__quasarRowClickInstalled), "undefined",
+        "the row-click guard must not be a page-global string");
+    assert.equal(await page.evaluate(() => Object.prototype.hasOwnProperty.call(window, Symbol.for("quasar.ui.rowClick.installed"))), true,
+        "the row-click guard must use its own symbol");
+
     const formState = page.getByTestId("form-state");
     assert.equal((await formState.textContent()).trim(), "valid / clean");
 
@@ -104,6 +127,50 @@ async function checkUiKit(page, prefix) {
     };
     const expanded = () => trigger.getAttribute("aria-expanded");
     await settle(expanded, "true", "Opening the menu must set aria-expanded");
+
+    // popoverOwner: a HIDE close control and a disabled decoy must not shadow the marked, disabled real trigger.
+    await page.evaluate(() => {
+        const panel = document.createElement("div");
+        panel.id = "owner-test-panel";
+        panel.setAttribute("popover", "");
+        panel.hidden = true;
+        document.body.append(panel);
+        const hide = document.createElement("button");
+        hide.setAttribute("popovertarget", panel.id);
+        hide.setAttribute("popovertargetaction", "HIDE");
+        hide.setAttribute("aria-controls", panel.id);
+        document.body.prepend(hide);
+        const decoy = document.createElement("button");
+        decoy.disabled = true;
+        decoy.setAttribute("popovertarget", panel.id);
+        decoy.setAttribute("aria-controls", panel.id);
+        decoy.setAttribute("aria-haspopup", "dialog");
+        document.body.prepend(decoy);
+        const real = document.createElement("button");
+        real.disabled = true;
+        real.setAttribute("data-quasar-popover-trigger", "");
+        real.setAttribute("popovertarget", panel.id);
+        real.setAttribute("aria-controls", panel.id);
+        real.setAttribute("aria-haspopup", "dialog");
+        document.body.append(real);
+    });
+    assert.equal(await page.evaluate(() => {
+        const owner = window.quasarUi.popoverOwner(document.getElementById("owner-test-panel"));
+        return owner ? owner.hasAttribute("data-quasar-popover-trigger") : false;
+    }), true, "popoverOwner must skip a HIDE close and a disabled decoy and keep the marked real trigger");
+
+    const menuId = await menu.getAttribute("id");
+    await page.evaluate(id => {
+        const close = document.createElement("button");
+        close.setAttribute("popovertarget", id);
+        close.setAttribute("popovertargetaction", "HIDE");
+        close.setAttribute("aria-controls", id);
+        document.body.prepend(close);
+    }, menuId);
+    assert.equal(await page.evaluate(id => {
+        const owner = window.quasarUi.popoverOwner(document.getElementById(id));
+        return owner ? owner.hasAttribute("data-quasar-popover-trigger") : false;
+    }, menuId), true, "popoverOwner must skip a HIDE close control and keep the marked menu trigger");
     const activeText = () => page.evaluate(() => document.activeElement?.textContent?.trim());
     await settle(activeText, "Edit", "Opening the menu must focus its first item");
     await page.keyboard.press("ArrowDown");
@@ -115,9 +182,79 @@ async function checkUiKit(page, prefix) {
     await settle(expanded, "false", "Closing the menu must clear aria-expanded");
     assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Row actions");
 
+    // A keyboard Tab back to the trigger is not a pointer click: the menu closes and focus stays on the trigger.
+    await trigger.click();
+    await menu.waitFor({ state: "visible" });
+    await settle(activeText, "Edit", "Opening the menu must focus its first item");
+    await page.keyboard.press("Shift+Tab");
+    await menu.waitFor({ state: "hidden" });
+    await settle(expanded, "false", "Tabbing to the trigger must close the menu");
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Row actions");
+
     await trigger.click();
     await page.getByRole("menuitem", { name: "Copy" }).click();
     await page.getByText("Copy chosen.").waitFor();
+
+    // A context menu returns focus to the element that opened it. Setting aria-controls on the region, as a page can,
+    // must not make the region look like the trigger: it cannot take focus.
+    const contextRegion = page.getByTestId("context-region");
+    const contextMenu = page.locator('[role="menu"][aria-label="Context actions"]');
+    await contextRegion.scrollIntoViewIfNeeded();
+    await contextRegion.click({ button: "right" });
+    await contextMenu.waitFor({ state: "visible" });
+    await settle(activeText, "Context edit", "A context menu must focus its first item");
+    const contextId = await contextMenu.getAttribute("id");
+    await page.locator("[data-quasar-context]").evaluate((element, id) => element.setAttribute("aria-controls", id), contextId);
+    await page.keyboard.press("Escape");
+    await contextMenu.waitFor({ state: "hidden" });
+    await settle(() => page.evaluate(() => document.activeElement?.getAttribute("data-testid")), "context-region",
+        "A context menu must return focus to its opener");
+
+    await contextRegion.click({ button: "right" });
+    await contextMenu.waitFor({ state: "visible" });
+    await page.keyboard.press("Escape");
+    await contextMenu.waitFor({ state: "hidden" });
+    await settle(() => page.evaluate(() => document.activeElement?.getAttribute("data-testid")), "context-region",
+        "A region with aria-controls must still get focus back");
+
+    // A trigger disabled while its panel is open hands focus to its nearest usable ancestor.
+    const popoverTrigger = page.getByRole("button", { name: "Open popover" });
+    const popoverPanel = page.locator('[role="dialog"][aria-label="Popover panel"]');
+    const popoverId = await popoverPanel.getAttribute("id");
+    await page.evaluate(id => {
+        const decoy = document.createElement("div");
+        decoy.setAttribute("aria-controls", id);
+        decoy.setAttribute("aria-disabled", "true");
+        document.body.prepend(decoy);
+    }, popoverId);
+    await page.evaluate(id => {
+        const decoy = document.createElement("button");
+        decoy.disabled = true;
+        decoy.setAttribute("data-testid", "disabled-decoy");
+        decoy.setAttribute("popovertarget", id);
+        decoy.setAttribute("aria-controls", id);
+        decoy.setAttribute("aria-haspopup", "dialog");
+        document.body.prepend(decoy);
+    }, popoverId);
+    assert.equal(await page.evaluate(id => window.quasarUi.popoverOwner(document.getElementById(id))?.getAttribute("popovertarget"), popoverId),
+        popoverId, "popoverOwner must prefer the real trigger over an aria-controls decoy");
+    assert.notEqual(await page.evaluate(id => {
+        const owner = window.quasarUi.popoverOwner(document.getElementById(id));
+        return owner ? (owner.getAttribute("data-testid") ?? owner.textContent.trim()) : null;
+    }, popoverId), "disabled-decoy", "popoverOwner must skip a disabled decoy trigger");
+    await popoverTrigger.scrollIntoViewIfNeeded();
+    await popoverTrigger.focus();
+    await popoverTrigger.click();
+    await popoverPanel.waitFor({ state: "visible" });
+    await settle(activeText, "Inside popover", "A popover must focus its first control");
+    await page.getByTestId("disable-popover").evaluate(button => button.click());
+    assert.notEqual(await page.evaluate(id => {
+        const owner = window.quasarUi.popoverOwner(document.getElementById(id));
+        return owner ? (owner.getAttribute("data-testid") ?? owner.textContent.trim()) : null;
+    }, popoverId), "disabled-decoy", "A disabled real trigger must beat a disabled decoy");
+    await popoverPanel.waitFor({ state: "hidden" });
+    await settle(() => page.evaluate(() => document.activeElement?.getAttribute("data-testid")), "disabled-trigger-fallback",
+        "A disabled trigger must hand focus to its focusable ancestor");
 
     // Tabs move with the arrow, Home and End keys and do not scroll the page.
     const overview = page.getByRole("tab", { name: "Overview" });
@@ -184,6 +321,80 @@ async function checkUiKit(page, prefix) {
     assert.equal(await cellDisplay(sampleTable), "table-cell");
     await page.setViewportSize({ width: 1440, height: 900 });
     assert.equal(await cellDisplay(stacked), "table-cell");
+
+    // A filtered Priority column in a stacked grid keeps the stack's flex cell layout and stays visible.
+    const stackPriority = page.getByTestId("stack-priority");
+    const groupedPriority = page.getByTestId("grouped-priority");
+    await stackPriority.waitFor();
+    await groupedPriority.waitFor();
+    const stackStateFilter = stackPriority.getByLabel("Filter State", { exact: true });
+    await stackStateFilter.fill("Run");
+    await stackStateFilter.blur();
+    await page.setViewportSize({ width: 390, height: 900 });
+    const stackStateCell = stackPriority.locator("tbody td", { hasText: "Running" }).first();
+    assert.equal(await stackStateCell.evaluate(element => getComputedStyle(element).display), "flex",
+        "a filtered priority cell must keep the stacked flex layout");
+    assert.ok(await stackStateCell.isVisible(), "a filtered priority column must stay visible below its breakpoint");
+
+    // A user-hidden filtered column stays hidden and loses the filtered class.
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await stackPriority.getByRole("button", { name: "Columns" }).click();
+    await stackPriority.getByRole("checkbox", { name: "State" }).uncheck();
+    await page.keyboard.press("Escape");
+    await stackPriority.locator("td.quasar-table-filtered").first().waitFor({ state: "detached", timeout: 5000 });
+    await page.setViewportSize({ width: 390, height: 900 });
+    assert.equal(await stackStateCell.isVisible(), false, "a user-hidden filtered column must stay hidden");
+    assert.equal(await stackPriority.locator("td.quasar-table-filtered").count(), 0);
+
+    // A filtered Priority column keeps its group heading; the visible title moves to the filtered run.
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const groupedStateFilter = groupedPriority.getByLabel("Filter Servers › State", { exact: true });
+    await groupedStateFilter.fill("Run");
+    await groupedStateFilter.blur();
+    await page.setViewportSize({ width: 390, height: 900 });
+    const groupHeading = groupedPriority.locator("thead tr.quasar-table-groups th.quasar-table-filtered");
+    await groupHeading.waitFor({ state: "visible" });
+    assert.equal((await groupHeading.textContent()).trim(), "Servers");
+    assert.equal(await groupHeading.getAttribute("colspan"), "1");
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    // The first resize keeps the other columns where they are instead of pinning every column to the equal widths of a
+    // fixed layout. The grid is a data grid with Resizable on, so the heading has a resize handle.
+    const resizable = page.getByTestId("resizable-grid");
+    await resizable.waitFor();
+    const resizableHeadings = resizable.locator("thead th");
+    const headingWidths = () => resizableHeadings.evaluateAll(cells => cells.map(cell => cell.getBoundingClientRect().width));
+    const widthsBefore = await headingWidths();
+    const resizeHandle = resizable.locator(".quasar-table-resize").first();
+    await resizeHandle.scrollIntoViewIfNeeded();
+    const handleBox = await resizeHandle.boundingBox();
+    assert.ok(handleBox, "the resizable grid must draw a resize handle");
+    await page.mouse.move(handleBox.x + handleBox.width / 2, handleBox.y + handleBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(handleBox.x + handleBox.width / 2 + 40, handleBox.y + handleBox.height / 2, { steps: 5 });
+    await page.mouse.up();
+    const widthsAfter = await headingWidths();
+    assert.ok(widthsAfter[0] > widthsBefore[0] + 10, "the dragged column must get wider");
+    assert.ok(Math.abs(widthsAfter[1] - widthsBefore[1]) < 2, "the second column must keep its width on the first resize");
+    assert.ok(Math.abs(widthsAfter[2] - widthsBefore[2]) < 2, "the third column must keep its width on the first resize");
+
+    // Cell navigation: the wrapper is the tab stop and the first arrow key enters the cells.
+    await resizable.focus();
+    await page.keyboard.press("ArrowRight");
+    await resizable.locator("[data-quasar-cell-active]").waitFor();
+    assert.equal(await resizable.locator("[data-quasar-cell-active]").count(), 1);
+
+    // Firefox starts a drag only when the dragstart carries data. The grips carry data-quasar-drag, so the document helper
+    // sets the empty text/plain payload. A synthetic dragstart checks the marker and the helper; the drop path is covered by
+    // the bUnit reorder tests.
+    const dragMarker = await resizable.locator("thead .quasar-table-grip").first().evaluate((grip) => {
+        const data = new DataTransfer();
+        grip.dispatchEvent(new DragEvent("dragstart", { bubbles: true, cancelable: true, dataTransfer: data }));
+        return { marker: grip.hasAttribute("data-quasar-drag"), types: [...data.types] };
+    });
+    assert.equal(dragMarker.marker, true, "the column grip must carry data-quasar-drag");
+    assert.ok(dragMarker.types.includes("text/plain"), "the dragstart helper must set a payload for Firefox");
+
     if (process.env.QUASAR_SHOTS) {
         const engine = page.context().browser().browserType().name();
         const shot = (width) => path.join(process.env.QUASAR_SHOTS,

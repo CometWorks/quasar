@@ -601,7 +601,20 @@ public class Program
             using var gracefulShutdownSignals = RegisterGracefulShutdownSignals(app.Services);
             NativeServiceFailures.Observe(app);
             StartHostedConnector(app, webServiceOptions, startupLogger);
-            app.Run();
+            var stopping = app.Lifetime.ApplicationStopping;
+            try
+            {
+                app.Run();
+            }
+            catch (OperationCanceledException) when (stopping.IsCancellationRequested)
+            {
+                // A stop (SIGTERM from systemd, needrestart, Ctrl+C) that arrives while hosted
+                // services are still starting cancels startup. That is a requested stop, not a
+                // crash: rethrowing it aborts the process with a core dump, and a few of those in
+                // a row trip systemd's start limit and leave Quasar down until someone starts it.
+                // The host has disposed its logger factory by now, so log through NLog directly.
+                LogManager.GetCurrentClassLogger().Warn("Quasar was asked to stop while it was starting; stopped before startup finished.");
+            }
         }
         catch (Exception exception)
         {
@@ -856,6 +869,11 @@ public class Program
                         lifetime.StopApplication();
                     else
                         await shutdownService.ShutdownAsync(cancellationToken: CancellationToken.None);
+                }
+                catch (ObjectDisposedException)
+                {
+                    // The host already stopped (for example the runtime's own SIGTERM handling
+                    // cancelled startup) and disposed its services; there is nothing left to stop.
                 }
                 catch (Exception exception)
                 {
