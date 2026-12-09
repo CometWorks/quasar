@@ -62,10 +62,24 @@ internal static class ClusterApi
             catch (ClusterOperationConflictException error) { return Error(error.StatusCode, error.Code, error.Message); }
             catch (ArgumentException error) { return Error(400, "invalid_setup", error.Message); }
         });
+        // SE-2198: the region rules and the SE-2088 check of a multi-region setup, before it starts.
+        var setupRegions = routes.MapPost("/setup/regions-check", async (ClusterSetupRequest request, HttpContext context,
+            [FromServices] ClusterSetupService setup, CancellationToken token) =>
+        {
+            if (!context.User.CanQueryCluster(request.UniqueName)) return Error(403, "cluster_forbidden", "The credential cannot access this cluster.");
+            try
+            {
+                var (warnings, firewall) = await setup.CheckRegionsAsync(request, token);
+                return Results.Json(Envelope(new ClusterRegionCheck(warnings, firewall)), JsonOptions);
+            }
+            catch (Exception error) when (error is ArgumentException or InvalidDataException or InvalidOperationException)
+            { return Error(400, "invalid_regions", error.Message); }
+        });
         if (authOptions.Enabled)
         {
             setupStatus.RequireAuthorization(QuasarPolicyNames.ClusterManage, QuasarPolicyNames.CanEditConfigs);
             setupCluster.RequireAuthorization(QuasarPolicyNames.ClusterManage, QuasarPolicyNames.CanEditConfigs);
+            setupRegions.RequireAuthorization(QuasarPolicyNames.ClusterManage, QuasarPolicyNames.CanEditConfigs);
         }
         // A profile's plugin selection, so headless setups need no Configs page round trip. A cluster
         // deploys a changed selection only after config-profile-preparation and the update are applied.
@@ -162,6 +176,11 @@ internal static class ClusterApi
                 ClusterCatalog catalog, ClusterGatewayClient client, CancellationToken token) =>
                 Query(uniqueName, context, catalog, (c, t) => read(client, c, t), token));
 
+        // SE-2198: players, relays and links per region, with each relay's process on its Host.
+        routes.MapGet("/{uniqueName}/regions", (string uniqueName, HttpContext context, ClusterCatalog catalog,
+            [FromServices] ClusterRegionService regions, CancellationToken token) =>
+            Query(uniqueName, context, catalog, async (c, t) => new Admin.AdminEnvelope<ClusterRegionsView>(
+                Admin.AdminProtocol.Version, DateTimeOffset.UtcNow, await regions.GetViewAsync(c, t)), token));
         routes.MapGet("/{uniqueName}/fleet", (string uniqueName, HttpContext context,
             ClusterCatalog catalog, [FromServices] ClusterFleetService fleet, CancellationToken token) =>
             Query(uniqueName, context, catalog, (c, t) => fleet.GetAsync(c, t), token));
@@ -355,6 +374,8 @@ internal static class ClusterApi
         RouteHandlerBuilder setAdministration = routes.MapPut("/{uniqueName}/administration", SetAdministration);
         RouteHandlerBuilder stageProfile = routes.MapPost("/{uniqueName}/config-profile-preparation", StageProfile);
         RouteHandlerBuilder stageHotSpares = routes.MapPost("/{uniqueName}/hot-spares-preparation", StageHotSpares);
+        RouteHandlerBuilder stageRegions = routes.MapPost("/{uniqueName}/regions-preparation", StageRegions);
+        RouteHandlerBuilder relayAction = routes.MapPost("/{uniqueName}/relays", RunRelayAction);
         RouteHandlerBuilder stageStandby = routes.MapPost("/{uniqueName}/standby-world-authority-preparation", StageStandbyWorldAuthority);
         RouteHandlerBuilder stageRegularNodes = routes.MapPost("/{uniqueName}/regular-nodes-preparation", StageRegularNodes);
         RouteHandlerBuilder stageNames = routes.MapPost("/{uniqueName}/names-preparation", StageNames);
@@ -409,6 +430,8 @@ internal static class ClusterApi
             setAdministration.RequireAuthorization(QuasarPolicyNames.ClusterManage, QuasarPolicyNames.CanEditConfigs);
             stageProfile.RequireAuthorization(QuasarPolicyNames.ClusterManage, QuasarPolicyNames.CanEditConfigs);
             stageHotSpares.RequireAuthorization(QuasarPolicyNames.ClusterManage, QuasarPolicyNames.CanEditConfigs);
+            stageRegions.RequireAuthorization(QuasarPolicyNames.ClusterManage, QuasarPolicyNames.CanEditConfigs);
+            relayAction.RequireAuthorization(QuasarPolicyNames.ClusterManage);
             stageStandby.RequireAuthorization(QuasarPolicyNames.ClusterManage, QuasarPolicyNames.CanEditConfigs);
             stageRegularNodes.RequireAuthorization(QuasarPolicyNames.ClusterManage, QuasarPolicyNames.CanEditConfigs);
             stageNames.RequireAuthorization(QuasarPolicyNames.ClusterManage, QuasarPolicyNames.CanEditConfigs);
@@ -962,6 +985,41 @@ internal static class ClusterApi
         { return Error(409, "profile_preparation_conflict", error.Message); }
     }
 
+    private static async Task<IResult> StageRegions(string uniqueName, ClusterRegionsSelection request,
+        HttpContext context, ClusterUpdatePreparationService preparation, CancellationToken token)
+    {
+        SetProtocolHeader(context);
+        if (!context.User.CanQueryCluster(uniqueName))
+            return Error(403, "cluster_forbidden", "The credential cannot access this cluster.");
+        try { return AcceptedOperation(uniqueName, context, await preparation.StageRegionsAsync(uniqueName,
+            request.Regions, context.User.Identity?.Name ?? "anonymous", token)); }
+        catch (KeyNotFoundException) { return Error(404, "unknown_cluster", "Cluster was not found."); }
+        catch (Exception error) when (error is InvalidDataException or InvalidOperationException or ArgumentException)
+        { return Error(409, "regions_preparation_conflict", error.Message); }
+    }
+
+    /// <summary>SE-2198: start, stop or restart one region relay. A stop or restart that names another client count than
+    /// the relay has answers 409 <c>relay_confirmation_required</c> with the current count, to confirm again.</summary>
+    private static async Task<IResult> RunRelayAction(string uniqueName, ClusterRelayAction request, HttpContext context,
+        ClusterCatalog catalog, [FromServices] ClusterRegionService regions, CancellationToken token)
+    {
+        SetProtocolHeader(context);
+        if (!context.User.CanQueryCluster(uniqueName))
+            return Error(403, "cluster_forbidden", "The credential cannot access this cluster.");
+        if (catalog.GetCluster(uniqueName) is not { } cluster) return Error(404, "unknown_cluster", "Cluster was not found.");
+        try { return Results.Json(Envelope(await regions.RunActionAsync(cluster, request, token)), JsonOptions); }
+        catch (ClusterRelayConfirmationException error)
+        {
+            return Results.Json(new { protocolVersion = Admin.AdminProtocol.Version, capturedAt = DateTimeOffset.UtcNow,
+                error = new { code = "relay_confirmation_required", message = error.Message, clients = error.Clients } },
+                JsonOptions, statusCode: 409);
+        }
+        catch (KeyNotFoundException error) { return Error(404, "unknown_relay", error.Message); }
+        catch (ClusterHostException error) { return Error((int)error.StatusCode, error.Code, error.Message); }
+        catch (Exception error) when (error is InvalidOperationException or ArgumentException)
+        { return Error(409, "relay_action_refused", error.Message); }
+    }
+
     private static async Task<IResult> StageHotSpares(string uniqueName, ClusterHotSparesSelection request,
         HttpContext context, ClusterUpdatePreparationService preparation, CancellationToken token)
     {
@@ -1300,6 +1358,7 @@ internal static class ClusterApi
 public sealed record ClusterRecoveryRequest(Guid Generation);
 public sealed record ClusterProfileSelection(string ConfigProfileId);
 public sealed record ClusterHotSparesSelection(int HotSpares);
+public sealed record ClusterRegionsSelection(ClusterRegionPlan? Regions);
 public sealed record ClusterStandbyWorldAuthoritySelection(bool StandbyWorldAuthority);
 /// <summary><paramref name="HostId"/> may be left out on a cluster with one host machine.</summary>
 public sealed record ClusterRegularNodesSelection(int RegularNodes, string? HostId = null);

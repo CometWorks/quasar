@@ -25,6 +25,8 @@ changed since the model was written (`44969f4b`), so the model, its maps and its
 The daily restart added meanwhile (`Quasar/Services/Restart/ScheduledRestartService.cs`, SE-2377)
 sends no stop or start to a standalone server: `RestartTargets` resolves clusters only and the
 API refuses kind `Server`. It is modeled in QuasarUpdate.
+On 2026-12-09 (`main` at `75405524`, unchanged files) the fixes of SE-2355, SE-2356, SE-2359 and
+SE-2361 went into the code and the model together.
 
 Where the pages and the code differed (the model follows the code; the pages were corrected with
 this model unless noted):
@@ -36,7 +38,6 @@ this model unless noted):
 | (nothing) | A Quasar restart forgets a restart that waits for the old process to exit, and any running backup or restore |
 | The maintenance slot is for restores and imports | World backups take it too, and reconcile skips the server while one runs |
 | `LatestSave` uses the latest `Backup` snapshot "when one exists" | Otherwise it archives the world folder itself, and since SE-2357 only while the server is inactive |
-| The start comment in `StartServerAsync`: reconcile starts the server once the file operation ends | Only from `Stopped`; a deferred relaunch stays `Restarting` (SE-2355). Code comment, not a page; left for the fix |
 | Self-update page: no word on cluster backups | `cluster-backup.lock`, see QuasarUpdate |
 
 ## Actors and state
@@ -50,7 +51,9 @@ this model unless noted):
 | `qUp` | The Quasar process | Self-Update | |
 | `st` | Process state; `Faulted` is folded into `Crashed` | Lifecycle, Process state | `ManagedServerState.State` |
 | `proc`, `stopReq`, `restartPending`, `startInProgress` | Supervisor fields of the server | Lifecycle | `ManagedServerState.Process`, `StopRequested`, `IsRestartPending`, `StartInProgress` |
-| `persistDue` | A launch whose pid is not saved yet | | end of `StartProcessAsync` |
+| `persistDue` | A launch (or adoption) whose pid is not saved yet | | end of `StartProcessAsync`; `NotifyChanged` after an adoption |
+| `intent` | The launch saved before the process starts, until its pid is saved (SE-2359) | | `ManagedServerState.LaunchingSinceUtc`, saved in `supervisor-state.json` |
+| `orphanWait` | After a Quasar restart: a saved launch without a pid; reconcile waits for its agent | | `ManagedServerState.OrphanWatchUntilUtc` |
 | `relaunch` | The exit handler's delayed start | Lifecycle, Crash detection | tail of `HandleProcessExitedAsync` |
 | `queuedRestart` | A restart reconcile decided and has not run yet | Lifecycle, Planned restarts | `ReconcileAction.Restart` in `ReconcileAsync` |
 | `restartRec`, `restartOf` | A pending restart record and the process it asked to exit | Lifecycle | `LastRestart`, `IsAwaitingRestartExit` |
@@ -64,20 +67,21 @@ this model unless noted):
 
 | Action | Meaning | Code |
 | --- | --- | --- |
-| `Claim` (definition) | Locked block of a start: refuse while stopping, active, starting; defer while the slot is held | `StartServerAsync` |
+| `Claim` (definition) | Locked block of a start: refuse while stopping, active, starting; defer while the slot is held, and a deferred relaunch falls back to `Stopped` | `StartServerAsync` |
 | `Stop` (definition) | Locked block of a stop, starts the watch | `StopServerAsync` |
 | `StartLaunch` | Launch, or give up a cancelled or refused start (an interrupted restore's marker faults it); launch-time update of the shared install | `StartProcessAsync`, `ResolveDedicatedServer64PathAsync` |
-| `PersistPid` | Save the pid | `PersistStateSnapshotAsync` |
+| `PersistPid` | Save the pid; the launch's `intent` goes with it | `PersistStateSnapshotAsync` |
 | `AgentConnect`, `AgentDrop` | Hello accepted; socket lost, its queued commands cancelled | `AgentRegistry.TryUpsertHello`, `MarkDisconnected` |
-| `WatchDeliver`, `AgentStop` | Save and stop sent to the connected agent; the process saves and exits | `WatchStopAsync`, `RequestGracefulStopAsync`, Quasar.Agent `GameThreadCommandQueue` |
+| `WatchDeliver`, `AgentStop` | Save and stop sent to the connected agent if its hello names the process being stopped; the process saves and exits | `WatchStopAsync`, `RequestGracefulStopAsync`, Quasar.Agent `GameThreadCommandQueue` |
 | `ProcCrash` | Process dies with a non-zero code, at any time, also during a stop | |
-| `HandleProcessExited`, `Relaunch` | Exit handling and its delayed restart | `HandleProcessExitedAsync` |
-| `RcStoppingDone`, `RcRestartCancelled`, `RcOnline`, `RcStart`, `RcStop`, `RcDecideRestart` | Branches of one reconcile pass | `ReconcileAsync` |
-| `RestartExec`, `RestartAfterStop` | Automatic restart: goal write and stop, then the start or the wait for the old process | `RestartServerAsync` |
+| `HandleProcessExited`, `Relaunch` | Exit handling and its delayed restart; a late exit only drops the old process while a start is claimed | `HandleProcessExitedAsync` |
+| `RcStoppingDone`, `RcRestartCancelled`, `RcOnline`, `RcStart`, `RcStop`, `RcDecideRestart` | Branches of one reconcile pass; `RcStop` also cancels a start in flight when the goal is Off | `ReconcileAsync` |
+| `RestartExec`, `RestartAfterStop` | Automatic restart: give up when the goal is Off, else stop; then the start (goal still On) or the wait for the old process | `RestartServerAsync` |
 | `SetGoal`, `Kill`, `ClearErrorStatus` | Operator | `SetGoalStateAsync`, `KillServerAsync`, `ClearErrorStatusAsync` |
 | `BackupLatest`, `BackupStopBegin`, `BackupSaved`, `BackupStopWaitDone`, `BackupStopTimeout`, `BackupDone` | World backup: latest save (refused without a snapshot while the server is active), or stop and back up | `WriteWorldBackupFileAsync`, `ResolveWorldSnapshotSource`, `LiveWorldBackupRefusedException` |
 | `RestoreClaim`, `RestoreRecheck`, `RestoreDone` | World restore: claim the slot, re-check, write the marker, overwrite in place, remove the marker | `TryBeginServerRestore`, `RestoreWorldEntries` |
-| `QuasarCrash`, `QuasarStart` | Quasar stops for any reason with servers preserved; adoption by saved pid | `StopAsync` with `PreserveServersOnShutdown`, `RestorePersistedRuntimeState` |
+| `QuasarCrash`, `QuasarStart` | Quasar stops for any reason with servers preserved; adoption by saved pid, or a wait for the agent of a saved launch | `StopAsync` with `PreserveServersOnShutdown`, `RestorePersistedRuntimeState` |
+| `RcAdopt`, `OrphanTimeout` | Reconcile adopts the process named by the agent's hello, or ends the wait after `OrphanWatchSeconds` | `ReconcileAsync`, `AdoptProcess` |
 
 Failure actions: `QuasarCrash` at any step, `ProcCrash` (also during a stop), `AgentDrop` (a lost
 command or response is a drop before the agent ran it), `SetGoal` during any job, two operator
@@ -91,8 +95,9 @@ SE-2324 (Quasar and cluster integration) builds on these names in `QuasarLifecyc
 - `Jobs`: the lifecycle-changing jobs, `{"start", "stop", "restart", "backup", "restore"}`. A start
   is `startInProgress`, a stop is `watch # 0` or `st = "Stopping"`, a restart is `queuedRestart`,
   `restartStage` or `relaunch`, a backup or restore is the `gate` phase.
-- `Active`, `ServerActive`: the two "is it running" tests of the code. Use `ServerActive` plus
-  `startInProgress` to ask whether anything may write the world.
+- `Active`, `ServerActive`: the two "is it running" tests of the code. `ServerActive` counts a
+  claimed start (`startInProgress`, SE-2361) and the wait for a launch without a pid
+  (`orphanWait`, SE-2359); use it to ask whether anything may write the world.
 - `goal` and `wanted`: the durable goal and what the operator asked for last.
 
 ## Simplifications and assumptions
@@ -112,8 +117,16 @@ SE-2324 (Quasar and cluster integration) builds on these names in `QuasarLifecyc
 - A game-made `Backup` snapshot is taken as safe to read at any time. Not checked against the game.
 - An adopted process is `Running` at once.
 - Config profile changes have no lifecycle gate: restart-required changes are read at the next
-  launch. They enter only through SE-2356 (a whole-definition write from a stale copy).
+  launch. They entered the model only through SE-2356 (a whole-definition write from a stale
+  copy), which is fixed.
 - Pid reuse by the operating system is ignored.
+- Saving `supervisor-state.json` succeeds. A failed write is only logged, for the launch as for
+  the pid.
+- `OrphanTimeout` fires only when no process of the server runs: a process that runs has its agent
+  connected within `OrphanWatchSeconds` (at least the startup hard limit and three reconnect
+  intervals), since Quasar.Agent connects at plugin init, before the world loads.
+- The agent's hello carries the pid of the process Quasar launched: Magnetar runs the Dedicated
+  Server in its own process. `AgentHello.ProcessId` 0 (an agent too old to send it) is not fenced.
 
 ## Properties
 
@@ -138,36 +151,34 @@ fair agent actions exclude.
 
 Bounds unless noted: 3 launches, 2 operator actions, 1 Quasar stop, 1 process crash, 1 connection
 loss, 1 automatic restart, 1 backup, 1 restore; `RestartOnCrash` on, no snapshot, another server
-running. sirius, 8 workers, 2026-12-05.
+running. sdx2, 2 workers, 2026-12-09, with the fixes of SE-2355, SE-2356, SE-2359 and SE-2361 in
+the model.
 
 | Configuration | Variant | Expectation | Distinct states | Time |
 | --- | --- | --- | --- | --- |
-| `Fixed.cfg` | all fixes | S1 to S8 hold | 145,638 | 1 s |
-| `FixedLive.cfg` | all fixes | L1, L2 hold | 145,638 | 5 s |
-| `FixedNoCrashRestart.cfg`, `FixedLiveNoCrashRestart.cfg` | all fixes, `RestartOnCrash` off, snapshot exists | S1 to S8; L1, L2 | 99,941 | 1 s, 4 s |
-| `Main.cfg` | no fix | `TypeOK` | 524,883 (sdx1, 2 workers, 2026-12-09) | 19 s |
-| `MainRestartDeferred.cfg` | all but SE-2355 | violates L1 | | 2 s |
-| `MainRestartStuck.cfg` | all but SE-2355 | violates S8 | | 1 s |
-| `MainGoalOverwritten.cfg` | all but SE-2356 | violates S7 | | 1 s |
-| `MainOrphan.cfg`, `MainOrphanStop.cfg` | all but SE-2359 | violate S1, S2 | | 1 s |
-| `MainSharedUpdate.cfg` | all but SE-2360 | violates S6 | | 1 s |
-| `MainCancelStart.cfg` | all but SE-2361 | violates S4 | | 1 s |
-| `FixedLarge.cfg` (manual) | all fixes; 4 launches, 3 operator actions, 2 Quasar stops, 2 crashes | S1 to S8 | 1,590,134 | 4 s |
-| `FixedLiveLarge.cfg` (manual) | all fixes; 4 launches, 3 operator actions, 2 Quasar stops | L1, L2 | 650,076 | 16 s |
+| `Fixed.cfg` | all fixes | S1 to S8 hold | 134,398 | 5 s |
+| `FixedLive.cfg` | all fixes | L1, L2 hold | 134,398 | 32 s |
+| `FixedNoCrashRestart.cfg`, `FixedLiveNoCrashRestart.cfg` | all fixes, `RestartOnCrash` off, snapshot exists | S1 to S8; L1, L2 | 90,415 | 4 s, 18 s |
+| `Main.cfg` | no fix | `TypeOK` | 181,760 | 5 s |
+| `MainSharedUpdate.cfg` | all but SE-2360 | violates S6 | | 2 s |
+| `FixedLarge.cfg` (manual) | all fixes; 4 launches, 3 operator actions, 2 Quasar stops, 2 crashes | S1 to S8 | 1,478,242 | 25 s |
+| `FixedLiveLarge.cfg` (manual) | all fixes; 4 launches, 3 operator actions, 2 Quasar stops | L1, L2 | 582,564 | 100 s |
 
 ## Findings
 
 Each was checked against the code by reading it; none was reproduced on a running Quasar. Every
 `Fix...` constant is `FALSE` for the code as it is and `TRUE` for the fix its ticket suggests; the
-constant and its `Main...` configuration go when the fix is merged.
+constant and its `Main...` configuration go when the fix is merged; the row then says `fixed`,
+and the model describes the fix as built. Each fixed one has a regression test in
+`Quasar.Tests/ServerRestartLifecycleTests.cs`.
 
 | Ticket | Constant | What TLC found |
 | --- | --- | --- |
-| SE-2355 | `FixDeferredRestart` | A relaunch (crash restart, automatic restart) that `StartServerAsync` defers because a backup or restore holds the slot is never retried: the server stays `Restarting` with no process. Reconcile only starts from `Stopped` |
-| SE-2356 | `FixRestartKeepsGoal` | A queued automatic restart writes goal On from a stale definition after the admin set it Off: the Off is lost and the server restarts |
-| SE-2359 | `FixLaunchIntent` | A Quasar crash between the launch and the saved pid orphans the process: a second copy starts, and a stop goes to whichever agent holds the connection |
+| SE-2355 | fixed | A relaunch (crash restart, automatic restart) that `StartServerAsync` defers because a backup or restore holds the slot is never retried: the server stays `Restarting` with no process. Reconcile only starts from `Stopped`. Fixed: the deferred relaunch falls back to `Stopped` |
+| SE-2356 | fixed | A queued automatic restart writes goal On from a stale definition after the admin set it Off: the Off is lost and the server restarts. Fixed: an automatic restart re-reads the goal under the lock and never writes it; the admin's Restart and in-game `!restart` set it with `SetGoalStateAsync`; a goal set Off during the restart's stop cancels the relaunch |
+| SE-2359 | fixed | A Quasar crash between the launch and the saved pid orphans the process: a second copy starts, and a stop goes to whichever agent holds the connection. Fixed: the launch is saved before the process starts; after a Quasar restart reconcile waits for the agent of such a launch and adopts the process its hello names, and `IsServerProcessActive` counts that wait; the stop watch sends save and stop only to the agent of the process it stops |
 | SE-2360 | `FixUpdateGate` | The launch-time `app_update` of the shared install runs while another server runs from it |
-| SE-2361 | `FixCancelStart` | "Restart cancelled" in reconcile and a late exit handler set `Stopped` or `Crashed` while a start is in flight, so a restore passes its checks and writes under a launching server |
+| SE-2361 | fixed | "Restart cancelled" in reconcile and a late exit handler set `Stopped` or `Crashed` while a start is in flight, so a restore passes its checks and writes under a launching server. Fixed: "Restart cancelled" waits for the start, reconcile cancels a start in flight when the goal is Off, a late exit handler only drops the old process, and `IsServerProcessActive` counts a claimed start |
 
 Fixed and modeled as built (the constant and its `Main...` configuration are gone):
 
@@ -185,6 +196,5 @@ forgotten restart as `Recovered` although the old process still runs. Cosmetic.
 
 Holds as built: a stop is tied to the process object it was asked for (`WatchStopAsync` and
 `KillServerAsync` capture it under the lock), and a queued `StopServer` dies with its connection,
-so without the orphan of SE-2359 no stop reaches a later process. The restore's
-claim-then-re-check and the start's check-and-claim in one locked block exclude each other, apart
-from SE-2361.
+and with the fencing of SE-2359 no stop reaches another process. The restore's
+claim-then-re-check and the start's check-and-claim in one locked block exclude each other.
