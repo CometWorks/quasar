@@ -253,7 +253,7 @@ in which Quasar never starts again and none of its actions is fair.
 5 GB heap. The bounds are `MaxOps`, `MaxUpdates`, `MaxQCrashes`, `MaxHostCrashes`, `MaxKills`,
 `MaxNodeCrashes`, `MaxCuts`, `MaxLost`, `MaxTimeouts`, `MaxManual`, `MaxSwaps`. The 24 CI runs take
 about 7 minutes together there (80 s on msi with 8 workers on 2026-12-06). The rows not marked CI are
-the manual runs.
+the manual runs; theirs are from 2026-12-06 on msi with 8 workers and 8 GB heap.
 
 | Configuration | Variant | Bounds | Checks | Result | States (generated, distinct) | Time |
 | --- | --- | --- | --- | --- | --- | --- |
