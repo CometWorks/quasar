@@ -99,6 +99,16 @@ internal sealed record RunningServer(
         ((Task)Invoke("RestartServerAsync", "live", cause, "test", CancellationToken.None)!)
             .WaitAsync(TimeSpan.FromSeconds(60));
 
+    /// <summary>What StartServerAsync's locked block does: a start in launch preparation.</summary>
+    public CancellationTokenSource ClaimStart(DedicatedServerProcessState state)
+    {
+        var launch = new CancellationTokenSource();
+        Set("StartCancellation", launch);
+        Set("StartInProgress", true);
+        Set("State", state);
+        return launch;
+    }
+
     public DedicatedServerDefinition Definition => (DedicatedServerDefinition)Get("Definition")!;
 
     /// <summary>The server process dies; returns once its exit handler has dropped it.</summary>

@@ -75,6 +75,12 @@ falls back from `Restarting` to `Stopped`, so reconcile starts the server once t
 slot is free and the goal is still On (SE-2355). A restore claims the slot and then
 re-checks that the process is inactive. Reconcile skips a server for as long as
 its world backup runs, so a goal-`Off` stop waits for the backup too.
+A start counts as active from its claim: `IsServerProcessActive` is true while
+`StartInProgress` is set, before the process exists. With the goal `Off`,
+reconcile cancels a start still preparing its launch (`Stopping`, "Cancelling
+start.") instead of marking a pending relaunch `Stopped`, and an earlier
+process's exit handled after a new start was claimed only drops that process
+(SE-2361).
 A direct import claims the slot before rechecking that the process is inactive
 and the goal is Off. While import activation holds it, catalog edits, deletion,
 goal changes and restart requests are refused. A managed source world also holds

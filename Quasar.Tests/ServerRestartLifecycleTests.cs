@@ -53,4 +53,35 @@ public sealed class ServerRestartLifecycleTests
         _ = server.Invoke("ReconcileAsync", CancellationToken.None);
         await RunningServer.WaitUntilAsync(() => server.Snapshot().State == DedicatedServerProcessState.Stopping);
     });
+
+    // SE-2361, reconcile: "Restart cancelled" turned a relaunch still in launch preparation
+    // into Stopped without cancelling it. A restore or import then passed its checks and wrote
+    // the world under the server that launched moments later.
+    [Fact]
+    public Task GoalOffCancelsARelaunchInPreparationInsteadOfMarkingItStopped() => RunningServer.Run(async server =>
+    {
+        await server.CrashAsync();
+        using var launch = server.ClaimStart(DedicatedServerProcessState.Restarting);
+        server.DetachCatalogReconcile();
+        await server.Catalog.SetGoalStateAsync("live", DedicatedServerGoalState.Off);
+        server.Invoke("SyncDefinitions");
+
+        await server.ReconcileAsync();
+
+        Assert.True(server.Supervisor.IsServerProcessActive("live"));
+        Assert.True(launch.IsCancellationRequested);
+        Assert.Equal(DedicatedServerProcessState.Stopping, server.Snapshot().State);
+    }, definition => definition.RestartOnCrash = false);
+
+    // SE-2361, exit handler: the old process's exit handled after a new start was claimed set
+    // Crashed ("Start failed") for the start in flight, so the server looked inactive.
+    [Fact]
+    public Task LateExitOfTheOldProcessLeavesAClaimedStartAlone() => RunningServer.Run(async server =>
+    {
+        using var launch = server.ClaimStart(DedicatedServerProcessState.Starting);
+        await server.CrashAsync();
+
+        Assert.Equal(DedicatedServerProcessState.Starting, server.Snapshot().State);
+        Assert.True(server.Supervisor.IsServerProcessActive("live"));
+    }, definition => definition.RestartOnCrash = false);
 }

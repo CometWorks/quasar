@@ -206,8 +206,8 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
     }
 
     /// <summary>
-    /// True when the server's process is running or transitioning (starting,
-    /// running, restarting or stopping). Used to refuse a restore that would
+    /// True when the server's process is running or transitioning (a start in
+    /// flight, starting, running, restarting or stopping). Used to refuse a restore that would
     /// rewrite the files of a live server.
     /// </summary>
     public bool IsServerProcessActive(string uniqueName)
@@ -221,6 +221,7 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
                 return false;
 
             return IsProcessActive(state.Process)
+                || state.StartInProgress
                 || state.State is DedicatedServerProcessState.Starting
                     or DedicatedServerProcessState.Running
                     or DedicatedServerProcessState.Restarting
@@ -880,7 +881,10 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
                     healthChanged = true;
                 }
 
+                // A relaunch in launch preparation is cancelled by the stop below instead;
+                // marking it Stopped here would let a restore or import pass its checks (SE-2361).
                 if (!processActive &&
+                    !state.StartInProgress &&
                     goalState == DedicatedServerGoalState.Off &&
                     state.State == DedicatedServerProcessState.Restarting)
                 {
@@ -1059,7 +1063,8 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
                 }
                 else
                 {
-                    if (processActive && state.State != DedicatedServerProcessState.Stopping)
+                    // A start still preparing its launch is cancelled rather than stopped later.
+                    if ((processActive || state.StartInProgress) && state.State != DedicatedServerProcessState.Stopping)
                         actions.Add(new(state.UniqueName, ReconcileAction.Stop, "goal state is off"));
                 }
             }
@@ -2064,6 +2069,22 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
             // time the later one gets here a new process may already be running.
             if (!_states.TryGetValue(uniqueName, out state) || !ReferenceEquals(state.Process, process))
                 return;
+
+            // StartServerAsync only checks that this process is gone, so a start can be claimed
+            // before this handler runs. That start owns the state now: drop the old process and
+            // leave the state, the restart record and the budget alone (SE-2361).
+            if (state.StartInProgress)
+            {
+                state.LastExitCode = SafeGetExitCode(process);
+                state.Process.Dispose();
+                state.Process = null;
+                state.ProcessId = null;
+                _logger.LogInformation(
+                    "Server {UniqueName}: an earlier process exited with code {ExitCode} while a new start was under way.",
+                    uniqueName,
+                    state.LastExitCode);
+                return;
+            }
 
             definition = state.Definition.Clone();
             exitCode = SafeGetExitCode(state.Process);

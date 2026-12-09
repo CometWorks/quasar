@@ -23,8 +23,7 @@ CONSTANTS
     FixBackupQuiet,     \* SE-2357: no archive of the live world folder of an active server
     FixRestoreMarker,   \* SE-2358: an interrupted restore is remembered and blocks the start
     FixLaunchIntent,    \* SE-2359: no Quasar crash between a launch and its saved pid
-    FixUpdateGate,      \* SE-2360: no launch-time update while another server runs
-    FixCancelStart      \* SE-2361: reconcile and the exit handler leave a claimed start alone
+    FixUpdateGate       \* SE-2360: no launch-time update while another server runs
 
 VARIABLES
     \* durable (files)
@@ -83,8 +82,9 @@ RestoreHeld == gate \in {"rsClaimed", "rsWrite"}                      \* IsResto
 Jobs == {"start", "stop", "restart", "backup", "restore"}
 \* IsProcessActive(state.Process)
 Active == proc # 0 /\ proc \in alive
-\* DedicatedServerSupervisor.IsServerProcessActive
-ServerActive == Active \/ st \in {"Starting", "Running", "Restarting", "Stopping"}
+\* DedicatedServerSupervisor.IsServerProcessActive; counts a claimed start (SE-2361)
+ServerActive ==
+    Active \/ startInProgress \/ st \in {"Starting", "Running", "Restarting", "Stopping"}
 \* IsAwaitingRestartExit: the current process is the one a pending restart asked to exit
 Awaiting == restartRec /\ restartOf # 0 /\ restartOf = proc
 \* ---------------------------------------------------------------------------
@@ -214,8 +214,8 @@ HandleProcessExited ==
            clean == proc \notin crashed
        IN  /\ proc' = 0
            /\ watch' = IF watch = proc THEN 0 ELSE watch
-           /\ IF FixCancelStart /\ startInProgress
-              THEN \* a start is claimed: the old exit must not touch its state
+           /\ IF startInProgress
+              THEN \* a start is claimed: the old exit must not touch its state (SE-2361)
                    UNCHANGED <<st, restartPending, relaunch, restartRec, restartOf>>
               ELSE IF ~stopReq /\ restartExit /\ goal = "On"
               THEN /\ st' = "Restarting" /\ restartPending' = TRUE /\ relaunch' = TRUE
@@ -248,9 +248,9 @@ RcStoppingDone ==
     /\ st' = "Stopped" /\ stopReq' = FALSE /\ restartPending' = FALSE
     /\ UNCHANGED <<dur, os, proc, startInProgress, rst, agt, hist, cnt, qUp, gate, persistDue>>
 
+\* Not while a relaunch prepares its launch; RcStop cancels that one (SE-2361)
 RcRestartCancelled ==
-    /\ Reconciling /\ ~Active /\ goal = "Off" /\ st = "Restarting"
-    /\ FixCancelStart => ~startInProgress
+    /\ Reconciling /\ ~Active /\ goal = "Off" /\ st = "Restarting" /\ ~startInProgress
     /\ st' = "Stopped" /\ stopReq' = FALSE /\ restartPending' = FALSE
     /\ UNCHANGED <<dur, os, proc, startInProgress, rst, agt, hist, cnt, qUp, gate, persistDue>>
 
@@ -265,8 +265,9 @@ RcStart ==
     /\ Claim(st, restartPending, stopReq)
     /\ UNCHANGED <<dur, os, proc, rst, agt, hist, cnt, qUp, gate, persistDue>>
 
+\* Stops a process, or cancels a start that is still preparing its launch (SE-2361)
 RcStop ==
-    /\ Reconciling /\ goal = "Off" /\ Active /\ st # "Stopping"
+    /\ Reconciling /\ goal = "Off" /\ (Active \/ startInProgress) /\ st # "Stopping"
     /\ Stop
     /\ UNCHANGED <<dur, os, proc, startInProgress, rst, conn, stopSent, hist, cnt, qUp, gate,
                    persistDue>>

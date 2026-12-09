@@ -70,8 +70,8 @@ this model unless noted):
 | `AgentConnect`, `AgentDrop` | Hello accepted; socket lost, its queued commands cancelled | `AgentRegistry.TryUpsertHello`, `MarkDisconnected` |
 | `WatchDeliver`, `AgentStop` | Save and stop sent to the connected agent; the process saves and exits | `WatchStopAsync`, `RequestGracefulStopAsync`, Quasar.Agent `GameThreadCommandQueue` |
 | `ProcCrash` | Process dies with a non-zero code, at any time, also during a stop | |
-| `HandleProcessExited`, `Relaunch` | Exit handling and its delayed restart | `HandleProcessExitedAsync` |
-| `RcStoppingDone`, `RcRestartCancelled`, `RcOnline`, `RcStart`, `RcStop`, `RcDecideRestart` | Branches of one reconcile pass | `ReconcileAsync` |
+| `HandleProcessExited`, `Relaunch` | Exit handling and its delayed restart; a late exit only drops the old process while a start is claimed | `HandleProcessExitedAsync` |
+| `RcStoppingDone`, `RcRestartCancelled`, `RcOnline`, `RcStart`, `RcStop`, `RcDecideRestart` | Branches of one reconcile pass; `RcStop` also cancels a start in flight when the goal is Off | `ReconcileAsync` |
 | `RestartExec`, `RestartAfterStop` | Automatic restart: give up when the goal is Off, else stop; then the start (goal still On) or the wait for the old process | `RestartServerAsync` |
 | `SetGoal`, `Kill`, `ClearErrorStatus` | Operator | `SetGoalStateAsync`, `KillServerAsync`, `ClearErrorStatusAsync` |
 | `BackupLatest`, `BackupStopBegin`, `BackupSaved`, `BackupStopWaitDone`, `BackupStopTimeout`, `BackupDone` | World backup: latest save, or stop and back up | `WriteWorldBackupFileAsync`, `ResolveWorldSnapshotSource` |
@@ -90,8 +90,8 @@ SE-2324 (Quasar and cluster integration) builds on these names in `QuasarLifecyc
 - `Jobs`: the lifecycle-changing jobs, `{"start", "stop", "restart", "backup", "restore"}`. A start
   is `startInProgress`, a stop is `watch # 0` or `st = "Stopping"`, a restart is `queuedRestart`,
   `restartStage` or `relaunch`, a backup or restore is the `gate` phase.
-- `Active`, `ServerActive`: the two "is it running" tests of the code. Use `ServerActive` plus
-  `startInProgress` to ask whether anything may write the world.
+- `Active`, `ServerActive`: the two "is it running" tests of the code. `ServerActive` counts a
+  claimed start (`startInProgress`) since SE-2361; use it to ask whether anything may write the world.
 - `goal` and `wanted`: the durable goal and what the operator asked for last.
 
 ## Simplifications and assumptions
@@ -150,7 +150,6 @@ running. sirius, 8 workers, 2026-12-05.
 | `MainTornRestore.cfg` | all but SE-2358 | violates S5 | | 1 s |
 | `MainOrphan.cfg`, `MainOrphanStop.cfg` | all but SE-2359 | violate S1, S2 | | 1 s |
 | `MainSharedUpdate.cfg` | all but SE-2360 | violates S6 | | 1 s |
-| `MainCancelStart.cfg` | all but SE-2361 | violates S4 | | 1 s |
 | `FixedLarge.cfg` (manual) | all fixes; 4 launches, 3 operator actions, 2 Quasar stops, 2 crashes | S1 to S8 | 1,590,134 | 4 s |
 | `FixedLiveLarge.cfg` (manual) | all fixes; 4 launches, 3 operator actions, 2 Quasar stops | L1, L2 | 650,076 | 16 s |
 
@@ -170,7 +169,7 @@ and the model describes the fix as built. Each fixed one has a regression test i
 | SE-2358 | `FixRestoreMarker` | A restore cut off by a Quasar stop leaves a half-written world; nothing remembers it and the server starts on it |
 | SE-2359 | `FixLaunchIntent` | A Quasar crash between the launch and the saved pid orphans the process: a second copy starts, and a stop goes to whichever agent holds the connection |
 | SE-2360 | `FixUpdateGate` | The launch-time `app_update` of the shared install runs while another server runs from it |
-| SE-2361 | `FixCancelStart` | "Restart cancelled" in reconcile and a late exit handler set `Stopped` or `Crashed` while a start is in flight, so a restore passes its checks and writes under a launching server |
+| SE-2361 | fixed | "Restart cancelled" in reconcile and a late exit handler set `Stopped` or `Crashed` while a start is in flight, so a restore passes its checks and writes under a launching server. Fixed: "Restart cancelled" waits for the start, reconcile cancels a start in flight when the goal is Off, a late exit handler only drops the old process, and `IsServerProcessActive` counts a claimed start |
 
 Seen in the model and not filed: after a Quasar restart `CompletePendingRestart` records a
 forgotten restart as `Recovered` although the old process still runs. Cosmetic.
@@ -178,5 +177,4 @@ forgotten restart as `Recovered` although the old process still runs. Cosmetic.
 Holds as built: a stop is tied to the process object it was asked for (`WatchStopAsync` and
 `KillServerAsync` capture it under the lock), and a queued `StopServer` dies with its connection,
 so without the orphan of SE-2359 no stop reaches a later process. The restore's
-claim-then-re-check and the start's check-and-claim in one locked block exclude each other, apart
-from SE-2361.
+claim-then-re-check and the start's check-and-claim in one locked block exclude each other.
