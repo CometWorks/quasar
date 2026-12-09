@@ -61,11 +61,12 @@ The cluster page is `/clusters/<Cluster ID>`. It opens on **Overview** and group
 | Nodes | Slots, registered nodes and performance. The **Drain** action, plugin statistics and recent plugin logs. |
 | Events | Cluster Registry event history, with sequence, time, actor and target. |
 | Maintenance | Deployed/latest versions, **Mod and plugin updates** (with an active deployment), **Configuration profile** (with an active deployment and configuration editing), release staging, pending updates, **Backups**, **Recovery**, **Convert to a standalone server**, **Advanced deployment tools**. |
+| Regions | Multi-region clusters only. Players, cross-region players, region moves per hour and reserved slots per region, each relay's process, Registry link and Steam listing, RTT and state of the links between host machines, alerts, relay **Start**, **Stop** and **Restart**, the firewall rules and **Change regions**. See [Regions](#regions). |
 | Settings | Server name, profile, hot spares, regular nodes, shutdown grace period, advanced controls and cluster removal. A link points to the cluster on the **Plugins** page for plugin configuration. Existing confirmations and permissions still apply. |
 
 Live and historical cluster players appear in the top-level [Players page](Monitoring.md#players), grouped under one server per cluster. Node moves do not create duplicate player entries. Kick, Ban and Unban apply to the cluster through the Gateway.
 
-A resume banner appears when there is no active deployment: **Resume guided setup** if a setup exists, otherwise **Set up a new cluster**. Views have bookmarkable fragments. `#cluster-nodes` opens Nodes; `#cluster-partitions` opens Partitions; `#cluster-events` opens Events; `#cluster-configuration` opens Maintenance, and so do older `#cluster-content` links; `#cluster-settings` opens Settings.
+A resume banner appears when there is no active deployment: **Resume guided setup** if a setup exists, otherwise **Set up a new cluster**. Views have bookmarkable fragments. `#cluster-nodes` opens Nodes; `#cluster-partitions` opens Partitions; `#cluster-events` opens Events; `#cluster-configuration` opens Maintenance, and so do older `#cluster-content` links; `#cluster-settings` opens Settings; `#cluster-regions` opens Regions.
 
 The map shows connected players, routed players per node, hosted partitions, simulation speed, RAM in GB and process CPU. Hot spares are marked. Nodes show their host name when the cluster has at least two configured hosts. Configured empty slots remain visible. Solid links show player routing; dashed links show partition synchronization. Internal node links show Registry lease status. Counts describe player routing and partition ownership, not transport socket counts, which the current Registry contract does not expose.
 
@@ -166,6 +167,29 @@ the console width. On narrow screens they stack; payloads wrap without clipping.
 The terminal icon on the card or page opens the cluster console. It has two tabs, **Cluster Registry events** and **Node plugin logs** (up to 1000 most recent entries), and refreshes every five seconds. If the Registry cannot be reached it keeps the shown entries and says "Live feed unavailable. Retained entries may be stale." Full Gateway and node process logs stay on the host machines; see [Cluster hosts](ClusterHosts.md#logs).
 
 Plugins and their AI agents read the same entries with `cluster.events.tail` and `cluster.logs.tail` (optionally one node, by the name `cluster.status` reports), with the line count, head or tail and filter options of `logs.magnetar.tail`.
+
+### Regions
+
+The Regions view reads the region layout from the active deployment and the live state from the Cluster Registry every 10 seconds. A single-region cluster shows "This cluster runs in one region." A cluster release whose Registry does not report regions shows the layout and the relay processes without player counts or links.
+
+The home region's relay runs on the Gateway machine, inside the Gateway or, with a release that runs it separately, as a process beside it. Each region relay is a process that the Host on its machine runs like the Gateway: Quasar starts the relays after the Gateway runs and stops them before the Gateway at a stop, an update, a backup that stops the cluster and a delete. A relay that does not start does not stop the cluster; the status line on the cluster page names it.
+
+**Stop** and **Restart** on a region relay disconnect the players connected through it. When players are connected, Quasar asks for confirmation and names their number; a different number at the time of the action asks again. A stopped relay stays stopped until **Start** or the next cluster stop and start.
+
+Alerts in the view:
+
+| Alert | Meaning |
+| --- | --- |
+| Relay down | A relay's goal is On but its process does not run. |
+| Link loss (hold) | A region machine lost its link to the Gateway machine and holds its partitions for the rest of the hold window. Balancing pauses meanwhile. |
+| Link lost | The hold window ran out; the Gateway machine took over that machine's partitions from the last saves. |
+| RTT high | A link's p99 RTT stayed above twice the configured RTT for 5 minutes. |
+| Steam | A relay with a Steam entry is not logged on to Steam, so its region is missing from the server list. A relay without a Steam port, and every relay of a cluster without Steam, shows "No Steam entry" in the Steam column and raises no alert. |
+| Relay held or lost | The Registry lost its connection to a region relay. |
+
+While the Registry reports link-loss windows, a second table lists each region machine's node link: up, held (the machine keeps its partitions, with the seconds of the hold window left) or lost (the Gateway machine took them over), and when the last window opened and ended. Balancing stays paused during a window; the reason shows above the tables.
+
+**Change regions** stages a new layout like other deployment changes. It applies with the next cluster update, which stops the cluster and updates every relay with it.
 
 ## Starting and stopping
 
@@ -596,6 +620,9 @@ collisions, limits and the required Magnetar version.
 - `Docs/Phase4IntegrationPlan.md`
 - `Quasar.Client/Components/SetupCluster.razor`
 - `Quasar.Client/Pages/ClusterDetail.razor`
+- `Quasar/Services/ClusterRegionService.cs`
+- `Quasar.Client/Clusters/ClusterRegionsPanel.razor`
+- `Quasar.Client/Fleet/ClusterRegions.cs`
 - `Quasar.Client/Clusters/ClusterConsoleDialog.razor`
 - `Quasar.Client/Components/ConvertCluster.razor`
 - `Quasar.Client/Clusters/ClusterRemoveDialog.razor`

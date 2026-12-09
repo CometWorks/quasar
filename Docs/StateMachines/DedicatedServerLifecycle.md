@@ -70,9 +70,17 @@ Backup restores, world backups and direct world imports share a per-server
 maintenance slot ([`ServerRestoreCoordinator`](../../Quasar/Services/Backup/ServerRestoreCoordinator.cs)),
 one operation per server at a time. The slot is in memory only.
 `StartServerAsync` checks that slot in the same locked block that claims a start,
-and returns without starting while it is held. A restore claims the slot and then
+and returns without starting while it is held. A deferred relaunch of a restart
+falls back from `Restarting` to `Stopped`, so reconcile starts the server once the
+slot is free and the goal is still On (SE-2355). A restore claims the slot and then
 re-checks that the process is inactive. Reconcile skips a server for as long as
 its world backup runs, so a goal-`Off` stop waits for the backup too.
+A start counts as active from its claim: `IsServerProcessActive` is true while
+`StartInProgress` is set, before the process exists. With the goal `Off`,
+reconcile cancels a start still preparing its launch (`Stopping`, "Cancelling
+start.") instead of marking a pending relaunch `Stopped`, and an earlier
+process's exit handled after a new start was claimed only drops that process
+(SE-2361).
 Since the slot dies with Quasar, world and server restores also write a
 `restore-in-progress` file in the server's Quasar folder before the first file and
 delete it after the last ([`ServerRestoreMarker`](../../Quasar/Services/Backup/ServerRestoreMarker.cs)).
@@ -222,6 +230,11 @@ confirmations as the card buttons. See [Cluster Lifecycle](ClusterLifecycle.md#t
   Quasar Agent `!restart [seconds]` command. Agent-requested restart is tracked
   as `Restarting` after the chat countdown and before the process exits; the
   subsequent clean exit is relaunched without consuming crash-restart budget.
+- Reconcile runs a planned restart after the other actions of its pass. The
+  restart re-reads the goal then and gives up when it is `Off`; it never writes
+  the goal. Only the admin's Restart and the in-game `!restart` set it `On`. A
+  goal set `Off` while the restart waits for the old process to stop cancels
+  the relaunch (SE-2356).
 - Every restart records its cause, human-readable reason, request time,
   completion time, and outcome (`Pending`, `Recovered`, or `Failed`). The latest
   record is persisted with supervisor runtime state and appears in both
@@ -265,6 +278,13 @@ confirmations as the card buttons. See [Cluster Lifecycle](ClusterLifecycle.md#t
   debounce after every change, and immediately after launching a process, so
   a Quasar crash right after a start still leaves the new PID on disk for
   adoption. Writes are serialized and each takes a fresh snapshot.
+- The launch itself is written before the process starts (`LaunchingSinceUtc`)
+  and cleared with the PID. If Quasar dies in between, the next worker finds a
+  launch without a PID: it starts nothing for `OrphanWatchSeconds` (at least the
+  startup hard limit), counts the server as active for restores and imports,
+  and adopts the process whose Quasar.Agent says hello for that server. The stop
+  watch sends save and stop only to an agent whose hello names the process
+  being stopped (SE-2359).
 
 ---
 
