@@ -14,3 +14,7 @@ public sealed record ClusterHostsView(ClusterHostRow[] Hosts, ClusterEnrolledHos
 public sealed record ClusterHostRow(string HostId, string Name, int RegularNodes, bool Main);
 
 public sealed record ClusterEnrolledHost(string Id, string Name, bool Connected);
+
+/// <summary>SE-2631: what a host machine change would do, in the shape of the setup's region check plus the hosts it
+/// adds and removes. <paramref name="Hosts"/> is the inventory after it.</summary>
+public sealed record ClusterHostsCheck(string[] Added, string[] Removed, string[] Hosts, string[] Warnings, string[] FirewallRules);

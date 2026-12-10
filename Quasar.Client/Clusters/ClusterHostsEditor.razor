@@ -131,8 +131,10 @@
         _busy = true;
         try
         {
-            var result = await Sdk.RequestAsync<string[]>("cluster.hosts.check", ClusterPanelRequest.For(UniqueName, Selection(_view)), _stop.Token);
-            _checked = "Check passed: " + string.Join("; ", result) + ".";
+            var result = await Sdk.RequestAsync<ClusterHostsCheck>("cluster.hosts.check", ClusterPanelRequest.For(UniqueName, Selection(_view)), _stop.Token);
+            _checked = "Check passed. Adds " + (result.Added.Length == 0 ? "no host" : string.Join(", ", result.Added))
+                + ", removes " + (result.Removed.Length == 0 ? "no host" : string.Join(", ", result.Removed)) + "."
+                + string.Concat(result.Warnings.Select(w => " " + w));
         }
         catch (Microsoft.JSInterop.JSException error) { _checked = error.Message.Split('\n')[0]; }
         catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }

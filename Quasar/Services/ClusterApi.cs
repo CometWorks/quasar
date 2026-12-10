@@ -253,8 +253,12 @@ internal static class ClusterApi
             SetProtocolHeader(context);
             if (!context.User.CanQueryCluster(uniqueName)) return Error(403, "cluster_forbidden", "The credential cannot access this cluster.");
             var cluster = catalog.GetCluster(uniqueName);
-            return cluster is null ? Error(404, "unknown_cluster", "Cluster was not found.")
-                : Results.Json(Envelope(cluster.Update), JsonOptions);
+            if (cluster is null) return Error(404, "unknown_cluster", "Cluster was not found.");
+            if (cluster.Update is null) return Results.Json(Envelope(cluster.Update), JsonOptions);
+            // SE-2631: which host machines the active deployment has, so a caller sees an inventory change applied.
+            var update = JsonSerializer.SerializeToNode(cluster.Update, JsonOptions)!.AsObject();
+            update["activeHosts"] = JsonSerializer.SerializeToNode(cluster.ActiveDeployment?.Hosts.Select(h => h.HostId).ToArray() ?? [], JsonOptions);
+            return Results.Json(Envelope(update), JsonOptions);
         });
         RouteHandlerBuilder beginUpdate = routes.MapPost("/{uniqueName}/update", BeginUpdate);
         RouteHandlerBuilder abandonUpdate = routes.MapPost("/{uniqueName}/update/abandon", AbandonUpdate);

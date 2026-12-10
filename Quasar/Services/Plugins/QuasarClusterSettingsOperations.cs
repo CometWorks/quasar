@@ -77,7 +77,7 @@ internal static partial class QuasarClusterDetailOperations
         services.AddQuasarRead<ClusterPanelRequest>(Plugin, "cluster.hosts", Query, (caller, input, token) =>
             Task.FromResult(JsonRead(caller.Services.GetRequiredService<ClusterHostInventoryService>().GetView(Cluster(caller, input.UniqueName).UniqueName))),
             Read with { Description = "Returns the host machines of the selected cluster and the enrolled ones it can add." });
-        services.AddQuasarOperation<ClusterPanelRequest, string[]>(Plugin, "cluster.hosts.check", EditSettings, async (caller, input, token) =>
+        services.AddQuasarOperation<ClusterPanelRequest, ClusterHostsCheck>(Plugin, "cluster.hosts.check", EditSettings, async (caller, input, token) =>
         {
             try
             {

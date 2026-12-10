@@ -45,17 +45,49 @@ public sealed class ClusterHostInventoryService(ClusterCatalog catalog, ClusterU
     }
 
     /// <summary>Checks <paramref name="selection"/> against the cluster without staging anything: the inventory rules,
-    /// enrollment, the region layout, and that a removed host is drained.</summary>
-    public async Task<string[]> CheckAsync(string clusterId, ClusterHostsSelection selection, CancellationToken token)
+    /// enrollment, the region layout, and that a removed host is drained. Names the hosts it adds and removes and the
+    /// firewall rules of the new layout. A selection the cluster already has staged answers with no change.</summary>
+    public async Task<ClusterHostsCheck> CheckAsync(string clusterId, ClusterHostsSelection selection, CancellationToken token)
     {
         var cluster = catalog.GetCluster(clusterId) ?? throw new KeyNotFoundException(clusterId);
+        if (Staged(cluster, selection) is not null)
+            return new([], [], selection.Machines.Select(m => m.HostId).ToArray(), ["This host inventory is already staged."], []);
         var (_, spec, added, removed) = await ValidateAsync(cluster, selection, token);
-        return [.. added.Select(h => "add " + h.Id), .. removed.Select(h => "remove " + h), "hosts " + string.Join(",", ClusterHostInventory.Hosts(spec))];
+        ClusterHostInventory.Apply(spec, added.Select(h => new ClusterHostInventory.AddedHost(h.Id, h.Address, "/check", "check",
+            selection.Machines.Single(m => m.HostId == h.Id).RegularNodes)).ToArray(), removed);
+        ApplyRegions(spec, selection.Regions);
+        var warnings = added.Where(h => !(tunnels?.IsConnected(h.Id) ?? true)).Select(h => $"Host machine {h.Name} is not connected.").ToArray();
+        return new(added.Select(h => h.Id).ToArray(), removed, ClusterHostInventory.Hosts(spec), warnings,
+            selection.Regions is { } plan ? ClusterRegions.FirewallRules(spec, plan) : []);
+    }
+
+    /// <summary>The prepared deployment when the cluster's staged change is exactly <paramref name="selection"/>, so a
+    /// repeated staging (a deploy run again) answers with it instead of failing on "no change".</summary>
+    private ClusterDeploymentRequest? Staged(ClusterDefinition cluster, ClusterHostsSelection selection)
+    {
+        if (cluster.PreparedDeployment is not { } prepared || cluster.ActiveDeployment is null || prepared.Revision == cluster.ActiveDeployment.Revision
+            || updates.BasePreparation(cluster) is not { } request || ClusterDependencyService.DeploymentRevision(request) != prepared.Revision)
+            return null;
+        var spec = JsonNode.Parse(request.SpecificationJson)!.AsObject();
+        try { ClusterHostInventory.Plan(spec, selection); return null; }
+        catch (InvalidOperationException) { } // no change against the staged inventory
+        catch (InvalidDataException) { return null; }
+        var regions = spec.DeepClone().AsObject();
+        try { ClusterRegions.Apply(regions, selection.Regions); }
+        catch (InvalidDataException) { return null; }
+        return JsonNode.DeepEquals(regions, spec) ? prepared : null;
     }
 
     public Task<ClusterOperation> StageAsync(string clusterId, ClusterHostsSelection selection, string actor, CancellationToken token) =>
         catalog.WithLifecycleAsync(clusterId, async cluster =>
         {
+            if (Staged(cluster, selection) is { } staged)
+            {
+                logger.LogInformation("Cluster {Cluster}: this host inventory is already staged as {Revision}.", cluster.UniqueName, staged.Revision);
+                var now = DateTimeOffset.UtcNow;
+                return new ClusterOperation(Guid.NewGuid().ToString("N"), cluster.UniqueName, "cluster.hosts.prepare", "", "", actor,
+                    ClusterOperationState.Succeeded, now, now, JsonSerializer.SerializeToElement(staged, Json), null);
+            }
             var (request, spec, added, removed) = await ValidateAsync(cluster, selection, token);
             var inputs = await dependencies.GetDeploymentInputsAsync(cluster, token);
             byte[] inputBytes = JsonSerializer.SerializeToUtf8Bytes(inputs, Json);
