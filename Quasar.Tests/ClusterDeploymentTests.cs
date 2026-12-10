@@ -643,6 +643,61 @@ public sealed class ClusterDeploymentTests : IDisposable
             backups.List("demo").Select(b => b.SnapshotId));
     }
 
+    // SE-2651: a backup pulled every Host's whole archive each time, also what the store had; over the link to a
+    // region host that kept players out for an hour. A Host that can sends only what the store lacks.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ABackupTransfersOnlyWhatTheStoreLacksFromAHostThatCan(bool sparse)
+    {
+        using var catalog = Catalog();
+        byte[] Archive(int save, int manifest) => ClusterBackupStoreTests.Tar(
+            ("runtime/nodes/a/data/cluster/voxel/base/planet.vx2", ClusterBackupStoreTests.Bytes(400_000, 1)),
+            ("runtime/nodes/a/data/premade-world/SANDBOX_0_0_0_.sbs", ClusterBackupStoreTests.Bytes(300_000, 2)),
+            ("runtime/nodes/a/data/cluster/saves/P-1/g1.mps", ClusterBackupStoreTests.Bytes(20_000, save)),
+            ("snapshot.json", ClusterBackupStoreTests.Bytes(9_000, manifest)));
+        var handler = new Handler(credential) { Archive = Archive(3, 4), SparseSnapshots = sparse };
+        await Service(catalog, handler).ActivateAsync("demo", Request(), "initial", "test", default);
+        string backupRoot = Path.Combine(root, "sparse-backups-" + sparse);
+        var backups = new ClusterBackupService(catalog, new ClusterHostClient(new HttpClient(handler)),
+            new ClusterOperationStore(Path.Combine(root, "sparse-operations-" + sparse)), null!, new WebServiceOptions { BackupDirectory = backupRoot }, null!, null!);
+
+        async Task<ClusterBackup> Backup()
+        {
+            var cluster = catalog.GetCluster("demo")!;
+            await catalog.RecordShutdownProofAsync(cluster, new(cluster.GetLifecycleId(), DateTimeOffset.UtcNow,
+                new GatewayStopFence(123, DateTimeOffset.UtcNow)), default);
+            return await backups.CaptureCoreAsync(catalog.GetCluster("demo")!, new(Guid.NewGuid()), default, purpose: "update");
+        }
+        // The first backup of the two Hosts: the first Host's files are new to the store, the second Host's are the same.
+        await Backup();
+        long first = handler.SnapshotBytesServed;
+        Assert.InRange(first, handler.Archive.Length, 2 * handler.Archive.Length + 200);
+
+        // The cluster ran and stopped: one save changed on each Host.
+        await catalog.SetGoalStateAsync("demo", DedicatedServerGoalState.On);
+        await catalog.SetGoalStateAsync("demo", DedicatedServerGoalState.Off);
+        handler.Archive = Archive(5, 6);
+        handler.SnapshotBytesServed = 0;
+        var second = await Backup();
+        Assert.Equal(2, second.Hosts.Length);
+        Assert.All(second.Hosts, h => Assert.Equal(handler.Archive.Length, h.ArchiveBytes));
+        if (!sparse)
+            // A Host from before: both whole archives cross again, 1.4 MB for 20 kB that changed.
+            Assert.Equal(2L * handler.Archive.Length, handler.SnapshotBytesServed);
+        else
+            Assert.True(handler.SnapshotBytesServed < 100_000,
+                $"{handler.SnapshotBytesServed} bytes crossed for two archives of {handler.Archive.Length}; only the changed save and the tar headers should");
+
+        // What a restore sends back to a Host is still the Host's archive, byte for byte.
+        string clusterRoot = ClusterBackupService.Root(backupRoot, "demo");
+        using var archive = ClusterBackupStore.Open(clusterRoot, Path.Combine(clusterRoot, second.SnapshotId.ToString("N"),
+            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(second.Hosts[0].HostId))) + ".tar"));
+        using var bytes = new MemoryStream();
+        archive.CopyTo(bytes);
+        Assert.Equal(handler.Archive, bytes.ToArray());
+    }
+
     // SE-1349: a stopped cluster gets one scheduled backup per stop; its archives go into the object store,
     // a second backup of the same content adds no object, and the bytes uploaded for a restore are the Host's.
     [Fact]
@@ -2070,6 +2125,22 @@ public sealed class ClusterDeploymentTests : IDisposable
         internal Action<string>? CaptureObserved;
         internal readonly List<(string Host, HostSnapshotRequest Request)> Captures = [];
         internal byte[] Archive = [1, 2, 3]; // what each Host's snapshot download returns
+        internal bool SparseSnapshots; // SE-2651: the Hosts can leave out what the backup store has
+        internal long SnapshotBytesServed; // archive, index and sparse bytes the Hosts sent
+        // The files of the archive a real Host knows the SHA-256 of from its snapshot manifest.
+        private List<Quasar.ClusterDeployment.SparseArchive.Candidate> Candidates()
+        {
+            var hashes = new Dictionary<string, string>();
+            using (var reader = new System.Formats.Tar.TarReader(new MemoryStream(Archive)))
+                while (reader.GetNextEntry() is { } entry)
+                    if (entry.DataStream is { } content && entry.Name != "snapshot.json")
+                    {
+                        using var copy = new MemoryStream();
+                        content.CopyTo(copy);
+                        hashes[entry.Name] = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(copy.ToArray()));
+                    }
+            return Quasar.ClusterDeployment.SparseArchive.Candidates(new MemoryStream(Archive), hashes.GetValueOrDefault);
+        }
         internal readonly List<byte[]> Uploads = [];
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
@@ -2095,8 +2166,26 @@ public sealed class ClusterDeploymentTests : IDisposable
             {
                 byte[] archive = Archive;
                 if (request.Method == HttpMethod.Put) Uploads.Add(await request.Content!.ReadAsByteArrayAsync(token));
+                if (request.Method == HttpMethod.Get && request.RequestUri.Query == "?index=true")
+                {
+                    var index = new MemoryStream();
+                    Quasar.ClusterDeployment.SparseArchive.WriteIndex(Candidates(), index);
+                    SnapshotBytesServed += index.Length;
+                    return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(index.ToArray()) };
+                }
+                if (request.Method == HttpMethod.Post && request.RequestUri.Query == "?sparse=true")
+                {
+                    var frames = new MemoryStream();
+                    Quasar.ClusterDeployment.SparseArchive.WriteSparse(new MemoryStream(archive), Candidates(),
+                        await request.Content!.ReadAsByteArrayAsync(token), frames);
+                    SnapshotBytesServed += frames.Length;
+                    return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(frames.ToArray()) };
+                }
                 if (request.Method == HttpMethod.Get) // the archive download is raw bytes, not an envelope
+                {
+                    SnapshotBytesServed += archive.Length;
                     return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(archive) };
+                }
                 if (request.Method == HttpMethod.Post)
                 {
                     var capture = JsonSerializer.Deserialize<HostSnapshotRequest>(await request.Content!.ReadAsStringAsync(token), Json)!;
@@ -2156,7 +2245,8 @@ public sealed class ClusterDeploymentTests : IDisposable
             else if (request.Method == HttpMethod.Get) data = new HostStatus(host, host, active.TryGetValue(host, out var hash)
                 ? [new("demo", "http://gateway.test", true, hash, "/runs/" + host)] : [],
                 GatewayStopped && host == "one" ? [new("demo", GatewayGoal.Off, GatewayObservedState.Missing, active[host], Revision,
-                    [29416], "/runs/one/gateway", null, null, null, StartGeneration: StartGeneration)] : null, GatewayStopped, NodeFailures: NodeFailures);
+                    [29416], "/runs/one/gateway", null, null, null, StartGeneration: StartGeneration)] : null, GatewayStopped, NodeFailures: NodeFailures,
+                SparseSnapshots: SparseSnapshots);
             else
             {
                 if (StrayHost == host && request.Method == HttpMethod.Post)

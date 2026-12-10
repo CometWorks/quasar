@@ -618,7 +618,7 @@ internal sealed class HostCommandServer : IDisposable
                 GatewayStopFencing: true, SteamClientLibrary: true, StartedAt: Program.StartedAt,
                 Warnings: HostShutdown.Warnings(_config.HostId), ClusterDetach: true,
                 NodeFailures: NodeActualizer.ReadFailures(_config.StateDirectory), PlayerAccessFencing: true,
-                Relays: _relays.GetStatuses(), Storages: _storages.GetStatuses()), cancellationToken);
+                Relays: _relays.GetStatuses(), Storages: _storages.GetStatuses(), SparseSnapshots: true), cancellationToken);
             return;
         }
 
@@ -839,6 +839,26 @@ internal sealed class HostCommandServer : IDisposable
             if (parts.Length != 2 || !Guid.TryParse(parts[1], out var id) || id == Guid.Empty)
                 throw new ArgumentException("Snapshot route needs a cluster ID and UUID.");
             string clusterId = Uri.UnescapeDataString(parts[0]);
+            // SE-2651: the archive without the files the caller already has. GET ?index=true lists the archive's
+            // larger files; POST ?sparse=true takes one bit per listed file and streams the rest as frames.
+            if (context.Request.HttpMethod == "GET" && context.Request.QueryString["index"] == "true")
+            {
+                context.Response.StatusCode = 200;
+                context.Response.ContentType = "application/octet-stream";
+                context.Response.SendChunked = true;
+                _snapshots.WriteSparseIndex(clusterId, id, context.Response.OutputStream);
+                return;
+            }
+            if (context.Request.HttpMethod == "POST" && context.Request.QueryString["sparse"] == "true")
+            {
+                using var omit = new MemoryStream();
+                await context.Request.InputStream.CopyToAsync(omit, cancellationToken);
+                context.Response.StatusCode = 200;
+                context.Response.ContentType = "application/octet-stream";
+                context.Response.SendChunked = true;
+                _snapshots.WriteSparse(clusterId, id, omit.ToArray(), context.Response.OutputStream);
+                return;
+            }
             if (context.Request.HttpMethod == "POST")
             {
                 var request = await ReadJsonAsync<HostContract.HostSnapshotRequest>(context.Request, cancellationToken);

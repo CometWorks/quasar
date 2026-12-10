@@ -192,6 +192,74 @@ public sealed partial class ClusterHostClient
         if (seen.Count != artifact.FileChecksums.Count || bytes != artifact.SizeBytes) throw new InvalidDataException("Incomplete artifact.");
     }
 
+    /// <summary>SE-2651: downloads the Host's archive into <paramref name="output"/> without the files
+    /// <paramref name="has"/> says the caller holds already; <paramref name="open"/> gives the caller's copy of one.
+    /// The archive that comes out is checked against the Host's length and SHA-256, as a whole download is. Returns
+    /// the bytes that crossed the connection and what was taken from the caller's copies.</summary>
+    public async Task<(long Transferred, long ReusedBytes, int ReusedFiles)> TransferSnapshotSparseAsync(ClusterDefinition cluster,
+        HostContract.HostSnapshot snapshot, Func<string, bool> has, Func<string, Stream> open, Stream output, CancellationToken token)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromHours(2));
+        token = deadline.Token;
+        string url = cluster.HostCommandUrl + HostContract.HostProtocol.RoutePrefix + "/snapshots/"
+            + Uri.EscapeDataString(cluster.UniqueName) + "/" + snapshot.SnapshotId;
+        string credential = ResolveCredential(cluster.HostCommandTokenEnvironmentVariable)
+            ?? throw new InvalidOperationException("Host executor credential is unavailable.");
+        HttpRequestMessage Request(HttpMethod method, string query)
+        {
+            var request = new HttpRequestMessage(method, url + query);
+            TunnelAuthority(request);
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", credential);
+            return request;
+        }
+        byte[] index;
+        using (var request = Request(HttpMethod.Get, "?index=true"))
+        using (var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token))
+        {
+            response.EnsureSuccessStatusCode();
+            index = await response.Content.ReadAsByteArrayAsync(token);
+        }
+        byte[] omit = Quasar.ClusterDeployment.SparseArchive.Omit(Quasar.ClusterDeployment.SparseArchive.ReadIndex(index), has);
+        using var sparse = Request(HttpMethod.Post, "?sparse=true");
+        sparse.Content = new ByteArrayContent(omit);
+        using var answer = await _http.SendAsync(sparse, HttpCompletionOption.ResponseHeadersRead, token);
+        answer.EnsureSuccessStatusCode();
+        using var frames = new CountingStream(await answer.Content.ReadAsStreamAsync(token));
+        using var archive = new Quasar.ClusterDeployment.SparseArchive.Reader(frames, open);
+        using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+        byte[] buffer = new byte[1024 * 1024]; long total = 0; int read;
+        // The frames arrive over the network; the reader's own copies are local files.
+        while ((read = await Task.Run(() => archive.Read(buffer, 0, buffer.Length), token)) != 0)
+        {
+            total += read;
+            if (total > snapshot.ArchiveBytes) throw new InvalidDataException("Snapshot download exceeds descriptor size.");
+            hash.AppendData(buffer, 0, read);
+            await output.WriteAsync(buffer.AsMemory(0, read), token);
+        }
+        await output.FlushAsync(token);
+        if (total != snapshot.ArchiveBytes || !Convert.ToHexString(hash.GetHashAndReset()).Equals(snapshot.ArchiveSha256, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Snapshot download failed SHA-256 verification.");
+        return (index.Length + omit.Length + frames.Count, archive.ReusedBytes, archive.ReusedFiles);
+    }
+
+    private sealed class CountingStream(Stream inner) : Stream
+    {
+        internal long Count { get; private set; }
+        public override int Read(byte[] buffer, int offset, int count) { int read = inner.Read(buffer, offset, count); Count += read; return read; }
+        public override int Read(Span<byte> buffer) { int read = inner.Read(buffer); Count += read; return read; }
+        protected override void Dispose(bool disposing) { if (disposing) inner.Dispose(); base.Dispose(disposing); }
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
     /// <summary>Downloads the Host's archive into <paramref name="file"/>, or into <paramref name="data"/> when given,
     /// or uploads it from there.</summary>
     public async Task TransferSnapshotAsync(ClusterDefinition cluster, HostContract.HostSnapshot snapshot,

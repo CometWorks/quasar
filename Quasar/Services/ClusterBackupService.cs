@@ -66,8 +66,12 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
 
     // Streams a Host's archive into the cluster's object store: the files no backup of the cluster has yet become
     // objects, the rest of the archive its skeleton. Nothing is written for content the store already has.
+    // SE-2651: a Host that can leaves out the files the store has already, so a backup costs the link to a region
+    // host only what changed since the last one. The store still reads the whole archive and checks its SHA-256.
     private async Task StoreArchiveAsync(ClusterDefinition target, HostContract.HostSnapshot snapshot, string path, CancellationToken token)
     {
+        bool sparse = (await hosts.GetStatusAsync(target, token)).Data.SparseSnapshots;
+        var watch = System.Diagnostics.Stopwatch.StartNew();
         string root = Root(target.UniqueName);
         var gate = Store(target.UniqueName);
         await gate.WaitAsync(token);
@@ -86,7 +90,21 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
             }, CancellationToken.None);
             try
             {
-                await hosts.TransferSnapshotAsync(target, snapshot, path, false, abort.Token, pipe.Writer.AsStream(leaveOpen: true));
+                if (sparse)
+                {
+                    var (transferred, reusedBytes, reusedFiles) = await hosts.TransferSnapshotSparseAsync(target, snapshot,
+                        sha => ClusterBackupStore.HasObject(root, sha), sha => ClusterBackupStore.OpenObject(root, sha),
+                        pipe.Writer.AsStream(leaveOpen: true), abort.Token);
+                    logger?.LogInformation("Cluster {Cluster} backup: snapshot of host {Host} is {MiB} MiB, {Transferred} MiB of it transferred in {Seconds:F0} s; {Files} files ({Reused} MiB) were in the backup store already.",
+                        target.UniqueName, snapshot.HostId, snapshot.ArchiveBytes / (1024 * 1024), transferred / (1024 * 1024),
+                        watch.Elapsed.TotalSeconds, reusedFiles, reusedBytes / (1024 * 1024));
+                }
+                else
+                {
+                    await hosts.TransferSnapshotAsync(target, snapshot, path, false, abort.Token, pipe.Writer.AsStream(leaveOpen: true));
+                    logger?.LogInformation("Cluster {Cluster} backup: snapshot of host {Host} is {MiB} MiB, transferred whole in {Seconds:F0} s.",
+                        target.UniqueName, snapshot.HostId, snapshot.ArchiveBytes / (1024 * 1024), watch.Elapsed.TotalSeconds);
+                }
                 await pipe.Writer.CompleteAsync();
             }
             catch (Exception error)
