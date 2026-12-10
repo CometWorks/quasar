@@ -505,7 +505,10 @@ internal sealed class HostCommandServer : IDisposable
                 return;
             }
             // Candidate preparation writes only immutable directories and must not suspend executor heartbeats.
-            bool preparing = context.Request.Url?.AbsolutePath.StartsWith(HostContract.HostProtocol.RoutePrefix + "/conversion-inputs/", StringComparison.Ordinal) == true || context.Request.HttpMethod == "POST" &&
+            bool preparing = context.Request.Url?.AbsolutePath.StartsWith(HostContract.HostProtocol.RoutePrefix + "/conversion-inputs/", StringComparison.Ordinal) == true
+                // SE-2631: exporting an installed seed only reads an immutable directory.
+                || context.Request.HttpMethod == "GET" && context.Request.Url?.AbsolutePath.EndsWith("/archive", StringComparison.Ordinal) == true
+                || context.Request.HttpMethod == "POST" &&
                 context.Request.Url?.AbsolutePath.StartsWith(HostContract.HostProtocol.RoutePrefix + "/deployment-preparations/", StringComparison.Ordinal) == true;
             bool diagnostics = context.Request.Url?.AbsolutePath.StartsWith(HostContract.HostProtocol.RoutePrefix + "/diagnostics/", StringComparison.Ordinal) == true;
             bool collecting = context.Request.Url?.AbsolutePath.StartsWith(HostContract.HostProtocol.RoutePrefix + "/deployment-references/", StringComparison.Ordinal) == true
@@ -674,6 +677,38 @@ internal sealed class HostCommandServer : IDisposable
             string[] removed = _deployments.ReleaseDeleted(clusterId, data.Workspaces);
             using (await Quasar.ClusterDeployment.ClusterContentStore.OpenAsync(Path.Combine(_config.StateDirectory, "conversions"), cancellationToken)) { }
             await WriteAsync(context, 200, removed, cancellationToken);
+            return;
+        }
+        // SE-2631: an installed world seed or mod set as the archive its transfer took, so Quasar can give a host
+        // machine added to a running cluster the seed every other host holds. Quasar keeps no copy of either.
+        foreach (var (inputPrefix, kind) in new[] { ("/deployment-worlds/", "worlds"), ("/deployment-mods/", "mods") })
+        {
+            string archivePrefix = HostContract.HostProtocol.RoutePrefix + inputPrefix;
+            if (context.Request.HttpMethod != "GET" || !path.StartsWith(archivePrefix, StringComparison.Ordinal)
+                || !path.EndsWith("/archive", StringComparison.Ordinal)) continue;
+            string hash = path[archivePrefix.Length..^"/archive".Length];
+            string directory = Path.Combine(_config.StateDirectory, "conversions", kind, hash);
+            if (!System.Text.RegularExpressions.Regex.IsMatch(hash, "^[a-f0-9]{64}$") || !Directory.Exists(directory))
+            {
+                await WriteErrorAsync(context, 404, kind + "_missing", "The input is not installed.", cancellationToken);
+                return;
+            }
+            string exports = Path.Combine(_config.StateDirectory, "conversions", "exports");
+            Directory.CreateDirectory(exports);
+            Quasar.ClusterDeployment.ClusterWorldFiles.Private(exports);
+            string archive = Path.Combine(exports, Guid.NewGuid().ToString("N") + ".tar");
+            try
+            {
+                string packed = await Quasar.ClusterDeployment.ClusterWorldFiles.PackAsync(directory, archive, cancellationToken,
+                    requireCheckpoint: kind == "worlds");
+                if (packed != hash) throw new InvalidDataException("The installed input does not match its hash.");
+                context.Response.StatusCode = 200;
+                context.Response.ContentType = "application/x-tar";
+                using var input = File.OpenRead(archive);
+                context.Response.ContentLength64 = input.Length;
+                await input.CopyToAsync(context.Response.OutputStream, cancellationToken);
+            }
+            finally { File.Delete(archive); }
             return;
         }
         string modsPrefix = HostContract.HostProtocol.RoutePrefix + "/deployment-mods/";

@@ -375,6 +375,8 @@ internal static class ClusterApi
         RouteHandlerBuilder stageProfile = routes.MapPost("/{uniqueName}/config-profile-preparation", StageProfile);
         RouteHandlerBuilder stageHotSpares = routes.MapPost("/{uniqueName}/hot-spares-preparation", StageHotSpares);
         RouteHandlerBuilder stageRegions = routes.MapPost("/{uniqueName}/regions-preparation", StageRegions);
+        RouteHandlerBuilder stageHosts = routes.MapPost("/{uniqueName}/hosts-preparation", StageHosts);
+        RouteHandlerBuilder checkHosts = routes.MapPost("/{uniqueName}/hosts-check", CheckHosts);
         RouteHandlerBuilder relayAction = routes.MapPost("/{uniqueName}/relays", RunRelayAction);
         RouteHandlerBuilder stageStandby = routes.MapPost("/{uniqueName}/standby-world-authority-preparation", StageStandbyWorldAuthority);
         RouteHandlerBuilder stageRegularNodes = routes.MapPost("/{uniqueName}/regular-nodes-preparation", StageRegularNodes);
@@ -431,6 +433,8 @@ internal static class ClusterApi
             stageProfile.RequireAuthorization(QuasarPolicyNames.ClusterManage, QuasarPolicyNames.CanEditConfigs);
             stageHotSpares.RequireAuthorization(QuasarPolicyNames.ClusterManage, QuasarPolicyNames.CanEditConfigs);
             stageRegions.RequireAuthorization(QuasarPolicyNames.ClusterManage, QuasarPolicyNames.CanEditConfigs);
+            stageHosts.RequireAuthorization(QuasarPolicyNames.ClusterManage, QuasarPolicyNames.CanEditConfigs);
+            checkHosts.RequireAuthorization(QuasarPolicyNames.ClusterManage, QuasarPolicyNames.CanEditConfigs);
             relayAction.RequireAuthorization(QuasarPolicyNames.ClusterManage);
             stageStandby.RequireAuthorization(QuasarPolicyNames.ClusterManage, QuasarPolicyNames.CanEditConfigs);
             stageRegularNodes.RequireAuthorization(QuasarPolicyNames.ClusterManage, QuasarPolicyNames.CanEditConfigs);
@@ -983,6 +987,33 @@ internal static class ClusterApi
         catch (KeyNotFoundException) { return Error(404, "unknown_cluster", "Cluster was not found."); }
         catch (Exception error) when (error is InvalidDataException or InvalidOperationException or ArgumentException)
         { return Error(409, "profile_preparation_conflict", error.Message); }
+    }
+
+    /// <summary>SE-2631: stages a new host machine inventory for the next (stopped-fleet) update.</summary>
+    private static async Task<IResult> StageHosts(string uniqueName, ClusterHostsSelection request,
+        HttpContext context, ClusterHostInventoryService inventory, CancellationToken token)
+    {
+        SetProtocolHeader(context);
+        if (!context.User.CanQueryCluster(uniqueName))
+            return Error(403, "cluster_forbidden", "The credential cannot access this cluster.");
+        try { return AcceptedOperation(uniqueName, context, await inventory.StageAsync(uniqueName,
+            request, context.User.Identity?.Name ?? "anonymous", token)); }
+        catch (KeyNotFoundException) { return Error(404, "unknown_cluster", "Cluster was not found."); }
+        catch (Exception error) when (error is InvalidDataException or InvalidOperationException or ArgumentException)
+        { return Error(409, "hosts_preparation_conflict", error.Message); }
+    }
+
+    /// <summary>SE-2631: the checks of <see cref="StageHosts"/> without staging anything.</summary>
+    private static async Task<IResult> CheckHosts(string uniqueName, ClusterHostsSelection request,
+        HttpContext context, ClusterHostInventoryService inventory, CancellationToken token)
+    {
+        SetProtocolHeader(context);
+        if (!context.User.CanQueryCluster(uniqueName))
+            return Error(403, "cluster_forbidden", "The credential cannot access this cluster.");
+        try { return Results.Json(Envelope(await inventory.CheckAsync(uniqueName, request, token)), JsonOptions); }
+        catch (KeyNotFoundException) { return Error(404, "unknown_cluster", "Cluster was not found."); }
+        catch (Exception error) when (error is InvalidDataException or InvalidOperationException or ArgumentException)
+        { return Error(409, "hosts_check_failed", error.Message); }
     }
 
     private static async Task<IResult> StageRegions(string uniqueName, ClusterRegionsSelection request,

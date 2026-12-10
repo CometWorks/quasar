@@ -1030,6 +1030,48 @@ public sealed class ClusterDeploymentTests : IDisposable
         Assert.False(cluster.Gateway.Recover);
     }
 
+    // SE-2631: the stopped-fleet update activates a new host machine inventory, which activation alone refuses, and
+    // detaches the host it removed once it is done.
+    [Fact]
+    public async Task UpdateAddsAHostMachineAndDetachesTheOneItRemoves()
+    {
+        using var catalog = Catalog();
+        var handler = new Handler(credential);
+        var operations = new ClusterOperationStore(Path.Combine(root, "inventory-operations"));
+        var client = new ClusterHostClient(new HttpClient(handler));
+        var deployment = new ClusterDeploymentService(catalog, client, operations);
+        await deployment.ActivateAsync("demo", Request(), "initial", "test", default);
+        await catalog.SetGoalStateAsync("demo", DedicatedServerGoalState.On);
+        await catalog.SetGoalStateAsync("demo", DedicatedServerGoalState.Off);
+        var stopped = catalog.GetCluster("demo")!;
+        await catalog.RecordShutdownProofAsync(stopped, new(stopped.GetLifecycleId(), DateTimeOffset.UtcNow,
+            new GatewayStopFence(123, DateTimeOffset.UtcNow)), default);
+        handler.Revision = "candidate";
+        handler.RequiredHosts = ["one", "three"];
+        var candidate = new ClusterDeploymentRequest("revision", "candidate", [
+            Next("revision", "candidate", 'a', 'b').Hosts[0],
+            Host("three") with { Activation = Host("three").Activation with { BundleManifestSha256 = new string('b', 64) } }]);
+
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            deployment.ActivateCoreAsync(catalog.GetCluster("demo")!, candidate, default, dryRun: true));
+        Assert.Equal("Host inventory changes require explicit migration before deployment activation.", refused.Message);
+
+        var update = new ClusterUpdateService(catalog, deployment,
+            new ClusterGatewayClient(new HttpClient(new FailingGatewayHandler())), client, operations,
+            NullLogger<ClusterUpdateService>.Instance,
+            new ClusterBackupService(catalog, client, operations, null!,
+                new WebServiceOptions { BackupDirectory = Path.Combine(root, "inventory-backups") }, null!, null!));
+        var id = Guid.NewGuid();
+        await update.BeginAsync("demo", new(id, candidate), "begin", "test", default);
+        for (int i = 0; i < 3; i++) await update.AdvanceAllAsync(default);
+
+        var cluster = catalog.GetCluster("demo")!;
+        Assert.Equal(ClusterUpdatePhase.Complete, cluster.Update!.Phase);
+        Assert.Null(cluster.Update.LastError);
+        Assert.Equal(["one", "three"], cluster.ActiveDeployment!.Hosts.Select(h => h.HostId).Order());
+        Assert.Equal(["two"], handler.Detaches);
+    }
+
     [Fact]
     public async Task UpdateCheckpointsSurviveRestartAndOnlyCompleteForExactReadyRevision()
     {
@@ -1979,6 +2021,7 @@ public sealed class ClusterDeploymentTests : IDisposable
         internal bool GatewayStopped; // GET reports the Gateway Off and Missing, as after a fresh activation
         internal GatewayStatus? GatewayView; // GET reports this Gateway on host one
         internal string Revision = "revision";
+        internal string[] RequiredHosts = ["one", "two"];
         internal string? Deletion;
         internal HostNodeFailure[]? NodeFailures;
         internal readonly List<string> DeletePreviews = [];
@@ -2082,7 +2125,7 @@ public sealed class ClusterDeploymentTests : IDisposable
                 data = new HostActiveDeployment("demo", Revision, activation.BundleManifestSha256,
                     new("demo", "http://gateway.test", credential, activation.BundleManifestPath, activation.BundleManifestSha256, "/runs/" + host),
                     host == "one" ? new("demo", GatewayGoal.Off, activation.BundleManifestPath, activation.BundleManifestSha256,
-                        Revision, [29416], "/runs/one/gateway", StartGeneration: StartGeneration) : null, ["one", "two"]);
+                        Revision, [29416], "/runs/one/gateway", StartGeneration: StartGeneration) : null, RequiredHosts);
             }
             var response = new HttpResponseMessage(HttpStatusCode.OK)
                 { Content = JsonContent.Create(new HostEnvelope<object>(1, DateTimeOffset.UtcNow, data)) };

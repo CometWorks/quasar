@@ -699,7 +699,7 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
             ["control"] = new System.Net.IPEndPoint(control.Address, control.Port + index).ToString() };
     }
 
-    private async Task<ClusterOperation> PrepareSpecificationAsync(ClusterDefinition cluster, ClusterPreparationRequest request,
+    internal async Task<ClusterOperation> PrepareSpecificationAsync(ClusterDefinition cluster, ClusterPreparationRequest request,
         JsonNode spec, string actor, CancellationToken token, ClusterStagedNames? stagedNames = null)
     {
         string json = spec.ToJsonString();
