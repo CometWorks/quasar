@@ -44,6 +44,9 @@ public class Program
             Environment.ExitCode = 3;
             return;
         }
+        // SE-2302: install.sh points TMPDIR at a folder under the install; recreate it if it went missing.
+        try { Directory.CreateDirectory(Path.GetTempPath()); }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
         if (QuasarApplicationEntry.TryRunCommand(args, out var exitCode)) { Environment.ExitCode = exitCode; return; }
         if (args.Any(arg => arg is "--foreground" or "--console"))
         {

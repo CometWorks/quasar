@@ -61,6 +61,40 @@ internal static class ManagedPreparation
         }
     }
 
+    /// <summary>How old a prepare's temporary copy must be before a starting Host removes it.</summary>
+    internal static readonly TimeSpan TemporaryAge = TimeSpan.FromDays(1);
+
+    /// <summary>
+    /// SE-2302: removes the seed-world copies that prepares killed with their Host left in <paramref name="temporary"/>.
+    /// Since TMPDIR is on disk, a reboot no longer clears them. Only copies older than <see cref="TemporaryAge"/>: a
+    /// prepare outlives a Host restart (KillMode=process), and none takes that long.
+    /// </summary>
+    internal static void SweepTemporary(string temporary, DateTime now)
+    {
+        if (!Directory.Exists(temporary))
+        {
+            Directory.CreateDirectory(temporary);
+            return;
+        }
+        foreach (string path in Directory.EnumerateFileSystemEntries(temporary, "quasar-spec-*"))
+        {
+            try
+            {
+                if (now - File.GetLastWriteTimeUtc(path) < TemporaryAge)
+                    continue;
+                if (Directory.Exists(path))
+                    Directory.Delete(path, recursive: true);
+                else
+                    File.Delete(path);
+                Console.WriteLine($"Removed {path}, left by a prepare that did not finish.");
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                Console.Error.WriteLine($"Could not remove {path}: {exception.Message}");
+            }
+        }
+    }
+
     internal static async Task<int> RunAsync(string[] args)
     {
         var values = new Dictionary<string, string>(StringComparer.Ordinal);
