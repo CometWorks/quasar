@@ -1617,8 +1617,10 @@ internal static class DeploymentSelfTest
                 .ToArray();
             string mainRuntime = Path.Combine(root, "main/runtime"), usRuntime = Path.Combine(root, "us/runtime");
             string usState = Path.Combine(root, "us/state");
-            BundleManifest Manifest(string runtime) => new(1, "revision", [], nodes, RuntimeRoot: runtime,
-                ProfileContent: new ProfileContentManifest("seed/world/Sandbox.sbc", [], []));
+            // As the packaged preparation writes them: each Host's bundle lists only the nodes that Host runs, so the
+            // region host's has no World Authority.
+            BundleManifest Manifest(string runtime) => new(1, "revision", [], runtime == usRuntime ? [nodes[2]] : nodes[..2],
+                RuntimeRoot: runtime, ProfileContent: new ProfileContentManifest("seed/world/Sandbox.sbc", [], []));
             string wa = Data(mainRuntime, "wa"), us = Data(usRuntime, "us-node-0");
             Write(Path.Combine(wa, "premade-world/Storage/Octahedron/station-deployment.txt"), "staged");
             Write(Path.Combine(wa, "Saves/world-1/Storage/3816175430.sbm_TradeLanes/LaneRegistry.xml"), "lanes the WA wrote");
@@ -1656,7 +1658,9 @@ internal static class DeploymentSelfTest
                     && Read(Path.Combine(us, "Storage/global.dat")) == "WA global",
                 "a region node did not start with the World Authority's Storage");
 
-            // A staged mod config, applied by the next update, reaches the region node through the next copy.
+            // A staged mod config, applied by the next update, reaches the region node through the next copy, at its
+            // next start with the world it already has; what the node wrote meanwhile stays its own until then.
+            Write(Path.Combine(session, mes, "Config-General.xml"), "first write on this node");
             Write(Path.Combine(wa, "Saves/world-1/Storage", mes, "Config-General.xml"), "WA config 2");
             string first = ModStorageSeed.HostCopy(usState, "cluster")!;
             Transfer();
