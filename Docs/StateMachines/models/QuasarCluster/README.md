@@ -249,8 +249,8 @@ in which Quasar never starts again and none of its actions is fair.
 5 GB heap. The bounds are `MaxOps`, `MaxUpdates`, `MaxQCrashes`, `MaxHostCrashes`, `MaxKills`,
 `MaxNodeCrashes`, `MaxCuts`, `MaxLost`, `MaxTimeouts`, `MaxManual`, `MaxSwaps`. The 24 CI runs take
 about 3 minutes together there (80 s on msi with 8 workers on 2026-12-06). The rows not marked CI are
-the manual runs; until their rerun at the top of this change they are from 2026-12-06 on msi
-with 8 workers and 8 GB heap.
+the manual runs, from 2026-12-10 on sdx1-3 (the same kind of VM, shared with other test work, so
+their times are high), 2 workers and 5 GB heap each.
 
 | Configuration | Variant | Bounds | Checks | Result | States (generated, distinct) | Time |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -278,11 +278,11 @@ with 8 workers and 8 GB heap.
 | `SwapFixedLive.cfg` (CI) | one host, standby, all fixes | 2, 0, 1, 0, 1, 0, 0, 1, 0, 0, 2 | OnConverges, OffConverges, UpdateEnds, SwapSettles, StandbyEnds | pass | 173,171, 63,765 | 18 s |
 | `SwapNoQuasar.cfg` (CI) | one host, standby, `main` | 1, 0, 1, 0, 1, 0, 0, 0, 0, 0, 1 | ServesWithoutQuasar | pass | 1,191, 494 | 1 s |
 | `RegionSwapFixed.cfg` (CI) | region host, all fixes | 2, 0, 0, 0, 1, 0, 1, 1, 0, 0, 2 | 10 invariants | pass | 1,119,956, 322,105 | 6 s |
-| `FixedLarge.cfg` | one host, all fixes | 4, 1, 2, 1, 2, 1, 0, 2, 1, 0, 0 | 10 invariants | pass | 111,651,702, 37,945,622 | 142 s |
-| `RegionFixedLarge.cfg` | region host, all fixes | 3, 1, 1, 1, 1, 1, 2, 1, 1, 0, 0 | 10 invariants | pass | 770,216,299, 162,830,820 | 833 s |
-| `RegionFixedLiveLarge.cfg` | region host, all fixes | 3, 1, 1, 0, 1, 1, 2, 1, 0, 0, 0 | OnConverges, OffConverges, UpdateEnds | pass | 49,948,216, 11,707,577 | 1971 s |
-| `SwapFixedLarge.cfg` | one host, standby, all fixes | 3, 1, 1, 1, 1, 1, 0, 1, 1, 0, 2 | 10 invariants | pass | 178,003,721, 53,351,837 | 361 s |
-| `RegionSwapFixedLive.cfg` | region host, standby, all fixes | 2, 0, 1, 0, 0, 0, 1, 1, 0, 0, 2 | OnConverges, OffConverges, UpdateEnds, SwapSettles, StandbyEnds | pass | 1,618,409, 394,646 | 123 s |
+| `FixedLarge.cfg` | one host, all fixes | 4, 1, 2, 1, 2, 1, 0, 2, 1, 0, 0 | 10 invariants | pass | 123,929,887, 42,748,153 | 477 s |
+| `RegionFixedLarge.cfg` | region host, all fixes | 3, 1, 1, 1, 1, 1, 2, 1, 1, 0, 0 | 10 invariants | pass | 847,950,462, 182,277,885 | 2848 s |
+| `RegionFixedLiveLarge.cfg` | region host, all fixes | 3, 1, 1, 0, 1, 1, 2, 1, 0, 0, 0 | OnConverges, OffConverges, UpdateEnds | pass | 55,050,746, 13,172,085 | 5520 s |
+| `SwapFixedLarge.cfg` | one host, standby, all fixes | 3, 1, 1, 1, 1, 1, 0, 1, 1, 0, 2 | 10 invariants | pass | 194,238,363, 58,389,569 | 677 s |
+| `RegionSwapFixedLive.cfg` | region host, standby, all fixes | 2, 0, 1, 0, 0, 0, 1, 1, 0, 0, 2 | OnConverges, OffConverges, UpdateEnds, SwapSettles, StandbyEnds | pass | 1,613,955, 394,655 | 224 s |
 
 The runs that list a number of invariants check these:
 
