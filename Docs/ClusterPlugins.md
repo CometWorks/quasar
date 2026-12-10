@@ -351,12 +351,39 @@ hash. These facilities require coordinated Magnetar 2.4.2.3 / cluster 1.1.7 arti
 
 `PluginStorage.GetSharedDirectory` uses `CLUSTER_SHARED_ROOT`. Quasar generated
 single-Host deployments set it to `<Host runtime root>/plugin-shared`, which is
-shared by that Host's nodes and included in its stopped snapshots. For several
-Hosts, Quasar leaves it unset: the same pathname on separate disks is not shared
-storage. An imported deployment specification may provide `sharedStorageRoot`
-only after the operator mounts one shared filesystem at that path on every Host.
-The SDK does not lock concurrent writes, and Quasar's per-Host snapshots do not
-capture an external shared mount. See Magnetar's
+shared by that Host's nodes and included in its stopped snapshots.
+
+For several Hosts the same pathname on separate disks is not shared storage, so
+Quasar uses the cluster's storage service (cluster `Docs/Gateway/SharedStorage.md`).
+The specification keeps `sharedStorageRoot` at `<Gateway host runtime root>/plugin-shared`
+and gets `storageListen`, the Gateway host's cluster address with port P+216. A
+cluster that gains a second Host keeps the directory and the data it had. The
+Gateway host's bundle then has a `storage` entry, and Quasar.Host runs
+`cluster-storage` from it as a third process beside the Gateway and the relay:
+
+- It starts when the Gateway's goal goes On, before any node, and stops when the
+  goal goes Off. Quasar sets no goal for it.
+- The Host starts it again after an exit. It reads the join token at each start.
+- Every node gets `CLUSTER_STORAGE` and reaches its shared data through
+  `PluginStorage.GetSharedStore`. Only the Gateway host's nodes also get
+  `CLUSTER_SHARED_ROOT`, so a plugin that still reads files works there and
+  fails on the other Hosts.
+- Stopped snapshots of the Gateway host capture `plugin-shared`, without the
+  unfinished uploads in `plugin-shared/.uploads`. Deleted entries in
+  `plugin-shared/.trash` stay in the snapshot.
+- The Host status lists the service under `storages`. While the cluster serves
+  and the service does not run, the cluster page says so.
+- The Gateway host's firewall must allow TCP P+216 from the other Hosts over
+  the VPN only. The Regions view lists the rule.
+
+The release needs the `storageService` capability and the Gateway host a
+Quasar.Host that can run the service. Preparation and setup refuse otherwise.
+
+An imported deployment specification may instead provide its own
+`sharedStorageRoot` after the operator mounts one shared filesystem at that path
+on every Host, or its own `storageListen`. Quasar leaves both as they are.
+The SDK does not lock concurrent writes on a shared mount, and Quasar's per-Host
+snapshots do not capture an external shared mount. See Magnetar's
 [SharedDirectory.md](https://github.com/CometWorks/magnetar/blob/v2.4.2.3/skills/se-dev-plugin-sdk/SharedDirectory.md).
 
 ## Configuration and monitoring implementation
