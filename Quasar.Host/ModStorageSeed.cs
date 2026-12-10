@@ -26,14 +26,15 @@ internal static class ModStorageSeed
         if (manifest.ProfileContent is null || manifest.RuntimeRoot is not { } runtime) return;
         var authorities = manifest.Nodes.Where(node => node.Role == Admin.NodeRole.WorldAuthority).ToArray();
         var authority = authorities.FirstOrDefault(node => node.SlotKey == authoritySlot) ?? authorities.FirstOrDefault();
-        if (authority is null) return;
         string world = WorldId(spec);
-        string source = DataRoot(runtime, authority.SlotKey), target = DataRoot(runtime, spec.SlotKey);
+        string target = DataRoot(runtime, spec.SlotKey);
         if (!Directory.Exists(target)) return;
-        if (!Directory.Exists(source))
+        string? source = authority is null ? null : DataRoot(runtime, authority.SlotKey);
+        if (source is null || !Directory.Exists(source))
         {
-            // SE-2648: a Host without the World Authority (a region host) uses the copy Quasar brought from the
-            // World Authority's Host at the last activation: its world tier and its global tier.
+            // SE-2648: a Host without the World Authority (a region host, whose bundle lists only its own nodes) uses
+            // the copy Quasar brought from the World Authority's Host at the last activation: its world tier and its
+            // global tier.
             if (hostCopy is null) return;
             Replace(Path.Combine(target, "premade-world", "Storage"), Path.Combine(hostCopy, "world"));
             Replace(Path.Combine(target, "Saves", world, "Storage"), Path.Combine(hostCopy, "world"));
@@ -51,7 +52,7 @@ internal static class ModStorageSeed
             Replace(Path.Combine(target, "Saves", world, "Storage"), canonical);
         }
         finally { if (Directory.Exists(canonical)) Directory.Delete(canonical, true); }
-        if (spec.SlotKey != authority.SlotKey)
+        if (spec.SlotKey != authority!.SlotKey)
             Replace(Path.Combine(target, "Storage"), Path.Combine(source, "Storage"));
     }
 
