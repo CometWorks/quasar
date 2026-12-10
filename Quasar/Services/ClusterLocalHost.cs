@@ -227,7 +227,8 @@ public sealed class ClusterLocalHost : IHostedService, IDisposable
             WritePrivate(secrets, JsonSerializer.Serialize(new Dictionary<string, string> { [host.CredentialReference] = credential }));
         else if (JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(secrets))?.GetValueOrDefault(host.CredentialReference) != credential)
             throw new InvalidOperationException($"{secrets} holds a different credential for the local Host executor; its data has been preserved.");
-        WritePrivate(StopScriptPath, $"#!/bin/sh\nexec {Quote(installer.BinaryPath)} stop-clusters --config {Quote(ConfigPath)}\n", executable: true);
+        string exports = string.Concat(TemporaryEnvironment().Select(pair => $"export {pair.Name}={Quote(pair.Value)}\n"));
+        WritePrivate(StopScriptPath, $"#!/bin/sh\n{exports}exec {Quote(installer.BinaryPath)} stop-clusters --config {Quote(ConfigPath)}\n", executable: true);
         return true;
     }
 
@@ -265,6 +266,19 @@ public sealed class ClusterLocalHost : IHostedService, IDisposable
         catch (SocketException) { return false; }
     }
 
+    /// <summary>
+    /// SE-2302: the local Host's temp folder and .NET's single-file extraction, on disk under its root. /tmp can be
+    /// tmpfs, and a prepare copies the whole seed world into temp. The clusters' nodes inherit TMPDIR.
+    /// </summary>
+    internal (string Name, string Value)[] TemporaryEnvironment()
+    {
+        string temporary = Path.Combine(root, "tmp");
+        string extraction = Path.Combine(root, ".net");
+        CreatePrivateDirectory(temporary);
+        CreatePrivateDirectory(extraction);
+        return [("TMPDIR", temporary), ("DOTNET_BUNDLE_EXTRACT_BASE_DIR", extraction)];
+    }
+
     private void Launch(string binary, string hash, string configurationHash)
     {
         string log = Path.Combine(root, "host.log");
@@ -279,6 +293,8 @@ public sealed class ClusterLocalHost : IHostedService, IDisposable
             start.ArgumentList.Add(argument);
         // install.sh puts the cluster stop unit's path into Quasar's service; empty tells the Host it has none.
         start.Environment[StopUnitVariable] = Environment.GetEnvironmentVariable(StopUnitVariable) ?? "";
+        foreach (var (name, value) in TemporaryEnvironment())
+            start.Environment[name] = value;
         process?.Dispose();
         process = Process.Start(start) ?? throw new IOException("Could not start the local Host executor.");
         string identity = ProcessIdentity(process.Id) ?? throw new IOException("The local Host executor exited at once; see " + log + ".");
