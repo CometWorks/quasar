@@ -1078,6 +1078,10 @@ public sealed class ClusterDeploymentTests : IDisposable
         Assert.Null(cluster.Update.LastError);
         Assert.Equal(["one", "three"], cluster.ActiveDeployment!.Hosts.Select(h => h.HostId).Order());
         Assert.Equal(["two"], handler.Detaches);
+        // The previous installation ran on the old hosts; a rollback says so instead of failing on a missing host.
+        var rollback = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            update.BeginAsync("demo", new(Guid.NewGuid(), Rollback: true), "rollback", "test", default));
+        Assert.Equal("The previous installation ran on other host machines; restore the backup the host change took instead.", rollback.Message);
     }
 
     [Fact]

@@ -211,6 +211,9 @@ public sealed class ClusterUpdateService(ClusterCatalog catalog, ClusterDeployme
     private static ClusterDeploymentRequest RollbackDeployment(ClusterDefinition cluster)
     {
         var previous = cluster.PreviousDeployment ?? throw new InvalidOperationException("No previous installation is recorded.");
+        // SE-2631: the previous installation of another host inventory comes back through the update's backup, not a rollback.
+        if (previous.Hosts.Select(h => h.HostId).Order().SequenceEqual(cluster.ActiveDeployment!.Hosts.Select(h => h.HostId).Order()) is false)
+            throw new InvalidOperationException("The previous installation ran on other host machines; restore the backup the host change took instead.");
         return new(cluster.ActiveDeployment!.Revision, previous.Revision, previous.Hosts.Select(host => new ClusterHostActivation(
             host.HostId, host.CommandUrl, host.TokenEnvironmentVariable, new(cluster.UniqueName,
                 cluster.ActiveDeployment.Hosts.Single(h => h.HostId == host.HostId).Deployment.BundleManifestSha256,
