@@ -20,9 +20,29 @@ namespace Quasar.Services;
 /// </summary>
 public sealed class ClusterHostInventoryService(ClusterCatalog catalog, ClusterUpdatePreparationService updates,
     ClusterDependencyService dependencies, ClusterHostClient hosts, ClusterHostCatalog enrolled,
-    ClusterCredentialStore credentials, ClusterGatewayClient gateway, ILogger<ClusterHostInventoryService> logger)
+    ClusterCredentialStore credentials, ClusterGatewayClient gateway, ILogger<ClusterHostInventoryService> logger,
+    ClusterHostTunnels? tunnels = null)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    /// <summary>The cluster's host machines with their regular nodes, and the enrolled ones it does not have yet.</summary>
+    public ClusterHostsView GetView(string clusterId)
+    {
+        var cluster = catalog.GetCluster(clusterId) ?? throw new KeyNotFoundException(clusterId);
+        var request = updates.BasePreparation(cluster) ?? throw new InvalidOperationException("Complete guided setup first.");
+        var spec = JsonNode.Parse(request.SpecificationJson)!.AsObject();
+        string gatewayHost = spec["gatewayHost"]!.GetValue<string>();
+        var names = enrolled.GetAll().ToDictionary(h => h.Id, h => h.Name);
+        var nodes = spec["nodes"]!.AsArray();
+        var hosts = ClusterHostInventory.Hosts(spec).Select(id => new ClusterHostRow(id, names.GetValueOrDefault(id, id),
+            nodes.Count(n => n!["host"]!.GetValue<string>() == id && n["role"]!.GetValue<string>() == "regular" && n["spare"]?.GetValue<bool>() != true),
+            id == gatewayHost)).OrderBy(h => h.Main ? 0 : 1).ToArray();
+        var available = enrolled.GetAll().Where(h => hosts.All(c => c.HostId != h.Id))
+            .Select(h => new ClusterEnrolledHost(h.Id, h.Name, tunnels?.IsConnected(h.Id) ?? false)).ToArray();
+        ClusterRegionPlan? regions = null;
+        try { regions = ClusterRegions.Read(spec); } catch (Exception error) when (error is InvalidDataException or KeyNotFoundException) { }
+        return new(hosts, available, regions);
+    }
 
     /// <summary>Checks <paramref name="selection"/> against the cluster without staging anything: the inventory rules,
     /// enrollment, the region layout, and that a removed host is drained.</summary>

@@ -27,8 +27,11 @@ internal static class ClusterHostInventory
             throw new InvalidDataException("Name each host machine once, 64 at most.");
         string[] current = Hosts(spec);
         string gatewayHost = spec["gatewayHost"]!.GetValue<string>();
+        // Viktor's rule: the main host the cluster started with holds the World Authority, the main Gateway and the
+        // registry database, and never leaves. Only region hosts (a relay and nodes) come and go.
         if (machines.All(m => m.HostId != gatewayHost))
-            throw new InvalidDataException($"The Gateway host {gatewayHost} stays in the cluster; moving the Gateway needs a restore.");
+            throw new InvalidDataException($"The main host {gatewayHost} stays in the cluster: it holds the World Authority, the main Gateway "
+                + "and the registry database. Only region hosts can be added or removed.");
         var added = machines.Where(m => !current.Contains(m.HostId)).ToArray();
         string[] removed = current.Where(h => machines.All(m => m.HostId != h)).ToArray();
         if (added.Length == 0 && removed.Length == 0)
@@ -60,7 +63,7 @@ internal static class ClusterHostInventory
             ? root.TrimEnd('/') + "/plugin-shared" : null;
         foreach (string host in removed)
         {
-            if (host == gatewayHost) throw new InvalidDataException("The Gateway host cannot be removed.");
+            if (host == gatewayHost) throw new InvalidDataException($"The main host {gatewayHost} cannot be removed.");
             foreach (var address in nodes.Where(n => Host(n!) == host).Select(n => Address(n!)).Distinct().ToArray())
                 if (nodes.All(n => Host(n!) == host || Address(n!) != address))
                     foreach (var network in networks.Where(n => n!.GetValue<string>() == Network(address)).ToArray()) networks.Remove(network);

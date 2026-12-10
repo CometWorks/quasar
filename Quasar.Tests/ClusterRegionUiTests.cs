@@ -238,4 +238,38 @@ public sealed class ClusterRegionUiTests
         Assert.Contains("17 s of 30 s", cells);
         Assert.Contains("Balancing is paused: link-loss us1", panel.Markup);
     }
+
+    // SE-2631: the main host always stays; a region host can be dropped, an enrolled host added, and the staged
+    // selection is the whole new inventory with its region layout.
+    [Fact]
+    public async Task HostEditorKeepsTheMainHostAndStagesTheNewInventory()
+    {
+        await using var context = new QuasarBunitContext();
+        context.Services.AddScoped<DashboardSdk>();
+        var view = new ClusterHostsView(
+            [new("eu1", "eu1", 2, true), new("us1", "us1", 1, false)],
+            [new("ap1", "ap1", true)],
+            Plan(27016));
+        context.JSInterop.Setup<string>("quasarSdk.readText", _ => true).SetResult(JsonSerializer.Serialize(view));
+        context.JSInterop.Setup<PanelOperation>("quasarSdk.request", _ => true).SetResult(new("op", "stage", "Succeeded", null));
+
+        var editor = context.Render<ClusterHostsEditor>(p => p.Add(c => c.UniqueName, "demo"));
+        editor.WaitForAssertion(() => Assert.Contains("Main host", editor.Markup));
+        var rows = editor.FindAll("tbody tr");
+        Assert.Contains("Always", rows[0].TextContent);
+        Assert.Empty(rows[0].QuerySelectorAll("input"));
+        Assert.NotNull(editor.Find("input[aria-label='Keep us1']"));
+        Assert.True(editor.FindAll("button").Single(b => b.TextContent == "Stage host change").HasAttribute("disabled"));
+
+        editor.Find("select").Change("ap1");
+        editor.FindAll("button").Single(b => b.TextContent == "Add host").Click();
+        Assert.Contains("Region host (added)", editor.Markup);
+        Assert.NotEmpty(editor.FindComponents<ClusterRegionEditor>());
+        editor.FindAll("button").Single(b => b.TextContent == "Stage host change").Click();
+
+        var call = context.JSInterop.Invocations.Last(i => i.Identifier == "quasarSdk.request");
+        Assert.Equal("cluster.settings.hosts", call.Arguments[1]);
+        string body = JsonSerializer.Serialize(call.Arguments[2]);
+        foreach (string host in new[] { "eu1", "us1", "ap1" }) Assert.Contains($"\\u0022{host}\\u0022", body);
+    }
 }

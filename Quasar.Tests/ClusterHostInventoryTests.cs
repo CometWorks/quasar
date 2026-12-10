@@ -127,7 +127,7 @@ public sealed class ClusterHostInventoryTests
             : Assert.Throws<InvalidDataException>(() => ClusterHostInventory.Plan(Spec(), selection));
         Assert.Contains(broken switch
         {
-            "gateway" => "Gateway host eu1 stays",
+            "gateway" => "The main host eu1 stays in the cluster: it holds the World Authority, the main Gateway and the registry database",
             "duplicate" => "Name each host machine once",
             "nodes" => "keeps its 2 regular node(s)",
             "regions" => "needs a region for each of them",
@@ -136,7 +136,58 @@ public sealed class ClusterHostInventoryTests
         }, error.Message);
     }
 
+    // The main host holds the World Authority, the main Gateway and the registry database; none of them moves.
     [Fact]
-    public void TheGatewayHostCannotBeRemoved() =>
-        Assert.Throws<InvalidDataException>(() => ClusterHostInventory.Apply(Spec(), [], ["eu1"]));
+    public void TheMainHostCannotBeRemoved()
+    {
+        var spec = Spec();
+        ClusterHostInventory.Apply(spec, [Us], []);
+        var error = Assert.Throws<InvalidDataException>(() => ClusterHostInventory.Plan(spec, new([new("us1", 2)], null)));
+        Assert.StartsWith("The main host eu1 stays in the cluster", error.Message);
+        Assert.Equal("The main host eu1 cannot be removed.",
+            Assert.Throws<InvalidDataException>(() => ClusterHostInventory.Apply(spec, [], ["eu1"])).Message);
+    }
+
+    [Fact]
+    public void TheMainHostCannotBeSwappedForANewOne()
+    {
+        var error = Assert.Throws<InvalidDataException>(() => ClusterHostInventory.Plan(Spec(),
+            new([new("us1", 2)], new([new("us1", "eu", null)], new() { ["eu"] = new(0) }))));
+        Assert.StartsWith("The main host eu1 stays in the cluster", error.Message);
+    }
+
+    [Fact]
+    public void ARegionPlanCannotMoveTheMainRelayOffTheMainHost()
+    {
+        var spec = Spec();
+        ClusterHostInventory.Apply(spec, [Us], []);
+        // The region host in the home region with a relay of its own would take the main Gateway's place.
+        var error = Assert.Throws<InvalidDataException>(() => ClusterRegions.Apply(spec, new(
+            [new("eu1", "eu", null), new("us1", "eu", new(27016, "198.51.100.7"))], new() { ["eu"] = new(0) })));
+        Assert.Equal("Region 'eu' is the home region: its relay is the main one on the Gateway host, so no other host there runs one.",
+            error.Message);
+    }
+
+    [Fact]
+    public void AddingAndRemovingARegionHostLeavesTheWorldAuthorityGatewayAndDatabaseWhereTheyAre()
+    {
+        var spec = Spec();
+        var before = spec.DeepClone().AsObject();
+        ClusterHostInventory.Apply(spec, [Us], []);
+        ClusterRegions.Apply(spec, Regions());
+        Same("added");
+        Assert.Equal("eu1", spec["gateways"]![0]!["host"]!.GetValue<string>());
+        ClusterHostInventory.Apply(spec, [], ["us1"]);
+        ClusterRegions.Apply(spec, null);
+        Same("removed");
+
+        void Same(string step)
+        {
+            Assert.Equal("eu1", spec["gatewayHost"]!.GetValue<string>());
+            Assert.Equal(before["gatewayControl"]!.GetValue<string>(), spec["gatewayControl"]!.GetValue<string>());
+            Assert.Equal(before["steamListen"]!.GetValue<string>(), spec["steamListen"]!.GetValue<string>());
+            static JsonNode Authority(JsonObject o) => o["nodes"]!.AsArray().Single(n => n!["role"]!.GetValue<string>() == "WA")!;
+            Assert.True(JsonNode.DeepEquals(Authority(before), Authority(spec)), step);
+        }
+    }
 }

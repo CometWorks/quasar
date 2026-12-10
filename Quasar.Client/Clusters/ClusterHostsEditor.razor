@@ -1,0 +1,164 @@
+@using Quasar.Services
+@inject DashboardSdk Sdk
+@inject IQuasarToastService Toasts
+@* SE-2631: adds or removes region host machines. The main host holds the World Authority, the main Gateway and the
+   registry database and always stays; a region host is a relay and nodes. The change applies with the next update. *@
+
+<details class="quasar-details" aria-label="Host machines">
+    <summary>Add or remove host machines</summary>
+    @if (_error is not null) { <p class="quasar-notice quasar-notice-warning" role="status">@_error</p> }
+    @if (_view is { } view)
+    {
+        <p class="quasar-text quasar-type-body2">The main host holds the World Authority, the main Gateway and the registry database, so it always stays.
+            Region hosts run a relay and nodes. A change is staged like other deployment changes and applies with the next cluster update, which
+            stops the cluster and keeps the world. Drain a region host before removing it: close its nodes and wait until they own no partitions.</p>
+        <div class="quasar-table-scroll" tabindex="0" role="region" aria-label="Host machines of the cluster"><table class="quasar-server-table">
+            <caption>Host machines of the cluster</caption>
+            <thead><tr><th scope="col">Host</th><th scope="col">Role</th><th scope="col">Regular nodes</th><th scope="col">Keep</th></tr></thead>
+            <tbody>
+            @foreach (var host in view.Hosts)
+            {
+                <tr @key="host.HostId">
+                    <th scope="row" class="mono">@host.Name</th>
+                    <td>@(host.Main ? "Main host" : "Region host")</td>
+                    <td>@host.RegularNodes</td>
+                    <td>
+                        @if (host.Main) { <span>Always</span> }
+                        else
+                        {
+                            <input type="checkbox" checked="@(!_removed.Contains(host.HostId))" disabled="@_busy" aria-label="@($"Keep {host.Name}")"
+                                   @onchange="@(e => Toggle(host.HostId, e.Value is true))" />
+                        }
+                    </td>
+                </tr>
+            }
+            @foreach (var added in _added)
+            {
+                <tr @key="added.HostId">
+                    <th scope="row" class="mono">@Name(view, added.HostId)</th>
+                    <td>Region host (added)</td>
+                    <td><input type="number" min="1" max="32" value="@added.RegularNodes" disabled="@_busy" aria-label="@($"Regular nodes on {Name(view, added.HostId)}")"
+                               @onchange="@(e => SetNodes(added.HostId, e.Value))" /></td>
+                    <td><button type="button" class="quasar-button" disabled="@_busy" @onclick="@(() => Drop(added.HostId))">Don't add</button></td>
+                </tr>
+            }
+            </tbody>
+        </table></div>
+        @if (view.Available.Where(h => _added.All(a => a.HostId != h.Id)).ToArray() is { Length: > 0 } available)
+        {
+            <div class="quasar-layout quasar-layout-row quasar-gap-1">
+                <label>Enrolled host
+                    <select value="@_pick" disabled="@_busy" @onchange="@(e => _pick = e.Value?.ToString() ?? "")">
+                        <option value="">Choose a host</option>
+                        @foreach (var host in available) { <option value="@host.Id">@host.Name@(host.Connected ? "" : " (not connected)")</option> }
+                    </select>
+                </label>
+                <button type="button" class="quasar-button" disabled="@(_busy || _pick.Length == 0)" @onclick="Add">Add host</button>
+            </div>
+        }
+        else if (view.Available.Length == 0)
+        {
+            <p class="quasar-muted quasar-caption">Enroll another host machine under Hosts to add it here.</p>
+        }
+        @if (Inventory(view).Count > 1)
+        {
+            <ClusterRegionEditor Hosts="@Inventory(view)" GatewayHost="@view.Hosts.Single(h => h.Main).HostId" Disabled="_busy"
+                                 Value="_regions" ValueChanged="@((ClusterRegionPlan? plan) => _regions = plan)" />
+        }
+        @if (_checked is { } result) { <p class="quasar-muted" role="status">@result</p> }
+        <div class="quasar-layout quasar-layout-row quasar-gap-1">
+            <button type="button" class="quasar-button" disabled="@(_busy || !Changed(view))" @onclick="CheckAsync">Check</button>
+            <button type="button" class="quasar-button quasar-tone-primary" disabled="@(_busy || !Changed(view))" @onclick="StageAsync">Stage host change</button>
+        </div>
+    }
+</details>
+
+@code {
+    [Parameter, EditorRequired] public string UniqueName { get; set; } = "";
+    [Parameter] public EventCallback Staged { get; set; }
+
+    private readonly CancellationTokenSource _stop = new();
+    private ClusterHostsView? _view;
+    private readonly List<ClusterSetupPlacement> _added = [];
+    private readonly HashSet<string> _removed = new(StringComparer.Ordinal);
+    private ClusterRegionPlan? _regions;
+    private string _pick = "";
+    private string? _error, _checked;
+    private bool _busy;
+
+    private static string Name(ClusterHostsView view, string id) => view.Available.FirstOrDefault(h => h.Id == id)?.Name ?? id;
+
+    private IReadOnlyList<KeyValuePair<string, string>> Inventory(ClusterHostsView view) =>
+        view.Hosts.Where(h => !_removed.Contains(h.HostId)).Select(h => KeyValuePair.Create(h.HostId, h.Name))
+            .Concat(_added.Select(a => KeyValuePair.Create(a.HostId, Name(view, a.HostId)))).ToList();
+
+    private bool Changed(ClusterHostsView view) => _added.Count != 0 || _removed.Count != 0;
+
+    protected override async Task OnInitializedAsync() => await RefreshAsync();
+
+    private async Task RefreshAsync()
+    {
+        try
+        {
+            _view = await Sdk.ReadClusterAsync<ClusterHostsView>("cluster.hosts", UniqueName, _stop.Token);
+            _regions ??= _view.Regions;
+            _error = null;
+        }
+        catch (Microsoft.JSInterop.JSException error) { _error = error.Message.Split('\n')[0]; }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
+    }
+
+    private void Toggle(string hostId, bool keep) { if (keep) _removed.Remove(hostId); else _removed.Add(hostId); _checked = null; }
+    private void Add() { _added.Add(new(_pick, 1)); _pick = ""; _checked = null; }
+    private void Drop(string hostId) { _added.RemoveAll(a => a.HostId == hostId); _checked = null; }
+    private void SetNodes(string hostId, object? value)
+    {
+        int index = _added.FindIndex(a => a.HostId == hostId);
+        if (index >= 0 && int.TryParse(value?.ToString(), out int nodes)) _added[index] = _added[index] with { RegularNodes = nodes };
+        _checked = null;
+    }
+
+    private ClusterHostsSelection Selection(ClusterHostsView view)
+    {
+        var machines = view.Hosts.Where(h => !_removed.Contains(h.HostId)).Select(h => new ClusterSetupPlacement(h.HostId, h.RegularNodes))
+            .Concat(_added).ToArray();
+        return new(machines, machines.Length > 1 ? _regions : null);
+    }
+
+    private async Task CheckAsync()
+    {
+        if (_busy || _view is null) return;
+        _busy = true;
+        try
+        {
+            var result = await Sdk.RequestAsync<string[]>("cluster.hosts.check", ClusterPanelRequest.For(UniqueName, Selection(_view)), _stop.Token);
+            _checked = "Check passed: " + string.Join("; ", result) + ".";
+        }
+        catch (Microsoft.JSInterop.JSException error) { _checked = error.Message.Split('\n')[0]; }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
+        finally { _busy = false; }
+    }
+
+    private async Task StageAsync()
+    {
+        if (_busy || _view is null) return;
+        _busy = true;
+        try
+        {
+            var operation = await Sdk.RequestAsync<PanelOperation>("cluster.settings.hosts", ClusterPanelRequest.For(UniqueName, Selection(_view)), _stop.Token);
+            if (operation.Error is { } error) Toasts.Add(error.Message, QuasarSeverity.Error);
+            else
+            {
+                Toasts.Add("Host change staged. Apply it with a cluster update in Maintenance.", QuasarSeverity.Success);
+                _added.Clear();
+                _removed.Clear();
+                _checked = null;
+            }
+            await Staged.InvokeAsync();
+        }
+        catch (Microsoft.JSInterop.JSException error) { Toasts.Add(error.Message.Split('\n')[0], QuasarSeverity.Error); }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
+        finally { _busy = false; }
+        await RefreshAsync();
+    }
+}

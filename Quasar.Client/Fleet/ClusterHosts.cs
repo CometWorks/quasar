@@ -5,3 +5,12 @@ namespace Quasar.Services;
 /// nodes (change those with the regular nodes setting). <paramref name="Regions"/> is the region layout of the new
 /// inventory, required once the cluster has more than one host machine.</summary>
 public sealed record ClusterHostsSelection(ClusterSetupPlacement[] Machines, ClusterRegionPlan? Regions);
+
+/// <summary>SE-2631: the host machines of a cluster and the enrolled ones it could add, for the Regions tab. The main
+/// host (<see cref="ClusterHostRow.Main"/>) holds the World Authority, the main Gateway and the registry database and
+/// always stays.</summary>
+public sealed record ClusterHostsView(ClusterHostRow[] Hosts, ClusterEnrolledHost[] Available, ClusterRegionPlan? Regions);
+
+public sealed record ClusterHostRow(string HostId, string Name, int RegularNodes, bool Main);
+
+public sealed record ClusterEnrolledHost(string Id, string Name, bool Connected);
