@@ -1032,6 +1032,27 @@ public sealed class ClusterDeploymentTests : IDisposable
 
     // SE-2631: the stopped-fleet update activates a new host machine inventory, which activation alone refuses, and
     // detaches the host it removed once it is done.
+    // SE-2648: only the World Authority's Host has its mod Storage, so an activation with several Hosts copies it to the
+    // others while the cluster is stopped; a cluster whose World Authority never ran has none to copy.
+    [Fact]
+    public async Task ActivationCopiesTheWorldAuthoritysModStorageToTheOtherHosts()
+    {
+        using var catalog = Catalog();
+        var handler = new Handler(credential) { ModStorageHost = null };
+        var deployment = new ClusterDeploymentService(catalog, new ClusterHostClient(new HttpClient(handler)),
+            new ClusterOperationStore(Path.Combine(root, "mod-storage-operations")));
+        await deployment.ActivateAsync("demo", Request(), "initial", "test", default);
+        Assert.Empty(handler.ModStorageUploads);
+
+        handler.ModStorageHost = "one";
+        handler.Revision = "candidate";
+        await deployment.ActivateCoreAsync(catalog.GetCluster("demo")!, Next("revision", "candidate", 'a', 'b'), default);
+        var upload = Assert.Single(handler.ModStorageUploads);
+        Assert.Equal("two", upload.Host);
+        Assert.Equal("?sha256=" + new string('c', 64), upload.Query);
+        Assert.Equal([4, 5, 6], upload.Archive);
+    }
+
     [Fact]
     public async Task UpdateAddsAHostMachineAndDetachesTheOneItRemoves()
     {
@@ -2036,6 +2057,8 @@ public sealed class ClusterDeploymentTests : IDisposable
         internal string[] RequiredHosts = ["one", "two"];
         internal string? Deletion;
         internal string? StrayHost; // a node of the cluster still runs on this host
+        internal string? ModStorageHost = "one"; // the Host that answers with the World Authority's mod Storage
+        internal readonly List<(string Host, string Query, byte[] Archive)> ModStorageUploads = [];
         internal HostNodeFailure[]? NodeFailures;
         internal readonly List<string> DeletePreviews = [];
         internal readonly List<string> Detaches = [];
@@ -2053,6 +2076,21 @@ public sealed class ClusterDeploymentTests : IDisposable
             string host = request.RequestUri!.Host;
             object data;
             if (Deletion == "host-offline") throw new HttpRequestException("Host unreachable");
+            if (request.RequestUri.AbsolutePath == HostProtocol.RoutePrefix + "/mod-storages/demo")
+            {
+                if (request.Method == HttpMethod.Get)
+                {
+                    if (host != ModStorageHost) return new HttpResponseMessage(HttpStatusCode.NotFound);
+                    var archive = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([4, 5, 6]) };
+                    archive.Headers.Add("X-Quasar-Sha256", new string('c', 64));
+                    return archive;
+                }
+                ModStorageUploads.Add((host, request.RequestUri.Query, await request.Content!.ReadAsByteArrayAsync(token)));
+                var stored = new HttpResponseMessage(HttpStatusCode.OK)
+                    { Content = JsonContent.Create(new HostEnvelope<object>(1, DateTimeOffset.UtcNow, new { hostId = host })) };
+                stored.Headers.Add(HostProtocol.HeaderName, "1");
+                return stored;
+            }
             if (request.RequestUri.AbsolutePath.Contains("/snapshots/"))
             {
                 byte[] archive = Archive;

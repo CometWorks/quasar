@@ -376,6 +376,7 @@ internal sealed class HostCommandServer : IDisposable
     internal static readonly TimeSpan OrphanArchiveAge = TimeSpan.FromHours(24);
     // Well inside Quasar's 30 s Host command deadline, so a collection never outlives the request that named its references.
     internal TimeSpan CollectionWait { get; init; } = TimeSpan.FromSeconds(20);
+    internal const string ModStorageHashHeader = "X-Quasar-Sha256";
     private readonly HttpListener _listener = new();
     private readonly byte[] _tokenHash;
     private readonly Quasar.Networking.MachineEndpointPolicy _policy;
@@ -765,6 +766,51 @@ internal sealed class HostCommandServer : IDisposable
             string workspace = Path.Combine(root, id.ToString("N"));
             await WriteAsync(context, 200, new HostContract.HostConversionPaths(_config.HostId, directory,
                 Path.Combine(workspace, "configuration"), Path.Combine(workspace, "runtime")), cancellationToken);
+            return;
+        }
+        // SE-2648: the World Authority's mod Storage, from its Host to the other Hosts of a stopped cluster. A node
+        // there seeds its Storage from that copy (ModStorageSeed), as a node next to the World Authority does from it.
+        string modStoragePrefix = HostContract.HostProtocol.RoutePrefix + "/mod-storages/";
+        if (path.StartsWith(modStoragePrefix, StringComparison.Ordinal) && context.Request.HttpMethod is "GET" or "PUT")
+        {
+            string clusterId = Uri.UnescapeDataString(path[modStoragePrefix.Length..]);
+            if (context.Request.HttpMethod == "GET")
+            {
+                string work = Path.Combine(_config.StateDirectory, "conversions", "exports", Guid.NewGuid().ToString("N"));
+                string archive = work + ".tar";
+                try
+                {
+                    if (!_deployments.ExportModStorage(clusterId, Path.Combine(work, "storage")))
+                    {
+                        await WriteErrorAsync(context, 404, "mod_storage_missing", "This Host holds no World Authority data.", cancellationToken);
+                        return;
+                    }
+                    string hash = await Quasar.ClusterDeployment.ClusterWorldFiles.PackAsync(Path.Combine(work, "storage"), archive,
+                        cancellationToken, requireCheckpoint: false);
+                    context.Response.StatusCode = 200;
+                    context.Response.ContentType = "application/x-tar";
+                    context.Response.AddHeader(ModStorageHashHeader, hash);
+                    using var input = File.OpenRead(archive);
+                    context.Response.ContentLength64 = input.Length;
+                    await input.CopyToAsync(context.Response.OutputStream, cancellationToken);
+                }
+                finally
+                {
+                    if (Directory.Exists(work)) Directory.Delete(work, true);
+                    if (File.Exists(archive)) File.Delete(archive);
+                }
+                return;
+            }
+            if (_attachments.GetAll().All(a => a.ClusterId != clusterId))
+                throw new KeyNotFoundException("The cluster is not attached here.");
+            string root = ModStorageSeed.HostCopyRoot(_config.StateDirectory, clusterId);
+            Directory.CreateDirectory(root);
+            Quasar.ClusterDeployment.ClusterWorldFiles.Private(root);
+            string sha256 = context.Request.QueryString["sha256"] ?? "";
+            await Quasar.ClusterDeployment.ClusterWorldFiles.UnpackAsync(context.Request.InputStream, sha256, root, cancellationToken,
+                requireCheckpoint: false);
+            ModStorageSeed.SetHostCopy(_config.StateDirectory, clusterId, sha256);
+            await WriteAsync(context, 200, new { hostId = _config.HostId, sha256 }, cancellationToken);
             return;
         }
         string recoveryPrefix = HostContract.HostProtocol.RoutePrefix + "/recovery-readiness/";

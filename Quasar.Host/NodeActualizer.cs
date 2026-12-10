@@ -299,7 +299,8 @@ internal sealed class NodeActualizer
             ExecutionBundle.PrepareNodeConfiguration(attachment.BundleManifestPath!, bundle.Manifest, spec, runDirectory, attachment.ClusterId);
             if (ProfileContentMigration.RefreshNodeMods(attachment.BundleManifestPath!, bundle.Manifest, spec))
                 Console.WriteLine($"Cluster {attachment.ClusterId}: slot {plan.SlotKey} takes the mods of {bundle.Manifest.Revision}");
-            ModStorageSeed.Apply(bundle.Manifest, spec, ServingAuthority(attachment.ClusterId, bundle.Manifest));
+            ModStorageSeed.Apply(bundle.Manifest, spec, ServingAuthority(attachment.ClusterId, bundle.Manifest),
+                ModStorageSeed.HostCopy(_stateDirectory, attachment.ClusterId));
             string readyPath = Path.Combine(runDirectory, ReadyFileName);
             if (File.Exists(readyPath))
                 File.Delete(readyPath);
@@ -375,7 +376,7 @@ internal sealed class NodeActualizer
     /// SE-2155: the World Authority slot whose copy of the mod Storage is canonical when there are two (the warm
     /// standby): the one that serves, else the one that served last, else none (the first).
     /// </summary>
-    private string? ServingAuthority(string clusterId, BundleManifest manifest)
+    internal string? ServingAuthority(string clusterId, BundleManifest manifest)
     {
         var records = new List<LaunchRecord>();
         foreach (NodeSpawnSpec node in manifest.Nodes.Where(node => node.Role == Admin.NodeRole.WorldAuthority))

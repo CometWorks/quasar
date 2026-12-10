@@ -321,6 +321,36 @@ public sealed partial class ClusterHostClient
         await input.CopyToAsync(output, deadline.Token);
     }
 
+    /// <summary>SE-2648: the World Authority's mod Storage from its Host into <paramref name="archive"/>; its hash, or null
+    /// when that Host holds no World Authority data (a cluster that never started).</summary>
+    internal async Task<string?> DownloadModStorageAsync(ClusterDefinition cluster, string archive, CancellationToken token)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromMinutes(30));
+        using var request = new HttpRequestMessage(HttpMethod.Get, cluster.HostCommandUrl + HostContract.HostProtocol.RoutePrefix
+            + "/mod-storages/" + Uri.EscapeDataString(cluster.UniqueName));
+        TunnelAuthority(request);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ResolveCredential(cluster.HostCommandTokenEnvironmentVariable)
+            ?? throw new InvalidOperationException("Host executor credential is unavailable."));
+        using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
+        if (response.StatusCode == HttpStatusCode.NotFound) return null;
+        response.EnsureSuccessStatusCode();
+        string hash = response.Headers.TryGetValues("X-Quasar-Sha256", out var values) ? values.Single() : "";
+        if (!ClusterPackageService.IsHash(hash, 64)) throw new InvalidDataException("The Host sent mod Storage without its hash.");
+        await using var input = await response.Content.ReadAsStreamAsync(deadline.Token);
+        await using var output = File.Create(archive);
+        await input.CopyToAsync(output, deadline.Token);
+        return hash;
+    }
+
+    /// <summary>SE-2648: makes <paramref name="archive"/> the World Authority's mod Storage copy of a Host without it.</summary>
+    internal async Task UploadModStorageAsync(ClusterDefinition cluster, string archive, string hash, CancellationToken token)
+    {
+        using var content = new StreamContent(File.OpenRead(archive));
+        await SendAsync<JsonElement>(cluster, HttpMethod.Put, HostContract.HostProtocol.RoutePrefix + "/mod-storages/"
+            + Uri.EscapeDataString(cluster.UniqueName) + "?sha256=" + hash, content, token, longRunning: true);
+    }
+
     public async Task<HostContract.HostConversionPaths> TransferConversionInputAsync(ClusterDefinition cluster, Guid id,
         string kind, string archive, string hash, CancellationToken token, string? baseInputsHash = null)
     {
