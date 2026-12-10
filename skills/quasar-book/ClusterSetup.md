@@ -137,18 +137,42 @@ Several host machines need distinct addresses that can reach each other, and non
 
 ### Ports
 
-Setup reserves P through P+16 and P+1100 through P+1264 on the selected machines. P+100 stays free for an optional Direct Transport frontend. Allow only P (UDP) through the public firewall; keep the rest on the LAN/VPN.
+Setup reserves P through P+16, P+200 through P+215 and P+1100 through P+1264 on the selected machines. P+100 stays free for an optional Direct Transport frontend. Allow only P (UDP) through the public firewall; keep the rest on the LAN/VPN.
 
 | Port | Use |
 | --- | --- |
 | P | Public server port (UDP, players) |
 | P+16 | Cluster Registry admin endpoint (`http://<gateway address>:P+16`) |
+| P+200 and up | Multi-region clusters only: one TCP port per region relay on the Gateway machine, where that relay connects to the Registry over the VPN |
 | P+1100 and up | Regular node backends, one per node on each machine |
 | P+1200 and up | Regular node controls |
 | P+1164 | World Authority backend |
 | P+1264 | World Authority control |
 
 Setup refuses a port range that overlaps a local standalone server, another Cluster Gateway, another cluster's nodes or a range reserved by an automatic conversion on the same machines. It cannot see other software or firewall rules on the machines.
+
+### Multi-region clusters
+
+With more than one host machine selected, step 2 shows **Run host machines in more than one region (multi-region cluster)**. Use it when the machines are far apart, for example one in Europe and one in the US, joined by a VPN. Each region gets its own relay, so its players connect to a machine near them and list the cluster under their own server list entry. The cluster's design is in `Plan/MultiRegion.md` of the clustering plan.
+
+| Field | Rules |
+| --- | --- |
+| Region | Per host machine. 1 to 16 lowercase letters, digits or hyphens, starting with a letter, like `eu` or `us-east`. The Gateway machine's region is the home region. |
+| Relay | Every region outside the home region needs exactly one machine that runs its relay. The Gateway machine runs the home region's relay (the Gateway itself); no other machine there runs one. |
+| Steam port | Of a region relay, 1024 to 65535, default 27016. Not a node port of that machine. Empty for a relay without a Steam entry, which players reach over Direct Transport only. The Gateway keeps the public server port P. |
+| Public address | Optional. The relay's public IP address, used for the duplicate check below. |
+| Server name | Optional. Defaults to the server name for the Gateway and to "<Server name> <REGION>" for a region relay. Two relays cannot use the same name. |
+| Reserved for <REGION> | Player slots kept free for players who join through that region's relay. All reserves together must fit the player cap. |
+| RTT between regions (ms) | 0 to 2000. The cluster sizes its cross-host timeouts on at least this. 0 for a LAN. |
+| VPN MTU | 576 to 9000, or 0 for the cluster's default. |
+| Link-loss hold (s) | 10 to 3600, default 180. How long a region machine keeps its partitions while its link to the Gateway machine is down. After that the Gateway machine takes them over from the last saves. |
+| Region notice | Optional. **Send region notices to players** (on by default), the notice delay (30 s), the repeat interval (600 s), the reconnect grace (120 s) and the away, back, paused and resumed chat texts. The away text may name the region with `{region}`. An empty field keeps the cluster's default and stays out of the specification's `regionNotice`. |
+
+Two Steam entries on the same public address and port drop each other from the server browser (SE-2088). Setup refuses two relays with the same Steam port unless both have different public addresses. **Check regions** also asks each relay's public address and Steam port for server info. If a server already answers there, it shows a warning; setup can still continue, for example when that server is the one being replaced.
+
+**Check regions** also lists the firewall rules the layout needs. Quasar does not change firewall rules. Each relay's Steam port must be open for UDP from anywhere. The relay ports from P+200 on the Gateway machine and the node ports of every machine must be reachable from the other machines over the VPN only.
+
+A multi-region layout needs a cluster release that supports regions (`"regions": 1` in `cli/deployment-capabilities.json`) and an updated Quasar.Host on every relay machine. Otherwise setup stops with a message naming what is missing. Setup copies `steamclient.so` to every machine that runs a Steam relay, not only the Gateway machine.
 
 ## What setup does
 
@@ -169,7 +193,7 @@ The deployment panel shows **Stage N of 10**, the current activity and elapsed t
 5. "Freezing the common runtime snapshot": copies DS, Content, Magnetar, Direct Transport and the common plugins into a pinned dependency snapshot. It leaves out what a server running from the installed DS writes itself: `DedicatedServer64/ProfileOptimization` (the .NET runtime's JIT profile) and `Content/Workshop`.
 6. "Verifying the pinned deployment installation", then "Converting a copy of the world": splits the world with the release's converter.
 7. "Packaging verified setup inputs": packs the split world, the installation and the staged mods for transfer.
-8. "Distributing verified files and generated credentials": generates the admin, join and per-Host executor credentials, installs them on each Host, sends `steamclient.so` to the Gateway Host, and transfers the installation, the world and the staged mods.
+8. "Distributing verified files and generated credentials": generates the admin, join and per-Host executor credentials, installs them on each Host, sends `steamclient.so` to the Gateway Host and to every region relay Host with a Steam port, and transfers the installation, the world and the staged mods.
 9. Each host prepares the stopped cluster and returns its deployment revision. The revisions must agree.
 10. Quasar activates the deployment and checks the host attachments. **Ready to start** confirms that the activated Gateway is stopped.
 
@@ -248,6 +272,8 @@ Before the prepared-inputs checkpoint exists, resume also re-checks the PluginSd
 - `Docs/BuildingAndDevelopment.md`
 - `Quasar.Client/Components/SetupCluster.razor`
 - `Quasar.Client/Fleet/SetupDashboard.cs`
+- `Quasar/Services/ClusterRegions.cs`
+- `Quasar.Client/Clusters/ClusterRegionEditor.razor`
 - `Quasar/Services/ClusterSetupService.cs`
 - `Quasar/Services/ClusterSetupDraftStore.cs`
 - `Quasar/Services/Plugins/QuasarClusterSetupDashboardOperations.cs`

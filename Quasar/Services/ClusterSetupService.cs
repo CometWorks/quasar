@@ -137,6 +137,10 @@ public sealed class ClusterSetupService(ClusterCatalog catalog, ClusterHostCatal
                         await WriteAsync(identity, request, ct);
                     }
                     bound = true;
+                    // SE-2198: refuse a region layout that breaks the §3 rules before anything is prepared.
+                    if (request.Regions is { } regions)
+                        ClusterRegions.Validate(RegionSkeleton(request, selected,
+                            ClusterConversionService.MemberLimit(Read<QuasarConfigProfile>(Path.Combine(work, "profile.json")))), regions);
                     await WaitForHostsAsync(request, selected, ct);
                     string adminReference = credentials.Create("cluster:" + request.UniqueName, "admin");
                     await catalog.CreateAsync(new(request.UniqueName, request.DisplayName, origin, adminReference), ct);
@@ -196,7 +200,8 @@ public sealed class ClusterSetupService(ClusterCatalog catalog, ClusterHostCatal
                         {
                             var target = Target(cluster, machine);
                             await hosts.InstallCredentialsAsync(target, secretSet, ct);
-                            if (machine.Id == gateway.Id)
+                            // SE-2198: a region relay with a Steam entry logs on from its own host, so it needs the library too.
+                            if (machine.Id == gateway.Id || RunsSteamRelay(request, machine.Id))
                                 await ClusterSteamClientLibrary.ProvisionAsync(hosts, target, ClusterTestFrontend.FromEnvironment(), logger, ct);
                             var remote = await hosts.TransferConversionInputAsync(target, topology.Id, "installation", installationArchive, installed.InputsSha256, ct);
                             var remoteWorld = await hosts.TransferConversionInputAsync(target, topology.Id, "world", worldArchive, worldHash, ct);
@@ -212,6 +217,7 @@ public sealed class ClusterSetupService(ClusterCatalog catalog, ClusterHostCatal
                             InGameWorldName = request.WorldName };
                         var specification = JsonNode.Parse(await ClusterConversionService.SpecificationAsync(cluster, source, savedProfile, null, topology, world, paths, ct))!;
                         specification["pluginConfigurations"] = prepared.PluginConfigurations.DeepClone();
+                        ClusterRegions.Apply(specification.AsObject(), request.Regions);
                         QuasarCommandAliases.ApplyToCanonical(specification["pluginConfigurations"]!.AsObject(), savedProfile);
                         ClusterWorkshopModStager.AddToSpecification(specification.AsObject(), mods,
                             await ClusterWorkshopModStager.ProfileSettingsXmlAsync(Path.Combine(modWork, "profile-patch"), mods.Profile, request.WorldName, ct));
@@ -287,6 +293,9 @@ public sealed class ClusterSetupService(ClusterCatalog catalog, ClusterHostCatal
             phase => StageAsync(request, 2, phase, null, token), token);
         if (request.HotSpares > 0)
             ClusterDeploymentFiles.RequireHotSpares((await packages.GetInstalledAsync(
+                new(cluster.PackageSelection!.Version, cluster.PackageSelection.Sha256), token)).PackagePath);
+        if (request.Regions is not null)
+            ClusterDeploymentFiles.RequireRegions((await packages.GetInstalledAsync(
                 new(cluster.PackageSelection!.Version, cluster.PackageSelection.Sha256), token)).PackagePath);
         var savedProfile = Read<QuasarConfigProfile>(Path.Combine(work, "profile.json"));
         QuasarClusterProfileRules.EnsureRequiredMod(savedProfile);
@@ -414,7 +423,8 @@ public sealed class ClusterSetupService(ClusterCatalog catalog, ClusterHostCatal
             var status = (await hosts.GetStatusAsync(Target(new() { UniqueName = request.UniqueName }, host), token)).Data;
             if (status.HostId != host.Id || string.IsNullOrWhiteSpace(status.ExecutorId) || status.Attachments is null)
                 throw new InvalidDataException($"Host executor '{host.Name}' does not match its enrollment or has no executor identity.");
-            if (!status.GatewayStopFencing || host.Id == request.GatewayHost && !status.SteamClientLibrary)
+            if (!status.GatewayStopFencing || (host.Id == request.GatewayHost || RunsSteamRelay(request, host.Id)) && !status.SteamClientLibrary
+                || RunsRelay(request, host.Id) && status.Relays is null)
                 throw new InvalidOperationException($"Host executor '{host.Name}' lacks a required cluster capability. Update the Host executor (Quasar.Host) on that host machine, then resume setup.");
             var active = catalog.GetCluster(request.UniqueName)?.ActiveDeployment;
             var deployment = active?.Hosts.SingleOrDefault(h => h.HostId == host.Id)?.Deployment;
@@ -427,10 +437,11 @@ public sealed class ClusterSetupService(ClusterCatalog catalog, ClusterHostCatal
         }
     }
     /// <summary>Ports guided setup derives from the player port P: Registry admin P+16; node backends from P+1100,
-    /// controls from P+1200, WA P+1164/P+1264. P+100 stays free for the Direct Transport frontend (Steam 27016, DT 27116).</summary>
+    /// controls from P+1200, WA P+1164/P+1264. P+100 stays free for the Direct Transport frontend (Steam 27016, DT 27116),
+    /// P+200–P+215 for the region relays' connections to the Registry, one port each (SE-2198).</summary>
     internal static int NodePortBase(int playerPort) => playerPort + 1100;
     internal static (int First, int Last)[] ReservedPorts(int playerPort) =>
-        [(playerPort, playerPort + 16), (NodePortBase(playerPort), NodePortBase(playerPort) + 164)];
+        [(playerPort, playerPort + 16), (playerPort + 200, playerPort + 215), (NodePortBase(playerPort), NodePortBase(playerPort) + 164)];
     internal static bool IsReserved(int playerPort, int port) => ReservedPorts(playerPort).Any(r => port >= r.First && port <= r.Last);
     private void CheckReservedPorts(ClusterSetupRequest request, EnrolledClusterHost[] selected)
     {
@@ -464,6 +475,43 @@ public sealed class ClusterSetupService(ClusterCatalog catalog, ClusterHostCatal
                 throw new InvalidOperationException($"This port range overlaps cluster '{other.DisplayName}'. Choose a different public server port.");
         }
     }
+    /// <summary>The parts of the deployment specification the region rules look at, as guided setup will write them:
+    /// hosts, Gateway host, frontends, server name, player cap and node endpoints.</summary>
+    internal static System.Text.Json.Nodes.JsonObject RegionSkeleton(ClusterSetupRequest request, EnrolledClusterHost[] selected, int memberLimit)
+    {
+        var topology = new ServerToClusterRequest(Guid.Empty, "", "", "", request.GatewayHost, request.PlayerPort, "", "", [],
+            selected.Select(h => new ClusterConversionHost(h.Id, h.CommandUrl, "", "", h.Address,
+                request.Machines.Single(m => m.HostId == h.Id).RegularNodes)).ToArray(),
+            NodePortBase: NodePortBase(request.PlayerPort), HotSpares: request.HotSpares);
+        var gateway = selected.Single(h => h.Id == request.GatewayHost);
+        var spec = JsonNode.Parse(JsonSerializer.Serialize(new { hosts = selected.Select(h => new { id = h.Id }), gatewayHost = request.GatewayHost,
+            gatewayControl = new IPEndPoint(IPAddress.Parse(gateway.Address), request.PlayerPort + 16).ToString(),
+            steamListen = "0.0.0.0:" + request.PlayerPort, serverName = request.DisplayName, memberLimit,
+            nodes = ClusterConversionService.Nodes(topology) }, Json))!.AsObject();
+        ClusterTestFrontend.FromEnvironment().Apply(spec);
+        return spec;
+    }
+
+    /// <summary>SE-2198: what the setup page shows before a multi-region setup starts. Throws for a layout the cluster
+    /// would refuse; returns the SE-2088 warnings and the firewall rules the operator has to add.</summary>
+    public async Task<(string[] Warnings, string[] FirewallRules)> CheckRegionsAsync(ClusterSetupRequest request, CancellationToken token)
+    {
+        if (request.Regions is not { } plan) return ([], []);
+        var selected = Validate(request, machines.GetAll());
+        // Without a profile yet, the reserves are checked against the player cap at deploy.
+        var spec = RegionSkeleton(request, selected, profiles.GetProfile(request.ConfigProfileId ?? "") is { } profile
+            ? ClusterConversionService.MemberLimit(profile) : int.MaxValue);
+        ClusterRegions.Apply(spec, plan);
+        return ([.. ClusterRegions.ReserveWarnings(spec, plan), .. await ClusterRegions.ProbeSteamAsync(plan, spec, token)],
+            ClusterRegions.FirewallRules(spec, plan));
+    }
+
+    private static bool RunsRelay(ClusterSetupRequest request, string hostId) => hostId != request.GatewayHost
+        && request.Regions?.Hosts?.Any(h => h?.HostId == hostId && h.Relay is not null) == true;
+    private static bool RunsSteamRelay(ClusterSetupRequest request, string hostId) => RunsRelay(request, hostId)
+        && request.Regions!.Hosts.Single(h => h.HostId == hostId).Relay!.SteamPort is not null
+        && ClusterTestFrontend.FromEnvironment().UsesSteam;
+
     internal static EnrolledClusterHost[] Validate(ClusterSetupRequest request, IReadOnlyList<EnrolledClusterHost> enrolled)
     {
         ValidateId(request.UniqueName);
@@ -477,6 +525,9 @@ public sealed class ClusterSetupService(ClusterCatalog catalog, ClusterHostCatal
         if (!selected.Any(h => h.Id == request.GatewayHost) || selected.Select(h => IPAddress.Parse(h.Address)).Distinct().Count() != selected.Length
             || selected.Length > 1 && selected.Any(h => IPAddress.IsLoopback(IPAddress.Parse(h.Address))))
             throw new ArgumentException("Choose the Cluster Gateway host machine and distinct LAN/VPN addresses. Remote placements cannot use loopback addresses.");
+        if (request.Regions is { } regions && (regions.Hosts is null || regions.Hosts.Any(h => h is null)
+            || !regions.Hosts.Select(h => h.HostId).Order(StringComparer.Ordinal).SequenceEqual(request.Machines.Select(m => m.HostId).Order(StringComparer.Ordinal))))
+            throw new ArgumentException("Give every selected host machine exactly one region.");
         return selected;
     }
 

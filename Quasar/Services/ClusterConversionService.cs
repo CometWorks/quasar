@@ -569,9 +569,9 @@ public sealed class ClusterConversionService(ClusterCatalog clusters, DedicatedS
         specification["sharedStorageRoot"] = root.TrimEnd('/') + "/plugin-shared";
     }
 
-    private static async Task<string> ProductionSpecificationAsync(ClusterDefinition cluster, DedicatedServerDefinition source,
-        QuasarConfigProfile profile, LastKnownPluginConfigSnapshot? snapshot, ServerToClusterRequest request,
-        string world, Dictionary<string, HostContract.HostConversionPaths> paths, CancellationToken token)
+    /// <summary>The node slots of a deployment specification: each host's regular nodes and hot spares, and the World
+    /// Authority on the Gateway host, with their backend and control endpoints.</summary>
+    internal static List<object> Nodes(ServerToClusterRequest request)
     {
         // Regular nodes take catalog slots 1.. across all hosts, the seeded ones included; hot spares come after them, so
         // no spare loads seeded partitions at its start.
@@ -594,6 +594,15 @@ public sealed class ClusterConversionService(ClusterCatalog clusters, DedicatedS
                 backend = Endpoint(host.Address, request.NodePortBase is { } waPort ? waPort + 64 : 28700),
                 control = Endpoint(host.Address, request.NodePortBase is { } waControl ? waControl + 164 : 29700) });
         }
+        return nodes;
+    }
+
+    private static async Task<string> ProductionSpecificationAsync(ClusterDefinition cluster, DedicatedServerDefinition source,
+        QuasarConfigProfile profile, LastKnownPluginConfigSnapshot? snapshot, ServerToClusterRequest request,
+        string world, Dictionary<string, HostContract.HostConversionPaths> paths, CancellationToken token)
+    {
+        var nodes = Nodes(request);
+        static string Endpoint(string address, int port) => new IPEndPoint(IPAddress.Parse(address), port).ToString();
         var gateway = new Uri(cluster.GatewayUrl);
         return JsonSerializer.Serialize(new { schemaVersion = 1, clusterId = cluster.UniqueName, worldId = cluster.UniqueName,
             serverName = string.IsNullOrWhiteSpace(source.InGameServerName) ? source.DisplayName : source.InGameServerName,

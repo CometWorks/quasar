@@ -25,9 +25,6 @@ CONSTANTS
     MaxTimeouts,        \* shutdown operations the Gateway fails at its deadline
     MaxManual,          \* Host actions outside Quasar: stop-clusters, gateway apply On
     MaxSwaps,           \* Gateway swaps onto the candidate bundle and back (SE-2104)
-    FixKeepEvidence,    \* SE-2368: Start then Stop before the Host apply keeps the evidence
-    FixRelayStop,       \* SE-2369: a stop completes only with the region relays stopped
-    FixRelayGate,       \* SE-2369: an operator relay start checks goal and journal when it lands
     FixSwapAdopt,       \* SE-2420: the reconciler records a swap that Quasar did not see end
     FixSwapStart,       \* SE-2421: a new start generation starts from the active bundle
     FixStandbyGiveUp    \* SE-2422: a parked standby ends when no Gateway answers it
@@ -45,7 +42,7 @@ VARIABLES
     pending,            \* PendingDeploymentHash: revision being activated, 0 = none
     upd,                \* Update.Phase: "none" (Complete), "Stopping", "Activating", "Starting"
     updBefore,          \* Update.GoalBefore
-    kept,               \* FixKeepEvidence only: generation and fence of the last proven stop
+    kept,               \* KeptStop: generation, bundle and fence of the evidence a write dropped
     nextGen,            \* Guid.NewGuid()
     gRev,               \* Gateway.ConfigRevision: the bundle the Gateway spec names
     \* Quasar, durable: the operation journal (ClusterOperationStore), newest shutdown request
@@ -132,14 +129,23 @@ NewGenRev == IF FixSwapStart THEN active ELSE gRev
 \* With FixSwapStart the new generation names the active bundle, so a prior generation on the
 \* swapped bundle does not match: it is stopped and the new one starts (ClusterCatalog.StartNewGeneration).
 PriorMatch == hSpec = gRev
-\* A lifecycle write that keeps valid evidence (UpdateCoreAsync with preserveProof)
+\* SE-2368: what a goal write that drops valid evidence keeps of it (ClusterCatalog.ProvenStop)
+NoKept == [gen |-> 0, rev |-> 0, pid |-> 0]
+KeptNow == [gen |-> gen, rev |-> gRev, pid |-> IF ProofValid THEN proof.pid ELSE 0]
+\* A lifecycle write that keeps valid evidence (UpdateCoreAsync with preserveProof). One that
+\* ends without evidence forgets the kept stop.
 KeepLife == /\ lid' = lid + 1
             /\ proof' = IF proof.lid = lid THEN [proof EXCEPT !.lid = lid + 1] ELSE NoProof
             /\ act' = IF act # 0 /\ act = lid THEN lid + 1 ELSE 0
-\* What the Host still shows of the last proven stop (FixKeepEvidence)
-KeptValid == hGoal = "Off" /\ gwPid = 0 /\ kept.gen = hGen /\ kept.pid = hFence
-\* A write through ClusterCatalog.UpdateCoreAsync: new identity, evidence gone
-NewLife == lid' = lid + 1 /\ proof' = NoProof /\ act' = 0
+            /\ kept' = IF Proven THEN kept ELSE NoKept
+\* The Host still shows the Gateway exactly as the kept evidence found it (the reconciler's check)
+KeptValid == kept.gen # 0 /\ hGoal = "Off" /\ gwPid = 0 /\ kept.gen = hGen /\ kept.rev = hSpec
+             /\ kept.pid = hFence
+\* A write through ClusterCatalog.UpdateCoreAsync: new identity, evidence gone, kept stop gone
+NewLife == lid' = lid + 1 /\ proof' = NoProof /\ act' = 0 /\ kept' = NoKept
+\* A goal write (SetGoalStateAsync, RecordUpdateAsync): the evidence it drops is kept
+GoalLife == /\ lid' = lid + 1 /\ proof' = NoProof /\ act' = 0
+            /\ kept' = IF Proven THEN KeptNow ELSE kept
 
 \* ---- the cluster, reduced (cluster repository, Models/ClusterPhases) -----
 \* InitializeManagedDeployment: the same generation takes the deployment's bundle or the one
@@ -157,7 +163,7 @@ CleanDown == rPhase = "None" \/ (rPhase = "Down" /\ rMarker = "clean")
 Init ==
     /\ goal = "Off" /\ gen = 1 /\ recover = FALSE /\ lid = 1 /\ proof = NoProof /\ act = 1
     /\ actGen = 1 /\ active = 1 /\ pending = 0 /\ upd = "none" /\ updBefore = "Off"
-    /\ kept = [gen |-> 1, pid |-> 0] /\ nextGen = 2 /\ gRev = 1
+    /\ kept = NoKept /\ nextGen = 2 /\ gRev = 1
     /\ op = "none" /\ opKey = 0 /\ opAck = FALSE /\ opLid = 0
     /\ qUp = TRUE /\ gate = "free" /\ relIntent = FALSE /\ sw = "none" /\ swTo = 0
     /\ hUp = [h \in Hosts |-> TRUE] /\ hRev = [h \in Hosts |-> 1]
@@ -367,7 +373,7 @@ RcAdopt ==
     /\ Pass /\ goal = "On" /\ ~PendingShutdown
     /\ HRun /\ hGen # gen /\ PriorMatch /\ rPhase \in {"Boot", "Serving"}
     /\ gen' = hGen /\ gRev' = hSpec /\ NewLife
-    /\ UNCHANGED <<goal, recover, actGen, active, pending, upd, updBefore, kept, nextGen,
+    /\ UNCHANGED <<goal, recover, actGen, active, pending, upd, updBefore, nextGen,
                    jrn, qm, hst, prc, reg, cut, hist, cnt>>
 
 \* Goal On over a Gateway of another generation that is cleanly Down: its fenced stop, so that
@@ -389,7 +395,7 @@ RcDownUnderOn ==
     /\ HRun /\ hGoal = "On" /\ MatchH /\ rPhase = "Down" /\ rMarker = "clean" /\ hBoot
     /\ gen' = nextGen /\ nextGen' = nextGen + 1 /\ recover' = FALSE /\ NewLife
     /\ gRev' = NewGenRev
-    /\ UNCHANGED <<goal, actGen, active, pending, upd, updBefore, kept,
+    /\ UNCHANGED <<goal, actGen, active, pending, upd, updBefore,
                    jrn, qm, hst, prc, reg, cut, hist, cnt>>
 
 \* Goal On: the region relay is turned On once the Gateway answers (EnsureRelaysAsync). An
@@ -413,12 +419,13 @@ RcRelayOff ==
                    gwPid, nextPid, gwRev, gopLive, nUp, nRev, reg, cut, hist, cnt>>
     /\ UNCHANGED <<hSpec, hCand, sbUp, gsw>>
 
-\* EnsureRelaysAsync(off) inside a pass: the relay is stopped when its Host answers. A Host that
-\* does not answer is logged and the pass goes on; with FixRelayStop the pass waits for it.
+\* EnsureRelaysAsync(off) inside a pass: the relay is stopped when its Host answers. Before the
+\* evidence (strict) a Host that does not answer holds the pass: the cluster stays Converging with
+\* region_relay_stop_pending (SE-2369). Elsewhere it is logged and the pass goes on.
 RelayReachable == hUp["rg"] /\ ~cut
-RelayOffInPass ==
+RelayOffInPass(strict) ==
     IF Region /\ RelayReachable THEN relGoal' = "Off" /\ relUp' = FALSE
-    ELSE /\ FixRelayStop /\ Region => relGoal = "Off" /\ ~relUp
+    ELSE /\ ~(strict /\ Region)
          /\ UNCHANGED <<relGoal, relUp>>
 
 \* Goal Off over a running cluster: the shutdown request is journaled before it is sent
@@ -464,7 +471,7 @@ RcOpExpire ==
 RcRecordProof ==
     /\ Pass /\ goal = "Off" /\ HRun /\ hGoal = "On" /\ MatchH
     /\ rPhase = "Down" /\ rMarker = "clean"
-    /\ RelayOffInPass
+    /\ RelayOffInPass(TRUE)
     /\ proof' = [lid |-> lid, pid |-> gwPid]
     /\ gate' = "teardown"
     /\ UNCHANGED <<goal, gen, recover, lid, act, actGen, active, pending, upd, updBefore, kept,
@@ -491,9 +498,8 @@ RcFencedStop(lostReply) ==
                THEN /\ Left("lost") /\ Use("lost")
                     /\ UNCHANGED <<cat, jrn, stoppedRunning, cleanIdle>>
                ELSE /\ op' = Settled /\ StopDeclared /\ cleanIdle' = TRUE
-                    /\ kept' = [gen |-> hGen, pid |-> proof.pid]
                     /\ UNCHANGED <<goal, gen, recover, lid, proof, act, actGen, active, pending,
-                                   upd, updBefore, nextGen, opKey, opAck, opLid, cnt>>
+                                   upd, updBefore, kept, nextGen, opKey, opAck, opLid, cnt>>
             /\ UNCHANGED <<hUp, hRev, hGen, hRecover, hBoot, relGoal, nextPid, gwRev, relUp, nUp,
                            nRev,
                            launchedPending, activatedUnclean>>
@@ -505,25 +511,25 @@ RcCompleteStop ==
     /\ Pass /\ goal = "Off" /\ gwPid = 0 /\ hGoal = "Off" /\ MatchH
     /\ ProofValid /\ hFence # 0 /\ hFence = proof.pid
     /\ op = "Running" \/ ~cleanIdle
-    /\ RelayOffInPass
+    /\ RelayOffInPass(FALSE)
     /\ op' = Settled /\ cleanIdle' = TRUE
     /\ stoppedRunning' = (stoppedRunning \/ relUp' \/ \E h \in Hosts : nUp[h] /\ NodeWaited(h))
-    /\ kept' = [gen |-> hGen, pid |-> proof.pid]
     /\ UNCHANGED <<goal, gen, recover, lid, proof, act, actGen, active, pending, upd, updBefore,
-                   nextGen,
+                   kept, nextGen,
                    opKey, opAck, opLid, qm, hUp, hRev, hGoal, hGen, hFence, hRecover, hBoot,
                    gwPid, nextPid, gwRev, gopLive, nUp, nRev, reg, cut, cnt,
                    killedLive, launchedPending, activatedUnclean>>
     /\ UNCHANGED <<gRev, hSpec, hCand, sbUp, gsw>>
 
-\* FixKeepEvidence: goal Off, no evidence in the catalog, but the Host still shows the stopped
-\* Gateway of the last proven stop and nothing was applied since. The evidence is bound again.
+\* SE-2368: goal Off, no evidence in the catalog, but the Host still shows the stopped Gateway
+\* of the kept evidence: nothing was applied since. The catalog takes that generation, bundle
+\* and recovery flag back and the evidence is bound again (ClusterCatalog.RebindKeptStopAsync).
 RcRebind ==
-    /\ FixKeepEvidence /\ Pass /\ goal = "Off" /\ ~Proven /\ KeptValid
-    /\ gen' = hGen /\ gRev' = hSpec /\ lid' = lid + 1
+    /\ Pass /\ goal = "Off" /\ ~Proven /\ KeptValid
+    /\ gen' = kept.gen /\ gRev' = kept.rev /\ recover' = hRecover /\ lid' = lid + 1
     /\ IF kept.pid = 0 THEN act' = lid + 1 /\ proof' = NoProof
        ELSE proof' = [lid |-> lid + 1, pid |-> kept.pid] /\ act' = 0
-    /\ UNCHANGED <<goal, recover, actGen, active, pending, upd, updBefore, kept, nextGen,
+    /\ UNCHANGED <<goal, actGen, active, pending, upd, updBefore, kept, nextGen,
                    jrn, qm, hst, prc, reg, cut, hist, cnt>>
     /\ UNCHANGED <<sw, swTo, hSpec, hCand, sbUp, gsw, rGw>>
 
@@ -534,7 +540,7 @@ RcHaltRespawn ==
     /\ \A h \in Hosts : hUp[h] /\ Reach(h) /\ ~nUp[h]
     /\ ~sbUp
     /\ hGoal' = "Off" /\ hFence' = 0
-    /\ kept' = [gen |-> 0, pid |-> 0]
+    /\ kept' = NoKept
     /\ UNCHANGED <<goal, gen, recover, lid, proof, act, actGen, active, pending, upd, updBefore,
                    nextGen,
                    jrn, qm, hUp, hRev, hGen, hRecover, hBoot, relGoal, prc, reg, cut, hist, cnt>>
@@ -556,17 +562,17 @@ Idle == qUp /\ gate = "free" /\ pending = 0 /\ upd = "none"
 OpStart ==
     /\ Idle /\ goal = "Off" /\ ~PendingShutdown /\ CanStart
     /\ Left("ops") /\ Use("ops")
-    /\ goal' = "On" /\ gen' = nextGen /\ nextGen' = nextGen + 1 /\ recover' = FALSE /\ NewLife
+    /\ goal' = "On" /\ gen' = nextGen /\ nextGen' = nextGen + 1 /\ recover' = FALSE /\ GoalLife
     /\ gRev' = NewGenRev
-    /\ UNCHANGED <<actGen, active, pending, upd, updBefore, kept, jrn, qm, hst, prc, reg, cut,
+    /\ UNCHANGED <<actGen, active, pending, upd, updBefore, jrn, qm, hst, prc, reg, cut,
                    hist>>
 
 \* cluster.stop
 OpStop ==
     /\ Idle /\ goal = "On"
     /\ Left("ops") /\ Use("ops")
-    /\ goal' = "Off" /\ NewLife
-    /\ UNCHANGED <<gen, recover, actGen, active, pending, upd, updBefore, kept, nextGen,
+    /\ goal' = "Off" /\ GoalLife
+    /\ UNCHANGED <<gen, recover, actGen, active, pending, upd, updBefore, nextGen,
                    jrn, qm, hst, prc, reg, cut, hist>>
     /\ UNCHANGED <<gRev>>
 
@@ -581,9 +587,12 @@ OpRecover ==
     /\ Left("ops") /\ Use("ops")
     /\ HostOff(gwPid)
     /\ op' = IF op = "Running" THEN "Failed" ELSE op
-    /\ goal' = "On" /\ gen' = nextGen /\ nextGen' = nextGen + 1 /\ recover' = TRUE /\ NewLife
+    /\ goal' = "On" /\ gen' = nextGen /\ nextGen' = nextGen + 1 /\ recover' = TRUE
+    /\ lid' = lid + 1 /\ proof' = NoProof /\ act' = 0
     /\ gRev' = NewGenRev
-    /\ kept' = [gen |-> 0, pid |-> 0] /\ cleanIdle' = FALSE
+    \* StopFencedAsync forgets the kept stop; RecordRecoveryAsync keeps evidence it drops
+    /\ kept' = IF Proven THEN KeptNow ELSE NoKept
+    /\ cleanIdle' = FALSE
     /\ UNCHANGED <<actGen, active, pending, upd, updBefore, opKey, opAck, opLid, qm,
                    hUp, hRev, hGen, hRecover, hBoot, relGoal, nextPid, gwRev, relUp, nUp, nRev,
                    reg, cut,
@@ -598,15 +607,16 @@ OpRecoverGateway ==
     /\ hGoal = "Off" /\ HostTakes(gRev)
     /\ Left("ops") /\ Use("ops")
     /\ hGoal' = "On" /\ hGen' = gen /\ hRecover' = recover /\ hFence' = 0 /\ hSpec' = gRev
-    /\ kept' = [gen |-> 0, pid |-> 0] /\ cleanIdle' = FALSE
+    /\ kept' = NoKept /\ cleanIdle' = FALSE
     /\ UNCHANGED <<goal, gen, recover, lid, proof, act, actGen, active, pending, upd, updBefore,
                    nextGen,
                    jrn, qm, hUp, hRev, hBoot, relGoal, prc, reg, cut,
                    killedLive, launchedPending, stoppedRunning, activatedUnclean>>
     /\ UNCHANGED <<gRev, hCand>>
 
-\* Operator relay start (ClusterRegionService.RunActionAsync, SE-2198 branch): refused unless
-\* the goal is On in the snapshot it read. It takes no lifecycle gate, so it lands later.
+\* Operator relay start or restart (ClusterRegionService.RunActionAsync, SE-2198 branch): the API
+\* reads a snapshot first (RelayStartCheck). SE-2369: the action then takes the lifecycle gate and
+\* checks goal On, no pending shutdown and no pending activation on the current record.
 RelayStartCheck ==
     /\ Region /\ qUp /\ goal = "On" /\ ~relIntent
     /\ Left("ops") /\ Use("ops")
@@ -618,7 +628,7 @@ RelayStartApply ==
     /\ Region /\ qUp /\ relIntent
     /\ relIntent' = FALSE
     /\ IF hUp["rg"] /\ ~cut /\ hRev["rg"] = active
-          /\ (FixRelayGate => goal = "On" /\ ~PendingShutdown /\ gate = "free" /\ pending = 0)
+          /\ goal = "On" /\ ~PendingShutdown /\ gate = "free" /\ pending = 0
        THEN /\ relGoal' = "On"
             /\ launchedPending' = (launchedPending \/ goal = "Off" \/ PendingShutdown)
        ELSE UNCHANGED <<relGoal, launchedPending>>
@@ -635,27 +645,32 @@ RelayStartApply ==
 UpdBegin ==
     /\ Idle /\ Left("updates") /\ Use("updates")
     /\ upd' = "Stopping" /\ updBefore' = goal
-    /\ IF goal = "On" THEN goal' = "Off" /\ NewLife ELSE UNCHANGED <<goal, lid, proof, act>>
-    /\ UNCHANGED <<gen, recover, actGen, active, pending, kept, nextGen, jrn, qm, hst, prc, reg,
+    /\ IF goal = "On" THEN goal' = "Off" /\ GoalLife ELSE UNCHANGED <<goal, lid, proof, act, kept>>
+    /\ UNCHANGED <<gen, recover, actGen, active, pending, nextGen, jrn, qm, hst, prc, reg,
                    cut, hist>>
     /\ UNCHANGED <<gRev, sw, swTo, hSpec, hCand, sbUp, gsw, rGw>>
 
 AllPreview == \A h \in Hosts : hUp[h] /\ Reach(h) /\ HostStopped(h)
+\* SE-2370: the Gateway's Host shows the stop the evidence names (HostShowsProvenStop): goal Off,
+\* no process, the spec, and the evidence's completed fence (none after an activation)
+HostShowsStop == /\ hGoal = "Off" /\ gwPid = 0 /\ MatchH
+                 /\ IF hFence = 0 THEN ActValid ELSE ProofValid /\ proof.pid = hFence
 
 \* Stopping: waits for the proof, then the offline dry run on every Host.
 UpdStopped ==
-    /\ qUp /\ gate = "free" /\ upd = "Stopping" /\ Proven /\ AllPreview
+    /\ qUp /\ gate = "free" /\ upd = "Stopping" /\ Proven /\ AllPreview /\ HostShowsStop
     /\ upd' = "Activating"
     /\ UNCHANGED <<goal, gen, recover, lid, proof, act, actGen, active, pending, updBefore, kept,
                    nextGen,
                    jrn, qm, hst, prc, reg, cut, hist, cnt>>
     /\ UNCHANGED <<gRev>>
 
-\* ActivateCoreAsync: goal Off, no pending shutdown, proven stopped, every Host previewed; then
-\* the pending hash is recorded. A resumed activation finds its pending hash and goes on.
+\* ActivateCoreAsync: goal Off, no pending shutdown, proven stopped, the Gateway's Host shows that
+\* stop, every Host previewed; then the pending hash is recorded. A resumed activation finds its
+\* pending hash and goes on.
 UpdActivate ==
     /\ qUp /\ gate = "free" /\ upd = "Activating" /\ goal = "Off" /\ ~PendingShutdown
-    /\ \/ pending = 0 /\ Proven /\ AllPreview /\ pending' = active + 1
+    /\ \/ pending = 0 /\ Proven /\ AllPreview /\ HostShowsStop /\ pending' = active + 1
        \/ pending # 0 /\ UNCHANGED pending
     /\ gate' = "activating"
     /\ UNCHANGED <<goal, gen, recover, lid, proof, act, actGen, active, upd, updBefore, kept,
@@ -696,17 +711,18 @@ ActCommit ==
     /\ active' = pending /\ pending' = 0 /\ gen' = hGen /\ actGen' = hGen /\ recover' = FALSE
     /\ gRev' = pending
     /\ lid' = lid + 1 /\ proof' = NoProof /\ act' = IF Proven THEN lid + 1 ELSE 0
-    /\ kept' = [gen |-> hGen, pid |-> 0]
+    /\ kept' = IF Proven THEN kept ELSE NoKept
     /\ gate' = "free"
     /\ upd' = IF updBefore = "On" THEN "Starting" ELSE "none"
-    /\ UNCHANGED <<goal, updBefore, nextGen, jrn, qUp, relIntent, hst, prc, reg, cut, hist, cnt>>
+    /\ UNCHANGED <<goal, updBefore, nextGen, jrn, qUp, relIntent, hst, prc, reg, cut, hist,
+                   cnt>>
     /\ UNCHANGED <<sw, swTo, hSpec, hCand, sbUp, gsw, rGw>>
 
 \* Checkpoint Starting with goal On and a new start generation.
 UpdStart ==
     /\ qUp /\ gate = "free" /\ upd = "Starting" /\ goal = "Off"
-    /\ goal' = "On" /\ gen' = nextGen /\ nextGen' = nextGen + 1 /\ recover' = FALSE /\ NewLife
-    /\ UNCHANGED <<actGen, active, pending, upd, updBefore, kept, jrn, qm, hst, prc, reg, cut,
+    /\ goal' = "On" /\ gen' = nextGen /\ nextGen' = nextGen + 1 /\ recover' = FALSE /\ GoalLife
+    /\ UNCHANGED <<actGen, active, pending, upd, updBefore, jrn, qm, hst, prc, reg, cut,
                    hist, cnt>>
     /\ UNCHANGED <<gRev>>
 
@@ -837,7 +853,7 @@ SwapRecord ==
     /\ gwPid # 0 /\ gwRev = swTo /\ gsw = 0 /\ hSpec = swTo
     /\ gRev' = swTo /\ KeepLife
     /\ gate' = "free" /\ sw' = "none"
-    /\ UNCHANGED <<goal, gen, recover, actGen, active, pending, upd, updBefore, kept, nextGen,
+    /\ UNCHANGED <<goal, gen, recover, actGen, active, pending, upd, updBefore, nextGen,
                    jrn, qUp, relIntent, swTo, hst, prc, reg, cut, hist, cnt>>
 
 \* The Gateway's operation failed, or the target did not serve within StartLimit (90 s): the old
@@ -869,7 +885,7 @@ SwapLost(restore) ==
 RcAdoptSwap ==
     /\ FixSwapAdopt /\ Pass /\ Adoptable /\ HostTakes(gwRev)
     /\ gRev' = gwRev /\ hSpec' = gwRev /\ KeepLife
-    /\ UNCHANGED <<goal, gen, recover, actGen, active, pending, upd, updBefore, kept, nextGen,
+    /\ UNCHANGED <<goal, gen, recover, actGen, active, pending, upd, updBefore, nextGen,
                    jrn, qm, hUp, hRev, hGoal, hGen, hFence, hRecover, hBoot, relGoal, hCand,
                    prc, reg, cut, hist, cnt>>
 
@@ -880,7 +896,7 @@ RcFallback ==
     /\ FixSwapAdopt /\ Pass
     /\ gwPid = 0 /\ hGoal = "On" /\ MatchH /\ hGen = rGen /\ ~ManagedOk /\ gRev # active
     /\ gRev' = active /\ hSpec' = active /\ KeepLife
-    /\ UNCHANGED <<goal, gen, recover, actGen, active, pending, upd, updBefore, kept, nextGen,
+    /\ UNCHANGED <<goal, gen, recover, actGen, active, pending, upd, updBefore, nextGen,
                    jrn, qm, hUp, hRev, hGoal, hGen, hFence, hRecover, hBoot, relGoal, hCand,
                    prc, reg, cut, hist, cnt>>
 
@@ -998,7 +1014,7 @@ TypeOK ==
     /\ pending \in Nat /\ upd \in {"none", "Stopping", "Activating", "Starting"}
     /\ gRev \in Nat /\ sw \in {"none", "applied", "asked"} /\ swTo \in Nat
     /\ hSpec \in Nat /\ hCand \in Nat /\ sbUp \in BOOLEAN /\ gsw \in Nat /\ rGw \in Nat
-    /\ updBefore \in {"On", "Off"} /\ kept \in [gen : Nat, pid : Nat] /\ nextGen \in Nat
+    /\ updBefore \in {"On", "Off"} /\ kept \in [gen : Nat, rev : Nat, pid : Nat] /\ nextGen \in Nat
     /\ op \in {"none", "Running", "Succeeded", "Failed"} /\ opKey \in Nat /\ opAck \in BOOLEAN
     /\ opLid \in Nat /\ qUp \in BOOLEAN /\ gate \in {"free", "teardown", "activating", "swap"}
     /\ relIntent \in BOOLEAN
@@ -1044,7 +1060,7 @@ NoMixedProcesses == \A h \in Hosts : nUp[h] => nRev[h] = hRev["gw"]
 \* S8. A cluster that was proven stopped and whose Gateway has not been started since is not
 \* sent to recovery by an Off goal: Quasar still has, or can get back, its evidence.
 EvidenceKept ==
-    cleanIdle /\ goal = "Off" /\ upd = "none" => Proven \/ (FixKeepEvidence /\ KeptValid)
+    cleanIdle /\ goal = "Off" /\ upd = "none" => Proven \/ KeptValid
 
 \* A pending activation that a Host refuses because the Gateway runs again: the reconciler
 \* stands back for the pending hash, so nothing stops that Gateway (SE-2370).
@@ -1062,7 +1078,7 @@ DeploymentOnHostBundle ==
 \* absent or does not start without evidence of a clean stop (explicit recovery).
 NeedsRecovery ==
     \/ rPhase = "Down" /\ rMarker = "dirty"
-    \/ gwPid = 0 /\ hGoal = "Off" /\ ~Proven /\ ~(FixKeepEvidence /\ KeptValid) /\ ~cleanIdle
+    \/ gwPid = 0 /\ hGoal = "Off" /\ ~Proven /\ ~KeptValid /\ ~cleanIdle
     \/ gwPid = 0 /\ hGoal = "On" /\ ~ManagedOk
     \/ ~HostTakes(gRev)
     \/ goal = "Off" /\ gwPid # 0 /\ hGen # gen
@@ -1080,6 +1096,8 @@ OffConverges ==
     (goal = "Off" /\ upd = "none") ~> (Stopped \/ goal = "On" \/ upd # "none" \/ NeedsRecovery)
 
 \* L3. An update ends: the new revision is active and the goal is what it was before.
+\* A stalled activation is left only to a manual Host action that starts the Gateway while it
+\* runs (FixedLiveFailures.cfg); Quasar's own steps no longer get there (S9, SE-2370).
 UpdateEnds == (upd # "none") ~> (upd = "none" \/ NeedsRecovery \/ OutsideDown \/ Stalled)
 
 \* L4. Non-dependency: with Quasar gone for good, a cluster that is wanted on its Host comes
