@@ -191,6 +191,18 @@ While the Registry reports link-loss windows, a second table lists each region m
 
 **Change regions** stages a new layout like other deployment changes. It applies with the next cluster update, which stops the cluster and updates every relay with it.
 
+### Adding and removing region hosts
+
+**Add or remove host machines** at the bottom of the Regions view changes which host machines a running cluster has. The host the cluster was set up with is its main host: it holds the World Authority, the main Gateway and the registry database, and it always stays. Quasar refuses a change that removes it or replaces it with another host. Only region hosts come and go: a region host runs its region's relay and some regular nodes.
+
+- **Add a host**: enroll it first (see [Guided cluster setup](ClusterSetup.md#enroll-host-machines)) with a Host executor from this release. Choose it, set its regular nodes (1 to 32) and give it a region in the region layout below the table. Quasar copies the cluster's installation, world seed and mods to it while staging.
+- **Remove a host**: clear **Keep**. Drain it first: close its nodes on the Nodes tab and wait until they own no partitions. Quasar refuses to stage the removal while a node on it still owns one.
+- A host that stays keeps its regular nodes; change them with the node settings.
+
+**Check** runs the same checks without staging anything. **Stage host change** stages the new inventory like other deployment changes, with a new set of cluster credentials for every host. It applies with the next cluster update in Maintenance, which stops the cluster, backs it up, activates the new inventory and starts it with the world kept. If the new inventory does not start, the update reverts to the backup on the old hosts. A removed host is detached once the cluster serves without it. An online roll cannot change the host machines.
+
+The same through the API: `POST /api/v1/clusters/{id}/hosts-check` and `/hosts-preparation` with `{"machines": [{"hostId", "regularNodes"}], "regions": <region layout>}`, the full list of host machines the cluster should have, then `POST /api/v1/clusters/{id}/update` with the staged deployment.
+
 ## Starting and stopping
 
 **Start** sets the cluster goal to On. **Stop** asks "Shut down cluster?" ("Players will disconnect while the cluster saves and drains."), then sets the goal to Off. A background reconciler in Quasar does the work every 2 seconds:
