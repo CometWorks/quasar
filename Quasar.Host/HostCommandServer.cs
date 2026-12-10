@@ -186,7 +186,8 @@ internal sealed class GatewaySpecStore
     private readonly Dictionary<string, HostContract.GatewayStatus> _statuses =
         new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary><paramref name="kind"/>: "gateways" for the Gateway goals, "relays" for the region relay goals (SE-2198).</summary>
+    /// <summary><paramref name="kind"/>: "gateways" for the Gateway goals, "relays" for the region relay goals (SE-2198),
+    /// "storages" for the shared storage services (SE-2296).</summary>
     public GatewaySpecStore(string stateDirectory, string kind = "gateways")
     {
         _directory = Path.Combine(stateDirectory, kind);
@@ -246,6 +247,18 @@ internal sealed class GatewaySpecStore
         }
     }
 
+    /// <summary>Forgets the cluster's spec and deletes its file: the deployment no longer has this process.</summary>
+    public void Remove(string clusterId)
+    {
+        lock (_sync)
+        {
+            if (!_specs.Remove(clusterId, out HostContract.GatewaySpec? spec))
+                return;
+            File.Delete(SpecPath(spec.ClusterId));
+            _statuses.Remove(clusterId);
+        }
+    }
+
     /// <summary>Moves the cluster's Gateway spec file into <paramref name="archive"/>; false when there is none.</summary>
     public bool Detach(string clusterId, string archive)
     {
@@ -255,7 +268,7 @@ internal sealed class GatewaySpecStore
                 return false;
             string path = SpecPath(spec.ClusterId);
             if (File.Exists(path))
-                File.Move(path, Path.Combine(archive, _kind == "gateways" ? "gateway.json" : "relay.json"));
+                File.Move(path, Path.Combine(archive, _kind.TrimEnd('s') + ".json"));
             _specs.Remove(clusterId);
             _statuses.Remove(clusterId);
             return true;
@@ -372,6 +385,8 @@ internal sealed class HostCommandServer : IDisposable
     private readonly GatewayActualizer _gatewayActualizer;
     private readonly GatewaySpecStore _relays;
     private readonly GatewayActualizer _relayActualizer;
+    private readonly GatewaySpecStore _storages;
+    private readonly GatewayActualizer _storageActualizer;
     private readonly SemaphoreSlim _executionGate;
     private readonly DeploymentActivation _deployments;
     private readonly DeploymentSnapshots _snapshots;
@@ -383,7 +398,8 @@ internal sealed class HostCommandServer : IDisposable
     public HostCommandServer(HostCommandConfig command, HostExecutorConfig config,
         AttachmentStore attachments, GatewaySpecStore gateways, GatewayActualizer gatewayActualizer,
         SemaphoreSlim? executionGate = null, DeploymentActivation? deployments = null, DiagnosticCollector? diagnostics = null,
-        GatewaySpecStore? relays = null, GatewayActualizer? relayActualizer = null)
+        GatewaySpecStore? relays = null, GatewayActualizer? relayActualizer = null,
+        GatewaySpecStore? storages = null, GatewayActualizer? storageActualizer = null)
     {
         string? token = Environment.GetEnvironmentVariable(command.TokenEnvironmentVariable);
         if (string.IsNullOrWhiteSpace(token))
@@ -401,9 +417,11 @@ internal sealed class HostCommandServer : IDisposable
             config.DiagnosticsDirectory);
         _relays = relays ?? new GatewaySpecStore(config.StateDirectory, "relays");
         _relayActualizer = relayActualizer ?? new GatewayActualizer(config.StateDirectory, config.HostId, _diagnostics, GatewayProcessRole.Relay);
+        _storages = storages ?? new GatewaySpecStore(config.StateDirectory, "storages");
+        _storageActualizer = storageActualizer ?? new GatewayActualizer(config.StateDirectory, config.HostId, _diagnostics, GatewayProcessRole.Storage);
         _deployments = deployments ?? new DeploymentActivation(config.StateDirectory, config.HostId,
             attachments, gateways, new NodeActualizer(config.StateDirectory, config.HostId, _diagnostics), gatewayActualizer,
-            _relays, _relayActualizer);
+            _relays, _relayActualizer, _storages, _storageActualizer);
         _snapshots = new(config.StateDirectory, config.HostId, attachments, new NodeActualizer(config.StateDirectory, config.HostId, _diagnostics), gatewayActualizer);
         _listener.Prefixes.Add(command.Url.TrimEnd('/') + "/");
     }
@@ -596,7 +614,7 @@ internal sealed class HostCommandServer : IDisposable
                 GatewayStopFencing: true, SteamClientLibrary: true, StartedAt: Program.StartedAt,
                 Warnings: HostShutdown.Warnings(_config.HostId), ClusterDetach: true,
                 NodeFailures: NodeActualizer.ReadFailures(_config.StateDirectory), PlayerAccessFencing: true,
-                Relays: _relays.GetStatuses()), cancellationToken);
+                Relays: _relays.GetStatuses(), Storages: _storages.GetStatuses()), cancellationToken);
             return;
         }
 
@@ -826,6 +844,8 @@ internal sealed class HostCommandServer : IDisposable
                 && _gateways.GetAll().FirstOrDefault(spec => spec.ClusterId.Equals(request.ClusterId, StringComparison.OrdinalIgnoreCase))
                     is { Goal: HostContract.GatewayGoal.Off } activated)
                 _gateways.SetStatus(await _gatewayActualizer.ReconcileAsync(activated, cancellationToken));
+            if (context.Request.HttpMethod == "PUT")
+                await StorageService.FollowGatewayAsync(request.ClusterId, _gateways, _storages, _storageActualizer, cancellationToken);
             await WriteAsync(context, 200, deployment, cancellationToken);
             return;
         }
@@ -854,6 +874,8 @@ internal sealed class HostCommandServer : IDisposable
             spec = _gateways.Apply(spec);
             HostContract.GatewayStatus status = await _gatewayActualizer.ReconcileAsync(spec, cancellationToken);
             _gateways.SetStatus(status);
+            // SE-2296: the shared storage service starts and stops with the Gateway's goal, so it is up before any node.
+            await StorageService.FollowGatewayAsync(spec.ClusterId, _gateways, _storages, _storageActualizer, cancellationToken);
             await WriteAsync(context, 200, status, cancellationToken);
             return;
         }

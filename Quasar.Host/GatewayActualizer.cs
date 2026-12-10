@@ -651,7 +651,7 @@ internal sealed class GatewayActualizer : IDisposable
     {
         string executable = NormalizeRelativePath(spawn.Executable);
         if (!bundle.Files.ContainsKey(executable))
-            throw new InvalidDataException("Gateway or relay executable is not covered by the bundle manifest");
+            throw new InvalidDataException("Gateway, relay or storage service executable is not covered by the bundle manifest");
     }
 
     private VerifiedBundle LoadAndVerifyBundle(HostContract.GatewaySpec spec)
@@ -890,6 +890,9 @@ internal sealed record GatewayProcessRole(string Name, string LogName, string Di
 {
     public static readonly GatewayProcessRole Gateway = new("Gateway", "gateway", "gateway-registry", true, m => m.Gateway);
     public static readonly GatewayProcessRole Relay = new("Relay", "relay", "gateway-relay", false, m => m.Relay);
+    /// <summary>SE-2296: the shared storage service beside the Gateway. It has no goal of its own: the Host runs it
+    /// while the Gateway's goal is On (<see cref="StorageService"/>).</summary>
+    public static readonly GatewayProcessRole Storage = new("Storage service", "storage", "cluster-storage", false, m => m.Storage);
 }
 
 internal sealed record GatewaySpawnSpec(

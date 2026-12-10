@@ -83,7 +83,11 @@ public sealed record HostStatus(
     bool PlayerAccessFencing = false,
     // SE-2198: the region relays (gateway-rs) of clusters whose bundle on this Host has one. Null from a Host
     // that cannot run them; such a Host cannot serve as a region host.
-    GatewayStatus[]? Relays = null);
+    GatewayStatus[]? Relays = null,
+    // SE-2296: the shared storage services (cluster-storage) of clusters whose bundle on this Host has one: the
+    // Gateway host of a deployment with several Hosts. The Host runs one while the Gateway's goal is On. Null from
+    // a Host that cannot run them; such a Host cannot be the Gateway host of a deployment with several Hosts.
+    GatewayStatus[]? Storages = null);
 
 /// <summary>Why a node slot's last launch on this Host failed. <c>Cause</c> is the exception the node reported, when it
 /// reported one; <c>LogPath</c> is the node's own log on this Host. Null when there is none.</summary>
@@ -184,7 +188,9 @@ public sealed record HostDeploymentActivation(string ClusterId, string? Expected
 public sealed record HostActiveDeployment(string ClusterId, string Revision, string BundleManifestSha256,
     HostAttachmentSpec Attachment, GatewaySpec? Gateway, string[]? RequiredHosts = null,
     // SE-2198: the region relay this Host runs for the deployment (goal Off at activation), when the bundle has one.
-    GatewaySpec? Relay = null);
+    GatewaySpec? Relay = null,
+    // SE-2296: the shared storage service this Host runs for the deployment, when the bundle has one.
+    GatewaySpec? Storage = null);
 
 public sealed record HostDeploymentPreparation(string ClusterId, string InstallationDirectory,
     string InputsSha256, string SpecificationJson, string SpecificationSha256, string WorldDirectory,
