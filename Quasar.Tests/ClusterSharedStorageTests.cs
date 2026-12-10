@@ -90,3 +90,108 @@ public sealed class ClusterSharedStorageTests
         Assert.Equal("127.0.0.1:27316", single["storageListen"]!.GetValue<string>());
     }
 }
+
+// SE-2296: what the cluster page shows while the Gateway host does not run the shared storage service.
+public sealed class ClusterStorageStatusTests
+{
+    private static Quasar.Models.ClusterDefinition Cluster(bool storage)
+    {
+        var attachment = new Quasar.Host.Contract.V1.HostAttachmentSpec(
+            "demo",
+            "http://gateway.test",
+            "TOKEN"
+        );
+        Quasar.Host.Contract.V1.GatewaySpec Spec(string role) =>
+            new(
+                "demo",
+                Quasar.Host.Contract.V1.GatewayGoal.On,
+                "/bundle.json",
+                new string('a', 64),
+                "r1",
+                [27232],
+                "/runs/demo/" + role,
+                StartGeneration: Guid.NewGuid()
+            );
+        return new()
+        {
+            UniqueName = "demo",
+            ActiveDeployment = new(
+                "r1",
+                [
+                    new(
+                        "eu1",
+                        "http://eu1.test",
+                        "TOKEN",
+                        new(
+                            "demo",
+                            "r1",
+                            new string('a', 64),
+                            attachment,
+                            Spec("gateway"),
+                            ["eu1", "us1"],
+                            Storage: storage ? Spec("storage") : null
+                        )
+                    ),
+                ],
+                DateTimeOffset.UnixEpoch
+            ),
+        };
+    }
+
+    private static Quasar.Host.Contract.V1.HostStatus Host(
+        params Quasar.Host.Contract.V1.GatewayStatus[]? storages
+    ) => new("executor", "eu1", [], Storages: storages);
+
+    private static Quasar.Host.Contract.V1.GatewayStatus Status(
+        Quasar.Host.Contract.V1.GatewayObservedState observed,
+        string? failure = null
+    ) =>
+        new(
+            "demo",
+            Quasar.Host.Contract.V1.GatewayGoal.On,
+            observed,
+            new string('a', 64),
+            "r1",
+            [27232],
+            "/runs/demo/storage",
+            null,
+            null,
+            failure
+        );
+
+    [Fact]
+    public void ARunningServiceOrNoServiceIsNoProblem()
+    {
+        Assert.Equal("", ClusterReconciler.StorageProblem(Cluster(storage: false), Host()));
+        Assert.Equal(
+            "",
+            ClusterReconciler.StorageProblem(
+                Cluster(storage: true),
+                Host(Status(Quasar.Host.Contract.V1.GatewayObservedState.Running))
+            )
+        );
+    }
+
+    [Fact]
+    public void AStoppedServiceIsReportedWithItsFailure()
+    {
+        string failed = ClusterReconciler.StorageProblem(
+            Cluster(storage: true),
+            Host(
+                Status(
+                    Quasar.Host.Contract.V1.GatewayObservedState.Failed,
+                    "process_exited:exit_code=1"
+                )
+            )
+        );
+        Assert.StartsWith(
+            "The shared storage service is not running (process_exited:exit_code=1).",
+            failed
+        );
+        Assert.Contains("shared data", failed);
+
+        // A Host executor from before the service reports none at all.
+        string old = ClusterReconciler.StorageProblem(Cluster(storage: true), Host(null));
+        Assert.Contains("update Quasar.Host on the Gateway host", old);
+    }
+}
