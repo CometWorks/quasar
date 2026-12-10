@@ -995,7 +995,7 @@ internal static class ClusterApi
 
     /// <summary>SE-2631: stages a new host machine inventory for the next (stopped-fleet) update.</summary>
     private static async Task<IResult> StageHosts(string uniqueName, ClusterHostsSelection request,
-        HttpContext context, ClusterHostInventoryService inventory, CancellationToken token)
+        HttpContext context, [FromServices] ClusterHostInventoryService inventory, CancellationToken token)
     {
         SetProtocolHeader(context);
         if (!context.User.CanQueryCluster(uniqueName))
@@ -1009,7 +1009,7 @@ internal static class ClusterApi
 
     /// <summary>SE-2631: the checks of <see cref="StageHosts"/> without staging anything.</summary>
     private static async Task<IResult> CheckHosts(string uniqueName, ClusterHostsSelection request,
-        HttpContext context, ClusterHostInventoryService inventory, CancellationToken token)
+        HttpContext context, [FromServices] ClusterHostInventoryService inventory, CancellationToken token)
     {
         SetProtocolHeader(context);
         if (!context.User.CanQueryCluster(uniqueName))

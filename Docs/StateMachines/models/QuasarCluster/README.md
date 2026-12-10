@@ -7,7 +7,8 @@ respawn, node launches, the region relay), and what the cluster answers. The clu
 the Gateway process, the Registry's phase and shutdown marker, one node per host and the shutdown
 operation record. An optional second host is a region host with a node and a Gateway relay; it can
 become unreachable at any time. Of the online roll-out the model has the Gateway swap onto a staged
-candidate bundle (SE-2104) and the parked standby World Authority (SE-2155).
+candidate bundle (SE-2104) and the parked standby World Authority (SE-2155). The region host can
+also join or leave the cluster through an update (SE-2631).
 
 The inside of the cluster is in the cluster repository's models (CometWorks/cluster, `Models/`):
 phases, marker and Gateway restart in ClusterPhases (SE-2319), node leases in NodeLifecycle, a
@@ -16,7 +17,8 @@ region's link loss in RegionLinkLoss (SE-2321). A standalone server under Quasar
 [QuasarUpdate](../QuasarUpdate/README.md).
 
 On `main` the model finds one defect, in the cluster's standby World Authority (SE-2422); see
-[Findings](#findings). SE-2368, SE-2370, SE-2420 and SE-2421 are fixed on `main`, and SE-2369 on the
+[Findings](#findings). On the SE-2631 branch it finds one more, a node left running on a host that
+an update removes. SE-2368, SE-2370, SE-2420 and SE-2421 are fixed on `main`, and SE-2369 on the
 multi-region branch (SE-2198). Every other property holds, also with a region host that is unreachable
 during a start, a stop, an update and a swap.
 
@@ -60,6 +62,12 @@ The durable records:
 - Host: `Quasar.Host/GatewayActualizer.cs`, `NodeActualizer.cs`, `ExecutorSession.cs`,
   `DeploymentActivation.cs`, `HostShutdown.cs`, `HostCommandServer.cs`, `ProcessIdentity.cs`,
   `Program.cs`
+- Host inventory changes (SE-2631, branch `se-2631-region-hosts`):
+  `Quasar/Services/ClusterHostInventoryService.cs` (`StageAsync`, `ValidateAsync`, `RequireDrainedAsync`),
+  `ClusterDeploymentService.ActivateCoreAsync` (inventory check with `update`),
+  `DetachLeftHostsAsync` and `LeftHosts`, the Complete and `CompleteRevertAsync` steps of
+  `ClusterUpdateService.AdvanceAllAsync`, `ClusterBackupService.SavedHost`, and the Host's
+  `DeploymentActivation.Detach`
 - Multi-region: branch `se-2198-region-followups` at `3d1388af` (PRs 500 and 507, not on `main`):
   `Quasar/Services/ClusterRegionService.cs` and the reconciler's `RelaysAsync`
 - Cluster (CometWorks/cluster `main` at `4d84a7d`): `ClusterRegistry/GatewayRegistry.cs`
@@ -76,7 +84,9 @@ The durable records:
   and `OpRecover`. The Registry is kept as flushed state only; the one thing taken from its memory
   is a shutdown accepted inside the flush interval, which a Gateway kill can forget.
 
-Where the documents and the code differ, the model follows the code (quasar `main` at `a9d9ce73`):
+Where the documents and the code differ, the model follows the code (quasar `main` at `a9d9ce73`;
+the SE-2631 inventory change last compared with the code on branch `se-2631-region-hosts` at
+`664c06da`, 2026-12-10):
 
 | Document | Code |
 | --- | --- |
@@ -85,6 +95,7 @@ Where the documents and the code differ, the model follows the code (quasar `mai
 | §5.1: "a pending shutdown must settle before an On goal launches anything" | Also the Start itself is refused: `CanStartAsync` needs the Host to show the stopped Gateway with the evidence's fence. The reconciler's `shutdown_pending` wait and "adopted the existing running generation" are reached only through update and recovery writes |
 | §5.6: a Gateway restart or upgrade uses the `gateway restart` verb | The verb exists as an operator command. An upgrade is the stopped-fleet activation, or online: `ClusterRollService` (SE-2095, not modeled) rolls node bundles and `ClusterGatewaySwapService` (SE-2104) swaps the Gateway onto the candidate bundle |
 | §7.3: the updater refuses to start the cluster until all versions match its manifest | An activation switches every Host or stays pending, and each Host checks that nothing of the cluster runs before it switches. An ordinary start compares only the Gateway host's bundle (`MatchesSpec`). Nodes of another revision are refused by the Registry (`NodeAdmission.Validate`, `RevisionAdmitted`) |
+| SE-2631 (`ClusterHostInventoryService`): a removed host keeps the old bundle attached, stopped, until the update is done | Nothing checks that it is stopped before the activation: the dry run goes to the candidate's hosts only (finding below) |
 | [ClusterLifecycle.md](../../ClusterLifecycle.md): Recovery required goes to Stopped by Recover in Maintenance | `RecoverClusterAsync` writes goal On and a recovery start: the cluster starts. It also does not require an unproven cluster. Not corrected on the page yet: its diagram would have to be drawn again |
 | MultiRegion.md §13: relays stop once the cluster is Down, before the Gateway | In that order; a relay host that does not answer holds the stop before the evidence (`region_relay_stop_pending`, [SE-2369](https://tasks.cometworks.se/tasks/SE-2369)) |
 | MultiRegion.md §13: a relay can be updated on its own | No such path; a relay changes only with the stopped-fleet activation |
@@ -122,6 +133,10 @@ Where the documents and the code differ, the model follows the code (quasar `mai
 | `nUp`, `nRev`, `nSt` | Node process per host, its bundle, its Registry row | Orchestration §3.2 | `NodeActualizer`, `NodeRegistration` |
 | `sbUp` | The standby World Authority's process, parked before it registers | ManagedDeployment.md "Standby World Authority" | `ClusterRuntime.WaitAsStandby`, `LaunchRecord.Standby` |
 | `cut` | The region host is unreachable from Quasar and from the Gateway | MultiRegion §9 | |
+| `inv`, `cInv`, `uInv` | The hosts of the active deployment, of the update's candidate, and of the deployment the update started from (equal to `inv` once it is done) | | `ActiveDeployment.Hosts`, `ClusterUpdate.Deployment.Hosts`, `ClusterUpdate.Previous.Hosts` |
+| `gwInv` | The hosts the Gateway host's active bundle names: the slots the Gateway plans and admits | | the deployment specification's `hosts` |
+| `toDetach` | Hosts that left, still to be detached by the update's last step (memory) | | `DetachLeftHostsAsync(LeftHosts(...))` |
+| `hRev[h] = 0` | The cluster is not attached on that host (`Attached`) | | no `HostActiveDeployment`; `DeploymentActivation.Detach` |
 | `killedLive`, `launchedPending`, `stoppedRunning`, `activatedUnclean`, `cleanIdle` | History for the properties | | |
 
 ## Actions
@@ -149,6 +164,9 @@ Where the documents and the code differ, the model follows the code (quasar `mai
 | `OpStart`, `OpStop`, `OpRecover`, `OpRecoverGateway` | The operator. The daily restart (SE-2377) is `OpStop` and, once the cluster is proven stopped, `OpStart`: it goes through the same goal writes and `CanStartAsync` | `ClusterCommandService.SetGoalAsync`, `CanStartFromHostState`, `RecoverClusterAsync`, `StopFencedAsync`, `RecoverGatewayAsync`; `RestartTargets.ClusterTarget` |
 | `RelayStartCheck`, `RelayStartApply` | Operator relay start or restart: the API reads a snapshot, then the action takes the lifecycle gate and checks goal On, no pending shutdown and no pending activation | `ClusterApi.RunRelayAction`, `ClusterRegionService.RunActionAsync` |
 | `UpdBegin`, `UpdStopped`, `UpdActivate`, `HostActivate`, `ActAbort`, `ActCommit`, `UpdStart`, `UpdDone` | The update workflow with the activation on every Host. The dry run and the first activation pass also need the Gateway's Host to show the evidence's stop (SE-2370) | `ClusterUpdateService.BeginCoreAsync`, `AdvanceAllAsync`, `ActivateCoreAsync`, `HostShowsProvenStop`, `DeploymentActivation.Apply`, `RecordActiveDeploymentAsync`, `NotServingAsync` |
+| `UpdBegin` (`Candidates`) | SE-2631: the staged candidate may add `rg` (enrolled, reachable, not attached; bundle installed but not attached) or remove it (the running Gateway shows it drained) | `ClusterHostInventoryService.StageAsync`, `ValidateAsync`, `RequireDrainedAsync` |
+| `HostActivate`, `ActCommit` with an inventory change | The dry run and the activation go to the candidate's hosts; a removed host only has to show nothing of the cluster running (`FixLeftStopped`) and keeps its old bundle attached, stopped. The commit makes the candidate's hosts the active inventory. `ActivateCoreAsync` allows the change only with `update` | `ActivateCoreAsync`, `RequireLeftHostsStoppedAsync`, `RecordActiveDeploymentAsync` |
+| `DetachLeft` | At Complete (`UpdDone`, or `ActCommit` of a stopped cluster's update) each host that left is detached. The Host refuses unless its specs are Off and nothing of the cluster runs there; a refusal or a lost answer is only logged | `DetachLeftHostsAsync`, Host `DELETE` cluster, `DeploymentActivation.Detach` |
 | `QuasarCrash`, `QuasarStart`, `HostCrash`, `HostStart`, `Cut`, `Heal` | Failures and their ends | |
 | `ManualStopClusters`, `ManualHostOn` | Host actions outside Quasar's gate | `HostShutdown.StopClustersAsync`, `HostCommandCli` `gateway apply` |
 
@@ -179,7 +197,18 @@ Where the documents and the code differ, the model follows the code (quasar `mai
   dirty Down, an absent Gateway without evidence that did run, a Gateway the Registry refuses to
   start. Recovery itself is `OpRecover` and `OpRecoverGateway`.
 - Of the update: Stopping, Activating, Starting, Complete. No backup, no timeout, no Reverting, no
-  update despite a dirty shutdown, no restore, no world backup holding the gate.
+  update despite a dirty shutdown, no restore, no world backup holding the gate. So of SE-2631 the
+  revert is not modeled: the restore on the backup's inventory (`SavedHost` finds a removed host
+  in the backup's deployment, since it was never detached) and the detach of an added host after
+  `CompleteRevertAsync`.
+- SE-2631: only `rg` joins or leaves; the Gateway host is fixed, as `ActivateCoreAsync` requires.
+  Staging is folded into `UpdBegin`: its checks are taken at that step. The drain of a removed
+  host (no partition owned by its nodes) has no counterpart here, since partitions are not modeled;
+  the model asks only that the Gateway runs. The inventory a Gateway plans and admits is that of
+  the Gateway host's active bundle (`gwInv`), and a new generation drops the rows of hosts it does
+  not name. On `main` `ActivateCoreAsync` refuses any inventory change ("Host inventory changes
+  require explicit migration"), and there is no staging path to ask for one, so there is no `main`
+  configuration for it: with `Join` and `Leave` `FALSE` the model is the `main` model.
 - The emergency shutdown, the Gateway restart verb, the 503 health kill of a Gateway whose Registry
   cannot write, `PausedClusters` and the spawn backoff are not modeled.
 - Manual Host actions are the two that the code names as outside the serialization: `stop-clusters`
@@ -207,6 +236,9 @@ the next thing to add.
 | `Standby` | both | `TRUE`: the deployment has a standby World Authority slot |
 | `FixSwapAdopt` | `TRUE` | `FALSE`: before the fix of [SE-2420](https://tasks.cometworks.se/tasks/SE-2420). Every configuration sets it `TRUE`. A pass that finds a live Gateway of this generation on another bundle than the catalog names, admitted by the Registry, records that bundle (`RcAdoptSwap`). Under goal Off the catalog's spec is put back on a Host that holds a swap's target spec over the catalog's Gateway (`RcRestoreSpec`). A swapped bundle that the Registry no longer admits falls back to the active one (`RcFallback`). `StartLimit` does not put the old spec back over a live target |
 | `FixSwapStart` | `TRUE` | `FALSE`: before the fix of [SE-2421](https://tasks.cometworks.se/tasks/SE-2421), a new start generation kept the bundle in the Gateway spec. With the fix it starts from the active deployment's bundle (`ClusterCatalog.StartNewGeneration`); a prior generation that still runs on the swapped bundle does not match the new spec and is stopped like any other (`PriorMatch`). Every configuration sets it `TRUE` |
+| `Join` | `FALSE` | `TRUE`: `rg` starts outside the inventory, not attached, and an update may add it ([SE-2631](https://tasks.cometworks.se/tasks/SE-2631), branch `se-2631-region-hosts`). Needs `Region` |
+| `Leave` | `FALSE` | `TRUE`: an update may remove `rg` from the inventory (SE-2631). Needs `Region`. With `Join` too, it may join and leave again |
+| `FixLeftStopped` | `FALSE` | `TRUE`: the fix of the SE-2631 finding below, as built (`FALSE` is the branch before it). The dry run and the activation also ask each host the candidate drops to answer and show nothing of the cluster running, as a delete does (`RequireLeftHostsStoppedAsync`) |
 | `FixStandbyGiveUp` | `FALSE` | `TRUE`: proposed fix of [SE-2422](https://tasks.cometworks.se/tasks/SE-2422). A parked standby ends when no Gateway answers it |
 
 ## Properties
@@ -223,12 +255,16 @@ the next thing to add.
 | S8 | `EvidenceKept` | A proven stopped cluster whose Gateway was not started since is not sent to recovery by an Off goal |
 | S9 | `NoStalledActivation` | No activation stays pending with the Gateway running and nothing at work on it. Held only with the fix of [SE-2370](https://tasks.cometworks.se/tasks/SE-2370), and without manual Host actions |
 | S10 | `DeploymentOnHostBundle` | A generation the Gateway starts names the revision its Host launches the nodes from. Held only with the fix of [SE-2421](https://tasks.cometworks.se/tasks/SE-2421) |
+| S11 | `FleetInInventory` | A process of the cluster, or a relay wanted On, is only on a host of the active inventory or of the one the update in flight started from (SE-2631) |
+| S12 | `AdmittedInInventory` | A node the Registry admitted runs on a host of the active inventory: a host joins only through a committed activation (SE-2631) |
+| S13 | `DetachedIdle` | A host without the cluster attached, never added or detached after it left, runs nothing of it and wants no relay (SE-2631) |
 | L1 | `OnConverges` | Goal On reaches Serving |
 | L2 | `OffConverges` | Goal Off reaches a stopped Gateway with evidence |
 | L3 | `UpdateEnds` | An update ends |
 | L4 | `ServesWithoutQuasar` | With Quasar gone for good, a cluster wanted on its Host returns to Serving with every node after a Gateway or node crash |
 | L5 | `SwapSettles` | A Gateway on another bundle than the catalog names does not stay that way. Held only with the fix of [SE-2420](https://tasks.cometworks.se/tasks/SE-2420) |
 | L6 | `StandbyEnds` | A parked standby does not outlive a cluster whose Gateway is stopped. Does not hold, [SE-2422](https://tasks.cometworks.se/tasks/SE-2422) |
+| L7 | `LeftDetached` | A host an update removed is detached once the update is done. Holds only while the detach call reaches the Host: a refused or lost one is not tried again (SE-2631) |
 
 That evidence is invalidated by a goal or spec change is how the model is built (`NewLife` in every
 such write, `KeepLife` where the code carries the evidence over, `GoalLife` where a goal write keeps
@@ -263,13 +299,13 @@ their times are high), 2 workers and 5 GB heap each.
 | `FixedLiveFailures.cfg` (CI) | one host, all fixes | 2, 1, 0, 1, 0, 1, 0, 0, 1, 1, 0 | OnConverges, OffConverges, UpdateEnds | pass | 217,925, 94,463 | 16 s |
 | `NoQuasar.cfg` (CI) | one host, `main` | 2, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0 | ServesWithoutQuasar | pass | 14,524, 5,546 | 1 s |
 | `MainActivationStalled.cfg` (CI) | one host, `main` | 1, 1, 1, 0, 1, 0, 0, 1, 0, 0, 0 | NoStalledActivation | pass (violated before SE-2370) | 12,269, 5,731 | 1 s |
-| `RegionMain.cfg` (CI) | region host, `main` | 2, 1, 0, 0, 1, 0, 1, 1, 0, 0, 0 | 8 invariants | pass | 1,533,078, 464,376 | 7 s |
-| `RegionRelayLeft.cfg` (CI) | region host, `main` | 2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0 | StoppedMeansStopped | violated, as expected | 5,998, 2,078 | 1 s |
-| `RegionRelayStart.cfg` (CI) | region host, `main` | 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 | NoLaunchWhilePending | violated, as expected | 70, 54 | 1 s |
+| `RegionMain.cfg` (CI) | region host, `main` | 2, 1, 0, 0, 1, 0, 1, 1, 0, 0, 0 | 8 invariants | pass | 1,022,466, 297,044 | 4 s |
+| `RegionRelayLeft.cfg` (CI) | region host, `main` | 2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0 | StoppedMeansStopped | pass (violated before SE-2369) | 9,750, 3,075 | 1 s |
+| `RegionRelayStart.cfg` (CI) | region host, `main` | 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 | NoLaunchWhilePending | pass (violated before SE-2369) | 8,349, 2,834 | 1 s |
 | `RegionFixed.cfg` (CI) | region host, all fixes | 3, 1, 1, 0, 1, 0, 1, 1, 0, 0, 0 | 10 invariants | pass | 11,630,337, 3,139,101 | 41 s |
 | `RegionFixedLive.cfg` (CI) | region host, all fixes | 2, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0 | OnConverges, OffConverges, UpdateEnds | pass | 62,870, 19,294 | 6 s |
 | `RegionNoQuasar.cfg` (CI) | region host, `main` | 1, 0, 1, 0, 1, 1, 1, 0, 0, 0, 0 | ServesWithoutQuasar | pass | 24,349, 6,318 | 1 s |
-| `RegionMainLive.cfg` (CI) | region host, `main` | 2, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0 | OnConverges, OffConverges, UpdateEnds | pass | 88,070, 28,421 | 8 s |
+| `RegionMainLive.cfg` (CI) | region host, `main` | 2, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0 | OnConverges, OffConverges, UpdateEnds | pass | 62,418, 19,294 | 4 s |
 | `SwapMain.cfg` (CI) | one host, standby, `main` | 2, 0, 1, 0, 1, 0, 0, 1, 0, 0, 2 | 9 invariants | pass | 161,267, 63,765 | 1 s |
 | `MainSwapRestart.cfg` (CI) | one host, `main` | 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 | DeploymentOnHostBundle | pass (violated before SE-2421) | 1,467, 795 | 1 s |
 | `MainSwapLost.cfg` (CI) | one host, `main` | 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1 | SwapSettles | pass (violated before SE-2420) | 307, 143 | 1 s |
@@ -278,6 +314,14 @@ their times are high), 2 workers and 5 GB heap each.
 | `SwapFixedLive.cfg` (CI) | one host, standby, all fixes | 2, 0, 1, 0, 1, 0, 0, 1, 0, 0, 2 | OnConverges, OffConverges, UpdateEnds, SwapSettles, StandbyEnds | pass | 173,171, 63,765 | 18 s |
 | `SwapNoQuasar.cfg` (CI) | one host, standby, `main` | 1, 0, 1, 0, 1, 0, 0, 0, 0, 0, 1 | ServesWithoutQuasar | pass | 1,191, 494 | 1 s |
 | `RegionSwapFixed.cfg` (CI) | region host, all fixes | 2, 0, 0, 0, 1, 0, 1, 1, 0, 0, 2 | 10 invariants | pass | 1,119,956, 322,105 | 6 s |
+| `RegionJoin.cfg` (CI) | `rg` joins, SE-2631 | 3, 1, 1, 0, 1, 0, 1, 1, 0, 0, 0 | 13 invariants | pass | 4,882,140, 1,444,015 | 22 s |
+| `RegionLeave.cfg` (CI) | `rg` leaves, SE-2631 with `FixLeftStopped` | 3, 1, 1, 0, 1, 0, 1, 1, 0, 0, 0 | 13 invariants | pass | 17,375,225, 4,690,652 | 75 s |
+| `RegionJoinLeave.cfg` (CI) | `rg` joins and leaves, SE-2631 with `FixLeftStopped` | 3, 2, 0, 0, 1, 0, 1, 1, 0, 0, 0 | 13 invariants | pass | 11,146,575, 3,346,918 | 54 s |
+| `RegionJoinLive.cfg` (CI) | `rg` joins, SE-2631 | 2, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0 | OnConverges, OffConverges, UpdateEnds, LeftDetached | pass | 25,221, 8,790 | 5 s |
+| `RegionLeaveLive.cfg` (CI) | `rg` leaves, SE-2631 with `FixLeftStopped` | 2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0 | OnConverges, OffConverges, UpdateEnds, LeftDetached | pass | 22,783, 7,608 | 4 s |
+| `RegionLeaveDetachLost.cfg` (CI) | `rg` leaves, SE-2631 with `FixLeftStopped` | 2, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0 | LeftDetached | violated, as expected (a detach while the host is cut off is not tried again) | 95,714, 29,083 | 7 s |
+| `RegionLeaveStray.cfg` (CI) | `rg` leaves, SE-2631 without `FixLeftStopped` | 3, 1, 1, 0, 1, 0, 1, 1, 0, 0, 0 | FleetInInventory | violated, as expected (finding) | 2,075,427, 667,209 | 7 s |
+| `RegionLeaveStrayLive.cfg` (CI) | `rg` leaves, SE-2631 without `FixLeftStopped` | 2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0 | LeftDetached | violated, as expected (finding) | 23,246, 7,767 | 3 s |
 | `FixedLarge.cfg` | one host, all fixes | 4, 1, 2, 1, 2, 1, 0, 2, 1, 0, 0 | 10 invariants | pass | 123,929,887, 42,748,153 | 477 s |
 | `RegionFixedLarge.cfg` | region host, all fixes | 3, 1, 1, 1, 1, 1, 2, 1, 1, 0, 0 | 10 invariants | pass | 847,950,462, 182,277,885 | 2848 s |
 | `RegionFixedLiveLarge.cfg` | region host, all fixes | 3, 1, 1, 0, 1, 1, 2, 1, 0, 0, 0 | OnConverges, OffConverges, UpdateEnds | pass | 55,050,746, 13,172,085 | 5520 s |
@@ -291,6 +335,12 @@ The runs that list a number of invariants check these:
   runs: S1 to S10.
 - `FixedManual.cfg`: S1, S2, S4, S6, S8, S9, S10 (see the simplifications for S3 and S5 under manual
   actions).
+- `RegionJoin.cfg`, `RegionLeave.cfg`, `RegionJoinLeave.cfg`: S1 to S13.
+
+The SE-2631 rows are from 2026-12-10 on sdx3, 2 workers and 5 GB heap each. The same day the whole
+CI set (32 runs) passed there with 4 workers in about 4 minutes; the `RegionMain`, `RegionRelayLeft`,
+`RegionRelayStart` and `RegionMainLive` rows are from that run (the model before SE-2631 gives the
+same counts).
 
 A region host unreachable during a start, a stop and an update is in every run with `MaxCuts` above
 0: the cut can fall at any step. `RegionFixedLive.cfg` and `RegionFixedLiveLarge.cfg` check that the
@@ -344,7 +394,29 @@ The first three are from 2026-12-05. The last three are in the code merged on 20
   standby asked it during the drain, the standby stays and the Host refuses the next activation
   and the recovery proof until someone kills it (`MainStandbyLeft.cfg`, L6, 14 steps).
 
+- **SE-2631, branch `se-2631-region-hosts`.** A host that an update removes is not looked at
+  before the activation: the dry run and the activation go to the candidate's hosts only. A node
+  that the region host launched while the cluster was Bootstrapping, and that had not registered
+  when the shutdown began, is not waited for by the Gateway (it exits at its registration deadline,
+  300 s, once no Gateway answers). Before SE-2631 the dry run on that host refused the activation
+  until the node was gone. Now the activation commits over it: an old-revision node runs on a
+  host outside the inventory (S7, S11; `RegionLeaveStray.cfg`, 14 steps). It cannot join the new
+  generation, but the detach at Complete finds it running, the Host refuses, and the refusal is
+  only logged, so the stopped bundle stays attached until an operator detaches it (L7,
+  `RegionLeaveStrayLive.cfg`, 21 steps, on an update of a stopped cluster). Fixed
+  (`FixLeftStopped`, `RequireLeftHostsStoppedAsync`): the dry run and the activation also ask each
+  host the candidate drops to show its Gateway, relay and storage Off and Missing and to pass an
+  offline preview of its own bundle, which refuses while a node runs; `RegionLeave.cfg`, `RegionJoinLeave.cfg` and `RegionLeaveLive.cfg` pass with it.
+  Not a defect but a limit: a detach that does not reach the Host (cut off, Host down, Quasar
+  stopped right after Complete) is not tried again either (`RegionLeaveDetachLost.cfg`).
+
 ### Checked and not defects
+
+- SE-2631: a host joins only through the committed activation. Before it the Gateway's spec does
+  not name it and nothing is attached there; after a pending activation was aborted halfway the
+  added host is attached but no Gateway runs until the same activation completes (S12, S13).
+  A removed host's relay was stopped by the strict stop pass before the evidence, and nothing
+  turns it On again once the host is out of the active inventory (S11).
 
 - A Gateway swap and a swap back that run to their end: the nodes stay, the Registry admits the
   target bundle for the running generation only, and the evidence of a later stop is bound to the

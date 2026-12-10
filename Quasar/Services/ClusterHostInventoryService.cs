@@ -116,7 +116,7 @@ public sealed class ClusterHostInventoryService(ClusterCatalog catalog, ClusterU
                 var preparationHosts = new List<ClusterPreparationHost>();
                 foreach (var old in request.Hosts.Where(h => !removed.Contains(h.HostId)))
                 {
-                    var revision = active.Hosts.Single(h => h.HostId == old.HostId);
+                    var revision = ClusterUpdatePreparationService.Endpoint(active, old);
                     var target = Target(cluster, revision.CommandUrl, revision.TokenEnvironmentVariable);
                     await hosts.InstallCredentialsAsync(target, values, token);
                     preparationHosts.Add(old with { CommandUrl = revision.CommandUrl, TokenEnvironmentVariable = revision.TokenEnvironmentVariable,

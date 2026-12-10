@@ -342,6 +342,12 @@ public sealed class ClusterDeploymentService(ClusterCatalog catalog, ClusterHost
             ValidateResult(preview, host, request, hostIds);
             previews.Add((host, target, preview));
         }
+        // SE-2631: a host the update drops is no longer previewed with the others, so check that it runs nothing of the
+        // cluster, as a delete does. A node launched there before the stop would otherwise outlive the activation and
+        // keep the bundle attached (QuasarCluster model, RegionLeaveStray).
+        if (!preflight && cluster.ActiveDeployment is { } activeNow
+            && activeNow.Hosts.Where(h => request.Hosts.All(r => r.HostId != h.HostId)).ToArray() is { Length: > 0 } leaving)
+            await RequireLeftHostsStoppedAsync(cluster, activeNow, leaving, token);
         if (previews.Count(p => p.Preview.Gateway is not null) != 1)
             throw new InvalidDataException("Deployment must have exactly one Gateway host.");
         if (cluster.ActiveDeployment is { } prior && prior.Hosts.Single(h => h.Deployment.Gateway is not null).HostId
@@ -369,6 +375,28 @@ public sealed class ClusterDeploymentService(ClusterCatalog catalog, ClusterHost
         OperationStageProgress.Report(progress, 3, 3, "Recording the active deployment…");
         await catalog.RecordActiveDeploymentAsync(cluster, active, token);
         return active;
+    }
+
+    private async Task RequireLeftHostsStoppedAsync(ClusterDefinition cluster, ClusterActiveRevision current,
+        ClusterHostRevision[] leaving, CancellationToken token)
+    {
+        foreach (var host in leaving)
+        {
+            var target = cluster.Clone();
+            target.HostCommandUrl = host.CommandUrl.TrimEnd('/');
+            target.HostCommandTokenEnvironmentVariable = host.TokenEnvironmentVariable;
+            var status = (await hosts.GetStatusAsync(target, token)).Data;
+            if (status.HostId != host.HostId
+                || (status.Gateways ?? []).Concat(status.Relays ?? []).Concat(status.Storages ?? []).Any(g => g.ClusterId == cluster.UniqueName
+                    && (g.Goal != HostContract.GatewayGoal.Off || g.Observed != HostContract.GatewayObservedState.Missing)))
+                throw new InvalidOperationException($"Host {host.HostId} leaves the cluster but still runs its relay or Gateway; wait for it to stop.");
+            // The offline preview of its own bundle checks that no node of the cluster runs there, under the Host's gate.
+            var preview = (await hosts.PreviewDeploymentAsync(target, new(cluster.UniqueName, host.Deployment.BundleManifestSha256,
+                host.Deployment.Attachment.BundleManifestPath!, host.Deployment.BundleManifestSha256, host.Deployment.Attachment.GatewayUrl,
+                host.Deployment.Attachment.TokenEnvironmentVariable), token)).Data;
+            if (preview.ClusterId != cluster.UniqueName || preview.BundleManifestSha256 != host.Deployment.BundleManifestSha256)
+                throw new InvalidOperationException($"Host {host.HostId} changed its deployment while it was leaving the cluster.");
+        }
     }
 
     /// <summary>SE-2631: detaches the cluster from host machines an inventory change left, once it settled. A Host that

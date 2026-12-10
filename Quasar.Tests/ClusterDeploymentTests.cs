@@ -1055,6 +1055,14 @@ public sealed class ClusterDeploymentTests : IDisposable
         var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             deployment.ActivateCoreAsync(catalog.GetCluster("demo")!, candidate, default, dryRun: true));
         Assert.Equal("Host inventory changes require explicit migration before deployment activation.", refused.Message);
+        // A node still running on the host the update drops keeps the activation from going ahead (QuasarCluster
+        // model, RegionLeaveStray): the dropped host's own offline preview refuses, as for a delete.
+        handler.StrayHost = "two";
+        var stray = await Assert.ThrowsAsync<ClusterHostException>(() =>
+            deployment.ActivateCoreAsync(catalog.GetCluster("demo")!, candidate, default, dryRun: true, update: true));
+        Assert.Equal("Node still running", stray.InnerException!.Message);
+        Assert.Contains("two", handler.DeletePreviews);
+        handler.StrayHost = null;
 
         var update = new ClusterUpdateService(catalog, deployment,
             new ClusterGatewayClient(new HttpClient(new FailingGatewayHandler())), client, operations,
@@ -2023,6 +2031,7 @@ public sealed class ClusterDeploymentTests : IDisposable
         internal string Revision = "revision";
         internal string[] RequiredHosts = ["one", "two"];
         internal string? Deletion;
+        internal string? StrayHost; // a node of the cluster still runs on this host
         internal HostNodeFailure[]? NodeFailures;
         internal readonly List<string> DeletePreviews = [];
         internal readonly List<string> Detaches = [];
@@ -2108,6 +2117,11 @@ public sealed class ClusterDeploymentTests : IDisposable
                     [29416], "/runs/one/gateway", null, null, null, StartGeneration: StartGeneration)] : null, GatewayStopped, NodeFailures: NodeFailures);
             else
             {
+                if (StrayHost == host && request.Method == HttpMethod.Post)
+                {
+                    DeletePreviews.Add(host);
+                    throw new HttpRequestException("Node still running");
+                }
                 if (Deletion is not null && request.Method == HttpMethod.Post)
                 {
                     DeletePreviews.Add(host);
