@@ -547,16 +547,16 @@ public sealed class QuasarA3FixRound5Tests
         using var popover = context.Render<QuasarPopover>(p => p
             .Add(x => x.Label, "Filters")
             .AddUnmatched("style", "anchor-name:--other"));
-        Assert.Matches(@"anchor-name:--quasar-popover-[0-9a-f]+$", popover.Find("button[popovertarget]").GetAttribute("style"));
+        Assert.Matches("anchor-name:--quasar-popover-[0-9a-f]+$", popover.Find("button[popovertarget]").GetAttribute("style"));
 
         using var menu = context.Render<QuasarMenu>(p => p
             .Add(x => x.Label, "More")
             .AddUnmatched("style", "anchor-name:--other"));
-        Assert.Matches(@"anchor-name:--quasar-menu-[0-9a-f]+$", menu.Find("button.quasar-menu-trigger").GetAttribute("style"));
+        Assert.Matches("anchor-name:--quasar-menu-[0-9a-f]+$", menu.Find("button.quasar-menu-trigger").GetAttribute("style"));
 
         using var submenu = context.Render<QuasarSubmenu>(p => p
             .Add(x => x.Label, "More")
             .AddUnmatched("style", "anchor-name:--other"));
-        Assert.Matches(@"anchor-name:--quasar-submenu-[0-9a-f]+$", submenu.Find("button.quasar-submenu-trigger").GetAttribute("style"));
+        Assert.Matches("anchor-name:--quasar-submenu-[0-9a-f]+$", submenu.Find("button.quasar-submenu-trigger").GetAttribute("style"));
     }
 }

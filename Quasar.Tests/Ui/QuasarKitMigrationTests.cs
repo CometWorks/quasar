@@ -213,7 +213,7 @@ public sealed class QuasarKitMigrationTests
     public async Task RowMouseClickWithRowKeyUsesTheCurrentRowAndIndex()
     {
         QuasarTableRowClickEventArgs<Row>? clicked = null;
-        using var context = new BunitContext();
+        await using var context = new BunitContext();
         using var cut = context.Render<QuasarTable<Row>>(parameters => parameters
             .Add(p => p.Items, [new Row("Alpha"), new Row("Bravo"), new Row("Charlie")])
             .Add(p => p.RowKey, row => row.Name)

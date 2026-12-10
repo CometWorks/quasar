@@ -282,7 +282,7 @@ public sealed class QuasarDecisionTablesTests
     [Fact]
     public async Task TurningTheColumnChooserOffBringsHiddenColumnsBack()
     {
-        using var context = Context();
+        await using var context = Context();
         using var cut = context.Render<QuasarDataGrid<Row>>(p => p
             .Add(x => x.Items, Make(3))
             .Add(x => x.ColumnChooser, true)
@@ -301,7 +301,7 @@ public sealed class QuasarDecisionTablesTests
     {
         IReadOnlyCollection<Row>? last = null;
         var rows = Make(2);
-        using var context = Context();
+        await using var context = Context();
         using var cut = context.Render<QuasarTable<Row>>(p => p
             .Add(x => x.HeaderContent, NameColumn())
             .Add(x => x.RowKey, r => r.Id)
@@ -383,7 +383,7 @@ public sealed class QuasarDecisionTablesTests
     {
         IReadOnlyCollection<Row>? last = null;
         var all = Make(6);
-        using var context = Context();
+        await using var context = Context();
         using var cut = context.Render<QuasarTable<Row>>((ComponentParameterCollectionBuilder<QuasarTable<Row>> p) => p
             .Add(x => x.HeaderContent, NameColumn()).Add(x => x.RowKey, r => r.Id).Add(x => x.RowsPerPage, 2)
             .Add(x => x.SelectionMode, QuasarTableSelectionMode.Multiple).Add(x => x.SelectedItemsChanged, Record(rows => last = rows))

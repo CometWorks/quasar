@@ -173,14 +173,32 @@ async function checkUiKit(page, prefix) {
     }, menuId), true, "popoverOwner must skip a HIDE close control and keep the marked menu trigger");
     const activeText = () => page.evaluate(() => document.activeElement?.textContent?.trim());
     await settle(activeText, "Edit", "Opening the menu must focus its first item");
-    await page.keyboard.press("ArrowDown");
-    assert.equal(await activeText(), "Copy");
+    await page.keyboard.press("c");
+    assert.equal(await activeText(), "Copy", "Type-ahead must move to the item starting with the key");
     await page.keyboard.press("ArrowDown");
     assert.equal(await activeText(), "Edit", "Arrow keys must skip the disabled item and wrap");
     await page.keyboard.press("Escape");
     await menu.waitFor({ state: "hidden" });
     await settle(expanded, "false", "Closing the menu must clear aria-expanded");
     assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Row actions");
+
+    // A submenu opens with the right arrow and closes with the left arrow, returning focus to its item.
+    const submenuTrigger = page.getByRole("button", { name: "Submenu actions" });
+    const submenuPanel = page.locator('[role="menu"][aria-label="Submenu actions"]');
+    await submenuTrigger.click();
+    await submenuPanel.waitFor({ state: "visible" });
+    await settle(activeText, "First", "A submenu menu must focus its first item");
+    await page.keyboard.press("ArrowDown");
+    assert.equal(await activeText(), "More");
+    await page.keyboard.press("ArrowRight");
+    const submenu = page.locator('[role="menu"][aria-label="More"]');
+    await submenu.waitFor({ state: "visible" });
+    await settle(activeText, "Archive", "The right arrow must open a submenu and focus its first item");
+    await page.keyboard.press("ArrowLeft");
+    await submenu.waitFor({ state: "hidden" });
+    assert.equal(await activeText(), "More", "The left arrow must close the submenu and return focus");
+    await page.keyboard.press("Escape");
+    await submenuPanel.waitFor({ state: "hidden" });
 
     // A keyboard Tab back to the trigger is not a pointer click: the menu closes and focus stays on the trigger.
     await trigger.click();
@@ -274,6 +292,36 @@ async function checkUiKit(page, prefix) {
 
     await page.getByText("Advanced settings").click();
     await page.getByText("Disclosure content is hidden until the summary is activated.").waitFor();
+
+    // A tooltip first seen inside a closed disclosure must adopt its control when the disclosure opens.
+    await page.getByText("Tooltip in hidden content").click();
+    const hiddenTipText = page.locator(".quasar-tip-text", { hasText: "Hidden panel hint" });
+    const hiddenTipId = await hiddenTipText.getAttribute("id");
+    await page.getByRole("button", { name: "Hidden panel target", exact: true }).waitFor();
+    const describedBy = await page.getByRole("button", { name: "Hidden panel target", exact: true })
+        .getAttribute("aria-describedby");
+    assert.ok(describedBy?.split(/\s+/).includes(hiddenTipId),
+        "opening a disclosure must add the hidden tooltip text to the control's description");
+    const hiddenClickTip = page.locator(".quasar-tip", { has: page.getByRole("button", { name: "Hidden click target", exact: true }) });
+    assert.equal(await hiddenClickTip.getAttribute("tabindex"), null,
+        "a click tooltip that adopts a visible control must not stay a tab stop");
+    assert.equal(await hiddenClickTip.getAttribute("role"), null,
+        "a click tooltip that adopts a visible control must not stay a button");
+
+    // A tooltip inside an inline style-hidden wrapper must adopt when the wrapper is shown.
+    await page.getByTestId("toggle-tip-panel").click();
+    const styleTipText = page.locator(".quasar-tip-text", { hasText: "Style hidden hint" });
+    const styleTipId = await styleTipText.getAttribute("id");
+    const styleTarget = page.getByRole("button", { name: "Style hidden target", exact: true });
+    await styleTarget.waitFor();
+    assert.ok((await styleTarget.getAttribute("aria-describedby"))?.split(/\s+/).includes(styleTipId),
+        "showing a style-hidden wrapper must describe its control");
+    const classTipText = page.locator(".quasar-tip-text", { hasText: "Class hidden hint" });
+    const classTipId = await classTipText.getAttribute("id");
+    const classTarget = page.getByRole("button", { name: "Class hidden target", exact: true });
+    await classTarget.waitFor();
+    assert.ok((await classTarget.getAttribute("aria-describedby"))?.split(/\s+/).includes(classTipId),
+        "showing a class-hidden wrapper must describe its control");
 
     // The tooltip shows on hover, is dismissed by Escape, and shows again on a new hover.
     const tooltipTarget = page.getByRole("button", { name: "Hover me" });
@@ -395,6 +443,71 @@ async function checkUiKit(page, prefix) {
     assert.equal(dragMarker.marker, true, "the column grip must carry data-quasar-drag");
     assert.ok(dragMarker.types.includes("text/plain"), "the dragstart helper must set a payload for Firefox");
 
+    // Firefox starts a drag only when dragstart carries data. Drag a column heading and a row grip with the
+    // mouse in the engines that run HTML5 drag, so the real drop path is exercised, not only the marker.
+    const dragGrid = page.getByTestId("drag-grid");
+    await dragGrid.waitFor();
+    await dragGrid.scrollIntoViewIfNeeded();
+    const engine = page.context().browser().browserType().name();
+    if (engine === "chromium" || engine === "firefox") {
+        if (process.env.QUASAR_A5_DEBUG === "1") {
+            await page.evaluate(() => {
+                window.__a5Drag = [];
+                for (const type of ["dragstart", "dragover", "drop", "dragend"])
+                    document.addEventListener(type, event =>
+                        window.__a5Drag.push(type + ":" + (event.target?.className || event.target?.tagName)), true);
+            });
+        }
+        const stateHeading = dragGrid.locator("thead th", { hasText: "State" }).first();
+        await dragGrid.locator("thead .quasar-table-grip").first().dragTo(stateHeading);
+        try {
+            await page.waitForFunction(() => {
+                const grid = document.querySelector('[data-testid="drag-grid"]');
+                const order = [...(grid?.querySelectorAll("thead th") ?? [])]
+                    .map(cell => cell.textContent.trim())
+                    .filter(text => ["Name", "Players", "State"].includes(text));
+                return order.join(",") === "Players,State,Name";
+            });
+        } catch (error) {
+            if (process.env.QUASAR_A5_DEBUG === "1") {
+                console.log("A5 drag debug", JSON.stringify(await page.evaluate(() => ({
+                    events: window.__a5Drag,
+                    order: [...document.querySelectorAll('[data-testid="drag-grid"] thead th')]
+                        .map(cell => cell.textContent.trim()),
+                    grips: [...document.querySelectorAll('[data-testid="drag-grid"] thead .quasar-table-grip')]
+                        .map(grip => ({draggable: grip.draggable, marker: grip.hasAttribute("data-quasar-drag")}))
+                }))));
+            }
+            throw error;
+        }
+
+        await dragGrid.locator("tbody tr.quasar-table-row").first().locator(".quasar-table-grip")
+            .dragTo(dragGrid.locator("tbody tr.quasar-table-row").nth(1));
+        await dragGrid.locator("tbody tr.quasar-table-row").first().getByText("Bravo", { exact: true }).waitFor();
+    }
+
+    // A group row's colspan follows the priority-hidden columns at a narrow width.
+    const groupedRows = page.getByTestId("grouped-rows-priority");
+    await groupedRows.waitFor();
+    await page.setViewportSize({ width: 390, height: 900 });
+    await page.waitForFunction(() => {
+        const table = document.querySelector('[data-testid="grouped-rows-priority"] table.quasar-table');
+        const row = table?.querySelector("tbody tr.quasar-table-row");
+        const group = table?.querySelector("tbody tr.quasar-table-group [data-quasar-span]");
+        if (!row || !group)
+            return false;
+        const visible = [...row.children].filter(cell => cell.getClientRects().length > 0).length;
+        return visible > 0 && Number(group.getAttribute("colspan")) === visible;
+    });
+    const visibleCells = await groupedRows.locator("tbody tr.quasar-table-row").first().locator("td")
+        .evaluateAll(cells => cells.filter(cell => cell.getClientRects().length > 0).length);
+    assert.equal(visibleCells, 1, "the Priority 3 column must be hidden at 390 px");
+    assert.equal(await groupedRows.locator("tbody tr.quasar-table-row").first().locator("td.quasar-table-p3").first().isVisible(),
+        false, "the Priority 3 cell must be hidden at 390 px");
+    assert.equal(await groupedRows.locator("tbody tr.quasar-table-group [data-quasar-span]").first().getAttribute("colspan"),
+        String(visibleCells), "a group row must span only the visible columns");
+    await page.setViewportSize({ width: 1440, height: 900 });
+
     if (process.env.QUASAR_SHOTS) {
         const engine = page.context().browser().browserType().name();
         const shot = (width) => path.join(process.env.QUASAR_SHOTS,
@@ -434,6 +547,20 @@ async function checkUiKit(page, prefix) {
     await waitForTooltip(dialogTooltip, true);
     await page.mouse.move(0, 0);
 
+    // Escape inside an inline row edit ends the edit, not the dialog. The second Escape closes the dialog.
+    await dialog.getByTestId("dialog-edit-first").click();
+    const editInput = dialog.getByTestId("dialog-edit-name");
+    await editInput.waitFor();
+    await editInput.click();
+    await page.keyboard.press("Escape");
+    await editInput.waitFor({ state: "detached" });
+    assert.ok(await dialog.isVisible(), "the dialog must stay open after ending an inline edit");
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+
+    // The footer Close button still closes through the dialog contract.
+    await page.getByRole("button", { name: "Open kit dialog" }).click();
+    await dialog.waitFor({ state: "visible" });
     await dialog.getByRole("button", { name: "Close" }).click();
     await dialog.waitFor({ state: "hidden" });
     console.log("UI kit checks passed at " + prefix);

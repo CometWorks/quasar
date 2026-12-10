@@ -167,6 +167,58 @@ public sealed class QuasarFormSubmitTests
     }
 
     [Fact]
+    public async Task RemovingTheFormRuleClearsItsError()
+    {
+        await using var context = new BunitContext();
+        context.JSInterop.Mode = JSRuntimeMode.Loose;
+        QuasarFormValidator rule = _ => ValueTask.FromResult<QuasarValidationResult>("The end must come after the start.");
+        using var cut = context.Render<QuasarForm>(parameters => parameters
+            .Add(p => p.Validation, rule)
+            .Add(p => p.OnSubmit, EventCallback.Factory.Create(this, () => { }))
+            .Add(p => p.OnInvalidSubmit, EventCallback.Factory.Create(this, () => { }))
+            .Add(p => p.ChildContent, Field(required: false, value: "start")));
+
+        await cut.Find("form").TriggerEventAsync("onsubmit", EventArgs.Empty);
+        await cut.WaitForAssertionAsync(() =>
+        {
+            Assert.Equal("The end must come after the start.", cut.Find(".quasar-form-errors").TextContent.Trim());
+            Assert.False(cut.Instance.IsValid);
+        });
+
+        cut.Render(parameters => parameters.Add(p => p.Validation, (QuasarFormValidator?)null));
+
+        await cut.WaitForAssertionAsync(() =>
+        {
+            Assert.Empty(cut.FindAll(".quasar-form-errors"));
+            Assert.True(cut.Instance.IsValid);
+        });
+    }
+
+    [Fact]
+    public async Task DisposingAFormWithAThrowingCancellationCallbackDoesNotThrow()
+    {
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        QuasarFormValidator rule = async token =>
+        {
+            token.Register(() => throw new InvalidOperationException("callback"));
+            started.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            return QuasarValidationResult.Valid;
+        };
+
+        var context = new BunitContext();
+        context.JSInterop.Mode = JSRuntimeMode.Loose;
+        var cut = context.Render<QuasarForm>(parameters => parameters
+            .Add(p => p.Validation, rule)
+            .Add(p => p.ChildContent, Field(required: false, value: "x")));
+        _ = cut.InvokeAsync(() => cut.Instance.ValidateAsync());
+        await cut.WaitForAssertionAsync(() => Assert.True(started.Task.IsCompleted));
+
+        Assert.Null(Record.Exception(() => cut.Dispose()));
+        await context.DisposeAsync();
+    }
+
+    [Fact]
     public async Task AFormLevelWarningDoesNotBlockTheSubmit()
     {
         var submitted = 0;

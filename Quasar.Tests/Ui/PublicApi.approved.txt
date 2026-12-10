@@ -81,6 +81,9 @@ enum Quasar.Ui.Components.QuasarColumnPin
 class Quasar.Ui.Components.QuasarCompareTable`1<T> : Quasar.Ui.Components.QuasarDataGrid<T>
   [Parameter] System.Boolean HighlightDifferences { get; set; }
   [Parameter] System.String DifferentLabel { get; set; }
+  [Parameter] System.String RecordMoveEarlierLabel { get; set; }
+  [Parameter] System.String RecordMoveHint { get; set; }
+  [Parameter] System.String RecordMoveLaterLabel { get; set; }
   new()
   protected override System.Threading.Tasks.Task OnAfterRenderAsync(System.Boolean firstRender)
   protected override System.Threading.Tasks.Task OnParametersSetAsync()
@@ -652,6 +655,7 @@ class Quasar.Ui.Components.QuasarSubmenu : Microsoft.AspNetCore.Components.Compo
   [Parameter] System.String MenuClass { get; set; }
   [Parameter] [EditorRequired] System.String Label { get; set; }
   new()
+  protected override System.Void OnParametersSet()
 class Quasar.Ui.Components.QuasarSwitch : Quasar.Ui.Components.QuasarFieldBase<System.Boolean>
   [Parameter] Quasar.Ui.QuasarLabelPlacement LabelPlacement { get; set; }
   [Parameter] System.Boolean FullWidth { get; set; }
@@ -806,6 +810,7 @@ class Quasar.Ui.Components.QuasarTableColumn`1<T> : Microsoft.AspNetCore.Compone
   [Parameter] System.String MoveHint { get; set; }
   [Parameter] System.String ResizeHint { get; set; }
   [Parameter] System.String ResizeLabel { get; set; }
+  [Parameter] System.String SharedFilterLabel { get; set; }
   [Parameter] System.String SortHint { get; set; }
   [Parameter] System.String SortKey { get; set; }
   [Parameter] System.String SortShiftHint { get; set; }

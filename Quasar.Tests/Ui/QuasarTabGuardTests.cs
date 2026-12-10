@@ -326,7 +326,7 @@ public sealed class QuasarTabGuardTests
     [Fact]
     public async Task AUserSelectionWinsOverAnOutstandingActiveIndex()
     {
-        using var context = new QuasarUiTestContext();
+        await using var context = new QuasarUiTestContext();
         QuasarTabItem[] two =
         [
             new("a", "A", Text("A")),
@@ -348,7 +348,7 @@ public sealed class QuasarTabGuardTests
     [Fact]
     public async Task ClickingATabRaisesTheCurrentIndex()
     {
-        using var context = new QuasarUiTestContext();
+        await using var context = new QuasarUiTestContext();
         var indexes = new List<int>();
         QuasarTabItem[] tabs = [new("a", "A", Text("A")), new("b", "B", Text("B"))];
         using var cut = context.Render<QuasarTabs>(p => p

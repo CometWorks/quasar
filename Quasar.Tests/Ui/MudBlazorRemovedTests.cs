@@ -48,14 +48,17 @@ public sealed partial class MudBlazorRemovedTests
     }
 
     [Fact]
-    public void ProjectsAndReleaseScriptsDoNotReferenceMudBlazor()
+    public async Task ProjectsAndReleaseScriptsDoNotReferenceMudBlazor()
     {
         var root = FindRepositoryRoot();
-        var offenders = SourceFiles(root, ".csproj", ".props", ".targets", ".sh", ".ps1")
-            .Where(file => CompatibilityPlaceholderPattern.Replace(File.ReadAllText(file), string.Empty)
+        var offenders = new List<string>();
+        foreach (var file in SourceFiles(root, ".csproj", ".props", ".targets", ".sh", ".ps1"))
+        {
+            var text = await File.ReadAllTextAsync(file);
+            if (CompatibilityPlaceholderPattern.Replace(text, string.Empty)
                 .Contains("MudBlazor", StringComparison.OrdinalIgnoreCase))
-            .Select(file => Path.GetRelativePath(root, file))
-            .ToList();
+                offenders.Add(Path.GetRelativePath(root, file));
+        }
 
         Assert.Empty(offenders);
     }
@@ -164,7 +167,7 @@ public sealed partial class MudBlazorRemovedTests
     private static partial Regex UtilityClassPattern { get; }
 
     // The empty files installed versions still require in update packages (QuasarWebReleaseLayout).
-    [GeneratedRegex(@"wwwroot/_content/MudBlazor/MudBlazor\.min\.(?:css|js)")]
+    [GeneratedRegex(@"wwwroot/_content/MudBlazor/MudBlazor\.min\.(?:css|js)", RegexOptions.None, 1000)]
     private static partial Regex CompatibilityPlaceholderPattern { get; }
 
     // .mud-* selectors and --mud-* variables in stylesheets and scripts.

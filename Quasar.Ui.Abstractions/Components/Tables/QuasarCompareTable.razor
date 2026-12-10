@@ -72,8 +72,10 @@
     /// <inheritdoc />
     internal override bool Sideways => true;
 
-    // Whether a field differs is worked out once for the rows taken, not at every scroll step.
-    private readonly Dictionary<QuasarTableColumnInfo<T>, bool> _differs = [];
+    // The cache is only read during this render; a changed delegate reference misses it, but never triggers a render.
+    // A stable delegate is trusted to be pure for the applied data: a page that changes the state it captures must
+    // pass a new delegate or reload the table, or the shading describes the previous values.
+    private readonly Dictionary<QuasarTableColumnInfo<T>, (Func<T, string?> Text, bool Differs)> _differs = [];
 
     internal override void OnDataApplied()
     {
@@ -86,10 +88,12 @@
         if (!HighlightDifferences || _items.Count < 2 || column.Text is not { } text)
             return false;
 
-        if (_differs.TryGetValue(column, out var known))
-            return known;
+        if (_differs.TryGetValue(column, out var known) && ReferenceEquals(known.Text, text))
+            return known.Differs;
 
-        return _differs[column] = ComputeDiffers(text);
+        var differs = ComputeDiffers(text);
+        _differs[column] = (text, differs);
+        return differs;
     }
 
     private bool ComputeDiffers(Func<T, string?> text)
@@ -190,8 +194,8 @@
             var title = RecordTitle(item);
             _recordTitles[offset] = title;
             _recordSelectLabels[offset] = SelectionMode == QuasarTableSelectionMode.None ? null : $"{SelectRowLabel} {title}";
-            _recordMoveUp[offset] = RowReorderShown ? MoveUpText(title) : null;
-            _recordMoveDown[offset] = RowReorderShown ? MoveDownText(title) : null;
+            _recordMoveUp[offset] = RowReorderShown ? (RecordMoveEarlierLabel ?? "Move {0} earlier").Replace("{0}", title, StringComparison.Ordinal) : null;
+            _recordMoveDown[offset] = RowReorderShown ? (RecordMoveLaterLabel ?? "Move {0} later").Replace("{0}", title, StringComparison.Ordinal) : null;
         }
     }
 
@@ -270,7 +274,7 @@
                         @if (RowReorderShown)
                         {
                             <span class="quasar-table-grip" draggable="@(CanMoveRows ? "true" : "false")" data-quasar-drag="true" aria-hidden="true"
-                                  title="@(CanMoveRows ? RowMoveHint : RowReorderBlockedLabel)"
+                                  title="@(CanMoveRows ? RecordMoveHint ?? "Drag to move this record, or use the buttons" : RowReorderBlockedLabel)"
                                   @ondragstart="RowDragStartHandler(index, item, _recordKeys[index - FirstRecord])" @ondragend="RowDragEndHandler"><QuasarIcon Icon="@QuasarIcons.DragIndicator" /></span>
                             <button type="button" id="@RowButtonId(position, "up")" class="quasar-icon-button quasar-table-move"
                                     title="@(CanMoveRows ? _recordMoveUp[offset] : RowReorderBlockedLabel)"

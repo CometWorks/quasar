@@ -1261,9 +1261,24 @@ document.addEventListener("dragstart", event => {
     // Attribute changes cover ShowOnClick turned on or off, Visible (the is-open and is-off classes, and aria-expanded that
     // Blazor writes back), and a wrapped control that becomes disabled or hidden. Writes here only happen when a value
     // changes, so the observer does not wake itself.
+    const refreshWithin = (node) => {
+        if (!(node instanceof Element))
+            return;
+        if (node.matches(anyTip))
+            refresh(node);
+        else
+            for (const tip of node.querySelectorAll(anyTip))
+                refresh(tip);
+    };
+
     const startAdopting = () => {
         for (const tip of document.querySelectorAll(anyTip))
             refresh(tip);
+
+        // A tip inside a closed disclosure, tab or popover is hidden when it is first seen; opening the ancestor
+        // must let it adopt the control and describe it then, not only on the next Blazor render.
+        document.addEventListener('toggle', event => refreshWithin(event.target), true);
+        document.addEventListener('beforetoggle', event => refreshWithin(event.target), true);
 
         new MutationObserver((mutations) => {
             const found = new Set();
@@ -1297,6 +1312,11 @@ document.addEventListener("dragstart", event => {
                 const tip = target.closest(anyTip);
                 if (tip)
                     found.add(tip);
+                else if (['hidden', 'inert', 'open', 'class', 'style'].includes(mutation.attributeName)
+                    && target.querySelector(anyTip) !== null) {
+                    for (const inside of target.querySelectorAll(anyTip))
+                        found.add(inside);
+                }
             }
 
             pruneOpened();
@@ -1311,7 +1331,7 @@ document.addEventListener("dragstart", event => {
             attributes: true,
             // aria-describedby too: Blazor writing a control's own description would drop the tip's id, which adopt restores
             // (it writes only when the id is missing, so its own write does not start another round).
-            attributeFilter: ['data-quasar-tip-click', 'class', 'aria-expanded', 'aria-describedby', 'disabled', 'hidden', 'inert'],
+            attributeFilter: ['data-quasar-tip-click', 'class', 'aria-expanded', 'aria-describedby', 'disabled', 'hidden', 'inert', 'open', 'style'],
         });
     };
 
@@ -2130,22 +2150,27 @@ document.addEventListener("dragstart", event => {
 
     // Keeps a spanning row's colspan equal to the columns actually visible. Priority hiding is a CSS media query, so the
     // component's colspan (which cannot know the viewport) is narrowed here after each render and on every resize.
-    const syncSpans = (table) => {
-        const reference = table.querySelector("tbody tr:not(.quasar-table-group):not(.quasar-table-detail):not(.quasar-window-spacer):not(.quasar-table-placeholder)");
-        if (!reference)
-            return;
-
-        let visible = 0;
-        for (const cell of reference.children) {
+    const visibleCells = (row) => {
+        let count = 0;
+        for (const cell of row.children) {
             if ((cell.tagName === "TD" || cell.tagName === "TH") && !cell.hidden && cell.getClientRects().length > 0)
-                visible++;
+                count++;
         }
 
+        return count;
+    };
+
+    const syncSpans = (table) => {
+        // A normal row gives the body layout. With only an edit row drawn, the heading row is the same
+        // one-cell-per-column reference; the old Razor colspan would otherwise count priority-hidden columns.
+        const reference = table.querySelector("tbody tr:not(.quasar-table-group):not(.quasar-table-detail):not(.quasar-window-spacer):not(.quasar-table-placeholder):not([data-quasar-editing])");
+        const heading = table.querySelector("thead tr:last-child");
+        const visible = reference ? visibleCells(reference) : heading ? visibleCells(heading) : 0;
         if (visible === 0)
             return;
 
         table.querySelectorAll("[data-quasar-span]").forEach((cell) => {
-            if (cell.colSpan !== visible)
+            if (cell.closest("table") === table && cell.colSpan !== visible)
                 cell.colSpan = visible;
         });
     };

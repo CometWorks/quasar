@@ -1,4 +1,5 @@
 @namespace Quasar.Ui.Components
+@inject IServiceProvider QuasarServices
 
 @* The extra attributes come first, so the trigger's own attributes win over an extra with the same name. A style of theirs joins the anchor. *@
 <button @attributes="TriggerAttributes"
@@ -38,6 +39,19 @@
 
 @code {
     private readonly string _id = Guid.NewGuid().ToString("n");
+    private QuasarWarnings? _warnings;
+
+    private QuasarWarnings Warnings => _warnings ??= new QuasarWarnings(QuasarServices, GetType());
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        if (string.IsNullOrWhiteSpace(Label))
+        {
+            Warnings.Once("label",
+                "Quasar QuasarSubmenu: Label is blank. It is the accessible name of the item and its menu, so screen readers cannot name them.");
+        }
+    }
 
     // The name under which the submenu tells its items that it is disabled, so their own click check refuses too.
     internal const string DisabledCascadeName = "QuasarSubmenuDisabled";

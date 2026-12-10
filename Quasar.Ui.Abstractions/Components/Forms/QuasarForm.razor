@@ -97,6 +97,7 @@
     private IReadOnlyList<string> _formErrorsView = Array.Empty<string>();
     private bool _formHasError;
     private CancellationTokenSource? _ruleSource;
+    private QuasarFormValidator? _validationFor;
     private EditContext? _ownContext;
     private object? _modelOfContext;
     private bool _contextIsExplicit;
@@ -806,6 +807,30 @@
                 "Quasar QuasarForm: Model and EditContext are both set. EditContext is used and Model is ignored. Set one of them.");
         }
 
+        // A rule the page removed must not leave its messages behind, as in QuasarFieldBase. A merely replaced
+        // delegate is not run here; the page calls ValidateAsync for the new rule.
+        if (!ReferenceEquals(_validationFor, Validation))
+        {
+            var removed = _validationFor is not null && Validation is null;
+            _validationFor = Validation;
+            if (removed)
+            {
+                if (TakeRuleSource() is { } running)
+                {
+                    _ruleRuns++;
+                    _ = CancelRuleAsync(running);
+                }
+
+                if (_rule.HasMessages)
+                {
+                    _rule = default;
+                    RebuildFormMessages();
+                    _ = InvokeAsync(StateHasChanged);
+                    NotifyFieldChanged();
+                }
+            }
+        }
+
         if (EditContext is not null)
         {
             _ownContext = EditContext;
@@ -846,21 +871,31 @@
         _disposed = true;
 
         // Dispose cannot wait, so the cancel is the synchronous one: the running rule's token is cancelled when Dispose returns.
-        if (TakeRuleSource() is { } running)
+        try
         {
-            try
+            if (TakeRuleSource() is { } running)
             {
-                running.Cancel();
-            }
-            catch (ObjectDisposedException)
-            {
-                // The run has already finished and released its source.
+                try
+                {
+                    running.Cancel();
+                }
+                catch (ObjectDisposedException)
+                {
+                    // The run has already finished and released its source.
+                }
+                catch (AggregateException failure)
+                {
+                    // A rule's cancellation callback threw; disposal must still finish.
+                    Warnings.Error("dispose", $"Quasar {Warnings.Category}: a validation cancellation callback threw while the form was removed.", failure);
+                }
             }
         }
-
-        Scope?.Unregister(this);
-        if (_asNested is not null)
-            ParentForm?.UnregisterField(_asNested);
+        finally
+        {
+            Scope?.Unregister(this);
+            if (_asNested is not null)
+                ParentForm?.UnregisterField(_asNested);
+        }
     }
 
     /// <inheritdoc />

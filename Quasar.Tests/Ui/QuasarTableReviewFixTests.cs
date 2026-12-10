@@ -161,7 +161,7 @@ public sealed class QuasarTableReviewFixTests
     [Fact]
     public async Task ASavedPageSizeIsUsedWhileThePageStillAsksForTheRowsPerPageItWasChosenAgainst()
     {
-        using var context = new BunitContext();
+        await using var context = new BunitContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         using var readCall = context.JSInterop.Setup<string?>("quasarUi.readLocal", _ => true).SetResult("{\"size\":25,\"rows\":10}");
         using var cut = Render<QuasarDataGrid<Row>>(context, Make(40), p => p

@@ -76,7 +76,7 @@ public sealed class QuasarFix5P3NavigationTests
 
         var style = cut.Find("button[popovertarget]").GetAttribute("style");
         Assert.NotNull(style);
-        Assert.Matches(@"^color:red;anchor-name:--quasar-menu-[0-9a-f]+$", style);
+        Assert.Matches("^color:red;anchor-name:--quasar-menu-[0-9a-f]+$", style);
     }
 
     [Fact]
@@ -172,14 +172,14 @@ public sealed class QuasarFix5P3NavigationTests
             .AddUnmatched("style", "color:red"));
 
         var trigger = cut.Find("button[data-quasar-submenu]");
-        Assert.Matches(@"^color:red;anchor-name:--quasar-submenu-[0-9a-f]+$", trigger.GetAttribute("style"));
+        Assert.Matches("^color:red;anchor-name:--quasar-submenu-[0-9a-f]+$", trigger.GetAttribute("style"));
         Assert.StartsWith("position-anchor:--quasar-submenu-", cut.Find("div[popover]").GetAttribute("style"), StringComparison.Ordinal);
 
         cut.Render(p => p
             .Add(x => x.Label, "More")
             .AddUnmatched("style", "color:blue"));
 
-        Assert.Matches(@"^color:blue;anchor-name:--quasar-submenu-[0-9a-f]+$", cut.Find("button[data-quasar-submenu]").GetAttribute("style"));
+        Assert.Matches("^color:blue;anchor-name:--quasar-submenu-[0-9a-f]+$", cut.Find("button[data-quasar-submenu]").GetAttribute("style"));
 
         ReadAgainGivesTheSameObject(cut.Instance, "TriggerStyle");
         ReadAgainGivesTheSameObject(cut.Instance, "PanelStyle");

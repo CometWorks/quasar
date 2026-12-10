@@ -946,6 +946,11 @@ public abstract class QuasarFieldBase<T> : QuasarStyledComponent, IQuasarField, 
             {
                 // The run has already finished and released its source.
             }
+            catch (AggregateException failure)
+            {
+                // A rule's cancellation callback threw; disposal must still finish.
+                Warnings.Error("dispose", $"Quasar {Warnings.Category} '{QuasarWarnings.Clean(FieldId)}': a validation cancellation callback threw while the field was removed.", failure);
+            }
         }
 
         Form?.UnregisterField(this);

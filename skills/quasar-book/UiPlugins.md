@@ -338,6 +338,7 @@ The dashboard's native controls ship in `Quasar.Ui.Abstractions.dll`, so a brows
 - `README.md`
 - `Dockerfile`
 - `Docs/QuasarPluginSystem.md`
+- `Docs/PARITY-REPORT.md`
 - `Docs/Configuration.md`
 - `Docs/Docker.md`
 - `Quasar/Program.cs`

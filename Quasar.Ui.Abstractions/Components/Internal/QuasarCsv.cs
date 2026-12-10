@@ -134,8 +134,15 @@ internal static class QuasarCsv
             || stem.Equals("AUX", StringComparison.OrdinalIgnoreCase) || stem.Equals("NUL", StringComparison.OrdinalIgnoreCase)))
             return true;
 
-        return stem.Length is 4 && stem[3] is >= '1' and <= '9'
-            && (stem.StartsWith("COM", StringComparison.OrdinalIgnoreCase) || stem.StartsWith("LPT", StringComparison.OrdinalIgnoreCase));
+        // Console aliases are device names too, with or without an extension.
+        if (stem.Equals("CONIN$", StringComparison.OrdinalIgnoreCase) || stem.Equals("CONOUT$", StringComparison.OrdinalIgnoreCase)
+            || stem.Equals("CLOCK$", StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        // Windows treats the superscript digits in COM¹ and LPT² as 1 and 2.
+        var normalized = stem.Replace('¹', '1').Replace('²', '2').Replace('³', '3');
+        return normalized.Length is 4 && normalized[3] is >= '1' and <= '9'
+            && (normalized.StartsWith("COM", StringComparison.OrdinalIgnoreCase) || normalized.StartsWith("LPT", StringComparison.OrdinalIgnoreCase));
     }
 
     // Control characters, line and paragraph separators, invisible format characters and the characters Windows refuses.
