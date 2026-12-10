@@ -603,6 +603,13 @@ EOF
         install -d -m 0755 "$scope_dir"
     fi
     unit_metadata="$(systemd_value "$metadata_path")"
+    # SE-2302: Quasar's temp folder and .NET's single-file extraction, on disk. /tmp can be tmpfs, and world
+    # imports, restores and cluster prepares stage gigabytes there.
+    local temporary
+    for temporary in "$INSTALL_DIR/tmp" "$INSTALL_DIR/.net"; do
+        install -d -m 0700 "$temporary"
+        if [[ "$INSTALL_MODE" == "system" ]]; then chown "$RUN_USER:$RUN_GROUP" "$temporary"; fi
+    done
     local user_flag=()
     if [[ "$INSTALL_MODE" == "user" ]]; then user_flag=(--user-service); fi
     "$INSTALL_DIR/Updater/Quasar.Updater" configure --install-dir "$INSTALL_DIR" --data-dir "$INSTALL_DIR" \
@@ -636,6 +643,8 @@ TimeoutStopSec=120
 Environment="QUASAR_INSTALL_DIR=$unit_install"
 Environment="QUASAR_HOST_STOP_UNIT=$scope_dir/$CLUSTERS_UNIT"
 Environment="QUASAR_CONSOLE_LOGGING=true"
+Environment="TMPDIR=$unit_install/tmp"
+Environment="DOTNET_BUNDLE_EXTRACT_BASE_DIR=$unit_install/.net"
 StandardOutput=journal
 StandardError=journal
 
