@@ -78,11 +78,13 @@ public sealed class ClusterSetupTests
     {
         // Steam 27016 next to Direct Transport 27116 (#1242): the nodes moved from P+100 to P+1100.
         Assert.Equal(28116, ClusterSetupService.NodePortBase(27016));
-        // P+200 to P+215: one Registry port per region relay of a multi-region cluster (SE-2198).
-        Assert.Equal(new[] { (27016, 27032), (27216, 27231), (28116, 28280) }, ClusterSetupService.ReservedPorts(27016));
+        // P+200 to P+215: one Registry port per region relay of a multi-region cluster (SE-2198). P+216: the shared
+        // storage service of a deployment with several Hosts (SE-2296).
+        Assert.Equal(new[] { (27016, 27032), (27216, 27232), (28116, 28280) }, ClusterSetupService.ReservedPorts(27016));
+        Assert.Equal(27232, ClusterConversionService.StoragePort(27032));
         Assert.False(ClusterSetupService.IsReserved(27016, 27116));
-        Assert.False(ClusterSetupService.IsReserved(27016, 27232));
-        foreach (int port in new[] { 27016, 27032, 27216, 27231, 28116, 28180, 28216, 28280 })
+        Assert.False(ClusterSetupService.IsReserved(27016, 27233));
+        foreach (int port in new[] { 27016, 27032, 27216, 27231, 27232, 28116, 28180, 28216, 28280 })
             Assert.True(ClusterSetupService.IsReserved(27016, port));
         Assert.False(ClusterSetupService.IsReserved(27016, 28281));
         // The highest player port still gets its whole node range below 65536.
@@ -120,7 +122,10 @@ public sealed class ClusterSetupTests
             Assert.DoesNotContain(27116, ports);
             Assert.Equal("0.0.0.0:27016", spec.RootElement.GetProperty("steamListen").GetString());
             Assert.Equal("/runs/two", spec.RootElement.GetProperty("hosts")[1].GetProperty("runRoot").GetString());
-            Assert.False(spec.RootElement.TryGetProperty("sharedStorageRoot", out _));
+            // SE-2296: two Hosts share plugin data through the storage service on the Gateway host, on a reserved port.
+            Assert.Equal("/runs/one/plugin-shared", spec.RootElement.GetProperty("sharedStorageRoot").GetString());
+            Assert.Equal("10.1.0.1:27232", spec.RootElement.GetProperty("storageListen").GetString());
+            Assert.True(ClusterSetupService.IsReserved(27016, 27232));
             Assert.Equal(("Demo", "", ""), (spec.RootElement.GetProperty("worldName").GetString(),
                 spec.RootElement.GetProperty("messageOfTheDay").GetString(), spec.RootElement.GetProperty("messageOfTheDayUrl").GetString()));
             // SE-755: the players' world name and the profile's MOTD; worldId stays the cluster id.

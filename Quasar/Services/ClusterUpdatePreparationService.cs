@@ -924,7 +924,7 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
                     InstallationDirectory = remote.Directory, ConfigurationDirectory = remote.ConfigurationDirectory });
             }
             var specification = JsonNode.Parse(previous.SpecificationJson)!.AsObject();
-            ClusterConversionService.AddLocalSharedStorage(specification);
+            ClusterConversionService.AddSharedStorage(specification);
             var request = previous with { InputsSha256 = hash, SpecificationJson = specification.ToJsonString(Json),
                 Hosts = preparationHosts.ToArray() };
             if (catalog.GetCluster(clusterId)?.PackageSelection != cluster.PackageSelection

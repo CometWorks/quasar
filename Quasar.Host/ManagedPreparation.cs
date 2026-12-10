@@ -49,6 +49,11 @@ internal static class ManagedPreparation
             var bundle = ExecutionBundle.Load(manifest, hash);
             if (bundle.Manifest.ClusterId != request.ClusterId || bundle.Manifest.HostId != hostId)
                 throw new InvalidDataException("Prepared deployment identity mismatch.");
+            // SE-2296: a release older than the storage service ignores storageListen and would give every Host's nodes
+            // a shared directory of their own.
+            if (bundle.Manifest.Storage is null && document.RootElement.TryGetProperty("storageListen", out _)
+                && document.RootElement.GetProperty("gatewayHost").GetString() == hostId)
+                throw new InvalidDataException("This cluster release has no shared storage service, which a deployment with several Hosts needs. Select a cluster release that has it.");
             using (var content = await ClusterContentStore.OpenAsync(Path.GetDirectoryName(request.ConfigurationDirectory)!, token))
                 foreach (var (relative, pin) in await ClusterDeploymentFiles.InspectAsync(request.ConfigurationDirectory, token))
                     await content.AdoptAsync(Path.Combine(request.ConfigurationDirectory, relative), pin, token);

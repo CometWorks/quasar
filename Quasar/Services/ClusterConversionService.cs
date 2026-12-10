@@ -551,23 +551,53 @@ public sealed class ClusterConversionService(ClusterCatalog clusters, DedicatedS
         ClusterTestFrontend? testFrontend = null)
     {
         var specification = JsonNode.Parse(await ProductionSpecificationAsync(cluster, source, profile, snapshot, request, world, paths, token))!.AsObject();
-        AddLocalSharedStorage(specification);
+        AddSharedStorage(specification);
         (testFrontend ?? ClusterTestFrontend.FromEnvironment()).Apply(specification);
         return specification.ToJsonString(Json);
     }
 
-    // One Host already has a durable runtime root shared by all its nodes and included in Host snapshots.
-    // Different Hosts need an operator-provided shared filesystem; a matching path alone proves nothing.
-    internal static void AddLocalSharedStorage(JsonObject specification)
+    /// <summary>Where plugins keep the data all nodes share (PluginSdk shared storage). One Host: a directory under its
+    /// runtime root, which every node there reads as files. Several Hosts (SE-2296): the same directory on the Gateway
+    /// host, served to every node by the cluster's storage service on <c>storageListen</c>, which the Gateway host's
+    /// Quasar.Host runs. A specification that already names a <c>sharedStorageRoot</c> for several Hosts is an
+    /// operator's shared mount and stays as it is.</summary>
+    internal static void AddSharedStorage(JsonObject specification)
     {
-        if (specification["sharedStorageRoot"] is not null || specification["hosts"] is not JsonArray { Count: 1 } hosts)
+        if (specification["hosts"] is not JsonArray { Count: > 0 } hosts)
             return;
-        string root = hosts[0]?["runRoot"]?.GetValue<string>()
+        JsonNode? host = hosts.Count == 1
+            ? hosts[0]
+            : hosts.FirstOrDefault(h => h?["id"]?.GetValue<string>() == specification["gatewayHost"]?.GetValue<string>());
+        string root = host?["runRoot"]?.GetValue<string>()
             ?? throw new InvalidDataException("The Host runtime root is missing from the deployment specification.");
         if (!root.StartsWith('/') || root.Length <= 1)
             throw new InvalidDataException("The Host runtime root must be an absolute Linux path.");
-        specification["sharedStorageRoot"] = root.TrimEnd('/') + "/plugin-shared";
+        string own = root.TrimEnd('/') + "/plugin-shared";
+        // The Gateway host's cluster address is the one its nodes listen on; the World Authority is always there.
+        string? backend = specification["nodes"]?.AsArray().OfType<JsonObject>()
+            .FirstOrDefault(n => n["host"]?.GetValue<string>() == host!["id"]?.GetValue<string>())?["backend"]?.GetValue<string>();
+        string? listen = backend is null || specification["gatewayControl"]?.GetValue<string>() is not { } control ? null
+            : new IPEndPoint(IPEndPoint.Parse(backend).Address, StoragePort(IPEndPoint.Parse(control).Port)).ToString();
+        if (hosts.Count == 1)
+        {
+            specification["sharedStorageRoot"] ??= own;
+            // Back to one Host: the service Quasar added for several Hosts is not needed any more.
+            if (listen is not null && specification["storageListen"]?.GetValue<string>() == listen)
+                specification.Remove("storageListen");
+            return;
+        }
+        if (specification["storageListen"] is not null)
+            return;
+        // Another directory is an operator's shared mount, which needs no service.
+        if (specification["sharedStorageRoot"]?.GetValue<string>() is { } given && given != own)
+            return;
+        specification["sharedStorageRoot"] = own;
+        specification["storageListen"] = listen ?? throw new InvalidDataException("The Gateway host has no node in the deployment specification.");
     }
+
+    /// <summary>The storage service's TCP port for a Registry admin (control) port: player port P + 216, right after the
+    /// region relays' P+200–P+215.</summary>
+    internal static int StoragePort(int controlPort) => controlPort + 200;
 
     /// <summary>The node slots of a deployment specification: each host's regular nodes and hot spares, and the World
     /// Authority on the Gateway host, with their backend and control endpoints.</summary>
