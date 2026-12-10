@@ -196,6 +196,7 @@ internal static class Program
             snapshots.Recover();
             deployments.Recover();
             DeploymentActivation.SweepStaging(config.StateDirectory);
+            ManagedPreparation.SweepTemporary(Path.GetTempPath(), DateTime.UtcNow);
             snapshots.CollectArchives(HostCommandServer.OrphanArchiveAge);
             if (config.Command is not null)
             {

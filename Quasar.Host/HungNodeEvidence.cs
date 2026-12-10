@@ -298,6 +298,30 @@ internal static class HungNodeEvidence
         }
     }
 
+    /// <summary>
+    /// Where the runtime of <paramref name="pid"/> put its diagnostics socket: its own TMPDIR, read from
+    /// /proc. SE-2302 moved the Host's TMPDIR from /tmp to disk, so a node that outlived a Host restart still has
+    /// it in the old place. Then the Host's TMPDIR, then /tmp.
+    /// </summary>
+    internal static IEnumerable<string> DiagnosticsDirectories(int pid)
+    {
+        string? own = null;
+        try
+        {
+            own = File.ReadAllText($"/proc/{pid}/environ")
+                .Split('\0')
+                .Where(entry => entry.StartsWith("TMPDIR=", StringComparison.Ordinal))
+                .Select(entry => entry["TMPDIR=".Length..])
+                .FirstOrDefault(value => value.Length > 0);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        { }
+        return new[] { own, Path.GetTempPath(), "/tmp" }
+            .OfType<string>()
+            .Select(directory => Path.GetFullPath(directory).TrimEnd('/'))
+            .Distinct();
+    }
+
     /// <summary>The diagnostics IPC's GenerateCoreDump2 command. Returns why it failed, or null.</summary>
     private static async Task<string?> RequestFromRuntimeAsync(
         int pid,
@@ -313,8 +337,11 @@ internal static class HungNodeEvidence
             generateCoreDump2 = 2,
             serverCommandSet = 0xFF,
             serverOk = 0;
-        string? socketPath = Directory
-            .EnumerateFiles(Path.GetTempPath(), $"dotnet-diagnostic-{pid}-*-socket")
+        string? socketPath = DiagnosticsDirectories(pid)
+            .Where(Directory.Exists)
+            .SelectMany(directory =>
+                Directory.EnumerateFiles(directory, $"dotnet-diagnostic-{pid}-*-socket")
+            )
             .FirstOrDefault();
         if (socketPath is null)
             return "no diagnostics socket";
