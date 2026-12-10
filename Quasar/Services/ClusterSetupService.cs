@@ -424,7 +424,9 @@ public sealed class ClusterSetupService(ClusterCatalog catalog, ClusterHostCatal
             if (status.HostId != host.Id || string.IsNullOrWhiteSpace(status.ExecutorId) || status.Attachments is null)
                 throw new InvalidDataException($"Host executor '{host.Name}' does not match its enrollment or has no executor identity.");
             if (!status.GatewayStopFencing || (host.Id == request.GatewayHost || RunsSteamRelay(request, host.Id)) && !status.SteamClientLibrary
-                || RunsRelay(request, host.Id) && status.Relays is null)
+                || RunsRelay(request, host.Id) && status.Relays is null
+                // SE-2296: with several Hosts the Gateway host runs the shared storage service.
+                || host.Id == request.GatewayHost && selected.Length > 1 && status.Storages is null)
                 throw new InvalidOperationException($"Host executor '{host.Name}' lacks a required cluster capability. Update the Host executor (Quasar.Host) on that host machine, then resume setup.");
             var active = catalog.GetCluster(request.UniqueName)?.ActiveDeployment;
             var deployment = active?.Hosts.SingleOrDefault(h => h.HostId == host.Id)?.Deployment;

@@ -386,8 +386,8 @@ internal static partial class ClusterRegions
             .Address;
 
     /// <summary>The ports the cluster opens and who must reach them, for the operator's firewall: Quasar does not change
-    /// firewall rules. Public: each relay's Steam port. VPN only: the Registry's relay port on the Gateway host and the
-    /// node ports of every host.</summary>
+    /// firewall rules. Public: each relay's Steam port. VPN only: the Registry's relay port and the shared storage service's
+    /// port on the Gateway host, and the node ports of every host.</summary>
     internal static string[] FirewallRules(JsonObject spec, ClusterRegionPlan plan)
     {
         string gatewayHost = spec["gatewayHost"]!.GetValue<string>();
@@ -413,6 +413,19 @@ internal static partial class ClusterRegions
         if (ipc.Length != 0)
             rules.Add(
                 $"{gatewayHost}: allow TCP {(ipc.Length == 1 ? ipc[0] : $"{ipc[0]}–{ipc[^1]}")} from the region hosts over the VPN only (relay connections to the Registry)"
+            );
+        // SE-2296: the shared storage service on the Gateway host, which every other host's nodes connect to. A
+        // specification that is not complete yet (the setup check) gets the port Quasar will choose.
+        int? storage =
+            spec["storageListen"]?.GetValue<string>() is { } listen ? IPEndPoint.Parse(listen).Port
+            : plan.Hosts.Length > 1 && spec["sharedStorageRoot"] is null
+                ? ClusterConversionService.StoragePort(
+                    IPEndPoint.Parse(spec["gatewayControl"]!.GetValue<string>()).Port
+                )
+            : null;
+        if (storage is not null)
+            rules.Add(
+                $"{gatewayHost}: allow TCP {storage} from the other hosts over the VPN only (shared storage service for plugin data)"
             );
         foreach (var host in plan.Hosts)
         {
