@@ -36,6 +36,9 @@ class ServiceUnitConfig(unittest.TestCase):
                     self.assertEqual('journal', config['Service']['StandardOutput'])
                     self.assertEqual('journal', config['Service']['StandardError'])
                     self.assertEqual(1, result.stdout.count('Environment="QUASAR_CONSOLE_LOGGING=true"'))
+                    # SE-2302: temp and the single-file extraction on disk under the install, not in /tmp.
+                    self.assertEqual(1, result.stdout.count(f'Environment="TMPDIR={root}/tmp"'))
+                    self.assertEqual(1, result.stdout.count(f'Environment="DOTNET_BUNDLE_EXTRACT_BASE_DIR={root}/.net"'))
                     self.assertTrue(config['Service']['ExecStart'].endswith('serve --service'))
                 else:
                     self.assertNotIn('QUASAR_CONSOLE_LOGGING', result.stdout)
