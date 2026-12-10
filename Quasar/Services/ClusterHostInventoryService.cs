@@ -201,6 +201,13 @@ public sealed class ClusterHostInventoryService(ClusterCatalog catalog, ClusterU
                 throw new InvalidOperationException($"Host executor '{host.Name}' lacks a required cluster capability. Update the Host executor (Quasar.Host) on that host machine.");
         }
         if (removed.Length != 0) await RequireDrainedAsync(cluster, removed, token);
+        // SE-2296: several hosts share the plugins' storage through the service the main host runs beside the Gateway.
+        if (selection.Machines.Length > 1)
+        {
+            var main = cluster.ActiveDeployment!.Hosts.Single(h => h.HostId == gatewayHost);
+            if ((await hosts.GetStatusAsync(Target(cluster, main.CommandUrl, main.TokenEnvironmentVariable), token)).Data.Storages is null)
+                throw new InvalidOperationException($"The Host executor on the main host {gatewayHost} cannot run the cluster's shared storage service. Update Quasar.Host there first.");
+        }
         return (request, spec, added, removed);
     }
 

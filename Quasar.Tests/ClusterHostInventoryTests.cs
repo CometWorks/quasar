@@ -80,8 +80,9 @@ public sealed class ClusterHostInventoryTests
         Assert.Equal(7, Catalog("eu1-node-2"));
         Assert.Equal(4, Catalog("world-authority"));
         Assert.Equal(["10.8.0.1/32", "10.8.0.2/32"], spec["internalNetworks"]!.AsArray().Select(n => n!.GetValue<string>()));
-        // The one-host local shared root does not reach the new host.
-        Assert.Null(spec["sharedStorageRoot"]);
+        // SE-2296: the plugins' shared data stays on the main host, now served to every host by the storage service.
+        Assert.Equal("/run/eu1/plugin-shared", spec["sharedStorageRoot"]!.GetValue<string>());
+        Assert.Equal("10.8.0.1:28216", spec["storageListen"]!.GetValue<string>());
     }
 
     [Fact]

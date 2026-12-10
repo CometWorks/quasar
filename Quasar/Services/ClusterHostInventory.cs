@@ -51,16 +51,13 @@ internal static class ClusterHostInventory
     }
 
     /// <summary>Writes the new inventory into <paramref name="spec"/>: removes <paramref name="removed"/> with their slots and
-    /// addresses, adds <paramref name="added"/> with theirs. The local shared storage root of a one-host cluster does not
-    /// reach another host, so it goes once there are more.</summary>
+    /// addresses, adds <paramref name="added"/> with theirs, and lays out the shared storage for the new inventory.</summary>
     internal static void Apply(JsonObject spec, IReadOnlyList<AddedHost> added, IReadOnlyCollection<string> removed)
     {
         var hosts = spec["hosts"]!.AsArray();
         var nodes = spec["nodes"]!.AsArray();
         var networks = spec["internalNetworks"]!.AsArray();
         string gatewayHost = spec["gatewayHost"]!.GetValue<string>();
-        string? localShared = hosts.Count == 1 && hosts[0]?["runRoot"]?.GetValue<string>() is { } root
-            ? root.TrimEnd('/') + "/plugin-shared" : null;
         foreach (string host in removed)
         {
             if (host == gatewayHost) throw new InvalidDataException($"The main host {gatewayHost} cannot be removed.");
@@ -93,8 +90,9 @@ internal static class ClusterHostInventory
             .Max(n => n!["catalogSlot"]!.GetValue<int>());
         if (nodes.Any(n => n!["spare"]?.GetValue<bool>() == true && n["catalogSlot"]!.GetValue<int>() < lastServing))
             foreach (var spare in nodes.Where(n => n!["spare"]?.GetValue<bool>() == true).ToArray()) spare!["catalogSlot"] = ++catalogSlot;
-        if (hosts.Count > 1 && localShared is not null && spec["sharedStorageRoot"]?.GetValue<string>() == localShared)
-            spec.Remove("sharedStorageRoot");
+        // SE-2296: the shared storage follows the inventory. The Gateway host's directory stays, so the plugins keep their
+        // data, and a cluster on several hosts gets the storage service beside the Gateway.
+        ClusterConversionService.AddSharedStorage(spec);
     }
 
     internal static string[] Hosts(JsonObject spec) =>
