@@ -85,7 +85,10 @@ body { font-family: "DM Sans", system-ui, sans-serif; }
 }
 .quasar-topbar-identity, .quasar-topbar-actions { display: flex; align-items: center; gap: 8px; }
 .quasar-topbar-identity { min-width: 0; font-size: 11px; }
-.quasar-topbar-actions, .quasar-topbar-identity .quasar-icon-button { flex-shrink: 0; }
+.quasar-topbar-actions { min-width: 0; flex-shrink: 1; }
+.quasar-topbar-actions > * { flex-shrink: 0; }
+.quasar-topbar-identity .quasar-icon-button { flex-shrink: 0; }
+#quasar-sdk-route { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .quasar-inline-form { display: inline-flex; margin: 0; }
 .quasar-topbar-subtitle { opacity: .75; }
 .quasar-main { padding: 24px 28px 32px; min-width: 0; width: 100%; }
@@ -205,7 +208,7 @@ body { font-family: "DM Sans", system-ui, sans-serif; }
 /* Native notice: --quasar-notice-accent overrides the severity accent; when it
    is unset, the severity class supplies the accent. Variant sets the surface,
    and dense tightens spacing. Text mode removes the border and background. */
-.quasar-notice { --quasar-notice-severity: var(--quasar-palette-info); padding: 12px 15px; margin-bottom: 16px; border: 1px solid var(--quasar-palette-lines-default); border-left: 3px solid var(--quasar-notice-accent, var(--quasar-notice-severity)); border-radius: 4px; background: var(--quasar-palette-surface); font-size: 12px; }
+.quasar-notice { --quasar-notice-severity: var(--quasar-palette-info); padding: 12px 15px; margin-bottom: 16px; overflow-wrap: anywhere; border: 1px solid var(--quasar-palette-lines-default); border-left: 3px solid var(--quasar-notice-accent, var(--quasar-notice-severity)); border-radius: 4px; background: var(--quasar-palette-surface); font-size: 12px; }
 .quasar-notice-info { --quasar-notice-severity: var(--quasar-palette-info); }
 .quasar-notice-error { --quasar-notice-severity: var(--quasar-palette-error); }
 .quasar-notice-warning { --quasar-notice-severity: var(--quasar-palette-warning); }
@@ -240,7 +243,7 @@ body { font-family: "DM Sans", system-ui, sans-serif; }
 }
 @media (max-width: 600px) {
     .quasar-topbar, .quasar-main { padding: 14px; }
-    .quasar-topbar-identity > span { display: none; }
+    .quasar-topbar-identity > span, .quasar-user-name { display: none; }
     .quasar-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .quasar-metric:nth-child(2) { border-right: 0; }
     .quasar-metric:nth-child(-n+2) { border-bottom: 1px solid var(--quasar-palette-divider); }
@@ -1184,7 +1187,7 @@ html.quasar-dialog-open {
     color: var(--quasar-palette-text-secondary);
 }
 
-.quasar-input input:not([type="checkbox"], [type="radio"]),
+.quasar-input input:not([type="checkbox"], [type="radio"], [type="range"]),
 .quasar-input select {
     width: 100%;
     min-width: 0;
@@ -1460,7 +1463,7 @@ label.quasar-input-label {
 .quasar-checkbox { align-items: flex-start; }
 .quasar-checkbox input, .quasar-radio input { margin-top: 2px; }
 
-.quasar-switch { position: relative; padding-left: 44px; min-height: 22px; align-items: center; }
+.quasar-switch { position: relative; padding-inline-start: 44px; min-height: 22px; align-items: center; }
 .quasar-choice.quasar-switch input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 
 .quasar-switch-track {
@@ -2006,7 +2009,7 @@ path.quasar-lifecycle-edge-next { stroke: var(--quasar-palette-primary); stroke-
 
 .quasar-button .quasar-icon { width: 16px; height: 16px; }
 
-.quasar-notice { --quasar-notice-severity: var(--quasar-palette-info); padding: 12px 15px; margin-bottom: 16px; border: 1px solid var(--quasar-palette-lines-default); border-left: 3px solid var(--quasar-notice-accent, var(--quasar-notice-severity)); border-radius: 4px; background: var(--quasar-palette-surface); font-size: 12px; }
+.quasar-notice { --quasar-notice-severity: var(--quasar-palette-info); padding: 12px 15px; margin-bottom: 16px; overflow-wrap: anywhere; border: 1px solid var(--quasar-palette-lines-default); border-left: 3px solid var(--quasar-notice-accent, var(--quasar-notice-severity)); border-radius: 4px; background: var(--quasar-palette-surface); font-size: 12px; }
 
 .quasar-notice-info { --quasar-notice-severity: var(--quasar-palette-info); }
 
@@ -2145,8 +2148,6 @@ path.quasar-lifecycle-edge-next { stroke: var(--quasar-palette-primary); stroke-
 }
 
 .quasar-chip-close:hover { background: var(--quasar-palette-hover-background); color: var(--quasar-palette-hover-contrast-text); }
-
-.quasar-chip-text { min-width: 0; overflow-wrap: anywhere; }
 
 .quasar-variant-filled.quasar-chip {
     background: var(--quasar-control-color, var(--quasar-palette-primary));

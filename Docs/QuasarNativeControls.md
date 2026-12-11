@@ -336,9 +336,19 @@ cells still works: give the table a `RowTemplate` and use `QuasarTableCell` with
 - A filter box takes plain text or `=exact`, `!leave out`, `>10`, `<=5`. Set `ShowFilters`
   for every column with a `Property` or a `FilterBy`; a yes/no or enum property gets a list
   of values. The box and the CSV export match the text the cell shows unless `FilterBy` is
-  set. Filter text is limited to 200 characters and goes away with its column. With
-  `LoadData`, treat the filter text as untrusted: parameterize it in your query and re-check
-  permissions on the server.
+  set. Filter text is limited to 200 characters and goes away with its column, unless another
+  visible box can interpret it: a text box, or a picker that offers the value. A column that
+  takes over a key with the other kind of control (a picker replaced by a text box, or the
+  reverse, through an `@if` or a new `@key`) keeps a value a picker wrote only while a visible
+  picker offers it; a value a text box wrote stays while a visible box can interpret it. A
+  filter a picker cannot offer goes as well, including one from a saved view, before the first
+  load is sent. A key that two visible filter boxes share keeps a text-written filter as long as
+  one of them can interpret it; a picker-written filter needs a visible picker that offers it. A
+  picker on such a key shows the text it cannot offer as an option
+  (`SharedFilterLabel`, `{0} (text)` by default), so a filter another box wrote can be seen and
+  cleared, though the option does not keep it. With `LoadData`,
+  treat the filter text as untrusted: parameterize it in your query and re-check permissions on
+  the server.
 - `QuasarTableColumnGroup Title="Network"` puts a heading across some columns and gives a
   column with no property a distinct key ("Network > In"). Columns in different groups with
   the same title are separate columns.
@@ -408,8 +418,10 @@ A compare table takes the same columns and most of the grid parameters. Each rec
 column headed by `RowLabel`, each field is a row, and `HighlightDifferences` marks values
 that are not the same for every record. `Virtualize` windows the record columns and needs
 `Items`. `RowTemplate`, `DetailTemplate`, `EditTemplate`, `FooterContent`, `OnRowClick`,
-`OnRowMouseClick`, `Resizable`, `Pin`, `Priority` and `StateKey` have no meaning sideways;
-setting one writes a warning to the host's log and the page keeps working.
+`OnRowMouseClick`, `Resizable`, `Pin`, `Priority`, `StateKey`, `MoveRowUpLabel`,
+`MoveRowDownLabel`, `MoveHeaderLabel` and `RowMoveHint` have no meaning sideways; setting one
+writes a warning to the host's log and the page keeps working. Use `RecordMoveEarlierLabel`, `RecordMoveLaterLabel`
+and `RecordMoveHint` for the record moves. `CellText` is expected to be pure for the applied data: when the state it captures changes, pass a new delegate or reload the table so the difference shading matches the new values.
 
 ### Tables in a plugin
 

@@ -225,7 +225,8 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
 
     /// <summary>
     /// Server-side loader, called for the first page and again whenever the page, sort, a filter or
-    /// <see cref="RowsPerPage"/> changes, a hidden column drops its filter, or <see cref="ReloadAsync"/> is called. A grid that
+    /// <see cref="RowsPerPage"/> changes, a filter is dropped because no visible box keeps it, or <see cref="ReloadAsync"/>
+    /// is called. A grid that
     /// is windowed (<c language="text">Virtualize</c>) calls it once for each block of rows instead, as a page of
     /// <see cref="RowsPerPage"/> rows or 50, whichever is more. Use either this or <see cref="Items"/>, never both.
     /// </summary>
@@ -748,7 +749,7 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
             ViewChanged?.Invoke();
 
             // ShowFilters turned off takes every filter box away, and with it every filter.
-            DropFiltersWithoutBoxLater();
+            MaintainFiltersLater();
         }
 
         if (LoadData is null)
@@ -837,7 +838,7 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
             return;
 
         _columnsChanged = true;
-        DropFiltersWithoutBoxLater();
+        MaintainFiltersLater();
     }
 
     internal void ColumnChanged()
@@ -845,53 +846,59 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
         _columnsChanged = true;
 
         // A column whose key changed, or that stopped offering a filter box, leaves its filter with no box.
-        DropFiltersWithoutBoxLater();
+        MaintainFiltersLater();
     }
 
-    // A filter counts only while its box is on screen: with ShowFilters, on a filterable column with its key that is not
-    // hidden. Any other filter would keep rows out (or, with LoadData, keep reaching the server) with no way to see or clear it.
-    private bool HasFilterWithoutBox()
+    private bool _filterMaintenancePending;
+
+    // The page took a filter's box away or changed the kind of box a column draws. A filter stays only while a visible
+    // box of the kind it came from can show it; this waits for the render that changed the columns to finish.
+    private void MaintainFiltersLater()
+    {
+        if (_disposed || _filterMaintenancePending || !NeedsFilterMaintenance())
+            return;
+
+        _filterMaintenancePending = true;
+        _ = MaintainFiltersAsync();
+    }
+
+    private bool NeedsFilterMaintenance()
     {
         foreach (var key in _filters.Keys)
         {
             if (!ShowFilters || !IsFilterableColumn(key, shownOnly: true))
+                return true;
+
+            if (!_filters.TryGetValue(key, out var text))
+                continue;
+
+            if (!FilterFits(key, text))
                 return true;
         }
 
         return false;
     }
 
-    private bool _filterDropPending;
-
-    // The page took a filter's box away: it removed the column (an @if around it), changed the column's key, turned the
-    // column's filter off, or turned ShowFilters off. The filter goes, and the rows are taken again without it. This waits
-    // for the render that took the box away to finish, so a column that took over the key has registered by then (the sort
-    // does the same in DropSortWithoutColumnAsync).
-    private void DropFiltersWithoutBoxLater()
-    {
-        if (_disposed || _filterDropPending || !HasFilterWithoutBox())
-            return;
-
-        _filterDropPending = true;
-        _ = DropFiltersWithoutBoxAsync();
-    }
-
-    private async Task DropFiltersWithoutBoxAsync()
+    private async Task MaintainFiltersAsync()
     {
         try
         {
             await Task.Yield();
             await InvokeAsync(async () =>
             {
-                _filterDropPending = false;
+                _filterMaintenancePending = false;
                 if (_disposed)
                     return;
 
                 var removed = false;
                 foreach (var key in _filters.Keys.ToArray())
                 {
-                    if (!ShowFilters || !IsFilterableColumn(key, shownOnly: true))
+                    if (!ShowFilters || !IsFilterableColumn(key, shownOnly: true)
+                        || !_filters.TryGetValue(key, out var text) || !FilterFits(key, text))
+                    {
                         removed |= _filters.Remove(key);
+                        _filterFromPicker.Remove(key);
+                    }
                 }
 
                 if (!removed)
@@ -901,14 +908,102 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
                 ViewChanged?.Invoke();
                 await LoadAsync();
 
-                // A saved view that remembers filters must not keep one the user can no longer clear.
+                // A saved view that remembers filters must not keep one the user can no longer see or clear.
                 await SaveStateAsync();
             });
         }
         catch (Exception ex)
         {
-            _filterDropPending = false;
-            await DispatchExceptionAsync(ex);
+            _filterMaintenancePending = false;
+            await DispatchGuardedAsync(ex);
+        }
+    }
+
+    // The keys whose filter a picker wrote; a text box's exact "=choice" is not mistaken for a picker's leftover.
+    internal readonly HashSet<string> _filterFromPicker = new(StringComparer.Ordinal);
+
+    // A filter is kept only while a visible box can interpret it: a text box, or a picker offering its exact "=choice".
+    // A value a picker wrote also needs a visible picker, so a "=choice" left in a text box goes.
+    internal bool FilterFits(string key, string text) =>
+        !_filterFromPicker.Contains(key) ? CanInterpret(key, text) : AnyVisiblePickerOffers(key, text);
+
+    internal bool CanInterpret(string key, string text) => AnyVisibleTextBox(key) || AnyVisiblePickerOffers(key, text);
+
+    // A saved filter is only taken for a visible control that can interpret it; its writer is decided after the saved
+    // hidden columns are applied.
+    internal bool FilterFitsColumn(string key, string text) => CanInterpret(key, text);
+
+    // A saved filter's writer is unknown: a visible text box could have written it, otherwise a picker did.
+    internal void NoteRestoredFilter(string key)
+    {
+        if (AnyVisibleTextBox(key))
+            _filterFromPicker.Remove(key);
+        else
+            _filterFromPicker.Add(key);
+    }
+
+    private bool AnyVisibleTextBox(string key)
+    {
+        foreach (var column in _columns)
+        {
+            if (DrawsFilterBox(column) && column.FilterChoices is null
+                && !_hidden.Contains(column.ViewName)
+                && string.Equals(column.Key, key, StringComparison.Ordinal))
+                return true;
+        }
+
+        return false;
+    }
+
+    private bool AnyVisiblePickerOffers(string key, string text)
+    {
+        foreach (var column in _columns)
+        {
+            if (!DrawsFilterBox(column) || _hidden.Contains(column.ViewName)
+                || !string.Equals(column.Key, key, StringComparison.Ordinal)
+                || column.FilterChoices is not { } choices)
+                continue;
+
+            if (Array.Exists(choices, choice => string.Equals(text, "=" + choice, StringComparison.Ordinal)))
+                return true;
+        }
+
+        return false;
+    }
+
+    // The compare table draws records as columns and leaves out a column with no cell; such a column draws no filter box.
+    private bool DrawsFilterBox(QuasarTableColumnInfo<T> column) =>
+        column.Filterable && !(Sideways && column.Cell is null);
+
+    // A table task can outlive its renderer; with no renderer left there is no one to rethrow to, so the failure is logged.
+    // Logging itself reaches the component's services, which a closed server circuit may already have disposed, so a
+    // failure there falls back to the trace.
+    internal async Task DispatchGuardedAsync(Exception error)
+    {
+        try
+        {
+            await DispatchExceptionAsync(error);
+        }
+        catch (Exception dispatchFailure)
+        {
+            try
+            {
+                Warnings.Error($"Quasar {Warnings.Category}: a table task failed and its exception could not reach the renderer.", error);
+            }
+            catch (Exception loggingFailure)
+            {
+                try
+                {
+                    System.Diagnostics.Trace.TraceError(
+                        $"Quasar {Warnings.Category}: a table task failed and its exception could not reach the renderer ({error.GetType().Name}; "
+                        + $"{dispatchFailure.GetType().Name}; {loggingFailure.GetType().Name}).");
+                }
+                catch (Exception traceFailure)
+                {
+                    // A listener threw; nothing is left to report to, so the failure is consumed and the task stays quiet.
+                    GC.KeepAlive(traceFailure);
+                }
+            }
         }
     }
 
@@ -918,7 +1013,7 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
 
     internal string FilterText(string key) => _filters.TryGetValue(key, out var text) ? text : string.Empty;
 
-    internal async Task SetFilterAsync(string key, string? text)
+    internal async Task SetFilterAsync(string key, string? text, bool fromPicker = false)
     {
         // An earlier handler id or a forged event can name a column that offers no filter box, or arrive after the filter
         // boxes were turned off. A new filter is only taken for a column that shows a box; clearing one is always allowed.
@@ -928,6 +1023,7 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
 
         if (string.IsNullOrWhiteSpace(text))
         {
+            _filterFromPicker.Remove(key);
             if (!_filters.Remove(key))
                 return;
         }
@@ -936,6 +1032,16 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
             // As long as a saved view keeps (the box's maxlength): a longer text would make the saved view too large to be
             // read back, and it would then stay in the browser's storage.
             var trimmed = QuasarTableStatics.CutFilterText(text.Trim());
+
+            // A stale handler or a forged event can name a value the visible box cannot show; it is not taken.
+            if (fromPicker ? !AnyVisiblePickerOffers(key, trimmed) : !CanInterpret(key, trimmed))
+                return;
+
+            if (fromPicker)
+                _filterFromPicker.Add(key);
+            else
+                _filterFromPicker.Remove(key);
+
             if (_filters.TryGetValue(key, out var existing) && existing == trimmed)
                 return;
             _filters[key] = trimmed;
@@ -993,10 +1099,16 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
         {
             _hidden.Add(name);
 
-            // A filter on a column the user can no longer see would leave rows hidden
-            // with no way to clear it.
+            // A filter on a column the user can no longer see would leave rows hidden with no way to clear it, unless
+            // another visible filter box on the same key still shows it.
             foreach (var column in _columns.Where(column => column.ViewName == name))
+            {
+                if (_filters.TryGetValue(column.Key, out var text) && FilterFits(column.Key, text))
+                    continue;
+
                 filterRemoved |= _filters.Remove(column.Key);
+                _filterFromPicker.Remove(column.Key);
+            }
         }
 
         RefreshHiddenView();
@@ -1777,7 +1889,7 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
                 }
                 catch (Exception ex)
                 {
-                    await DispatchExceptionAsync(ex);
+                    await DispatchGuardedAsync(ex);
                 }
             });
         }
@@ -1835,7 +1947,7 @@ public abstract class QuasarTableBase<T> : ComponentBase, IDisposable
         }
         catch (Exception ex)
         {
-            await DispatchExceptionAsync(ex);
+            await DispatchGuardedAsync(ex);
         }
     }
 

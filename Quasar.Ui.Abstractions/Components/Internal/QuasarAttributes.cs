@@ -34,7 +34,7 @@ internal static class QuasarAttributes
     /// <summary>
     /// A copy of the attributes, for a control that keeps a set to notice when the page changes the same dictionary in place.
     /// </summary>
-    public static IReadOnlyDictionary<string, object>? Snapshot(IReadOnlyDictionary<string, object>? attributes) =>
+    public static Dictionary<string, object>? Snapshot(IReadOnlyDictionary<string, object>? attributes) =>
         attributes is null ? null : new Dictionary<string, object>(attributes, StringComparer.Ordinal);
 
     /// <summary>

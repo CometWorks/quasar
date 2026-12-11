@@ -47,9 +47,17 @@
             @* A yes/no or enum property is filtered by picking a value, not by typing. *@
             <select class="quasar-table-filter"
                     aria-label="@QuasarText.Fill(FilterLabel, "Filter {0}", AccessibleColumnName)"
-                    @onchange="args => Table.SetFilterAsync(Key, args.Value?.ToString())">
+                    value="@Table.FilterText(Key)"
+                    @onchange="args => Table.SetFilterAsync(Key, args.Value?.ToString(), true)">
                 <option value="" selected="@string.IsNullOrEmpty(Table.FilterText(Key))">@Table.FilterAllLabel</option>
-                @foreach (var choice in choices)
+                @* A picker on a key another box wrote a plain text filter for (a warned shared key) shows that text as an
+               option, so the filter is visible and can be cleared instead of the picker showing "All" while rows hide. *@
+            @if (Table.FilterText(Key) is { Length: > 0 } sharedText
+                && !choices.Any(choice => string.Equals(sharedText, "=" + choice, StringComparison.Ordinal)))
+            {
+                <option value="@sharedText" selected>@QuasarText.Fill(SharedFilterLabel, "{0} (text)", sharedText)</option>
+            }
+            @foreach (var choice in choices)
                 {
                     <option value="@("=" + choice)" selected="@(Table.FilterText(Key) == "=" + choice)">@choice</option>
                 }
@@ -159,6 +167,13 @@
     /// <summary>Tooltip of the filter box, explaining the leading symbols.</summary>
     [Parameter] public string FilterHint { get; set; } = "Matches text anywhere in the cell. Start with = for an exact match, ! to leave out, or > < to compare.";
 
+    /// <summary>
+    /// Option a picker shows for a plain text filter on a shared key that it cannot offer, so the text can be seen and
+    /// cleared; {0} is the text. The option does not keep the filter. A key with two filter boxes is a warned page
+    /// mistake; a page can still make the option say what it is.
+    /// </summary>
+    [Parameter] public string SharedFilterLabel { get; set; } = "{0} (text)";
+
     /// <summary>Accessible name of the resize handle; {0} is the column's view name.</summary>
     [Parameter] public string ResizeLabel { get; set; } = "Resize {0} column";
 
@@ -166,7 +181,7 @@
     [Parameter] public string ResizeHint { get; set; } = "Drag, or use the left and right arrow keys, to change the width";
 
     /// <summary>Tooltip of the column's drag grip.</summary>
-    [Parameter] public string MoveHint { get; set; } = "Drag to move this column, or press Alt and the left or right arrow key";
+    [Parameter] public string MoveHint { get; set; } = "Drag to move this column, or press Alt and an arrow key";
 
     /// <summary>Tooltip of the sort button in a plain table.</summary>
     [Parameter] public string SortHint { get; set; } = "Sort by this column.";
@@ -216,9 +231,8 @@
     /// <summary>
     /// The text the filter box is matched against for in-memory rows. A row stays
     /// when the text contains what was typed, ignoring case. Setting it also
-    /// makes the column filterable. It overrides the text the cell shows (from a
-    /// <see cref="Property"/> or <see cref="CellText"/>), which the filter and
-    /// the CSV export use otherwise.
+    /// makes the column filterable. It changes only the filter; the cell and the
+    /// CSV export keep the text from <see cref="Property"/> or <see cref="CellText"/>.
     /// </summary>
     [Parameter] public Func<T, string?>? FilterBy { get; set; }
 
@@ -231,8 +245,8 @@
 
     /// <summary>
     /// The text a cell of this column shows for a row, when plain text is enough. Same effect as
-    /// <see cref="CellTemplate"/>. The filter box and the CSV export use this text unless
-    /// <see cref="FilterBy"/> is set.
+    /// <see cref="CellTemplate"/>. The CSV export and copy use this text; the filter box uses
+    /// <see cref="FilterBy"/> when it is set, otherwise this text.
     /// </summary>
     [Parameter] public Func<T, string?>? CellText { get; set; }
 
@@ -392,8 +406,8 @@
     {
         get
         {
-            // A column with its own FilterBy text is not filtered by the property's values.
-            var type = FilterBy is null ? _member?.ValueType : null;
+            // A column whose text is transformed by FilterBy or CellText is not filtered by the property's values.
+            var type = FilterBy is null && CellText is null ? _member?.ValueType : null;
             if (type is { IsEnum: true } && (!string.IsNullOrEmpty(Format) || type.IsDefined(typeof(FlagsAttribute), inherit: false)))
                 type = null;
 
@@ -470,12 +484,14 @@
         // the column took its new parameters.
         // The priority places the footer's total label and splits the group headings; a column that stops offering a filter
         // box leaves its filter with nothing to clear it.
-        var before = (_info.Key, _info.Title, _info.Hideable, _info.AlignClass, _info.Group, _info.Aggregate, _info.Format, _info.Value, _info.Priority, _info.Pin, _info.Filterable);
+        var before = (_info.Key, _info.Title, _info.Hideable, _info.AlignClass, _info.Group, _info.Aggregate, _info.Format, _info.Value, _info.Priority, _info.Pin, _info.Filterable, _info.FilterChoices);
         var groupBefore = _info.GroupAttributes;
         Describe();
-        if (before != (_info.Key, _info.Title, _info.Hideable, _info.AlignClass, _info.Group, _info.Aggregate, _info.Format, _info.Value, _info.Priority, _info.Pin, _info.Filterable)
+        if (before != (_info.Key, _info.Title, _info.Hideable, _info.AlignClass, _info.Group, _info.Aggregate, _info.Format, _info.Value, _info.Priority, _info.Pin, _info.Filterable, _info.FilterChoices)
             || !QuasarAttributes.Same(_info.GroupAttributes, groupBefore))
             Table?.ColumnChanged();
+
+        // The kind of filter box is read by the table from the live columns; a change schedules its filter pass.
 
         // The selector or key can change between renders, for example when the selector captures state, so registration
         // follows the parameters. The key is registered whenever the column is sortable, with or without a selector, and
@@ -509,6 +525,7 @@
         _info.Hideable = Hideable;
         _info.FilterBy = EffectiveFilterBy;
         _info.Filterable = Filterable || EffectiveFilterBy is not null;
+        _info.FilterChoices = FilterChoices;
         _info.Header = HeaderCell;
         _info.AlignClass = AlignClass;
         _info.Cell = CellTemplate is { } template

@@ -11,6 +11,20 @@
                       Label="Dialog region"
                       Items="_regions" />
 
+        <QuasarDataGrid @ref="_editGrid" T="SampleRow" Items="_rows" RowKey="row => row.Name"
+                        Caption="Editable servers" data-testid="dialog-edit-grid">
+            <HeaderContent>
+                <QuasarTableColumn T="SampleRow" Title="Name" Property="row => row.Name" />
+                <QuasarTableColumn T="SampleRow" Title="State" Property="row => row.State" />
+            </HeaderContent>
+            <EditTemplate Context="row">
+                <td colspan="2">
+                    <input class="quasar-input" data-testid="dialog-edit-name" value="@row.Name" aria-label="Edit name" />
+                </td>
+            </EditTemplate>
+        </QuasarDataGrid>
+        <QuasarButton data-testid="dialog-edit-first" OnClick="EditFirstAsync">Edit first row</QuasarButton>
+
         <div class="quasar-row">
             <QuasarMenu Label="Dialog actions">
                 <ChildContent>
@@ -32,14 +46,25 @@
 </footer>
 
 @code {
+    private sealed record SampleRow(string Name, string State);
+
     [CascadingParameter] private IQuasarDialogInstance Dialog { get; set; } = default!;
 
+    private QuasarDataGrid<SampleRow>? _editGrid;
     private string _region = "eu";
     private string _status = "Dialog idle.";
+
+    private readonly IReadOnlyList<SampleRow> _rows =
+    [
+        new("Alpha", "Running"),
+        new("Bravo", "Stopped"),
+    ];
 
     private readonly IReadOnlyList<QuasarOption<string>> _regions =
     [
         new("eu", "Europe"),
         new("us", "North America"),
     ];
+
+    private Task EditFirstAsync() => _editGrid?.BeginEditAsync(_rows[0]) ?? Task.CompletedTask;
 }

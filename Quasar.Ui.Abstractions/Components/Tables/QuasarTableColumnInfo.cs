@@ -6,6 +6,9 @@ internal sealed class QuasarTableColumnInfo<T>
 {
     public string Key { get; set; } = string.Empty;
 
+    /// <summary>The values the column's picker offers, or null when it draws a text box.</summary>
+    public string[]? FilterChoices { get; set; }
+
     public string Title { get; set; } = string.Empty;
 
     /// <summary>

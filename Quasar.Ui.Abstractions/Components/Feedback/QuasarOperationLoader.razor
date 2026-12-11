@@ -78,8 +78,24 @@
     {
         Time = QuasarServices?.GetService(typeof(TimeProvider)) as TimeProvider ?? TimeProvider.System;
         _started = Time.GetTimestamp();
-        var second = TimeSpan.FromSeconds(1);
-        _timer = Time.CreateTimer(_ => InvokeAsync(() => { if (!_disposed) StateHasChanged(); }), null, second, second);
+        if (RendererInfo.IsInteractive)
+        {
+            var second = TimeSpan.FromSeconds(1);
+            _timer = Time.CreateTimer(state =>
+            {
+                // The guard is before the dispatch: a queued callback must not reach a disposed renderer.
+                if (_disposed)
+                    return;
+                try
+                {
+                    _ = InvokeAsync(() => { if (!_disposed) StateHasChanged(); });
+                }
+                catch (ObjectDisposedException)
+                {
+                    // The circuit stopped between the guard and the dispatch.
+                }
+            }, null, second, second);
+        }
 
         // A static render never reaches OnAfterRender; there the message is drawn straight away.
         _messageReady = !RendererInfo.IsInteractive;

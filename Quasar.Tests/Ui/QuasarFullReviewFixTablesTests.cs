@@ -493,6 +493,16 @@ public sealed class QuasarFullReviewFixTablesTests
         Assert.Equal("a_b.csv", QuasarCsv.FileName("a" + (char)0xDC00 + "b"));
     }
 
+    [Theory]
+    [InlineData("CON.csv", "_CON.csv")]
+    [InlineData("COM1", "_COM1.csv")]
+    [InlineData("COM\u00B9", "_COM\u00B9.csv")]
+    [InlineData("LPT\u00B2", "_LPT\u00B2.csv")]
+    [InlineData("CONIN$", "_CONIN$.csv")]
+    [InlineData("CONOUT$", "_CONOUT$.csv")]
+    public void ACsvFileNamePrefixesEveryWindowsDeviceName(string requested, string expected) =>
+        Assert.Equal(expected, QuasarCsv.FileName(requested));
+
     [Fact]
     public void ACsvFileNameIsNotCutInTheMiddleOfACharacter()
     {

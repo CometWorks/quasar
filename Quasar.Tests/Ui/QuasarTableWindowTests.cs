@@ -329,6 +329,84 @@ public sealed class QuasarTableWindowTests
     }
 
     [Fact]
+    public async Task AReloadDropsASelectedRowTheServerNoLongerReturns()
+    {
+        var all = Many(500);
+        var dropped = false;
+        Task<QuasarTableData<Server>> Load(QuasarTableState state, CancellationToken token)
+        {
+            var rows = all.Skip((state.Page - 1) * state.PageSize).Take(state.PageSize).ToArray();
+            if (dropped && state.Page == 1)
+                rows = rows.Skip(1).ToArray();
+            return Task.FromResult(new QuasarTableData<Server>(rows, all.Length));
+        }
+
+        IReadOnlyCollection<Server> selected = [];
+        await using var context = Context();
+        using var cut = context.Render<QuasarDataGrid<Server>>(p => p
+            .Add(x => x.LoadData, (Func<QuasarTableState, CancellationToken, Task<QuasarTableData<Server>>>)Load)
+            .Add(x => x.Virtualize, true)
+            .Add(x => x.Height, "400px")
+            .Add(x => x.SelectionMode, QuasarTableSelectionMode.Multiple)
+            .Add(x => x.RowKey, row => row.Name)
+            .Add(x => x.SelectedItemsChanged, EventCallback.Factory.Create<IReadOnlyCollection<Server>>(this, items => selected = items))
+            .Add(x => x.HeaderContent, Columns(NameAndLoad)));
+        await cut.WaitForAssertionAsync(() => Assert.NotEmpty(cut.FindAll("tbody input[type=checkbox]")));
+
+        await cut.Find("tbody input[type=checkbox]").ChangeAsync(true);
+        await cut.WaitForAssertionAsync(() => Assert.Single(selected));
+
+        dropped = true;
+        await cut.InvokeAsync(() => cut.Instance.ReloadAsync());
+
+        await cut.WaitForAssertionAsync(() => Assert.Empty(selected));
+    }
+
+    [Fact]
+    public async Task AFailedReloadKeepsTheSelectedRow()
+    {
+        var all = Many(500);
+        var fail = false;
+        var drop = false;
+        Task<QuasarTableData<Server>> Load(QuasarTableState state, CancellationToken token)
+        {
+            if (fail)
+                throw new InvalidOperationException("The fixture server is offline.");
+            var rows = all.Skip((state.Page - 1) * state.PageSize).Take(state.PageSize).ToArray();
+            if (drop && state.Page == 1)
+                rows = rows.Skip(1).ToArray();
+            return Task.FromResult(new QuasarTableData<Server>(rows, all.Length));
+        }
+
+        IReadOnlyCollection<Server> selected = [];
+        await using var context = Context();
+        using var cut = context.Render<QuasarDataGrid<Server>>(p => p
+            .Add(x => x.LoadData, (Func<QuasarTableState, CancellationToken, Task<QuasarTableData<Server>>>)Load)
+            .Add(x => x.Virtualize, true)
+            .Add(x => x.Height, "400px")
+            .Add(x => x.SelectionMode, QuasarTableSelectionMode.Multiple)
+            .Add(x => x.RowKey, row => row.Name)
+            .Add(x => x.SelectedItemsChanged, EventCallback.Factory.Create<IReadOnlyCollection<Server>>(this, items => selected = items))
+            .Add(x => x.HeaderContent, Columns(NameAndLoad)));
+        await cut.WaitForAssertionAsync(() => Assert.NotEmpty(cut.FindAll("tbody input[type=checkbox]")));
+
+        await cut.Find("tbody input[type=checkbox]").ChangeAsync(true);
+        await cut.WaitForAssertionAsync(() => Assert.Single(selected));
+
+        fail = true;
+        await cut.InvokeAsync(() => cut.Instance.ReloadAsync());
+
+        await cut.WaitForAssertionAsync(() => Assert.Single(selected));
+
+        // A successful retry after the failed reload re-checks the selection.
+        fail = false;
+        drop = true;
+        await cut.Find("button.quasar-table-retry").ClickAsync();
+
+        await cut.WaitForAssertionAsync(() => Assert.Empty(selected));
+    }
+
+    [Fact]
     public async Task AServerThatReportsAnEnormousTotalIsCutToWhatAWindowCanHold()
     {
         static Task<QuasarTableData<Server>> Load(QuasarTableState state, CancellationToken token) =>

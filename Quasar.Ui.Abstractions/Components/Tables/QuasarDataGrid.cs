@@ -144,9 +144,11 @@ public class QuasarDataGrid<T> : QuasarTable<T>
     /// <summary>
     /// Whether <see cref="StateKey"/> also remembers the text typed into the filter boxes. It is off by default,
     /// because filter text is kept in the browser's storage in plain text and can be private, such as player names. Sort
-    /// order, hidden columns and column order are remembered without it. Filters are restored only for columns that
-    /// are not hidden. While it is off, filter text saved earlier (when it was on) is taken out of storage as soon as the table
-    /// reads its saved view.
+    /// order, hidden columns and column order are remembered without it. A saved filter is restored only when a visible
+    /// filter box can show it: a text box, or a picker that offers the value. A filter whose column is hidden is kept
+    /// only when another visible column on the same key can show it. The writer is not stored: with a visible text box
+    /// it is treated as text, otherwise as a picker value. While it is off, filter text saved earlier (when it was on)
+    /// is taken out of storage as soon as the table reads its saved view.
     /// </summary>
     [Parameter] public bool RememberFilters { get; set; }
 
@@ -574,15 +576,21 @@ public class QuasarDataGrid<T> : QuasarTable<T>
         return _retryShown.Add(index / BlockSize);
     }
 
-    internal void RetryBlock(int index)
+    internal async Task RetryBlock(int index)
     {
         var block = index / BlockSize;
         _failedBlocks.Remove(block);
 
         // A first block that failed left the window with no rows to draw, so asking for the blocks in view would ask for none.
-        // Ask for the retried block directly; its answer tells the total and gives the window rows again.
-        if (LoadToken is { } token && !_fresh.Contains(block) && _requested.Add(block))
-            _ = FetchBlockAsync(block, _generation, token);
+        // Ask for the retried block directly; its answer tells the total and gives the window rows again. A successful
+        // retry can then prune a selection the server no longer returns.
+        if (LoadToken is { } token && !_fresh.Contains(block) && _requested.Add(block)
+            && await FetchBlockAsync(block, _generation, token))
+        {
+            _selectionApplied = false;
+            if (PruneHiddenSelection())
+                RaisePrunedSelection();
+        }
 
         RequestBlocks();
         StateHasChanged();
@@ -679,7 +687,7 @@ public class QuasarDataGrid<T> : QuasarTable<T>
         }
     }
 
-    private async Task FetchBlockAsync(int block, int generation, CancellationToken token)
+    private async Task<bool> FetchBlockAsync(int block, int generation, CancellationToken token)
     {
         try
         {
@@ -693,6 +701,7 @@ public class QuasarDataGrid<T> : QuasarTable<T>
                     _thenBy.Count == 0 ? null : [.. _thenBy.Select(entry => new QuasarSortKey(entry.Key, entry.Descending))]),
                 token);
 
+            var applied = false;
             await InvokeAsync(() =>
             {
                 if (generation != _generation)
@@ -710,11 +719,14 @@ public class QuasarDataGrid<T> : QuasarTable<T>
                 _requested.Remove(block);
                 RequestBlocks();
                 StateHasChanged();
+                applied = true;
             });
+            return applied;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
             // Another sort or filter replaced this request.
+            return false;
         }
         catch (Exception ex)
         {
@@ -741,6 +753,7 @@ public class QuasarDataGrid<T> : QuasarTable<T>
 
                 StateHasChanged();
             });
+            return false;
         }
         finally
         {
@@ -776,7 +789,6 @@ public class QuasarDataGrid<T> : QuasarTable<T>
             _sortedAll = [];
         }
 
-        var replacedRows = !_keepRows;
         _keepRows = false;
         _fresh.Clear();
         _failedBlocks.Clear();
@@ -790,17 +802,28 @@ public class QuasarDataGrid<T> : QuasarTable<T>
         Announce(null, LoadingText);
 
         _requested.Add(0);
-        await FetchBlockAsync(0, generation, token);
+        var loaded = false;
+        try
+        {
+            loaded = await FetchBlockAsync(0, generation, token);
+        }
+        finally
+        {
+            if (generation == _generation)
+                _loading = false;
+        }
+
         if (generation != _generation)
             return;
 
-        // A sort, filter or first load shows other rows: the selected rows the first block does not hold are deselected.
-        // A reload and scrolling keep them, because the rows scrolled out of the blocks are still the table's rows.
+        // The new first block was applied. A selected row it no longer holds is gone, also on a reload; selected
+        // rows in blocks that were not refetched are still loaded and stay selected. A failed first block does
+        // not replace the rows, so the selection survives the retry state. This uses the fetch result, not the
+        // block cache, because trimming can remove block 0 after a successful load.
         _selectionApplied = false;
-        if (replacedRows && PruneHiddenSelection())
+        if (loaded && PruneHiddenSelection())
             RaisePrunedSelection();
 
-        _loading = false;
         SyncWindow();
         RequestBlocks();
         StateHasChanged();
@@ -1248,7 +1271,8 @@ public class QuasarDataGrid<T> : QuasarTable<T>
                 {
                     if (entry.Value.ValueKind == System.Text.Json.JsonValueKind.String
                         && entry.Value.GetString()?.Trim() is { Length: > 0 and <= QuasarTableStatics.MaxFilterLength } text
-                        && IsFilterableColumn(entry.Name))
+                        && IsFilterableColumn(entry.Name)
+                        && FilterFitsColumn(entry.Name, text))
                     {
                         // The saved view comes from the browser, so a filter is only taken for a column that offers one.
                         _filters[entry.Name] = text;
@@ -1290,9 +1314,24 @@ public class QuasarDataGrid<T> : QuasarTable<T>
             return false;
         }
 
-        // A filter on a column the user cannot see would hide rows with no way to clear it.
-        foreach (var column in _columns.Where(column => _hidden.Contains(column.ViewName)))
-            _filters.Remove(column.Key);
+        // The saved hidden columns decide which boxes are visible, so the retained filters' writer is judged again,
+        // before a filter without a visible box is removed.
+        foreach (var key in _filters.Keys.ToArray())
+        {
+            if (_filters.ContainsKey(key))
+                NoteRestoredFilter(key);
+        }
+
+        // A restored filter must have a visible filter box that can show it: one on a hidden column or one a visible
+        // picker cannot offer would leave rows hidden with no way to clear it.
+        foreach (var key in _filters.Keys.ToArray())
+        {
+            if (_filters.TryGetValue(key, out var text) && !FilterFits(key, text))
+            {
+                _filters.Remove(key);
+                _filterFromPicker.Remove(key);
+            }
+        }
 
         RefreshHiddenView();
 

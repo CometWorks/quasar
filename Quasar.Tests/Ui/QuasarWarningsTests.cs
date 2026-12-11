@@ -22,7 +22,7 @@ public sealed class QuasarWarningsTests
         var entry = Assert.Single(capture.Entries);
         Assert.DoesNotContain('\n', entry.Message);
         Assert.DoesNotContain('\u2028', entry.Message);
-        Assert.Contains("first second third", entry.Message);
+        Assert.Contains("first second third", entry.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -37,6 +37,23 @@ public sealed class QuasarWarningsTests
         warnings.Error("kind", message, null);
 
         Assert.Equal(message, Assert.Single(capture.Entries).Message);
+    }
+
+    [Fact]
+    public void ASingleRepeatSaysOneMoreTime()
+    {
+        using var context = QuasarFieldClock.Context(out var time);
+        using var capture = new QuasarLogCapture();
+        context.Services.GetRequiredService<ILoggerFactory>().AddProvider(capture);
+        var warnings = new QuasarWarnings(context.Services, typeof(QuasarButton));
+
+        warnings.Error("kind", "first", null);
+        time.Advance(TimeSpan.FromSeconds(61));
+        warnings.Error("kind", "second", null);
+
+        var summary = capture.Entries.Last().Message;
+        Assert.Contains("1 more time ", summary, StringComparison.Ordinal);
+        Assert.DoesNotContain("1 more times", summary, StringComparison.Ordinal);
     }
 
     [Fact]

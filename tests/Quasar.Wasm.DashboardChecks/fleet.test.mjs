@@ -7,6 +7,27 @@ export async function checkFleet(browser, base) {
         const page = await context.newPage();
         const errors = [], circuits = [];
         page.on("pageerror", error => errors.push(error.message));
+        page.on("console", message => {
+            // Fixture-only operation 403/500s and the deliberate SRI fallback surface as resource messages;
+            // the route smoke checks the page, and the full suite covers those operations.
+            const text = message.text();
+            const where = message.location()?.url ?? "";
+            const fixtureRequest = /\/_quasar\/sdk\/|\/operations\/|\/api\/|\/rtc\/attempts|\/_nebula\/releases\/[a-f0-9]+\/_framework\/Quasar\.Client\./.test(where);
+            const expected = (text.startsWith("Failed to load resource") && fixtureRequest)
+                || text.includes("SRI's integrity checks failed")
+                || text.includes("integrity attribute match")
+                || text.includes("Failed to find a valid digest in the 'integrity' attribute");
+            if (message.type() === "error" && !expected)
+                errors.push(text);
+        });
+        page.on("response", response => {
+            if (response.status() < 500) return;
+            const path = new URL(response.url()).pathname;
+            // The fixture has no direct RTC peer and no production service graph; those 503/500s are not UI failures.
+            if (path.endsWith("/rtc/attempts") || path.includes("/operations/") || path.includes("/api/")
+                || path.includes("/_quasar/sdk/")) return;
+            errors.push(response.status() + " " + response.url());
+        });
         page.on("request", request => { if (request.url().includes("/_blazor")) circuits.push(request.url()); });
         await context.request.get(base + "fixture/fleet-login");
         await page.goto(base);
@@ -72,8 +93,121 @@ export async function checkFleet(browser, base) {
         } else assert.ok(httpUploads > 0, "Expected file ranges through the HTTP SDK");
         await importer.getByRole("button", {name:"Cancel",exact:true}).click();
         console.log(browser.browserType().name() + " reviewed a 4.25 MiB server ZIP using " + transferred + " bytes over " + (direct ? "WebRTC" : base.endsWith("/fixture-panel/") ? "the hosted HTTP fallback" : "local HTTP"));
+
+        // Smoke every top-level dashboard route. A page is healthy when it renders a heading, the shell leaves its
+        // loading state and no request or script reports an error.
+        const routes = [
+            "", "access", "analytics", "settings/appearance", "audit", "backup", "chat", "clusters/new",
+            "configs", "discord", "settings/display", "entities", "hosts", "hosts/enroll", "notifications",
+            "players", "plugins", "analytics/plugin-history", "setup", "settings/security",
+            "settings/server-list", "settings/ui-plugins", "settings/updates", "world-templates", "worlds"
+        ];
+        for (const route of routes) {
+            try {
+                await page.setViewportSize({width: 1440, height: 900});
+                const response = await page.goto(base + route);
+                assert.ok(response, route + " did not navigate");
+                assert.equal(response.status(), 200, route + " returned " + response.status());
+                await page.locator("#quasar-wasm-loading[hidden]").waitFor({state: "attached", timeout: 30000});
+                const heading = await page.locator("h1, h2").first()
+                    .waitFor({state: "visible", timeout: 10000}).then(() => true).catch(() => false);
+                if (!heading) {
+                    const body = (await page.locator("body").innerText()).replace(/\s+/g, " ");
+                    assert.fail(route + " rendered no page heading: " + body.slice(0, 200));
+                }
+                assert.equal(await page.locator("#blazor-error-ui").isVisible(), false,
+                    route + " hit the Blazor error UI");
+            } catch (error) {
+                throw new Error(`route ${route} at ${page.url()}: ${error.message}`, {cause: error});
+            }
+        }
+        console.log(browser.browserType().name() + " rendered every top-level dashboard route at " + base);
+
+        // Base-reset policy: raw semantic lists keep their indent, component lists keep their own padding,
+        // paragraphs and headings keep no global margin, and the three pages stay inside the viewport.
+        const engine = browser.browserType().name();
+        for (const route of ["setup", "settings/security", "settings/updates"]) {
+            for (const width of [390, 1440, 1920]) {
+                await page.setViewportSize({width, height: 900});
+                const response = await page.goto(base + route);
+                assert.equal(response.status(), 200, route + " returned " + response.status());
+                await page.locator("#quasar-wasm-loading[hidden]").waitFor({state: "attached", timeout: 30000});
+                await page.locator("h1, h2").first().waitFor({timeout: 30000});
+                const rules = await page.evaluate(() => {
+                    const probe = (tag, className) => {
+                        const element = document.createElement(tag);
+                        if (className) element.className = className;
+                        element.textContent = "probe";
+                        document.body.append(element);
+                        const style = getComputedStyle(element);
+                        const values = {padding: style.paddingInlineStart, margin: style.margin, listStyleType: style.listStyleType};
+                        element.remove();
+                        return values;
+                    };
+                    const list = probe("ul");
+                    const item = document.createElement("li");
+                    document.body.append(item);
+                    const itemDisplay = getComputedStyle(item).display;
+                    item.remove();
+                    const right = Math.max(0, ...[...document.querySelectorAll("body *")]
+                        .map(element => element.getBoundingClientRect().right));
+                    return {
+                        listPadding: list.padding,
+                        listStyleType: list.listStyleType,
+                        listItemDisplay: itemDisplay,
+                        listComponentPadding: probe("ul", "quasar-list").padding,
+                        stepperPadding: probe("ol", "quasar-stepper").padding,
+                        activityPadding: probe("ul", "quasar-activity").padding,
+                        paragraphMargin: probe("p").margin,
+                        headingMargin: probe("h2").margin,
+                        overflow: Math.max(0, Math.round(right - window.innerWidth))
+                    };
+                });
+                assert.equal(rules.listPadding, "24px", route + " must indent raw lists at " + width + "px");
+                assert.notEqual(rules.listStyleType, "none", route + " must keep raw list markers at " + width + "px");
+                assert.equal(rules.listItemDisplay, "list-item", route + " must keep raw list items at " + width + "px");
+                assert.equal(rules.listComponentPadding, "0px", route + " must let .quasar-list own its padding at " + width + "px");
+                assert.equal(rules.stepperPadding, "0px", route + " must let .quasar-stepper own its padding at " + width + "px");
+                assert.equal(rules.activityPadding, "0px", route + " must let .quasar-activity own its padding at " + width + "px");
+                assert.equal(rules.paragraphMargin, "0px", route + " must not add a paragraph margin at " + width + "px");
+                assert.equal(rules.headingMargin, "0px", route + " must not add a heading margin at " + width + "px");
+                if (rules.overflow > 1) {
+                    const wide = await page.evaluate(() => {
+                        const viewport = document.documentElement.clientWidth;
+                        return [...document.querySelectorAll("body *")]
+                            .map(element => {
+                                const box = element.getBoundingClientRect();
+                                return {tag: element.tagName, cls: String(element.className).slice(0, 80),
+                                    left: Math.round(box.left), right: Math.round(box.right), width: Math.round(box.width),
+                                    text: (element.textContent ?? "").trim().slice(0, 60)};
+                            })
+                            .filter(item => item.right > viewport + 1 || item.left < -1 || item.width > viewport + 1)
+                            .sort((a, b) => b.right - a.right)
+                            .slice(0, 12);
+                    });
+                    console.log("A5 overflow debug " + route + " " + width + " " + JSON.stringify({
+                        documentScrollWidth: await page.evaluate(() => document.documentElement.scrollWidth),
+                        bodyScrollWidth: await page.evaluate(() => document.body.scrollWidth),
+                        viewport: await page.evaluate(() => document.documentElement.clientWidth),
+                        wide
+                    }));
+                    if (process.env.QUASAR_SHOTS) {
+                        await page.screenshot({path: join(process.env.QUASAR_SHOTS,
+                            `overflow-${engine}-${route.replaceAll("/", "-")}-${width}.png`), fullPage: true});
+                    }
+                }
+                assert.ok(rules.overflow <= 1, route + " overflows by " + rules.overflow + "px at " + width + "px");
+                if (process.env.QUASAR_SHOTS) {
+                    await page.screenshot({path: join(process.env.QUASAR_SHOTS,
+                        `dashboard-${engine}-${route.replaceAll("/", "-")}-${width}.png`), fullPage: true});
+                }
+            }
+        }
+        await page.setViewportSize({width: 1440, height: 900});
+        console.log(browser.browserType().name() + " checked the base reset and three widths at " + base);
+
         assert.deepEqual(errors, []);
         assert.deepEqual(circuits, []);
-        console.log(browser.browserType().name() + " switched fleet layouts, opened standalone live data, the log console and the server editor, and resumed the setup guide at " + base);
+        console.log(browser.browserType().name() + " switched fleet layouts, opened standalone live data, the log console and the server editor, resumed the setup guide, and visited every route at " + base);
     } finally { await context.close(); }
 }

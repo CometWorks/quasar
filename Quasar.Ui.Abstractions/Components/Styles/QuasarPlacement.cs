@@ -14,7 +14,7 @@ namespace Quasar.Ui;
 /// </remarks>
 public enum QuasarPlacement
 {
-    /// <summary>Below the trigger, or above the panels for a tab bar.</summary>
+    /// <summary>Below the trigger, or below the panels for a tab bar.</summary>
     Bottom = 0,
 
     /// <summary>Above the trigger, or above the panels for a tab bar.</summary>

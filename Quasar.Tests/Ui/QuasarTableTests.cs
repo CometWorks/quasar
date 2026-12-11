@@ -664,22 +664,41 @@ public sealed class QuasarTableTests
     [Fact]
     public async Task SwitchingFromLoadDataToItemsDropsTheServerLoadStillInFlight()
     {
-        var load = new TaskCompletionSource<QuasarTableData<Row>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var gate = new SemaphoreSlim(0);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var context = new BunitContext();
+        try
+        {
+            var cut = context.Render<QuasarTable<Row>>(parameters => parameters
+                .Add(p => p.RowTemplate, RowTemplate())
+                .Add(p => p.LoadData, async (_, token) =>
+                {
+                    started.TrySetResult();
+                    await gate.WaitAsync(token);
+                    return new QuasarTableData<Row>([new Row("Server", 2)], 1);
+                }));
+            try
+            {
+                await cut.WaitForAssertionAsync(() => Assert.True(started.Task.IsCompleted));
+                cut.Render(parameters => parameters
+                    .Add(p => p.Items, [new Row("Local", 1)])
+                    .Add(p => p.LoadData, (Func<QuasarTableState, CancellationToken, Task<QuasarTableData<Row>>>?)null)
+                    .Add(p => p.RowTemplate, RowTemplate()));
 
-        using var context = new BunitContext();
-        using var cut = context.Render<QuasarTable<Row>>(parameters => parameters
-            .Add(p => p.RowTemplate, RowTemplate())
-            .Add(p => p.LoadData, (_, _) => load.Task));
+                gate.Release();
 
-        cut.Render(parameters => parameters
-            .Add(p => p.Items, [new Row("Local", 1)])
-            .Add(p => p.LoadData, (Func<QuasarTableState, CancellationToken, Task<QuasarTableData<Row>>>?)null)
-            .Add(p => p.RowTemplate, RowTemplate()));
-
-        load.SetResult(new QuasarTableData<Row>([new Row("Server", 2)], 1));
-
-        await cut.WaitForAssertionAsync(() => Assert.Contains("Local", cut.Markup, StringComparison.Ordinal));
-        Assert.DoesNotContain("Server", cut.Markup, StringComparison.Ordinal);
+                await cut.WaitForAssertionAsync(() => Assert.Contains("Local", cut.Markup, StringComparison.Ordinal));
+                Assert.DoesNotContain("Server", cut.Markup, StringComparison.Ordinal);
+            }
+            finally
+            {
+                cut.Dispose();
+            }
+        }
+        finally
+        {
+            await context.DisposeAsync();
+        }
     }
 
     [Fact]

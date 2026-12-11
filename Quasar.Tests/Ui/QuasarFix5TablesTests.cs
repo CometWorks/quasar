@@ -5,6 +5,8 @@ using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
 using Microsoft.AspNetCore.Components.Web;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.JSInterop;
 using Quasar.Ui.Components;
 using Xunit;
@@ -335,6 +337,20 @@ public sealed class QuasarFix5TablesTests
     // ---- the compare table's per-record texts ----
 
     [Fact]
+    public async Task TheCompareTableWarnsForAnIgnoredInheritedMoveLabel()
+    {
+        await using var context = Loose();
+        using var capture = new QuasarLogCapture();
+        context.Services.GetRequiredService<ILoggerFactory>().AddProvider(capture);
+        using var cut = context.Render<QuasarCompareTable<Row>>(p => p
+            .Add(x => x.Items, Rows)
+            .Add(x => x.MoveRowUpLabel, "Move {0} earlier"));
+
+        await cut.WaitForAssertionAsync(() =>
+            Assert.Contains(capture.Entries, entry => entry.Message.Contains("MoveRowUpLabel", StringComparison.Ordinal)));
+    }
+
+    [Fact]
     public async Task TheCompareTableNamesEachRecordsSelectionBoxAndMoveButtons()
     {
         var rows = new List<Row>(Rows);
@@ -351,7 +367,7 @@ public sealed class QuasarFix5TablesTests
         Assert.Equal<IEnumerable<string?>>(["Select row Alpha", "Select row Bravo", "Select row Charlie"],
             cut.FindAll("thead th[scope=col] input[type=checkbox][aria-label^='Select row ']").Select(box => box.GetAttribute("aria-label")));
         var moves = cut.FindAll("thead th button.quasar-table-move").Select(button => button.GetAttribute("aria-label")).ToArray();
-        Assert.Equal<IEnumerable<string?>>(["Move Alpha up", "Move Alpha down", "Move Bravo up", "Move Bravo down", "Move Charlie up", "Move Charlie down"], moves);
-        Assert.Equal("Move Bravo down", cut.FindAll("thead th button.quasar-table-move")[3].GetAttribute("title"));
+        Assert.Equal<IEnumerable<string?>>(["Move Alpha earlier", "Move Alpha later", "Move Bravo earlier", "Move Bravo later", "Move Charlie earlier", "Move Charlie later"], moves);
+        Assert.Equal("Move Bravo later", cut.FindAll("thead th button.quasar-table-move")[3].GetAttribute("title"));
     }
 }

@@ -49,7 +49,7 @@ public sealed class QuasarTabPanelTests
     [Fact]
     public async Task APanelWithoutAnIdIsNeverTakenForAListedTabThePageNamedLikeIt()
     {
-        using var context = new BunitContext();
+        await using var context = new BunitContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         using var cut = context.Render<QuasarTabs>(p => p
             .Add(x => x.Tabs, new[] { new QuasarTabItem("panel-0", "Listed", inner => inner.AddContent(0, "content-listed")) })
@@ -62,7 +62,7 @@ public sealed class QuasarTabPanelTests
     [Fact]
     public async Task APanelWithoutAnIdGivesUpItsIdToAPanelDeclaredLaterWithThatIdAndStaysShown()
     {
-        using var context = new BunitContext();
+        await using var context = new BunitContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         using var cut = context.Render<QuasarTabs>(p => p.Add(x => x.ChildContent, builder => builder.AddContent(0, Panel("Unnamed", "content-unnamed"))));
         await cut.WaitForAssertionAsync(() => Assert.Contains("content-unnamed", cut.Markup, StringComparison.Ordinal));
