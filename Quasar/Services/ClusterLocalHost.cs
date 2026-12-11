@@ -272,6 +272,8 @@ public sealed class ClusterLocalHost : IHostedService, IDisposable
     /// </summary>
     internal (string Name, string Value)[] TemporaryEnvironment()
     {
+        // The .NET runtime pastes TMPDIR into a printf format and crashes at startup on a '%' in it.
+        if (root.Contains('%')) return [];
         string temporary = Path.Combine(root, "tmp");
         string extraction = Path.Combine(root, ".net");
         CreatePrivateDirectory(temporary);
