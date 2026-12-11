@@ -73,6 +73,24 @@ internal static partial class QuasarClusterDetailOperations
             catch (Exception error) when (error is KeyNotFoundException or ArgumentException or InvalidOperationException or ClusterHostException)
             { throw new QuasarOperationException(409, error.Message); }
         }, Change with { Description = "Starts, stops or restarts one region relay of the selected cluster." });
+        // SE-2631: add or remove region host machines. The main host always stays.
+        services.AddQuasarRead<ClusterPanelRequest>(Plugin, "cluster.hosts", Query, (caller, input, token) =>
+            Task.FromResult(JsonRead(caller.Services.GetRequiredService<ClusterHostInventoryService>().GetView(Cluster(caller, input.UniqueName).UniqueName))),
+            Read with { Description = "Returns the host machines of the selected cluster and the enrolled ones it can add." });
+        services.AddQuasarOperation<ClusterPanelRequest, ClusterHostsCheck>(Plugin, "cluster.hosts.check", EditSettings, async (caller, input, token) =>
+        {
+            try
+            {
+                return await caller.Services.GetRequiredService<ClusterHostInventoryService>().CheckAsync(
+                    Cluster(caller, input.UniqueName).UniqueName, input.Arguments<ClusterHostsSelection>(), token);
+            }
+            catch (Exception error) when (error is InvalidDataException or InvalidOperationException or ArgumentException or ClusterHostException)
+            { throw new QuasarOperationException(409, error.Message); }
+        }, Change with { Description = "Checks a change of the selected cluster's host machines without staging it." });
+        services.AddQuasarOperation<ClusterPanelRequest, PanelOperation>(Plugin, "cluster.settings.hosts", EditSettings, async (caller, input, token) =>
+            Project(await caller.Services.GetRequiredService<ClusterHostInventoryService>().StageAsync(Cluster(caller, input.UniqueName).UniqueName,
+                input.Arguments<ClusterHostsSelection>(), caller.User.Identity?.Name ?? "web-ui", token)),
+            Change with { Description = "Stages added or removed region host machines of the selected cluster.", Deadline = QuasarOperationMetadata.MaximumDeadline });
         RegisterStage("cluster.settings.regions", "Stages the region layout of the selected cluster.", (s, id, i, actor, t) =>
             s.StageRegionsAsync(id, i.Data is null or "null" ? null : i.Arguments<ClusterRegionPlan>(), actor, t));
         RegisterStage("cluster.settings.profile", "Changes the configuration profile for the selected cluster.", (s, id, i, actor, t) => s.StageProfileSelectionAsync(id, i.Arguments<string>(), actor, t));

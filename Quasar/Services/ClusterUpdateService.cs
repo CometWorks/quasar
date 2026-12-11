@@ -211,6 +211,9 @@ public sealed class ClusterUpdateService(ClusterCatalog catalog, ClusterDeployme
     private static ClusterDeploymentRequest RollbackDeployment(ClusterDefinition cluster)
     {
         var previous = cluster.PreviousDeployment ?? throw new InvalidOperationException("No previous installation is recorded.");
+        // SE-2631: the previous installation of another host inventory comes back through the update's backup, not a rollback.
+        if (previous.Hosts.Select(h => h.HostId).Order().SequenceEqual(cluster.ActiveDeployment!.Hosts.Select(h => h.HostId).Order()) is false)
+            throw new InvalidOperationException("The previous installation ran on other host machines; restore the backup the host change took instead.");
         return new(cluster.ActiveDeployment!.Revision, previous.Revision, previous.Hosts.Select(host => new ClusterHostActivation(
             host.HostId, host.CommandUrl, host.TokenEnvironmentVariable, new(cluster.UniqueName,
                 cluster.ActiveDeployment.Hosts.Single(h => h.HostId == host.HostId).Deployment.BundleManifestSha256,
@@ -286,6 +289,7 @@ public sealed class ClusterUpdateService(ClusterCatalog catalog, ClusterDeployme
                                 // SE-1342: an update of a stopped cluster leaves it stopped. Its next start runs the new deployment.
                                 await catalog.RecordUpdateAsync(cluster, workflow with { Phase = ClusterUpdatePhase.Complete,
                                     LastError = null, UpdatedAt = DateTimeOffset.UtcNow }, token);
+                                await deployments.DetachLeftHostsAsync(cluster, ClusterDeploymentService.LeftHosts(workflow.Previous, workflow.Deployment), token);
                                 logger.LogInformation("Cluster {Cluster} update activated {Seconds:0.0} s after it began; it stays stopped, as it was before the update.",
                                     cluster.UniqueName, (DateTimeOffset.UtcNow - workflow.StartedAt).TotalSeconds);
                                 break;
@@ -300,6 +304,8 @@ public sealed class ClusterUpdateService(ClusterCatalog catalog, ClusterDeployme
                                 return await NodesFailingAsync(cluster, workflow) || await OverdueAsync(cluster, workflow, StartingDeadline, awaited);
                             await catalog.RecordUpdateAsync(cluster, workflow with { Phase = ClusterUpdatePhase.Complete,
                                 LastError = null, UpdatedAt = DateTimeOffset.UtcNow }, token);
+                            // SE-2631: a host the update removed leaves the cluster once the new inventory serves.
+                            await deployments.DetachLeftHostsAsync(cluster, ClusterDeploymentService.LeftHosts(workflow.Previous, workflow.Deployment), token);
                             logger.LogInformation("Cluster {Cluster} update served {Seconds:0.0} s after activation, {Total:0.0} s after it began.",
                                 cluster.UniqueName, PhaseAge(workflow).TotalSeconds, (DateTimeOffset.UtcNow - workflow.StartedAt).TotalSeconds);
                             break;
@@ -468,6 +474,11 @@ public sealed class ClusterUpdateService(ClusterCatalog catalog, ClusterDeployme
 
             async Task CompleteRevertAsync(string message)
             {
+                // SE-2631: a host the reverted update added leaves again; the restore ran on the previous inventory.
+                if (catalog.GetCluster(cluster.UniqueName)?.ActiveDeployment is { } restored)
+                    await deployments.DetachLeftHostsAsync(cluster, workflow.Deployment.Hosts
+                        .Where(h => restored.Hosts.All(r => r.HostId != h.HostId))
+                        .Select(h => (h.HostId, h.CommandUrl, h.TokenEnvironmentVariable, h.Activation.BundleManifestSha256)), token);
                 await catalog.RecordUpdateAsync(
                     cluster,
                     workflow with

@@ -299,6 +299,28 @@ public sealed partial class ClusterHostClient
         catch (ClusterHostException error) when (error.StatusCode == HttpStatusCode.NotFound) { return null; }
     }
 
+    /// <summary>SE-2631: downloads the Host's installed world seed (<c>worlds</c>) or mod set (<c>mods</c>) as the archive
+    /// its transfer took into <paramref name="archive"/>. The receiving Host checks it against <paramref name="hash"/>.</summary>
+    internal async Task DownloadConversionInputAsync(ClusterDefinition cluster, string kind, string hash, string archive,
+        CancellationToken token)
+    {
+        if (kind is not ("worlds" or "mods") || !ClusterPackageService.IsHash(hash, 64)) throw new ArgumentException("Invalid input.");
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromHours(2));
+        using var request = new HttpRequestMessage(HttpMethod.Get, cluster.HostCommandUrl + HostContract.HostProtocol.RoutePrefix
+            + "/deployment-" + kind + "/" + hash + "/archive");
+        TunnelAuthority(request);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ResolveCredential(cluster.HostCommandTokenEnvironmentVariable)
+            ?? throw new InvalidOperationException("Host executor credential is unavailable."));
+        using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
+        if (response.StatusCode == HttpStatusCode.NotFound)
+            throw new InvalidOperationException($"The Host has no {kind} input {hash[..8]}, or it is older than SE-2631: update its Host executor.");
+        response.EnsureSuccessStatusCode();
+        await using var input = await response.Content.ReadAsStreamAsync(deadline.Token);
+        await using var output = File.Create(archive);
+        await input.CopyToAsync(output, deadline.Token);
+    }
+
     public async Task<HostContract.HostConversionPaths> TransferConversionInputAsync(ClusterDefinition cluster, Guid id,
         string kind, string archive, string hash, CancellationToken token, string? baseInputsHash = null)
     {

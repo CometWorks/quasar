@@ -112,7 +112,7 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
                 OperationStageProgress.Report(progress, 3, 5, "Transferring deployment files to the hosts…");
                 foreach (var old in request.Hosts)
                 {
-                    var active = activeDeployment.Hosts.Single(h => h.HostId == old.HostId);
+                    var active = Endpoint(activeDeployment, old);
                     var target = cluster.Clone();
                     target.HostCommandUrl = active.CommandUrl;
                     target.HostCommandTokenEnvironmentVariable = active.TokenEnvironmentVariable;
@@ -555,7 +555,7 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
                 string? worldHash = null;
                 foreach (var old in request.Hosts)
                 {
-                    var active = cluster.ActiveDeployment.Hosts.Single(h => h.HostId == old.HostId);
+                    var active = Endpoint(cluster.ActiveDeployment, old);
                     var target = cluster.Clone();
                     target.HostCommandUrl = active.CommandUrl;
                     target.HostCommandTokenEnvironmentVariable = active.TokenEnvironmentVariable;
@@ -699,7 +699,7 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
             ["control"] = new System.Net.IPEndPoint(control.Address, control.Port + index).ToString() };
     }
 
-    private async Task<ClusterOperation> PrepareSpecificationAsync(ClusterDefinition cluster, ClusterPreparationRequest request,
+    internal async Task<ClusterOperation> PrepareSpecificationAsync(ClusterDefinition cluster, ClusterPreparationRequest request,
         JsonNode spec, string actor, CancellationToken token, ClusterStagedNames? stagedNames = null)
     {
         string json = spec.ToJsonString();
@@ -892,8 +892,9 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
         if (cluster.Update is { Phase: not ClusterUpdatePhase.Complete }
             || cluster.PendingDeploymentHash is not null || cluster.PendingRestoreHash is not null)
             throw new InvalidOperationException(cluster.BusyMessage("staging a release"));
-        if (previous.Hosts.Length != cluster.ActiveDeployment.Hosts.Length
-            || previous.Hosts.Any(host => cluster.ActiveDeployment.Hosts.All(active => active.HostId != host.HostId)))
+        // SE-2631: a staged host machine change carries its new hosts' endpoints; any other difference is a stale import.
+        if (cluster.ActiveDeployment.Hosts.Any(active => previous.Hosts.All(host => host.HostId != active.HostId))
+                && previous == cluster.Preparation && ClusterDependencyService.DeploymentRevision(previous) != cluster.StagedRevision)
             throw new InvalidOperationException("Saved preparation has a different Host inventory. Import a current deployment request.");
 
         OperationStageProgress.Report(progress, 1, 5, "Verifying the selected release and dependency pins…");
@@ -912,7 +913,7 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
             OperationStageProgress.Report(progress, 3, 5, "Transferring deployment files to the hosts…");
             foreach (var old in previous.Hosts)
             {
-                var active = cluster.ActiveDeployment.Hosts.Single(host => host.HostId == old.HostId);
+                var active = Endpoint(cluster.ActiveDeployment, old);
                 var target = cluster.Clone();
                 target.HostCommandUrl = active.CommandUrl;
                 target.HostCommandTokenEnvironmentVariable = active.TokenEnvironmentVariable;
@@ -947,6 +948,12 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
             if (Directory.Exists(workspace)) Directory.Delete(workspace, recursive: true);
         }
     }
+
+    /// <summary>Where to reach a host of a preparation: its active revision's endpoint, or for a host machine a staged
+    /// change adds (SE-2631), the endpoint staged with it.</summary>
+    internal static (string CommandUrl, string TokenEnvironmentVariable) Endpoint(ClusterActiveRevision active, ClusterPreparationHost host) =>
+        active.Hosts.SingleOrDefault(h => h.HostId == host.HostId) is { } revision
+            ? (revision.CommandUrl, revision.TokenEnvironmentVariable) : (host.CommandUrl, host.TokenEnvironmentVariable);
 
     // Also used by a restore onto the cluster's current dependency freeze (SE-1988).
     internal static async Task<global::Quasar.Host.Contract.V1.HostConversionPaths> TransferInstallationAsync(

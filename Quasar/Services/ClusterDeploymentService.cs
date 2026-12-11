@@ -311,7 +311,9 @@ public sealed class ClusterDeploymentService(ClusterCatalog catalog, ClusterHost
         if (!preflight && !restore && !(update && dirtyShutdown) && cluster.Gateway is not null && !cluster.IsProvenStopped())
             throw new InvalidOperationException("Existing deployments require matching clean-Down or activation proof before activation.");
         var hostIds = request.Hosts.Select(h => h.HostId).Order(StringComparer.Ordinal).ToArray();
-        if (cluster.ActiveDeployment is { } previous
+        // SE-2631: an update (and the revert of one) may add or remove host machines; the stopped-fleet update stopped
+        // every node first, and a removed host is detached once the cluster serves on the new inventory.
+        if (!update && cluster.ActiveDeployment is { } previous
             && !previous.Hosts.Select(h => h.HostId).Order(StringComparer.Ordinal).SequenceEqual(hostIds))
             throw new InvalidOperationException("Host inventory changes require explicit migration before deployment activation.");
         string requestHash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(request)));
@@ -340,6 +342,12 @@ public sealed class ClusterDeploymentService(ClusterCatalog catalog, ClusterHost
             ValidateResult(preview, host, request, hostIds);
             previews.Add((host, target, preview));
         }
+        // SE-2631: a host the update drops is no longer previewed with the others, so check that it runs nothing of the
+        // cluster, as a delete does. A node launched there before the stop would otherwise outlive the activation and
+        // keep the bundle attached (QuasarCluster model, RegionLeaveStray).
+        if (!preflight && cluster.ActiveDeployment is { } activeNow
+            && activeNow.Hosts.Where(h => request.Hosts.All(r => r.HostId != h.HostId)).ToArray() is { Length: > 0 } leaving)
+            await RequireLeftHostsStoppedAsync(cluster, activeNow, leaving, token);
         if (previews.Count(p => p.Preview.Gateway is not null) != 1)
             throw new InvalidDataException("Deployment must have exactly one Gateway host.");
         if (cluster.ActiveDeployment is { } prior && prior.Hosts.Single(h => h.Deployment.Gateway is not null).HostId
@@ -368,6 +376,59 @@ public sealed class ClusterDeploymentService(ClusterCatalog catalog, ClusterHost
         await catalog.RecordActiveDeploymentAsync(cluster, active, token);
         return active;
     }
+
+    private async Task RequireLeftHostsStoppedAsync(ClusterDefinition cluster, ClusterActiveRevision current,
+        ClusterHostRevision[] leaving, CancellationToken token)
+    {
+        foreach (var host in leaving)
+        {
+            var target = cluster.Clone();
+            target.HostCommandUrl = host.CommandUrl.TrimEnd('/');
+            target.HostCommandTokenEnvironmentVariable = host.TokenEnvironmentVariable;
+            var status = (await hosts.GetStatusAsync(target, token)).Data;
+            if (status.HostId != host.HostId
+                || (status.Gateways ?? []).Concat(status.Relays ?? []).Concat(status.Storages ?? []).Any(g => g.ClusterId == cluster.UniqueName
+                    && (g.Goal != HostContract.GatewayGoal.Off || g.Observed != HostContract.GatewayObservedState.Missing)))
+                throw new InvalidOperationException($"Host {host.HostId} leaves the cluster but still runs its relay or Gateway; wait for it to stop.");
+            // The offline preview of its own bundle checks that no node of the cluster runs there, under the Host's gate.
+            var preview = (await hosts.PreviewDeploymentAsync(target, new(cluster.UniqueName, host.Deployment.BundleManifestSha256,
+                host.Deployment.Attachment.BundleManifestPath!, host.Deployment.BundleManifestSha256, host.Deployment.Attachment.GatewayUrl,
+                host.Deployment.Attachment.TokenEnvironmentVariable), token)).Data;
+            if (preview.ClusterId != cluster.UniqueName || preview.BundleManifestSha256 != host.Deployment.BundleManifestSha256)
+                throw new InvalidOperationException($"Host {host.HostId} changed its deployment while it was leaving the cluster.");
+        }
+    }
+
+    /// <summary>SE-2631: detaches the cluster from host machines an inventory change left, once it settled. A Host that
+    /// misses it keeps the stopped bundle attached until the operator detaches it by hand, which the warning names.</summary>
+    internal async Task DetachLeftHostsAsync(ClusterDefinition cluster,
+        IEnumerable<(string HostId, string CommandUrl, string TokenEnvironmentVariable, string BundleManifestSha256)> left,
+        CancellationToken token)
+    {
+        foreach (var host in left)
+        {
+            var target = cluster.Clone();
+            target.HostCommandUrl = host.CommandUrl.TrimEnd('/');
+            target.HostCommandTokenEnvironmentVariable = host.TokenEnvironmentVariable;
+            try
+            {
+                var result = (await hosts.DetachClusterAsync(target, host.BundleManifestSha256, token)).Data;
+                logger?.LogInformation("Host {Host} left cluster {Cluster}: detached {Detached}", host.HostId, cluster.UniqueName,
+                    string.Join(", ", result.Detached));
+            }
+            catch (Exception exception) when (exception is ClusterHostException or InvalidDataException or JsonException or HttpRequestException)
+            {
+                logger?.LogWarning("Host {Host} left cluster {Cluster} but did not detach it ({Error}); run 'Quasar.Host cluster detach "
+                    + "--url URL --token-env ENV --cluster {Cluster} --sha256 {Sha256}' there", host.HostId, cluster.UniqueName,
+                    exception.Message, cluster.UniqueName, host.BundleManifestSha256);
+            }
+        }
+    }
+
+    /// <summary>The hosts of <paramref name="previous"/> that <paramref name="next"/> no longer has.</summary>
+    internal static IEnumerable<(string, string, string, string)> LeftHosts(ClusterActiveRevision previous, ClusterDeploymentRequest next) =>
+        previous.Hosts.Where(h => next.Hosts.All(n => n.HostId != h.HostId))
+            .Select(h => (h.HostId, h.CommandUrl, h.TokenEnvironmentVariable, h.Deployment.BundleManifestSha256));
 
     internal static void EnsurePreparedProfileCurrent(ClusterPreparedProfile? prepared, string revision,
         QuasarConfigProfile? selected)

@@ -670,7 +670,11 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
         string Ref(string name) => HostContract.ManagedCredentialReference.Cluster(cluster.UniqueName, purpose + name);
         string Secret(string name) => credentials.Resolve(credentials.Create(owner, purpose + name))!;
         string admin = Secret("admin"), join = Secret("join");
-        var executor = cluster.ActiveDeployment.Hosts.ToDictionary(h => h.HostId, h => Secret("executor:" + h.HostId));
+        // SE-2631: the revert of an update that added or removed host machines restores the backup's inventory.
+        if (updateId is null && !original.Hosts.Select(h => h.HostId).Order(StringComparer.Ordinal)
+                .SequenceEqual(cluster.ActiveDeployment.Hosts.Select(h => h.HostId).Order(StringComparer.Ordinal)))
+            throw new InvalidDataException("Backup Host inventory differs from the active cluster.");
+        var executor = original.Hosts.ToDictionary(h => h.HostId, h => Secret("executor:" + h.HostId));
         var values = new HostContract.HostManagedCredentials(cluster.UniqueName, admin, join, executor, generation);
         var spec = JsonNode.Parse(original.SpecificationJson)!.AsObject();
         spec["joinTokenEnvironmentVariable"] = Ref("join");
@@ -691,7 +695,7 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
             foreach (var old in original.Hosts)
             {
                 OperationStageProgress.Report(progress, 2, 3, $"Preparing restore credentials and files on host {old.HostId}…");
-                var active = cluster.ActiveDeployment.Hosts.Single(h => h.HostId == old.HostId);
+                var active = SavedHost(cluster, backup, old.HostId, updateId);
                 var target = Target(cluster, active);
                 await hosts.InstallCredentialsAsync(target, values, token);
                 string installation = old.InstallationDirectory;
@@ -837,7 +841,7 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
         if (backup.Deployment.ActiveDeployment?.Provenance is null)
             throw new InvalidDataException("The backup has no active deployment provenance; restore cannot verify its saved package and dependencies.");
         if (!backup.Hosts.Select(h => h.HostId).Order().SequenceEqual(request.Deployment.Hosts.Select(h => h.HostId).Order())
-            || !backup.Hosts.Select(h => h.HostId).Order().SequenceEqual(cluster.ActiveDeployment.Hosts.Select(h => h.HostId).Order()))
+            || updateId is null && !backup.Hosts.Select(h => h.HostId).Order().SequenceEqual(cluster.ActiveDeployment.Hosts.Select(h => h.HostId).Order()))
             throw new InvalidDataException("Restore must retain the complete saved Host inventory.");
 
         if (cluster.PendingRestoreHash is { } pending && pending != hash)
@@ -846,7 +850,7 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
         await StopGatewayForRestoreAsync(cluster, token);
         await deployments.ActivateCoreAsync(cluster, request.Deployment, token, restore: true, dryRun: true, update: update, supersede: update);
         var prepared = new List<(ClusterDefinition Target, HostContract.HostSnapshotRestore Request)>();
-        foreach (var host in cluster.ActiveDeployment.Hosts)
+        foreach (var host in backup.Hosts.Select(h => SavedHost(cluster, backup, h.HostId, updateId)))
         {
             OperationStageProgress.Report(progress, 2, 3, $"Transferring and checking the snapshot on host {host.HostId}…");
             var candidate = request.Deployment.Hosts.Single(h => h.HostId == host.HostId);
@@ -896,6 +900,13 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
         return profile is not null && profile.UpdatedAtUtc <= backup.Deployment.ActiveDeployment!.ActivatedAt
             ? profile.ConfigProfileId : string.Empty;
     }
+
+    /// <summary>The active revision of a host in the backup. The revert of an update that removed it (SE-2631) finds it in
+    /// the backup's deployment; it stays attached until that update completes.</summary>
+    private static ClusterHostRevision SavedHost(ClusterDefinition cluster, ClusterBackup backup, string hostId, Guid? updateId) =>
+        cluster.ActiveDeployment!.Hosts.SingleOrDefault(h => h.HostId == hostId)
+        ?? (updateId is not null ? backup.Deployment.ActiveDeployment?.Hosts.SingleOrDefault(h => h.HostId == hostId) : null)
+        ?? throw new InvalidDataException("Restore must retain the complete saved Host inventory.");
 
     private static ClusterDefinition Target(ClusterDefinition cluster, ClusterHostRevision host)
     { var target = cluster.Clone(); target.HostCommandUrl = host.CommandUrl; target.HostCommandTokenEnvironmentVariable = host.TokenEnvironmentVariable; return target; }

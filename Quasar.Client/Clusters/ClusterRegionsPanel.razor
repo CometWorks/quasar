@@ -118,6 +118,10 @@
             </details>
         }
     }
+    @if (CanEdit)
+    {
+        <ClusterHostsEditor UniqueName="@UniqueName" Staged="@(() => Changed.InvokeAsync())" />
+    }
 </section>
 
 @code {

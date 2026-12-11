@@ -23,6 +23,14 @@ SwapFixed.cfg                QuasarCluster.tla pass                             
 SwapFixedLive.cfg            QuasarCluster.tla pass                               ci
 SwapNoQuasar.cfg             QuasarCluster.tla pass                               ci
 RegionSwapFixed.cfg          QuasarCluster.tla pass                               ci
+RegionJoin.cfg               QuasarCluster.tla pass                               ci
+RegionLeave.cfg              QuasarCluster.tla pass                               ci
+RegionJoinLeave.cfg          QuasarCluster.tla pass                               ci
+RegionJoinLive.cfg           QuasarCluster.tla pass                               ci
+RegionLeaveLive.cfg          QuasarCluster.tla pass                               ci
+RegionLeaveDetachLost.cfg    QuasarCluster.tla violates:LeftDetached              ci
+RegionLeaveStray.cfg         QuasarCluster.tla violates:FleetInInventory          ci
+RegionLeaveStrayLive.cfg     QuasarCluster.tla violates:LeftDetached              ci
 FixedLarge.cfg               QuasarCluster.tla pass                               manual
 RegionFixedLarge.cfg         QuasarCluster.tla pass                               manual
 RegionFixedLiveLarge.cfg     QuasarCluster.tla pass                               manual

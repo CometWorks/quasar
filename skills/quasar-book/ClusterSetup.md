@@ -172,6 +172,8 @@ Two Steam entries on the same public address and port drop each other from the s
 
 **Check regions** also lists the firewall rules the layout needs. Quasar does not change firewall rules. Each relay's Steam port must be open for UDP from anywhere. The relay ports from P+200 on the Gateway machine and the node ports of every machine must be reachable from the other machines over the VPN only.
 
+A running cluster gains or loses region hosts later without a new setup: see [Adding and removing region hosts](Clusters.md#adding-and-removing-region-hosts). The Gateway machine chosen here is the cluster's main host for good. It holds the World Authority, the main Gateway and the registry database, and it can't be removed or replaced.
+
 A multi-region layout needs a cluster release that supports regions (`"regions": 1` in `cli/deployment-capabilities.json`) and an updated Quasar.Host on every relay machine. Otherwise setup stops with a message naming what is missing. Setup copies `steamclient.so` to every machine that runs a Steam relay, not only the Gateway machine.
 
 ## What setup does
