@@ -374,7 +374,39 @@ public sealed class ClusterDeploymentService(ClusterCatalog catalog, ClusterHost
             ActivePackageVersion(cluster, request)) { Provenance = provenance };
         OperationStageProgress.Report(progress, 3, 3, "Recording the active deployment…");
         await catalog.RecordActiveDeploymentAsync(cluster, active, token);
+        if (previews.Count > 1) await CopyModStorageAsync(cluster, previews.Select(p => p.Target).ToArray(), token);
         return active;
+    }
+
+    /// <summary>
+    /// SE-2648: a node takes the World Authority's mod Storage before it starts (#1281), but only a Host that holds the
+    /// World Authority has it. While the cluster is stopped for the activation, its copy goes to every other Host, so
+    /// a region host's nodes start with the same world Storage files: the template's, the staged mod configuration
+    /// and what the mods wrote on the World Authority. A copy that fails leaves the Host's previous one (none on a new
+    /// host, where the nodes start from the world seed) and is logged; the next activation copies again.
+    /// </summary>
+    private async Task CopyModStorageAsync(ClusterDefinition cluster, ClusterDefinition[] targets, CancellationToken token)
+    {
+        string work = Path.Combine(Path.GetTempPath(), "quasar-mod-storage-" + Guid.NewGuid().ToString("N") + ".tar");
+        try
+        {
+            string? hash = null;
+            ClusterDefinition? source = null;
+            foreach (var target in targets)
+                if ((hash = await hosts.DownloadModStorageAsync(target, work, token)) is not null) { source = target; break; }
+            if (hash is null) return; // No World Authority has run yet: every node starts from the world seed.
+            foreach (var target in targets.Where(t => !ReferenceEquals(t, source)))
+                await hosts.UploadModStorageAsync(target, work, hash, token);
+            logger?.LogInformation("Cluster {Cluster}: copied the World Authority's mod Storage {Hash} to {Hosts} other Host(s).",
+                cluster.UniqueName, hash[..12], targets.Length - 1);
+        }
+        catch (Exception error) when (error is ClusterHostException or HttpRequestException or IOException
+            or InvalidDataException or InvalidOperationException && !token.IsCancellationRequested)
+        {
+            logger?.LogWarning(error, "Cluster {Cluster}: the World Authority's mod Storage did not reach every Host; nodes on a "
+                + "Host without it start with its previous copy or the world seed.", cluster.UniqueName);
+        }
+        finally { File.Delete(work); }
     }
 
     private async Task RequireLeftHostsStoppedAsync(ClusterDefinition cluster, ClusterActiveRevision current,

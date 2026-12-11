@@ -14,6 +14,7 @@ internal static class DeploymentSelfTest
         ProfileContentUpdate();
         WorldFilesUpdate();
         ModStorageSeeding();
+        RegionHostModStorage();
         StandbyWorldAuthority();
         ConfigurationReferenceRetention();
         SteamClientLibraryInstallation();
@@ -1588,6 +1589,90 @@ internal static class DeploymentSelfTest
         {
             if (Directory.Exists(root))
                 Directory.Delete(root, true);
+        }
+    }
+
+    /// <summary>
+    /// SE-2648: a region host has no World Authority, so its nodes used to start with the seed's premade Storage only
+    /// and an empty session Storage, and the mods there ran on defaults. The World Authority's Host exports its copy, the
+    /// region host keeps it, and its nodes take it at start; a later export (a staged mod config) replaces it.
+    /// </summary>
+    private static void RegionHostModStorage()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "host-region-mod-storage-" + Guid.NewGuid().ToString("N"));
+        const string mes = "1521905890.sbm_ModularEncountersSystems";
+        string Data(string runtime, string slot) =>
+            Path.Combine(runtime, "nodes", ExecutionBundle.Hash(System.Text.Encoding.UTF8.GetBytes(slot))[..24], "data");
+        void Write(string path, string text)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, text);
+        }
+        string Read(string path) => File.Exists(path) ? File.ReadAllText(path) : "";
+        try
+        {
+            var nodes = new[] { "wa", "main-node-0", "us-node-0" }
+                .Select(slot => new NodeSpawnSpec(slot, slot == "wa" ? Admin.NodeRole.WorldAuthority : Admin.NodeRole.Regular,
+                    slot, "unused", "", [], new() { ["CLUSTER_WORLD_ID"] = "world-1" }, []))
+                .ToArray();
+            string mainRuntime = Path.Combine(root, "main/runtime"), usRuntime = Path.Combine(root, "us/runtime");
+            string usState = Path.Combine(root, "us/state");
+            // As the packaged preparation writes them: each Host's bundle lists only the nodes that Host runs, so the
+            // region host's has no World Authority.
+            BundleManifest Manifest(string runtime) => new(1, "revision", [], runtime == usRuntime ? [nodes[2]] : nodes[..2],
+                RuntimeRoot: runtime, ProfileContent: new ProfileContentManifest("seed/world/Sandbox.sbc", [], []));
+            string wa = Data(mainRuntime, "wa"), us = Data(usRuntime, "us-node-0");
+            Write(Path.Combine(wa, "premade-world/Storage/Octahedron/station-deployment.txt"), "staged");
+            Write(Path.Combine(wa, "Saves/world-1/Storage/3816175430.sbm_TradeLanes/LaneRegistry.xml"), "lanes the WA wrote");
+            Write(Path.Combine(wa, "Saves/world-1/Storage", mes, "Config-General.xml"), "WA config");
+            Write(Path.Combine(wa, "Storage/global.dat"), "WA global");
+            // The region node as the world seed prepares it: the template's premade Storage, nothing in its session.
+            Write(Path.Combine(us, "premade-world/Sandbox.sbc"), "<checkpoint/>");
+            Write(Path.Combine(us, "premade-world/Storage/Octahedron/station-deployment.txt"), "staged");
+            Write(Path.Combine(us, "Saves/world-1/Storage", mes, "Config-General.xml"), "MES default");
+
+            string Transfer()
+            {
+                string export = Path.Combine(root, "export-" + Guid.NewGuid().ToString("N"));
+                Assert(ModStorageSeed.Export(Manifest(mainRuntime), null, export), "the World Authority's Host did not export its Storage");
+                Assert(!ModStorageSeed.Export(Manifest(usRuntime), null, Path.Combine(root, "none")),
+                    "a Host without the World Authority exported Storage");
+                string archive = export + ".tar";
+                string hash = Quasar.ClusterDeployment.ClusterWorldFiles.PackAsync(export, archive, default, requireCheckpoint: false)
+                    .GetAwaiter().GetResult();
+                string copies = ModStorageSeed.HostCopyRoot(usState, "cluster");
+                using (var input = File.OpenRead(archive))
+                    Quasar.ClusterDeployment.ClusterWorldFiles.UnpackAsync(input, hash, copies, default, requireCheckpoint: false)
+                        .GetAwaiter().GetResult();
+                ModStorageSeed.SetHostCopy(usState, "cluster", hash);
+                return hash;
+            }
+
+            Transfer();
+            ModStorageSeed.Apply(Manifest(usRuntime), nodes[2], null, ModStorageSeed.HostCopy(usState, "cluster"));
+            string session = Path.Combine(us, "Saves/world-1/Storage");
+            Assert(Read(Path.Combine(session, "Octahedron/station-deployment.txt")) == "staged"
+                    && Read(Path.Combine(session, "3816175430.sbm_TradeLanes/LaneRegistry.xml")) == "lanes the WA wrote"
+                    && Read(Path.Combine(session, mes, "Config-General.xml")) == "WA config"
+                    && Read(Path.Combine(us, "premade-world/Storage", mes, "Config-General.xml")) == "WA config"
+                    && Read(Path.Combine(us, "Storage/global.dat")) == "WA global",
+                "a region node did not start with the World Authority's Storage");
+
+            // A staged mod config, applied by the next update, reaches the region node through the next copy, at its
+            // next start with the world it already has; what the node wrote meanwhile stays its own until then.
+            Write(Path.Combine(session, mes, "Config-General.xml"), "first write on this node");
+            Write(Path.Combine(wa, "Saves/world-1/Storage", mes, "Config-General.xml"), "WA config 2");
+            string first = ModStorageSeed.HostCopy(usState, "cluster")!;
+            Transfer();
+            ModStorageSeed.Apply(Manifest(usRuntime), nodes[2], null, ModStorageSeed.HostCopy(usState, "cluster"));
+            Assert(Read(Path.Combine(session, mes, "Config-General.xml")) == "WA config 2" && !Directory.Exists(first),
+                "the next copy did not replace the region host's");
+            Assert(new FileInfo(Path.Combine(session, mes, "Config-General.xml")).UnixFileMode.HasFlag(UnixFileMode.UserWrite),
+                "the region node's mod Storage is read-only");
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, true);
         }
     }
 

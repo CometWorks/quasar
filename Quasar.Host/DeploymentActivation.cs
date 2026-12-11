@@ -18,6 +18,17 @@ internal sealed class DeploymentActivation(string stateDirectory, string hostId,
     private string DirectoryPath => Path.Combine(stateDirectory, "deployments");
     private sealed record Transaction(HostContract.HostDeploymentActivation Request, HostContract.HostActiveDeployment Deployment, bool Applied);
 
+    /// <summary>SE-2648: the World Authority's mod Storage of a stopped cluster, packed into <paramref name="destination"/>;
+    /// false when this Host does not hold the World Authority. Caller holds the execution gate.</summary>
+    internal bool ExportModStorage(string clusterId, string destination)
+    {
+        var attachment = attachments.GetAll().SingleOrDefault(a => a.ClusterId == clusterId)
+            ?? throw new KeyNotFoundException("The cluster is not attached here.");
+        var manifest = ExecutionBundle.ReadManifest(attachment.BundleManifestPath!, attachment.BundleManifestSha256!);
+        nodes.EnsureStopped(clusterId); // A running World Authority still writes its Storage.
+        return ModStorageSeed.Export(manifest, nodes.ServingAuthority(clusterId, manifest), destination);
+    }
+
     internal HostContract.HostRecoveryReadiness CheckRecovery(string clusterId, string expectedHash)
     {
         var attachment = attachments.GetAll().Single(a => a.ClusterId == clusterId);
