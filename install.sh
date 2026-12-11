@@ -643,7 +643,7 @@ TimeoutStopSec=120
 Environment="QUASAR_INSTALL_DIR=$unit_install"
 Environment="QUASAR_HOST_STOP_UNIT=$scope_dir/$CLUSTERS_UNIT"
 Environment="QUASAR_CONSOLE_LOGGING=true"
-Environment="TMPDIR=$unit_install/tmp"
+$([[ "$INSTALL_DIR" == *%* ]] && echo "# TMPDIR stays the default: .NET crashes at startup on a '%' in it" || echo "Environment=\"TMPDIR=$unit_install/tmp\"")
 Environment="DOTNET_BUNDLE_EXTRACT_BASE_DIR=$unit_install/.net"
 StandardOutput=journal
 StandardError=journal
