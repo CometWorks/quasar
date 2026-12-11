@@ -56,7 +56,14 @@ public sealed class HostTemporaryFolderTests : IDisposable
         using var node = System.Diagnostics.Process.Start(start)!;
         try
         {
-            string[] directories = HostApp.HungNodeEvidence.DiagnosticsDirectories(node.Id).ToArray();
+            // Right after the start, /proc/<pid>/environ can still show this process's environment.
+            string[] directories = [];
+            for (var deadline = DateTime.UtcNow.AddSeconds(5); DateTime.UtcNow < deadline; Thread.Sleep(20))
+            {
+                directories = HostApp.HungNodeEvidence.DiagnosticsDirectories(node.Id).ToArray();
+                if (directories[0] == own)
+                    break;
+            }
             Assert.Equal(own, directories[0]);
             Assert.Contains(Path.GetFullPath(Path.GetTempPath()).TrimEnd('/'), directories);
             Assert.Contains("/tmp", directories);
