@@ -776,6 +776,34 @@ internal sealed class DeploymentSnapshots(
         return true;
     }
 
+    /// <summary>SE-2651: the archive's larger files in archive order, SHA-256 and size each, for a receiver that
+    /// then asks only for the ones it lacks (<see cref="Quasar.ClusterDeployment.SparseArchive"/>).</summary>
+    internal void WriteSparseIndex(string clusterId, Guid id, Stream output)
+    {
+        string archive = ArchivePath(clusterId, id);
+        Describe(archive, clusterId, id);
+        using var input = File.OpenRead(archive);
+        Quasar.ClusterDeployment.SparseArchive.WriteIndex(SparseCandidates(input), output);
+    }
+
+    /// <summary>SE-2651: the archive without the files whose bit is set in <paramref name="omit"/>, one bit per file
+    /// of the index. The receiver puts its own copies back and checks the archive's SHA-256.</summary>
+    internal void WriteSparse(string clusterId, Guid id, byte[] omit, Stream output)
+    {
+        using var input = File.OpenRead(ArchivePath(clusterId, id));
+        Quasar.ClusterDeployment.SparseArchive.WriteSparse(input, SparseCandidates(input), omit, output);
+    }
+
+    // The manifest has every file's SHA-256 from the capture, so listing them reads no file data.
+    private static List<Quasar.ClusterDeployment.SparseArchive.Candidate> SparseCandidates(FileStream archive)
+    {
+        var manifest = ReadManifest(archive);
+        return Quasar.ClusterDeployment.SparseArchive.Candidates(
+            archive,
+            name => manifest.Files.GetValueOrDefault(name)
+        );
+    }
+
     private static string ValidArtifactId(string artifactId) =>
         artifactId.Length is < 1 or > 128
         || artifactId.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '-')

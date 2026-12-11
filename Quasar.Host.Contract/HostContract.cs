@@ -87,7 +87,10 @@ public sealed record HostStatus(
     // SE-2296: the shared storage services (cluster-storage) of clusters whose bundle on this Host has one: the
     // Gateway host of a deployment with several Hosts. The Host runs one while the Gateway's goal is On. Null from
     // a Host that cannot run them; such a Host cannot be the Gateway host of a deployment with several Hosts.
-    GatewayStatus[]? Storages = null);
+    GatewayStatus[]? Storages = null,
+    // SE-2651: this Host can send a snapshot without the files the backup store already has
+    // (GET snapshots/…?index=true, POST snapshots/…?sparse=true).
+    bool SparseSnapshots = false);
 
 /// <summary>Why a node slot's last launch on this Host failed. <c>Cause</c> is the exception the node reported, when it
 /// reported one; <c>LogPath</c> is the node's own log on this Host. Null when there is none.</summary>
