@@ -893,7 +893,10 @@ internal sealed record BundleManifest(
     string? ClusterId = null, string? HostId = null, string[]? RequiredHosts = null,
     Dictionary<string, string>? StorageFormats = null, ProfileContentManifest? ProfileContent = null,
     // SE-2198: the region relay on a region host (gateway-rs with its RelayIpc over TCP to the Registry).
-    GatewaySpawnSpec? Relay = null);
+    GatewaySpawnSpec? Relay = null,
+    // SE-2296: the cluster's shared storage service (cluster-storage) on the Gateway host of a deployment with
+    // several Hosts. Every node's plugins reach their shared data through it.
+    GatewaySpawnSpec? Storage = null);
 
 internal sealed record ProfileContentManifest(string SettingsSeed, string[] ModIds,
     Dictionary<string, string> NodeModSeeds);

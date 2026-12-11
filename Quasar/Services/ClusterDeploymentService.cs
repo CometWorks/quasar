@@ -53,9 +53,9 @@ public sealed class ClusterDeploymentService(ClusterCatalog catalog, ClusterHost
                     if (status.HostId != host.HostId
                         || host.Deployment.Gateway is not null && (!status.GatewayStopFencing
                             || status.Gateways?.Count(g => g.ClusterId == clusterId) != 1)
-                        || (status.Gateways ?? []).Concat(status.Relays ?? []).Any(g => g.ClusterId == clusterId
+                        || (status.Gateways ?? []).Concat(status.Relays ?? []).Concat(status.Storages ?? []).Any(g => g.ClusterId == clusterId
                         && (g.Goal != HostContract.GatewayGoal.Off || g.Observed != HostContract.GatewayObservedState.Missing)))
-                        throw new InvalidOperationException("Every Host must report the cluster Gateway and region relays stopped with goal Off before deletion.");
+                        throw new InvalidOperationException("Every Host must report the cluster Gateway, region relays and storage service stopped with goal Off before deletion.");
                     // Offline activation preview checks node and Gateway process identities under
                     // the Host execution gate, without changing the deployment or its data.
                     var preview = (await hosts.PreviewDeploymentAsync(target, new(clusterId,

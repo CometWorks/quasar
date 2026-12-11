@@ -138,6 +138,12 @@ internal static class Program
             diagnostics,
             GatewayProcessRole.Relay
         );
+        var storageActualizer = new GatewayActualizer(
+            config.StateDirectory,
+            config.HostId,
+            diagnostics,
+            GatewayProcessRole.Storage
+        );
         Directory.CreateDirectory(config.StateDirectory);
         Quasar.ClusterDeployment.ClusterContentStore.RootDirectory = Path.Combine(
             config.StateDirectory,
@@ -158,12 +164,14 @@ internal static class Program
         AttachmentStore attachments;
         GatewaySpecStore gateways;
         GatewaySpecStore relays;
+        GatewaySpecStore storages;
         HostCommandServer? commandServer = null;
         try
         {
             attachments = new AttachmentStore(config.StateDirectory, config.Attachments);
             gateways = new GatewaySpecStore(config.StateDirectory);
             relays = new GatewaySpecStore(config.StateDirectory, "relays");
+            storages = new GatewaySpecStore(config.StateDirectory, "storages");
             var deployments = new DeploymentActivation(
                 config.StateDirectory,
                 config.HostId,
@@ -172,7 +180,9 @@ internal static class Program
                 actualizer,
                 gatewayActualizer,
                 relays,
-                relayActualizer
+                relayActualizer,
+                storages,
+                storageActualizer
             );
             if (config.MaxSnapshotFiles is int maxSnapshotFiles)
                 DeploymentSnapshots.MaxManifestFiles = maxSnapshotFiles;
@@ -200,7 +210,9 @@ internal static class Program
                     deployments,
                     diagnostics,
                     relays,
-                    relayActualizer
+                    relayActualizer,
+                    storages,
+                    storageActualizer
                 );
                 commandServer.Start(shutdown.Token);
             }
@@ -248,12 +260,14 @@ internal static class Program
                     await executionGate.WaitAsync(shutdown.Token);
                     try
                     {
-                        // The Gateways, then the region relays (SE-2198): both are reconciled the same way.
+                        // The Gateways, then the region relays (SE-2198): both are reconciled the same way. The
+                        // shared storage services (SE-2296) come after their Gateways, whose goal they take.
                         foreach (
                             var (store, supervisor, kind) in new[]
                             {
                                 (gateways, gatewayActualizer, "gateway"),
                                 (relays, relayActualizer, "relay"),
+                                (storages, storageActualizer, "storage"),
                             }
                         )
                         foreach (HostContract.GatewaySpec gateway in store.GetAll())
@@ -263,7 +277,17 @@ internal static class Program
                             try
                             {
                                 HostContract.GatewayStatus status =
-                                    await supervisor.ReconcileAsync(gateway, shutdown.Token);
+                                    store == storages
+                                        ? (
+                                            await StorageService.FollowGatewayAsync(
+                                                gateway.ClusterId,
+                                                gateways,
+                                                storages,
+                                                storageActualizer,
+                                                shutdown.Token
+                                            )
+                                        )!
+                                        : await supervisor.ReconcileAsync(gateway, shutdown.Token);
                                 store.SetStatus(status);
                                 if (once)
                                     Console.WriteLine(

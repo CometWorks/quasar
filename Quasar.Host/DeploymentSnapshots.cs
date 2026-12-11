@@ -582,15 +582,27 @@ internal sealed class DeploymentSnapshots(
         "nodes/*/data/*.log",
         "gateway/gateway.log",
         "gateway/gateway.log.<n>",
+        "storage/storage.log",
+        "storage/storage.log.<n>",
+        "plugin-shared/.uploads",
     ];
 
     internal static bool Regenerated(string relative)
     {
+        // SE-2296: the storage service's log, like the Gateway's.
+        foreach (string log in new[] { "gateway/gateway.log", "storage/storage.log" })
+            if (
+                relative == log
+                || relative.StartsWith(log + ".", StringComparison.Ordinal)
+                    && relative[(log.Length + 1)..] is { Length: > 0 } rotation
+                    && rotation.All(char.IsAsciiDigit)
+            )
+                return true;
+        // SE-2296: uploads to the shared storage service that did not finish; the service purges them after an hour and
+        // makes the directory again at its start. Deleted entries (plugin-shared/.trash) stay: they undo a removal.
         if (
-            relative == "gateway/gateway.log"
-            || relative.StartsWith("gateway/gateway.log.", StringComparison.Ordinal)
-                && relative["gateway/gateway.log.".Length..] is { Length: > 0 } rotation
-                && rotation.All(char.IsAsciiDigit)
+            relative == "plugin-shared/.uploads"
+            || relative.StartsWith("plugin-shared/.uploads/", StringComparison.Ordinal)
         )
             return true;
         string[] parts = relative.Split('/');

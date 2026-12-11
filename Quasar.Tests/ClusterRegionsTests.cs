@@ -266,6 +266,20 @@ public sealed class ClusterRegionsTests
             r => r.StartsWith("eu1: allow TCP 28200 from the region hosts over the VPN only")
         );
         Assert.Contains(rules, r => r.StartsWith("us1: allow UDP and TCP 29100–29201"));
+        // SE-2296: the shared storage service on the Gateway host, on the port Quasar will choose or the one given.
+        Assert.Contains(
+            rules,
+            r => r.StartsWith("eu1: allow TCP 28216 from the other hosts over the VPN only")
+        );
+        spec["storageListen"] = "10.8.0.1:27316";
+        Assert.Contains(
+            ClusterRegions.FirewallRules(spec, plan),
+            r => r.StartsWith("eu1: allow TCP 27316 from the other hosts over the VPN only")
+        );
+        // An operator's shared mount needs no service and no port.
+        spec.Remove("storageListen");
+        spec["sharedStorageRoot"] = "/mnt/cluster-shared";
+        Assert.DoesNotContain(ClusterRegions.FirewallRules(spec, plan), r => r.Contains("shared storage"));
     }
 
     // SE-2213: the keys ClusterRegistry's RegionPolicy reads from regionNotice, as the cluster's managed deployment

@@ -424,7 +424,9 @@ public sealed class ClusterSetupService(ClusterCatalog catalog, ClusterHostCatal
             if (status.HostId != host.Id || string.IsNullOrWhiteSpace(status.ExecutorId) || status.Attachments is null)
                 throw new InvalidDataException($"Host executor '{host.Name}' does not match its enrollment or has no executor identity.");
             if (!status.GatewayStopFencing || (host.Id == request.GatewayHost || RunsSteamRelay(request, host.Id)) && !status.SteamClientLibrary
-                || RunsRelay(request, host.Id) && status.Relays is null)
+                || RunsRelay(request, host.Id) && status.Relays is null
+                // SE-2296: with several Hosts the Gateway host runs the shared storage service.
+                || host.Id == request.GatewayHost && selected.Length > 1 && status.Storages is null)
                 throw new InvalidOperationException($"Host executor '{host.Name}' lacks a required cluster capability. Update the Host executor (Quasar.Host) on that host machine, then resume setup.");
             var active = catalog.GetCluster(request.UniqueName)?.ActiveDeployment;
             var deployment = active?.Hosts.SingleOrDefault(h => h.HostId == host.Id)?.Deployment;
@@ -438,10 +440,11 @@ public sealed class ClusterSetupService(ClusterCatalog catalog, ClusterHostCatal
     }
     /// <summary>Ports guided setup derives from the player port P: Registry admin P+16; node backends from P+1100,
     /// controls from P+1200, WA P+1164/P+1264. P+100 stays free for the Direct Transport frontend (Steam 27016, DT 27116),
-    /// P+200–P+215 for the region relays' connections to the Registry, one port each (SE-2198).</summary>
+    /// P+200–P+215 for the region relays' connections to the Registry, one port each (SE-2198), P+216 for the shared
+    /// storage service of a deployment with several Hosts (SE-2296).</summary>
     internal static int NodePortBase(int playerPort) => playerPort + 1100;
     internal static (int First, int Last)[] ReservedPorts(int playerPort) =>
-        [(playerPort, playerPort + 16), (playerPort + 200, playerPort + 215), (NodePortBase(playerPort), NodePortBase(playerPort) + 164)];
+        [(playerPort, playerPort + 16), (playerPort + 200, playerPort + 216), (NodePortBase(playerPort), NodePortBase(playerPort) + 164)];
     internal static bool IsReserved(int playerPort, int port) => ReservedPorts(playerPort).Any(r => port >= r.First && port <= r.Last);
     private void CheckReservedPorts(ClusterSetupRequest request, EnrolledClusterHost[] selected)
     {

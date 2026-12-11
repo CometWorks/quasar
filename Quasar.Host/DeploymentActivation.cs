@@ -10,7 +10,8 @@ namespace Quasar.Host;
 /// <summary>Recoverable activation of attachment and Gateway specs. Caller holds Host's execution gate.</summary>
 internal sealed class DeploymentActivation(string stateDirectory, string hostId,
     AttachmentStore attachments, GatewaySpecStore gateways, NodeActualizer nodes, GatewayActualizer gateway,
-    GatewaySpecStore? relays = null, GatewayActualizer? relay = null)
+    GatewaySpecStore? relays = null, GatewayActualizer? relay = null,
+    GatewaySpecStore? storages = null, GatewayActualizer? storage = null)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
         { Converters = { new JsonStringEnumConverter() } };
@@ -66,6 +67,7 @@ internal sealed class DeploymentActivation(string stateDirectory, string hostId,
             nodes.EnsureStopped(request.ClusterId);
             gateway.EnsureStopped(request.ClusterId);
             relay?.EnsureStopped(request.ClusterId);
+            storage?.EnsureStopped(request.ClusterId);
         }
         var bundle = ExecutionBundle.Load(request.BundleManifestPath, request.BundleManifestSha256);
         ProfileContentMigration.Validate(bundle, request.BundleManifestPath);
@@ -96,9 +98,17 @@ internal sealed class DeploymentActivation(string stateDirectory, string hostId,
             ? GatewaySpecStore.Validate(new(request.ClusterId, HostContract.GatewayGoal.Off,
                 request.BundleManifestPath, request.BundleManifestSha256, bundle.Manifest.Revision,
                 relaySpawn.ReservedPorts ?? [], Path.Combine(runtime, "relay"), StartGeneration: Guid.NewGuid())) : null;
+        // SE-2296: the shared storage service of a deployment with several Hosts, beside the Gateway. It starts Off and
+        // follows the Gateway's goal (StorageService).
+        if (bundle.Manifest.Storage is not null && storages is null)
+            throw new InvalidDataException("This bundle has a shared storage service; update the Host executor (Quasar.Host) to run it.");
+        HostContract.GatewaySpec? storageSpec = bundle.Manifest.Storage is { } storageSpawn
+            ? GatewaySpecStore.Validate(new(request.ClusterId, HostContract.GatewayGoal.Off,
+                request.BundleManifestPath, request.BundleManifestSha256, bundle.Manifest.Revision,
+                storageSpawn.ReservedPorts ?? [], Path.Combine(runtime, "storage"), StartGeneration: Guid.NewGuid())) : null;
         var active = previous?.Request == request ? previous.Deployment
             : new HostContract.HostActiveDeployment(request.ClusterId, bundle.Manifest.Revision,
-                request.BundleManifestSha256, attachment, gatewaySpec, bundle.Manifest.RequiredHosts, relaySpec);
+                request.BundleManifestSha256, attachment, gatewaySpec, bundle.Manifest.RequiredHosts, relaySpec, storageSpec);
         if (preview) return active;
         var transaction = new Transaction(request, active, false);
         Write(path, transaction); // Intent precedes both writes; restart replays it before any process can start.
@@ -111,6 +121,9 @@ internal sealed class DeploymentActivation(string stateDirectory, string hostId,
         attachments.Apply(active.Attachment);
         if (active.Gateway is not null) gateways.Apply(active.Gateway);
         if (active.Relay is not null) relays!.Apply(active.Relay);
+        // A deployment that no longer has the service (back to one Host) drops the spec; the process is stopped above.
+        if (active.Storage is not null) storages!.Apply(active.Storage);
+        else storages?.Remove(request.ClusterId);
         bundle.CarryRestoreAuthorization();
         bundle.ConfirmRestoreActivation();
         Write(path, transaction with { Applied = true });
@@ -244,10 +257,11 @@ internal sealed class DeploymentActivation(string stateDirectory, string hostId,
             nodes.EnsureStopped(clusterId);
             gateway.EnsureStopped(clusterId);
             relay?.EnsureStopped(clusterId);
+            storage?.EnsureStopped(clusterId);
         }
         catch (InvalidOperationException)
         {
-            throw new InvalidOperationException("Every node, the Gateway and the region relay must be verifiably stopped before the cluster is detached.");
+            throw new InvalidOperationException("Every node, the Gateway, the region relay and the storage service must be verifiably stopped before the cluster is detached.");
         }
         if (attachment is null && spec is null && transaction is null)
             return new(clusterId, [], null);
@@ -261,6 +275,7 @@ internal sealed class DeploymentActivation(string stateDirectory, string hostId,
         if (attachments.Detach(clusterId, archive)) detached.Add("attachment");
         if (gateways.Detach(clusterId, archive)) detached.Add("gateway");
         if (relays?.Detach(clusterId, archive) == true) detached.Add("relay");
+        if (storages?.Detach(clusterId, archive) == true) detached.Add("storage");
         if (transaction is not null)
         {
             File.Move(path, Path.Combine(archive, "deployment.json"));
@@ -280,11 +295,13 @@ internal sealed class DeploymentActivation(string stateDirectory, string hostId,
             throw new ArgumentException("Cluster ID must contain only letters, digits, underscores, and hyphens");
         if (attachments.GetAll().Any(a => a.ClusterId.Equals(clusterId, StringComparison.OrdinalIgnoreCase))
             || gateways.GetAll().Any(g => g.ClusterId.Equals(clusterId, StringComparison.OrdinalIgnoreCase))
-            || relays?.GetAll().Any(g => g.ClusterId.Equals(clusterId, StringComparison.OrdinalIgnoreCase)) == true || IsManaged(clusterId))
+            || relays?.GetAll().Any(g => g.ClusterId.Equals(clusterId, StringComparison.OrdinalIgnoreCase)) == true
+            || storages?.GetAll().Any(g => g.ClusterId.Equals(clusterId, StringComparison.OrdinalIgnoreCase)) == true || IsManaged(clusterId))
             throw new InvalidOperationException("Detach the deleted cluster before releasing its data.");
         nodes.EnsureStopped(clusterId);
         gateway.EnsureStopped(clusterId);
         relay?.EnsureStopped(clusterId);
+        storage?.EnsureStopped(clusterId);
         string conversions = Path.GetFullPath(Path.Combine(stateDirectory, "conversions"));
         var used = attachments.GetAll().Where(a => a.BundleManifestPath is not null).SelectMany(a =>
         {
@@ -318,7 +335,7 @@ internal sealed class DeploymentActivation(string stateDirectory, string hostId,
                     if (document.RootElement.TryGetProperty("clusterId", out var id) && id.GetString() == clusterId) File.Delete(record);
                 }
                 catch (Exception exception) when (exception is IOException or JsonException or UnauthorizedAccessException) { }
-        foreach (string kind in new[] { "gateway", "relay" })
+        foreach (string kind in new[] { "gateway", "relay", "storage" })
         {
             string gatewayLaunch = Path.Combine(stateDirectory, kind + "-launch-records", ExecutionBundle.Hash(Encoding.UTF8.GetBytes(clusterId)) + ".json");
             if (File.Exists(gatewayLaunch)) File.Delete(gatewayLaunch);

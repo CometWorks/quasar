@@ -119,11 +119,14 @@ authenticated connection and setup capability checks must succeed.
 
 Single-Host setup automatically gives `PluginStorage.GetSharedDirectory` a path
 under that Host's runtime root. The path is included in stopped Host snapshots.
-For several Hosts, Quasar leaves shared storage unset unless an advanced imported
-deployment specification supplies `sharedStorageRoot`. That path must be one
-filesystem mounted identically on every Host; matching local path strings are
-insufficient. Quasar does not provision that mount or include external storage
-in its per-Host snapshots.
+For several Hosts, setup keeps that directory on the Gateway host and adds the
+cluster's storage service (`storageListen`, TCP port +216 on the Gateway host),
+which serves it to the nodes of every Host. Quasar.Host on the Gateway host runs
+the service with the Gateway. An advanced imported deployment specification may
+instead supply its own `sharedStorageRoot`. That path must be one filesystem
+mounted identically on every Host; matching local path strings are insufficient.
+Quasar does not provision that mount or include external storage in its per-Host
+snapshots.
 
 The chosen player port is UDP. Setup reserves that port through port +16 and ports
 +1100 to +1264 for Cluster Registry administration and node communication: admin control is

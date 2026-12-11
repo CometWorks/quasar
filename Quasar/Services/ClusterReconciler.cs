@@ -310,6 +310,13 @@ public sealed class ClusterReconciler : BackgroundService
             // SE-2198: the region relays join once the Gateway runs. A relay that does not come up leaves its region's
             // players without a way in, but the cluster itself serves: it is reported, not waited for.
             string relays = await RelaysAsync(cluster, true, cancellationToken);
+            // SE-2296: the Gateway host runs the shared storage service of a deployment with several Hosts by itself.
+            // Without it the cluster serves, but no plugin reaches its shared data: reported the same way.
+            if (StorageProblem(cluster, host) is { Length: > 0 } storage)
+            {
+                _logger.LogWarning("Cluster {Cluster}: {Problem}", cluster.UniqueName, storage);
+                relays += " " + storage;
+            }
             Set(cluster, gateway.Phase == Admin.ClusterPhase.Serving
                     ? ClusterReconcileState.Converged : ClusterReconcileState.Converging,
                 hostGateway.Observed, gateway.Phase, null,
@@ -494,6 +501,18 @@ public sealed class ClusterReconciler : BackgroundService
         && current.ConfigRevision == desired.ConfigRevision
         && current.RunRoot == desired.RunRoot
         && current.Ports.SequenceEqual(desired.Ports);
+
+    /// <summary>SE-2296: "" while the cluster has no shared storage service or the Gateway host reports it running,
+    /// else what to show. The Host starts it with the Gateway and starts it again after an exit.</summary>
+    internal static string StorageProblem(ClusterDefinition cluster, HostContract.HostStatus gatewayHost)
+    {
+        if (cluster.ActiveDeployment?.Hosts.Any(h => h.Deployment.Storage is not null) != true) return "";
+        var status = gatewayHost.Storages?.FirstOrDefault(s => s.ClusterId.Equals(cluster.UniqueName, StringComparison.OrdinalIgnoreCase));
+        if (status?.Observed == HostContract.GatewayObservedState.Running) return "";
+        return "The shared storage service is not running"
+            + (status?.Failure is { } failure ? $" ({failure})" : gatewayHost.Storages is null ? " (the Host executor cannot run it; update Quasar.Host on the Gateway host)" : "")
+            + ". Plugins cannot reach their shared data on any host until it is back.";
+    }
 
     /// <summary>Region relays to goal On or Off; "" when there are none or all are fine, else the problems to show.</summary>
     private async Task<string> RelaysAsync(ClusterDefinition cluster, bool on, CancellationToken token)

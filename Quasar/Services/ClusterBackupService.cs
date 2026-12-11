@@ -682,7 +682,7 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
             if (!executor.ContainsKey(id)) throw new InvalidDataException("Backup Host inventory differs from the active cluster.");
             host["executorTokenEnvironmentVariable"] = Ref("executor:" + id);
         }
-        if (currentInputs is not null) ClusterConversionService.AddLocalSharedStorage(spec);
+        if (currentInputs is not null) ClusterConversionService.AddSharedStorage(spec);
         string specification = spec.ToJsonString();
         var preparedHosts = new List<ClusterPreparationHost>();
         string workspace = Path.Combine(MagnetarPaths.GetQuasarDirectory(), "ClusterUpdates", "restore-" + generation);
