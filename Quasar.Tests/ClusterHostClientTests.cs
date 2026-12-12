@@ -147,6 +147,43 @@ public sealed class ClusterHostClientTests
         }
     }
 
+    [Fact]
+    public async Task DeploymentInputsCanTakeLongerThanAStatusQuery()
+    {
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        var cluster = Definition();
+        string variable = "HOST_INPUTS_" + Guid.NewGuid().ToString("N");
+        cluster.HostCommandTokenEnvironmentVariable = variable;
+        Environment.SetEnvironmentVariable(variable, "test-host-token");
+        try
+        {
+            var handler = new StubHandler(request =>
+            {
+                clock.Advance(TimeSpan.FromSeconds(45));
+                return Response(
+                    HttpStatusCode.NotFound,
+                    new HostErrorEnvelope(
+                        1,
+                        clock.GetUtcNow(),
+                        new HostError("missing", "No previous installation")
+                    )
+                );
+            });
+            var client = new ClusterHostClient(new HttpClient(handler)) { Clock = clock };
+            Assert.Null(
+                await client.GetDeploymentInputsAsync(cluster, new string('a', 64), default)
+            );
+            var error = await Assert.ThrowsAsync<ClusterHostException>(() =>
+                client.GetStatusAsync(cluster, default)
+            );
+            Assert.Equal("host_timeout", error.Code);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(variable, null);
+        }
+    }
+
     private static ClusterDefinition Definition() => new()
     {
         UniqueName = "demo",
@@ -179,7 +216,9 @@ public sealed class ClusterHostClientTests
             Authorization = request.Headers.Authorization;
             Method = request.Method;
             Body = request.Content?.ReadAsStringAsync(cancellationToken).GetAwaiter().GetResult() ?? string.Empty;
-            return Task.FromResult(respond(request));
+            var response = respond(request);
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(response);
         }
     }
 }

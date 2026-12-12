@@ -14,6 +14,7 @@ public sealed partial class ClusterHostClient
         Converters = { new JsonStringEnumConverter() },
     };
     private readonly HttpClient _http;
+    internal TimeProvider Clock { get; init; } = TimeProvider.System;
 
     private readonly ClusterCredentialStore? _credentials;
     private readonly Players.PlayerAccessCatalog? _playerAccess;
@@ -318,8 +319,9 @@ public sealed partial class ClusterHostClient
         if (!ClusterPackageService.IsHash(hash, 64)) throw new InvalidDataException("Invalid installation hash.");
         try
         {
+            // The previous installation can list tens of thousands of files over a regional link.
             return (await SendAsync<HostContract.ClusterDeploymentInputs>(cluster, HttpMethod.Get,
-                HostContract.HostProtocol.RoutePrefix + "/deployment-inputs/" + hash, null, token)).Data;
+                HostContract.HostProtocol.RoutePrefix + "/deployment-inputs/" + hash, null, token, longRunning: true)).Data;
         }
         catch (ClusterHostException error) when (error.StatusCode == HttpStatusCode.NotFound)
         {
@@ -446,8 +448,9 @@ public sealed partial class ClusterHostClient
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         if (body is not null)
             request.Content = body as HttpContent ?? JsonContent.Create(body, options: JsonOptions);
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        deadline.CancelAfter(longRunning ? TimeSpan.FromHours(2) : TimeSpan.FromSeconds(30));
+        var timeout = longRunning ? TimeSpan.FromHours(2) : TimeSpan.FromSeconds(30);
+        using var timer = new CancellationTokenSource(timeout, Clock);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timer.Token);
         try
         {
             using HttpResponseMessage response = await _http.SendAsync(request,
