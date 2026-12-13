@@ -47,6 +47,20 @@
         }
         <div class="quasar-layout quasar-gap-3">
             <QuasarSwitch @bind-Value="_draft.Enabled" Label="Restart every day" Disabled="@(!CanManage)" />
+            <div>
+                <QuasarSwitch @bind-Value="_draft.AutoUpdate" Label="Update the cluster, mods and plugins during restart"
+                              Disabled="@(!CanManage || !CanEdit && !_draft.AutoUpdate)" />
+                <p class="quasar-muted quasar-caption">
+                    Combines staged changes with newer releases, mods and plugins after a clean stop. Updates can delay startup. Explicitly queued deployments also apply with this switch off.
+                </p>
+                @if (CanManage && !CanEdit)
+                {
+                    <p class="quasar-muted quasar-caption">
+                        Saving a running schedule with automatic updates requires configuration editing permission.
+                        Turn updates off to save a restart only.
+                    </p>
+                }
+            </div>
             <div class="quasar-grid quasar-align-fields">
                 <div class="quasar-col-12 quasar-col-sm-6 quasar-col-md-3">
                     <QuasarTimeField Label="Stop at" @bind-Value="_timeOfDay" Disabled="@(!CanManage)" />
@@ -84,7 +98,8 @@
             @if (CanManage)
             {
                 <div>
-                    <QuasarButton Tone="QuasarTone.Primary" StartIcon="@QuasarIcons.Save" OnClick="SaveAsync" Disabled="_busy">Save daily restart</QuasarButton>
+                    <QuasarButton Tone="QuasarTone.Primary" StartIcon="@QuasarIcons.Save" OnClick="SaveAsync"
+                                  Disabled="@(_busy || _draft.Enabled && _draft.AutoUpdate && !CanEdit)">Save daily restart</QuasarButton>
                 </div>
             }
         </div>
@@ -94,6 +109,7 @@
 @code {
     [Parameter, EditorRequired] public string UniqueName { get; set; } = string.Empty;
     [Parameter] public bool CanManage { get; set; }
+    [Parameter] public bool CanEdit { get; set; }
 
     private readonly CancellationTokenSource _lifetime = new();
     private RestartScheduleView? _view;

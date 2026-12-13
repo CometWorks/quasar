@@ -26,6 +26,7 @@ public sealed class RestartScheduleCardTests
             parameters
                 .Add(p => p.UniqueName, "octahedron-test")
                 .Add(p => p.CanManage, true)
+                .Add(p => p.CanEdit, true)
         );
 
         Assert.Contains("assumed, nothing measured yet", card.Markup);
@@ -33,7 +34,10 @@ public sealed class RestartScheduleCardTests
         Field(card, "Start no earlier than").Change("04:02");
         Field(card, "Network check before the start").Change("gateway 1.1.1.1");
         Field(card, "Time zone (IANA)").Change("Europe/Stockholm");
-        card.Find("input[type=checkbox]").Change(true);
+        var switches = card.FindAll("input[type=checkbox]");
+        switches[0].Change(true);
+        Assert.True(switches[1].HasAttribute("checked"));
+        switches[1].Change(false);
         await card.InvokeAsync(() =>
             card.FindAll("button").Single(b => b.TextContent.Contains("Save daily restart")).Click()
         );
@@ -45,6 +49,7 @@ public sealed class RestartScheduleCardTests
             .GetProperty("schedule")
             .Deserialize<RestartSchedule>(new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
         Assert.True(schedule.Enabled);
+        Assert.False(schedule.AutoUpdate);
         // The stored stop time keeps its seconds, as the time field shows only minutes.
         Assert.Equal(new TimeOnly(3, 55, 30), schedule.TimeOfDay);
         Assert.Equal(new TimeOnly(4, 2), schedule.EarliestStart);

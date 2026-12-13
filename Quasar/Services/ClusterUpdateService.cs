@@ -23,6 +23,43 @@ public sealed class ClusterUpdateService(ClusterCatalog catalog, ClusterDeployme
                     }, ct));
             }, token);
 
+    // The caller holds the lifecycle gate. A manual restart runs the full update from On.
+    // The daily restart already stopped the cluster and retains control of its start time.
+    internal Task<ClusterOperation> BeginRestartAsync(ClusterDefinition before, ClusterDefinition staged,
+        Guid? scheduledId, string key, string actor, CancellationToken token)
+    {
+        bool eligible = scheduledId is null
+            ? before.GoalState == DedicatedServerGoalState.On && before.RestartUpdateQueued == true
+            : before.GoalState == DedicatedServerGoalState.Off && before.IsProvenStopped(requireRun: true)
+                && (before.RestartUpdateQueued == true || ClusterUpdatePreparationService.CanMergeRestart(before));
+        if (!eligible || !staged.HasPreparedUpdate || backups is null || before.Roll is not null)
+            throw new InvalidOperationException("The cluster is no longer ready for a restart update.");
+        var request = new ClusterUpdateRequest(scheduledId ?? Guid.NewGuid(), staged.PreparedDeployment);
+        return operations.ExecuteAsync(before.UniqueName, "cluster.update.begin", key, actor, request,
+            async ct => new Admin.AdminEnvelope<ClusterUpdate>(Admin.AdminProtocol.Version,
+                DateTimeOffset.UtcNow, await BeginCoreAsync(staged, request, actor, ct, before)), token);
+    }
+
+    // A stopped update finishes at activation. When the schedule starts its own deployment,
+    // start a fresh Serving deadline and let the normal update workflow revert a failed start.
+    internal Task<string?> StartScheduledAsync(string clusterId, Guid id, ClusterCommandService commands,
+        CancellationToken token) => catalog.WithLifecycleAsync<string?>(clusterId, async cluster =>
+    {
+        if (cluster.Update is not { Phase: ClusterUpdatePhase.Complete, LastError: null } update
+            || update.Id != id || !StaysStopped(update) || !cluster.HasActivationProof()
+            || cluster.ActiveDeployment?.Revision != update.Deployment.Revision
+            || !await commands.CanStartAsync(cluster, token))
+            return "the updated cluster can't start yet";
+
+        var now = DateTimeOffset.UtcNow;
+        await catalog.RecordUpdateAsync(cluster, update with
+        {
+            Phase = ClusterUpdatePhase.Starting, UpdatedAt = now, PhaseStartedAt = now,
+            GoalBefore = DedicatedServerGoalState.On,
+        }, token, DedicatedServerGoalState.On);
+        return null;
+    }, token);
+
     // At Information, which the logging configuration keeps for this class at every minimum level.
     private void LogStep(ClusterDefinition cluster, string step, long started) =>
         logger.LogInformation("Cluster {Cluster} update step '{Step}' took {Seconds:0.0} s.", cluster.UniqueName, step,
@@ -73,7 +110,7 @@ public sealed class ClusterUpdateService(ClusterCatalog catalog, ClusterDeployme
         };
 
     private async Task<ClusterUpdate> BeginCoreAsync(ClusterDefinition cluster, ClusterUpdateRequest request, string actor,
-        CancellationToken token)
+        CancellationToken token, ClusterDefinition? beforeRestart = null)
     {
         if (cluster.Update is { } recorded && recorded.Id == request.Id)
         {
@@ -116,7 +153,8 @@ public sealed class ClusterUpdateService(ClusterCatalog catalog, ClusterDeployme
         var workflow = new ClusterUpdate(request.Id, candidate, cluster.ActiveDeployment, request.Rollback,
             ClusterUpdatePhase.Stopping, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, BackupRequired: backupRequired,
             GoalBefore: cluster.GoalState, DirtyShutdown: accepted);
-        await catalog.RecordUpdateAsync(cluster, workflow, token, DedicatedServerGoalState.Off);
+        await catalog.RecordUpdateAsync(beforeRestart ?? cluster, workflow, token, DedicatedServerGoalState.Off,
+            scheduled: beforeRestart is null ? null : cluster);
         // SE-2095: the full stop replaces an online roll; activation drops the staged candidate on every Host.
         if (cluster.Roll is not null) await catalog.RecordRollAsync(cluster.UniqueName, null, token);
         if (accepted is not null)

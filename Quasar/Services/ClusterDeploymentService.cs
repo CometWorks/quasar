@@ -104,12 +104,19 @@ public sealed class ClusterDeploymentService(ClusterCatalog catalog, ClusterHost
                     cluster => ActivateCoreAsync(cluster, request, cancellation, progress: progress), cancellation)), token);
 
     public Task<ClusterOperation> PrepareAsync(string clusterId, ClusterPreparationRequest request, string key,
-        string actor, CancellationToken token, IProgress<string>? progress = null) => operations.ExecuteAsync(clusterId, "cluster.deployment.prepare", key, actor,
+        string actor, CancellationToken token, IProgress<string>? progress = null) =>
+        PrepareAsync(clusterId, request, key, actor, token, progress, scheduled: null);
+
+    // Scheduled maintenance builds on a private copy. Publish it only with the accepted update, so
+    // a failed download, host check or interrupted job never leaves a half-selected release.
+    internal Task<ClusterOperation> PrepareAsync(string clusterId, ClusterPreparationRequest request, string key,
+        string actor, CancellationToken token, IProgress<string>? progress, ClusterDefinition? scheduled) =>
+        operations.ExecuteAsync(clusterId, "cluster.deployment.prepare", key, actor,
             request, async cancellation =>
             {
                 OperationStageProgress.Report(progress, 1, 3, "Checking the deployment specification…");
                 using var storage = await Quasar.ClusterDeployment.ClusterStorageActivity.BeginAsync(cancellation);
-                var cluster = catalog.GetCluster(clusterId) ?? throw new KeyNotFoundException(clusterId);
+                var cluster = scheduled ?? catalog.GetCluster(clusterId) ?? throw new KeyNotFoundException(clusterId);
                 using var spec = JsonDocument.Parse(request.SpecificationJson);
                 if (spec.RootElement.GetProperty("clusterId").GetString() != clusterId)
                     throw new InvalidDataException("Specification identifies a different cluster.");
@@ -140,7 +147,15 @@ public sealed class ClusterDeploymentService(ClusterCatalog catalog, ClusterHost
                 }
                 var deployment = new ClusterDeploymentRequest(cluster.ActiveDeployment?.Revision, revision!, activations.ToArray());
                 OperationStageProgress.Report(progress, 3, 3, "Recording the prepared deployment…");
-                await catalog.RecordPreparationAsync(cluster, request, deployment, cancellation);
+                if (scheduled is null)
+                    await catalog.RecordPreparationAsync(cluster, request, deployment, cancellation);
+                else
+                {
+                    if (deployment.Revision != ClusterDependencyService.DeploymentRevision(request))
+                        throw new InvalidDataException("Hosts prepared a different revision than the scheduled update.");
+                    scheduled.Preparation = request;
+                    scheduled.PreparedDeployment = deployment;
+                }
                 return new Admin.AdminEnvelope<ClusterDeploymentRequest>(Admin.AdminProtocol.Version, DateTimeOffset.UtcNow, deployment);
             }, token);
 

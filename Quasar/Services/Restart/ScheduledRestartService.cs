@@ -223,6 +223,24 @@ public sealed class ScheduledRestartService : BackgroundService
         }
         if (_nextAttempt.TryGetValue(Key(entry), out var next) && now < next)
             return;
+        // The workflow may have committed the start before Quasar saved the run. It owns
+        // startup and any revert until it reports the outcome, even if the goal goes Off.
+        if (run.UpdateMessage is not null && run.UpdateId is { } id
+            && target.UpdateStatus(id) is { Started: true } update)
+        {
+            if (run.Phase == RestartRunPhase.Waiting)
+            {
+                run.Phase = RestartRunPhase.Starting;
+                run.StartRequestedUtc = now;
+                Save(entry, run);
+            }
+            if (update.Pending)
+            {
+                Note(entry, run, update.Message);
+                return;
+            }
+            run.UpdateMessage = update.Message;
+        }
         switch (run.Phase)
         {
             case RestartRunPhase.Countdown:
@@ -503,6 +521,25 @@ public sealed class ScheduledRestartService : BackgroundService
             else if (now - up < TimeSpan.FromSeconds(entry.Schedule.NetworkStableSeconds))
                 network = "the network is back, the start waits until it stays up";
         }
+        // Use the time before the earliest start for maintenance once the network is stable.
+        // Persist the attempt first. Never enqueue it again on a start retry or after a crash.
+        if (run.UpdateId is null && (entry.Schedule.AutoUpdate || target.UpdateQueued) && network is null && target.Busy is null)
+        {
+            run.UpdateId = Guid.NewGuid();
+            Save(entry, run);
+            target.BeginUpdate(run.UpdateId.Value);
+        }
+        if (run.UpdateId is { } id && run.UpdateMessage is null)
+        {
+            var update = target.UpdateStatus(id);
+            if (update.Pending)
+            {
+                Note(entry, run, update.Message);
+                return;
+            }
+            run.UpdateMessage = update.Message;
+            Save(entry, run);
+        }
         if (run.EarliestStartUtc is { } earliest && now < earliest)
         {
             Note(entry, run, $"Stopped; the start waits until {FormatClock(earliest, zone)}.");
@@ -518,7 +555,7 @@ public sealed class ScheduledRestartService : BackgroundService
             Note(entry, run, $"Stopped; the start waits: {busy}.");
             return;
         }
-        if (await target.StartAsync(token) is { } why)
+        if (await target.StartAsync(run.UpdateId, token) is { } why)
         {
             _nextAttempt[Key(entry)] = now + RetryInterval;
             Note(entry, run, $"Stopped; the start waits: {why}.");
@@ -602,6 +639,8 @@ public sealed class ScheduledRestartService : BackgroundService
         string message
     )
     {
+        if (run.UpdateMessage is { } update)
+            message += " " + update;
         if (success)
             _logger.LogInformation(
                 "Scheduled restart of {Kind} {Name} done: {Message}",

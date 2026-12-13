@@ -158,6 +158,15 @@ public sealed class ClusterDependencyService
         return Sources(hash);
     }
 
+    // A scheduled runtime change starts from the deployed plugins, never an operator's
+    // unrelated dependency directories. Profile staging then exports for the new runtime.
+    internal void UseInstalledRuntime(Dictionary<string, string> sources)
+    {
+        var installed = _sources();
+        foreach (var key in new[] { "DedicatedServer/DedicatedServer64", "DedicatedServer/Content", "Magnetar" })
+            sources[key] = installed[key];
+    }
+
     /// <summary>SE-2429: the snapshot the active deployment runs, verified against the package it was frozen for. The
     /// selection may have moved to another release since, so the selected package does not describe it.</summary>
     internal async Task<Dictionary<string, string>> RunningSourcesAsync(ClusterDeploymentProvenance running,
@@ -233,16 +242,28 @@ public sealed class ClusterDependencyService
 
     // Read once per active revision, then retain the observations independently of
     // candidate selection. A selected snapshot alone is not evidence of deployment.
-    internal async Task<ClusterPluginPin[]> ReadActivePluginPinsAsync(ClusterDefinition cluster, CancellationToken token)
+    internal Task<ClusterPluginPin[]> ReadActivePluginPinsAsync(ClusterDefinition cluster, CancellationToken token)
+    {
+        if (cluster.ActiveDeployment?.Provenance is { } active)
+        {
+            cluster = cluster.Clone();
+            cluster.Preparation = active.Preparation;
+            cluster.PackageSelection = active.PackageSelection;
+            cluster.DependencyManifestSha256 = active.DependencyManifestSha256;
+        }
+        return ReadPluginPinsAsync(cluster, cluster.ActiveDeployment?.Revision, token);
+    }
+
+    internal async Task<ClusterPluginPin[]> ReadPluginPinsAsync(ClusterDefinition cluster, string? revision, CancellationToken token)
     {
         using var storage = await ClusterStorageActivity.BeginAsync(token);
         var preparation = cluster.Preparation
-            ?? throw new InvalidDataException("Active deployment has no retained preparation provenance.");
-        if (cluster.ActiveDeployment is null || DeploymentRevision(preparation) != cluster.ActiveDeployment.Revision)
-            throw new InvalidDataException("Retained preparation belongs to another deployment. Active plugin pins are unknown.");
+            ?? throw new InvalidDataException("Deployment has no retained preparation provenance.");
+        if (DeploymentRevision(preparation) != revision)
+            throw new InvalidDataException("Retained preparation belongs to another deployment. Plugin pins are unknown.");
         var inputs = await GetDeploymentInputsAsync(cluster, token, refuseGameVersionMismatch: false);
         if (Hash(JsonSerializer.SerializeToUtf8Bytes(inputs, JsonOptions)) != preparation.InputsSha256)
-            throw new InvalidDataException("Selected dependencies belong to another deployment. Active plugin pins are unknown.");
+            throw new InvalidDataException("Selected dependencies belong to another deployment. Plugin pins are unknown.");
         var pins = new List<ClusterPluginPin>();
         foreach (var (path, file) in inputs.Files.OrderBy(x => x.Key, StringComparer.Ordinal))
         {

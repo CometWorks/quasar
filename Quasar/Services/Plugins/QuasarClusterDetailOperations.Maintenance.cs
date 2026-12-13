@@ -41,7 +41,7 @@ internal static partial class QuasarClusterDetailOperations
                 sp.GetRequiredService<ClusterBackupService>().List(cluster.UniqueName).Select(b => new MaintenanceBackup(b.SnapshotId, b.CreatedAt, b.Consistency.ToString(), b.Online)).ToArray(),
                 job, latest is not null && !ClusterReleaseMonitor.IsUpdateAvailable(cluster, latest), profileChanged, profileStaged,
                 mayEdit ? ProfileChoices(profiles, cluster) : null, cluster.PreparedProfile?.ProfileId,
-                stagedRelease, stagedProfile, stagedProfileStale);
+                stagedRelease, stagedProfile, stagedProfileStale, cluster.RestartUpdateQueued);
             return MaintenanceRead(state);
         }, Read with { Description = "Returns deployment state and latest maintenance job progress." });
         services.AddQuasarRead<MaintenanceInput>(Plugin, "cluster.maintenance.preparation", Manage, (caller, input, _) =>
@@ -53,7 +53,8 @@ internal static partial class QuasarClusterDetailOperations
             caller.Services.GetRequiredService<ClusterUpdateService>().GetRecordedDirtyShutdownAsync(Cluster(caller, input.UniqueName).UniqueName, token), Read with { Description = "Lists dirty-shutdown evidence for the selected cluster." });
 
         foreach (var action in new[] { "archive", "backup", "online-backup", "prepare-restore", "stage-latest", "stage-content",
-            "clear-content", "select-release", "freeze", "stage-selected", "apply", "apply-dirty", "rollback", "abandon", "recover", "recover-stopped" })
+            "clear-content", "select-release", "freeze", "stage-selected", "queue-restart", "cancel-restart-update",
+            "apply", "apply-dirty", "rollback", "abandon", "recover", "recover-stopped" })
         {
             var policies = action == "stage-content" ? [.. Manage, QuasarPolicyNames.CanEditConfigs] : Manage;
             services.AddQuasarOperation<MaintenanceInput, MaintenanceJob>(Plugin, "cluster.maintenance." + action, policies,
@@ -139,7 +140,8 @@ internal static partial class QuasarClusterDetailOperations
         if (action is "stage-selected" or "stage-latest" && !allowed
             && ClusterUpdatePreparationService.ProfileToStageWithRelease(cluster) is not null)
             throw new QuasarOperationException(403, "Configuration editing permission is required to stage a release together with staged profile changes or queued content.");
-        if (action is "apply" or "apply-dirty" && cluster.PreparedDeployment?.Revision != input.Revision)
+        if (action is "apply" or "apply-dirty" or "queue-restart" or "cancel-restart-update"
+            && (string.IsNullOrWhiteSpace(input.Revision) || cluster.PreparedDeployment?.Revision != input.Revision))
             throw new QuasarOperationException(409, "The prepared deployment changed. Review it again.");
         if (action == "abandon" && cluster.Update?.Id != input.UpdateId)
             throw new QuasarOperationException(409, "The active update changed. Review it again.");
@@ -175,6 +177,11 @@ internal static partial class QuasarClusterDetailOperations
         }
         switch (action)
         {
+            case "queue-restart":
+            case "cancel-restart-update":
+                await services.GetRequiredService<ClusterCatalog>().SetRestartUpdateAsync(name, input.Revision,
+                    action == "queue-restart", services.GetRequiredService<QuasarConfigProfileCatalog>(), token);
+                return null;
             case "archive": result = await backups.ArchiveExportAsync(name, input.ArtifactId ?? "", key, actor, token, progress); break;
             case "backup":
             case "online-backup":
@@ -232,12 +239,12 @@ internal sealed class ClusterMaintenanceJobs(IServiceScopeFactory scopes, IHostA
     private readonly Dictionary<string, MaintenanceJob> _last = new(StringComparer.OrdinalIgnoreCase);
     public MaintenanceJob? Get(string cluster) { lock (_gate) return _last.GetValueOrDefault(cluster); }
 
-    public MaintenanceJob Start(string cluster, string action, Func<IServiceProvider, IProgress<string>, CancellationToken, Task<string?>> run)
+    public MaintenanceJob Start(string cluster, string action, Func<IServiceProvider, IProgress<string>, CancellationToken, Task<string?>> run, Guid? id = null)
     {
         lock (_gate)
         {
             if (_last.GetValueOrDefault(cluster) is { Complete: false }) throw new QuasarOperationException(409, "Cluster maintenance is already running.");
-            var job = new MaintenanceJob(Guid.NewGuid(), action, "Starting cluster maintenance…", false, false);
+            var job = new MaintenanceJob(id ?? Guid.NewGuid(), action, "Starting cluster maintenance…", false, false);
             _last[cluster] = job;
             _ = Task.Run(async () =>
             {

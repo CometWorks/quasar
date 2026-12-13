@@ -20,7 +20,13 @@ automatically later. The selected source profile stays unchanged.
 
 Quasar observes common-plugin manifest commits and Workshop mod timestamps. The cluster
 content panel, bell and browser push expose changes even when the package is current.
-An observation alone does not deploy content: queue the observed changes, then choose
+An enabled [daily restart](Configuration.md#automatic-updates-during-a-daily-cluster-restart)
+updates changed mods and plugins by default during the clean stop, even if the package
+is current. It combines staged changes and queued content with the latest verified
+Workshop versions and hub commits. These take precedence over older selections during
+the restart. The saved profile stays unchanged.
+
+To deploy manually, queue the observed changes, then choose
 **Maintenance → Stage queued content updates** to restage the active profile and freeze
 the exact bytes. Staging validates queued Workshop timestamps before and after downloading
 and matches queued plugin commits to Magnetar's export. It clears the matching queue only

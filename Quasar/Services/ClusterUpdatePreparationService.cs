@@ -19,141 +19,167 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
     private const string PluginSdkPath = "Libraries/MagnetarInterim/PluginSdk.dll";
 
     public Task<ClusterOperation> StageProfileSelectionAsync(string clusterId, string profileId,
-        string actor, CancellationToken token, IProgress<string>? progress = null) => catalog.WithLifecycleAsync(clusterId, async cluster =>
+        string actor, CancellationToken token, IProgress<string>? progress = null) =>
+        catalog.WithLifecycleAsync(clusterId, cluster =>
+            StageProfileCoreAsync(cluster, profileId, actor, token, progress), token);
+
+    private async Task<ClusterOperation> StageProfileCoreAsync(ClusterDefinition cluster, string profileId,
+        string actor, CancellationToken token, IProgress<string>? progress,
+        (ClusterContentUpdateQueue Targets, ClusterContentSnapshot Observed)? scheduled = null)
+    {
+        string clusterId = cluster.UniqueName;
+        if (cluster.ActiveDeployment is null || cluster.Update is { Phase: not ClusterUpdatePhase.Complete }
+            || cluster.PendingDeploymentHash is not null || cluster.PendingRestoreHash is not null)
+            throw new InvalidOperationException(cluster.BusyMessage("changing profiles"));
+        var activeDeployment = cluster.ActiveDeployment;
+        var queued = scheduled?.Targets ?? cluster.QueuedContentUpdates;
+        if (queued is not null && queued.DeploymentRevision != activeDeployment.Revision)
+            throw new InvalidOperationException("Queued content belongs to another deployment. Check and queue content updates again.");
+        var current = string.IsNullOrEmpty(cluster.ConfigProfileId) ? new QuasarConfigProfile()
+            : profiles.GetProfile(cluster.ConfigProfileId)
+                ?? throw new InvalidOperationException("The active profile is unavailable; its deployed settings cannot be checked.");
+        var selected = profiles.GetProfile(profileId)
+            ?? throw new InvalidOperationException("Choose an existing configuration profile.");
+        if (!selected.ClusterProfile && !string.Equals(profileId, cluster.ConfigProfileId, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Choose a cluster profile. Mark the profile as a cluster profile under Configs first.");
+        EnsureCompatibleProfileSelection(current, selected);
+        if (scheduled is not null && !MatchesRestartProfile(cluster, selected))
+            throw new InvalidOperationException("The cluster profile changed before the scheduled update.");
+        string selectedHash = ProfileHash(selected);
+        var request = BasePreparation(cluster, progress) ?? throw new InvalidOperationException("Complete guided setup before changing profiles.");
+        string work = Path.Combine(MagnetarPaths.GetQuasarDirectory(), "ClusterUpdates", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(work);
+        ClusterWorldFiles.Private(work);
+        try
         {
-            if (cluster.ActiveDeployment is null || cluster.Update is { Phase: not ClusterUpdatePhase.Complete }
-                || cluster.PendingDeploymentHash is not null || cluster.PendingRestoreHash is not null)
-                throw new InvalidOperationException(cluster.BusyMessage("changing profiles"));
-            var activeDeployment = cluster.ActiveDeployment;
-            var queued = cluster.QueuedContentUpdates;
-            if (queued is not null && queued.DeploymentRevision != activeDeployment.Revision)
-                throw new InvalidOperationException("Queued content belongs to another deployment. Check and queue content updates again.");
-            var current = string.IsNullOrEmpty(cluster.ConfigProfileId) ? new QuasarConfigProfile()
-                : profiles.GetProfile(cluster.ConfigProfileId)
-                    ?? throw new InvalidOperationException("The active profile is unavailable; its deployed settings cannot be checked.");
-            var selected = profiles.GetProfile(profileId)
-                ?? throw new InvalidOperationException("Choose an existing configuration profile.");
-            if (!selected.ClusterProfile && !string.Equals(profileId, cluster.ConfigProfileId, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException("Choose a cluster profile. Mark the profile as a cluster profile under Configs first.");
-            EnsureCompatibleProfileSelection(current, selected);
-            string selectedHash = ProfileHash(selected);
-            var request = BasePreparation(cluster, progress) ?? throw new InvalidOperationException("Complete guided setup before changing profiles.");
-            string work = Path.Combine(MagnetarPaths.GetQuasarDirectory(), "ClusterUpdates", Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(work);
-            ClusterWorldFiles.Private(work);
-            try
+            OperationStageProgress.Report(progress, 1, 5, "Verifying the selected release and dependency pins…");
+            var inputs = await dependencies.GetDeploymentInputsAsync(cluster, token);
+            ClusterDeploymentFiles.RequireProfileUpdates(inputs.PackageDirectory);
+            // The retained seed/topology can belong to the old release. This path rebuilds
+            // content and canonical plugin configuration against the selected installation.
+            if (activeDeployment.Provenance is null)
+                await catalog.RecordActiveProvenanceAsync(cluster, token);
+
+            OperationStageProgress.Report(progress, 2, 5, "Preparing Workshop mods and plugins…");
+            var staged = await modStager.StageProfileAsync(selected, work, token, progress, scheduled is null ? queued : null);
+            var effective = staged.Profile;
+            if (scheduled is { } restart)
             {
-                OperationStageProgress.Report(progress, 1, 5, "Verifying the selected release and dependency pins…");
-                var inputs = await dependencies.GetDeploymentInputsAsync(cluster, token);
-                ClusterDeploymentFiles.RequireProfileUpdates(inputs.PackageDirectory);
-                // The retained seed/topology can belong to the old release. This path rebuilds
-                // content and canonical plugin configuration against the selected installation.
-                if (activeDeployment.Provenance is null)
-                    await catalog.RecordActiveProvenanceAsync(cluster, token);
+                ValidateRestartMods(restart.Targets, staged.Versions);
+                UseRestartPluginVersions(effective, restart.Observed);
+            }
+            string mods = staged.Directory;
+            string modArchive = Path.Combine(work, "mods.tar");
 
-                OperationStageProgress.Report(progress, 2, 5, "Preparing Workshop mods and plugins…");
-                var staged = await modStager.StageProfileAsync(selected, work, token, progress, queued);
-                var effective = staged.Profile;
-                string mods = staged.Directory;
-                string modArchive = Path.Combine(work, "mods.tar");
+            string sourceWorld = Path.Combine(work, "profile-source");
+            // Specifications from before SE-755 have no worldName; their nodes showed the cluster id.
+            string worldName = JsonNode.Parse(request.SpecificationJson)?["worldName"]?.GetValue<string>() ?? cluster.DisplayName;
+            string patch = await ClusterWorkshopModStager.ProfileSettingsXmlAsync(sourceWorld, effective, worldName, token);
+            string exported = Path.Combine(work, "exported");
+            progress?.Report("Preparing pinned plugins and their configuration...");
+            var excluded = await setup.ExportProfilePluginsAsync(cluster.UniqueName, cluster.DisplayName,
+                selected.ConfigProfileId, sourceWorld, effective, work, exported, token);
+            if (excluded.Count != 0)
+                throw new InvalidOperationException("Selected plugins lack pinned provenance: " + string.Join(", ", excluded));
+            if (ClusterSetupService.DevBuilds(exported, Path.Combine(work, "preparation/Magnetar")) is { Length: > 0 } devBuilds)
+                progress?.Report("Dev overrides, built from dev folders instead of their hub pins: " + string.Join("; ", devBuilds));
+            var sources = await dependencies.ReusableSourcesAsync(cluster, token);
+            // SE-2429: the dev-folder builds the cluster runs, from the active deployment's dependency snapshot.
+            var running = catalog.GetCluster(clusterId)?.ActiveDeployment?.Provenance is { } provenance
+                ? await dependencies.RunningSourcesAsync(provenance, token) : null;
+            var exportedData = JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(exported, "preparation.json"), token))!.AsObject();
+            if (queued is not null) ValidateQueuedPlugins(queued, exportedData);
+            string? exporterSdk = exportedData["pluginSdkSha256"]?.GetValue<string>();
+            KeepFrozenBuilds(exported, sources, exporterSdk, running);
+            sources["Magnetar"] = ExportingMagnetar(inputs.PackageDirectory, sources["Magnetar"],
+                runtime.ResolveInstalledMagnetarInstallDirectory(), exporterSdk);
+            sources["CommonPlugins"] = Path.Combine(exported, "CommonPlugins");
+            sources["DirectTransport"] = Path.Combine(exported, "DirectTransport");
+            var candidate = await dependencies.InspectAsync(cluster, sources, token);
+            await dependencies.StageAsync(cluster, new(candidate.ManifestSha256, cluster.PackageSelection!.Revision, null), sources, token);
+            var stagedCluster = cluster.Clone();
+            stagedCluster.DependencyManifestSha256 = candidate.ManifestSha256;
+            inputs = await dependencies.GetDeploymentInputsAsync(stagedCluster, token);
+            // The exported plugins must be frozen with the Magnetar that built them, whichever was chosen.
+            if (inputs.Files["Dependencies/payload/Magnetar/" + PluginSdkPath].Sha256 != exporterSdk)
+                throw new InvalidOperationException("Magnetar changed during plugin preparation. Stage again.");
+            byte[] inputBytes = JsonSerializer.SerializeToUtf8Bytes(inputs, Json);
+            string inputsHash = ClusterDeploymentFiles.Hash(inputBytes);
+            string archive = Path.Combine(work, "installation.tar");
 
-                string sourceWorld = Path.Combine(work, "profile-source");
-                // Specifications from before SE-755 have no worldName; their nodes showed the cluster id.
-                string worldName = JsonNode.Parse(request.SpecificationJson)?["worldName"]?.GetValue<string>() ?? cluster.DisplayName;
-                string patch = await ClusterWorkshopModStager.ProfileSettingsXmlAsync(sourceWorld, effective, worldName, token);
-                string exported = Path.Combine(work, "exported");
-                progress?.Report("Preparing pinned plugins and their configuration...");
-                var excluded = await setup.ExportProfilePluginsAsync(cluster.UniqueName, cluster.DisplayName,
-                    selected.ConfigProfileId, sourceWorld, effective, work, exported, token);
-                if (excluded.Count != 0)
-                    throw new InvalidOperationException("Selected plugins lack pinned provenance: " + string.Join(", ", excluded));
-                if (ClusterSetupService.DevBuilds(exported, Path.Combine(work, "preparation/Magnetar")) is { Length: > 0 } devBuilds)
-                    progress?.Report("Dev overrides, built from dev folders instead of their hub pins: " + string.Join("; ", devBuilds));
-                var sources = await dependencies.ReusableSourcesAsync(cluster, token);
-                // SE-2429: the dev-folder builds the cluster runs, from the active deployment's dependency snapshot.
-                var running = catalog.GetCluster(clusterId)?.ActiveDeployment?.Provenance is { } provenance
-                    ? await dependencies.RunningSourcesAsync(provenance, token) : null;
-                var exportedData = JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(exported, "preparation.json"), token))!.AsObject();
-                if (queued is not null) ValidateQueuedPlugins(queued, exportedData);
-                string? exporterSdk = exportedData["pluginSdkSha256"]?.GetValue<string>();
-                KeepFrozenBuilds(exported, sources, exporterSdk, running);
-                sources["Magnetar"] = ExportingMagnetar(inputs.PackageDirectory, sources["Magnetar"],
-                    runtime.ResolveInstalledMagnetarInstallDirectory(), exporterSdk);
-                sources["CommonPlugins"] = Path.Combine(exported, "CommonPlugins");
-                sources["DirectTransport"] = Path.Combine(exported, "DirectTransport");
-                var candidate = await dependencies.InspectAsync(cluster, sources, token);
-                await dependencies.StageAsync(cluster, new(candidate.ManifestSha256, cluster.PackageSelection!.Revision, null), sources, token);
-                var stagedCluster = cluster.Clone();
-                stagedCluster.DependencyManifestSha256 = candidate.ManifestSha256;
-                inputs = await dependencies.GetDeploymentInputsAsync(stagedCluster, token);
-                // The exported plugins must be frozen with the Magnetar that built them, whichever was chosen.
-                if (inputs.Files["Dependencies/payload/Magnetar/" + PluginSdkPath].Sha256 != exporterSdk)
-                    throw new InvalidOperationException("Magnetar changed during plugin preparation. Stage again.");
-                byte[] inputBytes = JsonSerializer.SerializeToUtf8Bytes(inputs, Json);
-                string inputsHash = ClusterDeploymentFiles.Hash(inputBytes);
-                string archive = Path.Combine(work, "installation.tar");
-
-                var spec = JsonNode.Parse(request.SpecificationJson)!.AsObject();
-                spec["memberLimit"] = ClusterConversionService.MemberLimit(effective);
-                spec["administrators"] = JsonSerializer.SerializeToNode(ClusterConversionService.Administrators(effective), Json);
-                spec["selectedConfigProfileId"] = effective.ConfigProfileId;
-                spec["worldName"] = worldName;
-                spec["messageOfTheDay"] = effective.RootSettings.MessageOfTheDay ?? "";
-                spec["messageOfTheDayUrl"] = effective.RootSettings.MessageOfTheDayUrl ?? "";
-                ClusterWorkshopModStager.AddToSpecification(spec, staged, patch);
-                var canonical = exportedData["pluginConfigurations"]?.DeepClone() as JsonObject
-                    ?? throw new InvalidDataException("Magnetar did not export plugin configuration.");
-                PreservePluginValues(spec["pluginConfigurations"] as JsonObject, canonical);
-                QuasarCommandAliases.ApplyToCanonical(canonical, effective);
-                spec["pluginConfigurations"] = canonical;
-                string json = spec.ToJsonString();
-                var transfer = Guid.NewGuid();
-                var preparationHosts = new List<ClusterPreparationHost>();
-                OperationStageProgress.Report(progress, 3, 5, "Transferring deployment files to the hosts…");
-                foreach (var old in request.Hosts)
-                {
-                    var active = Endpoint(activeDeployment, old);
-                    var target = cluster.Clone();
-                    target.HostCommandUrl = active.CommandUrl;
-                    target.HostCommandTokenEnvironmentVariable = active.TokenEnvironmentVariable;
-                    var installation = await TransferInstallationAsync(hosts, target, old.HostId, request.InputsSha256,
-                        transfer, inputBytes, inputsHash, archive, token, progress);
-                    string previousModsHash = Path.GetFileName(old.ModDirectory) ?? "";
-                    var previousMods = await hosts.GetModInputsAsync(target, previousModsHash, token);
-                    string modHash = await ClusterWorldFiles.PackAsync(mods, modArchive, token, requireCheckpoint: false, previous: previousMods);
-                    progress?.Report($"Transferring {new FileInfo(modArchive).Length / 1048576d:N1} MiB of changed mod files to {old.HostId}...");
-                    var payload = await hosts.TransferConversionInputAsync(target, transfer, "mods", modArchive, modHash, token,
-                        previousMods is null ? null : previousModsHash);
-                    if (installation.HostId != old.HostId || payload.HostId != old.HostId)
-                        throw new InvalidDataException("Transfer returned another Host identity.");
-                    preparationHosts.Add(old with { CommandUrl = active.CommandUrl,
-                        TokenEnvironmentVariable = active.TokenEnvironmentVariable, InstallationDirectory = installation.Directory,
-                        ModDirectory = payload.Directory,
-                        ConfigurationDirectory = ConfigurationDirectory(old.ConfigurationDirectory, json, inputsHash) });
-                }
-                request = request with { InputsSha256 = inputsHash, SpecificationJson = json, Hosts = preparationHosts.ToArray() };
+            var spec = JsonNode.Parse(request.SpecificationJson)!.AsObject();
+            spec["memberLimit"] = ClusterConversionService.MemberLimit(effective);
+            spec["administrators"] = JsonSerializer.SerializeToNode(ClusterConversionService.Administrators(effective), Json);
+            spec["selectedConfigProfileId"] = effective.ConfigProfileId;
+            spec["worldName"] = worldName;
+            spec["messageOfTheDay"] = effective.RootSettings.MessageOfTheDay ?? "";
+            spec["messageOfTheDayUrl"] = effective.RootSettings.MessageOfTheDayUrl ?? "";
+            ClusterWorkshopModStager.AddToSpecification(spec, staged, patch);
+            var canonical = exportedData["pluginConfigurations"]?.DeepClone() as JsonObject
+                ?? throw new InvalidDataException("Magnetar did not export plugin configuration.");
+            PreservePluginValues(spec["pluginConfigurations"] as JsonObject, canonical,
+                requireCompatible: scheduled is not null && cluster.HasPreparedUpdate);
+            QuasarCommandAliases.ApplyToCanonical(canonical, effective);
+            spec["pluginConfigurations"] = canonical;
+            string json = spec.ToJsonString();
+            var transfer = Guid.NewGuid();
+            var preparationHosts = new List<ClusterPreparationHost>();
+            OperationStageProgress.Report(progress, 3, 5, "Transferring deployment files to the hosts…");
+            foreach (var old in request.Hosts)
+            {
+                var active = Endpoint(activeDeployment, old);
+                var target = cluster.Clone();
+                target.HostCommandUrl = active.CommandUrl;
+                target.HostCommandTokenEnvironmentVariable = active.TokenEnvironmentVariable;
+                var installation = await TransferInstallationAsync(hosts, target, old.HostId, request.InputsSha256,
+                    transfer, inputBytes, inputsHash, archive, token, progress);
+                string previousModsHash = Path.GetFileName(old.ModDirectory) ?? "";
+                var previousMods = await hosts.GetModInputsAsync(target, previousModsHash, token);
+                string modHash = await ClusterWorldFiles.PackAsync(mods, modArchive, token, requireCheckpoint: false, previous: previousMods);
+                progress?.Report($"Transferring {new FileInfo(modArchive).Length / 1048576d:N1} MiB of changed mod files to {old.HostId}...");
+                var payload = await hosts.TransferConversionInputAsync(target, transfer, "mods", modArchive, modHash, token,
+                    previousMods is null ? null : previousModsHash);
+                if (installation.HostId != old.HostId || payload.HostId != old.HostId)
+                    throw new InvalidDataException("Transfer returned another Host identity.");
+                preparationHosts.Add(old with { CommandUrl = active.CommandUrl,
+                    TokenEnvironmentVariable = active.TokenEnvironmentVariable, InstallationDirectory = installation.Directory,
+                    ModDirectory = payload.Directory,
+                    ConfigurationDirectory = ConfigurationDirectory(old.ConfigurationDirectory, json, inputsHash) });
+            }
+            request = request with { InputsSha256 = inputsHash, SpecificationJson = json, Hosts = preparationHosts.ToArray() };
+            if (scheduled is null)
+            {
                 await catalog.SelectDependenciesAsync(clusterId,
                     new(candidate.ManifestSha256, cluster.PackageSelection.Revision, cluster.DependencyManifestSha256), token);
                 cluster = catalog.GetCluster(clusterId)!;
-                OperationStageProgress.Report(progress, 4, 5, "Preparing and validating the combined deployment on every Host...");
-                var result = await deployments.PrepareAsync(clusterId, request, Guid.NewGuid().ToString("N"), actor, token);
-                if (result.State == ClusterOperationState.Succeeded)
-                {
-                    var deployment = result.Result!.Value.Deserialize<ClusterDeploymentRequest>(Json)
-                        ?? throw new InvalidDataException("Host preparation returned no deployment.");
-                    OperationStageProgress.Report(progress, 5, 5, "Recording the prepared deployment…");
-                    // Recorded also when refused: it holds the earlier staged changes for the next staging. Its profile
-                    // hash keeps it from activating, and the queue stays for that staging.
-                    bool unchanged = profiles.GetProfile(profileId) is { } latest && ProfileHash(latest) == selectedHash;
+            }
+            else cluster.DependencyManifestSha256 = candidate.ManifestSha256;
+            OperationStageProgress.Report(progress, 4, 5, "Preparing and validating the combined deployment on every Host...");
+            var result = await deployments.PrepareAsync(clusterId, request, Guid.NewGuid().ToString("N"), actor, token,
+                null, scheduled is null ? null : cluster);
+            if (result.State == ClusterOperationState.Succeeded)
+            {
+                var deployment = result.Result!.Value.Deserialize<ClusterDeploymentRequest>(Json)
+                    ?? throw new InvalidDataException("Host preparation returned no deployment.");
+                OperationStageProgress.Report(progress, 5, 5, "Recording the prepared deployment…");
+                // Recorded also when refused: it holds the earlier staged changes for the next staging. Its profile
+                // hash keeps it from activating, and the queue stays for that staging.
+                bool unchanged = profiles.GetProfile(profileId) is { } latest && ProfileHash(latest) == selectedHash;
+                if (scheduled is null)
                     await catalog.RecordSelectedReleasePreparationAsync(cluster, deployment, token, selected.ConfigProfileId, selectedHash,
                         preparedContentUpdates: unchanged ? queued : null);
-                    if (!unchanged)
-                        throw new InvalidOperationException("The selected profile changed during preparation. Stage it again.");
+                else
+                {
+                    ClusterCatalog.MarkPreparedForSelectedRelease(cluster, deployment, selected.ConfigProfileId, selectedHash);
+                    cluster.QueuedContentUpdates = null;
                 }
-                return result;
+                if (!unchanged)
+                    throw new InvalidOperationException("The selected profile changed during preparation. Stage it again.");
             }
-            finally { if (Directory.Exists(work)) Directory.Delete(work, true); }
-        }, token);
+            return result;
+        }
+        finally { if (Directory.Exists(work)) Directory.Delete(work, true); }
+    }
 
     /// <summary>
     /// The Magnetar to freeze with plugins exported by the Magnetar whose PluginSdk hashes to
@@ -308,22 +334,26 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
             throw new InvalidOperationException("Cluster network and dedicated-server root settings cannot change through a preserved-world profile update. Change session settings, administrators, mods or plugins instead.");
     }
 
-    private static void PreservePluginValues(JsonObject? previous, JsonObject canonical)
+    internal static void PreservePluginValues(JsonObject? previous, JsonObject canonical, bool requireCompatible)
     {
         if (previous is null) return;
-        foreach (var (id, plugin) in canonical)
+        static IEnumerable<JsonObject> Configs(JsonObject value) => value["configurations"] is JsonArray array
+            ? array.OfType<JsonObject>() : [value];
+        foreach (var (id, plugin) in previous)
         {
-            if (plugin is not JsonObject next || previous[id] is not JsonObject old) continue;
-            static IEnumerable<JsonObject> Configs(JsonObject value) => value["configurations"] is JsonArray array
-                ? array.OfType<JsonObject>() : [value];
-            foreach (var config in Configs(next))
+            if (plugin is not JsonObject old) continue;
+            foreach (var saved in Configs(old))
             {
-                string? type = config["configType"]?.GetValue<string>();
-                var saved = Configs(old).FirstOrDefault(c => c["configType"]?.GetValue<string>() == type);
-                if (saved?["configuration"]?["values"] is JsonObject values && config["configuration"] is JsonObject target
-                    && saved["configuration"]?["schema"] is JsonNode oldSchema && target["schema"] is JsonNode newSchema
+                if (saved["configuration"]?["values"] is not JsonObject values) continue;
+                string? type = saved["configType"]?.GetValue<string>();
+                var config = canonical[id] is JsonObject next
+                    ? Configs(next).FirstOrDefault(c => c["configType"]?.GetValue<string>() == type) : null;
+                if (config?["configuration"] is JsonObject target
+                    && saved["configuration"]!["schema"] is JsonNode oldSchema && target["schema"] is JsonNode newSchema
                     && JsonNode.DeepEquals(oldSchema, newSchema))
                     target["values"] = values.DeepClone();
+                else if (requireCompatible && !JsonNode.DeepEquals(values, saved["configuration"]!["defaults"]))
+                    throw new InvalidOperationException($"The latest {id} plugin cannot use the staged settings. Review its configuration in Maintenance.");
             }
         }
     }
@@ -788,6 +818,172 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
         }
     }
 
+    // Guided setup saved the cluster's own profile just before its first activation. Older
+    // deployments have no profile hash, so never pick up a later edit on a timer.
+    private static bool ProfileIsDeployed(ClusterActiveRevision active, QuasarConfigProfile profile) =>
+        active.ProfileSha256 is { } hash ? MatchesPreparedProfile(profile, hash)
+            : profile.UpdatedAtUtc <= active.ActivatedAt;
+
+    private static bool MatchesRestartProfile(ClusterDefinition cluster, QuasarConfigProfile profile) =>
+        cluster.PreparedProfile is { } staged
+            ? staged.ProfileId == profile.ConfigProfileId && staged.DeploymentRevision == cluster.PreparedDeployment?.Revision
+                && staged.ProfileSha256 is { } hash && MatchesPreparedProfile(profile, hash)
+            : ProfileIsDeployed(cluster.ActiveDeployment!, profile);
+
+    // Rebuild only from verified active inputs or Quasar's own completed staging. A raw
+    // import or an unfinished package selection must not silently fall back to the live spec.
+    internal static bool CanMergeRestart(ClusterDefinition cluster)
+    {
+        if (cluster.ActiveDeployment is not { Provenance: { } active } deployment
+            || cluster.Preparation is not { } preparation || cluster.PackageSelection is null
+            || cluster.DependencyManifestSha256 is null || cluster.RestartUpdateQueued == false
+            || cluster.ActiveUpdate is not null || cluster.PendingDeploymentHash is not null
+            || cluster.PendingRestoreHash is not null || cluster.Roll is not null) return false;
+        string revision = ClusterDependencyService.DeploymentRevision(preparation);
+        if (cluster.PreparedDeployment is { } candidate)
+            return cluster.HasPreparedUpdate && cluster.PreparedForSelectedRelease && revision == candidate.Revision
+                && (cluster.PreparedProfile is null || cluster.PreparedProfile.DeploymentRevision == revision);
+        return cluster.StagedRevision is null && cluster.PreparedProfile is null && cluster.StagedNames is null
+            && cluster.PackageSelection == active.PackageSelection && cluster.DependencyManifestSha256 == active.DependencyManifestSha256
+            && revision == deployment.Revision;
+    }
+
+    internal static bool NewerRelease(ClusterDefinition cluster, ClusterPackageRelease? release) =>
+        Version.TryParse(ClusterReleaseMonitor.GetDeployedVersion(cluster), out var running)
+        && Version.TryParse(release?.Version, out var latest) && latest > running
+        && (!cluster.HasPreparedUpdate || Version.TryParse(cluster.PackageSelection?.Version, out var staged) && latest > staged);
+
+    // The stager checks the downloaded version before and after transfer. A publication
+    // between our initial observation and staging can move it forward, never backward.
+    internal static void ValidateRestartMods(ClusterContentUpdateQueue targets, IReadOnlyDictionary<string, long> versions)
+    {
+        foreach (var target in targets.Items.Where(t => t.Kind == "mod"))
+            if (!long.TryParse(target.TargetVersion, out long minimum)
+                || !versions.TryGetValue(target.Id, out long staged) || staged < minimum)
+                throw new InvalidOperationException($"Could not stage {target.Name} at its latest verified Workshop version.");
+    }
+
+    // Only the stager's private copy selects the hub head. ValidateQueuedPlugins checks
+    // the exact exported commit, including unchanged pins and plugins with failed checks.
+    internal static void UseRestartPluginVersions(QuasarConfigProfile profile, ClusterContentSnapshot observed)
+    {
+        foreach (var plugin in profile.Plugins)
+            if (observed.Items.Any(i => i.Kind == "plugin" && i.Id == plugin.PluginId
+                && i.Error is null && i.LatestVersion is not null))
+                plugin.SelectedVersion = string.Empty;
+    }
+
+    internal static ClusterContentUpdateQueue? ScheduledContent(ClusterDefinition cluster,
+        QuasarConfigProfile? profile, ClusterContentSnapshot content, bool rebuildPlugins = false)
+    {
+        if (cluster.ActiveDeployment is not { } active || content.ClusterId != cluster.UniqueName
+            || content.DeploymentRevision != (cluster.PreparedDeployment?.Revision ?? active.Revision)
+            || content.CheckedAt is not { } checkedAt || content.CheckError is not null || content.InventoryError is not null
+            || profile is null || !MatchesRestartProfile(cluster, profile)) return null;
+
+        var changes = content.Updates().ToList();
+        if (cluster.QueuedContentUpdates is { } queue)
+        {
+            if (queue.DeploymentRevision != active.Revision)
+                throw new InvalidOperationException("Queued content belongs to another deployment.");
+            foreach (var target in queue.Items)
+            {
+                var item = content.Items.SingleOrDefault(i => i.Kind == target.Kind && i.Id == target.Id);
+                // A staged profile switch may intentionally remove an old mod or plugin.
+                if (item is null && cluster.PreparedProfile is not null) continue;
+                if (item is not { Error: null, LatestVersion: { } latest, ObservedAt: { } observed }
+                    || observed < target.ObservedAt)
+                    throw new InvalidOperationException($"Could not verify the latest version of {target.Name}.");
+                if (target.Kind == "mod" && (!long.TryParse(latest, out long version)
+                    || !long.TryParse(target.TargetVersion, out long queued) || version < queued))
+                    throw new InvalidOperationException($"Workshop reported an older version of {target.Name}.");
+                if (!item.HasUpdate) changes.Add(target with { TargetVersion = latest, ObservedAt = observed });
+            }
+        }
+        if (changes.Count == 0 && !rebuildPlugins && cluster.QueuedContentUpdates is null) return null;
+
+        foreach (var item in content.Items.Where(item => item.Kind == "mod" && item.PinnedVersion is not null))
+        {
+            var change = changes.FirstOrDefault(c => c.Kind == item.Kind && c.Id == item.Id);
+            if (change is null)
+                changes.Add(new(item.Kind, item.Id, item.Name, item.PinnedVersion!, checkedAt));
+            else if (!long.TryParse(item.PinnedVersion, out long pinned)
+                || !long.TryParse(change.TargetVersion, out long version) || version < pinned)
+                throw new InvalidOperationException($"Workshop reported an older version of {item.Name}.");
+        }
+
+        // A rebuild must verify all exported plugins, including those with no change or a failed check.
+        foreach (var item in content.Items.Where(item => item.Kind == "plugin"))
+        {
+            if (changes.Any(change => change.Kind == item.Kind && change.Id == item.Id)) continue;
+            var commit = item.Id == ClusterContentMonitor.AgentPluginId && item.Error is null
+                ? ClusterSetupService.AgentCommit() : item.PinnedVersion;
+            if (commit is null) return null;
+            changes.Add(new(item.Kind, item.Id, item.Name, commit, checkedAt));
+        }
+        return new(active.Revision, checkedAt, [.. changes]);
+    }
+
+    internal async Task<ClusterContentSnapshot> CheckRestartContentAsync(ClusterDefinition cluster,
+        ClusterContentMonitor monitor, CancellationToken token)
+    {
+        if (cluster.HasPreparedUpdate)
+        {
+            var pins = await dependencies.ReadPluginPinsAsync(cluster, cluster.PreparedDeployment!.Revision, token);
+            return await monitor.CheckPreparedAsync(cluster, pins, token);
+        }
+        await monitor.CheckNowAsync(token);
+        return monitor.GetSnapshot(cluster);
+    }
+
+    // Caller holds the lifecycle gate. Neither the automatic queue nor the selected inputs
+    // become admin staging if the job fails. RecordUpdateAsync publishes the accepted candidate.
+    internal async Task<ClusterDefinition?> PrepareRestartAsync(ClusterDefinition cluster,
+        ClusterPackageRelease? release, ClusterContentSnapshot content, string actor, CancellationToken token,
+        IProgress<string>? progress)
+    {
+        if (!CanMergeRestart(cluster)) return null;
+        bool upgrade = NewerRelease(cluster, release);
+        string profileId = cluster.PreparedProfile?.ProfileId ?? cluster.ConfigProfileId;
+        var profile = string.IsNullOrEmpty(profileId) ? null : profiles.GetProfile(profileId);
+        if (cluster.PreparedProfile is { } prepared)
+            ClusterDeploymentService.EnsurePreparedProfileCurrent(prepared, cluster.PreparedDeployment!.Revision, profile);
+        var refresh = ScheduledContent(cluster, profile, content);
+        if (refresh is null && cluster.QueuedContentUpdates is not null)
+            throw new InvalidOperationException("Queued content could not be verified against the restart profile. Review it in Maintenance.");
+        if (!upgrade && refresh is null) return cluster.HasPreparedUpdate ? cluster : null;
+        // A release-only activation must not make an older, unverified edit look deployed
+        // by moving the activation date forward.
+        if (cluster.ActiveDeployment is { ProfileSha256: null } && profile is not null
+            && !MatchesRestartProfile(cluster, profile)) return null;
+
+        var staged = cluster.Clone();
+        if (upgrade && release is not null)
+        {
+            progress?.Report($"Staging cluster release {release.Version}…");
+            var sources = await dependencies.ReusableSourcesAsync(cluster, token);
+            var (package, reuse) = await StagePackageAsync(release, sources, token);
+            staged.PackageSelection = new(checked(cluster.PackageSelection!.Revision + 1), release.Version,
+                release.Sha256, package.Commit, "release-" + Guid.NewGuid().ToString("N"));
+            staged.DependencyManifestSha256 = null;
+            if (!reuse)
+            {
+                refresh ??= ScheduledContent(cluster, profile, content, rebuildPlugins: true);
+                if (refresh is null)
+                    throw new InvalidOperationException("The new release requires a runtime change. Verify the cluster profile in Maintenance.");
+                dependencies.UseInstalledRuntime(sources);
+            }
+            var frozen = await StageDependenciesAsync(staged, sources, token, progress);
+            staged.DependencyManifestSha256 = frozen.ManifestSha256;
+        }
+        var result = refresh is not null
+            ? await StageProfileCoreAsync(staged, profileId, actor, token, progress, (refresh, content))
+            : await PrepareReleaseCoreAsync(staged, actor, token, progress, scheduled: true);
+        if (result.State != ClusterOperationState.Succeeded)
+            throw new InvalidOperationException(result.Error?.Message ?? "Scheduled preparation failed.");
+        return staged.HasPreparedUpdate ? staged : null;
+    }
+
     /// <summary>
     /// <b>Stage latest release</b> for the UI and the API: selects the latest cluster release, freezes its dependencies
     /// and prepares every Host from the active deployment's world seed and topology. Freezing reuses the selected
@@ -837,6 +1033,16 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
         if (cluster.PackageSelection is { } selected && selected.Version == release.Version && selected.Sha256 == release.Sha256)
             return reusable is not null;
         OperationStageProgress.Report(progress, 2, 3, "Staging and checking the release package…");
+        var (package, reuse) = await StagePackageAsync(release, reusable, token);
+        OperationStageProgress.Report(progress, 3, 3, "Saving the release selection…");
+        await catalog.SelectPackageAsync(clusterId, cluster.PackageSelection?.Revision ?? 0, package,
+            "release-" + Guid.NewGuid().ToString("N"), token);
+        return reuse;
+    }
+
+    private async Task<(ClusterPackageInstallation, bool)> StagePackageAsync(ClusterPackageRelease release,
+        Dictionary<string, string>? reusable, CancellationToken token)
+    {
         var package = await packages.StageAsync(new(release.Version, release.Sha256), token);
         // The snapshot's server must also be the one the release was built for, else freeze the installed one (SE-1992).
         bool reuse = reusable is not null
@@ -852,10 +1058,7 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
             if (ClusterDeploymentFiles.GameVersionMismatch(package.PackagePath, installedServer) is { } game)
                 throw new InvalidOperationException($"Cluster release {release.Version} cannot run on the installed Dedicated Server: {game}");
         }
-        OperationStageProgress.Report(progress, 3, 3, "Saving the release selection…");
-        await catalog.SelectPackageAsync(clusterId, cluster.PackageSelection?.Revision ?? 0, package,
-            "release-" + Guid.NewGuid().ToString("N"), token);
-        return reuse;
+        return (package, reuse);
     }
 
     /// <summary>Freezes the selected release's dependencies from <paramref name="sources"/>, or from the configured
@@ -864,13 +1067,20 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
     {
         using var storage = await ClusterStorageActivity.BeginAsync(token);
         var cluster = catalog.GetCluster(clusterId) ?? throw new KeyNotFoundException(clusterId);
+        var request = await StageDependenciesAsync(cluster, sources, token, progress);
+        OperationStageProgress.Report(progress, 3, 3, "Recording the frozen snapshot…");
+        await catalog.SelectDependenciesAsync(clusterId, request, token);
+    }
+
+    private async Task<ClusterDependencyRequest> StageDependenciesAsync(ClusterDefinition cluster,
+        Dictionary<string, string>? sources, CancellationToken token, IProgress<string>? progress)
+    {
         OperationStageProgress.Report(progress, 1, 3, "Inspecting the selected dependencies…");
         var candidate = await dependencies.InspectAsync(cluster, sources, token);
         var request = new ClusterDependencyRequest(candidate.ManifestSha256, cluster.PackageSelection!.Revision, cluster.DependencyManifestSha256);
         OperationStageProgress.Report(progress, 2, 3, "Staging the dependency snapshot…");
         await dependencies.StageAsync(cluster, request, sources, token);
-        OperationStageProgress.Report(progress, 3, 3, "Recording the frozen snapshot…");
-        await catalog.SelectDependenciesAsync(clusterId, request, token);
+        return request;
     }
 
     public async Task<ClusterOperation> PrepareAsync(string clusterId, string actor, CancellationToken token,
@@ -886,6 +1096,13 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
             progress?.Report("Staging the configuration profile together with the selected release...");
             return await StageProfileSelectionAsync(clusterId, profileId, actor, token, progress);
         }
+        return await PrepareReleaseCoreAsync(cluster, actor, token, progress);
+    }
+
+    private async Task<ClusterOperation> PrepareReleaseCoreAsync(ClusterDefinition cluster, string actor,
+        CancellationToken token, IProgress<string>? progress, bool scheduled = false)
+    {
+        string clusterId = cluster.UniqueName;
         var previous = BasePreparation(cluster, progress) ?? throw new InvalidOperationException("No saved preparation exists. Import a deployment request first.");
         if (cluster.ActiveDeployment is null || cluster.PackageSelection is null || cluster.DependencyManifestSha256 is null)
             throw new InvalidOperationException("Select a cluster package and freeze its dependencies first.");
@@ -928,18 +1145,22 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
             ClusterConversionService.AddSharedStorage(specification);
             var request = previous with { InputsSha256 = hash, SpecificationJson = specification.ToJsonString(Json),
                 Hosts = preparationHosts.ToArray() };
-            if (catalog.GetCluster(clusterId)?.PackageSelection != cluster.PackageSelection
-                || catalog.GetCluster(clusterId)?.DependencyManifestSha256 != cluster.DependencyManifestSha256)
+            if (!scheduled && (catalog.GetCluster(clusterId)?.PackageSelection != cluster.PackageSelection
+                || catalog.GetCluster(clusterId)?.DependencyManifestSha256 != cluster.DependencyManifestSha256))
                 throw new InvalidOperationException("Package inputs changed during transfer. Prepare again.");
             OperationStageProgress.Report(progress, 4, 5, "Preparing and validating the selected deployment on every Host...");
-            var result = await deployments.PrepareAsync(clusterId, request, Guid.NewGuid().ToString("N"), actor, token);
+            var result = await deployments.PrepareAsync(clusterId, request, Guid.NewGuid().ToString("N"), actor, token,
+                null, scheduled ? cluster : null);
             if (result.State == ClusterOperationState.Succeeded)
             {
                 var deployment = result.Result!.Value.Deserialize<ClusterDeploymentRequest>(Json)
                     ?? throw new InvalidDataException("Host preparation returned no deployment.");
                 OperationStageProgress.Report(progress, 5, 5, "Recording the prepared deployment…");
-                await catalog.RecordSelectedReleasePreparationAsync(cluster, deployment, token,
-                    cluster.PreparedProfile?.ProfileId, cluster.PreparedProfile?.ProfileSha256);
+                if (scheduled)
+                    ClusterCatalog.MarkPreparedForSelectedRelease(cluster, deployment, cluster.PreparedProfile?.ProfileId, cluster.PreparedProfile?.ProfileSha256);
+                else
+                    await catalog.RecordSelectedReleasePreparationAsync(cluster, deployment, token,
+                        cluster.PreparedProfile?.ProfileId, cluster.PreparedProfile?.ProfileSha256);
             }
             return result;
         }

@@ -26,6 +26,7 @@ CONSTANTS
     StoredRelease       \* quasar#394 + cluster#67: only a stored backup moves backupAt
 
 VARIABLES
+    pending,            \* "none", "staged", "queued" for the next restart, or "held" after cancellation
     qUp,                \* the Quasar process
     backup,             \* "idle" / "running": ClusterBackupService capture in flight
     due,                \* a scheduled backup is due (again)
@@ -35,7 +36,7 @@ VARIABLES
     waited,             \* the updater gave up waiting for the lease in this operation
     cl,                 \* the cluster as the daily restart sees it: "running" "stopping"
                         \* "stopped" (clean-Down proof) "failed" (needs a recovery) "starting"
-    run,                \* restart-schedules.json: "none" "countdown" "stopping" "waiting" "starting"
+    run,                \* restart-schedules.json plus the update attempt during "waiting"
     mid,                \* in memory: the goal is Off, the run's Stopping phase is not saved yet
     holdOut,            \* this run's wait for a running backup ran out
     missed,             \* Quasar was down from the countdown until past the stop's grace: 5 minutes
@@ -53,10 +54,12 @@ VARIABLES
 sched == <<cl, run, mid, holdOut, missed, owed, lateStop>>
 cnt == <<backups, updates, failures, expiries, qCrashes, runs, holdExpiries, uncleans, outages,
         clUpdates>>
-vars == <<qUp, backup, due, hold, lease, upd, waited, stored, cutShort, movedOnFailure,
-          recent, sched, cnt>>
+ordinary == <<qUp, backup, due, hold, lease, upd, waited, stored, cutShort, movedOnFailure,
+              recent, sched, cnt>>
+vars == <<ordinary, pending>>
 
 Init ==
+    /\ pending = "none"
     /\ qUp = TRUE /\ backup = "idle" /\ due = FALSE /\ hold = FALSE /\ lease = "free"
     /\ upd = "idle" /\ waited = FALSE
     /\ stored = 0 /\ cutShort = FALSE /\ movedOnFailure = FALSE
@@ -258,11 +261,42 @@ SchedSeesFailed ==
     /\ run' = "none" /\ owed' = FALSE
     /\ UNCHANGED <<recent, core, cl, mid, holdOut, missed, lateStop, cnt>>
 
+\* Waiting with no attempt yet. The schedule records its id before submitting maintenance.
+\* A disabled check skips directly to the ordinary start. A lost job, no change or a failed
+\* preparation lets the run continue without a second attempt, even after Quasar restarts.
+SchedCheck ==
+    /\ qUp /\ run = "waiting" /\ cl = "stopped"
+    /\ CASE pending = "queued" -> run' = "queuedCheck"
+         [] pending = "held" -> run' = "ready"
+         [] OTHER -> run' \in {"checking", "ready"}
+    /\ UNCHANGED <<recent, core, cl, mid, holdOut, missed, owed, lateStop, cnt>>
+
+SchedSkip ==
+    /\ qUp /\ run \in {"checking", "queuedCheck", "changed"}
+    /\ run' = "ready"
+    /\ UNCHANGED <<recent, core, cl, mid, holdOut, missed, owed, lateStop, cnt>>
+
+\* BeginRestartAsync while stopped. The durable workflow stores its own backup and activates with
+\* goal Off. The start still belongs to the schedule. QuasarCluster models activation in detail.
+SchedUpdate ==
+    /\ qUp /\ run \in {"checking", "queuedCheck"} /\ cl = "stopped" /\ backup = "idle"
+    /\ pending' = "none"
+    /\ clUpdates < MaxClusterUpdates
+    /\ run' = "updating" /\ clUpdates' = clUpdates + 1 /\ recent' = TRUE /\ due' = FALSE
+    /\ UNCHANGED <<qUp, backup, hold, lease, upd, waited, stored, cutShort, movedOnFailure,
+                   cl, mid, holdOut, missed, owed, lateStop, backups, updates, failures, expiries,
+                   qCrashes, runs, holdExpiries, uncleans, outages>>
+
+SchedUpdated ==
+    /\ qUp /\ run = "updating"
+    /\ run' = "ready"
+    /\ UNCHANGED <<recent, core, cl, mid, holdOut, missed, owed, lateStop, cnt>>
+
 \* WaitToStartAsync: earliest start time, network check and CanStartAsync passed; goal On.
 \* A crash between the goal and the saved phase is harmless: the resumed run sees the cluster
 \* starting and ends as "Started by someone else".
 SchedStart ==
-    /\ qUp /\ run = "waiting" /\ cl = "stopped"
+    /\ qUp /\ run = "ready" /\ cl = "stopped"
     /\ cl' = "starting" /\ run' = "starting"
     /\ UNCHANGED <<recent, core, mid, holdOut, missed, owed, lateStop, cnt>>
 
@@ -281,6 +315,7 @@ SchedDone ==
 Sched ==
     \/ SchedBegin \/ HoldExpires \/ LongOutage \/ SchedStop \/ SchedStopSaved \/ SchedAdopt
     \/ ClusterStopped \/ ClusterStopUnclean \/ SchedSeesStopped \/ SchedSeesFailed
+    \/ SchedCheck \/ SchedSkip \/ SchedUpdated
     \/ SchedStart \/ ClusterServing \/ SchedDone
 
 (***************************************************************************)
@@ -291,6 +326,7 @@ Sched ==
 \* CaptureDueAsync takes the newest backup of any kind as the last one, so a scheduled
 \* backup that was due is not due any more.
 ClusterUpdateBackup ==
+    /\ pending' = "none"  \* includes a manual Restart of an explicitly queued deployment
     /\ qUp /\ backup = "idle" /\ run = "none" /\ clUpdates < MaxClusterUpdates
     /\ clUpdates' = clUpdates + 1 /\ recent' = TRUE /\ due' = FALSE
     /\ UNCHANGED <<qUp, backup, hold, lease, upd, waited, stored, cutShort, movedOnFailure, sched,
@@ -303,23 +339,39 @@ HourPasses ==
     /\ UNCHANGED <<qUp, backup, due, hold, lease, upd, waited, stored, cutShort, movedOnFailure,
                    sched, cnt>>
 
-Next ==
+\* An edit before acceptance invalidates the in-flight preview, even if a different
+\* revision is immediately queued. A failed preview leaves the intent on the catalog.
+EditPending ==
+    /\ qUp /\ run # "updating"
+    /\ pending' \in {"staged", "queued", "held", "none"}
+    /\ pending' = "queued" => pending \in {"staged", "held"}
+    /\ pending' = "held" => pending = "queued"
+    /\ run' = IF run \in {"checking", "queuedCheck"} THEN "changed" ELSE run
+    /\ UNCHANGED <<recent, core, cl, mid, holdOut, missed, owed, lateStop, cnt>>
+
+Ordinary ==
     \/ BackupDue \/ BackupStart \/ BackupStore \/ BackupFail
     \/ UpdateReady \/ UpdAcquire \/ UpdWaitExpired \/ UpdStop \/ UpdStart \/ UpdHealthy
     \/ QuasarCrash \/ QuasarRestart
-    \/ ClusterUpdateBackup \/ HourPasses
+    \/ HourPasses
     \/ Sched
+
+Next ==
+    \/ /\ Ordinary /\ UNCHANGED pending
+    \/ EditPending \/ SchedUpdate \/ ClusterUpdateBackup
 
 Spec == Init /\ [][Next]_vars
 
+\* Editing the queue cannot discharge the fairness obligations of the restart and backup.
 FairSpec ==
     /\ Spec
-    /\ WF_vars(BackupStart) /\ WF_vars(BackupStore)
-    /\ WF_vars(UpdAcquire \/ UpdWaitExpired) /\ WF_vars(UpdStop) /\ WF_vars(UpdStart)
-    /\ WF_vars(UpdHealthy) /\ WF_vars(QuasarRestart)
-    /\ WF_vars(SchedStop) /\ WF_vars(SchedStopSaved) /\ WF_vars(SchedAdopt)
-    /\ WF_vars(ClusterStopped) /\ WF_vars(SchedSeesStopped) /\ WF_vars(SchedSeesFailed)
-    /\ WF_vars(SchedStart) /\ WF_vars(ClusterServing) /\ WF_vars(SchedDone)
+    /\ WF_ordinary(BackupStart) /\ WF_ordinary(BackupStore)
+    /\ WF_ordinary(UpdAcquire \/ UpdWaitExpired) /\ WF_ordinary(UpdStop) /\ WF_ordinary(UpdStart)
+    /\ WF_ordinary(UpdHealthy) /\ WF_ordinary(QuasarRestart)
+    /\ WF_ordinary(SchedStop) /\ WF_ordinary(SchedStopSaved) /\ WF_ordinary(SchedAdopt)
+    /\ WF_ordinary(ClusterStopped) /\ WF_ordinary(SchedSeesStopped) /\ WF_ordinary(SchedSeesFailed)
+    /\ WF_ordinary(SchedCheck) /\ WF_ordinary(SchedSkip \/ SchedUpdate) /\ WF_ordinary(SchedUpdated)
+    /\ WF_ordinary(SchedStart) /\ WF_ordinary(ClusterServing) /\ WF_ordinary(SchedDone)
 
 TypeOK ==
     /\ qUp \in BOOLEAN /\ backup \in {"idle", "running"} /\ due \in BOOLEAN /\ hold \in BOOLEAN
@@ -328,7 +380,9 @@ TypeOK ==
     /\ stored \in 0..(MaxBackups * (MaxFailures + MaxUpdates + MaxQCrashes + 1))
     /\ cutShort \in BOOLEAN /\ movedOnFailure \in BOOLEAN
     /\ cl \in {"running", "stopping", "stopped", "failed", "starting"}
-    /\ run \in {"none", "countdown", "stopping", "waiting", "starting"}
+    /\ pending \in {"none", "staged", "queued", "held"}
+    /\ run \in {"none", "countdown", "stopping", "waiting", "checking", "queuedCheck", "changed", "updating", "ready",
+               "starting"}
     /\ mid \in BOOLEAN /\ holdOut \in BOOLEAN /\ missed \in BOOLEAN
     /\ owed \in BOOLEAN /\ lateStop \in BOOLEAN /\ recent \in BOOLEAN
     /\ backups \in 0..MaxBackups /\ updates \in 0..MaxUpdates /\ failures \in 0..MaxFailures
@@ -361,6 +415,15 @@ StopWaitsForBackup == (cl = "stopping" /\ run \in {"countdown", "stopping"} /\ b
 \* S8. In the hour after a cluster update's backup no scheduled backup copies the cluster, so a
 \* restore of that backup (the way back from a failed deploy) is not refused (SE-2157).
 RestoreFreeAfterUpdate == recent => backup = "idle"
+
+\* S9. No scheduled start or scheduled backup can overlap the stopped update.
+UpdateWhileStopped == run = "updating" => cl = "stopped" /\ owed /\ backup = "idle"
+
+\* S10. Only the reviewed queue can enter its preview. A combined update consumes it once.
+RestartQueueSafe ==
+    /\ run = "queuedCheck" => pending = "queued"
+    /\ run = "checking" => pending \in {"none", "staged"}
+    /\ run = "updating" => pending = "none"
 
 \* L1. A backup that is due gets stored once failures stop.
 DueGetsStored == due ~> ~due

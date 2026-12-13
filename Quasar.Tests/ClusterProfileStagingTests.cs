@@ -110,6 +110,37 @@ public sealed class ClusterProfileStagingTests
     }
 
     [Fact]
+    public void QueuingAndCancellingUseTheDisplayedRevisionAndLeaveApplyAvailable()
+    {
+        var prepared = State(false) with { Prepared = true, PreparedActivation = """{"revision":"candidate"}""" };
+        foreach (bool queued in new[] { false, true })
+        {
+            using var context = new QuasarBunitContext();
+            var panel = Render(context, prepared with { RestartUpdateQueued = queued ? true : null });
+            Assert.Contains("Apply pending update", panel.Markup);
+            if (queued) Assert.Contains("Queued for the next", panel.Markup);
+            string label = queued ? "Cancel queued update" : "Queue for next restart";
+            panel.FindAll("button").Single(b => b.TextContent.Contains(label)).Click();
+            string action = queued ? "cancel-restart-update" : "queue-restart";
+            var call = Assert.Single(context.JSInterop.Invocations, i =>
+                i.Arguments.Any(a => Equals(a, "cluster.maintenance." + action)));
+            Assert.Contains(call.Arguments, a => Equals(a?.GetType().GetProperty("revision")?.GetValue(a), "candidate"));
+        }
+    }
+
+    [Fact]
+    public void AStaleProfileBlocksQueueingButAllowsCancellation()
+    {
+        var stale = State(true) with { Prepared = true, StagedProfileStale = true };
+        using var context = new QuasarBunitContext();
+        var panel = Render(context, stale);
+        Assert.True(panel.FindAll("button").Single(b => b.TextContent.Contains("Queue for next restart")).HasAttribute("disabled"));
+        using var other = new QuasarBunitContext();
+        var queued = Render(other, stale with { RestartUpdateQueued = true });
+        Assert.False(queued.FindAll("button").Single(b => b.TextContent.Contains("Cancel queued update")).HasAttribute("disabled"));
+    }
+
+    [Fact]
     public void ProfileStagingNeedsConfigEditing()
     {
         using var context = new QuasarBunitContext();

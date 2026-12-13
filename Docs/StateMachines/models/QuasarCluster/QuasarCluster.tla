@@ -611,8 +611,11 @@ OpStart ==
     /\ Left("ops") /\ Use("ops")
     /\ goal' = "On" /\ gen' = nextGen /\ nextGen' = nextGen + 1 /\ recover' = FALSE /\ GoalLife
     /\ gRev' = NewGenRev
-    /\ UNCHANGED <<actGen, active, pending, upd, updBefore, jrn, qm, hst, prc, reg, cut,
-                   hist>>
+    \* A scheduled start of its own newly activated revision also resumes the update's
+    \* Serving check. The ordinary start remains possible (including a manual one).
+    /\ \/ UNCHANGED <<upd, updBefore>>
+       \/ ActValid /\ active > 1 /\ updBefore = "Off" /\ upd' = "Starting" /\ updBefore' = "On"
+    /\ UNCHANGED <<actGen, active, pending, jrn, qm, hst, prc, reg, cut, hist>>
     /\ UNCHANGED mem
 
 \* cluster.stop
@@ -1153,6 +1156,9 @@ TypeOK ==
     /\ cnt \in [DOMAIN Budget -> Nat]
     /\ inv \subseteq Hosts /\ cInv \subseteq Hosts /\ uInv \subseteq Hosts /\ gwInv \subseteq Hosts
     /\ toDetach \subseteq Hosts /\ "gw" \in inv \cap cInv \cap gwInv
+
+\* A scheduled start hands the deployment to the same Serving check as a running update.
+StartingResumesOn == upd = "Starting" => updBefore = "On"
 
 \* S1. The reconciler never stops the Gateway of a cluster that is not Down.
 NoKillOfLiveCluster == ~killedLive
