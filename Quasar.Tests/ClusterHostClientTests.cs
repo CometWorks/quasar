@@ -157,13 +157,14 @@ public sealed class ClusterHostClientTests
         Environment.SetEnvironmentVariable(variable, "test-host-token");
         try
         {
-            var handler = new StubHandler(request =>
+            var elapsed = TimeSpan.FromSeconds(45);
+            var handler = new StubHandler(_ =>
             {
-                clock.Advance(TimeSpan.FromSeconds(45));
+                clock.Advance(elapsed);
                 return Response(
                     HttpStatusCode.NotFound,
                     new HostErrorEnvelope(
-                        1,
+                        HostProtocol.Version,
                         clock.GetUtcNow(),
                         new HostError("missing", "No previous installation")
                     )
@@ -177,6 +178,11 @@ public sealed class ClusterHostClientTests
                 client.GetStatusAsync(cluster, default)
             );
             Assert.Equal("host_timeout", error.Code);
+            elapsed = TimeSpan.FromHours(2);
+            var timeout = await Assert.ThrowsAsync<ClusterHostException>(() =>
+                client.GetDeploymentInputsAsync(cluster, new string('a', 64), default)
+            );
+            Assert.Equal("host_timeout", timeout.Code);
         }
         finally
         {

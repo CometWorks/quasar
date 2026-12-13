@@ -320,8 +320,16 @@ public sealed partial class ClusterHostClient
         try
         {
             // The previous installation can list tens of thousands of files over a regional link.
-            return (await SendAsync<HostContract.ClusterDeploymentInputs>(cluster, HttpMethod.Get,
-                HostContract.HostProtocol.RoutePrefix + "/deployment-inputs/" + hash, null, token, longRunning: true)).Data;
+            return (
+                await SendAsync<HostContract.ClusterDeploymentInputs>(
+                    cluster,
+                    HttpMethod.Get,
+                    HostContract.HostProtocol.RoutePrefix + "/deployment-inputs/" + hash,
+                    null,
+                    token,
+                    longRunning: true
+                )
+            ).Data;
         }
         catch (ClusterHostException error) when (error.StatusCode == HttpStatusCode.NotFound)
         {
@@ -450,7 +458,10 @@ public sealed partial class ClusterHostClient
             request.Content = body as HttpContent ?? JsonContent.Create(body, options: JsonOptions);
         var timeout = longRunning ? TimeSpan.FromHours(2) : TimeSpan.FromSeconds(30);
         using var timer = new CancellationTokenSource(timeout, Clock);
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timer.Token);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(
+            cancellationToken,
+            timer.Token
+        );
         try
         {
             using HttpResponseMessage response = await _http.SendAsync(request,
