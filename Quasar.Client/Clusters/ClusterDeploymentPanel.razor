@@ -135,9 +135,31 @@
                                    Disabled="@(_busy || UpdateLocked || !Current.Prepared || Current.Queued is not null || Current.StagedProfileStale)">Update despite the recorded dirty shutdown</QuasarButton>
                         <span class="quasar-text quasar-type-caption">Shows what the last shutdown left unsaved and asks to accept it. Quasar then stops the Gateway fenced once every node is proven stopped, backs up the stopped cluster (crash-consistent), activates the update and starts it as a recovery start. The listed parts come back from their newest saves; their unsaved changes are lost. Use it when every stop ends dirty and only the update can fix that.</span>
                     }
-                    <QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary" OnClick="StartPreparedUpdateAsync"
-                               Disabled="@(_busy || UpdateLocked || !Current.Prepared || Current.Queued is not null || Current.StagedProfileStale || Current.Stopped && Current.HasGateway && !Current.CleanStop)"
-                               StartIcon="@QuasarIcons.SystemUpdateAlt">Apply pending update</QuasarButton>
+                    @if (Current.RestartUpdateQueued == true)
+                    {
+                        <QuasarInlineNotice Severity="QuasarSeverity.Info" Variant="QuasarInlineNoticeVariant.Text">Queued for the next scheduled or manual cluster restart. Cancelling keeps this deployment staged and holds automatic updates until you queue, apply or replace it.</QuasarInlineNotice>
+                    }
+                    else if (Current.RestartUpdateQueued == false)
+                    {
+                        <QuasarInlineNotice Severity="QuasarSeverity.Info" Variant="QuasarInlineNoticeVariant.Text">Automatic updates are on hold for this deployment. Queue, apply or replace it to resume updates.</QuasarInlineNotice>
+                    }
+                    <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-gap-2">
+                        <QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary" OnClick="StartPreparedUpdateAsync"
+                                      Disabled="@CannotApply" StartIcon="@QuasarIcons.SystemUpdateAlt">Apply pending update</QuasarButton>
+                        @if (Current.RestartUpdateQueued == true)
+                        {
+                            <QuasarButton Tone="QuasarTone.Primary" OnClick="CancelRestartUpdateAsync" Disabled="@(_busy || UpdateLocked)">Cancel queued update</QuasarButton>
+                        }
+                        else if (Current.Prepared)
+                        {
+                            <QuasarButton Tone="QuasarTone.Primary" OnClick="QueueRestartUpdateAsync" Disabled="@CannotApply"
+                                          StartIcon="@QuasarIcons.RestartAlt">Queue for next restart</QuasarButton>
+                        }
+                    </div>
+                    @if (Current.Prepared && Current.RestartUpdateQueued != false)
+                    {
+                        <span class="quasar-text quasar-type-caption">Automatic daily updates include staged changes and use the latest verified mods and plugins. Queue this deployment to include it on a manual restart or when automatic updates are off. Staging a replacement clears the queue.</span>
+                    }
                     <span class="quasar-text quasar-type-caption">Applying stops the entire cluster, captures a verified backup for profile changes, activates the staged deployment on every host machine, and restarts it. Plan for full downtime. A cluster that is already stopped stays stopped; it runs the new deployment when you start it.</span>
                 </div>
             </section>
@@ -269,6 +291,8 @@ else if (_readError is not null)
     private bool _busy => _sending || Current?.Job is { Complete: false };
     private bool Updating => Current?.Update is { Phase: not "Complete" } || Current?.Job is { StartsUpdate: true, Complete: false };
     private bool UpdateLocked => Current!.PendingActivation || Current.Update is { Phase: not "Complete" };
+    private bool CannotApply => _busy || UpdateLocked || !Current!.Prepared || Current.Queued is not null
+        || Current.StagedProfileStale || Current.Stopped && Current.HasGateway && !Current.CleanStop;
     // Like Mod and plugin updates, the Configuration profile panel opens itself when there is something to stage or fix.
     private static bool ProfileNeedsAction(ClusterMaintenance state) =>
         string.IsNullOrEmpty(state.ConfigProfile)
@@ -399,6 +423,8 @@ else if (_readError is not null)
         return parsed.RootElement.GetProperty("revision").GetString();
     }
     private Task StartPreparedUpdateAsync() => RunAsync("apply", new { UniqueName, revision = PreparedRevision() });
+    private Task QueueRestartUpdateAsync() => RunAsync("queue-restart", new { UniqueName, revision = PreparedRevision() });
+    private Task CancelRestartUpdateAsync() => RunAsync("cancel-restart-update", new { UniqueName, revision = PreparedRevision() });
     private async Task StartUpdateDespiteDirtyShutdownAsync()
     {
         try

@@ -329,6 +329,7 @@ public class Program
             builder.Services.AddSingleton<ClusterConversionService>();
             builder.Services.AddSingleton<ClusterBackupService>();
             builder.Services.AddSingleton<ClusterUpdateService>();
+            builder.Services.AddSingleton<Quasar.Services.Restart.ClusterRestartUpdates>();
             builder.Services.AddSingleton<ClusterRollService>();
             builder.Services.AddSingleton<ClusterGatewaySwapService>();
             builder.Services.AddHostedService(provider => provider.GetRequiredService<ClusterUpdateService>());

@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Quasar.Models;
 using Quasar.Plugin.Abstractions.Operations;
+using Quasar.Services.Auth;
 using Quasar.Services.Plugins;
 using Quasar.Services.Restart;
 using Xunit;
@@ -131,6 +132,92 @@ public sealed class ScheduledRestartTests : IDisposable
         Assert.Equal(Utc(2, 55, 20), entry.LastResult.StoppedUtc);
         Assert.Equal([20.0], entry.StopSeconds);
         Assert.Equal([120.0], entry.StartSeconds);
+    }
+
+    [Fact]
+    public async Task ExistingSchedulesCheckForUpdatesByDefaultAndAnOptOutSurvivesReload()
+    {
+        File.WriteAllText(_path, """[{"kind":"Cluster","uniqueName":"octahedron-test","schedule":{"enabled":true}}]""");
+        var store = new RestartScheduleStore(_path);
+        var schedule = Assert.Single(store.GetAll()).Schedule;
+        Assert.True(schedule.Normalize().AutoUpdate);
+        Assert.False(new RestartSchedule().Enabled);
+        schedule = Octahedron();
+        schedule.AutoUpdate = false;
+        store.Update(RestartTargetKind.Cluster, "octahedron-test", e => e.Schedule = schedule.Normalize());
+        await RunAsync(Service(new RestartScheduleStore(_path)), Utc(2, 55), Utc(3, 10), Lifecycle);
+        Assert.Empty(_target.Updates);
+        Assert.Equal([Utc(3, 2)], _target.Starts);
+    }
+
+    [Fact]
+    public async Task ExplicitQueueStillRunsOnceWithAutomaticUpdatesOff()
+    {
+        var schedule = Octahedron();
+        schedule.AutoUpdate = false;
+        var (_, service) = Create(schedule);
+        _target.UpdateQueued = true;
+        await RunAsync(service, Utc(2, 55), Utc(3, 10), Lifecycle);
+        Assert.Equal(Assert.Single(_target.Updates).Id, _target.StartUpdateId);
+        Assert.Equal([Utc(3, 2)], _target.Starts);
+        Assert.Single(_target.Stops);
+    }
+
+    [Fact]
+    public async Task UpdatesOnceWhileStoppedAndKeepsTheTimeAndNetworkGatesAcrossQuasarRestarts()
+    {
+        var (store, service) = Create(Octahedron());
+        _target.Status = new("Preparing.", Pending: true);
+        _network.Down = now => now < Utc(2, 56) || now >= Utc(3, 1) && now < Utc(3, 3);
+        await RunAsync(service, Utc(2, 45), Utc(2, 58), Lifecycle);
+        var (at, id) = Assert.Single(_target.Updates);
+        Assert.Equal(Utc(2, 56, 30), at);
+        Assert.Equal(id, Assert.Single(store.GetAll()).Run!.UpdateId);
+        Assert.Equal(RestartTargetState.Stopped, _target.State);
+        _target.Busy = "an update is in progress";
+        store = new RestartScheduleStore(_path);
+        service = Service(store);
+        await RunAsync(service, Utc(2, 58, 1), Utc(3, 2, 30), Lifecycle);
+        Assert.Empty(_target.Starts);
+
+        _target.Busy = null;
+        _target.Status = new("Activated.");
+        await RunAsync(service, Utc(3, 2, 31), Utc(3, 4), Lifecycle);
+        Assert.Equal([Utc(3, 3, 31)], _target.Starts);
+        Assert.Equal(id, _target.StartUpdateId);
+        Assert.Single(_target.Updates);
+        _target.Status = new("Checking the new deployment.", Pending: true, Started: true);
+        await RunAsync(service, Utc(3, 4, 1), Utc(3, 6), Lifecycle);
+        Assert.NotNull(Assert.Single(store.GetAll()).Run);
+        _target.Status = new("Updated to 1.2.3.", Started: true);
+        await RunAsync(service, Utc(3, 6, 1), Utc(3, 7), Lifecycle);
+        var result = Assert.Single(store.GetAll()).LastResult!;
+        Assert.True(result.Success);
+        Assert.Contains("Updated to 1.2.3.", result.Message);
+        Assert.Single(_target.Stops);
+        Assert.Single(_target.Starts);
+    }
+
+    [Fact]
+    public async Task FailedPreparationStillStartsTheCurrentDeploymentAndDoesNotRetryOnAStartDelay()
+    {
+        var schedule = Octahedron();
+        schedule.NetworkCheck = [];
+        schedule.EarliestStart = null;
+        schedule.ReminderMinutes = [];
+        var (store, service) = Create(schedule);
+        _target.Status = new("Update failed.");
+        _target.BlockStart = true;
+        await RunAsync(service, Utc(2, 54), Utc(2, 56), Lifecycle);
+        Assert.Equal(Utc(2, 55, 20), Assert.Single(_target.Updates).At);
+        Assert.Empty(_target.Starts);
+        _target.BlockStart = false;
+        await RunAsync(service, Utc(2, 56, 1), Utc(3, 0), Lifecycle);
+        Assert.Single(_target.Updates);
+        Assert.Single(_target.Starts);
+        var result = Assert.Single(store.GetAll()).LastResult!;
+        Assert.True(result.Success);
+        Assert.Contains("Update failed.", result.Message);
     }
 
     [Fact]
@@ -300,6 +387,7 @@ public sealed class ScheduledRestartTests : IDisposable
         );
 
         Assert.Empty(_target.Starts);
+        Assert.Empty(_target.Updates);
         Assert.Contains(
             "not clean",
             store.Get(RestartTargetKind.Cluster, "octahedron-test")!.LastResult!.Message
@@ -556,6 +644,31 @@ public sealed class ScheduledRestartTests : IDisposable
         Assert.Null(NetworkProbe.SplitPort("fe80::1"));
     }
 
+    [Fact]
+    public async Task AClusterManagerWithoutConfigEditingCanSaveARestartOnly()
+    {
+        using var fixture = new OfflineGatewayFixture();
+        var store = new RestartScheduleStore(_path);
+        var services = new ServiceCollection().AddLogging().AddAuthorization(Program.ConfigureAuthorizationPolicies)
+            .AddSingleton(fixture.Catalog).AddSingleton(store).AddSingleton(Service(store));
+        services.AddQuasarRestartScheduleOperations();
+        await using var provider = services.BuildServiceProvider();
+        var save = provider.GetServices<QuasarOperation>().Single(op => op.OperationId == "restart.schedule.save");
+        var identity = new ClaimsIdentity([new Claim(QuasarClaimTypes.Scope, QuasarScopes.ClusterManage)], "fixture");
+        var caller = new QuasarOperationContext(new ClaimsPrincipal(identity), provider) { Undo = new(Path.GetTempPath()) };
+        Task<object?> Submit(object schedule) => save.InvokeAsync(caller, JsonSerializer.SerializeToElement(
+            new { kind = "Cluster", uniqueName = "demo", schedule }, QuasarCoreOperations.Json), default);
+
+        var error = await Assert.ThrowsAsync<QuasarOperationException>(() => Submit(new { enabled = true }));
+        Assert.Equal(403, error.StatusCode);
+        Assert.Empty(store.GetAll());
+        await Submit(new { enabled = true, autoUpdate = false });
+        Assert.False(Assert.Single(store.GetAll()).Schedule.AutoUpdate);
+        identity.AddClaim(new Claim(ClaimTypes.Role, QuasarRoles.Editor));
+        await Submit(new { enabled = true });
+        Assert.True(Assert.Single(store.GetAll()).Schedule.AutoUpdate);
+    }
+
     [Theory]
     [InlineData("restart.schedule.get")]
     [InlineData("restart.schedule.save")]
@@ -635,8 +748,23 @@ public sealed class ScheduledRestartTests : IDisposable
             return Task.CompletedTask;
         }
 
-        public Task<string?> StartAsync(CancellationToken token)
+        public List<(DateTimeOffset At, Guid Id)> Updates { get; } = [];
+        public bool UpdateQueued { get; set; }
+        public RestartUpdateStatus Status { get; set; } = new("No updates found.");
+        public void BeginUpdate(Guid id) => Updates.Add((Now, id));
+        public RestartUpdateStatus UpdateStatus(Guid id)
         {
+            Assert.Equal(Updates[^1].Id, id);
+            return Status;
+        }
+
+        public bool BlockStart { get; set; }
+        public Guid? StartUpdateId { get; private set; }
+
+        public Task<string?> StartAsync(Guid? updateId, CancellationToken token)
+        {
+            if (BlockStart) return Task.FromResult<string?>("still stopping");
+            StartUpdateId = updateId;
             Starts.Add(Now);
             State = RestartTargetState.Starting;
             return Task.FromResult<string?>(null);

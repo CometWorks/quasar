@@ -124,7 +124,7 @@ public static class QuasarClusterControlOperations
                 Reversal = QuasarReversal.NothingToReverse,
                 Deadline = LifecycleDeadline,
                 Description =
-                    "Restarts a running cluster: a normal stop with a save and drain, then a start once it has stopped cleanly, within ten minutes. Returns when the stop is requested; cluster.status shows the progress.",
+                    "Restarts a running cluster after a clean stop. A deployment queued for restart goes through the managed update workflow. Follow progress with cluster.status.",
             }
         );
         services.AddQuasarOperation<ClusterRequest, ClusterActionResult>(
@@ -426,6 +426,17 @@ public static class QuasarClusterControlOperations
                 409,
                 $"Cluster '{cluster.UniqueName}' is off; use cluster.start."
             );
+        if (cluster.RestartUpdateQueued == true)
+        {
+            var updates = caller.Services.GetRequiredService<Restart.ClusterRestartUpdates>();
+            var result = await RunAsync(caller, cluster, "cluster.update.begin",
+                (key, actor) => updates.BeginManualAsync(cluster, key, actor, CancellationToken.None), token);
+            return result with
+            {
+                State = nameof(ClusterOperationState.Running),
+                Message = "Restart with queued update requested. Follow progress in Maintenance.",
+            };
+        }
         var stop = await SetGoalAsync(caller, cluster, DedicatedServerGoalState.Off, token);
         var commands = caller.Services.GetRequiredService<ClusterCommandService>();
         var logger = caller

@@ -1,5 +1,6 @@
 using Magnetar.Protocol.Model;
 using Quasar.Models;
+using Quasar.Services.Plugins;
 using Admin = CometWorks.ClusterGateway.AdminContract.V1;
 
 namespace Quasar.Services.Restart;
@@ -15,6 +16,8 @@ internal enum RestartTargetState
     /// <summary>Off, but not cleanly stopped: it needs an admin, such as a recovery.</summary>
     Failed,
 }
+
+internal sealed record RestartUpdateStatus(string Message, bool Pending = false, bool Started = false);
 
 /// <summary>What the scheduled restart needs of a cluster.</summary>
 internal interface IRestartTarget
@@ -36,7 +39,14 @@ internal interface IRestartTarget
     Task StopAsync(CancellationToken token);
 
     /// <summary>Starts it once it may start. Returns why it can't start yet, or null when the start was requested.</summary>
-    Task<string?> StartAsync(CancellationToken token);
+    Task<string?> StartAsync(Guid? updateId, CancellationToken token);
+
+    bool UpdateQueued { get; }
+
+    /// <summary>Submit maintenance without blocking other clusters' restart ticks.</summary>
+    void BeginUpdate(Guid id);
+
+    RestartUpdateStatus UpdateStatus(Guid id);
 }
 
 internal interface IRestartTargets
@@ -181,10 +191,45 @@ internal sealed class RestartTargets(IServiceProvider services) : IRestartTarget
                 throw new InvalidOperationException(error.Message);
         }
 
-        public async Task<string?> StartAsync(CancellationToken token)
+        private ClusterMaintenanceJobs Jobs => services.GetRequiredService<ClusterMaintenanceJobs>();
+
+        public bool UpdateQueued => Cluster?.RestartUpdateQueued == true;
+
+        public void BeginUpdate(Guid id)
+        {
+            var before = Cluster ?? throw new InvalidOperationException("The cluster is gone.");
+            Jobs.Start(uniqueName, "scheduled-update", (scope, progress, stopping) =>
+                scope.GetRequiredService<ClusterRestartUpdates>().BeginScheduledAsync(before, id, progress, stopping), id);
+        }
+
+        public RestartUpdateStatus UpdateStatus(Guid id)
+        {
+            // The catalog survives a Quasar restart. A lost preparation without an accepted
+            // workflow changed no selections, so the regular start can go ahead.
+            if (Cluster is { Update: { } update } cluster && update.Id == id)
+            {
+                bool started = update.GoalBefore == DedicatedServerGoalState.On;
+                if (update.Phase != ClusterUpdatePhase.Complete)
+                    return new($"Cluster update in progress ({update.Phase}).", Pending: true, Started: started);
+                if (update.LastError is not null)
+                    return new("Cluster update failed. See Maintenance for details.", Started: started);
+                var version = cluster.ActiveDeployment?.PackageVersion;
+                return new(version == update.Previous.PackageVersion
+                    ? "Applied the cluster update." : $"Updated the cluster to {version}.", Started: started);
+            }
+            if (Jobs.Get(uniqueName) is not { } job || job.Id != id)
+                return new("Restart update interrupted before activation.");
+            if (!job.Complete) return new("Checking and preparing cluster, mod and plugin updates.", Pending: true);
+            return new(job.Failed ? "Restart update failed. See Maintenance for details." : job.Document ?? "No updates found.");
+        }
+
+        public async Task<string?> StartAsync(Guid? updateId, CancellationToken token)
         {
             if (Cluster is not { } cluster)
                 return "the cluster is gone";
+            if (cluster.Update is { LastError: null } update && update.Id == updateId)
+                return await services.GetRequiredService<ClusterUpdateService>()
+                    .StartScheduledAsync(uniqueName, update.Id, Commands, token);
             if (!await Commands.CanStartAsync(cluster, token))
                 return "the cluster can't start yet";
             var operation = await Commands.SetGoalAsync(

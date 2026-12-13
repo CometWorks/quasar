@@ -1,6 +1,6 @@
 # Daily restart
 
-A daily restart stops a cluster at a set time of day and starts it again. The players get reminders in game chat first, and each one says when the server should be back. The stop is the same clean stop as the **Stop** button. The start can wait for a time of day and for the network. Quasar runs it on its own; nothing else needs to be running.
+A daily restart stops a cluster at a set time of day and starts it again. The players get reminders in game chat first, and each one says when the server should be back. The stop is the same clean stop as the **Stop** button. By default Quasar checks for a newer cluster release and updated mods and plugins during the stop. The start can wait for a time of day and for the network. Quasar runs it on its own; nothing else needs to be running.
 
 It's set per cluster: the cluster page, **Settings** view, the **Daily restart** card.
 
@@ -11,9 +11,10 @@ It is for clusters only. A standalone server already has two ways: Essentials' s
 | Field | Meaning |
 |---|---|
 | **Restart every day** | Turns the schedule on or off. Turning it off during the reminders calls the restart off and tells the players. Turning it off while the cluster is stopped and waiting leaves it stopped; start it yourself. |
+| **Update the cluster, mods and plugins during restart** | On by default, including for existing daily schedules. Turn it off to skip automatic checks. An update explicitly queued for restart still applies. Saving an enabled schedule with updates on also needs configuration editing permission. |
 | **Stop at** | Time of day the stop starts, in the time zone below. |
 | **Time zone (IANA)** | Such as `Europe/Stockholm`. Daylight saving time is handled: 03:55 stays 03:55 local in summer and winter. Blank uses the Quasar machine's time zone. A time that doesn't exist on the day the clocks go forward moves an hour later. |
-| **Start no earlier than** | The start waits until this time of day, the first one at or after the stop. Blank starts as soon as the stop is done. |
+| **Start no earlier than** | The start waits until this time of day, the first one at or after the stop. Blank lets the cluster start as soon as maintenance and any network checks finish. |
 | **Reminders (minutes before)** | Minutes before the stop at which the players are reminded, such as `10 5 2 1`. Fractions work (`0.5` is 30 seconds). |
 | **Reminder message** | Placeholders: `{in}` time until the stop ("10 min"), `{back}` the time the cluster is expected back ("04:07 UTC+1"), `{backIn}` time until then ("22 min"). |
 | **Message when the stop starts** | Sent at the stop. Same placeholders. |
@@ -25,11 +26,12 @@ The card also shows the next stop, the expected time back, the expected startup 
 
 ## What happens
 
-1. At the first reminder Quasar checks that the cluster is running and not busy. If it is stopped, or it has an update, roll-out, pending deployment or restore, a recovery or a guided setup in progress, that day's restart is skipped. The **Last run** line says why.
+1. At the first reminder Quasar checks that the cluster is running and not busy. If it is stopped, or it has an update, roll-out, incomplete activation or restore, a recovery or a guided setup in progress, that day's restart is skipped. The **Last run** line says why.
 2. It sends each reminder at its time. If an update starts during the reminders, Quasar tells the players "The scheduled server restart is called off." and skips the day.
 3. At the stop time it sends the stop message and sets the goal Off, as **Stop** does. A cluster saves and drains, Quasar records the clean-shutdown proof, and the Host stops the Gateway. If a cluster backup is copying the cluster's files right then, the stop waits for it, at most 10 minutes.
-4. Once the cluster is cleanly stopped, Quasar waits for **Start no earlier than**, then for the network check to pass for **Network up for** seconds, then sets the goal On. The start still needs Quasar's usual proof of a stable stopped state; Quasar tries again every 5 seconds until it can start.
-5. The run ends when the cluster serves again. **Last run** says when it was back and how much later than promised, if it was.
+4. After a clean stop, Quasar waits for the network to pass the configured checks for **Network up for** seconds. It can [update the cluster](#automatic-updates) while it waits for **Start no earlier than**.
+5. Quasar keeps checking the network. Once maintenance finishes, the earliest start time has arrived and the network is stable, Quasar checks that the cluster can start. It retries every 5 seconds until it can set the goal On.
+6. The run ends when the cluster serves again. **Last run** shows the update outcome and when the cluster was back. Look in **Maintenance** for progress and errors.
 
 If the stop isn't clean (the cluster needs a recovery), Quasar doesn't start it again; the run ends with the reason. If someone starts the cluster by hand while Quasar waits, the run ends there. A stop or start that takes longer than an hour ends the run as failed.
 
@@ -37,7 +39,21 @@ While a cluster's restart runs, from the first reminder to the start, the automa
 
 If Quasar itself restarts in the middle, it picks the run up where it was: the reminders not yet sent, the stop, or the wait for the start. A stop missed by more than 5 minutes, such as while Quasar was down, is skipped, also when the reminders had already begun. If the cluster already answers at that moment, Quasar tells the players the restart is called off. A stop held up by a backup may still go ahead up to 15 minutes late. If the goal is already Off when Quasar picks the run up at or after the stop time, Quasar takes that stop as the run's own and starts the cluster again as usual. That also covers a stop made by hand in that window.
 
+## Automatic updates
+
+Automatic updates need an enabled daily schedule and Quasar's global update checks. A manual cluster **Restart** also uses these checks if you [queued a deployment](Clusters.md#queue-a-deployment-for-restart) and automatic updates are enabled. Standalone servers have separate settings.
+
+Quasar checks for a higher cluster version, Workshop mod changes and new plugin commits. Content can update even when the cluster release is current. For a managed deployment with verified inputs, Quasar prepares the changes together on every Host, backs up the stopped cluster and activates the update once. This backup is part of the update and runs even while the regular backup schedule waits. The scheduled start checks that the new deployment serves and uses the usual [cluster update](Clusters.md#cluster-release-updates) recovery if startup fails.
+
+The daily restart includes changes staged in Quasar and queued content, even when no new release is available. If you staged another profile, Quasar checks that profile's mods and plugins. New Workshop versions and verified hub commits take precedence over older staged or queued versions and explicit plugin selections. This leaves the saved profile unchanged. For example, a staged server name, a new cluster version and a new plugin can all go live with one backup and one start.
+
+Quasar checks the staged profile against its saved hash. If it changed or was deleted, stage it again in **Maintenance**. If a newer plugin cannot read custom settings from the pending deployment, Quasar keeps the changes staged for review. Finish incomplete package selections and review imported preparations yourself. To hold a queued deployment and the automatic updates that would include it, use **Cancel queued update**. To restart without any updates, turn off automatic updates and cancel any explicit queue.
+
+If nothing changed or preparation fails, the regular restart continues with the active deployment. Quasar records one attempt per restart. If Quasar restarts during preparation, it skips an unfinished attempt and resumes an update it already accepted. A failed activation that needs recovery can still require an admin. Turning the switch off leaves an already accepted update under the normal update workflow.
+
 ## When it's back
+
+Allow time for downloads, preparation, backup and activation. The estimate excludes this work. Set **Start no earlier than** far enough after the stop to leave room for it.
 
 The messages promise: the stop, or **Start no earlier than** if that's later, plus the expected startup time. Quasar measures every start and stop of a cluster that has a schedule, scheduled or not: a start from the start request until the cluster serves, a stop from the stop request until it is cleanly stopped. It keeps the last 5 of each and uses their median. Until a start has been measured it uses **Assumed startup**, and 60 seconds for the stop. The clock time is rounded up to the minute and shown in the schedule's time zone with its UTC offset.
 
@@ -51,7 +67,7 @@ Three SDK operations, which the card uses too. A `kind` of `Server` is refused w
 |---|---|---|
 | `restart.schedule.get` | `{ "kind": "Cluster", "uniqueName": ... }` | The schedule, next stop, expected back, expected startup and stop seconds, how many starts were measured, the run in progress and the last result. |
 | `restart.schedule.list` | `{}` | The same for every cluster that has a schedule. |
-| `restart.schedule.save` | `{ "kind", "uniqueName", "schedule": { ... } }` | Saves the whole schedule. Times are `"HH:mm:ss"`. Saving needs `ClusterManage`. |
+| `restart.schedule.save` | `{ "kind", "uniqueName", "schedule": { ... } }` | Saves the whole schedule. Times are `"HH:mm:ss"`. Saving needs `ClusterManage`. The `schedule.autoUpdate` field defaults to `true`. Saving with both `enabled` and `autoUpdate` set to `true` also needs `CanEditConfigs`. |
 
 From a script on the Quasar machine (loopback needs no login), get a session and its antiforgery header first:
 
@@ -76,3 +92,7 @@ curl -s -b jar -H "Content-Type: application/json" -H "<headerName>: <requestTok
 - `Quasar/Services/Restart/RestartScheduleStore.cs`
 - `Quasar/Services/Plugins/QuasarRestartScheduleOperations.cs`
 - `Quasar/Services/ClusterBackupService.cs`
+- `Quasar/Services/ClusterReleaseMonitor.cs`
+- `Quasar/Services/ClusterContentMonitor.cs`
+- `Quasar/Services/ClusterUpdatePreparationService.cs`
+- `Quasar/Services/ClusterUpdateService.cs`

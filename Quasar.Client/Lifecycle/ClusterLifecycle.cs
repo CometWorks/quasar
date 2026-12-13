@@ -59,7 +59,7 @@ public static class ClusterLifecycle
             new(Serving, Degraded, "A node fails or its partitions move", null),
             new(Serving, Stopping, "Stop", Request, stop),
             new(Serving, Stopping, "Restart: stop, then start once it is cleanly stopped", Request,
-                Act(new("Restart", "cluster.restart", Confirm: "Players disconnect while the cluster saves and drains, then it starts again."))),
+                Act(new("Restart", "cluster.restart", Confirm: "Players disconnect while the cluster saves and drains. Quasar applies any update queued for restart before starting the cluster again."))),
             new(Serving, Updating, "Apply a prepared update in Maintenance; it stops the cluster first", Request, maintenance),
             new(Degraded, Serving, "A hot spare takes over, or the failed node is ready again", Takeover),
             new(Degraded, Stopping, "Stop", Request, stop),

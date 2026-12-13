@@ -16,7 +16,7 @@
             <span class="quasar-text quasar-type-caption">Last check: @ViewerTime.Format(Snapshot.CheckedAt, "Not checked") · Scheduled checks @(Snapshot.Scheduled ? "enabled" : "disabled")</span>
             @if (Snapshot.Queued)
             {
-                <QuasarInlineNotice Severity="QuasarSeverity.Info" Variant="QuasarInlineNoticeVariant.Text">Observed versions queued. Select Stage queued content updates below to pin the profile content and prepare every host machine, then apply the pending update.</QuasarInlineNotice>
+                <QuasarInlineNotice Severity="QuasarSeverity.Info" Variant="QuasarInlineNoticeVariant.Text">Observed versions queued. Automatic daily updates include the latest verified versions. To prepare them now, select Stage queued content updates below.</QuasarInlineNotice>
             }
             <QuasarInlineNotice Severity="QuasarSeverity.Info">
                 Quasar compares profile mods with the Workshop versions in the active deployment. For older deployments without a recorded mod version, it uses the first successful check.

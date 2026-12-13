@@ -161,9 +161,9 @@ the SE-2631 inventory change last compared with the code on branch `se-2631-regi
 | `RcAdoptSwap`, `RcRestoreSpec`, `RcFallback` | A pass records the bundle of a live Gateway the Registry admits (`GatewaySwapStatus.GatewayRevision`, else its deployment's), or puts the catalog's spec back when that is what runs; a candidate that refuses every launch of its generation (exit 3, "A start generation cannot change deployment inputs") falls back to the active bundle. The code restores the spec under either goal; under goal On `RcApplyOn` does the same in the model | `ClusterReconciler.AdoptLiveGatewayAsync`, the fallback in `ReconcileAsync`, `ClusterGatewaySwapService.SpecFor` |
 | `StandbyLaunch`, `StandbyStop` | The Host launches the standby slot, which parks; a draining or Down Gateway tells it to end | `NodeActualizer.ReconcileSlotAsync`, `WaitAsStandby`, `StandbyStops` |
 | `StandbyGiveUp` | Proposed fix of SE-2422 | |
-| `OpStart`, `OpStop`, `OpRecover`, `OpRecoverGateway` | The operator. The daily restart (SE-2377) is `OpStop` and, once the cluster is proven stopped, `OpStart`: it goes through the same goal writes and `CanStartAsync` | `ClusterCommandService.SetGoalAsync`, `CanStartFromHostState`, `RecoverClusterAsync`, `StopFencedAsync`, `RecoverGatewayAsync`; `RestartTargets.ClusterTarget` |
+| `OpStart`, `OpStop`, `OpRecover`, `OpRecoverGateway` | The operator. The daily restart uses `OpStop`, optionally a stopped `UpdBegin` through `ActCommit`, then `OpStart`. Starting its own activated revision resumes `Starting` for the Serving check and rollback protection | `ClusterCommandService.SetGoalAsync`, `CanStartFromHostState`, `RecoverClusterAsync`, `StopFencedAsync`, `RecoverGatewayAsync`, `ClusterUpdateService.StartScheduledAsync`, `RestartTargets.ClusterTarget` |
 | `RelayStartCheck`, `RelayStartApply` | Operator relay start or restart: the API reads a snapshot, then the action takes the lifecycle gate and checks goal On, no pending shutdown and no pending activation | `ClusterApi.RunRelayAction`, `ClusterRegionService.RunActionAsync` |
-| `UpdBegin`, `UpdStopped`, `UpdActivate`, `HostActivate`, `ActAbort`, `ActCommit`, `UpdStart`, `UpdDone` | The update workflow with the activation on every Host. The dry run and the first activation pass also need the Gateway's Host to show the evidence's stop (SE-2370) | `ClusterUpdateService.BeginCoreAsync`, `AdvanceAllAsync`, `ActivateCoreAsync`, `HostShowsProvenStop`, `DeploymentActivation.Apply`, `RecordActiveDeploymentAsync`, `NotServingAsync` |
+| `UpdBegin`, `UpdStopped`, `UpdActivate`, `HostActivate`, `ActAbort`, `ActCommit`, `UpdStart`, `UpdDone` | The update workflow with the activation on every Host. An explicit manual restart with a queued deployment follows this same workflow from goal On. The dry run and the first activation pass also need the Gateway's Host to show the evidence's stop (SE-2370) | `ClusterUpdateService.BeginCoreAsync`, `AdvanceAllAsync`, `ActivateCoreAsync`, `HostShowsProvenStop`, `DeploymentActivation.Apply`, `RecordActiveDeploymentAsync`, `NotServingAsync` |
 | `UpdBegin` (`Candidates`) | SE-2631: the staged candidate may add `rg` (enrolled, reachable, not attached; bundle installed but not attached) or remove it (the running Gateway shows it drained) | `ClusterHostInventoryService.StageAsync`, `ValidateAsync`, `RequireDrainedAsync` |
 | `HostActivate`, `ActCommit` with an inventory change | The dry run and the activation go to the candidate's hosts; a removed host only has to show nothing of the cluster running (`FixLeftStopped`) and keeps its old bundle attached, stopped. The commit makes the candidate's hosts the active inventory. `ActivateCoreAsync` allows the change only with `update` | `ActivateCoreAsync`, `RequireLeftHostsStoppedAsync`, `RecordActiveDeploymentAsync` |
 | `DetachLeft` | At Complete (`UpdDone`, or `ActCommit` of a stopped cluster's update) each host that left is detached. The Host refuses unless its specs are Off and nothing of the cluster runs there; a refusal or a lost answer is only logged | `DetachLeftHostsAsync`, Host `DELETE` cluster, `DeploymentActivation.Detach` |
@@ -182,7 +182,9 @@ the SE-2631 inventory change last compared with the code on branch `se-2631-regi
   global save, the reconnect of the clients and the compatibility check are inside `GwSwapExit` and
   `SwapAsk`.
 - The daily restart's reminders, earliest start time and network check are not modeled; neither is
-  that the automatic cluster backup waits for it.
+  that the automatic cluster backup waits for it. QuasarUpdate covers the wait, the queue decision and the combined update attempt.
+  The scheduled branch of `OpStart` overapproximates the update ID check by allowing any
+  stopped update with valid activation evidence. It leaves out failed startup reverts.
 - A recorded process that has exited and is still being torn down counts as gone (SE-2402), as any
   exited process does here.
 - The Registry is what was flushed. Its memory, a claim or a handover lost in a Gateway kill and the
@@ -258,6 +260,7 @@ the next thing to add.
 | S11 | `FleetInInventory` | A process of the cluster, or a relay wanted On, is only on a host of the active inventory or of the one the update in flight started from (SE-2631) |
 | S12 | `AdmittedInInventory` | A node the Registry admitted runs on a host of the active inventory: a host joins only through a committed activation (SE-2631) |
 | S13 | `DetachedIdle` | A host without the cluster attached, never added or detached after it left, runs nothing of it and wants no relay (SE-2631) |
+| S14 | `StartingResumesOn` | A scheduled start that resumes the Serving check runs it with the same On goal as an update of a running cluster. |
 | L1 | `OnConverges` | Goal On reaches Serving |
 | L2 | `OffConverges` | Goal Off reaches a stopped Gateway with evidence |
 | L3 | `UpdateEnds` | An update ends |
@@ -286,13 +289,14 @@ in which Quasar never starts again and none of its actions is fair.
 `MaxNodeCrashes`, `MaxCuts`, `MaxLost`, `MaxTimeouts`, `MaxManual`, `MaxSwaps`. The 24 CI runs take
 about 3 minutes together there (80 s on msi with 8 workers on 2026-12-06). The rows not marked CI are
 the manual runs, from 2026-12-10 on sdx1-3 (the same kind of VM, shared with other test work, so
-their times are high), 2 workers and 5 GB heap each.
+their times are high), 2 workers and 5 GB heap each. The `Fixed.cfg` row includes scheduled
+starts and was measured again on 2026-12-13 with 8 workers and an 8 GB heap.
 
 | Configuration | Variant | Bounds | Checks | Result | States (generated, distinct) | Time |
 | --- | --- | --- | --- | --- | --- | --- |
 | `Main.cfg` (CI) | one host, `main` | 3, 1, 1, 1, 1, 1, 0, 1, 1, 0, 0 | 10 invariants | pass | 4,016,358, 1,519,555 | 16 s |
 | `MainEvidenceLost.cfg` (CI) | one host, `main` | 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 | EvidenceKept | pass (violated before SE-2368) | 144, 85 | 1 s |
-| `Fixed.cfg` (CI) | one host, all fixes | 3, 1, 1, 1, 1, 1, 0, 1, 1, 0, 0 | 10 invariants | pass | 4,016,358, 1,519,555 | 16 s |
+| `Fixed.cfg` (CI) | one host, all fixes | 3, 1, 1, 1, 1, 1, 0, 1, 1, 0, 0 | 11 invariants | pass | 4,290,491, 1,622,934 | 5 s |
 | `FixedManual.cfg` (CI) | one host, all fixes | 3, 1, 0, 1, 1, 0, 0, 0, 0, 2, 0 | 7 invariants | pass | 3,449,784, 1,545,270 | 16 s |
 | `MainOffStuck.cfg` (CI) | one host, `main` | 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 | OffConverges | pass (violated before SE-2368) | 144, 85 | 0 s |
 | `FixedLive.cfg` (CI) | one host, all fixes | 3, 1, 1, 0, 1, 0, 0, 1, 0, 0, 0 | OnConverges, OffConverges, UpdateEnds | pass | 168,400, 75,704 | 11 s |
@@ -332,7 +336,7 @@ The runs that list a number of invariants check these:
 
 - `Main.cfg` and `RegionMain.cfg`: S1 to S10. `SwapMain.cfg`: S1 to S9; `MainSwapRestart.cfg` checks S10 after a swap and a Start.
 - `Fixed.cfg`, `RegionFixed.cfg`, `SwapFixed.cfg`, `RegionSwapFixed.cfg` and the three large safety
-  runs: S1 to S10.
+  runs: S1 to S10. `Fixed.cfg` also checks S14.
 - `FixedManual.cfg`: S1, S2, S4, S6, S8, S9, S10 (see the simplifications for S3 and S5 under manual
   actions).
 - `RegionJoin.cfg`, `RegionLeave.cfg`, `RegionJoinLeave.cfg`: S1 to S13.

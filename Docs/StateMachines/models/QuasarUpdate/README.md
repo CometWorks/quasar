@@ -29,8 +29,8 @@ servers preserved, and the daily restart does not apply).
   (`AcquireBackupLeaseAsync`, `BackupWait`), `Quasar/Services/ClusterBackupService.cs`
   (`EnterBackupLease`, `CaptureDueAsync`, `CaptureOnlineCoreAsync`, `CaptureCoreAsync` with an
   update ID),
-  `Quasar/Services/Restart/ScheduledRestartService.cs`, `RestartTargets.cs` and
-  `RestartScheduleStore.cs`.
+  `Quasar/Services/Restart/ScheduledRestartService.cs`, `RestartTargets.cs`, `ClusterRestartUpdates.cs`,
+  `RestartScheduleStore.cs`, `ClusterCatalog.cs` and `ClusterUpdateService.cs`.
 - Tickets SE-1351 (fixed by quasar#394 and cluster#67), SE-2040 (open), SE-2377 (daily restart),
   SE-2415 and SE-2416 (found here, now fixed), SE-2157 (the scheduled backup after a cluster update).
 
@@ -50,7 +50,7 @@ how often an update is offered and nothing in this model.
 | `lease` | Who holds `cluster-backup.lock` | `ClusterBackupLease` |
 | `upd`, `waited` | The updater's stage; whether its wait for the lock ran out | `QuasarUpdater`, `UpdateStage` |
 | `cl` | The cluster as the restart reads it: `running`, `stopping`, `stopped` (clean-Down proof), `failed` (needs a recovery), `starting` | `RestartTargets.ClusterTarget.State`: goal, `ClusterReconcileStatus`, `IsProvenStopped` |
-| `run` | The restart run on disk: `none`, `countdown`, `stopping`, `waiting`, `starting` | `RestartRun.Phase` in `restart-schedules.json` |
+| `run` | The restart run on disk. Waiting includes `checking` or `queuedCheck` (attempt recorded), `changed` (preview invalidated), `updating` (managed update) and `ready` (done or skipped) | `RestartRun.Phase`, `UpdateId`, `UpdateMessage` and the matching cluster update in the catalog, with the run in `restart-schedules.json` |
 | `mid` | The goal is Off and the run's `Stopping` phase is not saved yet (in memory) | between `target.StopAsync` and `Save` in `CountDownAsync` |
 | `holdOut`, `missed` | The stop's wait for a backup ran out; Quasar was down until the stop's grace was over (5 minutes past the stop, or past the 10 minute hold when a backup held it) | `HoldLimit`, `MissedStopGrace`, `RestartRun.HeldUtc` |
 | `recent` | The newest backup is a cluster update's and less than an hour old | `List(...).FirstOrDefault()` in `CaptureDueAsync` as `LastBackupUtc`, `AutomaticBackupService.IsDue` |
@@ -74,6 +74,9 @@ how often an update is offered and nothing in this model.
 | `SchedAdopt` | A countdown at or past its stop time finds the goal already Off: the stop is its own, it saves `Stopping` (SE-2415) | `CountDownAsync`, its first check |
 | `ClusterStopped`, `ClusterStopUnclean`, `ClusterServing` | The reconciler's outcomes of a stop and a start | `ClusterReconciler` (detail in QuasarCluster) |
 | `SchedSeesStopped`, `SchedSeesFailed` | Clean stop: wait for the start. Unclean stop: the run ends, the admin recovers | `AdvanceAsync`, `Stopping` |
+| `pending`, `EditPending` | Staging replaces the previous choice. Queue or cancel the prepared revision. Any change invalidates a preview in progress. Manual Restart with a queue uses the ordinary cluster update. | `ClusterCatalog.SetRestartUpdateAsync`, `RecordPreparationAsync`, `RecordUpdateAsync` |
+| `SchedCheck`, `SchedSkip` | Record one attempt before launching maintenance, or skip it. A preparation failure or lost job leaves the normal start available. | `WaitToStartAsync`, `RestartTargets.ClusterTarget.BeginUpdate`, `ClusterRestartUpdates.BeginScheduledAsync` |
+| `SchedUpdate`, `SchedUpdated` | The stopped update stores the backup, then completes with goal Off. The run waits for its own update across Quasar restarts. | `ClusterUpdateService.AdvanceAllAsync`, `RestartTargets.ClusterTarget.UpdateStatus` |
 | `SchedStart`, `SchedDone` | Earliest start time, network check and `CanStartAsync` passed: goal On; the run ends when the cluster serves | `WaitToStartAsync`, `AdvanceAsync` |
 
 Reminders, chat messages, time zones, the measured start and stop times and the network probe are
@@ -105,6 +108,8 @@ the half-fixed combination alive on existing installs.
 | S6 | `NoLateStop` | A scheduled stop missed by more than 5 minutes does not run |
 | S7 | `StopWaitsForBackup` | The scheduled stop goes ahead under a running backup only after its 10 minute wait |
 | S8 | `RestoreFreeAfterUpdate` | In the hour after a cluster update's backup no scheduled backup copies the cluster, so the restore of that backup is not refused |
+| S9 | `UpdateWhileStopped` | During a scheduled activation the cluster stays stopped and the scheduled backup waits |
+| S10 | `RestartQueueSafe` | An explicit queue takes precedence, a held revision stays pending and accepting the combined deployment consumes the queue once |
 | L1 | `DueGetsStored` | A due backup is stored once failures stop |
 | L2 | `UpdateFinishes`, `LeaseReleased` | An update finishes and the lease does not stay taken |
 | L3 | `RunEnds`, `ComesBack` | A daily restart ends, and the cluster it stopped serves again unless the stop was unclean |
@@ -112,12 +117,12 @@ the half-fixed combination alive on existing installs.
 ## Runs
 
 Bounds: 2 backups, 2 updates, 1 failed capture, 1 expired wait, 1 Quasar crash, 1 daily restart,
-1 expired hold, 1 unclean stop, 1 long outage, 1 cluster update. sirius, 4 workers, 2026-12-07.
+1 expired hold, 1 unclean stop, 1 long outage, 1 cluster update. The fixed runs include scheduled maintenance, checked with 8 workers on 2026-12-13.
 
 | Configuration | Variant | Expectation | Distinct states | Time |
 | --- | --- | --- | --- | --- |
-| `Fixed.cfg` | lock on | S1 to S8 hold | 73,995 | 1 s |
-| `FixedLive.cfg` | lock on | L1 to L3 hold | 73,995 | 4 s |
+| `Fixed.cfg` | lock on | S1 to S10 hold | 365,288 | 1 s |
+| `FixedLive.cfg` | lock on | L1 to L3 hold | 365,288 | 18 s |
 | `Se1351Restart.cfg` | lock off | violates S1: the incident of 2026-11-11 | | under 1 s |
 | `Se1351Cleanup.cfg` | lock off | violates S2: ships cleaned up after a failed backup | | 1 s |
 | `Se2040OldUpdater.cfg` | Quasar on, updater off | violates S1: the incident of 2026-11-28 | | under 1 s |
@@ -141,7 +146,8 @@ Taking either fix back out of the model brings its violation back (checked 2026-
 Holds as built: the scheduled backup does not start during a run and the stop waits for a running
 one up to its limit (S7), so the two do not hold each other up; with the two fixes every run ends
 and the cluster comes back (L3). A crash between the goal On and the saved `Starting` phase is
-harmless: the resumed run ends as "Started by someone else".
+harmless. A scheduled update resumes its startup check by ID. An ordinary start ends the resumed
+run as "Started by someone else".
 
 After an unplanned Quasar crash the Gateway's registry copy stays held (`hold`): the capture's
 `finally` never runs. What frees it is the Gateway's side and belongs to QuasarCluster.

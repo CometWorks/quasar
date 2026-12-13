@@ -11,7 +11,7 @@ namespace Quasar.Services.Discord;
 public sealed class DiscordClusterBridge(
     ClusterCatalog catalog, ClusterGatewayClient gateway, ClusterCommandService commands,
     AgentRegistry registry, DiscordChatRelayService chat,
-    ILogger<DiscordClusterBridge> logger)
+    ILogger<DiscordClusterBridge> logger, Restart.ClusterRestartUpdates? restartUpdates = null)
 {
     private readonly ConcurrentDictionary<string, Observation> _observations = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, ChatCursor> _chatCursors = new(StringComparer.OrdinalIgnoreCase);
@@ -170,6 +170,13 @@ public sealed class DiscordClusterBridge(
         var cluster = RequireCluster(settings);
         if (verb is "start" or "stop" or "restart")
         {
+            if (verb == "restart" && cluster.RestartUpdateQueued == true)
+            {
+                var updates = restartUpdates ?? throw new InvalidOperationException("Cluster updates are unavailable.");
+                var update = await updates.BeginManualAsync(cluster, key + ":update", actor, token);
+                if (update.Error is not null) throw new InvalidOperationException(update.Error.Message);
+                return "Cluster restart with queued update requested. Follow progress in Maintenance.";
+            }
             var goal = await commands.SetGoalAsync(cluster.UniqueName, new ClusterGoalRequest(
                 verb == "start" ? DedicatedServerGoalState.On : DedicatedServerGoalState.Off), key + ":goal", actor, token);
             if (goal.Error != null) throw new InvalidOperationException(goal.Error.Message);

@@ -45,6 +45,11 @@ public sealed class ClusterDefinition
     // dependency or package selection, so the next staging still builds on it.
     public string? StagedRevision { get; set; }
     public ClusterContentUpdateQueue? QueuedContentUpdates { get; set; }
+    public ClusterRestartUpdate? RestartUpdate { get; set; }
+
+    // A replacement preparation must never inherit an operator's queue or cancellation.
+    internal bool? RestartUpdateQueued => HasPreparedUpdate && RestartUpdate?.Revision == PreparedDeployment!.Revision
+        ? RestartUpdate?.Queued : null;
 
     [JsonIgnore]
     public bool HasPreparedUpdate => ActiveDeployment is { } active && PreparedDeployment is { } prepared
@@ -109,9 +114,12 @@ public sealed class ClusterDefinition
         PreparedProfile = PreparedProfile,
         StagedNames = StagedNames,
         StagedRevision = StagedRevision,
+        RestartUpdate = RestartUpdate,
         QueuedContentUpdates = QueuedContentUpdates is { } queued ? queued with { Items = [.. queued.Items] } : null,
     };
 }
+
+public sealed record ClusterRestartUpdate(string Revision, bool Queued);
 
 // Requested observations only; these are not downloaded or prepared content pins.
 public sealed record ClusterContentUpdateQueue(string DeploymentRevision, DateTimeOffset QueuedAt,

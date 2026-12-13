@@ -233,6 +233,7 @@ public sealed class ClusterCatalog : IDisposable
                 throw new InvalidOperationException("Cluster package or deployment changed during preparation. Prepare the selected inputs again.");
             current.Preparation = request;
             current.PreparedDeployment = deployment;
+            current.RestartUpdate = null;
             current.PreparedForSelectedRelease = false;
             current.PreparedProfile = null;
             current.StagedRevision = null;
@@ -286,25 +287,31 @@ public sealed class ClusterCatalog : IDisposable
                     || JsonSerializer.Serialize(current.QueuedContentUpdates, JsonOptions)
                         != JsonSerializer.Serialize(preparedContentUpdates, JsonOptions)))
                 throw new InvalidOperationException("Queued content changed during preparation. Stage it again.");
-            if (preparedProfileId is not null)
-            {
-                if (preparedProfileSha256 is null || preparedProfileSha256.Length != 64
-                    || !preparedProfileSha256.All(Uri.IsHexDigit))
-                    throw new InvalidDataException("Prepared profile content hash is required.");
-                using var specification = JsonDocument.Parse(current.Preparation?.SpecificationJson ?? "{}");
-                if (!specification.RootElement.TryGetProperty("selectedConfigProfileId", out var selected)
-                    || selected.GetString() != preparedProfileId)
-                    throw new InvalidOperationException("Prepared profile does not match the deployment specification.");
-            }
-            current.PreparedForSelectedRelease = true;
-            current.StagedRevision = deployment.Revision;
-            if (preparedProfileId is not null)
-                current.PreparedProfile = new(preparedProfileId, deployment.Revision, preparedProfileSha256);
+            MarkPreparedForSelectedRelease(current, deployment, preparedProfileId, preparedProfileSha256);
             if (preparedContentUpdates is not null) current.QueuedContentUpdates = null;
             if (stagedNames is not null) current.StagedNames = stagedNames;
             await SaveAsync(current, token);
         }
         finally { _writeGate.Release(); }
+    }
+
+    internal static void MarkPreparedForSelectedRelease(ClusterDefinition current, ClusterDeploymentRequest deployment,
+        string? preparedProfileId = null, string? preparedProfileSha256 = null)
+    {
+        if (preparedProfileId is not null)
+        {
+            if (preparedProfileSha256 is null || preparedProfileSha256.Length != 64
+                || !preparedProfileSha256.All(Uri.IsHexDigit))
+                throw new InvalidDataException("Prepared profile content hash is required.");
+            using var specification = JsonDocument.Parse(current.Preparation?.SpecificationJson ?? "{}");
+            if (!specification.RootElement.TryGetProperty("selectedConfigProfileId", out var selected)
+                || selected.GetString() != preparedProfileId)
+                throw new InvalidOperationException("Prepared profile does not match the deployment specification.");
+        }
+        current.PreparedForSelectedRelease = true;
+        current.StagedRevision = deployment.Revision;
+        if (preparedProfileId is not null)
+            current.PreparedProfile = new(preparedProfileId, deployment.Revision, preparedProfileSha256);
     }
 
     /// <summary>SE-2097, SE-2421: a new start generation (Start, a restart after a machine shutdown, a recovery or an
@@ -376,10 +383,14 @@ public sealed class ClusterCatalog : IDisposable
         finally { _writeGate.Release(); }
     }
 
+    internal static bool SameInputs(ClusterDefinition current, ClusterDefinition expected) =>
+        JsonSerializer.Serialize(current, JsonOptions) == JsonSerializer.Serialize(expected, JsonOptions);
+
     // Workflow checkpoints do not invalidate shutdown proof unless they change the lifecycle goal.
     // recoveryUpdate: an update despite a dirty shutdown starts its new deployment as a recovery start.
     internal async Task<ClusterDefinition> RecordUpdateAsync(ClusterDefinition expected, ClusterUpdate workflow,
-        CancellationToken token, DedicatedServerGoalState? goal = null, bool recoveryUpdate = false)
+        CancellationToken token, DedicatedServerGoalState? goal = null, bool recoveryUpdate = false,
+        ClusterDefinition? scheduled = null)
     {
         await _writeGate.WaitAsync(token);
         try
@@ -388,6 +399,16 @@ public sealed class ClusterCatalog : IDisposable
             if (current.GetLifecycleId() != expected.GetLifecycleId()
                 || JsonSerializer.Serialize(current.Update, JsonOptions) != JsonSerializer.Serialize(expected.Update, JsonOptions))
                 throw new InvalidOperationException("Cluster changed during update checkpoint.");
+            if (scheduled is not null)
+            {
+                // A manual package selection or preparation can run outside the lifecycle gate.
+                // Publish the exact inputs we previewed together with the workflow, or neither.
+                if (!SameInputs(current, expected)
+                    || scheduled.PreparedDeployment?.Revision != workflow.Deployment.Revision)
+                    throw new InvalidOperationException("Cluster inputs changed during scheduled maintenance.");
+                current = scheduled.Clone();
+                Normalize(current);
+            }
             current.Update = workflow;
             if (goal is { } requested && current.GoalState != requested)
             {
@@ -659,29 +680,47 @@ public sealed class ClusterCatalog : IDisposable
         finally { _writeGate.Release(); }
     }
 
+    internal Task<ClusterDefinition> SetRestartUpdateAsync(string uniqueName, string? revision, bool queue,
+        QuasarConfigProfileCatalog profiles, CancellationToken token) => UpdateQueueAsync(uniqueName, cluster =>
+        {
+            if (string.IsNullOrWhiteSpace(revision) || !cluster.HasPreparedUpdate || cluster.PreparedDeployment!.Revision != revision)
+                throw new InvalidOperationException("The prepared deployment changed. Review it again.");
+            if (queue)
+            {
+                if (cluster.Roll is not null || cluster.QueuedContentUpdates is not null)
+                    throw new InvalidOperationException("Finish the roll-out and stage any queued content before queuing the deployment.");
+                if (cluster.GoalState == DedicatedServerGoalState.Off && !cluster.IsProvenStopped())
+                    throw new InvalidOperationException("Recover the stopped cluster before queuing the deployment.");
+                if (cluster.PreparedProfile is { } profile)
+                    ClusterDeploymentService.EnsurePreparedProfileCurrent(profile, revision, profiles.GetProfile(profile.ProfileId));
+            }
+            else if (cluster.RestartUpdateQueued != true)
+                throw new InvalidOperationException("This deployment is no longer queued.");
+            cluster.RestartUpdate = new(revision, queue);
+        }, token);
+
     public Task<ClusterDefinition> QueueContentUpdatesAsync(string uniqueName, ClusterContentSnapshot snapshot,
-        CancellationToken token = default) => UpdateContentQueueAsync(uniqueName, cluster =>
+        CancellationToken token = default) => UpdateQueueAsync(uniqueName, cluster =>
         {
             if (cluster.ActiveDeployment?.Revision != snapshot.DeploymentRevision || snapshot.ClusterId != uniqueName)
                 throw new InvalidOperationException("Deployment changed. Refresh content observations before queuing updates.");
-            var items = snapshot.Items.Where(item => item.HasUpdate && item.Error is null && item.ObservedAt is not null)
-                .Select(item => new ClusterContentUpdateTarget(item.Kind, item.Id, item.Name, item.LatestVersion!, item.ObservedAt!.Value)).ToArray();
+            var items = snapshot.Updates();
             if (snapshot.CheckError is not null || items.Length == 0)
                 throw new InvalidOperationException("No successfully checked content changes are available to queue.");
             cluster.QueuedContentUpdates = new(snapshot.DeploymentRevision, DateTimeOffset.UtcNow, items);
         }, token);
 
     public Task<ClusterDefinition> ClearQueuedContentUpdatesAsync(string uniqueName, CancellationToken token = default) =>
-        UpdateContentQueueAsync(uniqueName, cluster => cluster.QueuedContentUpdates = null, token);
+        UpdateQueueAsync(uniqueName, cluster => cluster.QueuedContentUpdates = null, token);
 
-    private Task<ClusterDefinition> UpdateContentQueueAsync(string uniqueName, Action<ClusterDefinition> update,
+    private Task<ClusterDefinition> UpdateQueueAsync(string uniqueName, Action<ClusterDefinition> update,
         CancellationToken token) => WithLifecycleAsync(uniqueName, async _ =>
         {
             await _writeGate.WaitAsync(token);
             try
             {
                 var cluster = GetCluster(uniqueName) ?? throw new KeyNotFoundException(uniqueName);
-                EnsureContentQueueEditable(cluster);
+                EnsureQueueEditable(cluster);
                 update(cluster);
                 // Queuing intent changes no running inputs, so retain the clean-shutdown proof.
                 await SaveAsync(cluster, token);
@@ -690,11 +729,11 @@ public sealed class ClusterCatalog : IDisposable
             finally { _writeGate.Release(); }
         }, token);
 
-    private static void EnsureContentQueueEditable(ClusterDefinition cluster)
+    private static void EnsureQueueEditable(ClusterDefinition cluster)
     {
         if (cluster.ActiveDeployment is null || cluster.Update is { Phase: not ClusterUpdatePhase.Complete }
             || cluster.PendingDeploymentHash is not null || cluster.PendingRestoreHash is not null)
-            throw new InvalidOperationException(cluster.BusyMessage("changing queued content"));
+            throw new InvalidOperationException(cluster.BusyMessage("changing queued updates"));
     }
 
     private Task<ClusterDefinition> UpdateAsync(string uniqueName, Action<ClusterDefinition> update,
@@ -739,6 +778,9 @@ public sealed class ClusterCatalog : IDisposable
 
     private async Task SaveAsync(ClusterDefinition cluster, CancellationToken cancellationToken)
     {
+        if (cluster.RestartUpdate is not null && (cluster.RestartUpdateQueued is null || cluster.ActiveUpdate is not null
+            || cluster.PendingDeploymentHash is not null || cluster.PendingRestoreHash is not null || cluster.Roll is not null))
+            cluster.RestartUpdate = null;
         await AtomicFileWriter.WriteTextAsync(ResolvePath(cluster.UniqueName),
             JsonSerializer.Serialize(cluster, JsonOptions), cancellationToken);
         lock (_sync)

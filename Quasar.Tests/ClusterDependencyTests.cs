@@ -60,6 +60,18 @@ public sealed class ClusterDependencyTests
     }
 
     [Fact]
+    public void RestartMergeKeepsStagedPluginValuesAndRefusesToDiscardThemOnASchemaChange()
+    {
+        var staged = JsonNode.Parse("""{"plugin":{"configuration":{"schema":{"type":"number"},"values":{"limit":9}}}}""")!.AsObject();
+        var latest = JsonNode.Parse("""{"plugin":{"configuration":{"schema":{"type":"number"},"values":{"limit":1}}}}""")!.AsObject();
+        ClusterUpdatePreparationService.PreservePluginValues(staged, latest, requireCompatible: true);
+        Assert.Equal(9, latest["plugin"]!["configuration"]!["values"]!["limit"]!.GetValue<int>());
+        latest["plugin"]!["configuration"]!["schema"]!["type"] = "string";
+        Assert.Throws<InvalidOperationException>(() =>
+            ClusterUpdatePreparationService.PreservePluginValues(staged, latest, requireCompatible: true));
+    }
+
+    [Fact]
     public void StagedProfileActivationRejectsChangesAndMissingProfiles()
     {
         var selected = new QuasarConfigProfile { ConfigProfileId = "survival" };
@@ -1251,7 +1263,7 @@ public sealed class ClusterDependencyTests
         finally { Directory.Delete(root, true); }
     }
 
-    private sealed class Fixture(string? capabilities = null) : IDisposable
+    internal sealed class Fixture(string? capabilities = null) : IDisposable
     {
         public ClusterPackageTests.Fixture Packages { get; } = new(capabilities is null
             ? ClusterPackageTests.CreateArchive() : ClusterPackageTests.CreateArchive(capabilities: capabilities));
