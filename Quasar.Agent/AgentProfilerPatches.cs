@@ -1,6 +1,6 @@
 using System;
-using System.Collections.Generic;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using HarmonyLib;
@@ -14,7 +14,8 @@ namespace Quasar.Agent
         private static Harmony _harmony;
         private static bool _applied;
         private static AgentProfilerMode _appliedMode = AgentProfilerMode.Off;
-        private static readonly ConcurrentDictionary<MethodBase, int> CallSites = new ConcurrentDictionary<MethodBase, int>();
+        private static readonly ConcurrentDictionary<MethodBase, int> CallSites =
+            new ConcurrentDictionary<MethodBase, int>();
 
         public static void Apply(AgentOptions options)
         {
@@ -38,7 +39,9 @@ namespace Quasar.Agent
                 if (deepMode)
                     patched += PatchDeepCallSites();
 
-                Console.WriteLine($"Quasar profiler patches applied: {patched} ({(deepMode ? "deep continuous" : "safe continuous high-level")})");
+                Console.WriteLine(
+                    $"Quasar profiler patches applied: {patched} ({(deepMode ? "deep continuous" : "safe continuous high-level")})"
+                );
             }
             catch (Exception exception)
             {
@@ -63,9 +66,7 @@ namespace Quasar.Agent
             {
                 _harmony?.UnpatchAll("quasar.agent.profiler");
             }
-            catch
-            {
-            }
+            catch { }
             finally
             {
                 _harmony = null;
@@ -81,33 +82,146 @@ namespace Quasar.Agent
             var count = 0;
             count += PatchDeclared(typeof(MySandboxGame), "RunSingleFrame", "frame") ? 1 : 0;
             count += PatchDeclared(typeof(MySandboxGame), "UpdateInternal", "update") ? 1 : 0;
-            count += Patch(AccessTools.Method(typeof(MyProgrammableBlock), "RunSandboxedProgramAction"), "script") ? 1 : 0;
+            count += Patch(
+                AccessTools.Method(typeof(MyProgrammableBlock), "RunSandboxedProgramAction"),
+                "script"
+            )
+                ? 1
+                : 0;
 
             count += PatchPhysics(PatchDeclaredByTypeName);
-            count += PatchDeclaredByTypeName("Sandbox.Engine.Networking.MyGameService", "Update", "network") ? 1 : 0;
-            count += PatchDeclaredByTypeName("VRage.Network.MyReplicationServer", "UpdateBefore", "replication") ? 1 : 0;
-            count += PatchDeclaredByTypeName("VRage.Network.MyReplicationServer", "UpdateAfter", "replication") ? 1 : 0;
-            count += PatchDeclaredByTypeName("VRage.Network.MyReplicationServer", "SendUpdate", "replication") ? 1 : 0;
-            count += PatchDeclaredByTypeName("Sandbox.Engine.Multiplayer.MyTransportLayer", "Tick", "network") ? 1 : 0;
-            count += PatchDeclaredByTypeName("Sandbox.Engine.Networking.MyNetworkReader", "Process", "network") ? 1 : 0;
-            count += PatchDeclaredByTypeName("Sandbox.Engine.Multiplayer.MyDedicatedServer", "ReportReplicatedObjects", "replication") ? 1 : 0;
-            count += PatchDeclaredByTypeName("Sandbox.Engine.Multiplayer.MyDedicatedServer", "Tick", "network") ? 1 : 0;
-            count += PatchDeclaredByTypeName("Sandbox.Game.Multiplayer.MyGpsCollection", "Update", "gps") ? 1 : 0;
-            count += PatchDeclaredByTypeName("Sandbox.Game.Multiplayer.MyPlayerCollection", "SendDirtyBlockLimits", "network") ? 1 : 0;
+            count += PatchDeclaredByTypeName(
+                "Sandbox.Engine.Networking.MyGameService",
+                "Update",
+                "network"
+            )
+                ? 1
+                : 0;
+            count += PatchDeclaredByTypeName(
+                "VRage.Network.MyReplicationServer",
+                "UpdateBefore",
+                "replication"
+            )
+                ? 1
+                : 0;
+            count += PatchDeclaredByTypeName(
+                "VRage.Network.MyReplicationServer",
+                "UpdateAfter",
+                "replication"
+            )
+                ? 1
+                : 0;
+            count += PatchDeclaredByTypeName(
+                "VRage.Network.MyReplicationServer",
+                "SendUpdate",
+                "replication"
+            )
+                ? 1
+                : 0;
+            count += PatchDeclaredByTypeName(
+                "Sandbox.Engine.Multiplayer.MyTransportLayer",
+                "Tick",
+                "network"
+            )
+                ? 1
+                : 0;
+            count += PatchDeclaredByTypeName(
+                "Sandbox.Engine.Networking.MyNetworkReader",
+                "Process",
+                "network"
+            )
+                ? 1
+                : 0;
+            count += PatchDeclaredByTypeName(
+                "Sandbox.Engine.Multiplayer.MyDedicatedServer",
+                "ReportReplicatedObjects",
+                "replication"
+            )
+                ? 1
+                : 0;
+            count += PatchDeclaredByTypeName(
+                "Sandbox.Engine.Multiplayer.MyDedicatedServer",
+                "Tick",
+                "network"
+            )
+                ? 1
+                : 0;
+            count += PatchDeclaredByTypeName(
+                "Sandbox.Game.Multiplayer.MyGpsCollection",
+                "Update",
+                "gps"
+            )
+                ? 1
+                : 0;
+            count += PatchDeclaredByTypeName(
+                "Sandbox.Game.Multiplayer.MyPlayerCollection",
+                "SendDirtyBlockLimits",
+                "network"
+            )
+                ? 1
+                : 0;
 
             if (deepMode)
             {
-                count += PatchDeclaredByTypeName("VRage.Network.MyReplicationServer", "OnClientAcks", "networkEvent") ? 1 : 0;
-                count += PatchDeclaredByTypeName("VRage.Network.MyReplicationServer", "OnClientUpdate", "networkEvent") ? 1 : 0;
-                count += PatchDeclaredByTypeName("VRage.Network.MyReplicationServer", "ReplicableReady", "networkEvent") ? 1 : 0;
-                count += PatchDeclaredByTypeName("VRage.Network.MyReplicationServer", "ReplicableRequest", "networkEvent") ? 1 : 0;
-                count += PatchDeclaredByTypeName("VRage.Network.MyReplicationServer", "OnEvent", "networkEvent") ? 1 : 0;
-                count += PatchDeclaredByTypeName("Sandbox.Engine.Multiplayer.MyDedicatedServerBase", "ClientConnected", "networkEvent") ? 1 : 0;
-                count += PatchDeclaredByTypeName("Sandbox.Engine.Multiplayer.MyMultiplayerServerBase", "ClientReady", "networkEvent") ? 1 : 0;
+                count += PatchDeclaredByTypeName(
+                    "VRage.Network.MyReplicationServer",
+                    "OnClientAcks",
+                    "networkEvent"
+                )
+                    ? 1
+                    : 0;
+                count += PatchDeclaredByTypeName(
+                    "VRage.Network.MyReplicationServer",
+                    "OnClientUpdate",
+                    "networkEvent"
+                )
+                    ? 1
+                    : 0;
+                count += PatchDeclaredByTypeName(
+                    "VRage.Network.MyReplicationServer",
+                    "ReplicableReady",
+                    "networkEvent"
+                )
+                    ? 1
+                    : 0;
+                count += PatchDeclaredByTypeName(
+                    "VRage.Network.MyReplicationServer",
+                    "ReplicableRequest",
+                    "networkEvent"
+                )
+                    ? 1
+                    : 0;
+                count += PatchDeclaredByTypeName(
+                    "VRage.Network.MyReplicationServer",
+                    "OnEvent",
+                    "networkEvent"
+                )
+                    ? 1
+                    : 0;
+                count += PatchDeclaredByTypeName(
+                    "Sandbox.Engine.Multiplayer.MyDedicatedServerBase",
+                    "ClientConnected",
+                    "networkEvent"
+                )
+                    ? 1
+                    : 0;
+                count += PatchDeclaredByTypeName(
+                    "Sandbox.Engine.Multiplayer.MyMultiplayerServerBase",
+                    "ClientReady",
+                    "networkEvent"
+                )
+                    ? 1
+                    : 0;
             }
 
             if (!deepMode)
-                count += PatchDeclaredByTypeName("Sandbox.Game.World.MySession", "UpdateComponents", "session") ? 1 : 0;
+                count += PatchDeclaredByTypeName(
+                    "Sandbox.Game.World.MySession",
+                    "UpdateComponents",
+                    "session"
+                )
+                    ? 1
+                    : 0;
 
             return count;
         }
@@ -130,16 +244,26 @@ namespace Quasar.Agent
             {
                 count++;
             }
-            else if (PatchDeclaredByTypeName("Sandbox.Game.World.MySession", "UpdateComponents", "session"))
+            else if (
+                PatchDeclaredByTypeName(
+                    "Sandbox.Game.World.MySession",
+                    "UpdateComponents",
+                    "session"
+                )
+            )
             {
-                Console.WriteLine("Quasar deep profiler session call-site patches missed; using safe session method timing.");
+                Console.WriteLine(
+                    "Quasar deep profiler session call-site patches missed; using safe session method timing."
+                );
                 count++;
             }
 
             var entityCallSiteCount = PatchGameLogicCallSites() + PatchParallelEntityCallSites();
             if (entityCallSiteCount == 0)
             {
-                Console.WriteLine("Quasar deep profiler entity call-site patches missed; keeping high-level timing only.");
+                Console.WriteLine(
+                    "Quasar deep profiler entity call-site patches missed; keeping high-level timing only."
+                );
             }
 
             count += entityCallSiteCount;
@@ -157,7 +281,9 @@ namespace Quasar.Agent
                 "MySession.Update",
                 NewCandidates(
                     Candidate(scheduler, "^WaitForTasksToFinish$", "parallelWait"),
-                    Candidate(parallel, "^RunCallbacks$", "parallelRun")));
+                    Candidate(parallel, "^RunCallbacks$", "parallelRun")
+                )
+            );
         }
 
         private static bool PatchSessionComponentCallSites()
@@ -173,19 +299,31 @@ namespace Quasar.Agent
                     Candidate(component, "^UpdateBeforeSimulation$", "session"),
                     Candidate(replicationLayer, "^Simulate$", "replication"),
                     Candidate(component, "^Simulate$", "session"),
-                    Candidate(component, "^UpdateAfterSimulation$", "session")));
+                    Candidate(component, "^UpdateAfterSimulation$", "session")
+                )
+            );
         }
 
         private static int PatchGameLogicCallSites()
         {
             var type = AccessTools.TypeByName("VRage.Game.Entity.MyGameLogic");
             var count = 0;
-            foreach (var methodName in new[] { "UpdateOnceBeforeFrame", "UpdateBeforeSimulation", "UpdateAfterSimulation" })
+            foreach (
+                var methodName in new[]
+                {
+                    "UpdateOnceBeforeFrame",
+                    "UpdateBeforeSimulation",
+                    "UpdateAfterSimulation",
+                }
+            )
             {
-                if (PatchCallSites(
+                if (
+                    PatchCallSites(
                         FindDeclaredMethod(type, methodName),
                         $"MyGameLogic.{methodName}",
-                        EntityUpdateCandidates()))
+                        EntityUpdateCandidates()
+                    )
+                )
                 {
                     count++;
                 }
@@ -196,7 +334,9 @@ namespace Quasar.Agent
 
         private static int PatchParallelEntityCallSites()
         {
-            var type = AccessTools.TypeByName("Sandbox.Game.Entities.MyParallelEntityUpdateOrchestrator");
+            var type = AccessTools.TypeByName(
+                "Sandbox.Game.Entities.MyParallelEntityUpdateOrchestrator"
+            );
             var count = 0;
             var methods = new[]
             {
@@ -216,10 +356,13 @@ namespace Quasar.Agent
 
             foreach (var methodName in methods)
             {
-                if (PatchCallSites(
+                if (
+                    PatchCallSites(
                         FindDeclaredMethod(type, methodName),
                         $"MyParallelEntityUpdateOrchestrator.{methodName}",
-                        EntityUpdateCandidates()))
+                        EntityUpdateCandidates()
+                    )
+                )
                 {
                     count++;
                 }
@@ -239,7 +382,9 @@ namespace Quasar.Agent
                     Candidate(null, "^IsClusterActive$", "physicsDetail"),
                     Candidate(null, "^ProcessAllJobs$", "physicsDetail"),
                     Candidate(null, "^WaitForCompletion$", "physicsDetail"),
-                    Candidate(null, "^FinishMtStep$", "physicsDetail")));
+                    Candidate(null, "^FinishMtStep$", "physicsDetail")
+                )
+            );
         }
 
         private static IEnumerable<AgentProfilerTranspiler.Candidate> EntityUpdateCandidates()
@@ -250,31 +395,48 @@ namespace Quasar.Agent
                 Candidate(null, "^UpdateBeforeSimulationParallel$", "entity"),
                 Candidate(null, "^UpdateAfterSimulationParallel$", "entity"),
                 Candidate(null, "^UpdateOnceBeforeFrame$", "entity"),
-                Candidate(null, "^Simulate$", "entity"));
+                Candidate(null, "^Simulate$", "entity")
+            );
         }
 
-        private static bool PatchCallSites(MethodBase method, string patchName, IEnumerable<AgentProfilerTranspiler.Candidate> candidates)
+        private static bool PatchCallSites(
+            MethodBase method,
+            string patchName,
+            IEnumerable<AgentProfilerTranspiler.Candidate> candidates
+        )
         {
             if (method == null)
             {
-                Console.WriteLine($"Quasar deep profiler patch skipped: {patchName}: target method not found");
+                Console.WriteLine(
+                    $"Quasar deep profiler patch skipped: {patchName}: target method not found"
+                );
                 return false;
             }
 
             return AgentProfilerTranspiler.Patch(_harmony, method, patchName, candidates);
         }
 
-        private static AgentProfilerTranspiler.Candidate Candidate(Type type, string methodNameRegex, string category)
+        private static AgentProfilerTranspiler.Candidate Candidate(
+            Type type,
+            string methodNameRegex,
+            string category
+        )
         {
             return AgentProfilerTranspiler.CreateCandidate(type, methodNameRegex, category);
         }
 
-        private static IEnumerable<AgentProfilerTranspiler.Candidate> NewCandidates(params AgentProfilerTranspiler.Candidate[] candidates)
+        private static IEnumerable<AgentProfilerTranspiler.Candidate> NewCandidates(
+            params AgentProfilerTranspiler.Candidate[] candidates
+        )
         {
             return candidates.Where(candidate => candidate != null);
         }
 
-        private static bool PatchDeclaredByTypeName(string typeName, string methodName, string category)
+        private static bool PatchDeclaredByTypeName(
+            string typeName,
+            string methodName,
+            string category
+        )
         {
             var type = AccessTools.TypeByName(typeName);
             if (type == null)
@@ -290,12 +452,19 @@ namespace Quasar.Agent
 
         private static MethodInfo FindDeclaredMethod(Type type, string methodName)
         {
-            const BindingFlags flags = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+            const BindingFlags flags =
+                BindingFlags.Instance
+                | BindingFlags.Static
+                | BindingFlags.Public
+                | BindingFlags.NonPublic
+                | BindingFlags.DeclaredOnly;
             for (var current = type; current != null; current = current.BaseType)
             {
                 try
                 {
-                    var method = current.GetMethods(flags).FirstOrDefault(candidate => candidate.Name == methodName);
+                    var method = current
+                        .GetMethods(flags)
+                        .FirstOrDefault(candidate => candidate.Name == methodName);
                     if (method != null)
                         return method;
                 }
@@ -316,17 +485,29 @@ namespace Quasar.Agent
             try
             {
                 CallSites[method] = AgentProfiler.RegisterCallSite(category, method);
-                var prefix = new HarmonyMethod(typeof(AgentProfilerPatches).GetMethod(nameof(Prefix), BindingFlags.Static | BindingFlags.NonPublic));
+                var prefix = new HarmonyMethod(
+                    typeof(AgentProfilerPatches).GetMethod(
+                        nameof(Prefix),
+                        BindingFlags.Static | BindingFlags.NonPublic
+                    )
+                );
                 var postfixMethod = method.IsStatic
                     ? nameof(StaticPostfix)
                     : nameof(InstancePostfix);
-                var postfix = new HarmonyMethod(typeof(AgentProfilerPatches).GetMethod(postfixMethod, BindingFlags.Static | BindingFlags.NonPublic));
+                var postfix = new HarmonyMethod(
+                    typeof(AgentProfilerPatches).GetMethod(
+                        postfixMethod,
+                        BindingFlags.Static | BindingFlags.NonPublic
+                    )
+                );
                 _harmony.Patch(method, prefix, postfix);
                 return true;
             }
             catch (Exception exception)
             {
-                Console.WriteLine($"Quasar profiler patch skipped: {method.DeclaringType?.FullName}.{method.Name}: {exception.Message}");
+                Console.WriteLine(
+                    $"Quasar profiler patch skipped: {method.DeclaringType?.FullName}.{method.Name}: {exception.Message}"
+                );
                 return false;
             }
         }
@@ -336,17 +517,23 @@ namespace Quasar.Agent
             __state = AgentProfiler.Begin();
         }
 
-        private static void InstancePostfix((long StartTick, long NetworkTicks) __state, object __instance, MethodBase __originalMethod)
+        private static void InstancePostfix(
+            (long StartTick, long NetworkTicks) __state,
+            object __instance,
+            MethodBase __originalMethod
+        )
         {
             var callSiteId = CallSites.TryGetValue(__originalMethod, out var value) ? value : 0;
             AgentProfiler.End(__state, callSiteId, __instance);
         }
 
-        private static void StaticPostfix((long StartTick, long NetworkTicks) __state, MethodBase __originalMethod)
+        private static void StaticPostfix(
+            (long StartTick, long NetworkTicks) __state,
+            MethodBase __originalMethod
+        )
         {
             var callSiteId = CallSites.TryGetValue(__originalMethod, out var value) ? value : 0;
             AgentProfiler.End(__state, callSiteId, null);
         }
-
     }
 }
