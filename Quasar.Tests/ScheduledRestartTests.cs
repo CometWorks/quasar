@@ -2,6 +2,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using Quasar.Models;
 using Quasar.Plugin.Abstractions.Operations;
 using Quasar.Services.Auth;
@@ -130,7 +131,9 @@ public sealed class ScheduledRestartTests : IDisposable
         var entry = Assert.Single(store.GetAll());
         Assert.True(entry.LastResult!.Success);
         var alerts = await new RestartBackupNotices(
-            new RestartScheduleStore(_path)
+            new RestartScheduleStore(_path),
+            _ => Utc(3, 6),
+            new FakeTimeProvider(Utc(3, 7))
         ).GetNoticesAsync(new(), default);
         if (success)
         {
@@ -174,6 +177,32 @@ public sealed class ScheduledRestartTests : IDisposable
         var entry = Assert.Single(store.GetAll());
         Assert.Equal(Utc(3, 4, 30), entry.BackupFailedAtUtc);
         Assert.Contains("Backup failed", entry.LastResult!.Message);
+    }
+
+    [Theory]
+    [InlineData(true, true, 25, null)]
+    [InlineData(true, true, 27, "warning")]
+    [InlineData(true, true, null, "warning")]
+    [InlineData(true, false, 27, null)]
+    [InlineData(false, true, 27, null)]
+    public async Task AnOverdueRestartBackupWarns(
+        bool enabled,
+        bool backupBeforeStart,
+        int? hoursSinceBackup,
+        string? severity
+    )
+    {
+        var schedule = Octahedron();
+        schedule.Enabled = enabled;
+        schedule.BackupBeforeStart = backupBeforeStart;
+        var (store, _) = Create(schedule);
+        var now = Utc(3, 0, day: 9);
+        var notices = await new RestartBackupNotices(
+            store,
+            _ => hoursSinceBackup is { } hours ? now - TimeSpan.FromHours(hours) : null,
+            new FakeTimeProvider(now)
+        ).GetNoticesAsync(new(), default);
+        Assert.Equal(severity, notices.SingleOrDefault()?.Severity);
     }
 
     [Fact]

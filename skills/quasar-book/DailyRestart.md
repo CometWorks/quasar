@@ -43,7 +43,7 @@ If Quasar itself restarts in the middle, it picks the run up where it was: the r
 
 ## Restart backups
 
-Turn on **Back up during restart** in the cluster settings and enable the **Servers** rule on [Backups](Backups.md). Quasar uses that rule's retention count. Turning off the rule pauses restart backups. While the restart schedule and this option are enabled, a missed or failed backup never triggers an online catch-up. Turning off the daily schedule or **Back up during restart** restores timed backups.
+Turn on **Back up during restart** in the cluster settings and enable the **Servers** rule on [Backups](Backups.md). Quasar uses that rule's retention count. Turning off the rule pauses restart backups. While the restart schedule and this option are enabled, a missed or failed backup never triggers an online catch-up. Turning off the daily schedule or **Back up during restart** restores timed backups. Since nothing catches up, Quasar shows a **Restart backup overdue** warning when the cluster's newest backup of any kind is more than 26 hours old, for example after a skipped restart or while the Servers rule is paused.
 
 After a clean stop, Quasar waits until **Start no earlier than** before it begins checking the network. All targets must answer for the full stability interval. Quasar checks again at the end of the interval. A failed check, a change to the targets or a Quasar restart resets the interval. If a target stays down, the cluster stays stopped.
 
