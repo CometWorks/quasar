@@ -8,7 +8,7 @@ Install the current complete package directly; no intermediate Quasar release is
 
 ## Release assets
 
-Every GitHub release (`https://github.com/CometWorks/quasar/releases`) carries:
+On the [releases page](https://github.com/CometWorks/quasar/releases), choose the newest stable release with `quasar-win-x64.zip`. If a Windows check fails, the release may contain only the Linux archive and its checksums.
 
 | Asset | Contents |
 | --- | --- |

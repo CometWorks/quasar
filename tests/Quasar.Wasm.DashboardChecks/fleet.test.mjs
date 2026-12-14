@@ -4,12 +4,11 @@ import {join} from "node:path";
 export async function checkFleet(browser, base) {
     const context = await browser.newContext({ignoreHTTPSErrors: true});
     try {
-        const page = await context.newPage();
         // Use the dashboard fallback fonts so a Google Fonts outage cannot fail the route checks.
-        await page.route("https://fonts.googleapis.com/**", route => route.fulfill({ contentType: "text/css", body: "" }));
+        await context.route("https://fonts.googleapis.com/**", route => route.fulfill({ contentType: "text/css", body: "" }));
         const errors = [], circuits = [];
-        page.on("pageerror", error => errors.push(error.message));
-        page.on("console", message => {
+        context.on("weberror", event => errors.push(event.error().message));
+        context.on("console", message => {
             // Fixture-only operation 403/500s and the deliberate SRI fallback surface as resource messages;
             // the route smoke checks the page, and the full suite covers those operations.
             const text = message.text();
@@ -20,9 +19,9 @@ export async function checkFleet(browser, base) {
                 || text.includes("integrity attribute match")
                 || text.includes("Failed to find a valid digest in the 'integrity' attribute");
             if (message.type() === "error" && !expected)
-                errors.push(text);
+                errors.push(message.page()?.url() + " " + text);
         });
-        page.on("response", response => {
+        context.on("response", response => {
             if (response.status() < 500) return;
             const path = new URL(response.url()).pathname;
             // The fixture has no direct RTC peer and no production service graph; those 503/500s are not UI failures.
@@ -30,8 +29,9 @@ export async function checkFleet(browser, base) {
                 || path.includes("/_quasar/sdk/")) return;
             errors.push(response.status() + " " + response.url());
         });
-        page.on("request", request => { if (request.url().includes("/_blazor")) circuits.push(request.url()); });
+        context.on("request", request => { if (request.url().includes("/_blazor")) circuits.push(request.url()); });
         await context.request.get(base + "fixture/fleet-login");
+        const page = await context.newPage();
         await page.goto(base);
         const fleet = page.getByRole("heading", {name: "Fleet overview"});
         await fleet.waitFor();
@@ -96,6 +96,8 @@ export async function checkFleet(browser, base) {
         await importer.getByRole("button", {name:"Cancel",exact:true}).click();
         console.log(browser.browserType().name() + " reviewed a 4.25 MiB server ZIP using " + transferred + " bytes over " + (direct ? "WebRTC" : base.endsWith("/fixture-panel/") ? "the hosted HTTP fallback" : "local HTTP"));
 
+        await page.close();
+
         // Smoke every top-level dashboard route. A page is healthy when it renders a heading, the shell leaves its
         // loading state and no request or script reports an error.
         const routes = [
@@ -104,7 +106,9 @@ export async function checkFleet(browser, base) {
             "players", "plugins", "analytics/plugin-history", "setup", "settings/security",
             "settings/server-list", "settings/ui-plugins", "settings/updates", "world-templates", "worlds"
         ];
+        // Each direct visit starts with its own sessionStorage and no requests from the last page.
         for (const route of routes) {
+            const page = await context.newPage();
             try {
                 await page.setViewportSize({width: 1440, height: 900});
                 const response = await page.goto(base + route);
@@ -120,8 +124,8 @@ export async function checkFleet(browser, base) {
                 assert.equal(await page.locator("#blazor-error-ui").isVisible(), false,
                     route + " hit the Blazor error UI");
             } catch (error) {
-                throw new Error(`route ${route} at ${page.url()}: ${error.message}`, {cause: error});
-            }
+                throw new Error(`route ${route} at ${page.url()}: ${error.message} ${errors.slice(0, 3).join(" ")}`, {cause: error});
+            } finally { await page.close(); }
         }
         console.log(browser.browserType().name() + " rendered every top-level dashboard route at " + base);
 
@@ -129,12 +133,17 @@ export async function checkFleet(browser, base) {
         // paragraphs and headings keep no global margin, and the three pages stay inside the viewport.
         const engine = browser.browserType().name();
         for (const route of ["setup", "settings/security", "settings/updates"]) {
+            const page = await context.newPage();
+            // Firefox can treat canceled SDK calls as an outage on a same-URL reload.
+            // The resumed reconnect then reloads again during WASM startup. Resize the live page.
+            await page.setViewportSize({width: 390, height: 900});
+            const response = await page.goto(base + route);
+            assert.equal(response.status(), 200, route + " returned " + response.status());
+            await page.locator("#quasar-wasm-loading[hidden]").waitFor({state: "attached", timeout: 30000});
+            await page.locator("h1, h2").first().waitFor({timeout: 30000});
+            const boot = await page.evaluate(() => performance.timeOrigin);
             for (const width of [390, 1440, 1920]) {
                 await page.setViewportSize({width, height: 900});
-                const response = await page.goto(base + route);
-                assert.equal(response.status(), 200, route + " returned " + response.status());
-                await page.locator("#quasar-wasm-loading[hidden]").waitFor({state: "attached", timeout: 30000});
-                await page.locator("h1, h2").first().waitFor({timeout: 30000});
                 const rules = await page.evaluate(() => {
                     const probe = (tag, className) => {
                         const element = document.createElement(tag);
@@ -154,6 +163,7 @@ export async function checkFleet(browser, base) {
                     const right = Math.max(0, ...[...document.querySelectorAll("body *")]
                         .map(element => element.getBoundingClientRect().right));
                     return {
+                        boot: performance.timeOrigin,
                         listPadding: list.padding,
                         listStyleType: list.listStyleType,
                         listItemDisplay: itemDisplay,
@@ -165,6 +175,7 @@ export async function checkFleet(browser, base) {
                         overflow: Math.max(0, Math.round(right - window.innerWidth))
                     };
                 });
+                assert.equal(rules.boot, boot, route + " reloaded at " + width + "px");
                 assert.equal(rules.listPadding, "24px", route + " must indent raw lists at " + width + "px");
                 assert.notEqual(rules.listStyleType, "none", route + " must keep raw list markers at " + width + "px");
                 assert.equal(rules.listItemDisplay, "list-item", route + " must keep raw list items at " + width + "px");
@@ -204,8 +215,8 @@ export async function checkFleet(browser, base) {
                         `dashboard-${engine}-${route.replaceAll("/", "-")}-${width}.png`), fullPage: true});
                 }
             }
+            await page.close();
         }
-        await page.setViewportSize({width: 1440, height: 900});
         console.log(browser.browserType().name() + " checked the base reset and three widths at " + base);
 
         assert.deepEqual(errors, []);

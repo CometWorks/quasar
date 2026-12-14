@@ -101,7 +101,7 @@ The exclusion applies before encryption in Quasar, Host and Bootstrap collectors
 
 ## Matching release symbols
 
-Linux and Windows packaging now produce `quasar-symbols-linux-x64.zip` and `quasar-symbols-win-x64.zip` alongside the runtime archives. The release workflow uploads both symbol archives and includes them in `SHA256SUMS`. Packaging requires Python 3.11 or newer; CI installs Python 3.12.
+Linux and Windows packaging now produce `quasar-symbols-linux-x64.zip` and `quasar-symbols-win-x64.zip` alongside the runtime archives. CI keeps symbol archives as build artifacts. The release’s `SHA256SUMS` covers only the published runtime archives. Packaging requires Python 3.11 or newer; CI installs Python 3.12.
 
 The package scripts request portable PDBs while keeping optimization enabled for Bootstrap, the worker and Host. `scripts/package-symbols.py` reads the modules and PDBs from those same builds before any later build can replace them. It verifies each portable PDB's identifier against the managed DLL's CodeView record and fails packaging when required symbols are missing or mismatched. Runtime archives exclude PDBs, and PDBs are not embedded into the single-file executables.
 

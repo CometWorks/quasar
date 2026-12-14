@@ -33,7 +33,7 @@ The current distribution uses `AGPL-3.0-only`. The previous MIT snapshot is pres
 | Space Engineers Dedicated Server (DS) | Each dedicated server | The game server itself. Quasar downloads it with SteamCMD (app 298740) and keeps a managed copy. |
 | Quasar.Host | Each cluster machine | The host executor of clusters. A separate background service on every machine that runs cluster processes. See [Cluster hosts](ClusterHosts.md). |
 
-Each release has one complete package per platform, `quasar-linux-x64.tar.gz` and `quasar-win-x64.zip`. It holds Quasar, the updater, Quasar.Host and the installers.
+Download `quasar-linux-x64.tar.gz` or `quasar-win-x64.zip` from the newest stable release that includes your platform. If a Windows check fails, CI can publish Linux alone. Each package holds Quasar, the updater, Quasar.Host and the installers.
 
 Servers run detached from Quasar. By default restarting or updating Quasar does not stop them, and the agents reconnect when Quasar is back. The Docker image is the exception: there servers stop with the container. An agent that can't reach Quasar for an hour saves the world and stops its server. See [Servers](Servers.md#servers-survive-quasar-restarts) and [Updates](Updates.md).
 

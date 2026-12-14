@@ -173,10 +173,7 @@ jobs:
     name: build-linux (${{ matrix.part }})
     timeout-minutes: ${{ matrix.part == 'test' && 45 || 30 }}
     runs-on: ubuntu-latest
-    # Packaging, the browser/RTC verification and the full test suite share no
-    # outputs, so they run as parallel legs on separate runners. `release` needs
-    # every leg of both platforms, so nothing is published unless every check
-    # passed.
+    # The Linux archive requires all three legs on release builds.
     strategy:
       fail-fast: false
       matrix:
@@ -462,10 +459,7 @@ jobs:
     name: build-windows (${{ matrix.part }})
     timeout-minutes: ${{ matrix.part == 'test' && 45 || 30 }}
     runs-on: windows-latest
-    # Packaging, the browser/RTC verification and the full test suite share no
-    # outputs, so they run as parallel legs on separate runners. `release` needs
-    # every leg of both platforms, so nothing is published unless every check
-    # passed. Routine PRs use the Windows test leg only.
+    # Routine PRs use the Windows test leg only.
     strategy:
       fail-fast: false
       matrix:
@@ -749,39 +743,48 @@ jobs:
             artifacts/windows/quasar-win-x64.zip
             artifacts/windows/quasar-symbols-win-x64.zip
 
-  # Publish a single GitHub release/tag carrying every Linux and Windows archive
-  # plus one combined SHA256SUMS. The updater finds the asset it needs by name,
-  # so all platforms can share the same release.
+  # A failed Windows matrix stays red. Only stable pushes can publish Linux alone.
   release:
-    if: needs.metadata.outputs.tag != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     needs: [metadata, build-linux, build-windows]
+    if: >-
+      !cancelled() && needs.metadata.result == 'success' && needs.metadata.outputs.tag != '' &&
+      needs.build-linux.result == 'success' &&
+      (needs.build-windows.result == 'success' ||
+       (needs.build-windows.result == 'failure' && github.event_name == 'push' &&
+        github.ref == 'refs/heads/main' && needs.metadata.outputs.draft == 'false')) &&
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     steps:
-      - name: Download build artifacts
+      - name: Download Linux package
         uses: actions/download-artifact@v4
         with:
+          name: quasar-linux
           path: dist
 
-      - name: Assemble combined release files
+      - name: Download verified Windows package
+        if: needs.build-windows.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: quasar-windows
+          path: dist
+
+      - name: Assemble verified release files
+        env:
+          WINDOWS_RESULT: ${{ needs.build-windows.result }}
         run: |
           set -euo pipefail
-          mkdir -p release
-          assets=(quasar-linux-x64.tar.gz quasar-win-x64.zip)
-          for asset in "${assets[@]}"; do
-            found="$(find dist -type f -name "$asset" -print -quit)"
-            if [ -z "$found" ]; then
-              echo "ERROR: expected release archive not found: $asset" >&2
-              exit 1
-            fi
-            cp "$found" "release/$asset"
-          done
-
+          mkdir release
+          cp dist/quasar-linux-x64.tar.gz release/
+          if [[ "$WINDOWS_RESULT" == success ]]; then
+            cp dist/quasar-win-x64.zip release/
+          else
+            echo "::warning::Windows checks failed. Publishing Linux only."
+          fi
           cd release
-          sha256sum "${assets[@]}" > SHA256SUMS
-          echo "Combined release archives:"; ls -1
-          echo "Combined SHA256SUMS:"; cat SHA256SUMS
+          sha256sum quasar-* > SHA256SUMS
+          cat SHA256SUMS
 
-      - name: Publish combined release
+      - name: Publish verified packages
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.metadata.outputs.tag }}
@@ -797,7 +800,7 @@ jobs:
             | Operating system | Download |
             | --- | --- |
             | **Linux** (x64) | **`quasar-linux-x64.tar.gz`** |
-            | **Windows** (x64) | **`quasar-win-x64.zip`** |
+            | **Windows** (x64) | ${{ needs.build-windows.result == 'success' && '**`quasar-win-x64.zip`**' || 'Windows checks failed. Use the latest release with a Windows ZIP.' }} |
 
             The same full release is also published as
             `ghcr.io/cometworks/quasar:${{ needs.metadata.outputs.version }}` and
@@ -817,7 +820,7 @@ jobs:
 
             ## Platform packages
 
-            This release provides only the two complete platform packages. Legacy `quasar-web-*` assets remain exclusively on the retained full 1.4.1 migration release; normal updates use the complete platform package. Each platform archive includes the unified **Quasar application**, **native updater**, **Host** and installers. Legacy launcher asset names are deliberately absent so old Bootstrap versions cannot self-activate the new layout. Use **Update Quasar** or `Quasar update --version <version>` for coordinated, checksum-verified activation. Hosts are included in each platform package; debug symbols remain CI artifacts.
+            Each listed archive is a complete platform package. Legacy `quasar-web-*` assets remain exclusively on the retained full 1.4.1 migration release; normal updates use the complete platform package. Each platform archive includes the unified **Quasar application**, **native updater**, **Host** and installers. Legacy launcher asset names are deliberately absent so old Bootstrap versions cannot self-activate the new layout. Use **Update Quasar** or `Quasar update --version <version>` for coordinated, checksum-verified activation. Hosts are included in each platform package; debug symbols remain CI artifacts.
 
             ### Installation and upgrades
 
@@ -836,6 +839,7 @@ jobs:
   publish-container:
     needs: [metadata, release]
     if: >-
+      !cancelled() && needs.release.result == 'success' &&
       github.event_name == 'push' &&
       github.ref == 'refs/heads/main' &&
       needs.metadata.outputs.draft == 'false'

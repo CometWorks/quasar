@@ -68,9 +68,14 @@ The solution file is `Quasar.sln`.
 
 To cut a stable release, raise `<Version>` in `Directory.Build.props` and merge
 to `main`. CI compares that three-part version with the highest published stable
-version and, after both platforms pass, creates the GitHub release, its tag and
-the GHCR image. On ordinary merges, the release workflow runs only the
-release-policy tests and version lookup. A failed release can be retried at the same commit.
+version. After the Linux checks pass and the Windows jobs finish, CI creates the
+GitHub release, its tag and the GHCR image. If a Windows job fails, the workflow
+stays red and the release omits the Windows ZIP. The release notes tell Windows
+users which package to download.
+
+On ordinary merges, the release workflow runs only the release-policy tests
+and version lookup. A full rerun skips a version that has already shipped,
+even if it shipped only on Linux.
 
 The first version after `1.8.0.20` can be `1.8.1`. The updater compares all
 numeric components of existing four-part versions. See the [tag and preview
@@ -117,8 +122,8 @@ checksum. No neighboring Gateway checkout or private contract package is needed.
   `package` builds the archives, `verify` runs the browser SDK, RTC and
   published-dashboard checks, and `test` runs the whole `Quasar.Tests` suite.
   The Linux `test` leg also runs the `scripts/test_*.py` checks. A change to
-  `Quasar.Tests/**` alone starts the workflow, and nothing is published unless
-  every leg passed. Each `test` leg uploads its TRX results as `tests-linux` or
+  `Quasar.Tests/**` alone starts the workflow. Draft releases require all six
+  jobs to pass. Each `test` leg uploads its TRX results as `tests-linux` or
   `tests-windows`.
 - Test classes that point `MagnetarPaths._cachedQuasarDirectory` at a temp root
   delete it with `TestDirectory.Delete`, not `Directory.Delete`. Work left running
@@ -154,7 +159,8 @@ checksum. No neighboring Gateway checkout or private contract package is needed.
 
 After publishing, the release workflow retains the two highest versions in each
 managed release stream (full releases, each PR, manual builds, and other
-prereleases), always preserving the current release. Older releases and their
+prereleases). It also keeps the current release and the two newest stable
+releases with a Windows ZIP and checksums. Older releases and their
 existing tags are deleted. Only published, non-prerelease version tags without a
 PR prefix or prerelease suffix count as full releases. Publishing a PR or manual
 build without the prerelease flag does not let it displace a full rollback release.

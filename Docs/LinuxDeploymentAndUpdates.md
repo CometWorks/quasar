@@ -80,8 +80,9 @@ contains `Quasar.Plugin.Abstractions.dll`, the `Agent/` deployable assemblies, a
 all Blazor/static assets. Symbols remain CI artifacts.
 
 The unified release workflow (`.github/workflows/release.yml`) builds the Linux
-and Windows assets in parallel and attaches all of them to a single GitHub
-release. A version bump on `main` publishes a full release. Ready pull requests
+and Windows assets in parallel. On a version bump on `main`, all Linux jobs
+must pass. If a Windows job fails, CI publishes the Linux archive and container
+image and omits the Windows ZIP. Ready pull requests
 that raise the version in the Quasar repository publish a draft prerelease for review. The release carries one combined
 `SHA256SUMS` covering every archive, and the updater locates the asset it needs
 by name, so all platforms share the same release.
@@ -113,7 +114,7 @@ The release workflow reads the three-part version from `Directory.Build.props`.
 
 | Event | Result after checks pass |
 | --- | --- |
-| Push to `main` with a version higher than every published stable release | Publishes both archives under `v<version>` and updates GHCR. CI creates the tag. |
+| Push to `main` with a version higher than every published stable release | Publishes verified archives under `v<version>` and updates GHCR. CI creates the tag. |
 | Other push to `main` | Runs only the release-policy tests and version lookup. |
 | Ready PR with the same or a lower version than its target | Runs Linux and Windows tests and Linux Chromium verification. |
 | Ready PR that raises the version in the Quasar repository | Creates a draft prerelease tagged `pr-<number>/v<version>-pr.<number>.<run>`. |
@@ -125,8 +126,9 @@ previews, and numeric comparison also supports historical four-part versions.
 After publishing, the workflow prunes older GitHub releases by API ID, then
 deletes their tags when present. Draft releases may not resolve through GitHub's
 release-by-tag endpoint, so pruning uses the ID returned by the release list. It
-keeps the newest full 1.4.1 migration release in addition to the newest two full active releases, plus the newest two draft/prerelease
-review builds per PR/manual stream. PR tags and tags with prerelease suffixes do
+keeps the newest full 1.4.1 migration release, the two newest stable releases
+for each platform and the two newest draft or prerelease builds per PR or
+manual stream. PR tags and tags with prerelease suffixes do
 not count toward the two full releases, even if they were published without the
 prerelease flag. Closing or merging a pull request cancels any
 in-progress release build for that PR, then deletes all remaining draft releases
