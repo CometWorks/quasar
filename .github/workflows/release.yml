@@ -7,6 +7,9 @@ on:
       - main
     paths:
       - ".github/workflows/release.yml"
+      - ".github/actions/build-inputs/action.yml"
+      - "Directory.Build.targets"
+      - "scripts/bootstrap-diagnostics.sh"
       - ".dockerignore"
       - ".env.example"
       - "Directory.Build.props"
@@ -61,6 +64,9 @@ on:
       - main
     paths:
       - ".github/workflows/release.yml"
+      - ".github/actions/build-inputs/action.yml"
+      - "Directory.Build.targets"
+      - "scripts/bootstrap-diagnostics.sh"
       - ".dockerignore"
       - ".env.example"
       - "Directory.Build.props"
@@ -190,12 +196,14 @@ jobs:
           # Only packaging reads the history; the checks need just the tree.
           fetch-depth: ${{ matrix.part == 'package' && 0 || 1 }}
 
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: "10.0.x"
-
       - name: Install packaging dependencies
         run: |
+          # Hosted runners often have every dependency. Avoid refreshing apt and
+          # upgrading the toolchain on every job in that case.
+          if command -v 7z && [[ $(dpkg-query -W -f='${db:Status-Status}\n' \
+            ca-certificates curl lib32gcc-s1 2>/dev/null | grep -cx installed) == 3 ]]; then
+            exit 0
+          fi
           sudo dpkg --add-architecture i386
           sudo add-apt-repository multiverse
           sudo apt-get update
@@ -271,67 +279,7 @@ jobs:
           rm -rf dsfull
           echo "Cached DS library set:"; du -sh ds64
 
-      - name: Install Magnetar PluginSdk reference
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir -p "$HOME/.local/share/Magnetar"
-          MAGNETAR_URL="$(python3 - <<'PY'
-          import fnmatch
-          import json
-          import os
-          import urllib.request
-
-          # Authenticate the API call: unauthenticated requests to api.github.com are
-          # capped at 60/hour per runner IP and intermittently fail with HTTP 403, so
-          # use the workflow token (matches the build-windows gh api call).
-          headers = {"User-Agent": "Quasar", "Accept": "application/vnd.github+json"}
-          token = os.environ.get("GH_TOKEN", "")
-          if token:
-              headers["Authorization"] = f"Bearer {token}"
-          req = urllib.request.Request(
-              f"https://api.github.com/repos/CometWorks/magnetar/releases/tags/{os.environ['MAGNETAR_SDK_TAG']}",
-              headers=headers,
-          )
-          with urllib.request.urlopen(req) as response:
-              release = json.load(response)
-          if release.get("draft") or release.get("prerelease"):
-              raise SystemExit("pinned Magnetar SDK release is not a full release")
-          matches = [
-              asset for asset in release.get("assets", [])
-              if fnmatch.fnmatchcase(asset.get("name", ""), "MagnetarForLinux-*.7z")
-          ]
-          if len(matches) != 1:
-              names = ", ".join(asset.get("name", "") for asset in release.get("assets", []))
-              raise SystemExit(f"expected one MagnetarForLinux-*.7z asset, found {len(matches)}: {names}")
-          print(matches[0]["browser_download_url"])
-          PY
-          )"
-          curl -fL "$MAGNETAR_URL" -o /tmp/magnetar.7z
-          7z x /tmp/magnetar.7z "-o$HOME/.local/share/Magnetar" -y
-          PLUGIN_SDK="$(find "$HOME/.local/share/Magnetar" -type f -name "PluginSdk.dll" -print -quit)"
-          if [ -z "$PLUGIN_SDK" ]; then
-            echo "PluginSdk.dll not found in Magnetar archive" >&2
-            exit 1
-          fi
-          echo "MagnetarBin=$(dirname "$PLUGIN_SDK")" >> "$GITHUB_ENV"
-
-      - name: Validate diagnostic dependency pin
-        run: |
-          if [[ ! "$DIAGNOSTICS_SOURCE_REF" =~ ^[0-9a-f]{40}$ ]]; then
-            echo 'Set the DIAGNOSTICS_SOURCE_REF repository variable to the reviewed error-reporting commit SHA.' >&2
-            exit 1
-          fi
-
-      - name: Checkout diagnostic archive source
-        uses: actions/checkout@v4
-        with:
-          repository: CometWorks/error-reporting
-          ref: ${{ env.DIAGNOSTICS_SOURCE_REF }}
-          path: diagnostics-source
-
-      - name: Build diagnostic archive package
-        run: scripts/bootstrap-diagnostics.sh diagnostics-source/Diagnostics/CometWorks.Diagnostics.csproj
+      - uses: ./.github/actions/build-inputs
 
       - uses: actions/setup-python@v5
         with:
@@ -474,10 +422,6 @@ jobs:
           # Only packaging reads the history; the checks need just the tree.
           fetch-depth: ${{ matrix.part == 'package' && 0 || 1 }}
 
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: "10.0.x"
-
       - name: Probe Dedicated Server build id
         id: dsbuild
         shell: pwsh
@@ -562,50 +506,7 @@ jobs:
           # $LASTEXITCODE from steamcmd fail this step.
           exit 0
 
-      - name: Install Magnetar PluginSdk reference
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-
-          $release = gh api "repos/CometWorks/magnetar/releases/tags/$env:MAGNETAR_SDK_TAG" | ConvertFrom-Json
-          if ($release.draft -or $release.prerelease) {
-            throw "pinned Magnetar SDK release is not a full release"
-          }
-          $winAssets = @($release.assets | Where-Object { $_.name -like 'MagnetarForWindows-*.7z' })
-          if ($winAssets.Count -ne 1) {
-            $names = ($release.assets | ForEach-Object { $_.name }) -join ', '
-            throw "expected one MagnetarForWindows-*.7z asset, found $($winAssets.Count): $names"
-          }
-
-          $magnetarRoot = Join-Path $env:APPDATA 'Magnetar'
-          New-Item -ItemType Directory -Force -Path $magnetarRoot | Out-Null
-          Invoke-WebRequest -Uri $winAssets[0].browser_download_url -OutFile magnetar.7z
-          & 7z x magnetar.7z "-o$magnetarRoot" -y
-          if ($LASTEXITCODE -ne 0) { throw "7z extraction failed with exit code $LASTEXITCODE" }
-
-          $pluginSdk = Get-ChildItem -Path $magnetarRoot -Recurse -Filter PluginSdk.dll | Select-Object -First 1
-          if (-not $pluginSdk) { throw "PluginSdk.dll not found in Magnetar archive" }
-          "MagnetarBin=$($pluginSdk.DirectoryName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding ascii
-
-      # Pin ref to the reviewed diagnostics release commit when rolling out this stack.
-      - name: Validate diagnostic dependency pin
-        shell: pwsh
-        run: |
-          if ($env:DIAGNOSTICS_SOURCE_REF -cnotmatch '^[0-9a-f]{40}$') {
-            throw 'Set the DIAGNOSTICS_SOURCE_REF repository variable to the reviewed error-reporting commit SHA.'
-          }
-
-      - name: Checkout diagnostic archive source
-        uses: actions/checkout@v4
-        with:
-          repository: CometWorks/error-reporting
-          ref: ${{ env.DIAGNOSTICS_SOURCE_REF }}
-          path: diagnostics-source
-
-      - name: Build diagnostic archive package
-        run: ./scripts/bootstrap-diagnostics.ps1 -DiagnosticsProject 'diagnostics-source/Diagnostics/CometWorks.Diagnostics.csproj'
+      - uses: ./.github/actions/build-inputs
 
       - uses: actions/setup-python@v5
         with:

@@ -104,16 +104,21 @@ checksum. No neighboring Gateway checkout or private contract package is needed.
   resolves to `$(Magnetar)/Libraries/MagnetarInterim`, falling back to
   `$(Magnetar)/Bin` only while an older Magnetar install with that layout is
   still present.
-- Release CI locates `PluginSdk.dll` recursively in the extracted Magnetar
-  archive and sets `MagnetarBin` to its directory. This supports both the older
-  Linux `Bin/` layout and the current `Libraries/MagnetarInterim/` layout. Local
-  reference paths can be supplied as `DS64` and `MagnetarBin` environment
-  variables or as `-p:DS64=... -p:MagnetarBin=...` on the command line.
-- The Linux release workflow probes the Space Engineers Dedicated Server public
-  build id, restores/caches only `DedicatedServer64/` by that id, and feeds the
-  cached path to the build through `DS64`. On a cache miss it downloads the
-  Windows depot with SteamCMD and retries the install to work around transient
-  missing-configuration failures.
+- Both release matrices use [build-inputs](../.github/actions/build-inputs/action.yml).
+  The jobs share NuGet packages by OS, architecture, .NET SDK and dependency
+  files. Each job still restores the packages its projects need. A cache miss
+  uses the usual package sources. Quasar rebuilds from source on every runner.
+- The diagnostics package can keep the same NuGet version across source changes.
+  CI excludes it from the shared NuGet cache and caches its local feed separately
+  by the reviewed commit, platform, SDK and packaging inputs. Change
+  `DIAGNOSTICS_SOURCE_REF` to update it.
+- CI caches the extracted Magnetar SDK by platform and `MAGNETAR_SDK_TAG`.
+  It finds `PluginSdk.dll` recursively after a download or a cache hit and sets
+  `MagnetarBin` to its directory. For local builds, set `DS64` and `MagnetarBin`
+  in the environment or pass `-p:DS64=...` and `-p:MagnetarBin=...` to MSBuild.
+- Both platforms probe the public Dedicated Server build ID and cache
+  `DedicatedServer64/` under that ID. A miss downloads the Windows depot with
+  SteamCMD. Linux skips apt setup if the runner has the required packages and 7-Zip.
 - Routine ready PRs run the Linux and Windows test suites and Linux Chromium
   verification. Raising `<Version>` above the PR target version adds both platform
   packages and the full browser checks. For an installable preview of another
@@ -561,7 +566,7 @@ broadcast and player-view contracts shipped in Magnetar v2.4.2.4 or newer. Set
 `MagnetarBin` to the directory containing that release's `PluginSdk.dll`; when
 building the worker locally, export `MagnetarBin` in the environment so its nested
 Agent build receives the same reference. The SDK remains supplied by Magnetar at
-runtime. The release workflows already obtain the latest full Magnetar release.
+runtime. Release CI uses the Magnetar version pinned by `MAGNETAR_SDK_TAG`.
 
 ### Game chat capture regression tests
 

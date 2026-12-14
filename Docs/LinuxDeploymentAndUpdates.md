@@ -104,9 +104,9 @@ The bundled `Quasar.Agent.dll` is not release-version stamped. Agent deploy
 drift is detected by comparing the bundled DLL SHA-256 hash with the deployed
 Magnetar local-agent DLL hash, so version-only release changes do not force an
 agent restart warning.
-The workflow caches only the `DedicatedServer64/` reference library set by the
-Space Engineers Dedicated Server public build id, so unchanged DS builds restore
-without re-downloading the multi-GB depot content.
+CI caches `DedicatedServer64/` by the public Dedicated Server build ID.
+See [build setup](BuildingAndDevelopment.md#build-setup) for the NuGet,
+diagnostics and Magnetar caches.
 
 ## Release Tags
 
