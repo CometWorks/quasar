@@ -41,7 +41,11 @@ public sealed class ClusterDependencyService
                     ?? throw new InvalidDataException("Missing dependency manifest.");
                 foreach (var (relative, pin) in manifest.Files)
                 {
-                    ClusterWorldFiles.Relative(relative);
+                    // The rule the scanner pinned it with: a ':' is a valid Linux name, and a Wine-style "C:" folder
+                    // in the DS install deferred every collection for weeks under the archive rule (SE-2423).
+                    try { ClusterDeploymentFiles.ValidateRelative(relative); }
+                    catch (InvalidDataException error)
+                    { throw new InvalidDataException($"Dependency snapshot {hash} lists an invalid path: {relative}", error); }
                     string file = Path.Combine(path, "payload", relative);
                     if (ClusterContentStore.ReferenceCount(file) == 1)
                         await content.AdoptAsync(file, new(pin.Sha256, pin.Bytes, pin.Executable), token);
@@ -151,6 +155,36 @@ public sealed class ClusterDependencyService
     {
         string hash = cluster.DependencyManifestSha256 ?? throw new InvalidDataException("No previous dependency snapshot is selected.");
         await VerifyAsync(cluster, hash, token);
+        return Sources(hash);
+    }
+
+    // A scheduled runtime change starts from the deployed plugins, never an operator's
+    // unrelated dependency directories. Profile staging then exports for the new runtime.
+    internal void UseInstalledRuntime(Dictionary<string, string> sources)
+    {
+        var installed = _sources();
+        foreach (var key in new[] { "DedicatedServer/DedicatedServer64", "DedicatedServer/Content", "Magnetar" })
+            sources[key] = installed[key];
+    }
+
+    /// <summary>SE-2429: the snapshot the active deployment runs, verified against the package it was frozen for. The
+    /// selection may have moved to another release since, so the selected package does not describe it.</summary>
+    internal async Task<Dictionary<string, string>> RunningSourcesAsync(ClusterDeploymentProvenance running,
+        CancellationToken token)
+    {
+        string hash = running.DependencyManifestSha256;
+        ValidateHash(hash);
+        using (await ClusterStorageActivity.BeginAsync(token))
+        {
+            await _gate.WaitAsync(token);
+            try { await VerifyAsyncCore(running.PackageSelection, hash, token); }
+            finally { _gate.Release(); }
+        }
+        return Sources(hash);
+    }
+
+    private Dictionary<string, string> Sources(string hash)
+    {
         string payload = Path.Combine(_directory, hash, "payload");
         return new()
         {
@@ -208,16 +242,28 @@ public sealed class ClusterDependencyService
 
     // Read once per active revision, then retain the observations independently of
     // candidate selection. A selected snapshot alone is not evidence of deployment.
-    internal async Task<ClusterPluginPin[]> ReadActivePluginPinsAsync(ClusterDefinition cluster, CancellationToken token)
+    internal Task<ClusterPluginPin[]> ReadActivePluginPinsAsync(ClusterDefinition cluster, CancellationToken token)
+    {
+        if (cluster.ActiveDeployment?.Provenance is { } active)
+        {
+            cluster = cluster.Clone();
+            cluster.Preparation = active.Preparation;
+            cluster.PackageSelection = active.PackageSelection;
+            cluster.DependencyManifestSha256 = active.DependencyManifestSha256;
+        }
+        return ReadPluginPinsAsync(cluster, cluster.ActiveDeployment?.Revision, token);
+    }
+
+    internal async Task<ClusterPluginPin[]> ReadPluginPinsAsync(ClusterDefinition cluster, string? revision, CancellationToken token)
     {
         using var storage = await ClusterStorageActivity.BeginAsync(token);
         var preparation = cluster.Preparation
-            ?? throw new InvalidDataException("Active deployment has no retained preparation provenance.");
-        if (cluster.ActiveDeployment is null || DeploymentRevision(preparation) != cluster.ActiveDeployment.Revision)
-            throw new InvalidDataException("Retained preparation belongs to another deployment. Active plugin pins are unknown.");
+            ?? throw new InvalidDataException("Deployment has no retained preparation provenance.");
+        if (DeploymentRevision(preparation) != revision)
+            throw new InvalidDataException("Retained preparation belongs to another deployment. Plugin pins are unknown.");
         var inputs = await GetDeploymentInputsAsync(cluster, token, refuseGameVersionMismatch: false);
         if (Hash(JsonSerializer.SerializeToUtf8Bytes(inputs, JsonOptions)) != preparation.InputsSha256)
-            throw new InvalidDataException("Selected dependencies belong to another deployment. Active plugin pins are unknown.");
+            throw new InvalidDataException("Selected dependencies belong to another deployment. Plugin pins are unknown.");
         var pins = new List<ClusterPluginPin>();
         foreach (var (path, file) in inputs.Files.OrderBy(x => x.Key, StringComparer.Ordinal))
         {

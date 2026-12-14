@@ -298,6 +298,8 @@ Quasar updates the managed DS with SteamCMD (`+login anonymous +app_update 29874
 - when you press **Check Dedicated Server**, which always runs `app_update 298740 validate`.
 - before guided cluster setup and server-to-cluster conversion copy the DS into the cluster's dependency snapshot, by the same launch mode. Cluster nodes run from that copy, so a game update reaches a cluster only through a new setup or update. Here a failed update stops the setup with "Updating the Dedicated Server failed: …" instead of copying the old build. Resume once SteamCMD works, or set the mode to `Skip` to use the installed build on purpose.
 
+SteamCMD never updates the install under a running server. While another managed server is running or starting, Quasar postpones the update and uses the installed build; the Dedicated Server row on the Updates page shows "Dedicated Server update postponed while <servers> run from this install." The update then happens at the next server start with no other server running, or when you press **Check Dedicated Server** once they are stopped. Cluster setup uses the installed build in that case. Servers that use another DS folder are counted too, so they also postpone it.
+
 The launch mode applies only to the managed DS install. A server whose executable path points at its own `DedicatedServer64`, or a `QUASAR_DS64_PATH` override, uses that folder. Quasar does not restart running servers when the DS changes. Each server picks up the new build at its next start.
 
 ## Cluster Hosts and Docker

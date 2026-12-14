@@ -107,6 +107,8 @@ public sealed class QuasarConfigProfileTests
     [InlineData("GridStorageMinutesPerKm", "economy", "0.004", "0.0125")]
     [InlineData("GridStorageCombatCooldown", "economy", "60", "0")]
     [InlineData("GridStorageMaxDistance", "economy", "0", "10000000000")]
+    [InlineData("StartInRespawnScreen", "survival", "false", "true")]
+    [InlineData("EnableAutorespawn", "survival", "true", "false")]
     public async Task WorldOptionsKeepGameDefaultsAndRoundTripExplicitValues(
         string elementName, string category, string gameDefault, string overrideValue)
     {

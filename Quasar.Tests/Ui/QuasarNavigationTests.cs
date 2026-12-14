@@ -75,11 +75,12 @@ public sealed class QuasarNavigationTests
     }
 
     [Theory]
-    [InlineData("ArrowLeft", "three")]
-    [InlineData("Home", "one")]
-    public void TabsWrapAndJumpToTheStart(string key, string expected)
+    [InlineData("ArrowLeft", "one", "three")]
+    [InlineData("Home", "three", "one")]
+    public void TabsWrapAndJumpToTheStart(string key, string start, string expected)
     {
-        var active = "one";
+        // Home starts on the last tab, so reaching the first one is a real move and not the starting state.
+        var active = start;
         using var context = new QuasarBunitContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         var changed = EventCallback.Factory.Create<string?>(this, next => active = next);
@@ -136,7 +137,7 @@ public sealed class QuasarNavigationTests
 
         Assert.True(cut.Find("details").HasAttribute("open"));
 
-        cut.Find("summary").Click();
+        cut.Find("summary").TriggerEvent("onquasardisclosuretoggle", EventArgs.Empty);
 
         Assert.False(open);
         Assert.False(cut.Find("details").HasAttribute("open"));
@@ -152,7 +153,7 @@ public sealed class QuasarNavigationTests
             .Add(p => p.ChildContent, builder =>
             {
                 builder.OpenComponent<QuasarMenuItem>(0);
-                builder.AddContent(1, "Edit");
+                builder.AddAttribute(1, nameof(QuasarMenuItem.ChildContent), (RenderFragment)(inner => inner.AddContent(0, "Edit")));
                 builder.CloseComponent();
             }));
 
@@ -177,6 +178,7 @@ public sealed class QuasarNavigationTests
         Assert.Equal("menuitem", item.GetAttribute("role"));
         Assert.Equal("-1", item.GetAttribute("tabindex"));
         Assert.Equal(popover.Id, item.GetAttribute("popovertarget"));
+        Assert.Equal("Edit", item.TextContent.Trim());
     }
 
     [Fact]
@@ -207,9 +209,10 @@ public sealed class QuasarNavigationTests
         using var first = context.Render<QuasarMenu>(parameters => parameters.Add(p => p.Label, "One"));
         using var second = context.Render<QuasarMenu>(parameters => parameters.Add(p => p.Label, "Two"));
 
-        Assert.NotEqual(first.Find("[popover]").Id, second.Find("[popover]").Id);
+        Assert.NotEqual(first.Find("[popover]").Id, second.Find("[popover]").Id, StringComparer.Ordinal);
         Assert.NotEqual(
             first.Find("button[aria-haspopup=menu]").GetAttribute("style"),
-            second.Find("button[aria-haspopup=menu]").GetAttribute("style"));
+            second.Find("button[aria-haspopup=menu]").GetAttribute("style"),
+            StringComparer.Ordinal);
     }
 }

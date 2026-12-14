@@ -35,7 +35,7 @@
                     @if (!entry.Exists) { <p class="quasar-notice quasar-notice-warning">This source no longer exists. Its listing will be omitted from publication.</p> }
                     <label class="quasar-check"><input name="publish" type="checkbox" @bind="entry.Enabled" disabled="@(!entry.Exists && !entry.Enabled)" />Publish this server</label>
                     <label class="quasar-field"><span>Public server name</span><input name="public-name" @bind="entry.Name" @bind:event="oninput" maxlength="128" /></label>
-                    <label class="quasar-field"><span>Public hostname or IP address</span><input name="public-host" @bind="entry.PublicHost" @bind:event="oninput" required="@entry.Enabled" /><small>For example, play.example.org. Enter only the hostname or IP, without a URL scheme or port.</small></label>
+                    <label class="quasar-field"><span>Public hostname or IP address</span><input name="public-host" @bind="entry.PublicHost" @bind:event="oninput" required="@entry.Enabled" /><small>For example, play.example.org, without a URL scheme. If you paste host:port, Quasar moves the port into the game port field when you save.</small></label>
                     <label class="quasar-field"><span>Public game port</span><input name="public-port" type="number" @bind="entry.PublicPort" min="1" max="65535" required /><small>Use the port exposed to players; for a cluster, use its Steam gateway port.</small></label>
                 </div></section>
             }

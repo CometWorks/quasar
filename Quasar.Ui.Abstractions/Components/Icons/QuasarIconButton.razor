@@ -15,7 +15,7 @@ else if (Href is not null)
 else
 {
     <button @attributes="ButtonAttributes" type="button" class="quasar-icon-button @Class" title="@Named(Label)" aria-label="@AriaLabel"
-            aria-expanded="@(Expanded is { } expanded ? (expanded ? "true" : "false") : null)" popovertarget="@PopoverTarget" popovertargetaction="@PopoverAction" disabled="@Disabled" @onclick="@(Disabled || !OnClick.HasDelegate ? default : GuardedClick)"><QuasarIcon Icon="@Icon" TrustedMarkup="@TrustedMarkup" />@if (ShowLabel) { <span>@(Text ?? Label)</span> }</button>
+            aria-expanded="@(Expanded is { } expanded ? (expanded ? "true" : "false") : null)" popovertarget="@PopoverTarget" popovertargetaction="@PopoverAction" data-quasar-popover-trigger="@(PopoverTarget is null ? null : "true")" disabled="@Disabled" @onclick="@(Disabled || !OnClick.HasDelegate ? default : GuardedClick)"><QuasarIcon Icon="@Icon" TrustedMarkup="@TrustedMarkup" />@if (ShowLabel) { <span>@(Text ?? Label)</span> }</button>
 }
 
 @code {
@@ -103,7 +103,7 @@ else
 
     // The extra attributes of a link: without an address, so one passed there cannot replace the checked Href or give a
     // disabled link something to follow, and without the names the link draws itself.
-    private static readonly string[] LinkOwned = ["class", "title", "aria-label", "target", "rel"];
+    private static readonly string[] LinkOwned = ["class", "title", "aria-label", "target", "rel", "aria-disabled"];
 
     private IReadOnlyDictionary<string, object>? LinkAttributes =>
         QuasarAttributes.WithoutHref(QuasarAttributes.WithoutNames(AdditionalAttributes, LinkOwned));
@@ -117,7 +117,7 @@ else
     // The extra attributes of a button: without the names the button draws itself. popovertarget and its action stay
     // available as extras when the button is used to open a popover; ClosePopover draws them only when it closes one.
     private static readonly string[] ButtonOwned =
-        ["type", "class", "title", "aria-label", "aria-expanded", "disabled"];
+        ["type", "class", "title", "aria-label", "aria-expanded", "aria-disabled", "disabled"];
 
     private IReadOnlyDictionary<string, object>? ButtonAttributes =>
         QuasarAttributes.WithoutNames(AdditionalAttributes, ButtonOwned);

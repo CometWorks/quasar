@@ -365,6 +365,48 @@ public sealed class ControlPlaneViewerTests : IDisposable
     }
 
     [Fact]
+    public async Task SavingOneServersDiscordSettingsLeavesTheOtherServersAsSaved()
+    {
+        await using var context = Context(editor: true, browser: true);
+        using var options = new DiscordOptionsCatalog(
+            NullLogger<DiscordOptionsCatalog>.Instance,
+            new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider());
+        await options.SaveAsync(new() { Enabled = true, GuildId = 12345, Mode = DiscordBotMode.OwnBot });
+        using var managed = new DiscordManagedConnection(options, NullLogger<DiscordManagedConnection>.Instance);
+        context.Services.AddSingleton(managed);
+        context.Services.AddSingleton(options);
+        using var deathMessages = new DeathMessagesCatalog(NullLogger<DeathMessagesCatalog>.Instance);
+        context.Services.AddSingleton(deathMessages);
+        context.Services.AddSingleton(new ClusterCatalog(NullLogger<ClusterCatalog>.Instance, new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Quasar:ClusterCatalogPath"] = Path.Combine(_root, "clusters") }).Build()));
+        var servers = Registered<DedicatedServerCatalog>(context);
+        foreach (var name in new[] { "alpha", "recorder" })
+            await servers.UpsertAsync(new DedicatedServerDefinition { UniqueName = name, WorldSaveName = "World" });
+        var registry = Registered<AgentRegistry>(context);
+        var supervisor = new DedicatedServerSupervisor(servers, registry, null!, null!, null!, new(), null!, NullLogger<DedicatedServerSupervisor>.Instance);
+        context.Services.AddSingleton(supervisor);
+        var bridge = new DiscordClusterBridge(Registered<ClusterCatalog>(context), null!, null!, registry, null!, NullLogger<DiscordClusterBridge>.Instance);
+        context.Services.AddSingleton(new DiscordBotService(options, registry, supervisor, null!, null!, null!, null!, null!, null!, null!, NullLogger<DiscordBotService>.Instance, bridge));
+        var page = context.Render<Quasar.Client.Components.DiscordView>();
+
+        // Both panels open, a log channel typed into each, only alpha's Save pressed.
+        foreach (var name in new[] { "alpha", "recorder" })
+            await page.FindAll("summary").Single(s => s.TextContent.Trim() == name).TriggerEventAsync("onquasardisclosuretoggle", EventArgs.Empty);
+        page.WaitForAssertion(() => Assert.Equal(2, page.FindAll("button").Count(b => b.TextContent.Trim() == "Save settings")));
+        var logFields = page.FindComponents<QuasarNumberField<ulong?>>().Where(f => f.Instance.Label == "Log channel ID").ToArray();
+        Assert.Equal(2, logFields.Length);
+        await logFields[0].Find("input").ChangeAsync("111");
+        await logFields[1].Find("input").ChangeAsync("222");
+        await page.FindAll("button").Where(b => b.TextContent.Trim() == "Save settings").First().ClickAsync();
+
+        var saved = options.GetOptions().Servers.ToDictionary(s => s.UniqueName);
+        Assert.Equal(111UL, saved["alpha"].LogChannelId);
+        Assert.Null(saved.GetValueOrDefault("recorder")?.LogChannelId);
+        // The unsaved edit stays on screen.
+        Assert.Contains(page.FindComponents<QuasarNumberField<ulong?>>(), f => f.Instance.Label == "Log channel ID" && f.Instance.Value == 222UL);
+    }
+
+    [Fact]
     public async Task ViewerCanRefreshChatButCannotSendCommandsEvenAfterAnEditorSessionIsDemoted()
     {
         await using var context = Context(editor: true, browser: true);

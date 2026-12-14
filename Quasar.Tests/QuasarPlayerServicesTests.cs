@@ -128,10 +128,9 @@ public sealed class QuasarPlayerServicesTests : IDisposable
         var authorization = provider.GetRequiredService<PrivatePlayerAuthorization>();
         Uri? sent = null;
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            authorization.AuthorizeAsync(42, "Guild", 123, "Alpha", url => { sent = url; return Task.CompletedTask; }, deadline.Token));
+        var answer = await authorization.AuthorizeAsync(42, "Guild", 123, "Alpha", (url, _) => { sent = url; return Task.CompletedTask; }, deadline.Token);
         Assert.Equal(new Uri("https://auth.se-servers.net/link?request=" + SharedLinkService.RequestId), sent);
-        Assert.Contains("membership", failure.Message);
+        Assert.Contains("Alpha: Discord membership could not be verified", answer);
         var links = provider.GetRequiredService<QuasarPlayerLinks>();
         var link = Assert.Single(links.GetLinks());
         Assert.Equal(Pilot, link.SteamId);
@@ -140,6 +139,81 @@ public sealed class QuasarPlayerServicesTests : IDisposable
         Assert.False(catalog.IsAuthorized("server:alpha", link.AuthenticationId!));
         await authorization.UnlinkAsync(42, 123, deadline.Token);
         Assert.Empty(links.GetLinks());
+    }
+
+    [Fact]
+    public async Task DiscordAuthorizationCoversEveryServerBoundToTheGuildWithoutBeingNamed()
+    {
+        var requests = new List<JsonElement>();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
+        services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
+        services.AddSingleton<DiscordOptionsCatalog>();
+        services.AddSingleton<DedicatedServerCatalog>();
+        services.AddSingleton<ClusterCatalog>();
+        services.AddSingleton<QuasarPlayerLinks>();
+        services.AddPlayerAuthentication();
+        // No live Discord connection: membership is unknown, so no server is skipped before the browser step.
+        services.AddSingleton(sp => new DiscordBotService(sp.GetRequiredService<DiscordOptionsCatalog>(), _registry,
+            null!, null!, null!, null!, null!, null!, null!, null!, NullLogger<DiscordBotService>.Instance, null!));
+        services.AddHttpClient(nameof(SharedAccountVerification))
+            .ConfigurePrimaryHttpMessageHandler(() => new SharedLinkService(requests));
+        using var provider = services.BuildServiceProvider();
+        var servers = provider.GetRequiredService<DedicatedServerCatalog>();
+        foreach (var (unique, display) in new[] { ("alpha", "Alpha"), ("beta", "Beta"), ("gamma", "Gamma"), ("delta", "Delta") })
+            await servers.UpsertAsync(new Quasar.Models.DedicatedServerDefinition { UniqueName = unique, DisplayName = display, WorldSaveName = "world" });
+        await provider.GetRequiredService<DiscordOptionsCatalog>().SaveAsync(new() { Enabled = true, GuildId = 42, BotToken = "fixture-token" });
+        var catalog = provider.GetRequiredService<PlayerAccessCatalog>();
+        await catalog.SaveSettingsAsync(new()
+        {
+            Policies =
+            [
+                new() { Target = "server:alpha", Enabled = true, GuildId = 42, Instructions = "Be nice." },
+                new() { Target = "server:beta", Enabled = true, GuildId = 42, Instructions = "No griefing." },
+                // Another Discord server's policy and a disabled one are not this guild's to authorize.
+                new() { Target = "server:gamma", Enabled = true, GuildId = 77 },
+                new() { Target = "server:delta", Enabled = false, GuildId = 42 },
+            ],
+        });
+        var authorization = provider.GetRequiredService<PrivatePlayerAuthorization>();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+        IReadOnlyList<string>? listed = null;
+        Task Send(Uri url, IReadOnlyList<string> names) { listed = names; return Task.CompletedTask; }
+
+        var answer = await authorization.AuthorizeAsync(42, "Guild", 123, null, Send, deadline.Token);
+        Assert.Equal(["Alpha", "Beta"], listed);
+        var request = Assert.Single(requests);
+        Assert.Equal("Guild · Alpha and Beta", request.GetProperty("destination").GetString());
+        Assert.Equal("Alpha:\nBe nice.\n\nBeta:\nNo griefing.", request.GetProperty("instructions").GetString());
+        Assert.Contains("- Alpha: Discord membership could not be verified", answer);
+        Assert.Contains("- Beta: Discord membership could not be verified", answer);
+        var link = Assert.Single(provider.GetRequiredService<QuasarPlayerLinks>().GetLinks());
+
+        // A server the player already authorized is not asked again.
+        var alpha = catalog.GetSettings().Policies.Single(p => p.Target == "server:alpha");
+        await catalog.AuthorizeAsync(alpha, link.AuthenticationId!, deadline.Token);
+        answer = await authorization.AuthorizeAsync(42, "Guild", 123, "", Send, deadline.Token);
+        Assert.Equal(["Beta"], listed);
+        Assert.Equal("Guild · Beta", requests[^1].GetProperty("destination").GetString());
+        Assert.Equal("No griefing.", requests[^1].GetProperty("instructions").GetString());
+        Assert.StartsWith("You are already authorized for Alpha.", answer);
+
+        // With every server authorized there is nothing to verify.
+        var beta = catalog.GetSettings().Policies.Single(p => p.Target == "server:beta");
+        await catalog.AuthorizeAsync(beta, link.AuthenticationId!, deadline.Token);
+        listed = null;
+        Assert.Equal("You are already authorized for Alpha and Beta.",
+            await authorization.AuthorizeAsync(42, "Guild", 123, null, Send, deadline.Token));
+        Assert.Null(listed);
+        Assert.Equal(2, requests.Count);
+
+        // The server option still narrows the request, but only to this guild's servers.
+        Assert.Equal("You are already authorized for Beta.", await authorization.AuthorizeAsync(42, "Guild", 123, "beta", Send, deadline.Token));
+        Assert.Equal("Player authorization is not enabled for that server or cluster.",
+            await authorization.AuthorizeAsync(42, "Guild", 123, "Gamma", Send, deadline.Token));
+        Assert.Equal(new[] { ("Alpha", "server:alpha"), ("Beta", "server:beta") }, authorization.Suggest(42, "").ToArray());
+        Assert.Empty(authorization.Suggest(77, ""));
     }
 
     [Fact]
@@ -184,6 +258,25 @@ public sealed class QuasarPlayerServicesTests : IDisposable
         var link = Assert.Single(provider.GetRequiredService<QuasarPlayerLinks>().GetLinks());
         Assert.Equal(Pilot, link.SteamId);
         Assert.False(provider.GetRequiredService<PlayerAccessCatalog>().IsAuthorized("server:alpha", link.AuthenticationId!));
+
+        // Linked now: !authorize answers at once instead of sending the player through the browser again.
+        sent = null;
+        var again = await authorization.AuthorizeFromGameAsync("server:alpha", Pilot, Send, deadline.Token);
+        Assert.Null(sent);
+        Assert.Contains("already linked, but access was not granted: Discord membership could not be verified", again);
+    }
+
+    [Fact]
+    public void GameAuthorizeSignsInOnlyWhenThatCanHelp()
+    {
+        PlayerAccessDecision Decision(bool allowed, string reason) => new(new() { SteamId = 1, Allowed = allowed }, reason);
+        Assert.Equal("You are already authorized for this server.", PrivatePlayerAuthorization.LinkedAnswer(Decision(true, "Authorized"), true));
+        Assert.Equal("You are already authorized for this server.", PrivatePlayerAuthorization.LinkedAnswer(Decision(true, "Explicit Steam allowlist"), false));
+        Assert.Null(PrivatePlayerAuthorization.LinkedAnswer(Decision(false, "Link Steam and Discord to authorize access."), false));
+        // Linked but not yet through this server's instructions: the browser shows them.
+        Assert.Null(PrivatePlayerAuthorization.LinkedAnswer(Decision(false, PlayerAccessService.NotAuthorizedReason), true));
+        Assert.Equal("Your accounts are already linked, but access was not granted: Your Discord account needs the \"VIP\" role. Then type !authorize again.",
+            PrivatePlayerAuthorization.LinkedAnswer(Decision(false, "Your Discord account needs the \"VIP\" role."), true));
     }
 
     [Fact]
@@ -198,20 +291,26 @@ public sealed class QuasarPlayerServicesTests : IDisposable
         Assert.False(Quasar.Agent.SteamOverlay.IsAllowed(null!));
     }
 
-    private sealed class SharedLinkService : HttpMessageHandler
+    /// <param name="started">When given, receives the body of each verification request.</param>
+    private sealed class SharedLinkService(List<JsonElement>? started = null) : HttpMessageHandler
     {
         internal static readonly string RequestId = new('a', 43);
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             Assert.Equal(HttpMethod.Post, request.Method);
+            if (started is not null && request.RequestUri!.AbsolutePath == "/link/requests")
+            {
+                var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token)).RootElement.Clone();
+                lock (started) started.Add(body);
+            }
             var response = request.RequestUri!.AbsoluteUri switch
             {
                 "https://auth.se-servers.net/link/requests" => JsonContent.Create(new { requestId = RequestId }),
                 "https://auth.se-servers.net/link/redeem" => JsonContent.Create(new { steamId = Pilot, discordId = "123" }),
                 _ => throw new InvalidOperationException("Unexpected request to " + request.RequestUri)
             };
-            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = response });
+            return new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = response };
         }
     }
 

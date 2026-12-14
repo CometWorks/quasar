@@ -7,7 +7,7 @@ using HostContract = Quasar.Host.Contract.V1;
 namespace Quasar.Services;
 
 public sealed class ClusterDeploymentService(ClusterCatalog catalog, ClusterHostClient hosts, ClusterOperationStore operations,
-    QuasarConfigProfileCatalog? profiles = null, ILogger<ClusterDeploymentService>? logger = null)
+    QuasarConfigProfileCatalog? profiles = null, ILogger<ClusterDeploymentService>? logger = null, ClusterRegionService? regions = null)
 {
     public Task ForgetAsync(string clusterId, string confirmation, CancellationToken token = default) =>
         catalog.WithLifecycleAsync(clusterId, async cluster =>
@@ -41,6 +41,9 @@ public sealed class ClusterDeploymentService(ClusterCatalog catalog, ClusterHost
                         clusterId, gateway.Goal, gateway.Observed);
                     await StopFencedAsync(cluster, token);
                 }
+                // SE-2198: region relays stop with the cluster; a leftover one is stopped here, and must be.
+                if (regions is not null && await regions.EnsureRelaysAsync(cluster, false, token) is { Length: > 0 } relayProblems)
+                    throw new InvalidOperationException(string.Join(" ", relayProblems));
                 foreach (var host in active.Hosts)
                 {
                     var target = cluster.Clone();
@@ -50,9 +53,9 @@ public sealed class ClusterDeploymentService(ClusterCatalog catalog, ClusterHost
                     if (status.HostId != host.HostId
                         || host.Deployment.Gateway is not null && (!status.GatewayStopFencing
                             || status.Gateways?.Count(g => g.ClusterId == clusterId) != 1)
-                        || status.Gateways?.Any(g => g.ClusterId == clusterId
-                        && (g.Goal != HostContract.GatewayGoal.Off || g.Observed != HostContract.GatewayObservedState.Missing)) == true)
-                        throw new InvalidOperationException("Every Host must report the cluster Gateway stopped with goal Off before deletion.");
+                        || (status.Gateways ?? []).Concat(status.Relays ?? []).Concat(status.Storages ?? []).Any(g => g.ClusterId == clusterId
+                        && (g.Goal != HostContract.GatewayGoal.Off || g.Observed != HostContract.GatewayObservedState.Missing)))
+                        throw new InvalidOperationException("Every Host must report the cluster Gateway, region relays and storage service stopped with goal Off before deletion.");
                     // Offline activation preview checks node and Gateway process identities under
                     // the Host execution gate, without changing the deployment or its data.
                     var preview = (await hosts.PreviewDeploymentAsync(target, new(clusterId,
@@ -101,12 +104,19 @@ public sealed class ClusterDeploymentService(ClusterCatalog catalog, ClusterHost
                     cluster => ActivateCoreAsync(cluster, request, cancellation, progress: progress), cancellation)), token);
 
     public Task<ClusterOperation> PrepareAsync(string clusterId, ClusterPreparationRequest request, string key,
-        string actor, CancellationToken token, IProgress<string>? progress = null) => operations.ExecuteAsync(clusterId, "cluster.deployment.prepare", key, actor,
+        string actor, CancellationToken token, IProgress<string>? progress = null) =>
+        PrepareAsync(clusterId, request, key, actor, token, progress, scheduled: null);
+
+    // Scheduled maintenance builds on a private copy. Publish it only with the accepted update, so
+    // a failed download, host check or interrupted job never leaves a half-selected release.
+    internal Task<ClusterOperation> PrepareAsync(string clusterId, ClusterPreparationRequest request, string key,
+        string actor, CancellationToken token, IProgress<string>? progress, ClusterDefinition? scheduled) =>
+        operations.ExecuteAsync(clusterId, "cluster.deployment.prepare", key, actor,
             request, async cancellation =>
             {
                 OperationStageProgress.Report(progress, 1, 3, "Checking the deployment specification…");
                 using var storage = await Quasar.ClusterDeployment.ClusterStorageActivity.BeginAsync(cancellation);
-                var cluster = catalog.GetCluster(clusterId) ?? throw new KeyNotFoundException(clusterId);
+                var cluster = scheduled ?? catalog.GetCluster(clusterId) ?? throw new KeyNotFoundException(clusterId);
                 using var spec = JsonDocument.Parse(request.SpecificationJson);
                 if (spec.RootElement.GetProperty("clusterId").GetString() != clusterId)
                     throw new InvalidDataException("Specification identifies a different cluster.");
@@ -137,7 +147,15 @@ public sealed class ClusterDeploymentService(ClusterCatalog catalog, ClusterHost
                 }
                 var deployment = new ClusterDeploymentRequest(cluster.ActiveDeployment?.Revision, revision!, activations.ToArray());
                 OperationStageProgress.Report(progress, 3, 3, "Recording the prepared deployment…");
-                await catalog.RecordPreparationAsync(cluster, request, deployment, cancellation);
+                if (scheduled is null)
+                    await catalog.RecordPreparationAsync(cluster, request, deployment, cancellation);
+                else
+                {
+                    if (deployment.Revision != ClusterDependencyService.DeploymentRevision(request))
+                        throw new InvalidDataException("Hosts prepared a different revision than the scheduled update.");
+                    scheduled.Preparation = request;
+                    scheduled.PreparedDeployment = deployment;
+                }
                 return new Admin.AdminEnvelope<ClusterDeploymentRequest>(Admin.AdminProtocol.Version, DateTimeOffset.UtcNow, deployment);
             }, token);
 
@@ -201,6 +219,7 @@ public sealed class ClusterDeploymentService(ClusterCatalog catalog, ClusterHost
                     ? new(pid, launched)
                     : null,
         };
+        await catalog.ForgetKeptStopAsync(clusterId, ct);
         var stopped = (await hosts.ApplyGatewayAsync(cluster, off, ct)).Data;
         if (
             stopped.Observed != HostContract.GatewayObservedState.Missing
@@ -209,6 +228,8 @@ public sealed class ClusterDeploymentService(ClusterCatalog catalog, ClusterHost
             || !ClusterReconciler.MatchesSpec(stopped, off)
         )
             throw new InvalidOperationException("Gateway stop has not been verified.");
+        if (regions is not null && await regions.EnsureRelaysAsync(cluster, false, ct) is { Length: > 0 } relayProblems)
+            throw new InvalidOperationException(string.Join(" ", relayProblems));
         // With Gateway stopped, no fresh executor lease can spawn anything. Recheck every
         // Host under its execution gate, including any action already in flight above.
         foreach (var host in cluster.ActiveDeployment.Hosts)
@@ -243,11 +264,21 @@ public sealed class ClusterDeploymentService(ClusterCatalog catalog, ClusterHost
                 // Explicit operator authorization to restart only the recorded Gateway generation.
                 // Registry replays its WAL and retains any drain or shutdown in progress.
                 OperationStageProgress.Report(progress, 2, 2, "Recovering the recorded Gateway…");
+                await catalog.ForgetKeptStopAsync(clusterId, cancellation);
                 var result = await hosts.ApplyGatewayAsync(cluster,
                     cluster.Gateway with { Goal = HostContract.GatewayGoal.On, StopFence = null }, cancellation);
                 return new Admin.AdminEnvelope<HostContract.GatewayStatus>(Admin.AdminProtocol.Version,
                     DateTimeOffset.UtcNow, result.Data);
             }, cancellation), token);
+
+    /// <summary>SE-2370: the Host shows the stopped Gateway that the clean-Down evidence names: goal Off, no process, the
+    /// spec's generation and bundle, and the evidence's completed stop fence (none for an activation that never ran).</summary>
+    internal static bool HostShowsProvenStop(ClusterDefinition cluster, HostContract.GatewayStatus gateway) =>
+        gateway is { Goal: HostContract.GatewayGoal.Off, Observed: HostContract.GatewayObservedState.Missing, Failure: null }
+        && cluster.Gateway is not null && ClusterReconciler.MatchesSpec(gateway, cluster.Gateway)
+        && (gateway.CompletedStopFence is null
+            ? cluster.HasActivationProof()
+            : cluster.HasCleanShutdownProof() && cluster.ShutdownProof!.StopFence == gateway.CompletedStopFence);
 
     internal async Task<ClusterActiveRevision> ActivateCoreAsync(ClusterDefinition cluster,
         ClusterDeploymentRequest request, CancellationToken token, bool restore = false, bool dryRun = false, bool preflight = false, bool update = false,
@@ -295,25 +326,43 @@ public sealed class ClusterDeploymentService(ClusterCatalog catalog, ClusterHost
         if (!preflight && !restore && !(update && dirtyShutdown) && cluster.Gateway is not null && !cluster.IsProvenStopped())
             throw new InvalidOperationException("Existing deployments require matching clean-Down or activation proof before activation.");
         var hostIds = request.Hosts.Select(h => h.HostId).Order(StringComparer.Ordinal).ToArray();
-        if (cluster.ActiveDeployment is { } previous
+        // SE-2631: an update (and the revert of one) may add or remove host machines; the stopped-fleet update stopped
+        // every node first, and a removed host is detached once the cluster serves on the new inventory.
+        if (!update && cluster.ActiveDeployment is { } previous
             && !previous.Hosts.Select(h => h.HostId).Order(StringComparer.Ordinal).SequenceEqual(hostIds))
             throw new InvalidOperationException("Host inventory changes require explicit migration before deployment activation.");
         string requestHash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(request)));
         if (!supersede && cluster.PendingDeploymentHash is { } pending && pending != requestHash)
             throw new InvalidOperationException("Resume the interrupted deployment with its original request before activating another revision.");
+        // SE-2370: the evidence is written before the fenced stop. A Gateway that died in between passes the Host's
+        // process check until its Host respawns it, and that respawn then refuses the activation for good. A first
+        // activation pass also needs the Gateway's Host to show the stop the evidence names.
+        bool hostStopNeeded = !preflight && !restore && !(update && dirtyShutdown) && cluster.Gateway is not null
+            && cluster.PendingDeploymentHash is null;
         var previews = new List<(ClusterHostActivation Host, ClusterDefinition Target, HostContract.HostActiveDeployment Preview)>();
         foreach (var host in request.Hosts)
         {
             var target = cluster.Clone();
             target.HostCommandUrl = host.CommandUrl.TrimEnd('/');
             target.HostCommandTokenEnvironmentVariable = host.TokenEnvironmentVariable;
-            if ((await hosts.GetStatusAsync(target, token)).Data.HostId != host.HostId)
+            var status = (await hosts.GetStatusAsync(target, token)).Data;
+            if (status.HostId != host.HostId)
                 throw new InvalidDataException("Host endpoint identifies a different host.");
+            if (hostStopNeeded && status.Gateways?.FirstOrDefault(g => g.ClusterId == cluster.UniqueName) is { } gateway
+                && !HostShowsProvenStop(cluster, gateway))
+                throw new InvalidOperationException($"Host {host.HostId} does not show the Gateway stopped as the clean-Down "
+                    + "evidence recorded it; wait for the cluster to finish stopping.");
             OperationStageProgress.Report(progress, 1, 3, $"Checking deployment on host {host.HostId} ({previews.Count + 1} of {hostIds.Length})…");
             var preview = (await hosts.PreviewDeploymentAsync(target, host.Activation, token, online: preflight)).Data;
             ValidateResult(preview, host, request, hostIds);
             previews.Add((host, target, preview));
         }
+        // SE-2631: a host the update drops is no longer previewed with the others, so check that it runs nothing of the
+        // cluster, as a delete does. A node launched there before the stop would otherwise outlive the activation and
+        // keep the bundle attached (QuasarCluster model, RegionLeaveStray).
+        if (!preflight && cluster.ActiveDeployment is { } activeNow
+            && activeNow.Hosts.Where(h => request.Hosts.All(r => r.HostId != h.HostId)).ToArray() is { Length: > 0 } leaving)
+            await RequireLeftHostsStoppedAsync(cluster, activeNow, leaving, token);
         if (previews.Count(p => p.Preview.Gateway is not null) != 1)
             throw new InvalidDataException("Deployment must have exactly one Gateway host.");
         if (cluster.ActiveDeployment is { } prior && prior.Hosts.Single(h => h.Deployment.Gateway is not null).HostId
@@ -340,8 +389,93 @@ public sealed class ClusterDeploymentService(ClusterCatalog catalog, ClusterHost
             ActivePackageVersion(cluster, request)) { Provenance = provenance };
         OperationStageProgress.Report(progress, 3, 3, "Recording the active deployment…");
         await catalog.RecordActiveDeploymentAsync(cluster, active, token);
+        if (previews.Count > 1) await CopyModStorageAsync(cluster, previews.Select(p => p.Target).ToArray(), token);
         return active;
     }
+
+    /// <summary>
+    /// SE-2648: a node takes the World Authority's mod Storage before it starts (#1281), but only a Host that holds the
+    /// World Authority has it. While the cluster is stopped for the activation, its copy goes to every other Host, so
+    /// a region host's nodes start with the same world Storage files: the template's, the staged mod configuration
+    /// and what the mods wrote on the World Authority. A copy that fails leaves the Host's previous one (none on a new
+    /// host, where the nodes start from the world seed) and is logged; the next activation copies again.
+    /// </summary>
+    private async Task CopyModStorageAsync(ClusterDefinition cluster, ClusterDefinition[] targets, CancellationToken token)
+    {
+        string work = Path.Combine(Path.GetTempPath(), "quasar-mod-storage-" + Guid.NewGuid().ToString("N") + ".tar");
+        try
+        {
+            string? hash = null;
+            ClusterDefinition? source = null;
+            foreach (var target in targets)
+                if ((hash = await hosts.DownloadModStorageAsync(target, work, token)) is not null) { source = target; break; }
+            if (hash is null) return; // No World Authority has run yet: every node starts from the world seed.
+            foreach (var target in targets.Where(t => !ReferenceEquals(t, source)))
+                await hosts.UploadModStorageAsync(target, work, hash, token);
+            logger?.LogInformation("Cluster {Cluster}: copied the World Authority's mod Storage {Hash} to {Hosts} other Host(s).",
+                cluster.UniqueName, hash[..12], targets.Length - 1);
+        }
+        catch (Exception error) when (error is ClusterHostException or HttpRequestException or IOException
+            or InvalidDataException or InvalidOperationException && !token.IsCancellationRequested)
+        {
+            logger?.LogWarning(error, "Cluster {Cluster}: the World Authority's mod Storage did not reach every Host; nodes on a "
+                + "Host without it start with its previous copy or the world seed.", cluster.UniqueName);
+        }
+        finally { File.Delete(work); }
+    }
+
+    private async Task RequireLeftHostsStoppedAsync(ClusterDefinition cluster, ClusterActiveRevision current,
+        ClusterHostRevision[] leaving, CancellationToken token)
+    {
+        foreach (var host in leaving)
+        {
+            var target = cluster.Clone();
+            target.HostCommandUrl = host.CommandUrl.TrimEnd('/');
+            target.HostCommandTokenEnvironmentVariable = host.TokenEnvironmentVariable;
+            var status = (await hosts.GetStatusAsync(target, token)).Data;
+            if (status.HostId != host.HostId
+                || (status.Gateways ?? []).Concat(status.Relays ?? []).Concat(status.Storages ?? []).Any(g => g.ClusterId == cluster.UniqueName
+                    && (g.Goal != HostContract.GatewayGoal.Off || g.Observed != HostContract.GatewayObservedState.Missing)))
+                throw new InvalidOperationException($"Host {host.HostId} leaves the cluster but still runs its relay or Gateway; wait for it to stop.");
+            // The offline preview of its own bundle checks that no node of the cluster runs there, under the Host's gate.
+            var preview = (await hosts.PreviewDeploymentAsync(target, new(cluster.UniqueName, host.Deployment.BundleManifestSha256,
+                host.Deployment.Attachment.BundleManifestPath!, host.Deployment.BundleManifestSha256, host.Deployment.Attachment.GatewayUrl,
+                host.Deployment.Attachment.TokenEnvironmentVariable), token)).Data;
+            if (preview.ClusterId != cluster.UniqueName || preview.BundleManifestSha256 != host.Deployment.BundleManifestSha256)
+                throw new InvalidOperationException($"Host {host.HostId} changed its deployment while it was leaving the cluster.");
+        }
+    }
+
+    /// <summary>SE-2631: detaches the cluster from host machines an inventory change left, once it settled. A Host that
+    /// misses it keeps the stopped bundle attached until the operator detaches it by hand, which the warning names.</summary>
+    internal async Task DetachLeftHostsAsync(ClusterDefinition cluster,
+        IEnumerable<(string HostId, string CommandUrl, string TokenEnvironmentVariable, string BundleManifestSha256)> left,
+        CancellationToken token)
+    {
+        foreach (var host in left)
+        {
+            var target = cluster.Clone();
+            target.HostCommandUrl = host.CommandUrl.TrimEnd('/');
+            target.HostCommandTokenEnvironmentVariable = host.TokenEnvironmentVariable;
+            try
+            {
+                var result = (await hosts.DetachClusterAsync(target, host.BundleManifestSha256, token)).Data;
+                logger?.LogInformation("Host {Host} left cluster {Cluster}: detached {Detached}", host.HostId, cluster.UniqueName,
+                    string.Join(", ", result.Detached));
+            }
+            catch (Exception exception) when (exception is ClusterHostException or InvalidDataException or JsonException or HttpRequestException)
+            {
+                logger?.LogWarning("Host {Host} left cluster {Cluster} but did not detach it ({Error}); run 'Quasar.Host cluster detach "
+                    + "--url URL --token-env ENV --cluster {Cluster} --sha256 {Sha256}' there", host.HostId, cluster.UniqueName,
+                    exception.Message, cluster.UniqueName, host.BundleManifestSha256);
+            }
+        }
+    }
+
+    /// <summary>The hosts of <paramref name="previous"/> that <paramref name="next"/> no longer has.</summary>
+    internal static IEnumerable<(string, string, string, string)> LeftHosts(ClusterActiveRevision previous, ClusterDeploymentRequest next) =>
+        previous.Hosts.Where(h => next.Hosts.All(n => n.HostId != h.HostId))
+            .Select(h => (h.HostId, h.CommandUrl, h.TokenEnvironmentVariable, h.Deployment.BundleManifestSha256));
 
     internal static void EnsurePreparedProfileCurrent(ClusterPreparedProfile? prepared, string revision,
         QuasarConfigProfile? selected)

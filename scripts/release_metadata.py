@@ -45,7 +45,11 @@ def main():
         ], text=True).splitlines()
     pr_base_version = None
     if event == "pull_request":
-        props = subprocess.check_output(["git", "show", os.environ["PR_BASE_SHA"] + ":Directory.Build.props"])
+        base_sha = os.environ["PR_BASE_SHA"]
+        # A stacked PR's base branch can move in the same push, leaving base.sha outside the shallow checkout.
+        if subprocess.run(["git", "cat-file", "-e", base_sha + "^{commit}"], stderr=subprocess.DEVNULL).returncode:
+            subprocess.check_call(["git", "fetch", "--quiet", "--depth=1", "origin", base_sha])
+        props = subprocess.check_output(["git", "show", base_sha + ":Directory.Build.props"])
         pr_base_version = ET.fromstring(props).findtext("./PropertyGroup/Version", "").strip()
     version, tag, draft = release_plan(base, event, os.environ["GITHUB_RUN_NUMBER"], os.getenv("PR_NUMBER"), tags, pr_base_version)
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:

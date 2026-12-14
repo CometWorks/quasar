@@ -60,7 +60,9 @@ public sealed class ServerListSettingsTests : IDisposable
     [InlineData("0.0.0.0")]
     [InlineData("127.0.0.1")]
     [InlineData("https://play.example.org")]
-    [InlineData("play.example.org:27016")]
+    [InlineData("play.example.org:")]
+    [InlineData("play.example.org:99999")]
+    [InlineData("play.example.org/join")]
     public async Task InvalidEnabledAddressCannotReplaceSavedSettings(string host)
     {
         var catalog = Catalog();
@@ -68,6 +70,32 @@ public sealed class ServerListSettingsTests : IDisposable
         var entry = Entry(); entry.PublicHost = host;
         await Assert.ThrowsAsync<InvalidDataException>(() => catalog.SaveAsync(new() { Enabled = true, Listings = [entry] }, 1));
         Assert.Equal("play.example.org", Assert.Single(Catalog().GetSnapshot().Options.Listings).PublicHost);
+    }
+
+    [Theory]
+    [InlineData("162.19.94.160:27100", "162.19.94.160", 27100)]
+    [InlineData(" play.example.org:27100 ", "play.example.org", 27100)]
+    [InlineData("[2001:db8::1]:27100", "2001:db8::1", 27100)]
+    [InlineData("2001:db8::1", "2001:db8::1", 27016)]
+    [InlineData("play.example.org", "play.example.org", 27016)]
+    public async Task JoinAddressPortMovesIntoPortField(string host, string savedHost, int savedPort)
+    {
+        var catalog = Catalog();
+        var entry = Entry(); entry.PublicHost = host;
+        await catalog.SaveAsync(new() { Enabled = true, Listings = [entry] }, 0);
+        var saved = Assert.Single(Catalog().GetSnapshot().Options.Listings);
+        Assert.Equal((savedHost, savedPort), (saved.PublicHost, saved.PublicPort));
+    }
+
+    [Fact]
+    public async Task RefusalNamesTheInvalidField()
+    {
+        var entry = Entry(); entry.PublicHost = "https://play.example.org";
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() => Catalog().SaveAsync(new() { Enabled = true, Listings = [entry] }, 0));
+        Assert.Contains("public hostname or IP address", error.Message);
+        entry.PublicHost = "play.example.org"; entry.PublicPort = 0;
+        error = await Assert.ThrowsAsync<InvalidDataException>(() => Catalog().SaveAsync(new() { Enabled = true, Listings = [entry] }, 0));
+        Assert.Contains("public game port", error.Message);
     }
 
     [Fact]

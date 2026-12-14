@@ -57,6 +57,6 @@ public sealed class ClusterContentPanelTests
     private static async Task SetOpenAsync(IRenderedComponent<ClusterContentPanel> panel, bool open)
     {
         if (IsOpen(panel) != open)
-            await panel.Find(".quasar-disclosure-summary").ClickAsync();
+            await panel.Find(".quasar-disclosure-summary").TriggerEventAsync("onquasardisclosuretoggle", EventArgs.Empty);
     }
 }

@@ -195,6 +195,7 @@ public static class QuasarConfigMetadata
         SessionBool("EnableResearch", "EnableResearch", "survival", "Enable Research", 270),
         SessionBool("EnableGoodBotHints", "EnableGoodBotHints", "survival", "Enable Good Bot Hints", 280),
         SessionBool("EnableAutorespawn", "EnableAutorespawn", "survival", "Enable Auto-Respawn", 170),
+        SessionBool("StartInRespawnScreen", "StartInRespawnScreen", "survival", "Start In Respawn Screen", 171),
 
         SessionBool("EnableRemoteBlockRemoval", "EnableRemoteBlockRemoval", "combat", "Enable Remote Block Removal", 10),
         SessionBool("EnableCopyPaste", "EnableCopyPaste", "combat", "Enable Copy Paste", 20),

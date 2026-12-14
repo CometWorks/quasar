@@ -1,0 +1,365 @@
+@namespace Quasar.Ui.Components
+@implements IAsyncDisposable
+@inject IJSRuntime Js
+@inject IServiceProvider QuasarServices
+
+@* The extra attributes come first, so the trigger's own attributes win over an extra with the same name. *@
+<button @attributes="TriggerAttributes"
+        type="button"
+        id="@TriggerId"
+        class="quasar-popover-trigger @TriggerClass"
+        popovertarget="@PopoverId"
+        data-quasar-popover-trigger
+        aria-haspopup="dialog"
+        aria-expanded="@(_open ? "true" : "false")"
+        aria-controls="@PopoverId"
+        aria-label="@(string.IsNullOrWhiteSpace(TriggerLabel) && TriggerContent is null ? Label : TriggerLabel)"
+        aria-describedby="@TriggerDescribedBy"
+        aria-invalid="@(TriggerInvalid ? "true" : null)"
+        disabled="@Disabled"
+        style="@TriggerStyle">
+    @TriggerContent
+</button>
+
+<div id="@PopoverId"
+     popover
+     class="quasar-popover @(MatchTriggerWidth ? "is-anchor-width" : null) @Class"
+     role="dialog"
+     aria-label="@(string.IsNullOrWhiteSpace(Label) ? null : Label)"
+     data-quasar-popover
+     hidden="@(Disabled || _closeUnconfirmed)"
+     style="@PanelStyle">
+    @ChildContent
+</div>
+
+@code {
+    private readonly string _id = Guid.NewGuid().ToString("n");
+    private QuasarWarnings? _warnings;
+
+    // Reports mistakes in the page's parameters or data to the host's log, once per mistake; created on the first one.
+    private QuasarWarnings Warnings => _warnings ??= new QuasarWarnings(QuasarServices, GetType());
+    private QuasarOpenObserver? _observer;
+    private bool _parametersSeen;
+    private bool _lastOpenParameter;
+    private bool _lastDisabled;
+    private bool _open;
+    private bool _syncPending;
+    private bool _closedWhileDisabled;
+    // Set when Disabled turns the popover off and cleared after the script says the panel is closed (or a requested open
+    // succeeded), or when the script is unavailable and the panel must not stay locked. Without a confirmed close the
+    // panel stays hidden, so a native :popover-open left from the disabled period cannot reappear when Disabled is cleared.
+    private bool _closeUnconfirmed;
+    private bool _lastObserve;
+    private bool _disposed;
+
+    /// <summary>The side of the trigger on which the panel opens. Defaults to below.</summary>
+    [Parameter] public QuasarPlacement Placement { get; set; }
+
+    /// <summary>Which edge of the trigger the panel lines up with. Defaults to the start edge.</summary>
+    [Parameter] public QuasarAlign Align { get; set; }
+
+    /// <summary>Accessible name of the panel.</summary>
+    [Parameter, EditorRequired] public string Label { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Accessible name of the trigger button. Leave it empty when the trigger
+    /// content already has a visible name, so the visible text is not replaced.
+    /// </summary>
+    [Parameter] public string? TriggerLabel { get; set; }
+
+    /// <summary>Content of the trigger button.</summary>
+    [Parameter] public RenderFragment? TriggerContent { get; set; }
+
+    /// <summary>Content of the panel. It is a normal subtree, so it can hold any control.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>Explicit id of the trigger, so a label can point at it.</summary>
+    [Parameter] public string? TriggerId { get; set; }
+
+    /// <summary>
+    /// Whether the panel is open. Use <c language="text">@bind-Open</c> to follow the browser's own closing (Escape,
+    /// a click outside) and to open or close the panel from code. The page script tells the component about a change only
+    /// when <see cref="OpenChanged"/> has a handler, so a panel nobody observes costs nothing.
+    /// </summary>
+    [Parameter] public bool Open { get; set; }
+
+    /// <summary>Raised when the panel opens or closes, whatever caused it.</summary>
+    [Parameter] public EventCallback<bool> OpenChanged { get; set; }
+
+    /// <summary>
+    /// Disables the trigger. While <c language="text">quasar-ui.js</c> is loaded a disabled popover stays closed:
+    /// <see cref="Open"/> does not open it, turning <see cref="Disabled"/> on closes an open panel, and a script's request
+    /// to show the panel is refused by the page script. Without the script the panel is hidden by its markup while disabled;
+    /// re-enabling clears that hidden state, and a panel the browser still holds open may show again, because the component
+    /// cannot close it. A warning is written. When <see cref="Open"/> asks for a panel that stays closed, or the panel was
+    /// open when it was disabled, <see cref="OpenChanged"/> is raised with <see langword="false"/>, so a bound page follows.
+    /// </summary>
+    [Parameter] public bool Disabled { get; set; }
+
+    /// <summary>Makes the panel at least as wide as the trigger, as a select does.</summary>
+    [Parameter] public bool MatchTriggerWidth { get; set; }
+
+    /// <summary>Space-separated ids that describe the trigger, such as a field's hint.</summary>
+    [Parameter] public string? TriggerDescribedBy { get; set; }
+
+    /// <summary>Marks the trigger as invalid for assistive technology.</summary>
+    [Parameter] public bool TriggerInvalid { get; set; }
+
+    /// <summary>Additional class applied to the trigger.</summary>
+    [Parameter] public string? TriggerClass { get; set; }
+
+    /// <summary>Additional class applied to the panel.</summary>
+    [Parameter] public string? Class { get; set; }
+
+    /// <summary>Additional attributes forwarded to the trigger button.</summary>
+    [Parameter(CaptureUnmatchedValues = true)]
+    public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+
+    // A style passed in AdditionalAttributes would replace this one and un-anchor the panel, so it is
+    // folded into it instead. Both are worked out when the attributes change, not on every render (the panel draws again
+    // each time it opens or closes). Blazor passes a new dictionary on every parameter set, so they are compared by content.
+    private IReadOnlyDictionary<string, object>? TriggerAttributes { get; set; }
+
+    private string TriggerStyle { get; set; } = string.Empty;
+
+    private IReadOnlyDictionary<string, object>? _attributesSeen;
+
+    private void SplitTriggerAttributes()
+    {
+        if (TriggerStyle.Length > 0 && QuasarAttributes.Same(AdditionalAttributes, _attributesSeen))
+            return;
+
+        _attributesSeen = QuasarAttributes.Snapshot(AdditionalAttributes);
+        string? extraStyle = null;
+        Dictionary<string, object>? rest = null;
+        if (AdditionalAttributes is not null)
+        {
+            rest = new Dictionary<string, object>(AdditionalAttributes.Count, StringComparer.Ordinal);
+            foreach (var (key, value) in AdditionalAttributes)
+            {
+                if (string.Equals(key, "style", StringComparison.OrdinalIgnoreCase))
+                    extraStyle = value?.ToString();
+                else
+                    rest[key] = value;
+            }
+        }
+
+        TriggerAttributes = QuasarAttributes.Safe(rest);
+        TriggerStyle = !string.IsNullOrWhiteSpace(extraStyle)
+            ? $"{extraStyle};anchor-name:{AnchorName}"
+            : $"anchor-name:{AnchorName}";
+    }
+
+    // Built when the placement or the alignment changes, not on every render.
+    private string? _panelStyle;
+    private QuasarPlacement _panelPlacement;
+    private QuasarAlign _panelAlign;
+
+    private string PanelStyle
+    {
+        get
+        {
+            if (_panelStyle is null || _panelPlacement != Placement || _panelAlign != Align)
+            {
+                _panelPlacement = Placement;
+                _panelAlign = Align;
+                _panelStyle = "position-anchor:" + AnchorName + QuasarPlacementCss.Style(Placement, Align);
+            }
+
+            return _panelStyle;
+        }
+    }
+
+    private string? _popoverId;
+    private string? _anchorName;
+
+    private string PopoverId => _popoverId ??= $"quasar-popover-{_id}";
+
+    private string AnchorName => _anchorName ??= $"--quasar-popover-{_id}";
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        if (string.IsNullOrWhiteSpace(Label))
+        {
+            Warnings.Once("label",
+                "Quasar QuasarPopover: Label is blank. It is the accessible name of the panel, so screen readers cannot name it.");
+        }
+
+        SplitTriggerAttributes();
+
+        // Whether the script is needed changed, so a failed attempt to start it is worth another try.
+        var observe = OpenChanged.HasDelegate;
+        if (observe != _lastObserve)
+        {
+            _lastObserve = observe;
+            _observer?.ResetFailure();
+        }
+
+        if (!_parametersSeen || Open != _lastOpenParameter || Disabled != _lastDisabled)
+        {
+            var disabledTurnedOn = _parametersSeen && Disabled && !_lastDisabled;
+            var disabledTurnedOff = _parametersSeen && !Disabled && _lastDisabled;
+            _parametersSeen = true;
+            _lastOpenParameter = Open;
+            _lastDisabled = Disabled;
+
+            // A disabled popover is never open, whatever Open says: it is not asked to open, and one that is open when it
+            // is disabled is closed.
+            var wanted = Open && !Disabled;
+            var wasOpen = _open;
+            if (wanted != _open)
+            {
+                _open = wanted;
+                _syncPending = true;
+            }
+
+            // The user can have opened the panel with the trigger while nobody listened, so the component does not know it
+            // is open: when it is disabled, the browser is asked to close it either way.
+            if (disabledTurnedOn)
+            {
+                _syncPending = true;
+                _closeUnconfirmed = true;
+            }
+
+            // Re-enabling asks the script to close any panel the browser still holds open from the disabled period.
+            if (disabledTurnedOff)
+                _syncPending = true;
+
+            // The page asked for it open, or saw it open: it hears that the panel is closed.
+            if (Disabled && (Open || wasOpen))
+                _closedWhileDisabled = true;
+        }
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // Listen before opening from code, so the open that follows is seen.
+        var observe = OpenChanged.HasDelegate;
+        if (observe != (_observer?.IsObserving ?? false))
+        {
+            if (observe)
+            {
+                _observer ??= new QuasarOpenObserver(Js, PopoverId, ToggledAsync);
+
+                // Opened before the script started listening: no report of that open will come, so catch up with it.
+                if (await _observer.ObserveAsync() && !_open && !_disposed)
+                    await InvokeAsync(() => ToggledAsync(true));
+
+                // Without the script the page never hears of the browser's own opening and closing, and says nothing about it.
+                if (_observer.HasFailed)
+                {
+                    Warnings.Once("observe",
+                        "Quasar QuasarPopover: the page script could not start listening to the panel, so OpenChanged is never raised and the browser's own opening and closing is not reported.");
+                }
+            }
+            else if (_observer is not null)
+            {
+                await _observer.StopAsync();
+            }
+        }
+
+        if (_syncPending)
+        {
+            _syncPending = false;
+            _observer ??= new QuasarOpenObserver(Js, PopoverId, ToggledAsync);
+            var wanted = _open;
+
+            // The browser can refuse to open a popover from code (not connected yet, the document is hidden). Say so
+            // instead of leaving the page believing it is open.
+            var actual = await _observer.SetOpenAsync(wanted);
+            if (actual is { } state && state != wanted && !_disposed)
+                await ToggledAsync(state);
+            if (actual is not null && _closeUnconfirmed && !_disposed && (!actual.Value || wanted))
+            {
+                _closeUnconfirmed = false;
+                StateHasChanged();
+            }
+            else if (actual is null && !_disposed)
+            {
+                // No script: a close cannot run, and a code-driven open did not happen. Keep the page's state honest and
+                // release the hidden state, so the panel is not locked out for the rest of the component's life; the log
+                // says why.
+                var wasUnconfirmed = _closeUnconfirmed;
+                _closeUnconfirmed = false;
+                Warnings.Once("script",
+                    "Quasar QuasarPopover: the page script is unavailable, so a code-driven open or close could not take effect.");
+                if (wanted)
+                {
+                    _open = false;
+                    await RaiseClosedAsync();
+                    StateHasChanged();
+                }
+                else if (wasUnconfirmed && !Disabled)
+                {
+                    StateHasChanged();
+                }
+            }
+        }
+
+        // Closed because it is disabled (or never opened for the same reason): the page is told, as it is when the browser
+        // refuses an open. A handler that throws would otherwise fail inside this render.
+        if (_closedWhileDisabled)
+        {
+            _closedWhileDisabled = false;
+            if (!_disposed && Disabled && !_open)
+                await RaiseClosedAsync();
+        }
+    }
+
+    private async Task RaiseClosedAsync()
+    {
+        try
+        {
+            await OpenChanged.InvokeAsync(false);
+        }
+        catch (Exception ex)
+        {
+            await DispatchExceptionAsync(ex);
+        }
+    }
+
+    private Task ToggledAsync(bool open) => InvokeAsync(async () =>
+    {
+        if (_disposed)
+            return;
+
+        // A disabled popover is not opened for the page. A report that it opened is either forged or a click that reached the
+        // trigger before its disabled state did; either way it is not passed on, and a panel the browser did open is closed
+        // again so the page and the screen agree. (A disabled popover is never open here: turning Disabled on closes it.)
+        if (open && Disabled)
+        {
+            if (_observer is not null)
+                await _observer.SetOpenAsync(false);
+
+            return;
+        }
+
+        // An open that this component asked for has already been recorded; only a change the browser made is news.
+        var changed = open != _open;
+        _open = open;
+        if (changed)
+        {
+            // A handler that throws would otherwise fail inside the script's call and be lost.
+            try
+            {
+                await OpenChanged.InvokeAsync(open);
+            }
+            catch (Exception ex)
+            {
+                await DispatchExceptionAsync(ex);
+            }
+        }
+
+        StateHasChanged();
+    });
+
+    /// <inheritdoc />
+    public async ValueTask DisposeAsync()
+    {
+        _disposed = true;
+        if (_observer is not null)
+            await _observer.DisposeAsync();
+    }
+}

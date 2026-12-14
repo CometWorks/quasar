@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Quasar.Models;
+using Quasar.Plugin.Abstractions.Notifications;
 using Quasar.Plugin.Abstractions.Operations;
 using Quasar.Services.Auth;
 using Quasar.Services.Restart;
@@ -24,6 +25,7 @@ public static class QuasarRestartScheduleOperations
 
     public static void AddQuasarRestartScheduleOperations(this IServiceCollection services)
     {
+        services.AddSingleton<IQuasarNoticeSource, RestartBackupNotices>();
         const string plugin = QuasarCoreOperations.PluginId;
         var read = new QuasarOperationMetadata { Effect = QuasarOperationEffect.Read };
         services.AddQuasarOperation<RestartScheduleRequest, RestartScheduleView>(
@@ -89,6 +91,19 @@ public static class QuasarRestartScheduleOperations
                 ).Normalize();
                 if (schedule.Validate() is { } problem)
                     throw new QuasarOperationException(400, problem);
+                if (
+                    schedule.Enabled
+                    && (schedule.AutoUpdate || schedule.BackupBeforeStart)
+                    && !(
+                        await caller
+                            .Services.GetRequiredService<IAuthorizationService>()
+                            .AuthorizeAsync(caller.User, null, QuasarPolicyNames.CanEditConfigs)
+                    ).Succeeded
+                )
+                    throw new QuasarOperationException(
+                        403,
+                        "Restart backups and automatic updates require configuration editing permission."
+                    );
                 caller.Undo!.Server = name;
                 caller
                     .Services.GetRequiredService<RestartScheduleStore>()
@@ -99,7 +114,7 @@ public static class QuasarRestartScheduleOperations
             {
                 Reversal = QuasarReversal.NothingToReverse,
                 Description =
-                    "Saves the daily restart schedule of a cluster (standalone servers are refused): on/off, time and IANA time zone, reminder minutes, message templates ({in}, {back}, {backIn}), earliest start time, network check targets (gateway, host, host:port) and the startup time to assume before one is measured. A run in progress picks up the change; turning the schedule off calls it off.",
+                    "Saves the daily restart schedule of a cluster (standalone servers are refused): on/off, autoUpdate (default true), backupBeforeStart (default false) with backupTimeoutMinutes (default 60, then the backup counts as failed). Both options require configuration editing when enabled. Other settings include stop time and IANA time zone, reminder minutes, message templates ({in}, {back}, {backIn}), earliest start time, network check targets (gateway, host, host:port) and the startup time to assume before one is measured. A run in progress picks up the change; turning the schedule off calls it off.",
             }
         );
     }

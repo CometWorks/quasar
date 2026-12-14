@@ -103,7 +103,6 @@ public sealed class HostGatewayControlHealthTests : IDisposable
             CancellationToken.None
         );
         actualizer.EnsureStopped(spec.ClusterId);
-        control.Stop();
         Assert.True(_probes > 0, "the Host probed the Gateway control");
         Assert.Equal(0, _probesWithoutToken);
     }

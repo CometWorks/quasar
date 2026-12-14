@@ -603,6 +603,13 @@ EOF
         install -d -m 0755 "$scope_dir"
     fi
     unit_metadata="$(systemd_value "$metadata_path")"
+    # SE-2302: Quasar's temp folder and .NET's single-file extraction, on disk. /tmp can be tmpfs, and world
+    # imports, restores and cluster prepares stage gigabytes there.
+    local temporary
+    for temporary in "$INSTALL_DIR/tmp" "$INSTALL_DIR/.net"; do
+        install -d -m 0700 "$temporary"
+        if [[ "$INSTALL_MODE" == "system" ]]; then chown "$RUN_USER:$RUN_GROUP" "$temporary"; fi
+    done
     local user_flag=()
     if [[ "$INSTALL_MODE" == "user" ]]; then user_flag=(--user-service); fi
     "$INSTALL_DIR/Updater/Quasar.Updater" configure --install-dir "$INSTALL_DIR" --data-dir "$INSTALL_DIR" \
@@ -636,6 +643,8 @@ TimeoutStopSec=120
 Environment="QUASAR_INSTALL_DIR=$unit_install"
 Environment="QUASAR_HOST_STOP_UNIT=$scope_dir/$CLUSTERS_UNIT"
 Environment="QUASAR_CONSOLE_LOGGING=true"
+$([[ "$INSTALL_DIR" == *%* ]] && echo "# TMPDIR stays the default: .NET crashes at startup on a '%' in it" || echo "Environment=\"TMPDIR=$unit_install/tmp\"")
+Environment="DOTNET_BUNDLE_EXTRACT_BASE_DIR=$unit_install/.net"
 StandardOutput=journal
 StandardError=journal
 
@@ -661,7 +670,23 @@ TimeoutStopSec=120
 WantedBy=$([[ "$INSTALL_MODE" == "system" ]] && echo multi-user.target || echo default.target)
 EOF
     write_clusters_unit "$scope_dir/$CLUSTERS_UNIT" "$([[ "$INSTALL_MODE" == "system" ]] && echo multi-user.target || echo default.target)" "$main_account"
+    write_needrestart_override
     if [[ "$INSTALL_MODE" == "system" ]]; then systemctl daemon-reload; else systemctl --user daemon-reload; fi
+}
+
+# needrestart (Debian, Ubuntu) restarts services after library upgrades, and unattended-upgrades
+# runs it daily. It restarted Quasar several times within seconds, each stop arriving mid-startup,
+# until systemd's start limit left Quasar down. Keep Quasar's units out of it; restart Quasar in a
+# maintenance window instead. The clusters run on in the Host either way (KillMode=process).
+write_needrestart_override() {
+    [[ "$INSTALL_MODE" == "system" && -d /etc/needrestart ]] || return 0
+    local path="/etc/needrestart/conf.d/50-quasar-$SERVICE_NAME.conf"
+    echo "Writing $path..."
+    install -d -m 0755 /etc/needrestart/conf.d
+    cat > "$path" <<EOF
+# Written by the Quasar installer: needrestart lists these units but does not restart them.
+\$nrconf{override_rc}{qr(^\Q$SERVICE_NAME\E(-updater|-clusters)?\.service\$)} = 0;
+EOF
 }
 
 # Quasar runs the local Host executor itself, and a Quasar stop or restart leaves its running

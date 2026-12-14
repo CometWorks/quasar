@@ -14,7 +14,7 @@ by hand.
 | --- | --- |
 | [QuasarLifecycle](QuasarLifecycle/README.md) | One dedicated server: goal, reconcile, process, agent connection, the maintenance slot with world backup and restore, automatic restarts, the operator, Quasar stopping and starting |
 | [QuasarUpdate](QuasarUpdate/README.md) | Quasar's own update against an online cluster backup and the lock between them (SE-1351, SE-2040); a cluster's daily restart against the backup and a Quasar restart (SE-2377) |
-| [QuasarCluster](QuasarCluster/README.md) | Quasar and a managed cluster: reconciler, Host executor, shutdown journal, clean-Down evidence, activation and update, a region host that can be unreachable |
+| [QuasarCluster](QuasarCluster/README.md) | Quasar and a managed cluster: reconciler, Host executor, shutdown journal, clean-Down evidence, activation and update, a region host that can be unreachable and can join or leave through an update (SE-2631) |
 
 
 ## Running

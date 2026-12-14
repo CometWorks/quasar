@@ -110,7 +110,9 @@ public sealed class ClusterSetupReadinessTests : IDisposable
             var status = new HostContract.HostStatus(broken && fault == "executor" ? "" : "exec-" + id,
                 broken && fault == "identity" ? "wrong" : id,
                 [new("demo", "http://10.1.0.1:28016", !(broken && fault == "configuration"), Hash, "/runs/" + id)], [],
-                GatewayStopFencing: !(broken && fault == "capability"), SteamClientLibrary: !(broken && fault == "steam"));
+                GatewayStopFencing: !(broken && fault == "capability"), SteamClientLibrary: !(broken && fault == "steam"),
+                // SE-2296: a current Host executor can run the shared storage service of a deployment with several Hosts.
+                Storages: []);
             var response = new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent(JsonSerializer.Serialize(new HostContract.HostEnvelope<HostContract.HostStatus>(

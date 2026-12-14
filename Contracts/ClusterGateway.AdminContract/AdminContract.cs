@@ -39,6 +39,8 @@ public static class AdminProtocol
         "GET /admin/v1/roll",
         "POST /admin/v1/roll",
         "POST /admin/v1/roll/abort",
+        "POST /admin/v1/roll/rollback",
+        "POST /admin/v1/roll/confirm",
         "GET /admin/v1/client-diagnostics",
         "GET /admin/v1/config",
         "PUT /admin/v1/config",
@@ -148,6 +150,15 @@ public sealed record CloseNodeRequest(double? ForceAfterSeconds = null);
 public sealed record KillNodeRequest(string Node, long Epoch);
 
 public sealed record WorldAuthorityMoveRequest(double? ForceAfterSeconds = null);
+
+/// <summary>
+/// SE-2096: hand the World Authority to the warm standby. <c>Standby</c> names the expected standby node (any
+/// when null). The Gateway freezes the global commands for at most <c>MaxFreezeSeconds</c> (default 30, at most 40).
+/// </summary>
+public sealed record WorldAuthoritySwapRequest(
+    string? Standby = null,
+    double? MaxFreezeSeconds = null
+);
 
 /// <summary>SE-2104: replace the Gateway process by another build with a short global freeze (cluster
 /// Docs/Gateway/GatewaySwap.md). <c>Revision</c>: the deployment revision of the bundle the next Gateway starts from;

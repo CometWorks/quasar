@@ -1,9 +1,21 @@
 @namespace Quasar.Ui.Components
+@implements IDisposable
 
-<details class="quasar-disclosure @Class" open="@_open" @attributes="AdditionalAttributes">
+@* A click on the summary is handled by the host script, not here, so that text in the summary can be selected by dragging
+   and controls in it keep their own action. The script cancels the browser's toggle for a click on the summary's plain
+   content and raises quasardisclosuretoggle, which toggles the component's state. The browser can also open or close a
+   details element itself (find in page opens the one that holds the match): the script compares the element with
+   data-quasar-open and raises quasardisclosureopen or quasardisclosureclose, so the component follows. The events
+   are raised on the summary, which is not inside any other disclosure's summary, so a disclosure in another one's body does
+   not pass them on to it. *@
+<details @attributes="QuasarAttributes.Safe(AdditionalAttributes)"
+         class="quasar-disclosure @Class"
+         open="@_open"
+         data-quasar-open="@(_open ? "true" : "false")">
     <summary class="quasar-disclosure-summary"
-             @onclick="ToggleAsync"
-             @onclick:preventDefault="true">
+             onquasardisclosuretoggle="@BrowserToggled"
+             onquasardisclosureopen="@BrowserOpened"
+             onquasardisclosureclose="@BrowserClosed">
         @if (SummaryContent is not null)
         {
             @SummaryContent
@@ -14,11 +26,16 @@
         }
     </summary>
 
-    <div class="quasar-disclosure-body">@ChildContent</div>
+    @* Only the disclosures placed straight in an accordion are its members. A disclosure in this body is not one of them:
+       opening it would close this one, its own parent. A QuasarAccordion inside the body cascades itself again. *@
+    <CascadingValue TValue="QuasarAccordion" Value="null" IsFixed="true">
+        <div class="quasar-disclosure-body">@ChildContent</div>
+    </CascadingValue>
 </details>
 
 @code {
     private bool _open;
+    private bool _openedByParent;
     private bool _initialized;
     private bool _lastOpen;
 
@@ -47,22 +64,68 @@
     /// <inheritdoc />
     protected override void OnParametersSet()
     {
+        _openedByParent = false;
         if (!_initialized)
         {
             _open = Open;
             _initialized = true;
+            _openedByParent = _open;
         }
         else if (Open != _lastOpen)
         {
             _open = Open;
+            _openedByParent = _open;
         }
 
         _lastOpen = Open;
     }
 
-    private async Task ToggleAsync()
+    /// <summary>
+    /// The accordion this disclosure belongs to, when it is placed straight inside one. A disclosure inside another
+    /// disclosure's body does not belong to the outer accordion.
+    /// </summary>
+    [CascadingParameter] public QuasarAccordion? Group { get; set; }
+
+    /// <inheritdoc />
+    protected override void OnInitialized() => Group?.Add(this);
+
+    /// <inheritdoc />
+    protected override Task OnParametersSetAsync() =>
+        _openedByParent && Group is not null ? Group.OpenedAsync(this) : Task.CompletedTask;
+
+    /// <inheritdoc />
+    public void Dispose() => Group?.Remove(this);
+
+    internal async Task CloseAsync()
     {
-        _open = !_open;
+        if (!_open)
+            return;
+
+        _open = false;
+        await OpenChanged.InvokeAsync(false);
+        StateHasChanged();
+    }
+
+    private EventCallback? _browserToggled;
+    private EventCallback? _browserOpened;
+    private EventCallback? _browserClosed;
+
+    // Made once, on first use, so a render does not allocate new handlers.
+    private EventCallback BrowserToggled => _browserToggled ??= EventCallback.Factory.Create(this, () => SetOpenAsync(!_open));
+
+    private EventCallback BrowserOpened => _browserOpened ??= EventCallback.Factory.Create(this, () => SetOpenAsync(true));
+
+    private EventCallback BrowserClosed => _browserClosed ??= EventCallback.Factory.Create(this, () => SetOpenAsync(false));
+
+    // The script's toggle request and the browser's own toggle end here. A state the component already has changes nothing.
+    private async Task SetOpenAsync(bool open)
+    {
+        if (_open == open)
+            return;
+
+        _open = open;
         await OpenChanged.InvokeAsync(_open);
+        if (_open && Group is not null)
+            await Group.OpenedAsync(this);
     }
 }

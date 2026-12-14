@@ -91,7 +91,8 @@ public sealed class DiscordLogRelayService
             if (string.IsNullOrWhiteSpace(delta))
                 return;
 
-            await discord.SendLogAsync(serverOptions.LogChannelId!.Value, delta, $"{serverOptions.UniqueName}-log.txt", cancellationToken);
+            await discord.SendLogAsync(serverOptions.LogChannelId!.Value, delta, $"{serverOptions.UniqueName}-log.txt", cancellationToken,
+                source: serverOptions.UniqueName);
         }
         catch (OperationCanceledException)
         {
@@ -115,7 +116,8 @@ public sealed class DiscordLogRelayService
             var start = previous == null ? 0 : Array.IndexOf(entries, previous) + 1;
             var delta = string.Join("\n", entries.Skip(start).Select(e =>
                 $"[{settings.UniqueName}/{agent.ClusterNodeId}/{agent.ClusterEpoch}] {e.TimestampUtc:O} {e.Level} {e.Plugin}: {e.Message} {e.Exception}"));
-            await discord.SendLogAsync(channelId, delta, $"{settings.UniqueName}-{agent.ClusterNodeId}-log.txt", token);
+            await discord.SendLogAsync(channelId, delta, $"{settings.UniqueName}-{agent.ClusterNodeId}-log.txt", token,
+                source: $"{_clusters.NameOf(settings)} node {agent.ClusterNodeId}");
             if (entries.Length > 0) lock (_sync) _clusterCursors[agent.TelemetryKey] = entries[^1];
         }
     }
@@ -144,7 +146,7 @@ public sealed class DiscordLogRelayService
         }
     }
 
-    private async Task<string> ReadDeltaAsync(string uniqueName, string filePath, CancellationToken cancellationToken)
+    internal async Task<string> ReadDeltaAsync(string uniqueName, string filePath, CancellationToken cancellationToken)
     {
         if (!File.Exists(filePath))
             return string.Empty;
@@ -155,10 +157,14 @@ public sealed class DiscordLogRelayService
             if (!_offsets.TryGetValue(uniqueName, out var state) ||
                 !string.Equals(state.FilePath, filePath, StringComparison.OrdinalIgnoreCase))
             {
+                // The cursor lives only in memory. The first time after a Quasar start, start at the end of the
+                // log: it was written before this start, possibly by a server stopped long ago, and posting it from
+                // the top would repost a whole old log after every restart. A newer log (the server started again)
+                // is new and is sent from its first line.
                 state = new LogCursorState
                 {
                     FilePath = filePath,
-                    Offset = 0,
+                    Offset = state is null ? new FileInfo(filePath).Length : 0,
                 };
                 _offsets[uniqueName] = state;
             }

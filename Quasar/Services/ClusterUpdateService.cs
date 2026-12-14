@@ -23,6 +23,43 @@ public sealed class ClusterUpdateService(ClusterCatalog catalog, ClusterDeployme
                     }, ct));
             }, token);
 
+    // The caller holds the lifecycle gate. A manual restart runs the full update from On.
+    // The daily restart already stopped the cluster and retains control of its start time.
+    internal Task<ClusterOperation> BeginRestartAsync(ClusterDefinition before, ClusterDefinition staged,
+        Guid? scheduledId, string key, string actor, CancellationToken token)
+    {
+        bool eligible = scheduledId is null
+            ? before.GoalState == DedicatedServerGoalState.On && before.RestartUpdateQueued == true
+            : before.GoalState == DedicatedServerGoalState.Off && before.IsProvenStopped(requireRun: true)
+                && (before.RestartUpdateQueued == true || ClusterUpdatePreparationService.CanMergeRestart(before));
+        if (!eligible || !staged.HasPreparedUpdate || backups is null || before.Roll is not null)
+            throw new InvalidOperationException("The cluster is no longer ready for a restart update.");
+        var request = new ClusterUpdateRequest(scheduledId ?? Guid.NewGuid(), staged.PreparedDeployment);
+        return operations.ExecuteAsync(before.UniqueName, "cluster.update.begin", key, actor, request,
+            async ct => new Admin.AdminEnvelope<ClusterUpdate>(Admin.AdminProtocol.Version,
+                DateTimeOffset.UtcNow, await BeginCoreAsync(staged, request, actor, ct, before)), token);
+    }
+
+    // A stopped update finishes at activation. When the schedule starts its own deployment,
+    // start a fresh Serving deadline and let the normal update workflow revert a failed start.
+    internal Task<string?> StartScheduledAsync(string clusterId, Guid id, ClusterCommandService commands,
+        CancellationToken token) => catalog.WithLifecycleAsync<string?>(clusterId, async cluster =>
+    {
+        if (cluster.Update is not { Phase: ClusterUpdatePhase.Complete, LastError: null } update
+            || update.Id != id || !StaysStopped(update) || !cluster.HasActivationProof()
+            || cluster.ActiveDeployment?.Revision != update.Deployment.Revision
+            || !await commands.CanStartAsync(cluster, token))
+            return "the updated cluster can't start yet";
+
+        var now = DateTimeOffset.UtcNow;
+        await catalog.RecordUpdateAsync(cluster, update with
+        {
+            Phase = ClusterUpdatePhase.Starting, UpdatedAt = now, PhaseStartedAt = now,
+            GoalBefore = DedicatedServerGoalState.On,
+        }, token, DedicatedServerGoalState.On);
+        return null;
+    }, token);
+
     // At Information, which the logging configuration keeps for this class at every minimum level.
     private void LogStep(ClusterDefinition cluster, string step, long started) =>
         logger.LogInformation("Cluster {Cluster} update step '{Step}' took {Seconds:0.0} s.", cluster.UniqueName, step,
@@ -73,7 +110,7 @@ public sealed class ClusterUpdateService(ClusterCatalog catalog, ClusterDeployme
         };
 
     private async Task<ClusterUpdate> BeginCoreAsync(ClusterDefinition cluster, ClusterUpdateRequest request, string actor,
-        CancellationToken token)
+        CancellationToken token, ClusterDefinition? beforeRestart = null)
     {
         if (cluster.Update is { } recorded && recorded.Id == request.Id)
         {
@@ -116,7 +153,8 @@ public sealed class ClusterUpdateService(ClusterCatalog catalog, ClusterDeployme
         var workflow = new ClusterUpdate(request.Id, candidate, cluster.ActiveDeployment, request.Rollback,
             ClusterUpdatePhase.Stopping, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, BackupRequired: backupRequired,
             GoalBefore: cluster.GoalState, DirtyShutdown: accepted);
-        await catalog.RecordUpdateAsync(cluster, workflow, token, DedicatedServerGoalState.Off);
+        await catalog.RecordUpdateAsync(beforeRestart ?? cluster, workflow, token, DedicatedServerGoalState.Off,
+            scheduled: beforeRestart is null ? null : cluster);
         // SE-2095: the full stop replaces an online roll; activation drops the staged candidate on every Host.
         if (cluster.Roll is not null) await catalog.RecordRollAsync(cluster.UniqueName, null, token);
         if (accepted is not null)
@@ -211,6 +249,9 @@ public sealed class ClusterUpdateService(ClusterCatalog catalog, ClusterDeployme
     private static ClusterDeploymentRequest RollbackDeployment(ClusterDefinition cluster)
     {
         var previous = cluster.PreviousDeployment ?? throw new InvalidOperationException("No previous installation is recorded.");
+        // SE-2631: the previous installation of another host inventory comes back through the update's backup, not a rollback.
+        if (previous.Hosts.Select(h => h.HostId).Order().SequenceEqual(cluster.ActiveDeployment!.Hosts.Select(h => h.HostId).Order()) is false)
+            throw new InvalidOperationException("The previous installation ran on other host machines; restore the backup the host change took instead.");
         return new(cluster.ActiveDeployment!.Revision, previous.Revision, previous.Hosts.Select(host => new ClusterHostActivation(
             host.HostId, host.CommandUrl, host.TokenEnvironmentVariable, new(cluster.UniqueName,
                 cluster.ActiveDeployment.Hosts.Single(h => h.HostId == host.HostId).Deployment.BundleManifestSha256,
@@ -286,6 +327,7 @@ public sealed class ClusterUpdateService(ClusterCatalog catalog, ClusterDeployme
                                 // SE-1342: an update of a stopped cluster leaves it stopped. Its next start runs the new deployment.
                                 await catalog.RecordUpdateAsync(cluster, workflow with { Phase = ClusterUpdatePhase.Complete,
                                     LastError = null, UpdatedAt = DateTimeOffset.UtcNow }, token);
+                                await deployments.DetachLeftHostsAsync(cluster, ClusterDeploymentService.LeftHosts(workflow.Previous, workflow.Deployment), token);
                                 logger.LogInformation("Cluster {Cluster} update activated {Seconds:0.0} s after it began; it stays stopped, as it was before the update.",
                                     cluster.UniqueName, (DateTimeOffset.UtcNow - workflow.StartedAt).TotalSeconds);
                                 break;
@@ -300,6 +342,8 @@ public sealed class ClusterUpdateService(ClusterCatalog catalog, ClusterDeployme
                                 return await NodesFailingAsync(cluster, workflow) || await OverdueAsync(cluster, workflow, StartingDeadline, awaited);
                             await catalog.RecordUpdateAsync(cluster, workflow with { Phase = ClusterUpdatePhase.Complete,
                                 LastError = null, UpdatedAt = DateTimeOffset.UtcNow }, token);
+                            // SE-2631: a host the update removed leaves the cluster once the new inventory serves.
+                            await deployments.DetachLeftHostsAsync(cluster, ClusterDeploymentService.LeftHosts(workflow.Previous, workflow.Deployment), token);
                             logger.LogInformation("Cluster {Cluster} update served {Seconds:0.0} s after activation, {Total:0.0} s after it began.",
                                 cluster.UniqueName, PhaseAge(workflow).TotalSeconds, (DateTimeOffset.UtcNow - workflow.StartedAt).TotalSeconds);
                             break;
@@ -468,6 +512,11 @@ public sealed class ClusterUpdateService(ClusterCatalog catalog, ClusterDeployme
 
             async Task CompleteRevertAsync(string message)
             {
+                // SE-2631: a host the reverted update added leaves again; the restore ran on the previous inventory.
+                if (catalog.GetCluster(cluster.UniqueName)?.ActiveDeployment is { } restored)
+                    await deployments.DetachLeftHostsAsync(cluster, workflow.Deployment.Hosts
+                        .Where(h => restored.Hosts.All(r => r.HostId != h.HostId))
+                        .Select(h => (h.HostId, h.CommandUrl, h.TokenEnvironmentVariable, h.Activation.BundleManifestSha256)), token);
                 await catalog.RecordUpdateAsync(
                     cluster,
                     workflow with

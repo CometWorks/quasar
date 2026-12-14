@@ -1,13 +1,16 @@
 @namespace Quasar.Ui.Components
 
-<button type="button"
+@* The extra attributes come first, so the item's own attributes win over an extra with the same name. *@
+<button @attributes="QuasarAttributes.Safe(AdditionalAttributes)"
+        type="button"
         class="quasar-menu-item @Class"
         role="menuitem"
         tabindex="-1"
         popovertarget="@PopoverId"
         popovertargetaction="hide"
-        disabled="@Disabled"
-        @onclick="OnClick">
+        disabled="@IsDisabled"
+        aria-disabled="@(IsDisabled ? "true" : null)"
+        @onclick="@(IsDisabled || !OnClick.HasDelegate ? default : GuardedClick)">
     @if (!string.IsNullOrWhiteSpace(Icon))
     {
         <QuasarIcon Icon="@Icon" />
@@ -16,14 +19,26 @@
 </button>
 
 @code {
+    // The name under which a menu tells its items its popover id. An unnamed string would also reach any other unnamed string
+    // cascading parameter inside the menu, such as one in a page's own component.
+    internal const string PopoverCascadeName = "QuasarMenuPopoverId";
+
     /// <summary>Id of the owning popover, supplied by <see cref="QuasarMenu"/>.</summary>
-    [CascadingParameter] public string? PopoverId { get; set; }
+    [CascadingParameter(Name = PopoverCascadeName)] public string? PopoverId { get; set; }
 
     /// <summary>Optional leading icon.</summary>
     [Parameter] public string? Icon { get; set; }
 
-    /// <summary>Disables the item.</summary>
+    /// <summary>
+    /// Disables the item. The item is also disabled while the <see cref="QuasarSubmenu"/> it sits in is disabled. The check
+    /// runs when the click arrives, so a stale or forged click on a disabled item does nothing.
+    /// </summary>
     [Parameter] public bool Disabled { get; set; }
+
+    // Set by a disabled QuasarSubmenu around this item.
+    [CascadingParameter(Name = QuasarSubmenu.DisabledCascadeName)] internal bool InDisabledSubmenu { get; set; }
+
+    private bool IsDisabled => Disabled || InDisabledSubmenu;
 
     /// <summary>Raised when the item is activated.</summary>
     [Parameter] public EventCallback OnClick { get; set; }
@@ -33,4 +48,20 @@
 
     /// <summary>Item content.</summary>
     [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>Additional attributes forwarded to the item. The item's own <c>role</c>, <c>tabindex</c> and popover attributes win.</summary>
+    [Parameter(CaptureUnmatchedValues = true)]
+    public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+
+    // The item draws a handler of its own that checks the state when it runs: Blazor keeps an earlier handler id working
+    // until the browser confirms the new render, so leaving the handler out of a disabled item's markup alone is not enough.
+    private EventCallback? _guardedClick;
+
+    // Made on first use, not in OnInitialized, so a subclass that overrides OnInitialized without calling base still
+    // gets it.
+    private EventCallback GuardedClick => _guardedClick ??= EventCallback.Factory.Create(this, ClickWhenAllowedAsync);
+
+    // Internal so a test can run the guard while the item is disabled: a forged click cannot reach a handler the markup no
+    // longer has, so only a direct call shows that the guard itself holds.
+    internal Task ClickWhenAllowedAsync() => IsDisabled ? Task.CompletedTask : OnClick.InvokeAsync();
 }

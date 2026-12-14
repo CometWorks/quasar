@@ -114,9 +114,10 @@ else
     private IReadOnlyDictionary<string, object>? ButtonAttributes => QuasarAttributes.WithoutNames(AdditionalAttributes, ButtonOwned);
 
     // The extra attributes of a link that can be followed: without a href, so one passed there cannot replace the checked
-    // Href, and without the names the link draws itself. The same rule as the disabled link, and for any letter case: Blazor
-    // removes only a same-case duplicate, and the browser applies the later value of a differently-cased one on a later render.
-    private static readonly string[] LinkOwned = ["class", "target", "rel"];
+    // Href, and without the names the link draws itself. The same rule as the disabled link, and for any letter case:
+    // Blazor drops a duplicate attribute case-insensitively and keeps the last frame, so the link's own value wins when
+    // it is drawn after the extras.
+    private static readonly string[] LinkOwned = ["class", "target", "rel", "aria-disabled"];
 
     private IReadOnlyDictionary<string, object>? LinkAttributes =>
         QuasarAttributes.WithoutHref(QuasarAttributes.WithoutNames(AdditionalAttributes, LinkOwned));

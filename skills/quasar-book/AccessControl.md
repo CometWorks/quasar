@@ -50,8 +50,11 @@ saved policy.
 
 Players type `!authorize` in game. Quasar opens the sign-in page in the Steam overlay
 through Steam's link filter, which warns before leaving Steam, and whispers the address
-and the result. Players can also run `/authorize` in the server's Discord, enter the game
-server or cluster name, then follow the bot's private link and authenticate both accounts.
+and the result. Players can also run `/authorize` in the server's Discord, then follow the
+bot's private link and authenticate both accounts once. The command covers every server and
+cluster whose enabled policy uses that Discord server, except those already authorized or
+whose required role the player lacks. Its optional `server` option, autocompleted, limits it
+to one server; a name shared by two servers needs the `server:` or `cluster:` identifier.
 Whitelist players can do this before joining. When a player who isn't authorized joins,
 Quasar whispers how to authorize, once per visit.
 

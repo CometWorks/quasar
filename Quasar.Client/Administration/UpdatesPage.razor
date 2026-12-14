@@ -8,14 +8,15 @@
 
 <PageTitle>Updates</PageTitle>
 
+<DashboardPageHeading Section="Tools & settings">
+    <Title>Updates</Title>
+    <Description>Manage Quasar, cluster packages, and dedicated server runtimes.</Description>
+</DashboardPageHeading>
+
 @if (_loadError is not null) { <QuasarInlineNotice Severity="QuasarSeverity.Error" Variant="QuasarInlineNoticeVariant.Text">@_loadError</QuasarInlineNotice> }
 @if (_snapshot is null) { <QuasarProgress Label="Loading" Indeterminate="true" /> } else {
 <div class="quasar-layout quasar-gap-3">
     <div class="quasar-layout quasar-layout-row quasar-align-center quasar-gap-2">
-        <DashboardPageHeading Section="Tools & settings">
-            <Title>Updates</Title>
-            <Description>Manage Quasar, cluster packages, and dedicated server runtimes.</Description>
-        </DashboardPageHeading>
         <span class="quasar-spacer" aria-hidden="true"></span>
         <QuasarButton
                    StartIcon="@QuasarIcons.Upgrade"

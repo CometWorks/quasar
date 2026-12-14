@@ -58,34 +58,9 @@
                             <div class="quasar-py-2 cluster-form-section quasar-stack">
                                 <label class="quasar-field"><span>Server name</span><input @bind="_displayName" disabled="@Busy" @bind:event="oninput" @onblur="@(_ => EnsureServerName())" /><small>Server name shown in Quasar lists and dashboards. A blank name receives an editable generated suggestion.</small></label>
                                 <div class="quasar-notice quasar-notice-info" role="status">
-                                    Stage session settings, administrators, mods and plugin selections, then apply the pending update from Maintenance during full downtime. Quasar downloads and pins each mod, prepares matching plugins and backs up the stopped cluster before changing preserved worlds. Network and dedicated-server root settings cannot be changed here.
+                                    Stage node changes here, then apply the pending update from Maintenance during full downtime. Session settings, administrators, mods and plugins come from the configuration profile, which is chosen and staged on the Maintenance tab. Network and dedicated-server root settings cannot be changed here.
                                 </div>
-                                @if (string.IsNullOrEmpty(Cluster.ConfigProfileId))
-                                {
-                                    <div class="quasar-notice quasar-notice-warning" role="status">The restored world has no matching saved profile because that profile changed after its deployment. Choose a profile and stage it before the next update.</div>
-                                }
-                                <label class="quasar-field"><span>Configuration profile</span><select @bind="_configProfileId" disabled="@Busy">
-                                    @foreach (var profile in Cluster.Profiles)
-                                    {
-                                        <option value="@profile.ConfigProfileId">@profile.Name</option>
-                                    }
-                                </select><small>Selection remains pending until the prepared cluster update is applied.</small></label>
-                                @if (Cluster.Profiles.FirstOrDefault(p => p.ConfigProfileId == _configProfileId) is { } selectedProfile && selectedProfile.MissingDefaults is { Length: > 0 } missingDefaults)
-                                {
-                                    <div class="quasar-notice quasar-notice-info" role="status">
-                                        <p>Quasar enables @string.Join(" and ", missingDefaults) on new clusters, and profile @selectedProfile.Name doesn't have @(missingDefaults.Length == 1 ? "it" : "them"). Adding saves the profile with the MagnetarHub @(missingDefaults.Length == 1 ? "plugin" : "plugins") and default settings; stage the profile changes afterwards to deploy @(missingDefaults.Length == 1 ? "it" : "them"). Other servers and clusters that use this profile get @(missingDefaults.Length == 1 ? "it" : "them") at their next restart or profile update.</p>
-                                        <div class="quasar-row">
-                                            <button class="quasar-button quasar-tone-primary" type="button" disabled="@Busy" @onclick="@(() => OfferDefaultPluginsAsync(true))">Add to profile</button>
-                                            <button class="quasar-button" type="button" disabled="@Busy" @onclick="@(() => OfferDefaultPluginsAsync(false))">Don't offer again</button>
-                                        </div>
-                                    </div>
-                                }
-                                <a class="quasar-button quasar-tone-primary" href="configs">Manage configuration profiles</a>
-                                @if (Cluster.PendingProfileId is { } pendingProfile)
-                                {
-                                    <p>Pending profile: @(Cluster.Profiles.FirstOrDefault(p => p.ConfigProfileId == pendingProfile)?.Name ?? pendingProfile). Apply it from Maintenance.</p>
-                                }
-                                <button class="quasar-button quasar-tone-primary" type="button" disabled="@(Busy || !Cluster.Deployed || string.IsNullOrWhiteSpace(_configProfileId))" @onclick="StageProfileAsync">Stage profile changes</button>
+                                <p>Configuration profile: @(Cluster.Profiles.FirstOrDefault(p => p.ConfigProfileId == Cluster.ConfigProfileId)?.Name ?? Cluster.ConfigProfileId). Choose and stage profile changes from the Maintenance tab.</p>
                                 <label class="quasar-field"><span>Hot spares</span><input type="number" @bind="_hotSpares" disabled="@Busy" min="0" max="32" /><small>Warm nodes that hold nothing. When a node crashes, a hot spare takes over its partitions at once and the crashed node restarts as the new spare. Changing the count adds or removes nodes, so it stages an update; apply it from Maintenance during full downtime.</small></label>
                                 @if (_hotSpares == 0)
                                 {
@@ -186,7 +161,6 @@
     private Task? _poll;
     private bool _submitting;
     private string _displayName = string.Empty;
-    private string _configProfileId = string.Empty;
     private int _shutdownGracePeriodSeconds;
     private int _hotSpares;
     private int PreparedHotSpares => Cluster.HotSpares;
@@ -215,7 +189,6 @@
     protected override async Task OnInitializedAsync()
     {
         _displayName = Cluster.DisplayName;
-        _configProfileId = Cluster.PendingProfileId ?? Cluster.ConfigProfileId;
         _shutdownGracePeriodSeconds = Cluster.ShutdownGracePeriodSeconds;
         _hotSpares = PreparedHotSpares;
         RegularNodesHost = PreparedRegularNodes.FirstOrDefault()?.HostId;
@@ -295,12 +268,6 @@
             _shutdownGracePeriodSeconds = settings.ShutdownGracePeriodSeconds;
         });
     }
-    private Task OfferDefaultPluginsAsync(bool enable) => ChangeAsync(async () =>
-    {
-        await Sdk.RequestAsync<bool>("cluster.settings.defaults", ClusterPanelRequest.For(Cluster.UniqueName,
-            new ClusterDefaultOffer(_configProfileId, enable)), _shutdown.Token);
-    });
-    private Task StageProfileAsync() => RunOperationAsync("cluster.settings.profile", _configProfileId);
     private Task StageHotSparesAsync() => RunOperationAsync("cluster.settings.spares", _hotSpares);
     private Task StageRegularNodesAsync() => RunOperationAsync("cluster.settings.nodes", new HostNodeCount(_regularNodesHost ?? "", _regularNodes));
     private Task StartAsync() => ChangeGoalAsync(true);

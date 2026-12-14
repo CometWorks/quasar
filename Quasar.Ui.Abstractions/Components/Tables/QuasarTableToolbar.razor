@@ -1,0 +1,93 @@
+@namespace Quasar.Ui.Components
+@typeparam T
+
+@* The export button and the column menu above a table. It is shared by the table components and is not meant to be used on its own. *@
+@if (Table is { } table && (table.ColumnChooser && (table.CanReorder || table._columns.Any(column => column.Hideable)) || table.Rich is { CanExport: true } || table.Rich is { CanCopy: true }))
+{
+    <div @attributes="QuasarAttributes.Safe(AdditionalAttributes)" class="quasar-table-toolbar @QuasarAttributes.Text(AdditionalAttributes, "class")">
+        @if (table.Rich is { CanExport: true } exporter)
+        {
+            <QuasarButton Variant="QuasarVariant.Outlined"
+                          Size="QuasarSize.Small"
+                          StartIcon="@QuasarIcons.Download"
+                          OnClick="exporter.ExportAsync">@exporter.ExportLabel</QuasarButton>
+        }
+
+        @if (table.Rich is { CanCopy: true } copier)
+        {
+            <QuasarButton Variant="QuasarVariant.Outlined"
+                          Size="QuasarSize.Small"
+                          StartIcon="@QuasarIcons.ContentCopy"
+                          OnClick="copier.CopyAsync">@copier.CopyLabel</QuasarButton>
+            @if (copier.CopyStatus is { Length: > 0 } copyStatus)
+            {
+                @* The status region of the table already says this to a screen reader. *@
+                <span class="quasar-table-copystatus" aria-hidden="true">@copyStatus</span>
+            }
+        }
+
+        @if (table.ColumnChooser && (table.CanReorder || table._columns.Any(column => column.Hideable)))
+        {
+            <QuasarPopover Label="@QuasarText.Fill(VisibleColumnsLabel, "Visible columns")" TriggerClass="quasar-table-columns-trigger">
+                <TriggerContent>
+                    <QuasarIcon Icon="@QuasarIcons.ViewList" />
+                    <span>@QuasarText.Fill(ColumnsLabel, "Columns")</span>
+                </TriggerContent>
+                <ChildContent>
+                    @* The popover already names the dialog "Visible columns"; the group inside it is not named again. *@
+                    <div class="quasar-multiselect-options" role="group">
+                        @{ var listed = table.ChooserColumns(); }
+                        @foreach (var column in listed)
+                        {
+                            // The view knows a column by its view name; the menu shows the title, with the group's title in
+                            // front when another entry has the same title.
+                            var name = column.ViewName;
+                            var label = QuasarTableBase<T>.ChooserLabel(column, listed);
+                            <div class="quasar-table-chooser-row">
+                                <label class="quasar-choice quasar-multiselect-option">
+                                    <input type="checkbox"
+                                           checked="@(!table._hidden.Contains(name))"
+                                           disabled="@(!column.Hideable)"
+                                           @onchange="args => table.ToggleColumnAsync(name, args.Value is true)" />
+                                    <span class="quasar-choice-label">@label</span>
+                                </label>
+                                @if (table.CanReorder)
+                                {
+                                    <button type="button" id="@(column.Id + "-up")" class="quasar-icon-button quasar-table-move" aria-label="@QuasarText.Fill(MoveEarlierLabel, "Move {0} earlier", label)"
+                                            @onclick="() => table.MoveColumnCoreAsync(name, -1, fromMenu: true)">
+                                        <QuasarIcon Icon="@QuasarIcons.ArrowUpward" />
+                                    </button>
+                                    <button type="button" id="@(column.Id + "-down")" class="quasar-icon-button quasar-table-move" aria-label="@QuasarText.Fill(MoveLaterLabel, "Move {0} later", label)"
+                                            @onclick="() => table.MoveColumnCoreAsync(name, 1, fromMenu: true)">
+                                        <QuasarIcon Icon="@QuasarIcons.ArrowDownward" />
+                                    </button>
+                                }
+                            </div>
+                        }
+                    </div>
+                </ChildContent>
+            </QuasarPopover>
+        }
+    </div>
+}
+
+@code {
+    /// <summary>Additional attributes forwarded to the root element. The control's own attributes win over an extra with the same name.</summary>
+    [Parameter(CaptureUnmatchedValues = true)]
+    public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+
+    /// <summary>The table this toolbar belongs to.</summary>
+    [Parameter, EditorRequired] public QuasarTableBase<T>? Table { get; set; }
+
+    /// <summary>Text of the column menu's trigger.</summary>
+    [Parameter] public string ColumnsLabel { get; set; } = "Columns";
+
+    /// <summary>Accessible name of the column menu.</summary>
+    [Parameter] public string VisibleColumnsLabel { get; set; } = "Visible columns";
+
+    /// <summary>Accessible name of the move-earlier button; {0} is the column's label.</summary>
+    [Parameter] public string MoveEarlierLabel { get; set; } = "Move {0} earlier";
+
+    /// <summary>Accessible name of the move-later button; {0} is the column's label.</summary>
+    [Parameter] public string MoveLaterLabel { get; set; } = "Move {0} later";
+}

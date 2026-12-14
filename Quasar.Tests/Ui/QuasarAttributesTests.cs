@@ -16,9 +16,13 @@ public sealed class QuasarAttributesTests
     [InlineData("__internal_onclick")]
     [InlineData("data ok")]
     [InlineData("a<b")]
+    [InlineData("1bad")]
+    [InlineData("-x")]
+    [InlineData(".x")]
+    [InlineData(":x")]
     public void ADangerousNameIsDroppedWhileAnOrdinaryOneStays(string name)
     {
-        var filtered = QuasarAttributes.Safe(new Dictionary<string, object>
+        var filtered = QuasarAttributes.Safe(new Dictionary<string, object>(StringComparer.Ordinal)
         {
             [name] = "1",
             ["data-ok"] = "1",
@@ -32,7 +36,7 @@ public sealed class QuasarAttributesTests
     [Fact]
     public void TheSameInstanceComesBackWhenNothingIsDropped()
     {
-        var attributes = new Dictionary<string, object> { ["data-ok"] = "1" };
+        var attributes = new Dictionary<string, object>(StringComparer.Ordinal) { ["data-ok"] = "1" };
 
         Assert.Same(attributes, QuasarAttributes.Safe(attributes));
     }

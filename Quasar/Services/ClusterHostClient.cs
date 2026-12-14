@@ -14,6 +14,7 @@ public sealed partial class ClusterHostClient
         Converters = { new JsonStringEnumConverter() },
     };
     private readonly HttpClient _http;
+    internal TimeProvider Clock { get; init; } = TimeProvider.System;
 
     private readonly ClusterCredentialStore? _credentials;
     private readonly Players.PlayerAccessCatalog? _playerAccess;
@@ -53,6 +54,11 @@ public sealed partial class ClusterHostClient
         return await SendAsync<HostContract.GatewayStatus>(cluster,
             HttpMethod.Put, HostContract.HostProtocol.GatewayRoute(gateway.ClusterId), gateway, cancellationToken);
     }
+
+    /// <summary>SE-2198: the goal of the cluster's region relay on the Host <paramref name="target"/> points at.</summary>
+    public Task<HostContract.HostEnvelope<HostContract.GatewayStatus>> ApplyRelayAsync(ClusterDefinition target,
+        HostContract.GatewaySpec relay, CancellationToken cancellationToken) => SendAsync<HostContract.GatewayStatus>(target,
+        HttpMethod.Put, HostContract.HostProtocol.RelayRoute(relay.ClusterId), relay with { PlayerAccess = null }, cancellationToken);
 
     internal async Task<HostContract.HostStatus> RequirePlayerAccessHostAsync(ClusterDefinition cluster, CancellationToken token)
     {
@@ -111,6 +117,12 @@ public sealed partial class ClusterHostClient
         SendAsync<HostContract.HostRollCandidateStatus>(cluster, preview ? HttpMethod.Post : HttpMethod.Put,
             HostContract.HostProtocol.RoutePrefix + "/roll-candidates/" + Uri.EscapeDataString(request.ClusterId), request, token,
             longRunning: true);
+
+    /// <summary>SE-2097: the Host makes the confirmed roll candidate its active bundle.</summary>
+    public Task<HostContract.HostEnvelope<HostContract.HostActiveDeployment>> PromoteRollCandidateAsync(
+        ClusterDefinition cluster, HostContract.HostRollPromotion request, CancellationToken token) =>
+        SendAsync<HostContract.HostActiveDeployment>(cluster, HttpMethod.Put,
+            HostContract.HostProtocol.RoutePrefix + "/roll-promotions/" + Uri.EscapeDataString(request.ClusterId), request, token);
 
     public Task<HostContract.HostEnvelope<HostContract.HostActiveDeployment>> ActivateDeploymentAsync(
         ClusterDefinition cluster, HostContract.HostDeploymentActivation request, CancellationToken cancellationToken) =>
@@ -181,6 +193,74 @@ public sealed partial class ClusterHostClient
         if (seen.Count != artifact.FileChecksums.Count || bytes != artifact.SizeBytes) throw new InvalidDataException("Incomplete artifact.");
     }
 
+    /// <summary>SE-2651: downloads the Host's archive into <paramref name="output"/> without the files
+    /// <paramref name="has"/> says the caller holds already; <paramref name="open"/> gives the caller's copy of one.
+    /// The archive that comes out is checked against the Host's length and SHA-256, as a whole download is. Returns
+    /// the bytes that crossed the connection and what was taken from the caller's copies.</summary>
+    public async Task<(long Transferred, long ReusedBytes, int ReusedFiles)> TransferSnapshotSparseAsync(ClusterDefinition cluster,
+        HostContract.HostSnapshot snapshot, Func<string, bool> has, Func<string, Stream> open, Stream output, CancellationToken token)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromHours(2));
+        token = deadline.Token;
+        string url = cluster.HostCommandUrl + HostContract.HostProtocol.RoutePrefix + "/snapshots/"
+            + Uri.EscapeDataString(cluster.UniqueName) + "/" + snapshot.SnapshotId;
+        string credential = ResolveCredential(cluster.HostCommandTokenEnvironmentVariable)
+            ?? throw new InvalidOperationException("Host executor credential is unavailable.");
+        HttpRequestMessage Request(HttpMethod method, string query)
+        {
+            var request = new HttpRequestMessage(method, url + query);
+            TunnelAuthority(request);
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", credential);
+            return request;
+        }
+        byte[] index;
+        using (var request = Request(HttpMethod.Get, "?index=true"))
+        using (var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token))
+        {
+            response.EnsureSuccessStatusCode();
+            index = await response.Content.ReadAsByteArrayAsync(token);
+        }
+        byte[] omit = Quasar.ClusterDeployment.SparseArchive.Omit(Quasar.ClusterDeployment.SparseArchive.ReadIndex(index), has);
+        using var sparse = Request(HttpMethod.Post, "?sparse=true");
+        sparse.Content = new ByteArrayContent(omit);
+        using var answer = await _http.SendAsync(sparse, HttpCompletionOption.ResponseHeadersRead, token);
+        answer.EnsureSuccessStatusCode();
+        using var frames = new CountingStream(await answer.Content.ReadAsStreamAsync(token));
+        using var archive = new Quasar.ClusterDeployment.SparseArchive.Reader(frames, open);
+        using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+        byte[] buffer = new byte[1024 * 1024]; long total = 0; int read;
+        // The frames arrive over the network; the reader's own copies are local files.
+        while ((read = await Task.Run(() => archive.Read(buffer, 0, buffer.Length), token)) != 0)
+        {
+            total += read;
+            if (total > snapshot.ArchiveBytes) throw new InvalidDataException("Snapshot download exceeds descriptor size.");
+            hash.AppendData(buffer, 0, read);
+            await output.WriteAsync(buffer.AsMemory(0, read), token);
+        }
+        await output.FlushAsync(token);
+        if (total != snapshot.ArchiveBytes || !Convert.ToHexString(hash.GetHashAndReset()).Equals(snapshot.ArchiveSha256, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Snapshot download failed SHA-256 verification.");
+        return (index.Length + omit.Length + frames.Count, archive.ReusedBytes, archive.ReusedFiles);
+    }
+
+    private sealed class CountingStream(Stream inner) : Stream
+    {
+        internal long Count { get; private set; }
+        public override int Read(byte[] buffer, int offset, int count) { int read = inner.Read(buffer, offset, count); Count += read; return read; }
+        public override int Read(Span<byte> buffer) { int read = inner.Read(buffer); Count += read; return read; }
+        protected override void Dispose(bool disposing) { if (disposing) inner.Dispose(); base.Dispose(disposing); }
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
     /// <summary>Downloads the Host's archive into <paramref name="file"/>, or into <paramref name="data"/> when given,
     /// or uploads it from there.</summary>
     public async Task TransferSnapshotAsync(ClusterDefinition cluster, HostContract.HostSnapshot snapshot,
@@ -239,8 +319,17 @@ public sealed partial class ClusterHostClient
         if (!ClusterPackageService.IsHash(hash, 64)) throw new InvalidDataException("Invalid installation hash.");
         try
         {
-            return (await SendAsync<HostContract.ClusterDeploymentInputs>(cluster, HttpMethod.Get,
-                HostContract.HostProtocol.RoutePrefix + "/deployment-inputs/" + hash, null, token)).Data;
+            // The previous installation can list tens of thousands of files over a regional link.
+            return (
+                await SendAsync<HostContract.ClusterDeploymentInputs>(
+                    cluster,
+                    HttpMethod.Get,
+                    HostContract.HostProtocol.RoutePrefix + "/deployment-inputs/" + hash,
+                    null,
+                    token,
+                    longRunning: true
+                )
+            ).Data;
         }
         catch (ClusterHostException error) when (error.StatusCode == HttpStatusCode.NotFound)
         {
@@ -288,6 +377,58 @@ public sealed partial class ClusterHostClient
         catch (ClusterHostException error) when (error.StatusCode == HttpStatusCode.NotFound) { return null; }
     }
 
+    /// <summary>SE-2631: downloads the Host's installed world seed (<c>worlds</c>) or mod set (<c>mods</c>) as the archive
+    /// its transfer took into <paramref name="archive"/>. The receiving Host checks it against <paramref name="hash"/>.</summary>
+    internal async Task DownloadConversionInputAsync(ClusterDefinition cluster, string kind, string hash, string archive,
+        CancellationToken token)
+    {
+        if (kind is not ("worlds" or "mods") || !ClusterPackageService.IsHash(hash, 64)) throw new ArgumentException("Invalid input.");
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromHours(2));
+        using var request = new HttpRequestMessage(HttpMethod.Get, cluster.HostCommandUrl + HostContract.HostProtocol.RoutePrefix
+            + "/deployment-" + kind + "/" + hash + "/archive");
+        TunnelAuthority(request);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ResolveCredential(cluster.HostCommandTokenEnvironmentVariable)
+            ?? throw new InvalidOperationException("Host executor credential is unavailable."));
+        using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
+        if (response.StatusCode == HttpStatusCode.NotFound)
+            throw new InvalidOperationException($"The Host has no {kind} input {hash[..8]}, or it is older than SE-2631: update its Host executor.");
+        response.EnsureSuccessStatusCode();
+        await using var input = await response.Content.ReadAsStreamAsync(deadline.Token);
+        await using var output = File.Create(archive);
+        await input.CopyToAsync(output, deadline.Token);
+    }
+
+    /// <summary>SE-2648: the World Authority's mod Storage from its Host into <paramref name="archive"/>; its hash, or null
+    /// when that Host holds no World Authority data (a cluster that never started).</summary>
+    internal async Task<string?> DownloadModStorageAsync(ClusterDefinition cluster, string archive, CancellationToken token)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromMinutes(30));
+        using var request = new HttpRequestMessage(HttpMethod.Get, cluster.HostCommandUrl + HostContract.HostProtocol.RoutePrefix
+            + "/mod-storages/" + Uri.EscapeDataString(cluster.UniqueName));
+        TunnelAuthority(request);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ResolveCredential(cluster.HostCommandTokenEnvironmentVariable)
+            ?? throw new InvalidOperationException("Host executor credential is unavailable."));
+        using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
+        if (response.StatusCode == HttpStatusCode.NotFound) return null;
+        response.EnsureSuccessStatusCode();
+        string hash = response.Headers.TryGetValues("X-Quasar-Sha256", out var values) ? values.Single() : "";
+        if (!ClusterPackageService.IsHash(hash, 64)) throw new InvalidDataException("The Host sent mod Storage without its hash.");
+        await using var input = await response.Content.ReadAsStreamAsync(deadline.Token);
+        await using var output = File.Create(archive);
+        await input.CopyToAsync(output, deadline.Token);
+        return hash;
+    }
+
+    /// <summary>SE-2648: makes <paramref name="archive"/> the World Authority's mod Storage copy of a Host without it.</summary>
+    internal async Task UploadModStorageAsync(ClusterDefinition cluster, string archive, string hash, CancellationToken token)
+    {
+        using var content = new StreamContent(File.OpenRead(archive));
+        await SendAsync<JsonElement>(cluster, HttpMethod.Put, HostContract.HostProtocol.RoutePrefix + "/mod-storages/"
+            + Uri.EscapeDataString(cluster.UniqueName) + "?sha256=" + hash, content, token, longRunning: true);
+    }
+
     public async Task<HostContract.HostConversionPaths> TransferConversionInputAsync(ClusterDefinition cluster, Guid id,
         string kind, string archive, string hash, CancellationToken token, string? baseInputsHash = null)
     {
@@ -315,8 +456,12 @@ public sealed partial class ClusterHostClient
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         if (body is not null)
             request.Content = body as HttpContent ?? JsonContent.Create(body, options: JsonOptions);
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        deadline.CancelAfter(longRunning ? TimeSpan.FromHours(2) : TimeSpan.FromSeconds(30));
+        var timeout = longRunning ? TimeSpan.FromHours(2) : TimeSpan.FromSeconds(30);
+        using var timer = new CancellationTokenSource(timeout, Clock);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(
+            cancellationToken,
+            timer.Token
+        );
         try
         {
             using HttpResponseMessage response = await _http.SendAsync(request,

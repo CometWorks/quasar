@@ -218,7 +218,7 @@ Plugins and their AI agents use the `chat.messages`, `chat.commands`, `chat.send
 ## Entities
 
 **Entities** (`/entities`) lists live world entities of a standalone server or a registered cluster. Updated agents exclude objects the game marks as previews, including pooled mod models, from the rows and the live total.
-In the table layout, text and action buttons are vertically centered in each row. On narrow screens, each entity appears as a stack of labeled fields.
+In the table layout, text and action buttons align to the top of each row. On narrow screens, each entity appears as a stack of labeled fields.
 
 - Choose **Server / cluster**, **Type** (Grids, Characters, Dropped items, Terrain, Other entities) and optionally **Search name / id / owner**, then press **Refresh**. Each cluster appears once with its configured name. The list does not refresh by itself.
 - Standalone queries return up to 500 entities. A cluster query checks every active node against the Registry and loads all result pages from its connected agents. Shared copies are merged by entity ID into one row. **Node(s)** shows where the entity was observed; viewer buttons use that row's node automatically.
@@ -364,7 +364,7 @@ Turn on **Show activity text** and choose an **Activity type**. The activity can
 
 ### Per-server bindings
 
-Expand a server or cluster under **Per-server bindings**, fill in channel IDs (right-click a channel in Discord with Developer Mode on to copy its ID) and click **Save settings**. A cluster entry covers the whole cluster across all Hosts.
+Expand a server or cluster under **Per-server bindings**, fill in channel IDs (right-click a channel in Discord with Developer Mode on to copy its ID) and click **Save settings**. It saves that server or cluster only: edits typed into other open panels stay unsaved until you save them in their own panel, and **Save bot settings** leaves the bindings alone. A cluster entry covers the whole cluster across all Hosts.
 
 | Field | Default | Purpose |
 | --- | --- | --- |
@@ -372,7 +372,7 @@ Expand a server or cluster under **Per-server bindings**, fill in channel IDs (r
 | **Command channel ID** | empty | Channel where text commands work. Commands need both the prefix and this channel. |
 | **Chat relay channel ID** | empty | Global game chat goes here; messages posted here go into the game |
 | **Admin whisper channel ID** | empty | Private game whispers go here. The channel must be admin-only (see below). |
-| **Log channel ID**, **Log export interval (minutes)** | empty, 30 | New lines of the newest DS log, posted in code blocks |
+| **Log channel ID**, **Log export interval (minutes)** | empty, 30 | New lines of the newest DS log, posted in code blocks (or as `<name>-log.txt` when long) under "Log from **<name>**". After Quasar starts, it sends only lines written from then on, so a stopped server's old log is not posted again; a server's new log after it starts again is sent from the top. |
 | **Analytics channel ID**, **Analytics export interval (minutes)** | empty, 60 | An analytics summary per interval: average sim speed, process CPU, simulation CPU, memory, max players, PCU, grids, entities, uptime, state |
 | **Death messages channel ID** | empty | Player death messages |
 | **SimSpeed alert channel ID** | empty | SimSpeed alerts. Uses the analytics channel when empty. |

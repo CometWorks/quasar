@@ -180,14 +180,18 @@ internal sealed class GatewaySpecStore
     };
     private readonly object _sync = new();
     private readonly string _directory;
+    private readonly string _kind;
     private readonly Dictionary<string, HostContract.GatewaySpec> _specs =
         new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, HostContract.GatewayStatus> _statuses =
         new(StringComparer.OrdinalIgnoreCase);
 
-    public GatewaySpecStore(string stateDirectory)
+    /// <summary><paramref name="kind"/>: "gateways" for the Gateway goals, "relays" for the region relay goals (SE-2198),
+    /// "storages" for the shared storage services (SE-2296).</summary>
+    public GatewaySpecStore(string stateDirectory, string kind = "gateways")
     {
-        _directory = Path.Combine(stateDirectory, "gateways");
+        _directory = Path.Combine(stateDirectory, kind);
+        _kind = kind;
         if (!Directory.Exists(_directory))
             return;
         foreach (string path in Directory.GetFiles(_directory, "*.json").OrderBy(path => path,
@@ -243,6 +247,18 @@ internal sealed class GatewaySpecStore
         }
     }
 
+    /// <summary>Forgets the cluster's spec and deletes its file: the deployment no longer has this process.</summary>
+    public void Remove(string clusterId)
+    {
+        lock (_sync)
+        {
+            if (!_specs.Remove(clusterId, out HostContract.GatewaySpec? spec))
+                return;
+            File.Delete(SpecPath(spec.ClusterId));
+            _statuses.Remove(clusterId);
+        }
+    }
+
     /// <summary>Moves the cluster's Gateway spec file into <paramref name="archive"/>; false when there is none.</summary>
     public bool Detach(string clusterId, string archive)
     {
@@ -252,7 +268,7 @@ internal sealed class GatewaySpecStore
                 return false;
             string path = SpecPath(spec.ClusterId);
             if (File.Exists(path))
-                File.Move(path, Path.Combine(archive, "gateway.json"));
+                File.Move(path, Path.Combine(archive, _kind.TrimEnd('s') + ".json"));
             _specs.Remove(clusterId);
             _statuses.Remove(clusterId);
             return true;
@@ -360,6 +376,7 @@ internal sealed class HostCommandServer : IDisposable
     internal static readonly TimeSpan OrphanArchiveAge = TimeSpan.FromHours(24);
     // Well inside Quasar's 30 s Host command deadline, so a collection never outlives the request that named its references.
     internal TimeSpan CollectionWait { get; init; } = TimeSpan.FromSeconds(20);
+    internal const string ModStorageHashHeader = "X-Quasar-Sha256";
     private readonly HttpListener _listener = new();
     private readonly byte[] _tokenHash;
     private readonly Quasar.Networking.MachineEndpointPolicy _policy;
@@ -367,6 +384,10 @@ internal sealed class HostCommandServer : IDisposable
     private readonly AttachmentStore _attachments;
     private readonly GatewaySpecStore _gateways;
     private readonly GatewayActualizer _gatewayActualizer;
+    private readonly GatewaySpecStore _relays;
+    private readonly GatewayActualizer _relayActualizer;
+    private readonly GatewaySpecStore _storages;
+    private readonly GatewayActualizer _storageActualizer;
     private readonly SemaphoreSlim _executionGate;
     private readonly DeploymentActivation _deployments;
     private readonly DeploymentSnapshots _snapshots;
@@ -377,7 +398,9 @@ internal sealed class HostCommandServer : IDisposable
 
     public HostCommandServer(HostCommandConfig command, HostExecutorConfig config,
         AttachmentStore attachments, GatewaySpecStore gateways, GatewayActualizer gatewayActualizer,
-        SemaphoreSlim? executionGate = null, DeploymentActivation? deployments = null, DiagnosticCollector? diagnostics = null)
+        SemaphoreSlim? executionGate = null, DeploymentActivation? deployments = null, DiagnosticCollector? diagnostics = null,
+        GatewaySpecStore? relays = null, GatewayActualizer? relayActualizer = null,
+        GatewaySpecStore? storages = null, GatewayActualizer? storageActualizer = null)
     {
         string? token = Environment.GetEnvironmentVariable(command.TokenEnvironmentVariable);
         if (string.IsNullOrWhiteSpace(token))
@@ -393,8 +416,13 @@ internal sealed class HostCommandServer : IDisposable
         _executionGate = executionGate ?? new SemaphoreSlim(1, 1);
         _diagnostics = diagnostics ?? DiagnosticStorage.Create(Path.Combine(config.StateDirectory, "diagnostics"), config.HostId,
             config.DiagnosticsDirectory);
+        _relays = relays ?? new GatewaySpecStore(config.StateDirectory, "relays");
+        _relayActualizer = relayActualizer ?? new GatewayActualizer(config.StateDirectory, config.HostId, _diagnostics, GatewayProcessRole.Relay);
+        _storages = storages ?? new GatewaySpecStore(config.StateDirectory, "storages");
+        _storageActualizer = storageActualizer ?? new GatewayActualizer(config.StateDirectory, config.HostId, _diagnostics, GatewayProcessRole.Storage);
         _deployments = deployments ?? new DeploymentActivation(config.StateDirectory, config.HostId,
-            attachments, gateways, new NodeActualizer(config.StateDirectory, config.HostId, _diagnostics), gatewayActualizer);
+            attachments, gateways, new NodeActualizer(config.StateDirectory, config.HostId, _diagnostics), gatewayActualizer,
+            _relays, _relayActualizer, _storages, _storageActualizer);
         _snapshots = new(config.StateDirectory, config.HostId, attachments, new NodeActualizer(config.StateDirectory, config.HostId, _diagnostics), gatewayActualizer);
         _listener.Prefixes.Add(command.Url.TrimEnd('/') + "/");
     }
@@ -478,7 +506,10 @@ internal sealed class HostCommandServer : IDisposable
                 return;
             }
             // Candidate preparation writes only immutable directories and must not suspend executor heartbeats.
-            bool preparing = context.Request.Url?.AbsolutePath.StartsWith(HostContract.HostProtocol.RoutePrefix + "/conversion-inputs/", StringComparison.Ordinal) == true || context.Request.HttpMethod == "POST" &&
+            bool preparing = context.Request.Url?.AbsolutePath.StartsWith(HostContract.HostProtocol.RoutePrefix + "/conversion-inputs/", StringComparison.Ordinal) == true
+                // SE-2631: exporting an installed seed only reads an immutable directory.
+                || context.Request.HttpMethod == "GET" && context.Request.Url?.AbsolutePath.EndsWith("/archive", StringComparison.Ordinal) == true
+                || context.Request.HttpMethod == "POST" &&
                 context.Request.Url?.AbsolutePath.StartsWith(HostContract.HostProtocol.RoutePrefix + "/deployment-preparations/", StringComparison.Ordinal) == true;
             bool diagnostics = context.Request.Url?.AbsolutePath.StartsWith(HostContract.HostProtocol.RoutePrefix + "/diagnostics/", StringComparison.Ordinal) == true;
             bool collecting = context.Request.Url?.AbsolutePath.StartsWith(HostContract.HostProtocol.RoutePrefix + "/deployment-references/", StringComparison.Ordinal) == true
@@ -486,7 +517,9 @@ internal sealed class HostCommandServer : IDisposable
             // An online snapshot copies for minutes; holding the gate would stop executor heartbeats of a live cluster.
             bool onlineCapture = OnlineCapture(context.Request)
                 // SE-2095: verifying a candidate bundle hashes it for minutes; staging takes the gate only to apply.
-                || context.Request.Url?.AbsolutePath.StartsWith(HostContract.HostProtocol.RoutePrefix + "/roll-candidates/", StringComparison.Ordinal) == true;
+                || context.Request.Url?.AbsolutePath.StartsWith(HostContract.HostProtocol.RoutePrefix + "/roll-candidates/", StringComparison.Ordinal) == true
+                // SE-2097: the promotion takes the gate itself.
+                || context.Request.Url?.AbsolutePath.StartsWith(HostContract.HostProtocol.RoutePrefix + "/roll-promotions/", StringComparison.Ordinal) == true;
             if (!collecting && !diagnostics)
                 storage = await Quasar.ClusterDeployment.ClusterStorageActivity.BeginAsync(cancellationToken);
             if (!preparing && !diagnostics && !collecting && !onlineCapture) { await _executionGate.WaitAsync(cancellationToken); entered = true; }
@@ -515,6 +548,16 @@ internal sealed class HostCommandServer : IDisposable
             context.Response.Close();
         }
     }
+
+    /// <summary>A managed cluster's Gateway runs its active bundle, or the staged roll candidate onto which a Gateway
+    /// swap moves it (SE-2104), or the bundle it already runs (<paramref name="current"/>): a confirmed roll promotes
+    /// the active bundle from under a live Gateway, which keeps its own until it stops (SE-2097).</summary>
+    internal static bool ManagedGatewaySpec(HostContract.HostAttachmentSpec attachment, HostContract.GatewaySpec? current,
+        HostContract.GatewaySpec spec) =>
+        spec.StartGeneration is { } generation && generation != Guid.Empty
+        && (spec.BundleManifestSha256 == attachment.BundleManifestSha256
+            || spec.BundleManifestSha256 == attachment.CandidateBundleManifestSha256
+            || spec.BundleManifestSha256 == current?.BundleManifestSha256);
 
     private async Task HandleAsync(HttpListenerContext context, CancellationToken cancellationToken)
     {
@@ -574,7 +617,8 @@ internal sealed class HostCommandServer : IDisposable
                 _config.ExecutorId, _config.HostId, attachments, _gateways.GetStatuses(),
                 GatewayStopFencing: true, SteamClientLibrary: true, StartedAt: Program.StartedAt,
                 Warnings: HostShutdown.Warnings(_config.HostId), ClusterDetach: true,
-                NodeFailures: NodeActualizer.ReadFailures(_config.StateDirectory), PlayerAccessFencing: true), cancellationToken);
+                NodeFailures: NodeActualizer.ReadFailures(_config.StateDirectory), PlayerAccessFencing: true,
+                Relays: _relays.GetStatuses(), Storages: _storages.GetStatuses(), SparseSnapshots: true), cancellationToken);
             return;
         }
 
@@ -636,6 +680,38 @@ internal sealed class HostCommandServer : IDisposable
             await WriteAsync(context, 200, removed, cancellationToken);
             return;
         }
+        // SE-2631: an installed world seed or mod set as the archive its transfer took, so Quasar can give a host
+        // machine added to a running cluster the seed every other host holds. Quasar keeps no copy of either.
+        foreach (var (inputPrefix, kind) in new[] { ("/deployment-worlds/", "worlds"), ("/deployment-mods/", "mods") })
+        {
+            string archivePrefix = HostContract.HostProtocol.RoutePrefix + inputPrefix;
+            if (context.Request.HttpMethod != "GET" || !path.StartsWith(archivePrefix, StringComparison.Ordinal)
+                || !path.EndsWith("/archive", StringComparison.Ordinal)) continue;
+            string hash = path[archivePrefix.Length..^"/archive".Length];
+            string directory = Path.Combine(_config.StateDirectory, "conversions", kind, hash);
+            if (!System.Text.RegularExpressions.Regex.IsMatch(hash, "^[a-f0-9]{64}$") || !Directory.Exists(directory))
+            {
+                await WriteErrorAsync(context, 404, kind + "_missing", "The input is not installed.", cancellationToken);
+                return;
+            }
+            string exports = Path.Combine(_config.StateDirectory, "conversions", "exports");
+            Directory.CreateDirectory(exports);
+            Quasar.ClusterDeployment.ClusterWorldFiles.Private(exports);
+            string archive = Path.Combine(exports, Guid.NewGuid().ToString("N") + ".tar");
+            try
+            {
+                string packed = await Quasar.ClusterDeployment.ClusterWorldFiles.PackAsync(directory, archive, cancellationToken,
+                    requireCheckpoint: kind == "worlds");
+                if (packed != hash) throw new InvalidDataException("The installed input does not match its hash.");
+                context.Response.StatusCode = 200;
+                context.Response.ContentType = "application/x-tar";
+                using var input = File.OpenRead(archive);
+                context.Response.ContentLength64 = input.Length;
+                await input.CopyToAsync(context.Response.OutputStream, cancellationToken);
+            }
+            finally { File.Delete(archive); }
+            return;
+        }
         string modsPrefix = HostContract.HostProtocol.RoutePrefix + "/deployment-mods/";
         if (context.Request.HttpMethod == "GET" && path.StartsWith(modsPrefix, StringComparison.Ordinal))
         {
@@ -692,6 +768,51 @@ internal sealed class HostCommandServer : IDisposable
                 Path.Combine(workspace, "configuration"), Path.Combine(workspace, "runtime")), cancellationToken);
             return;
         }
+        // SE-2648: the World Authority's mod Storage, from its Host to the other Hosts of a stopped cluster. A node
+        // there seeds its Storage from that copy (ModStorageSeed), as a node next to the World Authority does from it.
+        string modStoragePrefix = HostContract.HostProtocol.RoutePrefix + "/mod-storages/";
+        if (path.StartsWith(modStoragePrefix, StringComparison.Ordinal) && context.Request.HttpMethod is "GET" or "PUT")
+        {
+            string clusterId = Uri.UnescapeDataString(path[modStoragePrefix.Length..]);
+            if (context.Request.HttpMethod == "GET")
+            {
+                string work = Path.Combine(_config.StateDirectory, "conversions", "exports", Guid.NewGuid().ToString("N"));
+                string archive = work + ".tar";
+                try
+                {
+                    if (!_deployments.ExportModStorage(clusterId, Path.Combine(work, "storage")))
+                    {
+                        await WriteErrorAsync(context, 404, "mod_storage_missing", "This Host holds no World Authority data.", cancellationToken);
+                        return;
+                    }
+                    string hash = await Quasar.ClusterDeployment.ClusterWorldFiles.PackAsync(Path.Combine(work, "storage"), archive,
+                        cancellationToken, requireCheckpoint: false);
+                    context.Response.StatusCode = 200;
+                    context.Response.ContentType = "application/x-tar";
+                    context.Response.AddHeader(ModStorageHashHeader, hash);
+                    using var input = File.OpenRead(archive);
+                    context.Response.ContentLength64 = input.Length;
+                    await input.CopyToAsync(context.Response.OutputStream, cancellationToken);
+                }
+                finally
+                {
+                    if (Directory.Exists(work)) Directory.Delete(work, true);
+                    if (File.Exists(archive)) File.Delete(archive);
+                }
+                return;
+            }
+            if (_attachments.GetAll().All(a => a.ClusterId != clusterId))
+                throw new KeyNotFoundException("The cluster is not attached here.");
+            string root = ModStorageSeed.HostCopyRoot(_config.StateDirectory, clusterId);
+            Directory.CreateDirectory(root);
+            Quasar.ClusterDeployment.ClusterWorldFiles.Private(root);
+            string sha256 = context.Request.QueryString["sha256"] ?? "";
+            await Quasar.ClusterDeployment.ClusterWorldFiles.UnpackAsync(context.Request.InputStream, sha256, root, cancellationToken,
+                requireCheckpoint: false);
+            ModStorageSeed.SetHostCopy(_config.StateDirectory, clusterId, sha256);
+            await WriteAsync(context, 200, new { hostId = _config.HostId, sha256 }, cancellationToken);
+            return;
+        }
         string recoveryPrefix = HostContract.HostProtocol.RoutePrefix + "/recovery-readiness/";
         if (context.Request.HttpMethod == "GET" && path.StartsWith(recoveryPrefix, StringComparison.Ordinal))
         {
@@ -718,6 +839,26 @@ internal sealed class HostCommandServer : IDisposable
             if (parts.Length != 2 || !Guid.TryParse(parts[1], out var id) || id == Guid.Empty)
                 throw new ArgumentException("Snapshot route needs a cluster ID and UUID.");
             string clusterId = Uri.UnescapeDataString(parts[0]);
+            // SE-2651: the archive without the files the caller already has. GET ?index=true lists the archive's
+            // larger files; POST ?sparse=true takes one bit per listed file and streams the rest as frames.
+            if (context.Request.HttpMethod == "GET" && context.Request.QueryString["index"] == "true")
+            {
+                context.Response.StatusCode = 200;
+                context.Response.ContentType = "application/octet-stream";
+                context.Response.SendChunked = true;
+                _snapshots.WriteSparseIndex(clusterId, id, context.Response.OutputStream);
+                return;
+            }
+            if (context.Request.HttpMethod == "POST" && context.Request.QueryString["sparse"] == "true")
+            {
+                using var omit = new MemoryStream();
+                await context.Request.InputStream.CopyToAsync(omit, cancellationToken);
+                context.Response.StatusCode = 200;
+                context.Response.ContentType = "application/octet-stream";
+                context.Response.SendChunked = true;
+                _snapshots.WriteSparse(clusterId, id, omit.ToArray(), context.Response.OutputStream);
+                return;
+            }
             if (context.Request.HttpMethod == "POST")
             {
                 var request = await ReadJsonAsync<HostContract.HostSnapshotRequest>(context.Request, cancellationToken);
@@ -770,6 +911,16 @@ internal sealed class HostCommandServer : IDisposable
             await WriteAsync(context, 200, prepared, cancellationToken);
             return;
         }
+        string promotionPrefix = HostContract.HostProtocol.RoutePrefix + "/roll-promotions/";
+        if (context.Request.HttpMethod == "PUT" && path.StartsWith(promotionPrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            var request = await ReadJsonAsync<HostContract.HostRollPromotion>(context.Request, cancellationToken);
+            if (Uri.UnescapeDataString(path[promotionPrefix.Length..]) != request.ClusterId)
+                throw new ArgumentException("Route cluster ID does not match the roll promotion.");
+            await WriteAsync(context, 200, await _deployments.PromoteCandidateAsync(request, _executionGate, cancellationToken),
+                cancellationToken);
+            return;
+        }
         string rollPrefix = HostContract.HostProtocol.RoutePrefix + "/roll-candidates/";
         if (context.Request.HttpMethod is "PUT" or "POST" && path.StartsWith(rollPrefix, StringComparison.OrdinalIgnoreCase))
         {
@@ -794,6 +945,8 @@ internal sealed class HostCommandServer : IDisposable
                 && _gateways.GetAll().FirstOrDefault(spec => spec.ClusterId.Equals(request.ClusterId, StringComparison.OrdinalIgnoreCase))
                     is { Goal: HostContract.GatewayGoal.Off } activated)
                 _gateways.SetStatus(await _gatewayActualizer.ReconcileAsync(activated, cancellationToken));
+            if (context.Request.HttpMethod == "PUT")
+                await StorageService.FollowGatewayAsync(request.ClusterId, _gateways, _storages, _storageActualizer, cancellationToken);
             await WriteAsync(context, 200, deployment, cancellationToken);
             return;
         }
@@ -813,17 +966,39 @@ internal sealed class HostCommandServer : IDisposable
                 context.Request, cancellationToken);
             if (!clusterId.Equals(spec.ClusterId, StringComparison.OrdinalIgnoreCase))
                 throw new ArgumentException("Route cluster ID does not match the Gateway spec body");
-            // SE-2104: or the staged roll candidate, onto which a Gateway swap moves it.
-            if (_deployments.IsManaged(clusterId)
-                && (spec.StartGeneration is null || spec.StartGeneration == Guid.Empty
-                    || _attachments.GetAll().Single(item => item.ClusterId == clusterId) is var attachment
-                        && attachment.BundleManifestSha256 != spec.BundleManifestSha256
-                        && attachment.CandidateBundleManifestSha256 != spec.BundleManifestSha256))
+            if (_deployments.IsManaged(clusterId) && !ManagedGatewaySpec(
+                    _attachments.GetAll().Single(item => item.ClusterId == clusterId),
+                    _gateways.GetAll().FirstOrDefault(item => item.ClusterId.Equals(clusterId, StringComparison.OrdinalIgnoreCase)),
+                    spec))
                 throw new InvalidOperationException("Gateway must use the active managed deployment or its staged candidate and a nonempty start generation.");
             _gatewayActualizer.RefuseOffOverLiveProcess(GatewaySpecStore.Validate(spec));
             spec = _gateways.Apply(spec);
             HostContract.GatewayStatus status = await _gatewayActualizer.ReconcileAsync(spec, cancellationToken);
             _gateways.SetStatus(status);
+            // SE-2296: the shared storage service starts and stops with the Gateway's goal, so it is up before any node.
+            await StorageService.FollowGatewayAsync(spec.ClusterId, _gateways, _storages, _storageActualizer, cancellationToken);
+            await WriteAsync(context, 200, status, cancellationToken);
+            return;
+        }
+
+        prefix = HostContract.HostProtocol.RoutePrefix + "/relays/";
+        if (context.Request.HttpMethod == "PUT" && path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+        {
+            string clusterId = Uri.UnescapeDataString(path[prefix.Length..]);
+            HostContract.GatewaySpec spec = await ReadJsonAsync<HostContract.GatewaySpec>(context.Request, cancellationToken);
+            if (!clusterId.Equals(spec.ClusterId, StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("Route cluster ID does not match the relay spec body");
+            if (spec.PlayerAccess is not null || spec.Recover || spec.RecoveryUpdate)
+                throw new ArgumentException("A region relay takes no player access intent and no recovery start.");
+            // Like the Gateway: only the active managed bundle, and only a relay its activation recorded.
+            if (!_deployments.IsManaged(clusterId) || spec.StartGeneration is null || spec.StartGeneration == Guid.Empty
+                || _attachments.GetAll().SingleOrDefault(item => item.ClusterId == clusterId)?.BundleManifestSha256 != spec.BundleManifestSha256
+                || !_relays.GetAll().Any(item => item.ClusterId.Equals(clusterId, StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidOperationException("A region relay must use the active managed deployment, which must have one, and a nonempty start generation.");
+            _relayActualizer.RefuseOffOverLiveProcess(GatewaySpecStore.Validate(spec));
+            spec = _relays.Apply(spec);
+            HostContract.GatewayStatus status = await _relayActualizer.ReconcileAsync(spec, cancellationToken);
+            _relays.SetStatus(status);
             await WriteAsync(context, 200, status, cancellationToken);
             return;
         }

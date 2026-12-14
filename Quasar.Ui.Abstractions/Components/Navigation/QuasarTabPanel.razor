@@ -1,26 +1,26 @@
 @namespace Quasar.Ui.Components
 @implements IDisposable
 
-@* A tab of the enclosing QuasarTabs. The panel renders its own content, so the content
-   is always current; an inactive panel renders nothing unless KeepAlive is set. *@
+@* A tab of the enclosing QuasarTabs. The panel registers its title; the tab bar lists it; the panel draws its own content. *@
 @if (Tabs is not null)
 {
     var active = Tabs.IsActive(this);
-    @if (active || KeepAlive)
+    @if (Tabs.DrawsPanel(this))
     {
-        <div class="quasar-tabpanel @Class"
+        <div @attributes="QuasarAttributes.Safe(AdditionalAttributes)"
+             class="quasar-tabpanel @Class"
              role="tabpanel"
              id="@Tabs.PanelElementId(this)"
              aria-labelledby="@Tabs.TabElementId(this)"
              hidden="@(!active)"
              tabindex="0">
-            @ChildContent
+            @Tabs.PanelContent(this)
         </div>
     }
 }
 
 @code {
-    private (string Title, string? Icon, bool Disabled, string? Tooltip, string? Id) _registered;
+    private (string Title, string? Icon, bool Disabled, string? Tooltip, string? Id, string? Class, bool KeepAlive) _registered;
 
     /// <summary>The enclosing tabs.</summary>
     [CascadingParameter] public QuasarTabs? Tabs { get; set; }
@@ -40,11 +40,18 @@
     /// <summary>Optional tooltip for the tab button, for example why it is disabled.</summary>
     [Parameter] public string? Tooltip { get; set; }
 
-    /// <summary>Keeps the content rendered, hidden, while another tab is active, so its state survives.</summary>
+    /// <summary>
+    /// Keeps the content rendered, hidden, once the panel has been shown, while another tab is active, so its state
+    /// survives. A panel that has never been active is not mounted early.
+    /// </summary>
     [Parameter] public bool KeepAlive { get; set; }
 
     /// <summary>Extra CSS classes for the panel.</summary>
     [Parameter] public string? Class { get; set; }
+
+    /// <summary>Additional attributes forwarded to the panel element. The panel's own id, role, ARIA, hidden and tabindex win.</summary>
+    [Parameter(CaptureUnmatchedValues = true)]
+    public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
 
     /// <summary>The panel content.</summary>
     [Parameter] public RenderFragment? ChildContent { get; set; }
@@ -53,20 +60,43 @@
 
     internal string EffectiveId => Id ?? GeneratedId ?? string.Empty;
 
+    private QuasarTabItem? _item;
+    private string? _itemId;
+
+    internal QuasarTabItem ToTabItem()
+    {
+        if (_item is null || !string.Equals(_itemId, EffectiveId, StringComparison.Ordinal))
+        {
+            _itemId = EffectiveId;
+            _item = new(EffectiveId, Title, static _ => { })
+            {
+                Icon = Icon,
+                Tooltip = Tooltip,
+                Disabled = Disabled,
+                Class = Class,
+                KeepAlive = KeepAlive,
+                Panel = true,
+            };
+        }
+
+        return _item;
+    }
+
     /// <inheritdoc />
     protected override void OnInitialized()
     {
-        _registered = (Title, Icon, Disabled, Tooltip, Id);
+        _registered = (Title, Icon, Disabled, Tooltip, Id, Class, KeepAlive);
         Tabs?.RegisterPanel(this);
     }
 
     /// <inheritdoc />
     protected override void OnParametersSet()
     {
-        var current = (Title, Icon, Disabled, Tooltip, Id);
+        var current = (Title, Icon, Disabled, Tooltip, Id, Class, KeepAlive);
         if (current != _registered)
         {
             _registered = current;
+            _item = null;
             Tabs?.PanelChanged();
         }
     }

@@ -78,6 +78,7 @@ public sealed class ManagedDedicatedServerRuntimeResolver
     private readonly SemaphoreSlim _dedicatedServerInstallLock = new(1, 1);
     private readonly object _magnetarReleaseCheckSync = new();
     private MagnetarArchiveReference? _cachedMagnetarArchiveReference;
+    private Func<string?, IReadOnlyList<string>>? _installUsers;
     private DateTimeOffset _cachedMagnetarArchiveReferenceCheckedAtUtc;
 
     public ManagedDedicatedServerRuntimeResolver(
@@ -93,6 +94,13 @@ public sealed class ManagedDedicatedServerRuntimeResolver
         _githubCredentials = githubCredentials;
         _lifetime = lifetime;
     }
+
+    /// <summary>
+    /// Tells the resolver which managed servers, other than the named one, run from the shared
+    /// Dedicated Server install or are starting on it. SteamCMD never updates the install under
+    /// them (SE-2360). The supervisor registers this.
+    /// </summary>
+    public void UseInstallUsers(Func<string?, IReadOnlyList<string>> installUsers) => _installUsers = installUsers;
 
     public async Task<ResolvedDedicatedServerRuntime> ResolveAsync(
         DedicatedServerDefinition definition,
@@ -131,6 +139,7 @@ public sealed class ManagedDedicatedServerRuntimeResolver
         var dedicatedServer64Path = await ResolveDedicatedServer64PathAsync(
             inferredDedicatedServer64Path,
             launcherExecutablePath,
+            definition.UniqueName,
             cancellationToken);
         var nativeLibrarySearchPaths = ResolveNativeLibrarySearchPaths();
 
@@ -331,7 +340,7 @@ public sealed class ManagedDedicatedServerRuntimeResolver
         progress?.Report(new ManagedRuntimeInstallProgress(
             ManagedRuntimeInstallComponent.DedicatedServer,
             ManagedRuntimeInstallPhase.Ready,
-            BuildDedicatedServerReadyMessage(version),
+            update.Postponed ?? BuildDedicatedServerReadyMessage(version),
             Path: dedicatedServer64Path,
             Version: version));
     }
@@ -1163,6 +1172,7 @@ public sealed class ManagedDedicatedServerRuntimeResolver
     private async Task<string> ResolveDedicatedServer64PathAsync(
         string inferredDedicatedServer64Path,
         string launcherExecutablePath,
+        string launchingServer,
         CancellationToken cancellationToken)
     {
         if (IsValidDedicatedServer64Directory(inferredDedicatedServer64Path))
@@ -1187,11 +1197,12 @@ public sealed class ManagedDedicatedServerRuntimeResolver
             if (_options.DedicatedServerLaunchUpdateMode == DedicatedServerLaunchUpdateMode.Skip)
                 return managedInstallPath;
 
-            var refreshed = await TryEnsureManagedDedicatedServerInstallAsync(
+            var refreshed = (await UpdateManagedDedicatedServerAsync(
                 cancellationToken,
                 steamCmdPath: null,
                 progress: null,
-                validate: _options.DedicatedServerLaunchUpdateMode == DedicatedServerLaunchUpdateMode.Validate);
+                validate: _options.DedicatedServerLaunchUpdateMode == DedicatedServerLaunchUpdateMode.Validate,
+                launchingServer)).Path;
             return IsValidDedicatedServer64Directory(refreshed) ? refreshed : managedInstallPath;
         }
 
@@ -1222,14 +1233,17 @@ public sealed class ManagedDedicatedServerRuntimeResolver
         bool validate = true) =>
         (await UpdateManagedDedicatedServerAsync(cancellationToken, steamCmdPath, progress, validate)).Path;
 
-    /// <summary>The DedicatedServer64 to use, an older install when the update failed, and why it failed.</summary>
-    private sealed record DedicatedServerUpdate(string Path, string? Failure);
+    /// <summary>
+    /// The DedicatedServer64 to use, an older install when the update failed, and why it failed or was postponed.
+    /// </summary>
+    private sealed record DedicatedServerUpdate(string Path, string? Failure, string? Postponed = null);
 
     private async Task<DedicatedServerUpdate> UpdateManagedDedicatedServerAsync(
         CancellationToken cancellationToken,
         string? steamCmdPath,
         IProgress<ManagedRuntimeInstallProgress>? progress,
-        bool validate)
+        bool validate,
+        string? launchingServer = null)
     {
         var dedicatedServer64Path = Path.Combine(_options.DedicatedServerInstallDirectory, "DedicatedServer64");
         var hadValidInstall = IsValidDedicatedServer64Directory(dedicatedServer64Path);
@@ -1248,6 +1262,18 @@ public sealed class ManagedDedicatedServerRuntimeResolver
         await _dedicatedServerInstallLock.WaitAsync(cancellationToken);
         try
         {
+            // Checked under the install lock: a start that comes later waits here for the update,
+            // and one that got past here first is counted as a user (StartInProgress).
+            var users = IsValidDedicatedServer64Directory(dedicatedServer64Path) ? _installUsers?.Invoke(launchingServer) : null;
+            if (users is { Count: > 0 })
+            {
+                var postponed = $"Dedicated Server update postponed while {string.Join(", ", users)} "
+                    + $"{(users.Count == 1 ? "runs" : "run")} from this install. It runs at the next server start with no other server "
+                    + "running, or check again once they are stopped.";
+                _logger.LogInformation("{Message}", postponed);
+                return new(dedicatedServer64Path, null, postponed);
+            }
+
             var failure = "SteamCMD did not run.";
             for (var attempt = 1; attempt <= DedicatedServerInstallMaxAttempts; attempt++)
             {

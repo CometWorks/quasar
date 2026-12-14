@@ -13,6 +13,19 @@ internal static class FleetFixture
 
     internal static void Register(IServiceCollection services)
     {
+        services.AddDataProtection();
+        services.AddSingleton<ClusterCredentialStore>();
+        services.AddSingleton<ClusterHostCatalog>();
+        services.AddSingleton<ClusterHostTunnels>();
+        services.AddSingleton<ClusterHostInstaller>();
+        services.AddSingleton<ClusterLocalHost>();
+        services.AddSingleton<ClusterBetaNoticeCatalog>();
+        services.AddSingleton<Quasar.Services.Backup.QuasarBackupSettingsService>();
+        services.AddSingleton<SteamWorkshopCredentialsCatalog>();
+        services.AddSingleton<GitHubUpdateCredentialsCatalog>();
+        services.AddSingleton<QuasarDevFolderCatalog>();
+        services.AddSingleton<QuasarPluginHubCatalog>();
+        services.AddSingleton<QuasarPluginCatalogService>();
         services.AddSingleton<QuasarWorldTemplateCatalog>();
         services.AddSingleton<ExistingServerImportService>();
         services.AddSingleton<DataHandlingConsentCatalog>();

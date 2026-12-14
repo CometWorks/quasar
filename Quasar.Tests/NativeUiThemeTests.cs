@@ -401,7 +401,7 @@ public sealed class NativeAppearanceTests : IDisposable
     }
 
     [Fact]
-    public async Task ChatRoutesNodeViewsByIncarnationAndKeepsLifecycleControlsDisabled()
+    public async Task ChatShowsAClusterOnceAndKeepsLifecycleControlsDisabled()
     {
         await using var context = new OperationsBrowserContext();
         context.Services.AddQuasarUi();
@@ -424,16 +424,20 @@ public sealed class NativeAppearanceTests : IDisposable
         context.Services.AddSingleton(supervisor);
         var page = context.Render<Quasar.Client.Components.ChatView>();
         var selector = page.FindComponent<QuasarSelect<string>>();
-        foreach (var agent in registry.GetAgents())
-        {
-            await page.InvokeAsync(() => selector.Instance.ValueChanged.InvokeAsync(agent.TelemetryKey));
-            Assert.True(page.FindAll("button").Single(b => b.TextContent.Trim() == "Save").HasAttribute("disabled"));
-            Assert.True(page.FindAll("button").Single(b => b.TextContent.Trim() == "Restart").HasAttribute("disabled"));
-            await page.FindAll("button").Single(b => b.TextContent.Trim() == "Refresh").ClickAsync();
-            Assert.Equal(agent.AgentId, sent[^1].AgentId);
-            Assert.Equal("same-slot-name", sent[^1].UniqueName);
-        }
-        Assert.Equal(2, sent.Count);
+        // Both node incarnations are one cluster entry.
+        Assert.Equal(["cluster:cluster"], page.FindComponents<QuasarSelectItem<string>>().Select(i => i.Instance.Value));
+        await page.InvokeAsync(() => selector.Instance.ValueChanged.InvokeAsync("cluster:cluster"));
+        Assert.True(page.FindAll("button").Single(b => b.TextContent.Trim() == "Save").HasAttribute("disabled"));
+        Assert.True(page.FindAll("button").Single(b => b.TextContent.Trim() == "Restart").HasAttribute("disabled"));
+        // A refresh asks every node; a message goes through one node, whose Agent relays it cluster-wide.
+        await page.FindAll("button").Single(b => b.TextContent.Trim() == "Refresh").ClickAsync();
+        Assert.Equal(["node-41", "node-42"], sent.Select(c => c.AgentId).Order());
+        Assert.All(sent, c => Assert.Equal("same-slot-name", c.UniqueName));
+        sent.Clear();
+        var input = page.FindComponent<QuasarTextField>();
+        await page.InvokeAsync(() => input.Instance.ValueChanged.InvokeAsync("hello cluster"));
+        await page.FindAll("button").Single(b => b.TextContent.Trim() == "Send").ClickAsync();
+        Assert.Equal(ServerCommandType.SendChat, Assert.Single(sent).CommandType);
     }
 
     [Fact]

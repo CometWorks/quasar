@@ -1,8 +1,10 @@
 @namespace Quasar.Ui.Components
 @inherits QuasarStyledComponent
 
-@* The extra attributes come first, so the control's own class, style, role, tabindex and aria-describedby, aria-expanded and
-   data-quasar-tip-click win, even when the control leaves one out: they are the control's, whatever letter case the page used. *@
+@* The extra attributes come first, so the control's own class, role, tabindex, aria-describedby, aria-expanded and
+   data-quasar-tip-click win, even when the control leaves one out: they are the control's, whatever letter case the page
+   used. Style is the exception: the caller's style is joined after TipStyle, so a normal caller declaration for the same
+   property (for example anchor-name) replaces the control's; style is trusted CSS. *@
 <span @attributes="OwnAttributes"
       class="@_wrapperClass"
       style="@JoinStyle(TipStyle)"

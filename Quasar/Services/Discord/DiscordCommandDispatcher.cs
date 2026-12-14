@@ -6,8 +6,12 @@ using SimpleDiscordNet;
 
 namespace Quasar.Services.Discord;
 
-/// <summary>A guild text message Quasar acts on, with a way to answer in its channel without pinging anyone.</summary>
-public sealed record DiscordCommandMessage(ulong Id, ulong ChannelId, ulong AuthorId, string AuthorName, Func<MessageBuilder, Task> ReplyAsync);
+/// <summary>
+/// A guild text message Quasar acts on, with a way to answer in its channel without pinging anyone, and, when
+/// <paramref name="SendToAsync"/> is set, to post in another channel of the guild.
+/// </summary>
+public sealed record DiscordCommandMessage(ulong Id, ulong ChannelId, ulong AuthorId, string AuthorName,
+    Func<MessageBuilder, Task> ReplyAsync, Func<ulong, MessageBuilder, Task>? SendToAsync = null);
 
 public sealed class DiscordCommandDispatcher
 {
@@ -150,7 +154,7 @@ public sealed class DiscordCommandDispatcher
         catch (Exception exception)
         {
             _logger.LogWarning(exception, "Discord chat relay failed for server {UniqueName}", serverOptions.UniqueName);
-            await ReplyAsync(message, $"Error: {exception.Message}");
+            await ReportRelayFailureAsync(serverOptions, message, exception.Message);
         }
     }
 
@@ -204,7 +208,7 @@ public sealed class DiscordCommandDispatcher
                 "Discord faction chat relay failed for server {UniqueName}, faction {FactionTag}",
                 serverOptions.UniqueName,
                 factionTag);
-            await ReplyAsync(message, $"Error: {exception.Message}");
+            await ReportRelayFailureAsync(serverOptions, message, exception.Message);
         }
     }
 
@@ -427,6 +431,38 @@ public sealed class DiscordCommandDispatcher
 
         return $"{Math.Max(0, duration.Seconds)}s";
     }
+
+    /// <summary>When a relayed line was not delivered, the last time each error was posted to a log channel.</summary>
+    private readonly Dictionary<(ulong Channel, string Error), DateTimeOffset> _relayFailures = new();
+
+    /// <summary>How often the same relay error is posted to a log channel.</summary>
+    internal static readonly TimeSpan RelayFailureRepeat = TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// A chat line that did not reach the game. With a log channel, the error goes there (the same error at most once
+    /// per <see cref="RelayFailureRepeat"/>), so an outage does not fill the chat channel. Without one, it is answered
+    /// in the chat channel as before.
+    /// </summary>
+    private async Task ReportRelayFailureAsync(DiscordServerOptions serverOptions, DiscordCommandMessage message, string error)
+    {
+        if (serverOptions.LogChannelId is not { } log || message.SendToAsync is null || log == message.ChannelId)
+        {
+            await ReplyAsync(message, $"Error: {error}");
+            return;
+        }
+        var now = DateTimeOffset.UtcNow;
+        lock (_relayFailures)
+        {
+            if (_relayFailures.TryGetValue((log, error), out var last) && now - last < RelayFailureRepeat)
+                return;
+            _relayFailures[(log, error)] = now;
+        }
+        await message.SendToAsync(log, DiscordMessenger.Text(
+            $"Discord chat relay failed for {DiscordMessenger.Escape(TargetName(serverOptions))}: {error}"));
+    }
+
+    private string TargetName(DiscordServerOptions target) =>
+        target.IsCluster && _clusters != null ? _clusters.NameOf(target) : target.UniqueName;
 
     private static Task ReplyAsync(DiscordCommandMessage message, string text) =>
         message.ReplyAsync(DiscordMessenger.Text(text));

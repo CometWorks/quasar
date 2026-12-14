@@ -42,7 +42,8 @@ permissions. It contains no tokens, credits, purchases, other rewards or join qu
    authorized can join for this long to type `!authorize`, then are disconnected.
    The default is 30 seconds; `0` refuses them when they connect, as before.
 7. Tell players to type `!authorize` in game, or run **/authorize** in the server's
-   Discord and select the game server or cluster by name. Test with a player who
+   Discord. It covers every server and cluster whose enabled policy uses that
+   Discord server, so players don't need to name one. Test with a player who
    isn't on the explicit Steam allowlist before relying on the whitelist.
 
 **Check player authorization** on the Access page's **Enforcement checks** tab shows each linked account's decision,
@@ -65,12 +66,25 @@ current Quasar role. Use the player flow below for access to a game server.
 
 ## Player flow and migration
 
-Run `/authorize` in the game's Discord and enter the server or cluster name. Open
-the private response from Quasar's bot, check the destination and instructions,
-then sign in with Steam and the same Discord account that ran the command. Discord
-uses the `identify` scope. Return to Discord for the result. The link expires after
-five minutes. When the bot reports that access is authorized, allow a moment for
-the game server to receive the policy before joining.
+Run `/authorize` in the game's Discord. Quasar works out the servers from the
+Discord server the command ran in: every server and cluster whose enabled access
+policy uses it. It leaves out the ones the player has already authorized and those
+whose required role Discord confirms the player lacks, and names those in the
+answer. If nothing is left to authorize, no link is sent. One verification covers
+all the remaining servers.
+
+The optional `server` option limits the request to one server or cluster, by name
+or `server:`/`cluster:` identifier, and autocompletes this Discord server's
+servers. Use it to authorize only one of several servers. If two servers share a
+name, the identifier is needed. When the servers' combined instructions are too
+long to show together, the bot asks the player to choose a server.
+
+Open the private response from Quasar's bot, which lists the servers, check the
+destination and instructions, then sign in with Steam and the same Discord account
+that ran the command. Discord uses the `identify` scope. Return to Discord for the
+result, which lists each server that was authorized and why any other was not.
+The link expires after five minutes. When the bot reports that access is
+authorized, allow a moment for the game server to receive the policy before joining.
 
 In game, type `!authorize`. Quasar starts a request bound to the player's Steam
 account and opens the sign-in page in the Steam overlay. The game opens only
@@ -83,7 +97,7 @@ in the answer. Run `!authorize` again after fixing it.
 When a player who isn't authorized joins, Quasar whispers how to authorize, once per
 visit. On a standalone server this names the time left before they are disconnected.
 Whitelist players can also run `/authorize` in Discord before joining. Quasar's bot
-checks guild membership and roles before granting access to the selected server.
+checks guild membership and roles before granting access to each server.
 
 The old `!link` and Discord `/link CODE` exchange is removed. Existing code-based
 links remain visible on **Access → Linked accounts** as requiring browser authentication. They do

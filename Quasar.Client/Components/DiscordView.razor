@@ -453,6 +453,8 @@ else if (_loaded)
     private const float SimSpeedStep = 0.01f;
 
     private DiscordOptions _options = new();
+    // The settings as last saved. A save keeps the parts it isn't about as they are here.
+    private string _savedSettings = "{}";
     private DeathMessagesConfig _deathMessageConfig = DeathMessagesConfig.CreateDefault();
     private readonly HashSet<string> _expandedServerPanels = new(StringComparer.OrdinalIgnoreCase);
     private bool _deathTemplatesExpanded;
@@ -502,6 +504,7 @@ else if (_loaded)
             BotStatus = state.BotStatus;
             _targets = state.Targets;
             _templatePath = state.TemplatePath;
+            _savedSettings = state.Settings;
             if (loadSettings || accessChanged)
             {
                 _options = JsonSerializer.Deserialize<DiscordOptions>(state.Settings) ?? new();
@@ -563,7 +566,15 @@ else if (_loaded)
 
     private async Task SaveBotSettingsAsync()
     {
-        await SaveAsync("Discord bot settings saved.");
+        // Bot settings only: the per-server bindings stay as saved, so unsaved edits in a server panel are not saved here.
+        SyncServerOptions();
+        var options = _options.Clone();
+        options.Servers = Saved().Servers;
+        if (await SaveAsync(options, _newToken, _clearToken, "Discord bot settings saved."))
+        {
+            _clearToken = false;
+            _newToken = null;
+        }
     }
 
     private async Task ConnectManagedAsync()
@@ -615,8 +626,16 @@ else if (_loaded)
         if (string.IsNullOrWhiteSpace(uniqueName))
             return;
 
-        await SaveAsync($"Discord settings saved for {GetServerName(uniqueName)}.");
+        // This server only: every other server keeps its saved settings, whatever is typed into its open panel,
+        // and the bot settings stay as saved.
+        SyncServerOptions();
+        var options = Saved();
+        options.Servers.RemoveAll(server => string.Equals(server.TargetKey, uniqueName, StringComparison.OrdinalIgnoreCase));
+        options.Servers.Add(GetServerOptions(uniqueName).Clone());
+        await SaveAsync(options, null, false, $"Discord settings saved for {GetServerName(uniqueName)}.");
     }
+
+    private DiscordOptions Saved() => JsonSerializer.Deserialize<DiscordOptions>(_savedSettings) ?? new();
 
     private bool IsServerPanelExpanded(string uniqueName) =>
         _expandedServerPanels.Contains(uniqueName);
@@ -637,19 +656,21 @@ else if (_loaded)
         _deathTemplatesExpanded = expanded;
     }
 
-    private async Task SaveAsync(string successMessage)
+    private async Task<bool> SaveAsync(DiscordOptions options, string? newToken, bool clearToken, string successMessage)
     {
-        if (!_canManage) return;
+        if (!_canManage) return false;
         try
         {
-            SyncServerOptions();
-            await Sdk.RequestAsync<bool>("discord.settings.save", new DiscordSettingsSave(JsonSerializer.Serialize(_options), _newToken, _clearToken));
-            await ReloadAsync(true);
+            await Sdk.RequestAsync<bool>("discord.settings.save", new DiscordSettingsSave(JsonSerializer.Serialize(DiscordOptions.Normalize(options)), newToken, clearToken));
+            // Reload without replacing the form, so unsaved edits in other panels stay on screen.
+            await ReloadAsync(false);
             Toasts.Add(successMessage, QuasarSeverity.Success);
+            return true;
         }
         catch (Exception exception)
         {
             Toasts.Add(exception.Message, QuasarSeverity.Error);
+            return false;
         }
     }
 

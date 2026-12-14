@@ -25,6 +25,8 @@ public sealed class ClusterDefinition
     public DateTimeOffset UpdatedAtUtc { get; set; } = DateTimeOffset.UtcNow;
     public ClusterShutdownProof? ShutdownProof { get; set; }
     public ClusterActivationProof? ActivationProof { get; set; }
+    // SE-2368: the evidence a goal change dropped, with the spec it was for. Not part of the lifecycle identity.
+    public ClusterKeptStop? KeptStop { get; set; }
     public ClusterActiveRevision? ActiveDeployment { get; set; }
     public string? PendingDeploymentHash { get; set; }
     public string? PendingRestoreHash { get; set; }
@@ -40,9 +42,14 @@ public sealed class ClusterDefinition
     public ClusterPreparedProfile? PreparedProfile { get; set; }
     public ClusterStagedNames? StagedNames { get; set; }
     // The saved preparation's revision while it is Quasar's own staging. Unlike PreparedDeployment it outlives a
-    // dependency selection, so the next staging still builds on it.
+    // dependency or package selection, so the next staging still builds on it.
     public string? StagedRevision { get; set; }
     public ClusterContentUpdateQueue? QueuedContentUpdates { get; set; }
+    public ClusterRestartUpdate? RestartUpdate { get; set; }
+
+    // A replacement preparation must never inherit an operator's queue or cancellation.
+    internal bool? RestartUpdateQueued => HasPreparedUpdate && RestartUpdate?.Revision == PreparedDeployment!.Revision
+        ? RestartUpdate?.Queued : null;
 
     [JsonIgnore]
     public bool HasPreparedUpdate => ActiveDeployment is { } active && PreparedDeployment is { } prepared
@@ -93,6 +100,7 @@ public sealed class ClusterDefinition
         UpdatedAtUtc = UpdatedAtUtc,
         ShutdownProof = ShutdownProof,
         ActivationProof = ActivationProof,
+        KeptStop = KeptStop,
         ActiveDeployment = ActiveDeployment,
         PendingDeploymentHash = PendingDeploymentHash,
         PendingRestoreHash = PendingRestoreHash,
@@ -106,9 +114,12 @@ public sealed class ClusterDefinition
         PreparedProfile = PreparedProfile,
         StagedNames = StagedNames,
         StagedRevision = StagedRevision,
+        RestartUpdate = RestartUpdate,
         QueuedContentUpdates = QueuedContentUpdates is { } queued ? queued with { Items = [.. queued.Items] } : null,
     };
 }
+
+public sealed record ClusterRestartUpdate(string Revision, bool Queued);
 
 // Requested observations only; these are not downloaded or prepared content pins.
 public sealed record ClusterContentUpdateQueue(string DeploymentRevision, DateTimeOffset QueuedAt,
@@ -132,10 +143,19 @@ public sealed record ClusterShutdownProof(string LifecycleId, DateTimeOffset Cle
 // has not run. CleanShutdownAt is the clean Down it replaced, null for a first deployment.
 public sealed record ClusterActivationProof(string LifecycleId, DateTimeOffset? CleanShutdownAt);
 
+// SE-2368: the last proven stop, kept when a goal change or a recovery dropped its evidence. A Start followed by a
+// Stop before the Host got the new spec leaves the Host exactly as the evidence found it; under goal Off the reconciler
+// then binds the evidence again. StopFence is null for an activation that never ran.
+public sealed record ClusterKeptStop(HostContract.GatewaySpec Gateway, ClusterRoll? Roll, DateTimeOffset? CleanShutdownAt,
+    HostContract.GatewayStopFence? StopFence);
+
 public sealed record ClusterActiveRevision(string Revision, ClusterHostRevision[] Hosts, DateTimeOffset ActivatedAt,
     string? PackageVersion = null)
 {
     public ClusterDeploymentProvenance? Provenance { get; init; }
+    /// <summary>Hash of the configuration profile this deployment was staged from; null when unknown (a deployment
+    /// from before it was recorded, or from guided setup).</summary>
+    public string? ProfileSha256 { get; init; }
 }
 public sealed record ClusterDeploymentProvenance(ClusterPackageSelection PackageSelection,
     string DependencyManifestSha256, Quasar.Services.ClusterPreparationRequest Preparation);

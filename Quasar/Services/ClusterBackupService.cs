@@ -66,8 +66,12 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
 
     // Streams a Host's archive into the cluster's object store: the files no backup of the cluster has yet become
     // objects, the rest of the archive its skeleton. Nothing is written for content the store already has.
+    // SE-2651: a Host that can leaves out the files the store has already, so a backup costs the link to a region
+    // host only what changed since the last one. The store still reads the whole archive and checks its SHA-256.
     private async Task StoreArchiveAsync(ClusterDefinition target, HostContract.HostSnapshot snapshot, string path, CancellationToken token)
     {
+        bool sparse = (await hosts.GetStatusAsync(target, token)).Data.SparseSnapshots;
+        var watch = System.Diagnostics.Stopwatch.StartNew();
         string root = Root(target.UniqueName);
         var gate = Store(target.UniqueName);
         await gate.WaitAsync(token);
@@ -86,7 +90,21 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
             }, CancellationToken.None);
             try
             {
-                await hosts.TransferSnapshotAsync(target, snapshot, path, false, abort.Token, pipe.Writer.AsStream(leaveOpen: true));
+                if (sparse)
+                {
+                    var (transferred, reusedBytes, reusedFiles) = await hosts.TransferSnapshotSparseAsync(target, snapshot,
+                        sha => ClusterBackupStore.HasObject(root, sha), sha => ClusterBackupStore.OpenObject(root, sha),
+                        pipe.Writer.AsStream(leaveOpen: true), abort.Token);
+                    logger?.LogInformation("Cluster {Cluster} backup: snapshot of host {Host} is {MiB} MiB, {Transferred} MiB of it transferred in {Seconds:F0} s; {Files} files ({Reused} MiB) were in the backup store already.",
+                        target.UniqueName, snapshot.HostId, snapshot.ArchiveBytes / (1024 * 1024), transferred / (1024 * 1024),
+                        watch.Elapsed.TotalSeconds, reusedFiles, reusedBytes / (1024 * 1024));
+                }
+                else
+                {
+                    await hosts.TransferSnapshotAsync(target, snapshot, path, false, abort.Token, pipe.Writer.AsStream(leaveOpen: true));
+                    logger?.LogInformation("Cluster {Cluster} backup: snapshot of host {Host} is {MiB} MiB, transferred whole in {Seconds:F0} s.",
+                        target.UniqueName, snapshot.HostId, snapshot.ArchiveBytes / (1024 * 1024), watch.Elapsed.TotalSeconds);
+                }
                 await pipe.Writer.CompleteAsync();
             }
             catch (Exception error)
@@ -207,8 +225,16 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
         var token = linked.Token;
         foreach (var cluster in catalog.GetClusters())
         {
-            if (cluster.ActiveDeployment is null || cluster.PendingDeploymentHash is not null || cluster.PendingRestoreHash is not null
-                || cluster.Update is { Phase: not ClusterUpdatePhase.Complete }) continue;
+            if (
+                cluster.ActiveDeployment is null
+                || cluster.PendingDeploymentHash is not null
+                || cluster.PendingRestoreHash is not null
+                || cluster.Update is { Phase: not ClusterUpdatePhase.Complete }
+            )
+                continue;
+            // A missed or failed restart backup must not trigger an online catch-up.
+            if (restarts?.UsesRestartBackup(cluster.UniqueName) == true)
+                continue;
             // SE-2377: a scheduled restart neither waits behind a backup nor starts late because of an offline one.
             if (restarts?.IsRestarting(RestartTargetKind.Cluster, cluster.UniqueName) == true)
             {
@@ -670,7 +696,11 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
         string Ref(string name) => HostContract.ManagedCredentialReference.Cluster(cluster.UniqueName, purpose + name);
         string Secret(string name) => credentials.Resolve(credentials.Create(owner, purpose + name))!;
         string admin = Secret("admin"), join = Secret("join");
-        var executor = cluster.ActiveDeployment.Hosts.ToDictionary(h => h.HostId, h => Secret("executor:" + h.HostId));
+        // SE-2631: the revert of an update that added or removed host machines restores the backup's inventory.
+        if (updateId is null && !original.Hosts.Select(h => h.HostId).Order(StringComparer.Ordinal)
+                .SequenceEqual(cluster.ActiveDeployment.Hosts.Select(h => h.HostId).Order(StringComparer.Ordinal)))
+            throw new InvalidDataException("Backup Host inventory differs from the active cluster.");
+        var executor = original.Hosts.ToDictionary(h => h.HostId, h => Secret("executor:" + h.HostId));
         var values = new HostContract.HostManagedCredentials(cluster.UniqueName, admin, join, executor, generation);
         var spec = JsonNode.Parse(original.SpecificationJson)!.AsObject();
         spec["joinTokenEnvironmentVariable"] = Ref("join");
@@ -682,7 +712,7 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
             if (!executor.ContainsKey(id)) throw new InvalidDataException("Backup Host inventory differs from the active cluster.");
             host["executorTokenEnvironmentVariable"] = Ref("executor:" + id);
         }
-        if (currentInputs is not null) ClusterConversionService.AddLocalSharedStorage(spec);
+        if (currentInputs is not null) ClusterConversionService.AddSharedStorage(spec);
         string specification = spec.ToJsonString();
         var preparedHosts = new List<ClusterPreparationHost>();
         string workspace = Path.Combine(MagnetarPaths.GetQuasarDirectory(), "ClusterUpdates", "restore-" + generation);
@@ -691,7 +721,7 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
             foreach (var old in original.Hosts)
             {
                 OperationStageProgress.Report(progress, 2, 3, $"Preparing restore credentials and files on host {old.HostId}…");
-                var active = cluster.ActiveDeployment.Hosts.Single(h => h.HostId == old.HostId);
+                var active = SavedHost(cluster, backup, old.HostId, updateId);
                 var target = Target(cluster, active);
                 await hosts.InstallCredentialsAsync(target, values, token);
                 string installation = old.InstallationDirectory;
@@ -837,7 +867,7 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
         if (backup.Deployment.ActiveDeployment?.Provenance is null)
             throw new InvalidDataException("The backup has no active deployment provenance; restore cannot verify its saved package and dependencies.");
         if (!backup.Hosts.Select(h => h.HostId).Order().SequenceEqual(request.Deployment.Hosts.Select(h => h.HostId).Order())
-            || !backup.Hosts.Select(h => h.HostId).Order().SequenceEqual(cluster.ActiveDeployment.Hosts.Select(h => h.HostId).Order()))
+            || updateId is null && !backup.Hosts.Select(h => h.HostId).Order().SequenceEqual(cluster.ActiveDeployment.Hosts.Select(h => h.HostId).Order()))
             throw new InvalidDataException("Restore must retain the complete saved Host inventory.");
 
         if (cluster.PendingRestoreHash is { } pending && pending != hash)
@@ -846,7 +876,7 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
         await StopGatewayForRestoreAsync(cluster, token);
         await deployments.ActivateCoreAsync(cluster, request.Deployment, token, restore: true, dryRun: true, update: update, supersede: update);
         var prepared = new List<(ClusterDefinition Target, HostContract.HostSnapshotRestore Request)>();
-        foreach (var host in cluster.ActiveDeployment.Hosts)
+        foreach (var host in backup.Hosts.Select(h => SavedHost(cluster, backup, h.HostId, updateId)))
         {
             OperationStageProgress.Report(progress, 2, 3, $"Transferring and checking the snapshot on host {host.HostId}…");
             var candidate = request.Deployment.Hosts.Single(h => h.HostId == host.HostId);
@@ -896,6 +926,13 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
         return profile is not null && profile.UpdatedAtUtc <= backup.Deployment.ActiveDeployment!.ActivatedAt
             ? profile.ConfigProfileId : string.Empty;
     }
+
+    /// <summary>The active revision of a host in the backup. The revert of an update that removed it (SE-2631) finds it in
+    /// the backup's deployment; it stays attached until that update completes.</summary>
+    private static ClusterHostRevision SavedHost(ClusterDefinition cluster, ClusterBackup backup, string hostId, Guid? updateId) =>
+        cluster.ActiveDeployment!.Hosts.SingleOrDefault(h => h.HostId == hostId)
+        ?? (updateId is not null ? backup.Deployment.ActiveDeployment?.Hosts.SingleOrDefault(h => h.HostId == hostId) : null)
+        ?? throw new InvalidDataException("Restore must retain the complete saved Host inventory.");
 
     private static ClusterDefinition Target(ClusterDefinition cluster, ClusterHostRevision host)
     { var target = cluster.Clone(); target.HostCommandUrl = host.CommandUrl; target.HostCommandTokenEnvironmentVariable = host.TokenEnvironmentVariable; return target; }

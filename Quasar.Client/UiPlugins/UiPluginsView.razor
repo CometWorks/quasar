@@ -10,6 +10,11 @@
 @inject ViewerTimeZone ViewerTime
 @inject Quasar.Client.Administration.DashboardPushState Notifications
 
+<DashboardPageHeading Section="Tools & settings">
+    <Title>UI Plugins</Title>
+    <Description>Loaded Quasar UI plugins, extension points, nav contributions, and safe boot state.</Description>
+</DashboardPageHeading>
+
 @if (State is null)
 {
     @if (_error is not null) { <p role="alert">@_error</p><button type="button" @onclick="ReloadAsync">Retry</button> }
@@ -20,12 +25,6 @@ else
 
 <div class="quasar-layout quasar-gap-3">
     <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-justify-spacebetween quasar-gap-3">
-        <div class="quasar-layout quasar-gap-1">
-            <DashboardPageHeading Section="Tools & settings">
-    <Title>UI Plugins</Title>
-    <Description>Loaded Quasar UI plugins, extension points, nav contributions, and safe boot state.</Description>
-</DashboardPageHeading>
-        </div>
         <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-gap-1 ui-plugin-header-actions">
             <QuasarChip
                      Tone="@(State.SafeMode ? QuasarTone.Warning : QuasarTone.Success)">

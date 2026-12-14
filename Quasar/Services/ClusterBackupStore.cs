@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
+using static Quasar.ClusterDeployment.SparseArchive;
 
 namespace Quasar.Services;
 
@@ -25,8 +26,17 @@ internal static class ClusterBackupStore
 
     internal static string ObjectPath(string clusterRoot, string sha256) => Path.Combine(clusterRoot, Objects, sha256[..2], sha256);
 
-    private static bool HasObject(string clusterRoot, string sha256) =>
+    internal static bool HasObject(string clusterRoot, string sha256) =>
         File.Exists(ObjectPath(clusterRoot, sha256)) || File.Exists(ObjectPath(clusterRoot, sha256) + PackedSuffix);
+
+    /// <summary>The bytes of the file an object holds, unpacked when the store keeps it gzipped.</summary>
+    internal static Stream OpenObject(string clusterRoot, string sha256)
+    {
+        string path = ObjectPath(clusterRoot, sha256);
+        return File.Exists(path)
+            ? new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16)
+            : new GZipStream(new FileStream(path + PackedSuffix, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16), CompressionMode.Decompress);
+    }
 
     /// <summary>Stores the archive read from <paramref name="archive"/> as <paramref name="path"/> plus the
     /// skeleton suffix, and lists the objects it refers to next to it. Returns the archive's length and SHA-256.</summary>
@@ -203,65 +213,6 @@ internal static class ClusterBackupStore
 
     private static bool IsManifest(byte[] header) =>
         header.AsSpan(0, 14).SequenceEqual("snapshot.json\0"u8) && header[345] == 0;
-
-    // A ustar or GNU header whose checksum holds. Size is octal, or base-256 when the field's top bit is set.
-    private static bool TryParse(byte[] header, out char type, out long size)
-    {
-        type = (char)header[156];
-        size = 0;
-        long sum = 0;
-        for (int i = 0; i < header.Length; i++) sum += i is >= 148 and < 156 ? ' ' : header[i];
-        if (!TryOctal(header.AsSpan(148, 8), out long recorded) || recorded != sum) return false;
-        var field = header.AsSpan(124, 12);
-        if ((field[0] & 0x80) == 0) return TryOctal(field, out size);
-        if ((field[0] & 0x7f) != 0) return false;
-        foreach (byte b in field[1..])
-        {
-            if (size > long.MaxValue >> 8) return false;
-            size = size << 8 | b;
-        }
-        return true;
-    }
-
-    private static bool TryOctal(ReadOnlySpan<byte> field, out long value)
-    {
-        value = 0;
-        int i = 0;
-        while (i < field.Length && field[i] == ' ') i++;
-        int digits = 0;
-        for (; i < field.Length && field[i] is >= (byte)'0' and <= (byte)'7'; i++, digits++)
-        {
-            if (value > long.MaxValue >> 3) return false;
-            value = value << 3 | (long)(field[i] - '0');
-        }
-        for (; i < field.Length; i++) if (field[i] is not (0 or (byte)' ')) return false;
-        return digits > 0;
-    }
-
-    // A pax header's "size" record overrides the next entry's size field (files of 8 GiB and more).
-    private static long? PaxSize(ReadOnlySpan<byte> records) =>
-        long.TryParse(PaxRecord(records, "size"), out long size) && size >= 0 ? size : null;
-
-    // A pax header's "path" record overrides the next entry's name (names of more than 100 bytes).
-    private static string? PaxRecord(ReadOnlySpan<byte> records, string key)
-    {
-        foreach (string record in Encoding.UTF8.GetString(records).Split('\n', StringSplitOptions.RemoveEmptyEntries))
-        {
-            int space = record.IndexOf(' ');
-            if (space > 0 && record.AsSpan(space + 1).StartsWith(key + "=", StringComparison.Ordinal))
-                return record[(space + 2 + key.Length)..];
-        }
-        return null;
-    }
-
-    // A ustar header's name, with its prefix field when it has one.
-    private static string EntryName(byte[] header)
-    {
-        static string Field(ReadOnlySpan<byte> field) => Encoding.UTF8.GetString(field[..(field.IndexOf((byte)0) is var end and >= 0 ? end : field.Length)]);
-        string name = Field(header.AsSpan(0, 100));
-        string prefix = header.AsSpan(257, 5).SequenceEqual("ustar"u8) ? Field(header.AsSpan(345, 155)) : "";
-        return prefix.Length == 0 ? name : prefix + "/" + name;
-    }
 
     // SE-1969: what gzip would only spend time on. Partition saves (.mps) are most of a cluster's bytes and are
     // compressed already; so are the game's binary saves (B5), voxel files and images. Other files are compressed

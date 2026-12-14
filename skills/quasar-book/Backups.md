@@ -41,13 +41,13 @@ It does not include `appsettings.json`, `backup-settings.json`, `restart-schedul
 
 When you press **Back up world** for a running server, Quasar opens a modal with three choices:
 
-- **Save and back up** requests a world save and waits for the agent to confirm completion before creating the ZIP. The server keeps running. Quasar uses a valid Space Engineers snapshot at least as recent as the current save, or the current world folder when no such snapshot exists.
+- **Save and back up** requests a world save and waits for the agent to confirm completion before creating the ZIP. The server keeps running. Quasar uses a valid Space Engineers snapshot at least as recent as the current save. Without one (the world's Max Backup Saves is 0) the backup fails, because the running server can write the world folder while Quasar reads it: use **Stop and back up** instead.
 - **Stop and back up** first waits for a successful save, then stops the server gracefully and waits for it to exit. It backs up the current world folder and leaves the server stopped with auto-start disabled. Start it yourself when ready.
 - **Cancel** closes the modal without queuing a backup, saving, or stopping the server.
 
 A stopped server queues its backup immediately, without this modal. Wait for a server that is starting, stopping, or restarting to finish that transition before making a manual world backup. A missing agent, rejected save, disconnection, timeout, or incomplete stop fails the requested operation without creating a backup ZIP. If stopping has already begun, the server's goal remains Off even if the operation later fails.
 
-Automatic world backups keep their existing behavior: if the world folder has a Space Engineers `Backup` subfolder, Quasar copies the newest snapshot folder in it that contains `Sandbox.sbc`, instead of requesting a new save. Otherwise it copies the live world folder. World ZIPs exclude nested `Backup` history and the `.new` save staging folder. The server needs a selected world save containing `Sandbox.sbc`.
+Automatic world backups keep their existing behavior: if the world folder has a Space Engineers `Backup` subfolder, Quasar copies the newest snapshot folder in it that contains `Sandbox.sbc`, instead of requesting a new save. Otherwise it copies the world folder, but only while the server is stopped: a running, starting or stopping server without a snapshot is skipped with a warning in the log ("Scheduled world backup skipped"), and the other servers are still backed up. World ZIPs exclude nested `Backup` history and the `.new` save staging folder. The server needs a selected world save containing `Sandbox.sbc`.
 
 ## Making backups by hand
 
@@ -125,7 +125,9 @@ Restore extracts and overwrites files. It does not delete files that exist on di
 
 ### Server must be stopped
 
-Server and world restores refuse to run while that server is Starting, Running, Restarting or Stopping. The restore buttons are disabled with the tooltip "Stop the server before restoring." While a restore runs, Quasar will not start that server. Configuration restores are never blocked by running servers.
+Server and world restores refuse to run while that server is Starting, Running, Restarting or Stopping. The restore buttons are disabled with the tooltip "Stop the server before restoring." While a restore runs, Quasar will not start that server. The same holds while a world backup of that server runs. A crash restart or an automatic restart that comes due meanwhile waits and starts the server once the restore or backup ends. Before SE-2355 was fixed, such a server stayed "Restarting" until an admin pressed Kill and then Start. Configuration restores are never blocked by running servers.
+
+A server or world restore writes `Magnetars/<server>/restore-in-progress` in the Quasar folder before it overwrites the first file and deletes it after the last. If the restore stops in between (Quasar stopped, crashed or updated, or a file could not be written), the file stays, and starting that server fails with "Restore was interrupted (...), so the server's files may be half restored." Restore the backup again; a completed restore removes the file. To start on the files as they are, delete the file named in the message.
 
 ### Version rules
 
@@ -138,9 +140,11 @@ Take a fresh configuration backup after each Quasar update that changes the majo
 
 ## Cluster backups
 
-Managed clusters follow the **Servers** rule's schedule and retention. A cluster that is proven stopped gets a clean backup. A running cluster is copied without downtime at up to **Running cluster copy rate (MiB/s)** (default 32, range 1 to 4096). Each Host counts the full tar archive, including file headers and the manifest. The backup restores to the state of a crash at the start of the copy. Retention always keeps the newest clean backup in addition to the last N. A failed scheduled cluster backup is retried one hour later. The hour runs from the cluster's newest backup of any kind, so the backup an update takes when it stops the cluster, or one you take by hand, puts the next scheduled one an hour after it. Copying a running cluster blocks a restore until the copy ends (about 25 minutes for a 48 GB world at 32 MiB/s), and this keeps that copy out of the first hour after an update, when a failed update may need its backup restored.
+To back up a cluster at full speed while stopped, enable [Back up during restart](DailyRestart.md#restart-backups). This replaces timed captures for that cluster and keeps the **Servers** rule’s retention count.
 
-Quasar also backs up a cluster before each managed update and before converting it to a standalone server. It keeps the three newest backups of each of these two kinds; older ones are deleted when a new one is taken. The backup just taken is never deleted, since it is the way back from that update or conversion.
+By default, managed clusters follow the **Servers** rule's schedule and retention. A cluster that is proven stopped gets a clean backup. A running cluster is copied without downtime at up to **Running cluster copy rate (MiB/s)** (default 32, range 1 to 4096). Each Host counts the full tar archive, including file headers and the manifest. The backup restores to the state of a crash at the start of the copy. Retention always keeps the newest clean backup in addition to the last N. A failed scheduled cluster backup is retried one hour later. The hour runs from the cluster's newest backup of any kind, so the backup an update takes when it stops the cluster, or one you take by hand, puts the next scheduled one an hour after it. Copying a running cluster blocks a restore until the copy ends (about 25 minutes for a 48 GB world at 32 MiB/s), and this keeps that copy out of the first hour after an update, when a failed update may need its backup restored.
+
+An update that reuses a restart backup leaves it under the **Servers** rule. Quasar keeps the three newest backups made specifically for managed updates and the three newest made for conversions to standalone servers. The backup just taken is never deleted, since it is the way back from that update or conversion.
 
 **Keep deleted clusters (days)**, in the Servers rule (default 7, range 0 to 3650), sets how long a deleted cluster's backups, world and Host data stay. After that Quasar removes them all, manual backups included. 0 keeps them forever. See [Delete or forget a cluster](Clusters.md#delete-or-forget-a-cluster).
 

@@ -100,6 +100,9 @@ public sealed class DiscordBotService : IHostedService, IDisposable
         _supervisor.Changed += HandleSupervisorChanged;
         // SimpleDiscordNet raises events statically; each handler ignores events from bots other than the current one.
         DiscordEvents.Connected += HandleConnected;
+        // A resumed session raises SessionResumed, not Connected. Without it the bot stays "disconnected" after a resume
+        // and player access stops confirming Discord membership.
+        DiscordEvents.SessionResumed += HandleConnected;
         DiscordEvents.Disconnected += HandleDisconnected;
         DiscordEvents.MessageCreated += HandleMessageCreated;
         return TryRestartBotAsync(cancellationToken);
@@ -111,6 +114,7 @@ public sealed class DiscordBotService : IHostedService, IDisposable
         _registry.Changed -= HandleRegistryChanged;
         _supervisor.Changed -= HandleSupervisorChanged;
         DiscordEvents.Connected -= HandleConnected;
+        DiscordEvents.SessionResumed -= HandleConnected;
         DiscordEvents.Disconnected -= HandleDisconnected;
         DiscordEvents.MessageCreated -= HandleMessageCreated;
         _shutdown.Cancel();

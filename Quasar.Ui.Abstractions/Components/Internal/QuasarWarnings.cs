@@ -413,9 +413,10 @@ internal sealed class QuasarWarnings
     private static string SummaryOf(ErrorSeen seen)
     {
         var type = seen.TypeName is null ? "" : " (" + seen.TypeName + ")";
+        var times = seen.Repeats == 1 ? "1 more time" : string.Create(CultureInfo.InvariantCulture, $"{seen.Repeats} more times");
         return string.Equals(seen.Kind, seen.Message, StringComparison.Ordinal)
-            ? string.Create(CultureInfo.InvariantCulture, $"{seen.Message} It happened {seen.Repeats} more times since it was last written{type}.")
-            : string.Create(CultureInfo.InvariantCulture, $"Quasar {seen.Category}: the {seen.Kind} failure happened {seen.Repeats} more times since it was last written{type}.");
+            ? $"{seen.Message} It happened {times} since it was last written{type}."
+            : $"Quasar {seen.Category}: the {seen.Kind} failure happened {times} since it was last written{type}.";
     }
 
     // Control characters, line and paragraph separators and invisible format characters (text-direction marks and

@@ -94,7 +94,7 @@ else
             <ClusterAdminPanel @ref="_admin" Changed="RefreshAsync" Cluster="Cluster" Capabilities="_runtime?.Capabilities" CapabilityError="@_runtimeError" Compact="@(_view != "settings")" GatewayAvailable="@(_gatewayAvailable == true)" />
             @if (_view == "settings")
             {
-                <RestartScheduleCard UniqueName="@Cluster.UniqueName" CanManage="@Cluster.CanManage" />
+                <RestartScheduleCard UniqueName="@Cluster.UniqueName" CanManage="@Cluster.CanManage" CanEdit="@Cluster.CanEdit" />
                 @if (Cluster.CanManage) {
                     <details class="quasar-details"><summary>Remove cluster</summary><p>Stop the cluster before removing it. Review the removal dialog before continuing.</p><ClusterDeleteButton UniqueName="@Cluster.UniqueName" DisplayName="@Cluster.DisplayName" ReturnToServers="true" /></details>
                 } else { <p>Cluster management permission is required to edit settings.</p> }
@@ -123,6 +123,12 @@ else
             @if (_visited.Contains("events"))
             {
                 <ClusterFleetPanel Runtime="_runtime" Cluster="Cluster" ShowEvents="true" />
+            }
+        </section>
+        <section id="cluster-regions" aria-label="Cluster regions" hidden="@(_view != "regions")">
+            @if (_visited.Contains("regions"))
+            {
+                <ClusterRegionsPanel UniqueName="@Cluster.UniqueName" CanManage="@Cluster.CanManage" CanEdit="@Cluster.CanEdit" Changed="RefreshAsync" @key="Cluster.UniqueName" />
             }
         </section>
         <section id="cluster-configuration" aria-label="Cluster maintenance" hidden="@(_view != "configuration")" class="quasar-stack">
@@ -165,12 +171,12 @@ else
 
     private ClusterDashboard? Cluster { get; set; }
     private ClusterAdminPanel? _admin;
-    private static readonly (string Key, string Label)[] Views = [("overview", "Overview"), ("nodes", "Nodes"), ("partitions", "Partitions"), ("events", "Events"), ("configuration", "Maintenance"), ("settings", "Settings")];
+    private static readonly (string Key, string Label)[] Views = [("overview", "Overview"), ("nodes", "Nodes"), ("partitions", "Partitions"), ("events", "Events"), ("regions", "Regions"), ("configuration", "Maintenance"), ("settings", "Settings")];
     private string _requestedView = "overview";
     private string _view => CanSelectView(_requestedView) ? _requestedView : "overview";
     private bool? _gatewayAvailable;
     private readonly HashSet<string> _visited = ["overview"];
-    private bool CanSelectView(string view) => view is "overview" or "configuration" or "settings" || _gatewayAvailable == true;
+    private bool CanSelectView(string view) => view is "overview" or "regions" or "configuration" or "settings" || _gatewayAvailable == true;
     private void SelectView(string view)
     {
         if (!CanSelectView(view)) return;

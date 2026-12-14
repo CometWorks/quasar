@@ -63,9 +63,13 @@ back up**, and **Cancel**. The queued world job carries a `WorldBackupAction`:
 
 - `LatestSave`: used directly for stopped servers and by automatic rules. It
   archives the newest `Backup` snapshot that has a `Sandbox.sbc`, and the world
-  folder itself when there is none. It does not look at the server's state.
+  folder itself when there is none. The world folder is archived only while the
+  server is inactive: with the slot held, `IsServerProcessActive` is checked again
+  and an active server fails the job with `LiveWorldBackupRefusedException`
+  (SE-2357). An automatic rule skips that server and backs up the others.
 - `SaveAndBackUp`: wait for the agent's successful save result before archiving;
-  do not select a snapshot older than the current save.
+  do not select a snapshot older than the current save. Without such a snapshot
+  (`MaxBackupSaves` 0) it fails the same way, since the server keeps running.
 - `StopAndBackUp`: wait for a successful save, persist goal Off with auto-start
   disabled, then wait for a graceful stop before archiving the current world.
   The server stays stopped. No forced kill is used by this backup operation.

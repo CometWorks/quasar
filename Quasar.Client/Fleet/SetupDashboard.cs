@@ -16,7 +16,8 @@ public sealed record SetupAttempt(string Id, string Name, string Phase, string? 
     DateTimeOffset UpdatedAt, bool Running, string? Progress);
 /// <summary>The settings of the cluster setup being prepared, shared by every admin until it is deployed or discarded.</summary>
 public sealed record SetupDraft(string Id, string Name, string World, string Profile, string Gateway, int Port, int Spares,
-    bool DefaultPlugins, SetupDraftMachine[] Machines, int Revision = 0, string? UpdatedBy = null, DateTimeOffset? UpdatedAt = null);
+    bool DefaultPlugins, SetupDraftMachine[] Machines, int Revision = 0, string? UpdatedBy = null, DateTimeOffset? UpdatedAt = null,
+    ClusterRegionPlan? Regions = null);
 public sealed record SetupDraftMachine(string HostId, bool Selected, int Nodes);
 /// <summary>Saves a draft made from <paramref name="BaseRevision"/>; a stale base is not applied.</summary>
 public sealed record SetupDraftSave(SetupDraft Draft, int BaseRevision);

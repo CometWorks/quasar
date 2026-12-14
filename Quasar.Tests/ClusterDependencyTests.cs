@@ -60,6 +60,18 @@ public sealed class ClusterDependencyTests
     }
 
     [Fact]
+    public void RestartMergeKeepsStagedPluginValuesAndRefusesToDiscardThemOnASchemaChange()
+    {
+        var staged = JsonNode.Parse("""{"plugin":{"configuration":{"schema":{"type":"number"},"values":{"limit":9}}}}""")!.AsObject();
+        var latest = JsonNode.Parse("""{"plugin":{"configuration":{"schema":{"type":"number"},"values":{"limit":1}}}}""")!.AsObject();
+        ClusterUpdatePreparationService.PreservePluginValues(staged, latest, requireCompatible: true);
+        Assert.Equal(9, latest["plugin"]!["configuration"]!["values"]!["limit"]!.GetValue<int>());
+        latest["plugin"]!["configuration"]!["schema"]!["type"] = "string";
+        Assert.Throws<InvalidOperationException>(() =>
+            ClusterUpdatePreparationService.PreservePluginValues(staged, latest, requireCompatible: true));
+    }
+
+    [Fact]
     public void StagedProfileActivationRejectsChangesAndMissingProfiles()
     {
         var selected = new QuasarConfigProfile { ConfigProfileId = "survival" };
@@ -72,6 +84,27 @@ public sealed class ClusterDependencyTests
         Assert.Throws<InvalidOperationException>(() =>
             ClusterDeploymentService.EnsurePreparedProfileCurrent(prepared, "candidate", null));
         ClusterDeploymentService.EnsurePreparedProfileCurrent(prepared, "another-revision", null);
+    }
+
+    // A release staging stages a staged profile (or the cluster's own, for queued content) again on the new release,
+    // which takes configuration editing; a release on its own doesn't.
+    [Fact]
+    public void ReleaseStagingCarriesTheStagedProfile()
+    {
+        var cluster = new ClusterDefinition { UniqueName = "demo", ConfigProfileId = "active" };
+        Assert.Null(ClusterUpdatePreparationService.ProfileToStageWithRelease(cluster));
+        ClusterUpdatePreparationService.EnsureMayStageProfileWithRelease(cluster, mayEditConfigs: false);
+
+        cluster.QueuedContentUpdates = new("revision", DateTimeOffset.UtcNow, []);
+        Assert.Equal("active", ClusterUpdatePreparationService.ProfileToStageWithRelease(cluster));
+        cluster.PreparedProfile = new("staged", "old-revision", new string('e', 64));
+        Assert.Equal("staged", ClusterUpdatePreparationService.ProfileToStageWithRelease(cluster));
+        cluster.QueuedContentUpdates = null;
+        Assert.Equal("staged", ClusterUpdatePreparationService.ProfileToStageWithRelease(cluster));
+
+        Assert.Contains("Configuration editing permission", Assert.Throws<InvalidOperationException>(() =>
+            ClusterUpdatePreparationService.EnsureMayStageProfileWithRelease(cluster, mayEditConfigs: false)).Message);
+        ClusterUpdatePreparationService.EnsureMayStageProfileWithRelease(cluster, mayEditConfigs: true);
     }
 
     [Theory]
@@ -357,9 +390,10 @@ public sealed class ClusterDependencyTests
         finally { Environment.SetEnvironmentVariable(credential, null); }
     }
 
-    // SE-845: a package selection discards a staged profile, so the next preparation builds on the active profile.
+    // A package selection keeps the staged changes, so the next preparation builds on them instead of the active
+    // deployment's (SE-845 discarded them, and a release staged after a profile went out without it).
     [LinuxFact]
-    public async Task PreparingAfterAPackageSelectionDropsTheStagedProfile()
+    public async Task PreparingAfterAPackageSelectionKeepsTheStagedChanges()
     {
         using var fixture = await Fixture.CreateAsync();
         var candidate = await fixture.Service.InspectAsync(fixture.Cluster, default);
@@ -371,11 +405,11 @@ public sealed class ClusterDependencyTests
         Environment.SetEnvironmentVariable(credential, "token");
         try
         {
-            ClusterPreparationRequest Selecting(string profile) => new(hash, $$"""
-                {"clusterId":"demo","hosts":[{"id":"one","runRoot":"/run"}],"selectedConfigProfileId":"{{profile}}"}
+            ClusterPreparationRequest Selecting(string serverName) => new(hash, $$"""
+                {"clusterId":"demo","hosts":[{"id":"one","runRoot":"/run"}],"selectedConfigProfileId":"active","serverName":"{{serverName}}"}
                 """, "http://gateway.test", [new("one", "http://one", credential, credential, "/installation", "/world", "/configuration/original")]);
-            var active = Selecting("active");
-            var staged = Selecting("staged");
+            var active = Selecting("Active");
+            var staged = Selecting("Renamed");
             string stagedRevision = ClusterDependencyService.DeploymentRevision(staged);
             fixture.Cluster.ActiveDeployment = new(ClusterDependencyService.DeploymentRevision(active),
                 [new("one", "http://one", credential, new("demo", "active", new string('a', 64), null!, null))], DateTimeOffset.UtcNow,
@@ -386,7 +420,6 @@ public sealed class ClusterDependencyTests
             fixture.Cluster.PreparedDeployment = new(fixture.Cluster.ActiveDeployment.Revision, stagedRevision, []);
             fixture.Cluster.PreparedForSelectedRelease = true;
             fixture.Cluster.StagedRevision = stagedRevision;
-            fixture.Cluster.PreparedProfile = new("staged", stagedRevision, new string('e', 64));
             string directory = Path.Combine(fixture.Root, "clusters");
             Directory.CreateDirectory(Path.Combine(directory, "demo"));
             File.WriteAllText(Path.Combine(directory, "demo", "cluster.json"), JsonSerializer.Serialize(fixture.Cluster, ClusterDeploymentFiles.JsonOptions));
@@ -414,7 +447,7 @@ public sealed class ClusterDependencyTests
             Assert.True(saved.PreparedForSelectedRelease);
             Assert.Null(saved.PreparedProfile);
             using var spec = JsonDocument.Parse(saved.Preparation!.SpecificationJson);
-            Assert.Equal("active", spec.RootElement.GetProperty("selectedConfigProfileId").GetString());
+            Assert.Equal("Renamed", spec.RootElement.GetProperty("serverName").GetString());
         }
         finally { Environment.SetEnvironmentVariable(credential, null); }
     }
@@ -641,7 +674,7 @@ public sealed class ClusterDependencyTests
         </PluginData>
         """;
 
-    // What CometWorks/magnetar#134 (ManagedPreparation.WriteMetadata at 2e59439) writes for a pinned plugin: the
+    // What CometWorks/magnetar#134 (ManagedPreparation.WriteMetadata, merged as c315738) writes for a pinned plugin: the
     // serializer's output without RepoId and Commit, and the pin as 64 lowercase hexadecimal characters.
     private static string ExportedPrebuilt(string pin) =>
         ExportedPrebuiltUnpinned.Replace("<RepoId>example</RepoId>", $"<AssemblySha256>{pin}</AssemblySha256>");
@@ -898,6 +931,46 @@ public sealed class ClusterDependencyTests
         fixture.Cluster.DependencyManifestSha256 = oldHash;
         var reused = await fixture.Service.ReusableSourcesAsync(fixture.Cluster, default);
         Assert.Equal(candidate, await fixture.Service.InspectAsync(fixture.Cluster, reused, default));
+    }
+
+    // SE-2423: a Wine-style "C:" folder in the DS install was pinned, then collection refused its name with the
+    // archive path rule and was deferred every minute for weeks, keeping unreferenced snapshots.
+    [LinuxFact]
+    public async Task CollectionKeepsASnapshotWithAColonInAPathAndPrunesTheUnreferencedOnes()
+    {
+        using var fixture = await Fixture.CreateAsync();
+        string stray = Path.Combine(fixture.Sources["DedicatedServer/DedicatedServer64"], "C:/users/steamuser/x.sbc");
+        Directory.CreateDirectory(Path.GetDirectoryName(stray)!);
+        File.WriteAllText(stray, "world settings");
+        var candidate = await fixture.Service.InspectAsync(fixture.Cluster, default);
+        await fixture.Service.StageAsync(fixture.Cluster, new(candidate.ManifestSha256, 1, null), default);
+        string unreferenced = Path.Combine(fixture.Store, new string('a', 64));
+        Directory.CreateDirectory(Path.Combine(unreferenced, "payload"));
+
+        await fixture.Service.CollectAsync(new HashSet<string> { candidate.ManifestSha256 }, default);
+
+        Assert.False(Directory.Exists(unreferenced));
+        Assert.True(File.Exists(Path.Combine(fixture.Store, candidate.ManifestSha256,
+            "payload/DedicatedServer/DedicatedServer64/C:/users/steamuser/x.sbc")));
+        Assert.Equal(candidate, await fixture.Service.VerifyAsync(fixture.Cluster, candidate.ManifestSha256, default));
+    }
+
+    // SE-2429: staging a new release reads the dev-folder builds the cluster runs from the active deployment's snapshot.
+    // The selection names the new release by then; verifying against it refused the staging of every package roll.
+    [LinuxFact]
+    public async Task TheRunningSnapshotVerifiesAgainstItsOwnPackageAfterTheSelectionMoved()
+    {
+        using var fixture = await Fixture.CreateAsync();
+        var candidate = await fixture.Service.InspectAsync(fixture.Cluster, default);
+        await fixture.Service.StageAsync(fixture.Cluster, new(candidate.ManifestSha256, 1, null), default);
+        var running = new ClusterDeploymentProvenance(fixture.Cluster.PackageSelection!, candidate.ManifestSha256, null!);
+        fixture.Cluster.PackageSelection = fixture.Cluster.PackageSelection! with { Version = "0.3.57", Sha256 = new string('e', 64) };
+        // The selected release's view refuses it: the snapshot belongs to another package.
+        await Assert.ThrowsAnyAsync<Exception>(() => fixture.Service.VerifyAsync(fixture.Cluster, candidate.ManifestSha256, default));
+        var sources = await fixture.Service.RunningSourcesAsync(running, default);
+        Assert.True(Directory.Exists(sources["CommonPlugins"]));
+        File.WriteAllText(Path.Combine(fixture.Store, candidate.ManifestSha256, "manifest.json"), "{}");
+        await Assert.ThrowsAsync<InvalidDataException>(() => fixture.Service.RunningSourcesAsync(running, default));
     }
 
     [LinuxFact]
@@ -1249,7 +1322,7 @@ public sealed class ClusterDependencyTests
         finally { Directory.Delete(root, true); }
     }
 
-    private sealed class Fixture(string? capabilities = null) : IDisposable
+    internal sealed class Fixture(string? capabilities = null) : IDisposable
     {
         public ClusterPackageTests.Fixture Packages { get; } = new(capabilities is null
             ? ClusterPackageTests.CreateArchive() : ClusterPackageTests.CreateArchive(capabilities: capabilities));

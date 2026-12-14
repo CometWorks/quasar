@@ -43,6 +43,31 @@ public sealed class ClusterGatewaySwapService(ClusterCatalog catalog, ClusterGat
         (await gateway.GetGatewaySwapAsync(catalog.GetCluster(clusterId) ?? throw new KeyNotFoundException(clusterId),
             token)).Data;
 
+    /// <summary>The Gateway spec of <paramref name="running"/> on the bundle of <paramref name="revision"/>: the active
+    /// deployment's, or the roll candidate's (the recorded roll's, else the prepared deployment). Null for any other
+    /// revision.</summary>
+    internal static HostContract.GatewaySpec? SpecFor(ClusterDefinition cluster, HostContract.GatewaySpec running,
+        string? revision)
+    {
+        if (revision is null || cluster.ActiveDeployment is not { } active
+            || active.Hosts.SingleOrDefault(item => item.Deployment.Gateway is not null) is not { } host)
+            return null;
+        string path, sha256;
+        if (revision == active.Revision)
+            (path, sha256) = (host.Deployment.Gateway!.BundleManifestPath, host.Deployment.Gateway.BundleManifestSha256);
+        else if ((cluster.Roll?.Candidate ?? (cluster.HasPreparedUpdate ? cluster.PreparedDeployment : null)) is { } candidate
+            && candidate.Revision == revision
+            && candidate.Hosts.SingleOrDefault(item => item.HostId == host.HostId)?.Activation is { } activation)
+            (path, sha256) = (activation.BundleManifestPath, activation.BundleManifestSha256);
+        else
+            return null;
+        return running with { BundleManifestPath = path, BundleManifestSha256 = sha256, ConfigRevision = revision };
+    }
+
+    /// <summary>A swap that changed nothing leaves the roll as it was before it (SE-2420 records it first).</summary>
+    private Task UndoRollAsync(ClusterDefinition before, CancellationToken token) =>
+        catalog.RecordRollAsync(before.UniqueName, before.Roll, token);
+
     private async Task<ClusterGatewaySwapResult> SwapCoreAsync(ClusterDefinition cluster,
         ClusterGatewaySwapRequest request, string actor, CancellationToken token)
     {
@@ -69,13 +94,7 @@ public sealed class ClusterGatewaySwapService(ClusterCatalog catalog, ClusterGat
             // The rollback: onto the bundle the deployment activated, whose build ran before; nothing to check again.
             if (running.ConfigRevision == active.Revision)
                 throw new InvalidOperationException("The Gateway already runs the active deployment.");
-            var activated = host.Deployment.Gateway!;
-            next = running with
-            {
-                BundleManifestPath = activated.BundleManifestPath,
-                BundleManifestSha256 = activated.BundleManifestSha256,
-                ConfigRevision = active.Revision,
-            };
+            next = SpecFor(cluster, running, active.Revision)!;
             // A swap of the Gateway alone is undone; a roll of the whole package keeps its nodes (SE-2097 undoes those).
             roll = cluster.Roll is { Components: ["gateway"] } ? null : cluster.Roll;
         }
@@ -116,15 +135,13 @@ public sealed class ClusterGatewaySwapService(ClusterCatalog catalog, ClusterGat
             if (compatibility is null)
                 throw new InvalidOperationException(
                     "The candidate cluster build declares no compatibility contract, so it cannot take over running nodes.");
-            var activated = candidate.Hosts.Single(h => h.HostId == host.HostId).Activation;
-            next = running with
-            {
-                BundleManifestPath = activated.BundleManifestPath,
-                BundleManifestSha256 = activated.BundleManifestSha256,
-                ConfigRevision = candidate.Revision,
-            };
+            next = SpecFor(cluster, running, candidate.Revision)!;
             roll = cluster.Roll ?? new ClusterRoll(request.Id, candidate.Revision, candidate, [.. components],
                 DateTimeOffset.UtcNow, actor);
+            // SE-2420: recorded before the Gateway swaps, so a reconcile pass can tell the candidate after a swap
+            // whose end Quasar does not see (Quasar stopped, the request cancelled, a Host call failed).
+            if (cluster.Roll is null)
+                await catalog.RecordRollAsync(cluster.UniqueName, roll, token);
         }
 
         var before = (await gateway.GetGatewaySwapAsync(cluster, token)).Data;
@@ -142,6 +159,7 @@ public sealed class ClusterGatewaySwapService(ClusterCatalog catalog, ClusterGat
         catch
         {
             await hosts.ApplyGatewayAsync(target, running with { Goal = HostContract.GatewayGoal.On }, token);
+            await UndoRollAsync(cluster, token);
             throw;
         }
 
@@ -161,6 +179,7 @@ public sealed class ClusterGatewaySwapService(ClusterCatalog catalog, ClusterGat
                     {
                         // The old Gateway thawed and keeps running: nothing changed but the Host's spec.
                         await hosts.ApplyGatewayAsync(target, running with { Goal = HostContract.GatewayGoal.On }, token);
+                        await UndoRollAsync(cluster, token);
                         throw new InvalidOperationException("The Gateway swap failed: "
                             + (record.Error?.Message ?? "no reason given"));
                     }
@@ -177,8 +196,19 @@ public sealed class ClusterGatewaySwapService(ClusterCatalog catalog, ClusterGat
             catch (ClusterGatewayException) { } // Between the two processes.
             catch (HttpRequestException) { }
         }
+        if (now is not null && now.Instance != before.Instance)
+        {
+            // SE-2420: the new process runs but has not thawed. The old spec would not stop it (the Host leaves a
+            // live process of another spec alone), so the catalog takes the bundle that runs.
+            await catalog.RecordGatewaySwapAsync(cluster.UniqueName, next, roll, token);
+            logger.LogError("Cluster {Cluster}: the Gateway on {Revision} runs but did not thaw within {Limit} s",
+                cluster.UniqueName, next.ConfigRevision, StartLimit.TotalSeconds);
+            throw new InvalidOperationException($"The Gateway on {next.ConfigRevision} runs but did not thaw within "
+                + $"{StartLimit.TotalSeconds:0} s; it thaws once every node links again.");
+        }
         // The new build did not come up (a refused takeover exits 3): back to the old one, which resumes the freeze.
         await hosts.ApplyGatewayAsync(target, running with { Goal = HostContract.GatewayGoal.On }, token);
+        await UndoRollAsync(cluster, token);
         logger.LogError("Cluster {Cluster}: the Gateway on {Revision} did not serve within {Limit} s; the Host starts {Old} again",
             cluster.UniqueName, next.ConfigRevision, StartLimit.TotalSeconds, running.ConfigRevision);
         throw new InvalidOperationException(

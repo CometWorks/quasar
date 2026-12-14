@@ -13,12 +13,15 @@ public sealed class ClusterReconciler : BackgroundService
     private readonly ClusterHostClient _hostClient;
     private readonly ClusterOperationStore _operations;
     private readonly ILogger<ClusterReconciler> _logger;
+    private readonly ClusterRegionService? _regions;
     private readonly ConcurrentDictionary<string, ClusterReconcileStatus> _status =
         new(StringComparer.OrdinalIgnoreCase);
 
     public ClusterReconciler(ClusterCatalog catalog, ClusterGatewayClient gatewayClient,
-        ClusterHostClient hostClient, ClusterOperationStore operations, ILogger<ClusterReconciler> logger)
+        ClusterHostClient hostClient, ClusterOperationStore operations, ILogger<ClusterReconciler> logger,
+        ClusterRegionService? regions = null)
     {
+        _regions = regions;
         _catalog = catalog;
         _gatewayClient = gatewayClient;
         _hostClient = hostClient;
@@ -131,9 +134,54 @@ public sealed class ClusterReconciler : BackgroundService
         HostContract.HostStatus host = (await _hostClient.GetStatusAsync(cluster, cancellationToken)).Data;
         HostContract.GatewayStatus? current = host.Gateways?.FirstOrDefault(gateway =>
             string.Equals(gateway.ClusterId, cluster.UniqueName, StringComparison.OrdinalIgnoreCase));
+        // SE-2420: the Host runs the Gateway on another bundle than the catalog names, after a Gateway swap whose end
+        // Quasar did not see (it stopped, the request was cancelled, a Host call failed). Applying the catalog's spec
+        // over it gets running_spec_mismatch on every pass, and Off refuses to stop it.
+        if (cluster.ActiveDeployment is not null && current is { ProcessId: not null }
+            && (current.Observed == HostContract.GatewayObservedState.Running
+                    && !MatchesSpec(current, on with { StartGeneration = current.StartGeneration })
+                || current is { Observed: HostContract.GatewayObservedState.Failed, Failure: "running_spec_mismatch" })
+            && await AdoptLiveGatewayAsync(cluster, on, cancellationToken) is { } adopted)
+        {
+            Set(cluster, ClusterReconcileState.Converging, HostContract.GatewayObservedState.Running, null,
+                "gateway_swap_adopted", adopted);
+            return;
+        }
+        // SE-2420: a swapped bundle that the Registry no longer admits (a Gateway restart on the deployment's own bundle
+        // cleared its authorization) refuses every launch of this generation. The active bundle is admitted by all.
+        if (cluster.GoalState == DedicatedServerGoalState.On
+            && cluster.ActiveDeployment is { } deployment && on.ConfigRevision != deployment.Revision
+            && current is { Observed: HostContract.GatewayObservedState.Failed, Output: { } output }
+            && output.Any(line => line.Contains(StartGenerationRefusal, StringComparison.Ordinal))
+            && ClusterGatewaySwapService.SpecFor(cluster, on, deployment.Revision) is { } fallback)
+        {
+            await _catalog.RecordGatewaySwapAsync(cluster.UniqueName, fallback,
+                cluster.Roll is { Components: ["gateway"] } ? null : cluster.Roll, cancellationToken);
+            await _hostClient.ApplyGatewayAsync(cluster, fallback, cancellationToken);
+            _logger.LogWarning("Cluster {Cluster}: the Gateway on {Revision} cannot start this generation; back on {Active}",
+                cluster.UniqueName, on.ConfigRevision, deployment.Revision);
+            Set(cluster, ClusterReconcileState.Converging, HostContract.GatewayObservedState.Failed, null,
+                "gateway_swap_fallback", $"The Gateway on {on.ConfigRevision} cannot start this generation any more; "
+                + $"it starts on the active deployment {deployment.Revision}.");
+            return;
+        }
         if (cluster.GoalState == DedicatedServerGoalState.Off
             && (current is null || current.Observed == HostContract.GatewayObservedState.Missing))
         {
+            // SE-2368: a Start and a Stop before the Host got the new spec dropped the evidence, but the Host still
+            // shows the Gateway exactly as that evidence found it: the same generation, bundle and completed stop.
+            if (!cluster.IsProvenStopped() && cluster.KeptStop is { } kept
+                && current is { Goal: HostContract.GatewayGoal.Off, Failure: null }
+                && current.CompletedStopFence == kept.StopFence && (kept.StopFence is null || host.GatewayStopFencing)
+                && MatchesSpec(current, ClusterCatalog.WithKeptStart(on, kept.Gateway)))
+            {
+                cluster = await _catalog.RebindKeptStopAsync(cluster, kept, cancellationToken);
+                on = ClusterCatalog.WithKeptStart(on, kept.Gateway);
+                _logger.LogInformation("Cluster {Cluster}: the Host still shows the last clean stop; its evidence is bound again.",
+                    cluster.UniqueName);
+            }
+            // SE-2198: no region relay outlives its Gateway; an activation needs them stopped too.
+            await RelaysAsync(cluster, false, cancellationToken);
             if (current is { Goal: HostContract.GatewayGoal.Off, Failure: null, CompletedStopFence: null }
                 && MatchesSpec(current, on) && cluster.HasActivationProof())
             {
@@ -259,12 +307,22 @@ public sealed class ClusterReconciler : BackgroundService
         }
         if (cluster.GoalState == DedicatedServerGoalState.On)
         {
+            // SE-2198: the region relays join once the Gateway runs. A relay that does not come up leaves its region's
+            // players without a way in, but the cluster itself serves: it is reported, not waited for.
+            string relays = await RelaysAsync(cluster, true, cancellationToken);
+            // SE-2296: the Gateway host runs the shared storage service of a deployment with several Hosts by itself.
+            // Without it the cluster serves, but no plugin reaches its shared data: reported the same way.
+            if (StorageProblem(cluster, host) is { Length: > 0 } storage)
+            {
+                _logger.LogWarning("Cluster {Cluster}: {Problem}", cluster.UniqueName, storage);
+                relays += " " + storage;
+            }
             Set(cluster, gateway.Phase == Admin.ClusterPhase.Serving
                     ? ClusterReconcileState.Converged : ClusterReconcileState.Converging,
                 hostGateway.Observed, gateway.Phase, null,
-                gateway.Phase == Admin.ClusterPhase.Serving
+                (gateway.Phase == Admin.ClusterPhase.Serving
                     ? "Gateway reports Serving."
-                    : $"Gateway is {gateway.Phase}; waiting for Registry readiness.");
+                    : $"Gateway is {gateway.Phase}; waiting for Registry readiness.") + relays);
             return;
         }
 
@@ -323,6 +381,14 @@ public sealed class ClusterReconciler : BackgroundService
                 + "after an unclean shutdown. Clean shutdown was not verified.");
             return;
         }
+        // SE-2198: the cluster is Down; its region relays stop before the Gateway does. SE-2369: a relay whose Host did
+        // not confirm its stop keeps running there, so the stop is not clean yet: no evidence, no fenced stop.
+        if (await RelaysAsync(cluster, false, cancellationToken) is { Length: > 0 } relaysLeft)
+        {
+            Set(cluster, ClusterReconcileState.Converging, hostGateway.Observed, gateway.Phase, "region_relay_stop_pending",
+                "The cluster is Down; waiting for every region relay to stop before the Gateway." + relaysLeft);
+            return;
+        }
         var stopFence = new HostContract.GatewayStopFence(hostGateway.ProcessId!.Value, hostGateway.LaunchedAt!.Value);
         await _catalog.RecordShutdownProofAsync(cluster,
             new(cluster.GetLifecycleId(), gateway.LastCleanShutdown!.Value, stopFence), cancellationToken);
@@ -361,6 +427,7 @@ public sealed class ClusterReconciler : BackgroundService
         try
         {
             await _hostClient.RequireNodesStoppedAsync(cluster, cancellationToken);
+            await _catalog.ForgetKeptStopAsync(cluster.UniqueName, cancellationToken);
             halted = (await _hostClient.ApplyGatewayAsync(cluster,
                 on with { Goal = HostContract.GatewayGoal.Off, StopFence = null }, cancellationToken)).Data;
         }
@@ -377,6 +444,44 @@ public sealed class ClusterReconciler : BackgroundService
             $"The Gateway did not stay up ({failure}) and no node runs, so the Host stopped respawning it; explicit recovery is required.",
             current.Output);
         return true;
+    }
+
+    /// <summary>What a Gateway prints when its start generation began on another deployment revision (exit 3).</summary>
+    internal const string StartGenerationRefusal = "A start generation cannot change deployment inputs.";
+
+    /// <summary>SE-2420: the Gateway's own word on the bundle it runs (the revision a swap authorized, else the
+    /// deployment's). When that is the active deployment or the roll candidate, the Host takes its spec (the live
+    /// process matches it, so nothing starts) and the catalog records it. Null when the Gateway cannot say, a swap is
+    /// running, or it names another bundle.</summary>
+    private async Task<string?> AdoptLiveGatewayAsync(ClusterDefinition cluster, HostContract.GatewaySpec on,
+        CancellationToken cancellationToken)
+    {
+        Admin.GatewaySwapStatus swap;
+        try
+        {
+            swap = (await _gatewayClient.GetGatewaySwapAsync(cluster, cancellationToken)).Data;
+        }
+        catch (Exception exception) when (exception is ClusterGatewayException or HttpRequestException)
+        {
+            return null;
+        }
+        if (swap.Running
+            || ClusterGatewaySwapService.SpecFor(cluster, on, swap.GatewayRevision ?? swap.DeploymentRevision) is not { } live)
+            return null;
+        bool active = live.ConfigRevision == cluster.ActiveDeployment!.Revision;
+        // A swap of the Gateway alone onto the active bundle is its rollback; a roll of the whole package keeps its nodes.
+        ClusterRoll? roll = active && cluster.Roll is { Components: ["gateway"] } ? null : cluster.Roll;
+        if (!active && roll is null)
+            return null;
+        var applied = (await _hostClient.ApplyGatewayAsync(cluster, live, cancellationToken)).Data;
+        if (applied.Observed != HostContract.GatewayObservedState.Running || !MatchesSpec(applied, live))
+            return null;
+        if (live.ConfigRevision == on.ConfigRevision && live.BundleManifestSha256 == on.BundleManifestSha256)
+            return "The Host's Gateway spec is the catalog's again; the Gateway kept running on it.";
+        await _catalog.RecordGatewaySwapAsync(cluster.UniqueName, live, roll, cancellationToken);
+        _logger.LogWarning("Cluster {Cluster}: recorded the Gateway on {Revision}; a Gateway swap ended without Quasar",
+            cluster.UniqueName, live.ConfigRevision);
+        return $"Recorded the Gateway on {live.ConfigRevision}: a Gateway swap ended while Quasar was not following it.";
     }
 
     private async Task<HostContract.GatewayStatus> EnsureGatewayRunningAsync(ClusterDefinition cluster,
@@ -396,6 +501,28 @@ public sealed class ClusterReconciler : BackgroundService
         && current.ConfigRevision == desired.ConfigRevision
         && current.RunRoot == desired.RunRoot
         && current.Ports.SequenceEqual(desired.Ports);
+
+    /// <summary>SE-2296: "" while the cluster has no shared storage service or the Gateway host reports it running,
+    /// else what to show. The Host starts it with the Gateway and starts it again after an exit.</summary>
+    internal static string StorageProblem(ClusterDefinition cluster, HostContract.HostStatus gatewayHost)
+    {
+        if (cluster.ActiveDeployment?.Hosts.Any(h => h.Deployment.Storage is not null) != true) return "";
+        var status = gatewayHost.Storages?.FirstOrDefault(s => s.ClusterId.Equals(cluster.UniqueName, StringComparison.OrdinalIgnoreCase));
+        if (status?.Observed == HostContract.GatewayObservedState.Running) return "";
+        return "The shared storage service is not running"
+            + (status?.Failure is { } failure ? $" ({failure})" : gatewayHost.Storages is null ? " (the Host executor cannot run it; update Quasar.Host on the Gateway host)" : "")
+            + ". Plugins cannot reach their shared data on any host until it is back.";
+    }
+
+    /// <summary>Region relays to goal On or Off; "" when there are none or all are fine, else the problems to show.</summary>
+    private async Task<string> RelaysAsync(ClusterDefinition cluster, bool on, CancellationToken token)
+    {
+        if (_regions is null || ClusterRegionService.RelayHosts(cluster).Length == 0) return "";
+        string[] problems = await _regions.EnsureRelaysAsync(cluster, on, token);
+        foreach (string problem in problems)
+            _logger.LogWarning("Cluster {Cluster}: {Problem}", cluster.UniqueName, problem);
+        return problems.Length == 0 ? "" : " " + string.Join(" ", problems);
+    }
 
     private async Task<string?> DirtyShutdownAsync(ClusterDefinition cluster, Admin.ClusterStatus status,
         CancellationToken cancellationToken) =>

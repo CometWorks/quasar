@@ -1676,7 +1676,8 @@ reboot of the whole fleet no longer blocks respawns for 10 minutes.
 `POST /api/v1/clusters/{name}/commands` accepts `{ "action": "save-all" }` and
 requires cluster-manage access and an `Idempotency-Key`. GUI actions use the same
 command service. Supported actions are `save-all`, `shutdown`, `gateway-restart`,
-`config-set`, `node-close`, `node-kill`, `wa-move`, `kick`, `ban`, `unban`, `chat`
+`config-set`, `node-close`, `node-kill`, `wa-move`, `wa-swap` (SE-2097: the swap onto the warm
+standby World Authority, `{"maxFreezeSeconds":30}`), `kick`, `ban`, `unban`, `chat`
 and `trigger`. `parameters` contains the current pinned Gateway request DTO;
 `target` identifies a slot, player or maintenance task as appropriate.
 
@@ -1897,6 +1898,45 @@ replaces all of that configuration's values, so read the rest from the saved pre
 has not run since guided setup can get its values before its first start: apply the update as usual. It takes no
 backup, because there is no world yet, and it starts the cluster.
 
+## Automatic updates during a daily cluster restart
+
+Under **Cluster → Settings → Daily restart**, **Update the cluster, mods and plugins
+during restart** defaults to on for new and existing schedules. The schedule itself
+must be enabled. Turn the switch off to skip automatic checks. Saving an enabled
+schedule with updates on requires cluster management and configuration editing.
+The SDK operation `restart.schedule.save` accepts `schedule.autoUpdate`, defaulting
+to `true`. Disabling global update checks also disables this automatic step.
+
+After a clean stop and any configured network stability check, Quasar checks for a
+higher release version, updated Workshop items and changed plugin commits. It can
+update content independently of the release. Automatic daily updates combine the
+verified staged deployment, queued content and available updates. A staged profile
+switch uses the new profile's inventory. Newer Workshop versions and verified plugin
+hub commits take precedence over older queued, staged or explicitly selected versions
+for this deployment. The saved profile stays unchanged. An edited or missing staged
+profile needs staging again. If a new plugin schema cannot carry over custom staged
+values, preparation fails and the pending settings stay available for review.
+Incomplete selections and raw imports need manual review.
+
+**Maintenance → Pending update → Queue for next restart** also includes the prepared
+deployment on a full manual cluster restart, or on a daily restart with checks off.
+When checks are off it applies the prepared revision directly. A Gateway restart or
+a separate stop and start does not consume the queue. **Cancel queued update** keeps
+the deployment staged and holds automatic updates until it is queued again, applied
+or replaced. The choice is stored with its revision in the cluster catalog. The SDK
+operations `cluster.maintenance.queue-restart` and `cluster.maintenance.cancel-restart-update`
+require cluster management, `uniqueName` and the prepared `revision`.
+
+Quasar verifies the candidate on every Host, takes the update backup and activates
+the deployment while stopped. The start still waits for **Start no earlier than**
+and a stable network. The usual startup checks and automatic revert apply. Allow
+extra time for downloads, preparation, backup and activation in your restart window.
+
+Quasar records one attempt per run. Failed or interrupted preparation leaves the
+current deployment selected for the normal start. An accepted update resumes from
+the cluster catalog after a Quasar restart. See **Last run** for the outcome and
+**Maintenance** for progress and any recovery steps.
+
 ## Cluster content update observations
 
 The cluster page's **Maintenance** view includes a **Mod and plugin updates** expansion
@@ -1939,7 +1979,7 @@ but returns only the requested cluster's observations. Results use the normal ad
 
 **Queue mod and plugin updates** copies successfully checked changes into a persistent
 pending request: Workshop timestamps for mods and source manifest commits for plugins.
-Later checks do not silently change those targets. Queuing again replaces the request
+Periodic checks leave those targets intact. Automatic restart staging prefers newer verified versions. Queuing again replaces the request
 with the currently observed changes. The targets appear under **Maintenance → Pending
 update**. Select **Stage queued content updates** to run the existing managed profile
 preparation against the active profile. This requires configuration-edit permission
@@ -1948,7 +1988,7 @@ complete resolved mod list and plugin selection; review profile edits before sta
 Unchanged root settings may retain nondefault values. Profile staging rejects changes
 to network/dedicated-server root settings other than administrators; it does not require
 existing root settings to match factory defaults.
-Quasar checks queued Workshop timestamps before and after downloading and checks each
+Manual staging checks queued Workshop timestamps before and after downloading and checks each
 queued plugin commit against Magnetar's export. An unavailable item, moved timestamp,
 removed selection or different exported commit fails staging and keeps the queue.
 Refresh observations and queue again when upstream targets change; historical Workshop
@@ -1979,8 +2019,7 @@ and appears under **Settings → Updates → Cluster packages** for users with a
 to that page. Public `CometWorks/cluster` releases are checked without a token.
 When configured, the shared GitHub update token is used for higher rate limits
 and access to private releases. The Updates page also has a manual
-**Check cluster release** button with the same refresh icon as **Check Magnetar**. Release checks only notify; they never stage,
-select, prepare, or activate a cluster package. The comparison is against the
+**Check cluster release** button with the same refresh icon as **Check Magnetar**. These interval and button checks only notify. The [daily restart](#automatic-updates-during-a-daily-cluster-restart) can apply updates during its stop. The comparison is against the
 selected package, which may differ from the active deployment.
 
 For an already registered cluster, discover the latest published package and explicitly
@@ -2397,15 +2436,18 @@ version and SHA-256 match the latest known cluster release. **Stage latest relea
 that release, freezes matching dependencies, and prepares every Host from the saved
 world seed and topology. The API equivalent is
 `POST /api/v1/clusters/{uniqueName}/release-update-preparation` (no body, cluster
-management and config editing permissions, because queued content is staged with it),
+management and config editing permissions, because queued content and a staged profile are staged with it),
 or `./Quasar cluster release-update-prepare NAME --idempotency-key KEY`. It returns the
 preparation operation; 502 `cluster_package_unavailable` means the release could not be
 read or staged, 409 `release_preparation_conflict` names any other refusal.
 Re-preparing steps (release update, hot spares, plugin configuration and profile staging)
 build on the saved preparation only while it describes the active deployment or the change
-Quasar staged on top of it (`preparedForSelectedRelease`). A failed restore preparation,
-a rollback, or a package or dependency selection that discarded a staged change leaves an
-older saved preparation; those steps then build on the active deployment's recorded
+Quasar staged on top of it (`stagedRevision`, which a package or dependency selection keeps).
+A release staging with a staged profile (`preparedProfile`, also kept by a package selection)
+or queued content stages that profile again on the selected release, so its plugins are
+exported by the release's Magnetar; the status read reports the staged release and profile
+(`stagedRelease`, `stagedProfile`, `stagedProfileStale`). A failed restore preparation or a
+rollback leaves an older saved preparation; those steps then build on the active deployment's recorded
 preparation, log a warning and report it, naming any `steamListen` or `directListen` that
 differs. **Pending update** remains visible for any staged configuration
 or deployment change, including changes on the current package version. **Apply pending
@@ -2417,8 +2459,7 @@ bundle against the active one (`POST /host/v1/roll-candidates/{cluster}`), refus
 and all of them report the same single component, stages the candidate on every Host (`PUT`), records it as the
 cluster's `roll` and starts the Gateway's roll (`POST /admin/v1/roll`, feature `roll=v1`). Hosts keep both bundles
 staged and start each slot from the revision the Gateway's plan names. `GET .../roll` returns the Gateway's round
-state; `POST .../roll/abort` with `{"reason"}` stops it. Applying an update clears the recorded roll. Confirming a
-rolled candidate as the active deployment, or rolling it back, comes with SE-2097.
+state; `POST .../roll/abort` with `{"reason"}` stops it. Applying an update clears the recorded roll.
 A pending update whose only change is the cluster package without its node plugins is the `gateway` component: it
 does not roll the nodes (the roll refuses it) but swaps the Gateway by a quick reconnect (SE-2104):
 `POST /api/v1/clusters/{uniqueName}/gateway/swap` with `{"id"}` (`{"id", "back": true}` for the swap back), or
@@ -2432,6 +2473,23 @@ The old Gateway freezes the global commands, has the World Authority save, tells
 the Host starts the candidate in the same reconcile pass. Once the new process serves unfrozen
 (`GET /admin/v1/gateway/swap`), Quasar records the cluster's Gateway spec and its `roll`; past 90 s it gives the Host
 the old spec back. `GET .../gateway/swap` returns the Gateway's swap state with the last swap's `freezeMs`.
+
+SE-2097 ends a roll one of two ways, both with cluster manage and an `Idempotency-Key`, and both needing the Gateway
+feature `rollBack=v1`. `POST .../roll/confirm` (`./Quasar cluster roll-confirm NAME`) asks the Gateway to confirm the
+Rolled candidate, which it refuses until the World Authority runs it (swap it onto the standby first), then has every
+Host promote the candidate to its active bundle (`PUT /host/v1/roll-promotions/{cluster}`; nothing restarts, and the
+Gateway keeps its own bundle) and records it as the active deployment, the staging it came from done. The Host still
+takes the running Gateway's spec on that old bundle, so the cluster can stop; the next start runs the Gateway on the
+confirmed bundle. `POST
+.../roll/rollback` with `{"reason"}` (`./Quasar cluster roll-rollback NAME REASON`) starts the round in reverse, which
+the Gateway refuses while the World Authority runs the candidate (swap it back first); once the Gateway reports it
+RolledBack, the same call drops the candidate from every Host and the roll record. A Host refuses to drop it while a
+process still runs from it, such as the parked standby restarting, and the next call does it. Every step can be
+retried. A Gateway swapped onto the candidate (SE-2104) has to swap back before the rollback drops it. A roll that the
+Gateway swap recorded for a change that is the Gateway's alone (component `gateway`) rolled no nodes: confirm needs the
+Gateway on the candidate and asks the Gateway to take its revision without a round, and `gateway-swap-back` undoes it. A roll ends with its start generation: after a Stop, a restart of the Host machine or a
+recovery, the cluster starts on the active deployment, the Gateway included, and the unconfirmed roll is dropped
+(SE-2421). `scripts/deploy-octahedron/deploy.py --online` in the workspace drives a whole online release with them.
 Fine-grained package, dependency, import and activation overrides share one flat
 **Advanced deployment tools** expansion panel.
 Staging checks the release's PluginSdk pin against a verified existing dependency
@@ -2455,7 +2513,7 @@ The panel shows a short summary of the saved request instead of binding its larg
 nested JSON string to a browser text field. Download the request to inspect or edit
 advanced installation and topology inputs, then import the JSON file before selecting
 **Stage imported preparation**. Importing only loads the request in the page; preparation runs
-when selected. Release checks only notify; they do not prepare or apply deployments.
+when selected. Checking the release from this panel only refreshes the notification.
 PluginSdk configuration schemas reuse the ordinary editor. Each configuration type has
 its own editor when a plugin owns multiple types. The editor labels selected plugins
 with names from the assigned cluster profile instead of their GUIDs. Conversion keeps the existing primary

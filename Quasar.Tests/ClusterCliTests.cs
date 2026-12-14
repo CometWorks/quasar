@@ -257,9 +257,12 @@ public sealed class ClusterCliTests
             string body = request.Content!.ReadAsStringAsync().Result;
             if (request.RequestUri!.AbsolutePath == "/api/v1/clusters/demo/roll")
                 Assert.Contains(id.ToString(), body);
+            else if (request.RequestUri.AbsolutePath == "/api/v1/clusters/demo/roll/confirm")
+                Assert.Equal("{}", body);
             else
             {
-                Assert.Equal("/api/v1/clusters/demo/roll/abort", request.RequestUri.AbsolutePath);
+                Assert.Contains(request.RequestUri.AbsolutePath,
+                    new[] { "/api/v1/clusters/demo/roll/abort", "/api/v1/clusters/demo/roll/rollback" });
                 Assert.Contains("\"reason\":\"too slow\"", body);
             }
             return Response(HttpStatusCode.Accepted, """{"protocolVersion":1,"data":{"operationId":"op","state":"Succeeded"}}""");
@@ -268,7 +271,12 @@ public sealed class ClusterCliTests
             "--idempotency-key", id.ToString()], handler, new StringWriter(), new StringWriter()));
         Assert.Equal(0, await ClusterCli.RunAsync(["cluster", "roll-abort", "demo", "too slow", "--url", "http://quasar.test",
             "--idempotency-key", "abort-1"], handler, new StringWriter(), new StringWriter()));
-        Assert.Equal(2, handler.Calls);
+        // SE-2097
+        Assert.Equal(0, await ClusterCli.RunAsync(["cluster", "roll-rollback", "demo", "too slow", "--url", "http://quasar.test",
+            "--idempotency-key", "rollback-1"], handler, new StringWriter(), new StringWriter()));
+        Assert.Equal(0, await ClusterCli.RunAsync(["cluster", "roll-confirm", "demo", "--url", "http://quasar.test",
+            "--idempotency-key", "confirm-1"], handler, new StringWriter(), new StringWriter()));
+        Assert.Equal(4, handler.Calls);
     }
 
     [Fact]

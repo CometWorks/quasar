@@ -43,6 +43,9 @@ public sealed class ClusterGatewayClient
         ClusterDefinition cluster, CancellationToken cancellationToken) =>
         GetAsync<Admin.RecoveryReadiness>(cluster, "recovery-readiness", cancellationToken);
 
+    /// <summary>SE-2198: players, relays and links per region (MultiRegion.md §13). 404 from a release without regions.</summary>
+    public Task<Admin.AdminEnvelope<ClusterRegionReport>> GetRegionsAsync(ClusterDefinition cluster, CancellationToken token) =>
+        GetAsync<ClusterRegionReport>(cluster, "regions", token);
     public Task<Admin.AdminEnvelope<JsonElement>> GetDiagnosticsAsync(ClusterDefinition cluster, CancellationToken token) =>
         GetAsync<JsonElement>(cluster, "diag", token);
     public Task<Admin.AdminEnvelope<JsonElement>> GetHandoverConfigAsync(ClusterDefinition cluster, CancellationToken token) =>

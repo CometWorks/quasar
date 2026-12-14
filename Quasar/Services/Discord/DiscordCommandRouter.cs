@@ -74,7 +74,8 @@ public sealed class DiscordCommandRouter
                 return;
 
             var command = new DiscordCommandMessage(message.Id, channelId, message.Author.Id, message.Author.Username,
-                reply => discord.SendAsync(channelId, reply, _lifetime.ApplicationStopping));
+                reply => discord.SendAsync(channelId, reply, _lifetime.ApplicationStopping),
+                (channel, text) => discord.SendAsync(channel, text, _lifetime.ApplicationStopping));
             Task<bool> IsAdministratorAsync() => DiscordCommandRouter.IsAdministratorAsync(discord.Bot, options.GuildId, message.Author.Id, _lifetime.ApplicationStopping);
 
             foreach (var serverOptions in options.Servers)
@@ -176,6 +177,23 @@ public sealed class DiscordCommandRouter
         }).ToArray(),
     };
 
+    /// <summary>/authorize covers every server and cluster this Discord server's access policies bind, so the server
+    /// option is optional. It narrows the request to one of them and autocompletes their names.</summary>
+    internal static ApplicationCommandDefinition AuthorizeCommand()
+    {
+        var command = Slash("authorize", "Link Steam and Discord and authorize access to this Discord's game servers.",
+            ("server", "Only this game server or cluster. Leave empty for all of them."));
+        command.options![0].required = false;
+        command.options[0].autocomplete = true;
+        return command;
+    }
+
+    private ValueTask<IEnumerable<CommandChoice>> SuggestAuthorizeServers(InteractionContext context, CancellationToken token) =>
+        new(!Guard(context) ? []
+            : _services.GetRequiredService<PrivatePlayerAuthorization>()
+                .Suggest(ulong.Parse(context.GuildId!), GetOption(context, "server"))
+                .Select(choice => CommandChoice.Create(choice.Name, choice.Value)).ToArray());
+
     /// <summary>Every command and component Quasar handles for this bot: the built-in ones, chat commands from plugins,
     /// and Discord commands and handlers from plugins.</summary>
     internal DiscordCommandMap CreateCommands(DiscordMessenger discord)
@@ -192,8 +210,7 @@ public sealed class DiscordCommandRouter
             ("server", "Server name, or cluster:<name>"), ("faction", "Space Engineers faction tag"));
         factionChannel.default_member_permissions = AdministratorPermission;
         manifest.AddCommand(factionChannel, Handler((context, options) => HandleFactionChannelAsync(discord, context, options)));
-        manifest.AddCommand(Slash("authorize", "Link Steam and Discord and authorize access to a game server.",
-            ("server", "Game server or cluster name")), Handler(HandlePlayerAccountAsync));
+        manifest.AddCommand(AuthorizeCommand(), Handler(HandlePlayerAccountAsync), SuggestAuthorizeServers);
         manifest.AddCommand(Slash("unlink-accounts", "Unlink your Steam account and revoke its linked server access."),
             Handler(HandlePlayerAccountAsync));
         // Chat commands are registered alongside Discord-specific plugin commands.
@@ -257,10 +274,13 @@ public sealed class DiscordCommandRouter
                     ? await authorization.UnlinkAsync(guild, user, token)
                     : await authorization.AuthorizeAsync(guild, context.Guild?.Name ?? "your Discord server",
                         user, GetOption(context, "server"),
-                        url => context.EditOriginalResponseAsync(DiscordMessenger.Text(
-                            $"[Verify Steam and Discord]({url.AbsoluteUri}) within five minutes. This message will update when Quasar checks your access.")), token);
+                        (url, servers) => context.EditOriginalResponseAsync(DiscordMessenger.Text(
+                            $"[Verify Steam and Discord]({url.AbsoluteUri}) within five minutes to authorize {DescribeServers(servers)}. This message will update when Quasar checks your access.")), token);
             }
             catch (InvalidOperationException error) { message = error.Message; }
+            // A Discord server with many game servers can list more reasons than one message holds.
+            if (message.Length > QuasarTextSplitter.DiscordLength)
+                message = message[..(QuasarTextSplitter.DiscordLength - QuasarTextSplitter.CutLine.Length - 1)] + "\n" + QuasarTextSplitter.CutLine;
             await context.EditOriginalResponseAsync(DiscordMessenger.Text(message));
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
@@ -276,6 +296,14 @@ public sealed class DiscordCommandRouter
                 _logger.LogDebug(responseError, "Could not update the Discord player account response");
             }
         }
+    }
+
+    /// <summary>The servers a verification link authorizes, short enough for Discord's message limit.</summary>
+    internal static string DescribeServers(IReadOnlyList<string> servers)
+    {
+        var listed = servers.Count <= 1 ? string.Concat(servers)
+            : string.Join(", ", servers.Take(servers.Count - 1)) + " and " + servers[^1];
+        return servers.Count <= 10 && listed.Length <= 1000 ? listed : $"{servers.Count} servers and clusters";
     }
 
     private async Task HandleWhisperAsync(InteractionContext context, DiscordOptions options)

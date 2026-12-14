@@ -27,6 +27,17 @@ public sealed class RestartSchedule
 
     public bool Enabled { get; set; }
 
+    /// <summary>Check the cluster release, mods and plugins during the scheduled stop.</summary>
+    public bool AutoUpdate { get; set; } = true;
+
+    /// <summary>Move this cluster's automatic backups into the clean stop.</summary>
+    public bool BackupBeforeStart { get; set; }
+
+    public const int DefaultBackupTimeoutMinutes = 60;
+
+    /// <summary>A restart backup still running after this long is cancelled and counts as failed, so the cluster starts.</summary>
+    public int BackupTimeoutMinutes { get; set; } = DefaultBackupTimeoutMinutes;
+
     /// <summary>When the stop starts, in <see cref="TimeZone"/>. Seconds are honored, which tests use.</summary>
     public TimeOnly TimeOfDay { get; set; } = new(3, 55);
 
@@ -43,7 +54,7 @@ public sealed class RestartSchedule
     /// <summary>The text sent when the stop starts. Same placeholders as <see cref="ReminderTemplate"/>.</summary>
     public string ShutdownTemplate { get; set; } = DefaultShutdownTemplate;
 
-    /// <summary>The start waits until this time of day, the first one after the stop. Null starts right after the stop.</summary>
+    /// <summary>The first time of day after the stop at which the cluster may start. Null removes the time restriction.</summary>
     public TimeOnly? EarliestStart { get; set; }
 
     /// <summary>
@@ -62,6 +73,9 @@ public sealed class RestartSchedule
         new()
         {
             Enabled = Enabled,
+            AutoUpdate = AutoUpdate,
+            BackupBeforeStart = BackupBeforeStart,
+            BackupTimeoutMinutes = BackupTimeoutMinutes,
             TimeOfDay = TimeOfDay,
             TimeZone = TimeZone,
             ReminderMinutes = [.. ReminderMinutes],
@@ -100,6 +114,8 @@ public sealed class RestartSchedule
             return $"At most {MaxNetworkTargets} network check targets.";
         if (NetworkStableSeconds is < 0 or > 3600)
             return "The network must be stable for 0 to 3600 seconds.";
+        if (BackupTimeoutMinutes is < 1 or > 24 * 60)
+            return "The restart backup timeout must be 1 to 1440 minutes.";
         if (ExpectedStartupSeconds is < 0 or > 24 * 3600)
             return "The expected startup time must be 0 to 86400 seconds.";
         return null;
@@ -186,6 +202,17 @@ public sealed class RestartRun
 
     public DateTimeOffset? StartRequestedUtc { get; set; }
 
+    /// <summary>Saved before submitting maintenance. The job and durable update share this id.</summary>
+    public Guid? BackupId { get; set; }
+
+    public DateTimeOffset? BackupStartedUtc { get; set; }
+
+    public bool? BackupSucceeded { get; set; }
+
+    public Guid? UpdateId { get; set; }
+
+    public string? UpdateMessage { get; set; }
+
     /// <summary>Since when the network check has passed without a break.</summary>
     public DateTimeOffset? NetworkUpSinceUtc { get; set; }
 
@@ -217,6 +244,8 @@ public sealed class RestartScheduleEntry
 
     /// <summary>The stop of the latest run that began or was skipped, so each one runs once.</summary>
     public DateTimeOffset? LastStopAtUtc { get; set; }
+
+    public DateTimeOffset? BackupFailedAtUtc { get; set; }
 
     public RestartRunResult? LastResult { get; set; }
 

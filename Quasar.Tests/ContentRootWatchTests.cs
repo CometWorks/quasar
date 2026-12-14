@@ -2,6 +2,11 @@ using Xunit;
 
 namespace Quasar.Tests;
 
+// /proc/self/fdinfo includes watches created by every test host in this process.
+[CollectionDefinition("Content root watches", DisableParallelization = true)]
+public sealed class ContentRootWatchCollection;
+
+[Collection("Content root watches")]
 public sealed class ContentRootWatchTests
 {
     // SE-2229: the default appsettings.json sources reload on change, and their watch covers the whole content
@@ -18,12 +23,14 @@ public sealed class ContentRootWatchTests
             for (int i = 0; i < directories; i++)
                 Directory.CreateDirectory(Path.Combine(root, "data", i.ToString()));
             File.WriteAllText(Path.Combine(root, "appsettings.json"), "{}");
-            int before = Watches();
+            var before = Watches();
+            // Earlier hosts can release watches during GC. Count additions, not the net change.
+            int AddedWatches() => Watches().Except(before).Count();
             var builder = Program.CreateBuilder([], root);
             // The watcher adds its directories on its own thread.
-            for (int i = 0; i < 20 && Watches() - before < directories; i++)
+            for (int i = 0; i < 20 && AddedWatches() < directories; i++)
                 await Task.Delay(50);
-            Assert.InRange(Watches() - before, 0, directories - 1);
+            Assert.InRange(AddedWatches(), 0, directories - 1);
             GC.KeepAlive(builder);
         }
         finally
@@ -33,19 +40,22 @@ public sealed class ContentRootWatchTests
         }
     }
 
-    private static int Watches() =>
-        Directory
-            .EnumerateFiles("/proc/self/fdinfo")
-            .Sum(file =>
+    private static HashSet<string> Watches()
+    {
+        var watches = new HashSet<string>();
+        foreach (string file in Directory.EnumerateFiles("/proc/self/fdinfo"))
+        {
+            try
             {
-                try
-                {
-                    return File.ReadLines(file)
-                        .Count(line => line.StartsWith("inotify wd:", StringComparison.Ordinal));
-                }
-                catch (IOException)
-                {
-                    return 0;
-                }
-            });
+                foreach (string line in File.ReadLines(file))
+                    if (line.StartsWith("inotify wd:", StringComparison.Ordinal))
+                        watches.Add(line);
+            }
+            catch (IOException)
+            {
+                // A descriptor can close between enumeration and reading.
+            }
+        }
+        return watches;
+    }
 }

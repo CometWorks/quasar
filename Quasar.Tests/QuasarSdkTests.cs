@@ -311,7 +311,7 @@ public sealed partial class QuasarSdkTests : IDisposable
         var panel = page.FindComponent<QuasarDisclosure>();
         Assert.Equal("Plugin endpoint authorization", panel.Instance.Summary);
         Assert.False(page.Find("details.quasar-disclosure").HasAttribute("open"));
-        await page.Find(".quasar-disclosure-summary").ClickAsync(new());
+        await page.Find(".quasar-disclosure-summary").TriggerEventAsync("onquasardisclosuretoggle", EventArgs.Empty);
         Assert.True(page.Find("details.quasar-disclosure").HasAttribute("open"));
         page.WaitForAssertion(() => Assert.True(page.FindAll("fieldset").Count >= 3));
         await page.InvokeAsync(() => page.FindAll("fieldset").Single(field => field.TextContent.Contains("restricted"))

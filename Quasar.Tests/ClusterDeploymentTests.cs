@@ -4,6 +4,9 @@ using System.Net;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.DependencyInjection;
+using Quasar.Services.Restart;
+using Quasar.Services.Plugins;
 using Microsoft.Extensions.Logging.Abstractions;
 using CometWorks.ClusterGateway.AdminContract.V1;
 using Quasar.Host.Contract.V1;
@@ -336,6 +339,126 @@ public sealed class ClusterDeploymentTests : IDisposable
     }
 
     [Fact]
+    public async Task AFailedRestartBackupSurvivesReloadWithoutAnOnlineCatchUp()
+    {
+        using var catalog = Catalog();
+        var handler = new Handler(credential) { FailCaptures = 1 };
+        await Service(catalog, handler)
+            .ActivateAsync("demo", Request(), "initial", "test", default);
+        var cluster = catalog.GetCluster("demo")!;
+        await catalog.RecordShutdownProofAsync(
+            cluster,
+            new(
+                cluster.GetLifecycleId(),
+                DateTimeOffset.UtcNow,
+                new GatewayStopFence(123, DateTimeOffset.UtcNow)
+            ),
+            default
+        );
+        var store = new RestartScheduleStore(Path.Combine(root, "schedule.json"));
+        store.Update(
+            RestartTargetKind.Cluster,
+            "demo",
+            entry =>
+            {
+                entry.Schedule.Enabled = true;
+                entry.Schedule.BackupBeforeStart = true;
+            }
+        );
+        var operations = new ClusterOperationStore(Path.Combine(root, "operations"));
+        var services = new ServiceCollection()
+            .AddLogging()
+            .AddSingleton<IHostApplicationLifetime, StopLifetime>()
+            .AddSingleton<ClusterMaintenanceJobs>()
+            .AddSingleton(operations);
+        var client = new ClusterHostClient(new HttpClient(handler));
+        var gateway = new ClusterGatewayClient(new HttpClient(new OnlineGatewayHandler(handler)));
+        await using var reloaded = services.BuildServiceProvider();
+        using var schedule = new ScheduledRestartService(
+            store,
+            reloaded,
+            NullLogger<ScheduledRestartService>.Instance
+        );
+        var backups = new ClusterBackupService(
+            catalog,
+            client,
+            operations,
+            null!,
+            new WebServiceOptions { BackupDirectory = Path.Combine(root, "backups") },
+            null!,
+            gateway,
+            restarts: schedule
+        );
+        await using var provider = services.AddSingleton(backups).BuildServiceProvider();
+        var target = new RestartTargets(provider).Resolve("demo");
+        var id = Guid.NewGuid();
+        target.BeginBackup(id, 7, TimeSpan.FromMinutes(60));
+        await RunningServer.WaitUntilAsync(() => target.BackupStatus(id) is not null);
+        Assert.False(target.BackupStatus(id));
+        Assert.False(new RestartTargets(reloaded).Resolve("demo").BackupStatus(id));
+        Assert.Single(handler.Captures);
+
+        await catalog.SetGoalStateAsync("demo", DedicatedServerGoalState.On);
+        var rules = new QuasarBackupSettings { Server = new() { Enabled = true } };
+        await backups.CaptureDueAsync(rules, default);
+        Assert.Empty(backups.List("demo"));
+        Assert.Single(handler.Captures);
+        store.Update(
+            RestartTargetKind.Cluster,
+            "demo",
+            entry => entry.Schedule.BackupBeforeStart = false
+        );
+        await backups.CaptureDueAsync(rules, default);
+        Assert.True(Assert.Single(backups.List("demo")).Online);
+    }
+
+    [Fact]
+    public async Task AStalledRestartBackupFailsAtItsTimeout()
+    {
+        using var catalog = Catalog();
+        var handler = new Handler(credential);
+        await Service(catalog, handler)
+            .ActivateAsync("demo", Request(), "initial", "test", default);
+        var cluster = catalog.GetCluster("demo")!;
+        await catalog.RecordShutdownProofAsync(
+            cluster,
+            new(
+                cluster.GetLifecycleId(),
+                DateTimeOffset.UtcNow,
+                new GatewayStopFence(123, DateTimeOffset.UtcNow)
+            ),
+            default
+        );
+        handler.StallCaptures = true;
+        var operations = new ClusterOperationStore(Path.Combine(root, "operations"));
+        var backups = new ClusterBackupService(
+            catalog,
+            new ClusterHostClient(new HttpClient(handler)),
+            operations,
+            null!,
+            new WebServiceOptions { BackupDirectory = Path.Combine(root, "backups") },
+            null!,
+            new ClusterGatewayClient(new HttpClient(new OnlineGatewayHandler(handler)))
+        );
+        await using var provider = new ServiceCollection()
+            .AddLogging()
+            .AddSingleton<IHostApplicationLifetime, StopLifetime>()
+            .AddSingleton<ClusterMaintenanceJobs>()
+            .AddSingleton(operations)
+            .AddSingleton(backups)
+            .BuildServiceProvider();
+        var target = new RestartTargets(provider).Resolve("demo");
+        var id = Guid.NewGuid();
+        target.BeginBackup(id, 7, TimeSpan.FromMilliseconds(500));
+        await RunningServer.WaitUntilAsync(() => target.BackupStatus(id) is not null);
+        Assert.False(target.BackupStatus(id));
+        Assert.Contains("did not finish", provider.GetRequiredService<ClusterMaintenanceJobs>().Get("demo")!.Message);
+        Assert.NotEmpty(handler.Captures);
+        Assert.Null(target.Busy);
+        Assert.Empty(backups.List("demo"));
+    }
+
+    [Fact]
     public async Task ScheduledBackupCopiesARunningClusterOnlineAfterTheRegistryCopy()
     {
         using var catalog = Catalog();
@@ -643,6 +766,61 @@ public sealed class ClusterDeploymentTests : IDisposable
             backups.List("demo").Select(b => b.SnapshotId));
     }
 
+    // SE-2651: a backup pulled every Host's whole archive each time, also what the store had; over the link to a
+    // region host that kept players out for an hour. A Host that can sends only what the store lacks.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ABackupTransfersOnlyWhatTheStoreLacksFromAHostThatCan(bool sparse)
+    {
+        using var catalog = Catalog();
+        byte[] Archive(int save, int manifest) => ClusterBackupStoreTests.Tar(
+            ("runtime/nodes/a/data/cluster/voxel/base/planet.vx2", ClusterBackupStoreTests.Bytes(400_000, 1)),
+            ("runtime/nodes/a/data/premade-world/SANDBOX_0_0_0_.sbs", ClusterBackupStoreTests.Bytes(300_000, 2)),
+            ("runtime/nodes/a/data/cluster/saves/P-1/g1.mps", ClusterBackupStoreTests.Bytes(20_000, save)),
+            ("snapshot.json", ClusterBackupStoreTests.Bytes(9_000, manifest)));
+        var handler = new Handler(credential) { Archive = Archive(3, 4), SparseSnapshots = sparse };
+        await Service(catalog, handler).ActivateAsync("demo", Request(), "initial", "test", default);
+        string backupRoot = Path.Combine(root, "sparse-backups-" + sparse);
+        var backups = new ClusterBackupService(catalog, new ClusterHostClient(new HttpClient(handler)),
+            new ClusterOperationStore(Path.Combine(root, "sparse-operations-" + sparse)), null!, new WebServiceOptions { BackupDirectory = backupRoot }, null!, null!);
+
+        async Task<ClusterBackup> Backup()
+        {
+            var cluster = catalog.GetCluster("demo")!;
+            await catalog.RecordShutdownProofAsync(cluster, new(cluster.GetLifecycleId(), DateTimeOffset.UtcNow,
+                new GatewayStopFence(123, DateTimeOffset.UtcNow)), default);
+            return await backups.CaptureCoreAsync(catalog.GetCluster("demo")!, new(Guid.NewGuid()), default, purpose: "update");
+        }
+        // The first backup of the two Hosts: the first Host's files are new to the store, the second Host's are the same.
+        await Backup();
+        long first = handler.SnapshotBytesServed;
+        Assert.InRange(first, handler.Archive.Length, 2 * handler.Archive.Length + 200);
+
+        // The cluster ran and stopped: one save changed on each Host.
+        await catalog.SetGoalStateAsync("demo", DedicatedServerGoalState.On);
+        await catalog.SetGoalStateAsync("demo", DedicatedServerGoalState.Off);
+        handler.Archive = Archive(5, 6);
+        handler.SnapshotBytesServed = 0;
+        var second = await Backup();
+        Assert.Equal(2, second.Hosts.Length);
+        Assert.All(second.Hosts, h => Assert.Equal(handler.Archive.Length, h.ArchiveBytes));
+        if (!sparse)
+            // A Host from before: both whole archives cross again, 1.4 MB for 20 kB that changed.
+            Assert.Equal(2L * handler.Archive.Length, handler.SnapshotBytesServed);
+        else
+            Assert.True(handler.SnapshotBytesServed < 100_000,
+                $"{handler.SnapshotBytesServed} bytes crossed for two archives of {handler.Archive.Length}; only the changed save and the tar headers should");
+
+        // What a restore sends back to a Host is still the Host's archive, byte for byte.
+        string clusterRoot = ClusterBackupService.Root(backupRoot, "demo");
+        using var archive = ClusterBackupStore.Open(clusterRoot, Path.Combine(clusterRoot, second.SnapshotId.ToString("N"),
+            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(second.Hosts[0].HostId))) + ".tar"));
+        using var bytes = new MemoryStream();
+        archive.CopyTo(bytes);
+        Assert.Equal(handler.Archive, bytes.ToArray());
+    }
+
     // SE-1349: a stopped cluster gets one scheduled backup per stop; its archives go into the object store,
     // a second backup of the same content adds no object, and the bytes uploaded for a restore are the Host's.
     [Fact]
@@ -843,6 +1021,45 @@ public sealed class ClusterDeploymentTests : IDisposable
         await recovered.SetGoalStateAsync("demo", DedicatedServerGoalState.On);
     }
 
+    // SE-2370: the evidence is written before the fenced stop. A Gateway that dies before that stop is respawned by its
+    // Host; in the gap no process runs, so the Host's preview passes and the respawn then refuses the activation for
+    // good. The activation also needs the Gateway's Host to show the stop the evidence names.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ActivationNeedsTheHostToShowTheStopTheEvidenceNames(bool stopped)
+    {
+        using var catalog = Catalog();
+        var handler = new Handler(credential);
+        var service = Service(catalog, handler);
+        await service.ActivateAsync("demo", Request(), "first", "test", default);
+        await catalog.SetGoalStateAsync("demo", DedicatedServerGoalState.On);
+        var off = await catalog.SetGoalStateAsync("demo", DedicatedServerGoalState.Off);
+        var fence = new GatewayStopFence(123, DateTimeOffset.UnixEpoch);
+        await catalog.RecordShutdownProofAsync(off, new(off.GetLifecycleId(), DateTimeOffset.UnixEpoch, fence), default);
+        Assert.True(catalog.GetCluster("demo")!.IsProvenStopped());
+        var gateway = catalog.GetCluster("demo")!.Gateway!;
+        handler.GatewayView = new("demo", stopped ? GatewayGoal.Off : GatewayGoal.On,
+            stopped ? GatewayObservedState.Missing : GatewayObservedState.Failed, gateway.BundleManifestSha256,
+            gateway.ConfigRevision, gateway.Ports, gateway.RunRoot, null, null, stopped ? null : "exited with code 1",
+            stopped ? fence : null, gateway.StartGeneration);
+
+        handler.Revision = "second";
+        handler.Applied.Clear();
+        Task<ClusterOperation> Activate() =>
+            service.ActivateAsync("demo", Next("revision", "second", 'a', 'b'), "second", "test", default);
+
+        if (stopped)
+            Assert.Equal(ClusterOperationState.Succeeded, (await Activate()).State);
+        else
+            Assert.Contains("does not show the Gateway stopped",
+                (await Assert.ThrowsAsync<InvalidOperationException>(Activate)).Message);
+        var cluster = catalog.GetCluster("demo")!;
+        Assert.Equal(stopped ? "second" : "revision", cluster.ActiveDeployment!.Revision);
+        Assert.Null(cluster.PendingDeploymentHash);
+        Assert.Equal(stopped ? ["one", "two"] : [], handler.Applied);
+    }
+
     [Fact]
     public async Task ActivationIsProvenStoppedUntilTheGatewayFirstStarts()
     {
@@ -944,6 +1161,281 @@ public sealed class ClusterDeploymentTests : IDisposable
         Assert.Null(cluster.Update.Backup);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [InlineData(false, true)]
+    public async Task QueuedDeploymentSurvivesReloadAndRunsOnceOnManualOrScheduledRestartWithoutAutomaticChecks(
+        bool manual,
+        bool backup = false
+    )
+    {
+        using var catalog = Catalog();
+        var handler = new Handler(credential);
+        var operations = new ClusterOperationStore(Path.Combine(root, "queue-operations"));
+        var client = new ClusterHostClient(new HttpClient(handler));
+        var deployment = new ClusterDeploymentService(catalog, client, operations);
+        await deployment.ActivateAsync("demo", Request(), "initial", "test", default);
+        await catalog.SetGoalStateAsync("demo", DedicatedServerGoalState.On);
+        var candidate = Next("revision", "candidate", 'a', 'b');
+        var preparation = new ClusterPreparationRequest("inputs",
+            $$"""{"adminTokenEnvironmentVariable":"{{credential}}"}""", "http://gateway.test", []);
+        await catalog.RecordPreparationAsync(catalog.GetCluster("demo")!, preparation, candidate, default);
+        var before = catalog.GetCluster("demo")!;
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            catalog.SetRestartUpdateAsync("demo", "stale", true, null!, default));
+        var queued = await catalog.SetRestartUpdateAsync("demo", "candidate", true, null!, default);
+        Assert.Equal(before.GetLifecycleId(), queued.GetLifecycleId());
+        Assert.Equal(DedicatedServerGoalState.On, queued.GoalState);
+        using (var reloaded = Catalog()) Assert.True(reloaded.GetCluster("demo")!.RestartUpdateQueued);
+        var held = await catalog.SetRestartUpdateAsync("demo", "candidate", false, null!, default);
+        Assert.False(held.RestartUpdateQueued);
+        Assert.True(held.HasPreparedUpdate);
+        await catalog.SetRestartUpdateAsync("demo", "candidate", true, null!, default);
+        await catalog.RecordPreparationAsync(before, preparation, candidate with { Revision = "replacement" }, default);
+        Assert.Null(catalog.GetCluster("demo")!.RestartUpdate);
+        await catalog.RecordPreparationAsync(before, preparation, candidate, default);
+        await catalog.SetRestartUpdateAsync("demo", "candidate", true, null!, default);
+
+        var store = new RestartScheduleStore(Path.Combine(root, "schedule.json"));
+        var id = Guid.NewGuid();
+        store.Update(RestartTargetKind.Cluster, "demo", entry =>
+        {
+            entry.Schedule.Enabled = !manual;
+            entry.Schedule.AutoUpdate = false;
+            entry.Run = manual ? null : new() { Phase = RestartRunPhase.Waiting, UpdateId = id };
+        });
+        var observed = new GatewayHandler { Ready = true, Revision = "candidate" };
+        var gateway = new ClusterGatewayClient(new HttpClient(observed));
+        var backups = new ClusterBackupService(
+            catalog,
+            client,
+            operations,
+            null!,
+            new WebServiceOptions { BackupDirectory = Path.Combine(root, "queue-backups") },
+            null!,
+            null!
+        );
+        using var updates = new ClusterUpdateService(
+            catalog,
+            deployment,
+            gateway,
+            client,
+            operations,
+            NullLogger<ClusterUpdateService>.Instance,
+            backups
+        );
+        var restart = new ClusterRestartUpdates(catalog, store, null!, null!, null!, updates);
+        handler.Revision = "candidate";
+        if (manual)
+        {
+            await restart.BeginManualAsync(catalog.GetCluster("demo")!, "restart", "admin", default);
+            id = catalog.GetCluster("demo")!.Update!.Id;
+        }
+        else await catalog.SetGoalStateAsync("demo", DedicatedServerGoalState.Off);
+        var stopped = catalog.GetCluster("demo")!;
+        Assert.Equal(DedicatedServerGoalState.Off, stopped.GoalState);
+        await catalog.RecordShutdownProofAsync(stopped, new(stopped.GetLifecycleId(), DateTimeOffset.UtcNow,
+            new GatewayStopFence(123, DateTimeOffset.UtcNow)), default);
+        if (!manual)
+        {
+            var clean = catalog.GetCluster("demo")!;
+            Assert.True(clean.RestartUpdateQueued);
+            if (backup)
+            {
+                await using var services = new ServiceCollection()
+                    .AddLogging()
+                    .AddSingleton<IHostApplicationLifetime, StopLifetime>()
+                    .AddSingleton<ClusterMaintenanceJobs>()
+                    .AddSingleton(backups)
+                    .AddSingleton(operations)
+                    .BuildServiceProvider();
+                var target = new RestartTargets(services).Resolve("demo");
+                target.BeginBackup(id, 7, TimeSpan.FromMinutes(60));
+                await RunningServer.WaitUntilAsync(() => target.BackupStatus(id) is not null);
+                Assert.True(target.BackupStatus(id));
+                Assert.True(Assert.Single(backups.List("demo")).Automatic);
+                Assert.Equal(["one", "two"], handler.Captures.Select(c => c.Host));
+                Assert.All(
+                    handler.Captures,
+                    c => Assert.False(c.Request.Online || c.Request.BytesPerSecond > 0)
+                );
+            }
+            Assert.Null(
+                await restart.BeginScheduledAsync(clean, id, new Progress<string>(), default)
+            );
+        }
+        Assert.Null(catalog.GetCluster("demo")!.RestartUpdate);
+        for (int i = 0; i < 3; i++) await updates.AdvanceAllAsync(default);
+        var result = catalog.GetCluster("demo")!;
+        Assert.Equal("candidate", result.ActiveDeployment!.Revision);
+        Assert.Equal(ClusterUpdatePhase.Complete, result.Update!.Phase);
+        Assert.Equal(id, result.Update.Backup);
+        Assert.Equal(2, handler.Captures.Count);
+        Assert.Equal(manual ? DedicatedServerGoalState.On : DedicatedServerGoalState.Off, result.GoalState);
+    }
+
+    [LinuxTheory]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, true)]
+    [InlineData(true, true, false)]
+    public async Task ScheduledUpdateCommitsAfterPreviewBacksUpOnceAndWaitsForScheduledStart(bool pending, bool queue, bool upgrade)
+    {
+        using var catalog = Catalog();
+        var handler = new Handler(credential);
+        var operations = new ClusterOperationStore(Path.Combine(root, "scheduled-operations"));
+        var client = new ClusterHostClient(new HttpClient(handler));
+        var deployment = new ClusterDeploymentService(catalog, client, operations);
+        var observed = new GatewayHandler { Ready = true };
+        var gateway = new ClusterGatewayClient(new HttpClient(observed));
+        using var updates = new ClusterUpdateService(catalog, deployment, gateway, client, operations,
+            NullLogger<ClusterUpdateService>.Instance,
+            new ClusterBackupService(catalog, client, operations, null!,
+                new WebServiceOptions { BackupDirectory = Path.Combine(root, "scheduled-backups") }, null!, null!));
+        var commands = new ClusterCommandService(catalog, operations, gateway, client);
+        using var fixture = await ClusterDependencyTests.Fixture.CreateAsync();
+        var installed = await fixture.Packages.Service.GetInstalledAsync(fixture.Packages.Request, default);
+        var selection = await catalog.SelectPackageAsync("demo", 0, installed, "old", default);
+        var pin = await fixture.Service.InspectAsync(fixture.Cluster, default);
+        var request = new ClusterDependencyRequest(pin.ManifestSha256, 1, null);
+        await fixture.Service.StageAsync(fixture.Cluster, request, default);
+        await catalog.SelectDependenciesAsync("demo", request, default);
+        var inputs = await fixture.Service.GetDeploymentInputsAsync(catalog.GetCluster("demo")!, default);
+        var original = new ClusterPreparationRequest(ClusterDeployment.ClusterDeploymentFiles.Hash(JsonSerializer.SerializeToUtf8Bytes(inputs, Json)),
+            $$"""
+            {"clusterId":"demo","adminTokenEnvironmentVariable":"{{credential}}","gatewayHost":"one","sharedStorageRoot":"/shared",
+             "hosts":[{"id":"one","runRoot":"/runs/one"},{"id":"two","runRoot":"/runs/two"}]}
+            """,
+            "http://gateway.test", new[] { "one", "two" }.Select(id => new ClusterPreparationHost(id, "http://" + id, credential,
+                credential, "/installation", "/world", "/configuration/original")).ToArray());
+        var revision = ClusterDependencyService.DeploymentRevision(original);
+        handler.Revision = handler.SnapshotRevision = revision;
+        var initial = Request() with { Revision = revision };
+        await catalog.RecordPreparationAsync(catalog.GetCluster("demo")!, original, initial, default);
+        await deployment.ActivateAsync("demo", initial, "initial", "test", default);
+        await catalog.SetGoalStateAsync("demo", DedicatedServerGoalState.On);
+        await catalog.SetGoalStateAsync("demo", DedicatedServerGoalState.Off);
+        var cluster = catalog.GetCluster("demo")!;
+        Assert.False(cluster.IsProvenStopped());
+        await catalog.RecordShutdownProofAsync(cluster, new(cluster.GetLifecycleId(), DateTimeOffset.UtcNow,
+            new GatewayStopFence(123, DateTimeOffset.UtcNow)), default);
+        cluster = catalog.GetCluster("demo")!;
+        Assert.True(ClusterUpdatePreparationService.CanMergeRestart(cluster));
+        var staged = cluster.Clone();
+        staged.PackageSelection = selection with { Revision = 2, Version = "1.0.4", IdempotencyKey = "new" };
+        staged.DependencyManifestSha256 = new string('c', 64);
+        staged.Preparation = original with { InputsSha256 = new string('b', 64) };
+        string next = ClusterDependencyService.DeploymentRevision(staged.Preparation);
+        staged.PreparedDeployment = Next(revision, next, 'a', 'b');
+        staged.PreparedForSelectedRelease = true;
+        staged.StagedRevision = next;
+        Assert.True(ClusterUpdatePreparationService.CanMergeRestart(staged));
+
+        // A host that prepared something else must not leave the candidate selected.
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            updates.BeginRestartAsync(cluster, staged, Guid.NewGuid(), "preview-failed", "restart-schedule", default));
+        Assert.Equal(selection, catalog.GetCluster("demo")!.PackageSelection);
+        Assert.Null(catalog.GetCluster("demo")!.PreparedDeployment);
+        handler.Revision = next;
+        // An admin queued an update after preparation. Keep their work and reject our stale preview.
+        await catalog.QueueContentUpdatesAsync("demo", new("demo", revision, DateTimeOffset.UtcNow, [],
+            [new("mod", "123", "Mod", "100", null, "101", DateTimeOffset.UtcNow, null, null)], null, null));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            updates.BeginRestartAsync(cluster, staged, Guid.NewGuid(), "preview-race", "restart-schedule", default));
+        Assert.True(ClusterUpdatePreparationService.CanMergeRestart(catalog.GetCluster("demo")!));
+        Assert.NotNull(catalog.GetCluster("demo")!.QueuedContentUpdates);
+        await catalog.ClearQueuedContentUpdatesAsync("demo");
+
+        // Run the real background job, using a local release archive and the two test Hosts.
+        string version = upgrade ? "1.0.4" : selection.Version;
+        using var latest = new ClusterPackageTests.Fixture(ClusterPackageTests.CreateArchive(version: version), version);
+        var packages = new ClusterPackageService(latest, () => latest.Token, fixture.Root);
+        using var releases = new ClusterReleaseMonitor(catalog, packages, new(), NullLogger<ClusterReleaseMonitor>.Instance);
+        using var content = new ClusterContentMonitor(catalog.GetClusters, _ => [], fixture.Service.ReadActivePluginPinsAsync,
+            (_, _) => throw new InvalidOperationException(), _ => Task.FromResult<IReadOnlyList<QuasarPluginCatalogEntry>>([]),
+            Path.Combine(root, "content.json"), new(), NullLogger<ClusterContentMonitor>.Instance);
+        var preparation = new ClusterUpdatePreparationService(catalog, fixture.Service, client, deployment, null!,
+            null!, null!, null!, packages, NullLogger<ClusterUpdatePreparationService>.Instance);
+        if (pending)
+        {
+            await preparation.StageNamesAsync("demo", "Staged name", "Staged world", "test", default);
+            var prepared = catalog.GetCluster("demo")!;
+            Assert.True(prepared.HasPreparedUpdate);
+            if (queue)
+            {
+                string reviewed = prepared.PreparedDeployment!.Revision;
+                await catalog.SetRestartUpdateAsync("demo", reviewed, true, null!, default);
+                var held = await catalog.SetRestartUpdateAsync("demo", reviewed, false, null!, default);
+                Assert.False(ClusterUpdatePreparationService.CanMergeRestart(held));
+                Assert.True(held.IsProvenStopped());
+                await catalog.SetRestartUpdateAsync("demo", reviewed, true, null!, default);
+            }
+            Assert.True(catalog.GetCluster("demo")!.IsProvenStopped());
+        }
+        var store = new RestartScheduleStore(Path.Combine(root, "schedule.json"));
+        var id = Guid.NewGuid();
+        store.Update(RestartTargetKind.Cluster, "demo", entry =>
+        {
+            entry.Schedule.Enabled = true;
+            entry.Run = new() { Phase = RestartRunPhase.Waiting, UpdateId = id };
+        });
+        await using var services = new ServiceCollection().AddLogging().AddSingleton<IHostApplicationLifetime, StopLifetime>()
+            .AddSingleton<ClusterMaintenanceJobs>().AddSingleton<ClusterRestartUpdates>().AddSingleton(catalog).AddSingleton(store).AddSingleton(releases)
+            .AddSingleton(content).AddSingleton(preparation).AddSingleton(commands).AddSingleton(updates).BuildServiceProvider();
+        var target = new RestartTargets(services).Resolve("demo");
+        Assert.Equal(queue, target.UpdateQueued);
+        target.BeginUpdate(id);
+        var jobs = services.GetRequiredService<ClusterMaintenanceJobs>();
+        await RunningServer.WaitUntilAsync(() => jobs.Get("demo") is { Complete: true });
+        var job = jobs.Get("demo")!;
+        Assert.False(job.Failed, job.Message);
+        Assert.Equal(id, catalog.GetCluster("demo")!.Update?.Id);
+        Assert.True(target.UpdateStatus(id).Pending);
+        Assert.Equal(upgrade ? 1 : 0, latest.Downloads);
+        await updates.AdvanceAllAsync(default);
+        await updates.AdvanceAllAsync(default);
+        cluster = catalog.GetCluster("demo")!;
+        Assert.Equal(ClusterUpdatePhase.Complete, cluster.Update!.Phase);
+        Assert.Equal(id, cluster.Update.Backup);
+        Assert.Equal(2, handler.Captures.Count);
+        Assert.Equal(DedicatedServerGoalState.Off, cluster.GoalState);
+        Assert.Equal(version, cluster.ActiveDeployment!.PackageVersion);
+        Assert.Null(cluster.RestartUpdate);
+        if (pending)
+        {
+            using var spec = JsonDocument.Parse(cluster.ActiveDeployment.Provenance!.Preparation.SpecificationJson);
+            Assert.Equal("Staged name", spec.RootElement.GetProperty("serverName").GetString());
+            Assert.Equal("Staged world", spec.RootElement.GetProperty("worldName").GetString());
+        }
+        Assert.Equal(upgrade, pin.ManifestSha256 != cluster.ActiveDeployment.Provenance!.DependencyManifestSha256);
+        Assert.Equal(cluster.DependencyManifestSha256, cluster.ActiveDeployment.Provenance.DependencyManifestSha256);
+        string expected = upgrade ? version : "Applied the cluster update";
+        Assert.Contains(expected, target.UpdateStatus(id).Message);
+        Assert.True(cluster.HasActivationProof());
+        Assert.Equal(0, handler.GatewayStops);
+
+        Assert.NotNull(await updates.StartScheduledAsync("demo", id, commands, default));
+        handler.GatewayStopped = true;
+        Assert.NotNull(await updates.StartScheduledAsync("demo", Guid.NewGuid(), commands, default));
+        Assert.Null(await target.StartAsync(id, default));
+        Assert.True(target.UpdateStatus(id).Started);
+        cluster = catalog.GetCluster("demo")!;
+        Assert.Equal(ClusterUpdatePhase.Starting, cluster.Update!.Phase);
+        Assert.Equal(id, cluster.Update.Backup);
+        Assert.Equal(DedicatedServerGoalState.On, cluster.Update.GoalBefore);
+        Assert.Equal(DedicatedServerGoalState.On, cluster.GoalState);
+        Assert.NotNull(await updates.StartScheduledAsync("demo", id, commands, default));
+        await updates.AdvanceAllAsync(default);
+        Assert.True(target.UpdateStatus(id).Pending); // The Gateway still reports another revision.
+        observed.Revision = handler.Revision;
+        await updates.AdvanceAllAsync(default);
+        Assert.Equal(ClusterUpdatePhase.Complete, catalog.GetCluster("demo")!.Update!.Phase);
+        Assert.False(target.UpdateStatus(id).Pending);
+        Assert.Contains(expected, target.UpdateStatus(id).Message);
+        Assert.Equal(2, handler.Captures.Count);
+    }
+
     [Fact]
     public async Task UpdateOfAStoppedClusterLeavesItStoppedUntilStartedOnTheNewVersion()
     {
@@ -989,6 +1481,81 @@ public sealed class ClusterDeploymentTests : IDisposable
         Assert.Equal("candidate", cluster.ActiveDeployment!.Revision);
         Assert.NotEqual(generation, cluster.Gateway!.StartGeneration);
         Assert.False(cluster.Gateway.Recover);
+    }
+
+    // SE-2631: the stopped-fleet update activates a new host machine inventory, which activation alone refuses, and
+    // detaches the host it removed once it is done.
+    // SE-2648: only the World Authority's Host has its mod Storage, so an activation with several Hosts copies it to the
+    // others while the cluster is stopped; a cluster whose World Authority never ran has none to copy.
+    [Fact]
+    public async Task ActivationCopiesTheWorldAuthoritysModStorageToTheOtherHosts()
+    {
+        using var catalog = Catalog();
+        var handler = new Handler(credential) { ModStorageHost = null };
+        var deployment = new ClusterDeploymentService(catalog, new ClusterHostClient(new HttpClient(handler)),
+            new ClusterOperationStore(Path.Combine(root, "mod-storage-operations")));
+        await deployment.ActivateAsync("demo", Request(), "initial", "test", default);
+        Assert.Empty(handler.ModStorageUploads);
+
+        handler.ModStorageHost = "one";
+        handler.Revision = "candidate";
+        await deployment.ActivateCoreAsync(catalog.GetCluster("demo")!, Next("revision", "candidate", 'a', 'b'), default);
+        var upload = Assert.Single(handler.ModStorageUploads);
+        Assert.Equal("two", upload.Host);
+        Assert.Equal("?sha256=" + new string('c', 64), upload.Query);
+        Assert.Equal([4, 5, 6], upload.Archive);
+    }
+
+    [Fact]
+    public async Task UpdateAddsAHostMachineAndDetachesTheOneItRemoves()
+    {
+        using var catalog = Catalog();
+        var handler = new Handler(credential);
+        var operations = new ClusterOperationStore(Path.Combine(root, "inventory-operations"));
+        var client = new ClusterHostClient(new HttpClient(handler));
+        var deployment = new ClusterDeploymentService(catalog, client, operations);
+        await deployment.ActivateAsync("demo", Request(), "initial", "test", default);
+        await catalog.SetGoalStateAsync("demo", DedicatedServerGoalState.On);
+        await catalog.SetGoalStateAsync("demo", DedicatedServerGoalState.Off);
+        var stopped = catalog.GetCluster("demo")!;
+        await catalog.RecordShutdownProofAsync(stopped, new(stopped.GetLifecycleId(), DateTimeOffset.UtcNow,
+            new GatewayStopFence(123, DateTimeOffset.UtcNow)), default);
+        handler.Revision = "candidate";
+        handler.RequiredHosts = ["one", "three"];
+        var candidate = new ClusterDeploymentRequest("revision", "candidate", [
+            Next("revision", "candidate", 'a', 'b').Hosts[0],
+            Host("three") with { Activation = Host("three").Activation with { BundleManifestSha256 = new string('b', 64) } }]);
+
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            deployment.ActivateCoreAsync(catalog.GetCluster("demo")!, candidate, default, dryRun: true));
+        Assert.Equal("Host inventory changes require explicit migration before deployment activation.", refused.Message);
+        // A node still running on the host the update drops keeps the activation from going ahead (QuasarCluster
+        // model, RegionLeaveStray): the dropped host's own offline preview refuses, as for a delete.
+        handler.StrayHost = "two";
+        var stray = await Assert.ThrowsAsync<ClusterHostException>(() =>
+            deployment.ActivateCoreAsync(catalog.GetCluster("demo")!, candidate, default, dryRun: true, update: true));
+        Assert.Equal("Node still running", stray.InnerException!.Message);
+        Assert.Contains("two", handler.DeletePreviews);
+        handler.StrayHost = null;
+
+        var update = new ClusterUpdateService(catalog, deployment,
+            new ClusterGatewayClient(new HttpClient(new FailingGatewayHandler())), client, operations,
+            NullLogger<ClusterUpdateService>.Instance,
+            new ClusterBackupService(catalog, client, operations, null!,
+                new WebServiceOptions { BackupDirectory = Path.Combine(root, "inventory-backups") }, null!, null!));
+        var id = Guid.NewGuid();
+        await update.BeginAsync("demo", new(id, candidate), "begin", "test", default);
+        for (int i = 0; i < 3; i++) await update.AdvanceAllAsync(default);
+
+        var cluster = catalog.GetCluster("demo")!;
+        Assert.Equal(ClusterUpdatePhase.Complete, cluster.Update!.Phase);
+        Assert.Null(cluster.Update.LastError);
+        Assert.Equal(["one", "three"], cluster.ActiveDeployment!.Hosts.Select(h => h.HostId).Order());
+        Assert.Equal(["two"], handler.Detaches);
+        // The previous installation ran on the old hosts; a rollback says so instead of failing on a missing host.
+        var rollback = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            update.BeginAsync("demo", new(Guid.NewGuid(), Rollback: true), "rollback", "test", default));
+        Assert.Equal("The previous installation ran on other host machines; restore the backup the host change took instead.", rollback.Message);
     }
 
     [Fact]
@@ -1938,39 +2505,112 @@ public sealed class ClusterDeploymentTests : IDisposable
         private readonly DateTimeOffset launched = DateTimeOffset.UtcNow;
         internal Guid StartGeneration = Guid.NewGuid();
         internal bool GatewayStopped; // GET reports the Gateway Off and Missing, as after a fresh activation
+        internal GatewayStatus? GatewayView; // GET reports this Gateway on host one
         internal string Revision = "revision";
+        internal string SnapshotRevision = "revision";
+        internal string[] RequiredHosts = ["one", "two"];
         internal string? Deletion;
+        internal string? StrayHost; // a node of the cluster still runs on this host
+        internal string? ModStorageHost = "one"; // the Host that answers with the World Authority's mod Storage
+        internal readonly List<(string Host, string Query, byte[] Archive)> ModStorageUploads = [];
         internal HostNodeFailure[]? NodeFailures;
         internal readonly List<string> DeletePreviews = [];
         internal readonly List<string> Detaches = [];
         private readonly Dictionary<string, string> active = [];
         internal readonly List<string> Applied = [];
         internal int FailCaptures;
+        /// <summary>Capture requests never answer until cancelled, as from a Host that dropped off the network.</summary>
+        internal bool StallCaptures;
         internal bool FailReleases;
         internal Func<CancellationToken, Task>? ReleaseObserved;
         internal Action<string>? CaptureObserved;
         internal readonly List<(string Host, HostSnapshotRequest Request)> Captures = [];
         internal byte[] Archive = [1, 2, 3]; // what each Host's snapshot download returns
+        internal bool SparseSnapshots; // SE-2651: the Hosts can leave out what the backup store has
+        internal long SnapshotBytesServed; // archive, index and sparse bytes the Hosts sent
+        // The files of the archive a real Host knows the SHA-256 of from its snapshot manifest.
+        private List<Quasar.ClusterDeployment.SparseArchive.Candidate> Candidates()
+        {
+            var hashes = new Dictionary<string, string>();
+            using (var reader = new System.Formats.Tar.TarReader(new MemoryStream(Archive)))
+                while (reader.GetNextEntry() is { } entry)
+                    if (entry.DataStream is { } content && entry.Name != "snapshot.json")
+                    {
+                        using var copy = new MemoryStream();
+                        content.CopyTo(copy);
+                        hashes[entry.Name] = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(copy.ToArray()));
+                    }
+            return Quasar.ClusterDeployment.SparseArchive.Candidates(new MemoryStream(Archive), hashes.GetValueOrDefault);
+        }
         internal readonly List<byte[]> Uploads = [];
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             string host = request.RequestUri!.Host;
             object data;
             if (Deletion == "host-offline") throw new HttpRequestException("Host unreachable");
-            if (request.RequestUri.AbsolutePath.Contains("/snapshots/"))
+            if (request.RequestUri.AbsolutePath == HostProtocol.RoutePrefix + "/mod-storages/demo")
+            {
+                if (request.Method == HttpMethod.Get)
+                {
+                    if (host != ModStorageHost) return new HttpResponseMessage(HttpStatusCode.NotFound);
+                    var archive = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([4, 5, 6]) };
+                    archive.Headers.Add("X-Quasar-Sha256", new string('c', 64));
+                    return archive;
+                }
+                ModStorageUploads.Add((host, request.RequestUri.Query, await request.Content!.ReadAsByteArrayAsync(token)));
+                var stored = new HttpResponseMessage(HttpStatusCode.OK)
+                    { Content = JsonContent.Create(new HostEnvelope<object>(1, DateTimeOffset.UtcNow, new { hostId = host })) };
+                stored.Headers.Add(HostProtocol.HeaderName, "1");
+                return stored;
+            }
+            if (request.RequestUri.AbsolutePath.Contains("/deployment-inputs/"))
+            {
+                var missing = new HttpResponseMessage(HttpStatusCode.NotFound)
+                    { Content = JsonContent.Create(new HostErrorEnvelope(1, DateTimeOffset.UtcNow, new("not_found", "No inputs."))) };
+                missing.Headers.Add(HostProtocol.HeaderName, "1");
+                return missing;
+            }
+            if (request.RequestUri.AbsolutePath.Contains("/conversion-inputs/"))
+                data = new HostConversionPaths(host, "/installation", "/configuration", "/run");
+            else if (request.RequestUri.AbsolutePath.Contains("/deployment-preparations/"))
+            {
+                var prepared = (await request.Content!.ReadFromJsonAsync<HostDeploymentPreparation>(token))!;
+                Revision = ClusterDependencyService.DeploymentRevision(new(prepared.InputsSha256, prepared.SpecificationJson, "", []));
+                data = new HostPreparedConfiguration(host, Revision, "/" + host + "/bundle.json", new string('b', 64));
+            }
+            else if (request.RequestUri.AbsolutePath.Contains("/snapshots/"))
             {
                 byte[] archive = Archive;
                 if (request.Method == HttpMethod.Put) Uploads.Add(await request.Content!.ReadAsByteArrayAsync(token));
+                if (request.Method == HttpMethod.Get && request.RequestUri.Query == "?index=true")
+                {
+                    var index = new MemoryStream();
+                    Quasar.ClusterDeployment.SparseArchive.WriteIndex(Candidates(), index);
+                    SnapshotBytesServed += index.Length;
+                    return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(index.ToArray()) };
+                }
+                if (request.Method == HttpMethod.Post && request.RequestUri.Query == "?sparse=true")
+                {
+                    var frames = new MemoryStream();
+                    Quasar.ClusterDeployment.SparseArchive.WriteSparse(new MemoryStream(archive), Candidates(),
+                        await request.Content!.ReadAsByteArrayAsync(token), frames);
+                    SnapshotBytesServed += frames.Length;
+                    return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(frames.ToArray()) };
+                }
                 if (request.Method == HttpMethod.Get) // the archive download is raw bytes, not an envelope
+                {
+                    SnapshotBytesServed += archive.Length;
                     return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(archive) };
+                }
                 if (request.Method == HttpMethod.Post)
                 {
                     var capture = JsonSerializer.Deserialize<HostSnapshotRequest>(await request.Content!.ReadAsStringAsync(token), Json)!;
                     Captures.Add((host, capture));
                     CaptureObserved?.Invoke(host);
                     if (FailCaptures > 0 && FailCaptures-- > 0) throw new HttpRequestException("disk full");
+                    if (StallCaptures) await Task.Delay(Timeout.Infinite, token);
                     Assert.Equal(capture.Online, request.RequestUri.Query == "?online=true");
-                    data = new HostSnapshot("demo", host, capture.SnapshotId, "revision", capture.ExpectedBundleManifestSha256,
+                    data = new HostSnapshot("demo", host, capture.SnapshotId, SnapshotRevision, capture.ExpectedBundleManifestSha256,
                         Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(archive)), archive.Length);
                 }
                 else if (request.Method == HttpMethod.Delete && FailReleases) throw new TaskCanceledException("Host busy");
@@ -2014,15 +2654,23 @@ public sealed class ClusterDeploymentTests : IDisposable
                     spec.BundleManifestSha256, spec.ConfigRevision, spec.Ports, spec.RunRoot, null, null, null,
                     spec.StopFence, spec.StartGeneration);
             }
+            else if (request.Method == HttpMethod.Get && GatewayView is not null)
+                data = new HostStatus(host, host, [], host == "one" ? [GatewayView] : [], true);
             else if (request.Method == HttpMethod.Get && Recovery)
                 data = new HostStatus(host, host, [], [new("demo", GatewayGoal.On, GatewayObservedState.Running,
                     active[host], Revision, [29416], "/runs/one/gateway", 123, launched, null, StartGeneration: StartGeneration)], true);
             else if (request.Method == HttpMethod.Get) data = new HostStatus(host, host, active.TryGetValue(host, out var hash)
                 ? [new("demo", "http://gateway.test", true, hash, "/runs/" + host)] : [],
                 GatewayStopped && host == "one" ? [new("demo", GatewayGoal.Off, GatewayObservedState.Missing, active[host], Revision,
-                    [29416], "/runs/one/gateway", null, null, null, StartGeneration: StartGeneration)] : null, GatewayStopped, NodeFailures: NodeFailures);
+                    [29416], "/runs/one/gateway", null, null, null, StartGeneration: StartGeneration)] : null, GatewayStopped, NodeFailures: NodeFailures,
+                SparseSnapshots: SparseSnapshots);
             else
             {
+                if (StrayHost == host && request.Method == HttpMethod.Post)
+                {
+                    DeletePreviews.Add(host);
+                    throw new HttpRequestException("Node still running");
+                }
                 if (Deletion is not null && request.Method == HttpMethod.Post)
                 {
                     DeletePreviews.Add(host);
@@ -2040,7 +2688,7 @@ public sealed class ClusterDeploymentTests : IDisposable
                 data = new HostActiveDeployment("demo", Revision, activation.BundleManifestSha256,
                     new("demo", "http://gateway.test", credential, activation.BundleManifestPath, activation.BundleManifestSha256, "/runs/" + host),
                     host == "one" ? new("demo", GatewayGoal.Off, activation.BundleManifestPath, activation.BundleManifestSha256,
-                        Revision, [29416], "/runs/one/gateway", StartGeneration: StartGeneration) : null, ["one", "two"]);
+                        Revision, [29416], "/runs/one/gateway", StartGeneration: StartGeneration) : null, RequiredHosts);
             }
             var response = new HttpResponseMessage(HttpStatusCode.OK)
                 { Content = JsonContent.Create(new HostEnvelope<object>(1, DateTimeOffset.UtcNow, data)) };

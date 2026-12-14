@@ -27,8 +27,9 @@ public abstract class QuasarStyledComponent : ComponentBase
     /// page or plugin data. Empty and malformed names, event handler names (<c language="html">on*</c>), Blazor's
     /// <c language="html">__internal_*</c> directives, form submission overrides (<c language="html">form</c>,
     /// <c language="html">formaction</c>, <c language="html">formmethod</c>, <c language="html">formtarget</c>,
-    /// <c language="html">formenctype</c>, <c language="html">formnovalidate</c>), <c language="html">srcdoc</c> and
-    /// <c language="html">xlink:href</c> are dropped.
+    /// <c language="html">formenctype</c>, <c language="html">formnovalidate</c>), <c language="html">srcdoc</c>,
+    /// <c language="html">xlink:href</c>, <c language="html">ping</c> and <c language="html">attributionsrc</c> are
+    /// dropped.
     /// </summary>
     [Parameter(CaptureUnmatchedValues = true)]
     public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
@@ -46,7 +47,9 @@ public abstract class QuasarStyledComponent : ComponentBase
     private string? _callerStyle;
 
     // The caller's attributes without "style": a control whose element needs a style of its own (an anchor name, a length)
-    // splats these and draws JoinStyle(own), so a caller's style adds to the control's and never replaces it. Built when the
+    // splats these and draws JoinStyle(own), which puts the caller's style last: a caller's declaration for the same
+    // property replaces the control's, as trusted CSS. Unlike the navigation controls' anchors, this helper does not
+    // protect the own declaration; callers that need it must not set the same property. Built when the
     // attributes change, not on every render.
     internal IReadOnlyDictionary<string, object>? AttributesWithoutStyle
     {
@@ -93,7 +96,7 @@ public abstract class QuasarStyledComponent : ComponentBase
         if (QuasarAttributes.Same(attributes, _attributesFor))
             return;
 
-        _attributesFor = attributes;
+        _attributesFor = QuasarAttributes.Snapshot(attributes);
         _callerStyle = null;
         if (attributes is null)
         {

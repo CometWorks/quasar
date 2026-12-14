@@ -103,6 +103,10 @@ public sealed class ClusterHostInstaller
                   ./Quasar.Host run --config host.json
 
                 Keep this process running using your preferred service manager.
+                Give it and stop-clusters TMPDIR=<this directory>/tmp and
+                DOTNET_BUNDLE_EXTRACT_BASE_DIR=<this directory>/.net, both on disk:
+                a deployment copies its whole seed world into TMPDIR, and /tmp is
+                often a RAM disk.
                 Before the machine shuts down, have the service manager run
                   ./Quasar.Host stop-clusters --config host.json
                 while Quasar.Host still runs, and allow it 110 seconds. It shuts the
@@ -244,6 +248,9 @@ public sealed class ClusterHostInstaller
             mv -T "$qsr_stage" "$qsr_root"
             fi
             mkdir -p "$qsr_root/bin"
+            # SE-2302: the Host's temp folder and .NET's single-file extraction live on disk under the Host's
+            # root. /tmp can be tmpfs, and a prepare copies the whole seed world into temp.
+            mkdir -p "$qsr_root/tmp" "$qsr_root/.net"
             ln -sfn "$(command -v dotnet)" "$qsr_root/bin/dotnet"
             printf '%s' '{{updaterPayload}}' | base64 --decode > "$qsr_root/bin/.host-update.py.new"
             chmod 700 "$qsr_root/bin/.host-update.py.new"
@@ -254,6 +261,8 @@ public sealed class ClusterHostInstaller
             After=network-online.target
             [Service]
             Environment="PATH=%h/.local/share/Quasar/Hosts/{{host.Id}}/bin:/usr/local/bin:/usr/bin:/bin"
+            Environment="TMPDIR=%h/.local/share/Quasar/Hosts/{{host.Id}}/tmp"
+            Environment="DOTNET_BUNDLE_EXTRACT_BASE_DIR=%h/.local/share/Quasar/Hosts/{{host.Id}}/.net"
             ExecStart="%h/.local/share/Quasar/Hosts/{{host.Id}}/Quasar.Host" run --config "%h/.local/share/Quasar/Hosts/{{host.Id}}/host.json"
             Restart=on-failure
             RestartSec=5
@@ -287,6 +296,8 @@ public sealed class ClusterHostInstaller
             [Service]
             Type=oneshot
             RemainAfterExit=yes
+            Environment="TMPDIR=%h/.local/share/Quasar/Hosts/{{host.Id}}/tmp"
+            Environment="DOTNET_BUNDLE_EXTRACT_BASE_DIR=%h/.local/share/Quasar/Hosts/{{host.Id}}/.net"
             ExecStart=/bin/true
             ExecStop="%h/.local/share/Quasar/Hosts/{{host.Id}}/Quasar.Host" stop-clusters --config "%h/.local/share/Quasar/Hosts/{{host.Id}}/host.json"
             TimeoutStopSec={{HostStopTimeoutSeconds}}

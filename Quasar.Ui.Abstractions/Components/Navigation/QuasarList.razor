@@ -1,6 +1,8 @@
 @namespace Quasar.Ui.Components
 
-<ul class="quasar-list @Class" @attributes="AdditionalAttributes">@ChildContent</ul>
+@* The extra attributes are drawn through the same filter as every other navigation control: no event handler names, form
+   overrides or srcdoc. *@
+<ul @attributes="QuasarAttributes.Safe(AdditionalAttributes)" class="quasar-list @Class">@ChildContent</ul>
 
 @code {
     /// <summary>List items.</summary>

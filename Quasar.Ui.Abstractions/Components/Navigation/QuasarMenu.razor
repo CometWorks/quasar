@@ -1,17 +1,41 @@
 @namespace Quasar.Ui.Components
+@using Quasar.Ui
+@implements IAsyncDisposable
+@inject IJSRuntime Js
+@inject IServiceProvider QuasarServices
 
-<button type="button"
-        class="quasar-menu-trigger @TriggerClass"
+@* The extra attributes come first, so the trigger's own attributes win over an extra with the same name. *@
+<button @attributes="_triggerAttributes"
+        type="button"
+        class="@_triggerCss"
         popovertarget="@PopoverId"
+        data-quasar-popover-trigger
         aria-haspopup="menu"
-        aria-expanded="false"
+        aria-expanded="@(_open ? "true" : "false")"
         aria-controls="@PopoverId"
-        aria-label="@Label"
-        style="anchor-name:@AnchorName"
-        @attributes="AdditionalAttributes">
+        aria-label="@(_nameFromText || string.IsNullOrWhiteSpace(Label) ? null : Label)"
+        aria-busy="@(IsBusy ? "true" : null)"
+        style="@_triggerStyle"
+        aria-describedby="@(_describeByLabel ? LabelId : null)">
+    @if (IsBusy)
+    {
+        <span class="quasar-button-spinner" aria-hidden="true"></span>
+    }
     @if (TriggerContent is not null)
     {
         @TriggerContent
+    }
+    else if (_buttonStyle)
+    {
+        @if (!string.IsNullOrWhiteSpace(StartIcon))
+        {
+            <QuasarIcon Icon="@StartIcon" />
+        }
+        @Text
+        @if (!string.IsNullOrWhiteSpace(EndIcon))
+        {
+            <QuasarIcon Icon="@EndIcon" />
+        }
     }
     else
     {
@@ -23,29 +47,145 @@
      popover
      class="quasar-menu @Class"
      role="menu"
-     aria-label="@Label"
+     aria-label="@(string.IsNullOrWhiteSpace(Label) ? null : Label)"
+     aria-busy="@(_busy ? "true" : null)"
      data-quasar-menu
-     style="position-anchor:@AnchorName">
-    <CascadingValue Value="PopoverId" IsFixed="true">
-        @ChildContent
+     data-quasar-lazy="@(Lazy ? "true" : null)"
+     style="@_panelStyle">
+    <CascadingValue Name="@QuasarMenuItem.PopoverCascadeName" Value="PopoverId" IsFixed="true">
+        @if (!Lazy || _itemsOn || _observeFailed)
+        {
+            @ChildContent
+        }
+        else if (_busy)
+        {
+            <div class="quasar-menu-status" role="none" aria-hidden="true">@LoadingText</div>
+        }
     </CascadingValue>
 </div>
+@if (Lazy)
+{
+    @* A live region that is always in the page, so a change of its text is announced; one inserted together with its text is not. *@
+    <span class="quasar-sr-only" role="status">@(_busy ? LoadingText : null)</span>
+}
+@if (_describeByLabel)
+{
+    @* The visible text names the trigger; the label still reaches a screen reader as its description, so row menus can be told apart. *@
+    <span id="@LabelId" class="quasar-sr-only">@Label</span>
+}
 
 @code {
-    private readonly string _id = Guid.NewGuid().ToString("n");
+    private QuasarWarnings? _warnings;
 
-    /// <summary>Accessible name of the trigger button and of the menu.</summary>
+    // Reports mistakes in the page's parameters or data to the host's log, once per mistake; created on the first one.
+    private QuasarWarnings Warnings => _warnings ??= new QuasarWarnings(QuasarServices, GetType());
+    private readonly string _id = Guid.NewGuid().ToString("n");
+    private QuasarOpenObserver? _observer;
+    private string _triggerCss = "quasar-menu-trigger";
+    private string _panelStyle = string.Empty;
+    private bool _buttonStyle;
+    private bool _nameFromText;
+    private bool _describeByLabel;
+    private string _triggerStyle = string.Empty;
+    private IReadOnlyDictionary<string, object>? _triggerAttributes;
+    private IReadOnlyDictionary<string, object>? _attributesSeen;
+    private bool _parametersSeen;
+    private bool _lastOpenParameter;
+    private bool _open;
+    private bool _syncPending;
+    private bool _itemsOn;
+    private bool _busy;
+    private bool _focusPending;
+    private bool _observeFailed;
+    private bool _lastObserve;
+    private bool _disposed;
+    private int _generation;
+    private CancellationTokenSource? _loadSource;
+    private string? _refusedMaxHeight;
+
+    /// <summary>Accessible name of the trigger button and of the menu. When <see cref="Text"/> is set, the trigger is named by that visible text instead.</summary>
     [Parameter, EditorRequired] public string Label { get; set; } = string.Empty;
 
-    /// <summary>Optional custom trigger content. Defaults to the menu icon.</summary>
+    /// <summary>The side of the trigger on which the menu opens. Defaults to below.</summary>
+    [Parameter] public QuasarPlacement Placement { get; set; }
+
+    /// <summary>Which edge of the trigger the menu lines up with. Defaults to the start edge.</summary>
+    [Parameter] public QuasarAlign Align { get; set; }
+
+    /// <summary>
+    /// Text of a button-style trigger. Setting <see cref="Text"/>, <see cref="StartIcon"/> or <see cref="EndIcon"/> draws the trigger
+    /// as a <see cref="QuasarButton"/> would, with <see cref="Tone"/>, <see cref="Variant"/> and <see cref="Size"/>.
+    /// </summary>
+    [Parameter] public string? Text { get; set; }
+
+    /// <summary>Optional leading icon of a button-style trigger.</summary>
+    [Parameter] public string? StartIcon { get; set; }
+
+    /// <summary>Optional trailing icon of a button-style trigger.</summary>
+    [Parameter] public string? EndIcon { get; set; }
+
+    /// <summary>Semantic colour role of a button-style trigger.</summary>
+    [Parameter] public QuasarTone Tone { get; set; }
+
+    /// <summary>Visual treatment of a button-style trigger.</summary>
+    [Parameter] public QuasarVariant Variant { get; set; }
+
+    /// <summary>Size of a button-style trigger.</summary>
+    [Parameter] public QuasarSize Size { get; set; }
+
+    /// <summary>Optional custom trigger content. It wins over <see cref="Text"/> and the icons. Defaults to the menu icon.</summary>
     [Parameter] public RenderFragment? TriggerContent { get; set; }
 
     /// <summary>
     /// Menu items. The dashboard script moves focus into the menu when it opens,
-    /// handles the arrow, Home and End keys, and closes the menu when focus
-    /// leaves it.
+    /// handles the arrow, Home and End keys, jumps to an item when its first letters are typed,
+    /// and closes the menu when focus leaves it.
     /// </summary>
     [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>
+    /// Whether the menu is open. Use <c language="text">@bind-Open</c> to follow the browser's own closing (Escape,
+    /// a click outside, choosing an item) and to open or close the menu from code. The page script tells the
+    /// component about a change only when <see cref="OpenChanged"/> has a handler, so a menu nobody observes costs nothing;
+    /// a <see cref="Lazy"/> menu is also observed, so its <see cref="OnOpening"/> can run.
+    /// </summary>
+    [Parameter] public bool Open { get; set; }
+
+    /// <summary>Raised when the menu opens or closes, whatever caused it.</summary>
+    [Parameter] public EventCallback<bool> OpenChanged { get; set; }
+
+    /// <summary>
+    /// Renders the items only while the menu is open, instead of keeping them in the page while it is closed.
+    /// A table with a menu in every row stops building every item of every row. The first open waits for one render.
+    /// </summary>
+    [Parameter] public bool Lazy { get; set; }
+
+    /// <summary>With <see cref="Lazy"/>, keeps the items rendered after the first open instead of removing them when the menu closes.</summary>
+    [Parameter] public bool KeepRendered { get; set; }
+
+    /// <summary>
+    /// With <see cref="Lazy"/>, runs each time the menu opens, before its items are drawn, for example to load them.
+    /// A loading row shows in the menu and the trigger is marked busy until it completes. The token is cancelled when the
+    /// menu closes, opens again or is removed, so a slow load can stop early. A handler that ignores it still works, but it must
+    /// check the token before it stores what it loaded: a load overtaken by a later open can finish last and would otherwise
+    /// overwrite the newer items. The menu draws its items again when the handler finishes; other
+    /// parts of the page that the handler changes need the page's own <c language="text">StateHasChanged</c>.
+    /// </summary>
+    [Parameter] public Func<CancellationToken, Task>? OnOpening { get; set; }
+
+    /// <summary>Marks the trigger busy and shows a spinner on it, for work the page is doing.</summary>
+    [Parameter] public bool Loading { get; set; }
+
+    /// <summary>Text of the row shown in a lazy menu while <see cref="OnOpening"/> runs.</summary>
+    [Parameter] public string LoadingText { get; set; } = "Loading...";
+
+    /// <summary>
+    /// The tallest the menu grows before it scrolls, as a CSS length such as <c language="text">20rem</c> or
+    /// <c language="text">calc(100vh - 8rem)</c>. Defaults to the <c language="text">--quasar-menu-max-height</c> token
+    /// (360px), and never more than 60% of the window height. When it opens, a menu is also kept within the free space above
+    /// or below its trigger. A value that is not a plain length is ignored and written to the host's log as a warning.
+    /// </summary>
+    [Parameter] public string? MaxHeight { get; set; }
 
     /// <summary>Additional class applied to the trigger.</summary>
     [Parameter] public string? TriggerClass { get; set; }
@@ -57,7 +197,411 @@
     [Parameter(CaptureUnmatchedValues = true)]
     public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
 
-    private string PopoverId => $"quasar-menu-{_id}";
+    private bool IsBusy => Loading || _busy;
 
-    private string AnchorName => $"--quasar-menu-{_id}";
+    // Built once: they depend only on the instance id and are read on every render.
+    private string? _popoverId;
+    private string? _anchorName;
+    private string? _labelId;
+
+    private string PopoverId => _popoverId ??= $"quasar-menu-{_id}";
+
+    private string AnchorName => _anchorName ??= $"--quasar-menu-{_id}";
+
+    private string LabelId => _labelId ??= $"quasar-menu-label-{_id}";
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        if (string.IsNullOrWhiteSpace(Label))
+        {
+            Warnings.Once("label",
+                "Quasar QuasarMenu: Label is blank. It is the accessible name of the menu, so screen readers cannot name it.");
+        }
+
+        _buttonStyle = !string.IsNullOrWhiteSpace(Text) || !string.IsNullOrWhiteSpace(StartIcon) || !string.IsNullOrWhiteSpace(EndIcon);
+        _nameFromText = _buttonStyle && TriggerContent is null && !string.IsNullOrWhiteSpace(Text);
+        _describeByLabel = _nameFromText && !string.IsNullOrWhiteSpace(Label)
+            && !string.Equals(Label, Text, StringComparison.Ordinal);
+        BuildTriggerAttributes();
+        RebuildTriggerClass();
+        RebuildPanelStyle();
+
+        // Whether the script is needed changed, so a failed attempt to start it is worth another try.
+        var observe = OpenChanged.HasDelegate || Lazy;
+        if (observe != _lastObserve)
+        {
+            _lastObserve = observe;
+            _observer?.ResetFailure();
+            _observeFailed = false;
+        }
+
+        if (!_parametersSeen || Open != _lastOpenParameter)
+        {
+            _parametersSeen = true;
+            _lastOpenParameter = Open;
+            if (Open != _open)
+            {
+                _open = Open;
+                _syncPending = true;
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // Listen before opening from code, so the open that follows is seen.
+        var observe = OpenChanged.HasDelegate || Lazy;
+        if (observe != (_observer?.IsObserving ?? false))
+        {
+            if (observe)
+            {
+                _observer ??= new QuasarOpenObserver(Js, PopoverId, ToggledAsync);
+                var alreadyOpen = await _observer.ObserveAsync();
+                if (_observer.HasFailed)
+                {
+                    if (!_observeFailed)
+                        await ObserveFailedAsync(_observer.Failure);
+                }
+                else if (alreadyOpen && !_disposed)
+                    await InvokeAsync(CatchUpAsync);
+            }
+            else if (_observer is not null)
+            {
+                await _observer.StopAsync();
+            }
+        }
+
+        if (_syncPending)
+        {
+            _syncPending = false;
+            _observer ??= new QuasarOpenObserver(Js, PopoverId, ToggledAsync);
+            var wanted = _open;
+
+            // The browser can refuse to open a popover from code (not connected yet, the document is hidden). Say so
+            // instead of leaving the page believing it is open.
+            var actual = await _observer.SetOpenAsync(wanted);
+            if (actual is { } state && state != wanted && !_disposed)
+            {
+                _open = state;
+                await RaiseOpenChangedAsync(state);
+                StateHasChanged();
+            }
+            else if (actual is null && !_disposed)
+            {
+                // No script: a code-driven open did not happen and a close cannot run. Keep the state and aria-expanded
+                // honest, and say why in the log.
+                Warnings.Once("script",
+                    "Quasar QuasarMenu: the page script is unavailable, so a code-driven open or close could not take effect.");
+                if (wanted)
+                {
+                    _open = false;
+                    await RaiseOpenChangedAsync(false);
+                    StateHasChanged();
+                }
+            }
+        }
+
+        if (_focusPending)
+        {
+            _focusPending = false;
+            if (_observer is not null)
+                await _observer.FocusFirstItemAsync();
+        }
+    }
+
+    private Task ToggledAsync(bool open) => InvokeAsync(() => HandleToggledAsync(open));
+
+    private async Task HandleToggledAsync(bool open)
+    {
+        if (_disposed)
+            return;
+
+        // An open that this component asked for has already been recorded; only a change the browser made is news.
+        var changed = open != _open;
+        _open = open;
+
+        // The state is settled before the page's handler runs, because that handler can yield, and the next report can
+        // arrive meanwhile and must find the state as this one left it.
+        if (!open)
+        {
+            _generation++;
+            _busy = false;
+            if (Lazy && !KeepRendered)
+                _itemsOn = false;
+
+            await CancelLoadAsync();
+        }
+
+        // The page's handler can yield, and a close (or another open) reported meanwhile changes the generation: this report
+        // is then out of date and must not start a load for a menu that has closed.
+        var generation = _generation;
+        if (changed)
+            await RaiseOpenChangedAsync(open);
+
+        // A repeated report of the same open does not start a second load while one runs or the items are already drawn.
+        if (open && _open && generation == _generation && Lazy && !_disposed && (changed || !_itemsOn) && !_busy)
+            await LoadItemsAsync();
+
+        StateHasChanged();
+    }
+
+    // The menu was already open when the script started listening, so no report of that open will ever come.
+    private async Task CatchUpAsync()
+    {
+        var changed = !_open;
+        _open = true;
+        var generation = _generation;
+        if (changed)
+            await RaiseOpenChangedAsync(true);
+
+        // A load already started by a toggle report that raced this catch-up is not started twice, and a close reported
+        // while the page's handler ran stops it.
+        if (_open && generation == _generation && Lazy && !_itemsOn && !_busy && !_disposed)
+            await LoadItemsAsync();
+
+        StateHasChanged();
+    }
+
+    // A handler that throws would otherwise fail inside the script's call and be lost; it is reported like any other.
+    private async Task RaiseOpenChangedAsync(bool open)
+    {
+        try
+        {
+            await OpenChanged.InvokeAsync(open);
+        }
+        catch (Exception ex)
+        {
+            await DispatchExceptionAsync(ex);
+        }
+    }
+
+    // Without the script a lazy menu would never hear that it opened, so it draws its items from the start instead.
+    // OnOpening cannot run then, and the log says so rather than leaving an empty menu. The failure itself is not passed on:
+    // its message comes from the browser, so only a fixed line and the failure's type are written.
+    private Task ObserveFailedAsync(Exception? failure)
+    {
+        // A page that binds Open or OpenChanged would otherwise wait for a report that can never come.
+        if (OpenChanged.HasDelegate)
+        {
+            Warnings.Once("observe-open",
+                "Quasar QuasarMenu: the page script could not start listening to the menu, so OpenChanged is never raised and the browser's own opening and closing is not reported.");
+        }
+
+        if (!Lazy)
+            return Task.CompletedTask;
+
+        _observeFailed = true;
+        StateHasChanged();
+        if (OnOpening is not null && failure is not null)
+            Warnings.Error("observe", "Quasar QuasarMenu: a lazy menu could not start listening for its popover, so OnOpening will not run; its items are drawn from the start.", null);
+
+        return Task.CompletedTask;
+    }
+
+    private async Task LoadItemsAsync()
+    {
+        var generation = ++_generation;
+        var hadItems = _itemsOn;
+        var onOpening = OnOpening;
+        if (onOpening is not null)
+        {
+            // An earlier load that is still running is no longer wanted.
+            await CancelLoadAsync();
+            using var source = new CancellationTokenSource();
+            _loadSource = source;
+            _busy = true;
+            StateHasChanged();
+            try
+            {
+                await onOpening(source.Token);
+            }
+            catch (Exception ex)
+            {
+                // A load that was replaced by a newer one, or cancelled because the menu closed, has nothing to report and
+                // must not stop the newer one's busy state.
+                if (_disposed || generation != _generation)
+                    return;
+
+                _busy = false;
+                await DispatchExceptionAsync(ex);
+                return;
+            }
+            finally
+            {
+                if (ReferenceEquals(_loadSource, source))
+                    _loadSource = null;
+            }
+
+            // The menu closed, or opened again, while the work ran.
+            if (_disposed || generation != _generation)
+                return;
+
+            _busy = false;
+        }
+
+        _itemsOn = true;
+        _focusPending = !hadItems;
+    }
+
+    // A caller's style joins the anchor the menu is positioned against; a normal declaration cannot replace it. Caller
+    // style is trusted CSS, so an !important declaration or a comment can still affect it. Built when the attributes
+    // change, not on every render. Blazor passes a new attribute dictionary on every parameter set, so they are compared by
+    // content, not by reference.
+    private void BuildTriggerAttributes()
+    {
+        if (_triggerStyle.Length > 0 && QuasarAttributes.Same(AdditionalAttributes, _attributesSeen))
+            return;
+
+        _attributesSeen = QuasarAttributes.Snapshot(AdditionalAttributes);
+        var style = "anchor-name:" + AnchorName;
+        if (AdditionalAttributes is null)
+        {
+            _triggerAttributes = null;
+            _triggerStyle = style;
+            return;
+        }
+
+        var rest = new Dictionary<string, object>(AdditionalAttributes.Count, StringComparer.Ordinal);
+        string? callerStyle = null;
+        foreach (var (name, value) in AdditionalAttributes)
+        {
+            if (string.Equals(name, "style", StringComparison.OrdinalIgnoreCase))
+            {
+                var text = value?.ToString();
+                if (!string.IsNullOrWhiteSpace(text))
+                    callerStyle = callerStyle is null ? text : callerStyle + ";" + text;
+            }
+            else
+            {
+                rest[name] = value;
+            }
+        }
+
+        _triggerAttributes = QuasarAttributes.Safe(rest);
+        _triggerStyle = callerStyle is null ? style : callerStyle + ";" + style;
+    }
+
+    // The class and the panel style are rebuilt only when a value they are made from changes.
+    private bool _classBuilt;
+    private bool _classButtonStyle;
+    private string? _classTriggerClass;
+    private QuasarTone _classTone;
+    private QuasarVariant _classVariant;
+    private QuasarSize _classSize;
+
+    private void RebuildTriggerClass()
+    {
+        if (_classBuilt && _classButtonStyle == _buttonStyle && _classTone == Tone && _classVariant == Variant
+            && _classSize == Size && string.Equals(_classTriggerClass, TriggerClass, StringComparison.Ordinal))
+            return;
+
+        _classBuilt = true;
+        _classButtonStyle = _buttonStyle;
+        _classTone = Tone;
+        _classVariant = Variant;
+        _classSize = Size;
+        _classTriggerClass = TriggerClass;
+        _triggerCss = BuildTriggerClass();
+    }
+
+    private bool _styleBuilt;
+    private QuasarPlacement _stylePlacement;
+    private QuasarAlign _styleAlign;
+    private string? _styleMaxHeight;
+
+    private void RebuildPanelStyle()
+    {
+        if (_styleBuilt && _stylePlacement == Placement && _styleAlign == Align
+            && string.Equals(_styleMaxHeight, MaxHeight, StringComparison.Ordinal))
+            return;
+
+        _styleBuilt = true;
+        _stylePlacement = Placement;
+        _styleAlign = Align;
+        _styleMaxHeight = MaxHeight;
+        _panelStyle = BuildPanelStyle();
+    }
+
+    private string BuildTriggerClass()
+    {
+        if (!_buttonStyle)
+            return string.IsNullOrWhiteSpace(TriggerClass) ? "quasar-menu-trigger" : "quasar-menu-trigger " + TriggerClass;
+
+        // Not "quasar-menu-trigger": that class styles the bare icon trigger and would override the button's look.
+        var classes = "quasar-menu-button quasar-button";
+        classes = Append(classes, QuasarClasses.Tone(Tone));
+        classes = Append(classes, QuasarClasses.Variant(Variant));
+        classes = Append(classes, QuasarClasses.Size(Size));
+        return Append(classes, TriggerClass);
+    }
+
+    private string BuildPanelStyle()
+    {
+        var style = "position-anchor:" + AnchorName + QuasarPlacementCss.Style(Placement, Align);
+
+        // The value goes into a style attribute, so only a plain length or a calc() of lengths is accepted. Anything else
+        // is logged and ignored: a mistake in a size must not break the page.
+        var height = QuasarCssLength.SanitizeOrLog(MaxHeight, Warnings, nameof(MaxHeight), ref _refusedMaxHeight);
+        return height is null ? style : style + ";--quasar-menu-own-max-height:" + height;
+    }
+
+    // Cancels the running OnOpening load, if any, and reports what a token callback of the page threw. Its own method
+    // disposes the source when the handler returns.
+    private async Task CancelLoadAsync(bool disposing = false)
+    {
+        try
+        {
+            StopRunningLoad();
+        }
+        catch (AggregateException failure)
+        {
+            // The close (or the removal) still goes ahead; the error is reported, or written to the log when the menu is
+            // being removed and can no longer report it.
+            if (disposing)
+                Warnings.Error("Quasar QuasarMenu: a cancellation callback of OnOpening threw while the menu was removed.", failure);
+            else
+                await DispatchExceptionAsync(failure);
+        }
+    }
+
+    // Synchronous on purpose: Cancel, not CancelAsync, runs the token callbacks the page registered inline, here on the
+    // renderer, like the rest of the page's code. CancelAsync would run them on the thread pool. What they throw comes out
+    // as an AggregateException, which the caller reports.
+    private void StopRunningLoad()
+    {
+        var source = _loadSource;
+        _loadSource = null;
+        if (source is null)
+            return;
+
+        try
+        {
+            source.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // The load has already finished and released its source.
+        }
+    }
+
+    private static string Append(string classes, string? value) =>
+        string.IsNullOrWhiteSpace(value) ? classes : classes + " " + value;
+
+    /// <inheritdoc />
+    public async ValueTask DisposeAsync()
+    {
+        _disposed = true;
+        _generation++;
+        try
+        {
+            await CancelLoadAsync(disposing: true);
+        }
+        finally
+        {
+            if (_observer is not null)
+                await _observer.DisposeAsync();
+        }
+    }
 }

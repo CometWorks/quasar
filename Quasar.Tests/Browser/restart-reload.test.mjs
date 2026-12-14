@@ -191,3 +191,44 @@ test('a lost connection shows the reconnect popup and reloads the current page w
     assert.equal(h.storage.size, 0);
     assert.deepEqual(h.requests.map(request => request.path), ['/my-panel/api/health']);
 });
+
+test('a reconnect started by a page that was left is not resumed by the next page', () => {
+    const storage = new Map(), timers = [];
+    let navigations = 0;
+    const load = href => {
+        const window = {
+            location: { get href() { return href; }, set href(value) { navigations++; href = value; } },
+            dispatchEvent() {},
+            sessionStorage: {
+                getItem: key => storage.get(key),
+                setItem: (key, value) => storage.set(key, value),
+                removeItem: key => storage.delete(key)
+            },
+            setTimeout(callback) { timers.push(callback); }
+        };
+        vm.runInNewContext(script, { window, document: { baseURI: 'https://quasar.test/' }, URL, Event,
+            AbortSignal: { timeout: () => undefined }, async fetch() { return response({}); } });
+        window.quasarConfigs.showRestartFeedback = () => true;
+        window.quasarConfigs.updateRestartFeedback = () => true;
+        return window;
+    };
+    // The worker page loses contact while the browser is already leaving it for the configs page.
+    const left = load('https://quasar.test/fixture/worker-tool');
+    timers.length = 0;
+    left.quasarConfigs.awaitQuasarReconnect();
+    assert.ok(storage.size, 'the reconnect is persisted');
+    timers.length = 0;
+    const next = load('https://quasar.test/configs?profileId=survival');
+    timers.shift()();
+    assert.equal(storage.size, 0, 'the next page drops the reconnect');
+    assert.equal(next.location.href, 'https://quasar.test/configs?profileId=survival');
+    assert.equal(navigations, 0);
+    // A reload of the page that lost contact still resumes it.
+    const lost = load('https://quasar.test/fixture/worker-tool');
+    timers.length = 0;
+    lost.quasarConfigs.awaitQuasarReconnect();
+    timers.length = 0;
+    load('https://quasar.test/fixture/worker-tool#details');
+    timers.shift()();
+    assert.equal(storage.size, 1, 'the same page resumes its reconnect');
+});

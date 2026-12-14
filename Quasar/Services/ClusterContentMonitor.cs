@@ -18,6 +18,11 @@ public sealed record ClusterContentItem(string Kind, string Id, string Name, str
 public sealed record ClusterContentSnapshot(string ClusterId, string DeploymentRevision, DateTimeOffset? CheckedAt,
     ClusterPluginPin[]? PluginPins, ClusterContentItem[] Items, string? InventoryError, string? CheckError)
 {
+    internal ClusterContentUpdateTarget[] Updates() => Items
+        .Where(item => item.HasUpdate && item.Error is null && item.ObservedAt is not null)
+        .Select(item => new ClusterContentUpdateTarget(item.Kind, item.Id, item.Name, item.LatestVersion!, item.ObservedAt!.Value))
+        .ToArray();
+
     public static ClusterContentSnapshot Empty(ClusterDefinition cluster) => new(cluster.UniqueName,
         cluster.ActiveDeployment?.Revision ?? "", null, null, [], null, null);
 }
@@ -106,9 +111,30 @@ public sealed class ClusterContentMonitor : BackgroundService
         if (_loadError is not null) throw new InvalidOperationException(_loadError);
         var clusters = _clusters().Where(c => c.ActiveDeployment is not null).ToArray();
         if (clusters.Length == 0) return;
+        var next = await ObserveAsync(clusters, null, token);
+        await AtomicFileWriter.WriteTextAsync(_path, JsonSerializer.Serialize(next, Json), token);
+        Volatile.Write(ref _snapshots, next);
+        Changed?.Invoke();
+    }
+
+    // A prepared profile can have a different inventory, including newly added mods and
+    // plugins. Check its own pins without publishing those observations as the live cluster.
+    internal async Task<ClusterContentSnapshot> CheckPreparedAsync(ClusterDefinition cluster, ClusterPluginPin[] pins,
+        CancellationToken token)
+    {
+        if (_loadError is not null) throw new InvalidOperationException(_loadError);
+        await _gate.WaitAsync(token);
+        try { return (await ObserveAsync([cluster], pins, token))[cluster.UniqueName]; }
+        finally { _gate.Release(); }
+    }
+
+    private async Task<Dictionary<string, ClusterContentSnapshot>> ObserveAsync(ClusterDefinition[] clusters,
+        ClusterPluginPin[]? preparedPins, CancellationToken token)
+    {
+        bool prepared = preparedPins is not null;
         var previous = Volatile.Read(ref _snapshots);
         var next = new Dictionary<string, ClusterContentSnapshot>(StringComparer.Ordinal);
-        var mods = clusters.ToDictionary(c => c.UniqueName, c => _mods(c.ConfigProfileId));
+        var mods = clusters.ToDictionary(c => c.UniqueName, c => _mods(prepared ? c.PreparedProfile?.ProfileId ?? c.ConfigProfileId : c.ConfigProfileId));
         IReadOnlyDictionary<long, WorkshopUpdateObservation> observed = new Dictionary<long, WorkshopUpdateObservation>();
         string? workshopError = null, hubError = null;
         var ids = mods.Values.SelectMany(m => m ?? []).Where(m => m.WorkshopId > 0).Select(m => m.WorkshopId).Distinct().ToArray();
@@ -125,7 +151,8 @@ public sealed class ClusterContentMonitor : BackgroundService
         foreach (var cluster in clusters)
         {
             previous.TryGetValue(cluster.UniqueName, out var old);
-            ClusterPluginPin[]? pins = old?.DeploymentRevision == cluster.ActiveDeployment!.Revision ? old.PluginPins : null;
+            string revision = prepared ? cluster.PreparedDeployment!.Revision : cluster.ActiveDeployment!.Revision;
+            ClusterPluginPin[]? pins = preparedPins ?? (old?.DeploymentRevision == revision ? old.PluginPins : null);
             string? inventoryError = null;
             if (pins is null)
             {
@@ -137,9 +164,9 @@ public sealed class ClusterContentMonitor : BackgroundService
                     inventoryError = "Active plugin provenance is unavailable. Selected or prepared plugins are not treated as active.";
                 }
             }
-            var preparation = cluster.ActiveDeployment!.Provenance?.Preparation;
+            var preparation = prepared ? cluster.Preparation : cluster.ActiveDeployment!.Provenance?.Preparation;
             if (preparation is null && cluster.Preparation is { } retained
-                && ClusterDependencyService.DeploymentRevision(retained) == cluster.ActiveDeployment.Revision)
+                && ClusterDependencyService.DeploymentRevision(retained) == revision)
                 preparation = retained;
             using var activeSpec = preparation is null ? null : JsonDocument.Parse(preparation.SpecificationJson);
             JsonElement modVersions = default;
@@ -168,22 +195,37 @@ public sealed class ClusterContentMonitor : BackgroundService
             {
                 var prior = old?.Items.FirstOrDefault(i => i.Kind == "plugin" && i.Id == pin.Id && i.PinnedVersion == pin.Commit);
                 var devFolder = devFolders.LastOrDefault(d => string.Equals(QuasarPluginCatalogService.GetDevFolderPluginId(d), pin.Id, StringComparison.OrdinalIgnoreCase));
-                items.Add(ObservePlugin(pin, hub.FirstOrDefault(e => e.PluginId == pin.Id), prior, hubError, now, devFolder?.FolderPath));
+                var entry = pin.Id == AgentPluginId
+                    ? AgentEntry(AgentLatest(pin.Commit, ClusterSetupService.AgentCommit(), ClusterSetupService.AgentSourceCommits()))
+                    : hub.FirstOrDefault(e => e.PluginId == pin.Id);
+                items.Add(ObservePlugin(pin, entry, prior, pin.Id == AgentPluginId ? null : hubError, now, devFolder?.FolderPath));
             }
             // A candidate/activation racing network requests must not publish observations as its inventory.
-            if (_clusters().FirstOrDefault(c => c.UniqueName == cluster.UniqueName)?.ActiveDeployment?.Revision != cluster.ActiveDeployment.Revision)
+            if (!prepared && _clusters().FirstOrDefault(c => c.UniqueName == cluster.UniqueName)?.ActiveDeployment?.Revision != revision)
             {
                 if (old is not null) next[cluster.UniqueName] = old;
                 continue;
             }
-            next[cluster.UniqueName] = new(cluster.UniqueName, cluster.ActiveDeployment.Revision, now, pins,
+            next[cluster.UniqueName] = new(cluster.UniqueName, revision, now, pins,
                 items.ToArray(), inventoryError, mods[cluster.UniqueName] is null
                     ? "Configuration profile is unavailable; configured mods could not be checked." : null);
         }
-        await AtomicFileWriter.WriteTextAsync(_path, JsonSerializer.Serialize(next, Json), token);
-        Volatile.Write(ref _snapshots, next);
-        Changed?.Invoke();
+        return next;
     }
+
+    internal const string AgentPluginId = "quasar-agent";
+
+    /// <summary>The Agent is on no plugin hub: staging pins it to the running Quasar's source commit, so that commit is
+    /// its latest version. Releases reuse the frozen plugin builds, so without this a cluster keeps the Agent of the
+    /// Quasar that set it up, missing every later Agent feature (the Steam overlay among them).</summary>
+    /// <summary>The Agent version to offer: the pinned commit when it carries the same Agent source as this Quasar,
+    /// so a release that left the Agent alone offers no Agent update (and no cluster restart); otherwise this
+    /// Quasar's commit.</summary>
+    internal static string? AgentLatest(string pinned, string? running, IReadOnlySet<string> sameSource) =>
+        running is not null && sameSource.Contains(pinned.ToLowerInvariant()) ? pinned : running;
+
+    internal static QuasarPluginCatalogEntry? AgentEntry(string? quasarCommit) => quasarCommit is null ? null
+        : new() { PluginId = AgentPluginId, SourceRepo = "CometWorks/quasar", SourceCommit = quasarCommit };
 
     // A registered dev folder with the plugin's id replaces its hub build at every staging, so a
     // hub commit is no update for this cluster: name the override instead. A prebuilt plugin has

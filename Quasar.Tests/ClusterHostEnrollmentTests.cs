@@ -388,7 +388,7 @@ public sealed class ClusterHostEnrollmentTests : IDisposable
             string folder = Path.Combine(install, "LocalHost");
             // The Host's shell opens host.log before it runs the Host, so the first call means the log exists.
             string call = Assert.Single(await WaitForCallsAsync(binary, 1));
-            Assert.Equal(new[] { "host.json", "host.log", "host.pid", "host.wanted", "state", "stop-clusters" },
+            Assert.Equal(new[] { ".net", "host.json", "host.log", "host.pid", "host.wanted", "state", "stop-clusters", "tmp" },
                 Directory.EnumerateFileSystemEntries(folder).Select(Path.GetFileName).Order().ToArray());
             using (var config = JsonDocument.Parse(File.ReadAllText(Path.Combine(folder, "host.json"))))
             {
@@ -402,8 +402,16 @@ public sealed class ClusterHostEnrollmentTests : IDisposable
             Assert.Equal((UnixFileMode)0x1c0, File.GetUnixFileMode(folder));
             Assert.Contains($"'{binary}' stop-clusters --config '{Path.Combine(folder, "host.json")}'", File.ReadAllText(local.StopScriptPath));
 
+            // SE-2302: temp and the single-file extraction on disk under the Host's folder, for the Host and its stop.
+            string stopScript = File.ReadAllText(local.StopScriptPath);
+            Assert.Contains($"export TMPDIR='{Path.Combine(folder, "tmp")}'", stopScript);
+            Assert.Contains($"export DOTNET_BUNDLE_EXTRACT_BASE_DIR='{Path.Combine(folder, ".net")}'", stopScript);
+
             var running = local.ReadPid()!;
             Assert.Equal($"{running.Pid} run --config {Path.Combine(folder, "host.json")} stopunit=", call);
+            string[] environment = File.ReadAllText($"/proc/{running.Pid}/environ").Split('\0');
+            Assert.Contains("TMPDIR=" + Path.Combine(folder, "tmp"), environment);
+            Assert.Contains("DOTNET_BUNDLE_EXTRACT_BASE_DIR=" + Path.Combine(folder, ".net"), environment);
             // Its own session, so a Ctrl+C on a foreground Quasar doesn't reach it.
             string stat = File.ReadAllText($"/proc/{running.Pid}/stat");
             Assert.Equal(running.Pid.ToString(), stat[(stat.LastIndexOf(')') + 2)..].Split(' ')[3]);
@@ -784,6 +792,15 @@ public sealed class ClusterHostEnrollmentTests : IDisposable
         Assert.DoesNotContain(systemctlCalls, line => line.Contains("stop.service") && !line.Contains("enable --now"));
         string stopUnit = File.ReadAllText(Path.Combine(home, ".config/systemd/user/quasar-host-one-stop.service"));
         Assert.Contains("After=quasar-host-one.service", stopUnit);
+        // SE-2302: the Host and its stop run with temp and the single-file extraction on disk under the Host's root.
+        string hostUnit = File.ReadAllText(Path.Combine(home, ".config/systemd/user/quasar-host-one.service"));
+        foreach (string unit in new[] { hostUnit, stopUnit })
+        {
+            Assert.Contains("Environment=\"TMPDIR=%h/.local/share/Quasar/Hosts/one/tmp\"", unit);
+            Assert.Contains("Environment=\"DOTNET_BUNDLE_EXTRACT_BASE_DIR=%h/.local/share/Quasar/Hosts/one/.net\"", unit);
+        }
+        Assert.True(Directory.Exists(Path.Combine(installed, "tmp")));
+        Assert.True(Directory.Exists(Path.Combine(installed, ".net")));
         Assert.Contains("Quasar.Host\" stop-clusters --config", stopUnit);
 
         File.WriteAllText(Path.Combine(home, "fail-restart"), "fail once");

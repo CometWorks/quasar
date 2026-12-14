@@ -582,15 +582,27 @@ internal sealed class DeploymentSnapshots(
         "nodes/*/data/*.log",
         "gateway/gateway.log",
         "gateway/gateway.log.<n>",
+        "storage/storage.log",
+        "storage/storage.log.<n>",
+        "plugin-shared/.uploads",
     ];
 
     internal static bool Regenerated(string relative)
     {
+        // SE-2296: the storage service's log, like the Gateway's.
+        foreach (string log in new[] { "gateway/gateway.log", "storage/storage.log" })
+            if (
+                relative == log
+                || relative.StartsWith(log + ".", StringComparison.Ordinal)
+                    && relative[(log.Length + 1)..] is { Length: > 0 } rotation
+                    && rotation.All(char.IsAsciiDigit)
+            )
+                return true;
+        // SE-2296: uploads to the shared storage service that did not finish; the service purges them after an hour and
+        // makes the directory again at its start. Deleted entries (plugin-shared/.trash) stay: they undo a removal.
         if (
-            relative == "gateway/gateway.log"
-            || relative.StartsWith("gateway/gateway.log.", StringComparison.Ordinal)
-                && relative["gateway/gateway.log.".Length..] is { Length: > 0 } rotation
-                && rotation.All(char.IsAsciiDigit)
+            relative == "plugin-shared/.uploads"
+            || relative.StartsWith("plugin-shared/.uploads/", StringComparison.Ordinal)
         )
             return true;
         string[] parts = relative.Split('/');
@@ -648,6 +660,11 @@ internal sealed class DeploymentSnapshots(
 
     // A stopped runtime must be complete and free of links. A live one changes under the walk: entries that
     // vanish (retention deletes old saves) are skipped, and files written after the walk are not copied.
+    // SE-2650: neither kind takes what is no regular file. Sockets, pipes and device nodes hold no data, opening
+    // one fails or blocks, and a restore could not make it again; the process that owns one makes it at its start.
+    // The region relay on the main host leaves its socket at runtime/gateway-relay.sock, also when it has stopped.
+    // Symbolic links are still refused: a link can point out of the runtime, so a snapshot that skipped it would
+    // look complete without being it.
     private static (string[] Directories, string[] Files) Walk(string runtime, bool online)
     {
         if (!online)
@@ -655,7 +672,7 @@ internal sealed class DeploymentSnapshots(
             string[] files = ExecutionBundle.RefuseTree(runtime);
             return (
                 Directory.EnumerateDirectories(runtime, "*", SearchOption.AllDirectories).ToArray(),
-                files
+                files.Where(IsRegularFile).ToArray()
             );
         }
         var entries = new DirectoryInfo(runtime)
@@ -671,9 +688,35 @@ internal sealed class DeploymentSnapshots(
             throw new InvalidDataException("Runtime paths must not contain symbolic links.");
         return (
             entries.OfType<DirectoryInfo>().Select(entry => entry.FullName).ToArray(),
-            entries.OfType<FileInfo>().Select(entry => entry.FullName).ToArray()
+            entries.OfType<FileInfo>().Select(entry => entry.FullName).Where(IsRegularFile).ToArray()
         );
     }
+
+    /// <summary>False for a socket, a pipe or a device node. True for a regular file, and for a path that has vanished
+    /// meanwhile or cannot be asked about: the copy then reports it as before.</summary>
+    internal static bool IsRegularFile(string path)
+    {
+        if (!OperatingSystem.IsLinux())
+            return true;
+        // struct statx has the same layout on every architecture: stx_mode is the 16-bit field at offset 28.
+        Span<byte> buffer = stackalloc byte[256];
+        const int currentDirectory = -100,
+            noFollow = 0x100,
+            typeOnly = 0x1;
+        try
+        {
+            if (statx(currentDirectory, path, noFollow, typeOnly, ref buffer[0]) != 0)
+                return true;
+        }
+        catch (EntryPointNotFoundException)
+        {
+            return true;
+        }
+        return (BitConverter.ToUInt16(buffer[28..]) & 0xF000) == 0x8000;
+    }
+
+    [System.Runtime.InteropServices.DllImport("libc", SetLastError = true)]
+    private static extern int statx(int directory, string path, int flags, uint mask, ref byte buffer);
 
     // What an online copy leaves out: the live registry database, which the Gateway's consistent copy
     // replaces; the export area, which holds that copy; temporary names of writes still in flight; sockets.
@@ -731,6 +774,34 @@ internal sealed class DeploymentSnapshots(
             modes.Add(name, mode);
         }
         return true;
+    }
+
+    /// <summary>SE-2651: the archive's larger files in archive order, SHA-256 and size each, for a receiver that
+    /// then asks only for the ones it lacks (<see cref="Quasar.ClusterDeployment.SparseArchive"/>).</summary>
+    internal void WriteSparseIndex(string clusterId, Guid id, Stream output)
+    {
+        string archive = ArchivePath(clusterId, id);
+        Describe(archive, clusterId, id);
+        using var input = File.OpenRead(archive);
+        Quasar.ClusterDeployment.SparseArchive.WriteIndex(SparseCandidates(input), output);
+    }
+
+    /// <summary>SE-2651: the archive without the files whose bit is set in <paramref name="omit"/>, one bit per file
+    /// of the index. The receiver puts its own copies back and checks the archive's SHA-256.</summary>
+    internal void WriteSparse(string clusterId, Guid id, byte[] omit, Stream output)
+    {
+        using var input = File.OpenRead(ArchivePath(clusterId, id));
+        Quasar.ClusterDeployment.SparseArchive.WriteSparse(input, SparseCandidates(input), omit, output);
+    }
+
+    // The manifest has every file's SHA-256 from the capture, so listing them reads no file data.
+    private static List<Quasar.ClusterDeployment.SparseArchive.Candidate> SparseCandidates(FileStream archive)
+    {
+        var manifest = ReadManifest(archive);
+        return Quasar.ClusterDeployment.SparseArchive.Candidates(
+            archive,
+            name => manifest.Files.GetValueOrDefault(name)
+        );
     }
 
     private static string ValidArtifactId(string artifactId) =>
