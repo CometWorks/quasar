@@ -264,10 +264,22 @@ SchedSeesFailed ==
     /\ run' = "none" /\ owed' = FALSE
     /\ UNCHANGED <<recent, core, cl, mid, holdOut, missed, lateStop, cnt>>
 
-\* After earliest start and stable network, persist the snapshot id before submitting the job.
+\* First successful probe after the earliest start. Changed targets or a lost
+\* observation require a fresh interval before the backup can begin.
+SchedProbe ==
+    /\ qUp /\ run = "window" /\ cl = "stopped"
+    /\ run' = "probing"
+    /\ UNCHANGED <<recent, core, cl, mid, holdOut, missed, owed, lateStop, cnt>>
+
+SchedRecheck ==
+    /\ qUp /\ run = "probing"
+    /\ run' = "window"
+    /\ UNCHANGED <<recent, core, cl, mid, holdOut, missed, owed, lateStop, cnt>>
+
+\* Once the network stays up, persist the snapshot id before submitting the job.
 \* A failed or interrupted copy alerts the operator and bypasses updates for this run.
 SchedCapture ==
-    /\ qUp /\ run = "window" /\ cl = "stopped"
+    /\ qUp /\ run = "probing" /\ cl = "stopped"
     /\ run' = "capturing"
     /\ UNCHANGED <<recent, core, cl, mid, holdOut, missed, owed, lateStop, cnt>>
 
@@ -291,7 +303,7 @@ SchedSkip ==
     /\ run' = "ready"
     /\ UNCHANGED <<recent, core, cl, mid, holdOut, missed, owed, lateStop, cnt>>
 
-\* BeginRestartAsync while stopped. The durable workflow stores its own backup and activates with
+\* BeginRestartAsync while stopped. The update stores a backup or verifies the restart backup. It activates with
 \* goal Off. The start still belongs to the schedule. QuasarCluster models activation in detail.
 SchedUpdate ==
     /\ qUp /\ run \in {"checking", "queuedCheck"} /\ cl = "stopped" /\ backup = "idle"
@@ -330,7 +342,7 @@ SchedDone ==
 Sched ==
     \/ SchedBegin \/ HoldExpires \/ LongOutage \/ SchedStop \/ SchedStopSaved \/ SchedAdopt
     \/ ClusterStopped \/ ClusterStopUnclean \/ SchedSeesStopped \/ SchedSeesFailed
-    \/ SchedCapture \/ SchedCaptured
+    \/ SchedProbe \/ SchedRecheck \/ SchedCapture \/ SchedCaptured
     \/ SchedCheck \/ SchedSkip \/ SchedUpdated
     \/ SchedStart \/ ClusterServing \/ SchedDone
 
@@ -386,7 +398,9 @@ FairSpec ==
     /\ WF_ordinary(UpdHealthy) /\ WF_ordinary(QuasarRestart)
     /\ WF_ordinary(SchedStop) /\ WF_ordinary(SchedStopSaved) /\ WF_ordinary(SchedAdopt)
     /\ WF_ordinary(ClusterStopped) /\ WF_ordinary(SchedSeesStopped) /\ WF_ordinary(SchedSeesFailed)
-    /\ WF_ordinary(SchedCapture) /\ WF_ordinary(SchedCaptured)
+    /\ WF_ordinary(SchedProbe)
+    \* Liveness assumes that probes eventually stay successful on a stable set of targets.
+    /\ SF_ordinary(SchedCapture) /\ WF_ordinary(SchedCaptured)
     /\ WF_ordinary(SchedCheck) /\ WF_ordinary(SchedSkip \/ SchedUpdate) /\ WF_ordinary(SchedUpdated)
     /\ WF_ordinary(SchedStart) /\ WF_ordinary(ClusterServing) /\ WF_ordinary(SchedDone)
 
@@ -398,7 +412,7 @@ TypeOK ==
     /\ cutShort \in BOOLEAN /\ movedOnFailure \in BOOLEAN
     /\ cl \in {"running", "stopping", "stopped", "failed", "starting"}
     /\ pending \in {"none", "staged", "queued", "held"}
-    /\ run \in {"none", "countdown", "stopping", "window", "capturing", "alert", "waiting", "checking", "queuedCheck", "changed", "updating", "ready",
+    /\ run \in {"none", "countdown", "stopping", "window", "probing", "capturing", "alert", "waiting", "checking", "queuedCheck", "changed", "updating", "ready",
                "starting"}
     /\ mid \in BOOLEAN /\ holdOut \in BOOLEAN /\ missed \in BOOLEAN
     /\ owed \in BOOLEAN /\ lateStop \in BOOLEAN /\ recent \in BOOLEAN
@@ -444,7 +458,7 @@ RestartQueueSafe ==
 
 RestartBackupSafe ==
     /\ RestartBackup => ~due /\ backup = "idle"
-    /\ run \in {"window", "capturing", "alert"} => RestartBackup /\ cl = "stopped" /\ owed
+    /\ run \in {"window", "probing", "capturing", "alert"} => RestartBackup /\ cl = "stopped" /\ owed
 
 \* L1. A backup that is due gets stored once failures stop.
 DueGetsStored == due ~> ~due

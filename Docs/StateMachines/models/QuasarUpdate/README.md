@@ -75,16 +75,21 @@ how often an update is offered and nothing in this model.
 | `ClusterStopped`, `ClusterStopUnclean`, `ClusterServing` | The reconciler's outcomes of a stop and a start | `ClusterReconciler` (detail in QuasarCluster) |
 | `SchedSeesStopped`, `SchedSeesFailed` | Clean stop: wait for the start. Unclean stop: the run ends, the admin recovers | `AdvanceAsync`, `Stopping` |
 | `pending`, `EditPending` | Staging replaces the previous choice. Queue or cancel the prepared revision. Any change invalidates a preview in progress. Manual Restart with a queue uses the ordinary cluster update. | `ClusterCatalog.SetRestartUpdateAsync`, `RecordPreparationAsync`, `RecordUpdateAsync` |
-| `window`, `SchedCapture`, `SchedCaptured` | With restart backups enabled, the clean stop waits for the earliest start and stable network. Persist the snapshot ID before starting the job. Success allows maintenance to reuse the snapshot. Failure or interruption goes to `alert` and allows startup without consuming the queue. | `WaitToStartAsync`, `RestartRun.BackupId`, `RestartTargets.ClusterTarget.BeginBackup`, `BackupStatus`, `RestartBackupNotices` |
+| `window`, `SchedProbe`, `SchedRecheck` | The first successful check after the earliest start begins the stability interval. A failed check, a target change or a lost observation starts the wait over. | `WaitToStartAsync`, `_networkChecks`, `RestartRun.NetworkUpSinceUtc` |
+| `SchedCapture`, `SchedCaptured` | Confirm connectivity at the end of the interval and persist the snapshot ID before starting the job. Success allows maintenance to reuse the snapshot. Failure or interruption goes to `alert` and allows startup without consuming the queue. | `WaitToStartAsync`, `RestartRun.BackupId`, `RestartTargets.ClusterTarget.BeginBackup`, `BackupStatus`, `RestartBackupNotices` |
 | `SchedCheck`, `SchedSkip` | Record one attempt before launching maintenance, or skip it. A preparation failure or lost job leaves the normal start available. | `WaitToStartAsync`, `RestartTargets.ClusterTarget.BeginUpdate`, `ClusterRestartUpdates.BeginScheduledAsync` |
-| `SchedUpdate`, `SchedUpdated` | The stopped update stores the backup, then completes with goal Off. The run waits for its own update across Quasar restarts. | `ClusterUpdateService.AdvanceAllAsync`, `RestartTargets.ClusterTarget.UpdateStatus` |
+| `SchedUpdate`, `SchedUpdated` | The stopped update stores a backup or verifies the restart backup, then completes with goal Off. The run waits for its own update across Quasar restarts. | `ClusterUpdateService.AdvanceAllAsync`, `RestartTargets.ClusterTarget.UpdateStatus` |
 | `SchedStart`, `SchedDone` | Earliest start time, network check and `CanStartAsync` passed: goal On; the run ends when the cluster serves | `WaitToStartAsync`, `AdvanceAsync` |
 
 In `RestartBackup.cfg`, the Servers rule is enabled and `UsesRestartBackup` suppresses `BackupDue`.
 The model treats the offline job as a persisted attempt with two outcomes. It abstracts the file transfer,
 lease and verification inside that job. The existing `backup` variable tracks timed captures only.
 
-Reminders, chat messages, time zones, the measured start and stop times and the network probe are
+Liveness assumes that the targets eventually stop changing and the network stays up long enough
+to finish the checks. The model abstracts the interval as `probing`. Clock-driven tests in
+`ScheduledRestartTests` check the elapsed time and the final probe.
+
+Reminders, chat messages, time zones, the measured start and stop times and individual packets are
 left out, and so are the run's other exits: an admin starting or stopping the cluster during the
 run (an admin's stop before the stop time calls the run off: "it is not running"), the schedule turned off, an update or roll-out that calls the countdown off, and the one hour
 limit on a stop or start. A manual backup during a run is left out as well; only the scheduled one
@@ -94,6 +99,7 @@ waits.
 
 | Constant | `FALSE` | `TRUE` |
 | --- | --- | --- |
+| `RestartBackup` | timed automatic captures | automatic capture during a clean daily restart |
 | `QuasarUsesLease` | before quasar#394 | Quasar holds the lease while it backs up |
 | `UpdaterUsesLease` | before quasar#394, or an updater installed before it (SE-2040) | the updater takes the lease before stopping Quasar |
 | `StoredRelease` | every release of the registry copy moves the Gateway's last-backup time | only a release after a verified store does (quasar#394 with cluster#67) |
@@ -128,7 +134,7 @@ Bounds: 2 backups, 2 updates, 1 failed capture, 1 expired wait, 1 Quasar crash, 
 | Configuration | Variant | Expectation | Distinct states | Time |
 | --- | --- | --- | --- | --- |
 | `Fixed.cfg` | lock on | S1 to S10 hold | 365,288 | 1 s |
-| `RestartBackup.cfg` | daily restart owns automatic backups | S5, S10, S11 and L1 to L3 hold | 9,764 | 3 s |
+| `RestartBackup.cfg` | daily restart owns automatic backups | S5, S10, S11 and L1 to L3 hold | 10,244 | 2 s |
 | `FixedLive.cfg` | lock on | L1 to L3 hold | 365,288 | 18 s |
 | `Se1351Restart.cfg` | lock off | violates S1: the incident of 2026-11-11 | | under 1 s |
 | `Se1351Cleanup.cfg` | lock off | violates S2: ships cleaned up after a failed backup | | 1 s |

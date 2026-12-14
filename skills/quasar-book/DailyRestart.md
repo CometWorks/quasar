@@ -1,6 +1,6 @@
 # Daily restart
 
-A daily restart stops a cluster at a set time of day and starts it again. The players get reminders in game chat first, and each one says when the server should be back. The stop is the same clean stop as the **Stop** button. By default Quasar checks for a newer cluster release and updated mods and plugins during the stop. The start can wait for a time of day and for the network. Quasar runs it on its own; nothing else needs to be running.
+A daily restart stops a cluster at a set time of day and starts it again. By default, reminders in game chat tell players when to expect the server back. The stop is the same clean stop as the **Stop** button. By default Quasar checks for a newer cluster release and updated mods and plugins during the stop. The start can wait for a time of day and for the network. Quasar runs it on its own; nothing else needs to be running.
 
 It's set per cluster: the cluster page, **Settings** view, the **Daily restart** card.
 
@@ -36,15 +36,15 @@ The card also shows the next stop, the expected time back, the expected startup 
 
 If the stop isn't clean (the cluster needs a recovery), Quasar doesn't start it again; the run ends with the reason. If someone starts the cluster by hand while Quasar waits, the run ends there. A stop or start that takes longer than an hour ends the run as failed.
 
-The regular backup scheduler waits from the first reminder until the restart ends.
+With restart backups off, the regular backup scheduler waits from the first reminder until the restart ends.
 
 If Quasar itself restarts in the middle, it picks the run up where it was: the reminders not yet sent, the stop, or the wait for the start. A stop missed by more than 5 minutes, such as while Quasar was down, is skipped, also when the reminders had already begun. If the cluster already answers at that moment, Quasar tells the players the restart is called off. A stop held up by a backup may still go ahead up to 15 minutes late. If the goal is already Off when Quasar picks the run up at or after the stop time, Quasar takes that stop as the run's own and starts the cluster again as usual. That also covers a stop made by hand in that window.
 
 ## Restart backups
 
-Turn on **Back up during restart** in the cluster settings and enable the **Servers** rule on [Backups](Backups.md). Quasar uses that rule's retention count. Turning off the rule pauses restart backups. While the restart schedule and this option are enabled, a missed or failed backup never triggers an online catch-up. Turning off the daily schedule restores timed backups.
+Turn on **Back up during restart** in the cluster settings and enable the **Servers** rule on [Backups](Backups.md). Quasar uses that rule's retention count. Turning off the rule pauses restart backups. While the restart schedule and this option are enabled, a missed or failed backup never triggers an online catch-up. Turning off the daily schedule or **Back up during restart** restores timed backups.
 
-After a clean stop, Quasar waits until **Start no earlier than** before it begins checking the network. All targets must answer for the full stability interval. A failed check resets the interval. If a target stays down, the cluster stays stopped.
+After a clean stop, Quasar waits until **Start no earlier than** before it begins checking the network. All targets must answer for the full stability interval. Quasar checks again at the end of the interval. A failed check, a change to the targets or a Quasar restart resets the interval. If a target stays down, the cluster stays stopped.
 
 Quasar then copies every Host at full speed and verifies the backup before checking for updates. An update reuses the same backup for recovery. If the backup fails or Quasar loses the job, it skips updates, keeps any queued deployment and continues startup once the network is stable. A critical notification stays visible until the next successful restart backup. Check **Maintenance** and the Quasar log for details.
 
@@ -52,7 +52,7 @@ Quasar then copies every Host at full speed and verifies the backup before check
 
 Automatic updates need an enabled daily schedule and Quasar's global update checks. A manual cluster **Restart** also uses these checks if you [queued a deployment](Clusters.md#queue-a-deployment-for-restart) and automatic updates are enabled. Standalone servers have separate settings.
 
-Quasar checks for a higher cluster version, Workshop mod changes and new plugin commits. Content can update even when the cluster release is current. For a managed deployment with verified inputs, Quasar prepares the changes together on every Host, backs up the stopped cluster and activates the update once. This backup is part of the update and runs even while the regular backup schedule waits. The scheduled start checks that the new deployment serves and uses the usual [cluster update](Clusters.md#cluster-release-updates) recovery if startup fails.
+Quasar checks for a higher cluster version, Workshop mod changes and new plugin commits. Content can update even when the cluster release is current. For a managed deployment with verified inputs, Quasar prepares the changes together on every Host and activates the update once. Before activation, it verifies and reuses the restart backup if one was taken. Otherwise it takes its own backup of the stopped cluster, even while the regular backup schedule waits. The scheduled start checks that the new deployment serves and uses the usual [cluster update](Clusters.md#cluster-release-updates) recovery if startup fails.
 
 The daily restart includes changes staged in Quasar and queued content, even when no new release is available. If you staged another profile, Quasar checks that profile's mods and plugins. New Workshop versions and verified hub commits take precedence over older staged or queued versions and explicit plugin selections. This leaves the saved profile unchanged. For example, a staged server name, a new cluster version and a new plugin can all go live with one backup and one start.
 

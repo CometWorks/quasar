@@ -160,7 +160,39 @@ public sealed class ScheduledRestartTests : IDisposable
     }
 
     [Fact]
-    public async Task AServiceRestartRequiresFreshNetworkEvidenceAndADeployPauseSkipsCapture()
+    public async Task RestartBackupRequiresAFreshIntervalForNewNetworkTargets()
+    {
+        var schedule = Octahedron();
+        schedule.BackupBeforeStart = true;
+        var (store, service) = Create(schedule);
+        await RunAsync(service, Utc(2, 55), Utc(3, 2, 28), Lifecycle);
+        store.Update(
+            RestartTargetKind.Cluster,
+            "octahedron-test",
+            entry => entry.Schedule.NetworkCheck = ["gateway", "10.8.0.2"]
+        );
+        await RunAsync(service, Utc(3, 2, 29), Utc(3, 3), Lifecycle);
+        Assert.Equal(Utc(3, 2, 59), Assert.Single(_target.Backups).At);
+    }
+
+    [Fact]
+    public async Task RestartBackupConfirmsTheNetworkAtTheEndOfTheInterval()
+    {
+        var schedule = Octahedron();
+        schedule.BackupBeforeStart = true;
+        schedule.NetworkStableSeconds = 32;
+        var (_, service) = Create(schedule);
+        _network.Down = now => now >= Utc(3, 2, 32);
+        await RunAsync(service, Utc(2, 55), Utc(3, 3), Lifecycle);
+        Assert.Empty(_target.Backups);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AServiceRestartRequiresFreshNetworkEvidenceAndADeployPauseSkipsCapture(
+        bool offline
+    )
     {
         var schedule = Octahedron();
         schedule.BackupBeforeStart = true;
@@ -169,10 +201,10 @@ public sealed class ScheduledRestartTests : IDisposable
         _target.BackupRule.Enabled = false;
         await RunAsync(service, Utc(2, 55), Utc(3, 2, 20), Lifecycle);
         service = Service(new RestartScheduleStore(_path));
-        _network.Down = now => now < Utc(3, 6);
+        _network.Down = now => offline && now < Utc(3, 6);
         await RunAsync(service, Utc(3, 4), Utc(3, 7), Lifecycle);
         Assert.Empty(_target.Backups);
-        Assert.Equal([Utc(3, 6, 30)], _target.Starts);
+        Assert.Equal([offline ? Utc(3, 6, 30) : Utc(3, 4, 30)], _target.Starts);
     }
 
     [Fact]

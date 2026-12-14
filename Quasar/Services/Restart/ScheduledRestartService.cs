@@ -39,11 +39,15 @@ public sealed class ScheduledRestartService : BackgroundService
     private readonly Dictionary<string, DateTimeOffset> _nextAttempt = new(
         StringComparer.OrdinalIgnoreCase
     );
-    private readonly Dictionary<string, DateTimeOffset> _nextNetworkCheck = new(
+    private readonly Dictionary<string, NetworkCheck> _networkChecks = new(
         StringComparer.OrdinalIgnoreCase
     );
-    private readonly Dictionary<string, string> _networkFailure = new(
-        StringComparer.OrdinalIgnoreCase
+
+    private sealed record NetworkCheck(
+        string[] Targets,
+        bool BackupBeforeStart,
+        DateTimeOffset At,
+        string? Failure
     );
 
     public ScheduledRestartService(
@@ -510,18 +514,35 @@ public sealed class ScheduledRestartService : BackgroundService
             return;
         }
         string? network = null;
-        if (entry.Schedule.NetworkCheck.Length > 0)
+        var key = Key(entry);
+        var targets = entry.Schedule.NetworkCheck;
+        if (targets.Length == 0)
+            _networkChecks.Remove(key);
+        else
         {
-            var key = Key(entry);
-            var firstProbe = !_nextNetworkCheck.TryGetValue(key, out var due);
-            if (firstProbe || now >= due)
+            var check = _networkChecks.GetValueOrDefault(key);
+            var stable = TimeSpan.FromSeconds(entry.Schedule.NetworkStableSeconds);
+            // A restart backup needs observations from this process and the current targets.
+            var resetInterval = check is null
+                ? entry.Schedule.BackupBeforeStart
+                : check.BackupBeforeStart != entry.Schedule.BackupBeforeStart
+                    || !check.Targets.SequenceEqual(targets, StringComparer.OrdinalIgnoreCase);
+            // The interval can end between retries. Confirm it with a successful probe.
+            if (
+                check is null
+                || resetInterval
+                || now >= check.At + RetryInterval
+                || (
+                    run.NetworkUpSinceUtc is { } since
+                    && check.At < since + stable
+                    && now >= since + stable
+                )
+            )
             {
-                _nextNetworkCheck[key] = now + RetryInterval;
-                var failure = await _network.CheckAsync(entry.Schedule.NetworkCheck, token);
-                _networkFailure[key] = failure ?? string.Empty;
-                // Never count time while Quasar was down toward a restart backup's network check.
-                var previous =
-                    firstProbe && entry.Schedule.BackupBeforeStart ? null : run.NetworkUpSinceUtc;
+                var failure = await _network.CheckAsync(targets, token);
+                check = new(targets, entry.Schedule.BackupBeforeStart, now, failure);
+                _networkChecks[key] = check;
+                var previous = resetInterval ? null : run.NetworkUpSinceUtc;
                 var upSince = failure is null ? previous ?? now : (DateTimeOffset?)null;
                 if (upSince != run.NetworkUpSinceUtc)
                 {
@@ -531,9 +552,8 @@ public sealed class ScheduledRestartService : BackgroundService
                 }
             }
             if (run.NetworkUpSinceUtc is not { } up)
-                network =
-                    $"the start waits for the network: {_networkFailure.GetValueOrDefault(key)}";
-            else if (now - up < TimeSpan.FromSeconds(entry.Schedule.NetworkStableSeconds))
+                network = $"the start waits for the network: {check.Failure}";
+            else if (now - up < stable)
                 network = "the network is back, the start waits until it stays up";
         }
         if (
@@ -579,7 +599,7 @@ public sealed class ScheduledRestartService : BackgroundService
                 }
             );
         }
-        // Use the time before the earliest start for maintenance once the network is stable.
+        // Without a restart backup, maintenance can begin before the earliest start.
         // Persist the attempt first. Never enqueue it again on a start retry or after a crash.
         if (
             run.BackupSucceeded != false
@@ -740,7 +760,7 @@ public sealed class ScheduledRestartService : BackgroundService
     private void Finish(RestartScheduleEntry entry, RestartRunResult result, RestartRun? run)
     {
         _nextAttempt.Remove(Key(entry));
-        _nextNetworkCheck.Remove(Key(entry));
+        _networkChecks.Remove(Key(entry));
         _store.Update(
             entry.Kind,
             entry.UniqueName,
