@@ -32,6 +32,12 @@ runs:
           !${{ runner.temp }}/quasar-packages/cometworks.diagnostics
         key: quasar-nuget-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.dotnet.outputs.dotnet-version }}-${{ hashFiles('NuGet.Config', '**/*.csproj', '**/Directory.Packages.props', '**/packages.lock.json', 'global.json') }}
 
+    # Guard against a restored copy if the exclusion above ever misses: restore
+    # would prefer it over the freshly packed feed.
+    - name: Drop cached diagnostics package
+      shell: bash
+      run: rm -rf "$NUGET_PACKAGES/cometworks.diagnostics"
+
     - name: Cache diagnostics package
       uses: actions/cache@v4
       id: diagnostics
@@ -74,6 +80,7 @@ runs:
         fi
         curl -fsSL "$url" -o magnetar.7z
         7z x magnetar.7z -omagnetar-sdk -y
+        rm magnetar.7z
 
     - name: Locate PluginSdk.dll
       shell: bash

@@ -200,7 +200,7 @@ jobs:
         run: |
           # Hosted runners often have every dependency. Avoid refreshing apt and
           # upgrading the toolchain on every job in that case.
-          if command -v 7z && [[ $(dpkg-query -W -f='${db:Status-Status}\n' \
+          if command -v 7z >/dev/null && [[ $(dpkg-query -W -f='${db:Status-Status}\n' \
             ca-certificates curl lib32gcc-s1 2>/dev/null | grep -cx installed) == 3 ]]; then
             exit 0
           fi
