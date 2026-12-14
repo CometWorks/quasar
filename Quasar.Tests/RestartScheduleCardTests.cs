@@ -38,6 +38,8 @@ public sealed class RestartScheduleCardTests
         switches[0].Change(true);
         Assert.True(switches[1].HasAttribute("checked"));
         switches[1].Change(false);
+        Assert.False(switches[2].HasAttribute("checked"));
+        switches[2].Change(true);
         await card.InvokeAsync(() =>
             card.FindAll("button").Single(b => b.TextContent.Contains("Save daily restart")).Click()
         );
@@ -50,6 +52,7 @@ public sealed class RestartScheduleCardTests
             .Deserialize<RestartSchedule>(new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
         Assert.True(schedule.Enabled);
         Assert.False(schedule.AutoUpdate);
+        Assert.True(schedule.BackupBeforeStart);
         // The stored stop time keeps its seconds, as the time field shows only minutes.
         Assert.Equal(new TimeOnly(3, 55, 30), schedule.TimeOfDay);
         Assert.Equal(new TimeOnly(4, 2), schedule.EarliestStart);

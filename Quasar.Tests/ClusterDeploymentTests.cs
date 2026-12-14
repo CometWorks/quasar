@@ -339,6 +339,80 @@ public sealed class ClusterDeploymentTests : IDisposable
     }
 
     [Fact]
+    public async Task AFailedRestartBackupSurvivesReloadWithoutAnOnlineCatchUp()
+    {
+        using var catalog = Catalog();
+        var handler = new Handler(credential) { FailCaptures = 1 };
+        await Service(catalog, handler)
+            .ActivateAsync("demo", Request(), "initial", "test", default);
+        var cluster = catalog.GetCluster("demo")!;
+        await catalog.RecordShutdownProofAsync(
+            cluster,
+            new(
+                cluster.GetLifecycleId(),
+                DateTimeOffset.UtcNow,
+                new GatewayStopFence(123, DateTimeOffset.UtcNow)
+            ),
+            default
+        );
+        var store = new RestartScheduleStore(Path.Combine(root, "schedule.json"));
+        store.Update(
+            RestartTargetKind.Cluster,
+            "demo",
+            entry =>
+            {
+                entry.Schedule.Enabled = true;
+                entry.Schedule.BackupBeforeStart = true;
+            }
+        );
+        var operations = new ClusterOperationStore(Path.Combine(root, "operations"));
+        var services = new ServiceCollection()
+            .AddLogging()
+            .AddSingleton<IHostApplicationLifetime, StopLifetime>()
+            .AddSingleton<ClusterMaintenanceJobs>()
+            .AddSingleton(operations);
+        var client = new ClusterHostClient(new HttpClient(handler));
+        var gateway = new ClusterGatewayClient(new HttpClient(new OnlineGatewayHandler(handler)));
+        await using var reloaded = services.BuildServiceProvider();
+        using var schedule = new ScheduledRestartService(
+            store,
+            reloaded,
+            NullLogger<ScheduledRestartService>.Instance
+        );
+        var backups = new ClusterBackupService(
+            catalog,
+            client,
+            operations,
+            null!,
+            new WebServiceOptions { BackupDirectory = Path.Combine(root, "backups") },
+            null!,
+            gateway,
+            restarts: schedule
+        );
+        await using var provider = services.AddSingleton(backups).BuildServiceProvider();
+        var target = new RestartTargets(provider).Resolve("demo");
+        var id = Guid.NewGuid();
+        target.BeginBackup(id, 7);
+        await RunningServer.WaitUntilAsync(() => target.BackupStatus(id) is not null);
+        Assert.False(target.BackupStatus(id));
+        Assert.False(new RestartTargets(reloaded).Resolve("demo").BackupStatus(id));
+        Assert.Single(handler.Captures);
+
+        await catalog.SetGoalStateAsync("demo", DedicatedServerGoalState.On);
+        var rules = new QuasarBackupSettings { Server = new() { Enabled = true } };
+        await backups.CaptureDueAsync(rules, default);
+        Assert.Empty(backups.List("demo"));
+        Assert.Single(handler.Captures);
+        store.Update(
+            RestartTargetKind.Cluster,
+            "demo",
+            entry => entry.Schedule.BackupBeforeStart = false
+        );
+        await backups.CaptureDueAsync(rules, default);
+        Assert.True(Assert.Single(backups.List("demo")).Online);
+    }
+
+    [Fact]
     public async Task ScheduledBackupCopiesARunningClusterOnlineAfterTheRegistryCopy()
     {
         using var catalog = Catalog();
@@ -1044,7 +1118,11 @@ public sealed class ClusterDeploymentTests : IDisposable
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task QueuedDeploymentSurvivesReloadAndRunsOnceOnManualOrScheduledRestartWithoutAutomaticChecks(bool manual)
+    [InlineData(false, true)]
+    public async Task QueuedDeploymentSurvivesReloadAndRunsOnceOnManualOrScheduledRestartWithoutAutomaticChecks(
+        bool manual,
+        bool backup = false
+    )
     {
         using var catalog = Catalog();
         var handler = new Handler(credential);
@@ -1083,9 +1161,24 @@ public sealed class ClusterDeploymentTests : IDisposable
         });
         var observed = new GatewayHandler { Ready = true, Revision = "candidate" };
         var gateway = new ClusterGatewayClient(new HttpClient(observed));
-        using var updates = new ClusterUpdateService(catalog, deployment, gateway, client, operations,
-            NullLogger<ClusterUpdateService>.Instance, new ClusterBackupService(catalog, client, operations, null!,
-                new WebServiceOptions { BackupDirectory = Path.Combine(root, "queue-backups") }, null!, null!));
+        var backups = new ClusterBackupService(
+            catalog,
+            client,
+            operations,
+            null!,
+            new WebServiceOptions { BackupDirectory = Path.Combine(root, "queue-backups") },
+            null!,
+            null!
+        );
+        using var updates = new ClusterUpdateService(
+            catalog,
+            deployment,
+            gateway,
+            client,
+            operations,
+            NullLogger<ClusterUpdateService>.Instance,
+            backups
+        );
         var restart = new ClusterRestartUpdates(catalog, store, null!, null!, null!, updates);
         handler.Revision = "candidate";
         if (manual)
@@ -1102,7 +1195,29 @@ public sealed class ClusterDeploymentTests : IDisposable
         {
             var clean = catalog.GetCluster("demo")!;
             Assert.True(clean.RestartUpdateQueued);
-            Assert.Null(await restart.BeginScheduledAsync(clean, id, new Progress<string>(), default));
+            if (backup)
+            {
+                await using var services = new ServiceCollection()
+                    .AddLogging()
+                    .AddSingleton<IHostApplicationLifetime, StopLifetime>()
+                    .AddSingleton<ClusterMaintenanceJobs>()
+                    .AddSingleton(backups)
+                    .AddSingleton(operations)
+                    .BuildServiceProvider();
+                var target = new RestartTargets(services).Resolve("demo");
+                target.BeginBackup(id, 7);
+                await RunningServer.WaitUntilAsync(() => target.BackupStatus(id) is not null);
+                Assert.True(target.BackupStatus(id));
+                Assert.True(Assert.Single(backups.List("demo")).Automatic);
+                Assert.Equal(["one", "two"], handler.Captures.Select(c => c.Host));
+                Assert.All(
+                    handler.Captures,
+                    c => Assert.False(c.Request.Online || c.Request.BytesPerSecond > 0)
+                );
+            }
+            Assert.Null(
+                await restart.BeginScheduledAsync(clean, id, new Progress<string>(), default)
+            );
         }
         Assert.Null(catalog.GetCluster("demo")!.RestartUpdate);
         for (int i = 0; i < 3; i++) await updates.AdvanceAllAsync(default);

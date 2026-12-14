@@ -71,6 +71,10 @@ public sealed class ScheduledRestartService : BackgroundService
     public bool IsRestarting(RestartTargetKind kind, string uniqueName) =>
         _store.Get(kind, uniqueName)?.Run is not null;
 
+    internal bool UsesRestartBackup(string uniqueName) =>
+        _store.Get(RestartTargetKind.Cluster, uniqueName)?.Schedule
+            is { Enabled: true, BackupBeforeStart: true };
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         using var timer = new PeriodicTimer(TickInterval);
@@ -494,20 +498,31 @@ public sealed class ScheduledRestartService : BackgroundService
             );
             return;
         }
-        // The network is checked from the stop on, so one that has been up a while lets the start go at the
-        // earliest start time itself.
+        // A restart backup needs a fresh interval after the outage, including for an update's snapshot.
+        var backupWindow = entry.Schedule.BackupBeforeStart && run.UpdateId is null;
+        if (backupWindow && run.EarliestStartUtc is { } window && now < window)
+        {
+            Note(
+                entry,
+                run,
+                $"Stopped. Waiting until {FormatClock(window, zone)} to check the network."
+            );
+            return;
+        }
         string? network = null;
         if (entry.Schedule.NetworkCheck.Length > 0)
         {
             var key = Key(entry);
-            if (!_nextNetworkCheck.TryGetValue(key, out var due) || now >= due)
+            var firstProbe = !_nextNetworkCheck.TryGetValue(key, out var due);
+            if (firstProbe || now >= due)
             {
                 _nextNetworkCheck[key] = now + RetryInterval;
                 var failure = await _network.CheckAsync(entry.Schedule.NetworkCheck, token);
                 _networkFailure[key] = failure ?? string.Empty;
-                var upSince = failure is null
-                    ? run.NetworkUpSinceUtc ?? now
-                    : (DateTimeOffset?)null;
+                // Never count time while Quasar was down toward a restart backup's network check.
+                var previous =
+                    firstProbe && entry.Schedule.BackupBeforeStart ? null : run.NetworkUpSinceUtc;
+                var upSince = failure is null ? previous ?? now : (DateTimeOffset?)null;
                 if (upSince != run.NetworkUpSinceUtc)
                 {
                     // The store hands out copies: an unsaved change is gone by the next tick.
@@ -521,11 +536,61 @@ public sealed class ScheduledRestartService : BackgroundService
             else if (now - up < TimeSpan.FromSeconds(entry.Schedule.NetworkStableSeconds))
                 network = "the network is back, the start waits until it stays up";
         }
+        if (
+            backupWindow
+            && run.BackupId is null
+            && network is null
+            && target.Busy is null
+            && target.BackupRule is { Enabled: true } rule
+        )
+        {
+            run.BackupId = Guid.NewGuid();
+            run.Message = "Backing up the stopped cluster.";
+            run.BackupStartedUtc = now;
+            Save(entry, run);
+            target.BeginBackup(run.BackupId.Value, rule.RetentionCount);
+            return;
+        }
+        if (run.BackupId is { } snapshot && run.BackupSucceeded is null)
+        {
+            if (target.BackupStatus(snapshot) is not { } succeeded)
+                return;
+            run.BackupSucceeded = succeeded;
+            if (succeeded)
+                _logger.LogInformation(
+                    "Restart backup {Snapshot} of {Cluster} took {Seconds:F0} s.",
+                    snapshot,
+                    entry.UniqueName,
+                    (now - run.BackupStartedUtc)?.TotalSeconds
+                );
+            else
+                _logger.LogError(
+                    "Restart backup {Snapshot} failed for {Cluster}. Skipping updates and continuing startup.",
+                    snapshot,
+                    entry.UniqueName
+                );
+            _store.Update(
+                entry.Kind,
+                entry.UniqueName,
+                stored =>
+                {
+                    stored.Run = run;
+                    stored.BackupFailedAtUtc = succeeded ? null : now;
+                }
+            );
+        }
         // Use the time before the earliest start for maintenance once the network is stable.
         // Persist the attempt first. Never enqueue it again on a start retry or after a crash.
-        if (run.UpdateId is null && (entry.Schedule.AutoUpdate || target.UpdateQueued) && network is null && target.Busy is null)
+        if (
+            run.BackupSucceeded != false
+            && run.UpdateId is null
+            && (entry.Schedule.AutoUpdate || target.UpdateQueued)
+            && network is null
+            && target.Busy is null
+        )
         {
-            run.UpdateId = Guid.NewGuid();
+            // CaptureCoreAsync verifies and reuses an existing snapshot of the same stopped lifecycle.
+            run.UpdateId = run.BackupId ?? Guid.NewGuid();
             Save(entry, run);
             target.BeginUpdate(run.UpdateId.Value);
         }
@@ -639,6 +704,8 @@ public sealed class ScheduledRestartService : BackgroundService
         string message
     )
     {
+        if (run.BackupSucceeded is { } saved)
+            message += saved ? " Backup complete." : " Backup failed. Updates skipped.";
         if (run.UpdateMessage is { } update)
             message += " " + update;
         if (success)
@@ -673,6 +740,7 @@ public sealed class ScheduledRestartService : BackgroundService
     private void Finish(RestartScheduleEntry entry, RestartRunResult result, RestartRun? run)
     {
         _nextAttempt.Remove(Key(entry));
+        _nextNetworkCheck.Remove(Key(entry));
         _store.Update(
             entry.Kind,
             entry.UniqueName,

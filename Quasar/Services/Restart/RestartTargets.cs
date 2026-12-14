@@ -41,6 +41,10 @@ internal interface IRestartTarget
     /// <summary>Starts it once it may start. Returns why it can't start yet, or null when the start was requested.</summary>
     Task<string?> StartAsync(Guid? updateId, CancellationToken token);
 
+    QuasarBackupRuleSettings BackupRule { get; }
+    void BeginBackup(Guid id, int retention);
+    bool? BackupStatus(Guid id);
+
     bool UpdateQueued { get; }
 
     /// <summary>Submit maintenance without blocking other clusters' restart ticks.</summary>
@@ -193,6 +197,45 @@ internal sealed class RestartTargets(IServiceProvider services) : IRestartTarget
 
         private ClusterMaintenanceJobs Jobs => services.GetRequiredService<ClusterMaintenanceJobs>();
 
+        public QuasarBackupRuleSettings BackupRule =>
+            services.GetRequiredService<Backup.QuasarBackupSettingsService>().GetSettings().Server;
+
+        public void BeginBackup(Guid id, int retention) =>
+            Jobs.Start(
+                uniqueName,
+                "restart-backup",
+                async (scope, progress, stopping) =>
+                {
+                    var backups = scope.GetRequiredService<ClusterBackupService>();
+                    var result = await backups.CaptureAsync(
+                        uniqueName,
+                        new(id, Automatic: true),
+                        BackupKey(id),
+                        Actor,
+                        stopping,
+                        progress
+                    );
+                    if (result.State != ClusterOperationState.Succeeded)
+                        throw new InvalidOperationException(
+                            result.Error?.Message ?? "Restart backup failed."
+                        );
+                    backups.Prune(uniqueName, retention);
+                    return null;
+                },
+                id
+            );
+
+        private static string BackupKey(Guid id) => "restart-backup-" + id.ToString("N");
+
+        public bool? BackupStatus(Guid id)
+        {
+            if (Jobs.Get(uniqueName) is { Action: "restart-backup" } job && job.Id == id)
+                return job.Complete ? !job.Failed : null;
+            // The job is in memory. The operation survives a Quasar restart.
+            return Operations.Find(uniqueName, "cluster.backup.create", BackupKey(id))?.State
+                == ClusterOperationState.Succeeded;
+        }
+
         public bool UpdateQueued => Cluster?.RestartUpdateQueued == true;
 
         public void BeginUpdate(Guid id)
@@ -217,7 +260,7 @@ internal sealed class RestartTargets(IServiceProvider services) : IRestartTarget
                 return new(version == update.Previous.PackageVersion
                     ? "Applied the cluster update." : $"Updated the cluster to {version}.", Started: started);
             }
-            if (Jobs.Get(uniqueName) is not { } job || job.Id != id)
+            if (Jobs.Get(uniqueName) is not { Action: "scheduled-update" } job || job.Id != id)
                 return new("Restart update interrupted before activation.");
             if (!job.Complete) return new("Checking and preparing cluster, mod and plugin updates.", Pending: true);
             return new(job.Failed ? "Restart update failed. See Maintenance for details." : job.Document ?? "No updates found.");

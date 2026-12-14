@@ -75,9 +75,14 @@ how often an update is offered and nothing in this model.
 | `ClusterStopped`, `ClusterStopUnclean`, `ClusterServing` | The reconciler's outcomes of a stop and a start | `ClusterReconciler` (detail in QuasarCluster) |
 | `SchedSeesStopped`, `SchedSeesFailed` | Clean stop: wait for the start. Unclean stop: the run ends, the admin recovers | `AdvanceAsync`, `Stopping` |
 | `pending`, `EditPending` | Staging replaces the previous choice. Queue or cancel the prepared revision. Any change invalidates a preview in progress. Manual Restart with a queue uses the ordinary cluster update. | `ClusterCatalog.SetRestartUpdateAsync`, `RecordPreparationAsync`, `RecordUpdateAsync` |
+| `window`, `SchedCapture`, `SchedCaptured` | With restart backups enabled, the clean stop waits for the earliest start and stable network. Persist the snapshot ID before starting the job. Success allows maintenance to reuse the snapshot. Failure or interruption goes to `alert` and allows startup without consuming the queue. | `WaitToStartAsync`, `RestartRun.BackupId`, `RestartTargets.ClusterTarget.BeginBackup`, `BackupStatus`, `RestartBackupNotices` |
 | `SchedCheck`, `SchedSkip` | Record one attempt before launching maintenance, or skip it. A preparation failure or lost job leaves the normal start available. | `WaitToStartAsync`, `RestartTargets.ClusterTarget.BeginUpdate`, `ClusterRestartUpdates.BeginScheduledAsync` |
 | `SchedUpdate`, `SchedUpdated` | The stopped update stores the backup, then completes with goal Off. The run waits for its own update across Quasar restarts. | `ClusterUpdateService.AdvanceAllAsync`, `RestartTargets.ClusterTarget.UpdateStatus` |
 | `SchedStart`, `SchedDone` | Earliest start time, network check and `CanStartAsync` passed: goal On; the run ends when the cluster serves | `WaitToStartAsync`, `AdvanceAsync` |
+
+In `RestartBackup.cfg`, the Servers rule is enabled and `UsesRestartBackup` suppresses `BackupDue`.
+The model treats the offline job as a persisted attempt with two outcomes. It abstracts the file transfer,
+lease and verification inside that job. The existing `backup` variable tracks timed captures only.
 
 Reminders, chat messages, time zones, the measured start and stop times and the network probe are
 left out, and so are the run's other exits: an admin starting or stopping the cluster during the
@@ -110,6 +115,7 @@ the half-fixed combination alive on existing installs.
 | S8 | `RestoreFreeAfterUpdate` | In the hour after a cluster update's backup no scheduled backup copies the cluster, so the restore of that backup is not refused |
 | S9 | `UpdateWhileStopped` | During a scheduled activation the cluster stays stopped and the scheduled backup waits |
 | S10 | `RestartQueueSafe` | An explicit queue takes precedence, a held revision stays pending and accepting the combined deployment consumes the queue once |
+| S11 | `RestartBackupSafe` | During the backup window the cluster stays cleanly stopped. The timed backup never runs on this schedule. |
 | L1 | `DueGetsStored` | A due backup is stored once failures stop |
 | L2 | `UpdateFinishes`, `LeaseReleased` | An update finishes and the lease does not stay taken |
 | L3 | `RunEnds`, `ComesBack` | A daily restart ends, and the cluster it stopped serves again unless the stop was unclean |
@@ -122,6 +128,7 @@ Bounds: 2 backups, 2 updates, 1 failed capture, 1 expired wait, 1 Quasar crash, 
 | Configuration | Variant | Expectation | Distinct states | Time |
 | --- | --- | --- | --- | --- |
 | `Fixed.cfg` | lock on | S1 to S10 hold | 365,288 | 1 s |
+| `RestartBackup.cfg` | daily restart owns automatic backups | S5, S10, S11 and L1 to L3 hold | 9,764 | 3 s |
 | `FixedLive.cfg` | lock on | L1 to L3 hold | 365,288 | 18 s |
 | `Se1351Restart.cfg` | lock off | violates S1: the incident of 2026-11-11 | | under 1 s |
 | `Se1351Cleanup.cfg` | lock off | violates S2: ships cleaned up after a failed backup | | 1 s |

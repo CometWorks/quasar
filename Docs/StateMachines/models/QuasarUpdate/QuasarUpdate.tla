@@ -25,6 +25,8 @@ CONSTANTS
     UpdaterUsesLease,   \* quasar#394: the updater takes the lease before it stops Quasar
     StoredRelease       \* quasar#394 + cluster#67: only a stored backup moves backupAt
 
+RestartBackup == FALSE
+
 VARIABLES
     pending,            \* "none", "staged", "queued" for the next restart, or "held" after cancellation
     qUp,                \* the Quasar process
@@ -70,6 +72,7 @@ Init ==
 
 \* The schedule makes a backup due
 BackupDue ==
+    /\ ~RestartBackup
     /\ ~due /\ backup = "idle" /\ backups < MaxBackups /\ ~recent
     /\ backups' = backups + 1 /\ due' = TRUE
     /\ UNCHANGED <<recent, clUpdates, qUp, backup, hold, lease, upd, waited, stored, cutShort,
@@ -251,7 +254,7 @@ ClusterStopUnclean ==
 \* AdvanceAsync, Stopping: cleanly stopped, so the run waits for its start
 SchedSeesStopped ==
     /\ qUp /\ run = "stopping" /\ cl = "stopped"
-    /\ run' = "waiting"
+    /\ run' = IF RestartBackup THEN "window" ELSE "waiting"
     /\ UNCHANGED <<recent, core, cl, mid, holdOut, missed, owed, lateStop, cnt>>
 
 \* AdvanceAsync, Stopping: "The stop was not clean, so Quasar does not start it again".
@@ -260,6 +263,18 @@ SchedSeesFailed ==
     /\ qUp /\ run = "stopping" /\ cl = "failed"
     /\ run' = "none" /\ owed' = FALSE
     /\ UNCHANGED <<recent, core, cl, mid, holdOut, missed, lateStop, cnt>>
+
+\* After earliest start and stable network, persist the snapshot id before submitting the job.
+\* A failed or interrupted copy alerts the operator and bypasses updates for this run.
+SchedCapture ==
+    /\ qUp /\ run = "window" /\ cl = "stopped"
+    /\ run' = "capturing"
+    /\ UNCHANGED <<recent, core, cl, mid, holdOut, missed, owed, lateStop, cnt>>
+
+SchedCaptured ==
+    /\ qUp /\ run = "capturing"
+    /\ run' \in {"waiting", "alert"}
+    /\ UNCHANGED <<recent, core, cl, mid, holdOut, missed, owed, lateStop, cnt>>
 
 \* Waiting with no attempt yet. The schedule records its id before submitting maintenance.
 \* A disabled check skips directly to the ordinary start. A lost job, no change or a failed
@@ -296,7 +311,7 @@ SchedUpdated ==
 \* A crash between the goal and the saved phase is harmless: the resumed run sees the cluster
 \* starting and ends as "Started by someone else".
 SchedStart ==
-    /\ qUp /\ run = "ready" /\ cl = "stopped"
+    /\ qUp /\ run \in {"ready", "alert"} /\ cl = "stopped"
     /\ cl' = "starting" /\ run' = "starting"
     /\ UNCHANGED <<recent, core, mid, holdOut, missed, owed, lateStop, cnt>>
 
@@ -315,6 +330,7 @@ SchedDone ==
 Sched ==
     \/ SchedBegin \/ HoldExpires \/ LongOutage \/ SchedStop \/ SchedStopSaved \/ SchedAdopt
     \/ ClusterStopped \/ ClusterStopUnclean \/ SchedSeesStopped \/ SchedSeesFailed
+    \/ SchedCapture \/ SchedCaptured
     \/ SchedCheck \/ SchedSkip \/ SchedUpdated
     \/ SchedStart \/ ClusterServing \/ SchedDone
 
@@ -370,6 +386,7 @@ FairSpec ==
     /\ WF_ordinary(UpdHealthy) /\ WF_ordinary(QuasarRestart)
     /\ WF_ordinary(SchedStop) /\ WF_ordinary(SchedStopSaved) /\ WF_ordinary(SchedAdopt)
     /\ WF_ordinary(ClusterStopped) /\ WF_ordinary(SchedSeesStopped) /\ WF_ordinary(SchedSeesFailed)
+    /\ WF_ordinary(SchedCapture) /\ WF_ordinary(SchedCaptured)
     /\ WF_ordinary(SchedCheck) /\ WF_ordinary(SchedSkip \/ SchedUpdate) /\ WF_ordinary(SchedUpdated)
     /\ WF_ordinary(SchedStart) /\ WF_ordinary(ClusterServing) /\ WF_ordinary(SchedDone)
 
@@ -381,7 +398,7 @@ TypeOK ==
     /\ cutShort \in BOOLEAN /\ movedOnFailure \in BOOLEAN
     /\ cl \in {"running", "stopping", "stopped", "failed", "starting"}
     /\ pending \in {"none", "staged", "queued", "held"}
-    /\ run \in {"none", "countdown", "stopping", "waiting", "checking", "queuedCheck", "changed", "updating", "ready",
+    /\ run \in {"none", "countdown", "stopping", "window", "capturing", "alert", "waiting", "checking", "queuedCheck", "changed", "updating", "ready",
                "starting"}
     /\ mid \in BOOLEAN /\ holdOut \in BOOLEAN /\ missed \in BOOLEAN
     /\ owed \in BOOLEAN /\ lateStop \in BOOLEAN /\ recent \in BOOLEAN
@@ -424,6 +441,10 @@ RestartQueueSafe ==
     /\ run = "queuedCheck" => pending = "queued"
     /\ run = "checking" => pending \in {"none", "staged"}
     /\ run = "updating" => pending = "none"
+
+RestartBackupSafe ==
+    /\ RestartBackup => ~due /\ backup = "idle"
+    /\ run \in {"window", "capturing", "alert"} => RestartBackup /\ cl = "stopped" /\ owed
 
 \* L1. A backup that is due gets stored once failures stop.
 DueGetsStored == due ~> ~due
