@@ -225,8 +225,16 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
         var token = linked.Token;
         foreach (var cluster in catalog.GetClusters())
         {
-            if (cluster.ActiveDeployment is null || cluster.PendingDeploymentHash is not null || cluster.PendingRestoreHash is not null
-                || cluster.Update is { Phase: not ClusterUpdatePhase.Complete }) continue;
+            if (
+                cluster.ActiveDeployment is null
+                || cluster.PendingDeploymentHash is not null
+                || cluster.PendingRestoreHash is not null
+                || cluster.Update is { Phase: not ClusterUpdatePhase.Complete }
+            )
+                continue;
+            // A missed or failed restart backup must not trigger an online catch-up.
+            if (restarts?.UsesRestartBackup(cluster.UniqueName) == true)
+                continue;
             // SE-2377: a scheduled restart neither waits behind a backup nor starts late because of an offline one.
             if (restarts?.IsRestarting(RestartTargetKind.Cluster, cluster.UniqueName) == true)
             {

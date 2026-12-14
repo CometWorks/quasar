@@ -41,6 +41,10 @@ internal interface IRestartTarget
     /// <summary>Starts it once it may start. Returns why it can't start yet, or null when the start was requested.</summary>
     Task<string?> StartAsync(Guid? updateId, CancellationToken token);
 
+    QuasarBackupRuleSettings BackupRule { get; }
+    void BeginBackup(Guid id, int retention, TimeSpan timeout);
+    bool? BackupStatus(Guid id);
+
     bool UpdateQueued { get; }
 
     /// <summary>Submit maintenance without blocking other clusters' restart ticks.</summary>
@@ -193,6 +197,58 @@ internal sealed class RestartTargets(IServiceProvider services) : IRestartTarget
 
         private ClusterMaintenanceJobs Jobs => services.GetRequiredService<ClusterMaintenanceJobs>();
 
+        public QuasarBackupRuleSettings BackupRule =>
+            services.GetRequiredService<Backup.QuasarBackupSettingsService>().GetSettings().Server;
+
+        public void BeginBackup(Guid id, int retention, TimeSpan timeout) =>
+            Jobs.Start(
+                uniqueName,
+                "restart-backup",
+                async (scope, progress, stopping) =>
+                {
+                    var backups = scope.GetRequiredService<ClusterBackupService>();
+                    // A stalled copy, such as from a Host that dropped off the network, must not keep the cluster down.
+                    using var limit = CancellationTokenSource.CreateLinkedTokenSource(stopping);
+                    limit.CancelAfter(timeout);
+                    bool TimedOut() => limit.IsCancellationRequested && !stopping.IsCancellationRequested;
+                    var late = $"Restart backup did not finish in {timeout.TotalMinutes:0.#} minutes.";
+                    ClusterOperation result;
+                    try
+                    {
+                        result = await backups.CaptureAsync(
+                            uniqueName,
+                            new(id, Automatic: true),
+                            BackupKey(id),
+                            Actor,
+                            limit.Token,
+                            progress
+                        );
+                    }
+                    catch (OperationCanceledException) when (TimedOut())
+                    {
+                        throw new TimeoutException(late);
+                    }
+                    if (result.State != ClusterOperationState.Succeeded)
+                        throw new InvalidOperationException(
+                            TimedOut() ? late : result.Error?.Message ?? "Restart backup failed."
+                        );
+                    backups.Prune(uniqueName, retention);
+                    return null;
+                },
+                id
+            );
+
+        private static string BackupKey(Guid id) => "restart-backup-" + id.ToString("N");
+
+        public bool? BackupStatus(Guid id)
+        {
+            if (Jobs.Get(uniqueName) is { Action: "restart-backup" } job && job.Id == id)
+                return job.Complete ? !job.Failed : null;
+            // The job is in memory. The operation survives a Quasar restart.
+            return Operations.Find(uniqueName, "cluster.backup.create", BackupKey(id))?.State
+                == ClusterOperationState.Succeeded;
+        }
+
         public bool UpdateQueued => Cluster?.RestartUpdateQueued == true;
 
         public void BeginUpdate(Guid id)
@@ -217,7 +273,7 @@ internal sealed class RestartTargets(IServiceProvider services) : IRestartTarget
                 return new(version == update.Previous.PackageVersion
                     ? "Applied the cluster update." : $"Updated the cluster to {version}.", Started: started);
             }
-            if (Jobs.Get(uniqueName) is not { } job || job.Id != id)
+            if (Jobs.Get(uniqueName) is not { Action: "scheduled-update" } job || job.Id != id)
                 return new("Restart update interrupted before activation.");
             if (!job.Complete) return new("Checking and preparing cluster, mod and plugin updates.", Pending: true);
             return new(job.Failed ? "Restart update failed. See Maintenance for details." : job.Document ?? "No updates found.");

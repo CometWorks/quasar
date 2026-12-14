@@ -53,11 +53,17 @@
                 <p class="quasar-muted quasar-caption">
                     Combines staged changes with newer releases, mods and plugins after a clean stop. Updates can delay startup. Explicitly queued deployments also apply with this switch off.
                 </p>
+            </div>
+            <div>
+                <QuasarSwitch @bind-Value="_draft.BackupBeforeStart" Label="Back up during restart"
+                              Disabled="@(!CanManage || !CanEdit && !_draft.BackupBeforeStart)" />
+                <p class="quasar-muted quasar-caption">
+                    With the Servers backup rule on, Quasar backs up this cluster only after a clean stop and the time and network checks. If the backup fails, Quasar alerts you and starts without updating.
+                </p>
                 @if (CanManage && !CanEdit)
                 {
                     <p class="quasar-muted quasar-caption">
-                        Saving a running schedule with automatic updates requires configuration editing permission.
-                        Turn updates off to save a restart only.
+                        Turn off automatic updates and restart backups to save without configuration editing permission.
                     </p>
                 }
             </div>
@@ -89,6 +95,7 @@
                 </div>
                 <div class="quasar-col-12 quasar-col-sm-6 quasar-col-md-3">
                     <QuasarNumberField T="int" Min="0" Max="3600" @bind-Value="_draft.NetworkStableSeconds" Label="Network up for (seconds)" Disabled="@(!CanManage)" />
+                    <QuasarNumberField T="int" Min="1" Max="1440" @bind-Value="_draft.BackupTimeoutMinutes" Label="Restart backup timeout (minutes)" Disabled="@(!CanManage || !_draft.BackupBeforeStart)" />
                 </div>
                 <div class="quasar-col-12 quasar-col-sm-6 quasar-col-md-3">
                     <QuasarNumberField T="int" Min="0" Max="86400" @bind-Value="_draft.ExpectedStartupSeconds" Label="Assumed startup (seconds)" Disabled="@(!CanManage)"
@@ -99,7 +106,7 @@
             {
                 <div>
                     <QuasarButton Tone="QuasarTone.Primary" StartIcon="@QuasarIcons.Save" OnClick="SaveAsync"
-                                  Disabled="@(_busy || _draft.Enabled && _draft.AutoUpdate && !CanEdit)">Save daily restart</QuasarButton>
+                                  Disabled="@(_busy || _draft.Enabled && (_draft.AutoUpdate || _draft.BackupBeforeStart) && !CanEdit)">Save daily restart</QuasarButton>
                 </div>
             }
         </div>
