@@ -184,9 +184,11 @@ for (const browserType of [chromium, firefox].filter(type => selected.includes(t
             assert.ok((await context.request.post(base + "fixture/page-permissions/false")).ok());
             await page.getByText("You do not have permission to view this page.").waitFor();
             assert.equal(await input.count(), 0);
+            assert.ok(snapshots.length > beforeNavigation, "Revoking access must refresh the snapshot");
+            const beforeRestore = snapshots.length;
             assert.ok((await context.request.post(base + "fixture/page-permissions/true")).ok());
             await input.waitFor();
-            assert.equal(snapshots.length, beforeNavigation + 2);
+            assert.ok(snapshots.length > beforeRestore, "Restoring access must refresh the snapshot");
             const loggedOut = page.waitForResponse(r => r.request().isNavigationRequest() && r.status() === 401);
             assert.ok((await context.request.post(base + "fixture/logout")).ok());
             await loggedOut;
