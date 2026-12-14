@@ -188,7 +188,9 @@ Changing the mode needs `CanControlServers`. Quasar saves it in the server's `se
 
 **Physics ms** shows main-thread time per frame in `MyPhysics.Simulate`. It includes the Havok step. The profiler lists `StepWorldsInternal` separately in `TopPhysics` so you can see how much of that time went to stepping the worlds. If Quasar cannot hook `Simulate`, the chart uses the step alone.
 
-**Other ms** estimates the main-thread time left in a frame after physics, scripts, networking, replication and parallel waits. It uses Update when the frame timer is missing. Update and session components can include the same work, so Quasar does not subtract them again. Some timers can still overlap, and Scripts and Network can include worker time. Adding the charts together will not give an exact frame total.
+**Other ms** estimates the main-thread time left in a frame after physics, scripts, networking, replication and parallel waits. It uses Update when the frame timer is missing. Update and session components can include the same work, so Quasar does not subtract them again.
+
+The server tick includes `SendUpdate`, and the packet reader includes its event handlers. **Other ms** counts each of those intervals once. **Network ms** still reports inclusive timings, so it counts those nested calls twice. Scripts and Network can also include worker time. Adding the charts together will not give an exact frame total.
 
 ## Players
 

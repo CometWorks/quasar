@@ -331,18 +331,18 @@ namespace Quasar.Agent
             }
         }
 
-        private static void Prefix(out long __state)
+        private static void Prefix(out (long StartTick, long NetworkTicks) __state)
         {
             __state = AgentProfiler.Begin();
         }
 
-        private static void InstancePostfix(long __state, object __instance, MethodBase __originalMethod)
+        private static void InstancePostfix((long StartTick, long NetworkTicks) __state, object __instance, MethodBase __originalMethod)
         {
             var callSiteId = CallSites.TryGetValue(__originalMethod, out var value) ? value : 0;
             AgentProfiler.End(__state, callSiteId, __instance);
         }
 
-        private static void StaticPostfix(long __state, MethodBase __originalMethod)
+        private static void StaticPostfix((long StartTick, long NetworkTicks) __state, MethodBase __originalMethod)
         {
             var callSiteId = CallSites.TryGetValue(__originalMethod, out var value) ? value : 0;
             AgentProfiler.End(__state, callSiteId, null);

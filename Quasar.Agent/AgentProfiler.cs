@@ -31,6 +31,7 @@ namespace Quasar.Agent
         private static volatile bool _enabled = true;
         private static AgentProfilerMode _mode = AgentProfilerMode.SafeContinuous;
         private static int _gameThreadId;
+        private static NetworkTime _network;
         private static ProfilerSnapshot _latestSnapshot;
 
         public static bool Enabled => _enabled;
@@ -86,41 +87,31 @@ namespace Quasar.Agent
                 PublishSnapshot(now);
         }
 
-        public static long Begin()
+        public static (long StartTick, long NetworkTicks) Begin()
         {
-            return _enabled ? Stopwatch.GetTimestamp() : 0L;
+            return _enabled ? (Stopwatch.GetTimestamp(), _network.CoveredTicks) : default;
         }
 
-        public static void End(long startTick, int callSiteId, object instance)
+        public static void End((long StartTick, long NetworkTicks) timer, int callSiteId, object instance)
         {
-            if (startTick <= 0 || !_enabled)
+            if (timer.StartTick <= 0 || !_enabled)
                 return;
 
-            var elapsed = Stopwatch.GetTimestamp() - startTick;
+            var elapsed = Stopwatch.GetTimestamp() - timer.StartTick;
             if (elapsed <= 0)
                 return;
 
-            AddElapsed(GetCallSite(callSiteId), instance, elapsed);
+            AddElapsed(GetCallSite(callSiteId), instance, elapsed, timer.NetworkTicks);
         }
 
         public static AgentProfilerToken BeginCallSite(object instance, int callSiteId)
         {
-            if (!_enabled)
-                return default(AgentProfilerToken);
-
-            return new AgentProfilerToken(callSiteId, instance, Stopwatch.GetTimestamp());
+            return new AgentProfilerToken(callSiteId, instance, Begin());
         }
 
         public static void EndCallSite(AgentProfilerToken token)
         {
-            if (token.StartTick <= 0 || !_enabled)
-                return;
-
-            var elapsed = Stopwatch.GetTimestamp() - token.StartTick;
-            if (elapsed <= 0)
-                return;
-
-            AddElapsed(GetCallSite(token.CallSiteId), token.Instance, elapsed);
+            End(token.Timer, token.CallSiteId, token.Instance);
         }
 
         public static int RegisterCallSite(string category, MethodBase method)
@@ -163,9 +154,11 @@ namespace Quasar.Agent
             return CallSite.Unknown;
         }
 
-        private static void AddElapsed(CallSite callSite, object instance, long elapsedTicks)
+        private static void AddElapsed(CallSite callSite, object instance, long elapsedTicks, long networkAtStart)
         {
             var mainThread = Thread.CurrentThread.ManagedThreadId == _gameThreadId;
+            if (mainThread)
+                _network.Record(callSite.Category, networkAtStart, elapsedTicks);
             switch (callSite.Category)
             {
                 case ProfilerCategoryId.Script:
@@ -221,7 +214,7 @@ namespace Quasar.Agent
                     StartFrame = _windowStartFrame,
                     EndFrame = endFrame,
                     FrameCount = frameCount,
-                    GameLoop = BuildBreakdown(entries, frameCount),
+                    GameLoop = BuildBreakdown(entries, frameCount, _network.TakeNestedTicks()),
                     TopGrids = Top(entries, "grid"),
                     TopScripts = Top(entries, "script"),
                     TopEntityTypes = Top(entries, "entity"),
@@ -249,9 +242,34 @@ namespace Quasar.Agent
             IEnumerable<ProfilerEntrySnapshot> entries
         ) => TopAny(entries, "physics", "physicsDetail");
 
+        internal struct NetworkTime
+        {
+            public long CoveredTicks { get; private set; }
+            private long _nestedTicks;
+
+            public void Record(ProfilerCategoryId category, long coveredAtStart, long elapsed)
+            {
+                if (category is not (ProfilerCategoryId.Network or ProfilerCategoryId.NetworkEvent or ProfilerCategoryId.Replication))
+                    return;
+
+                // Children finish first. Tick includes SendUpdate, and Process includes its handlers.
+                // Replace their coverage with the parent's while retaining all per-method timings.
+                _nestedTicks += CoveredTicks - coveredAtStart;
+                CoveredTicks = coveredAtStart + elapsed;
+            }
+
+            public long TakeNestedTicks()
+            {
+                var nested = _nestedTicks;
+                _nestedTicks = 0;
+                return nested;
+            }
+        }
+
         internal static ProfilerTimingBreakdown BuildBreakdown(
             IEnumerable<ProfilerEntrySnapshot> entries,
-            int frameCount
+            int frameCount,
+            long nestedNetworkTicks = 0
         )
         {
             var byCategory = entries
@@ -272,10 +290,13 @@ namespace Quasar.Agent
             var frame = Main("frame");
             var update = Main("update");
             // Update and session components wrap the work below. Worker time can overlap it.
-            var known =
+            var network =
                 Main("network")
                 + Main("networkEvent")
                 + Main("replication")
+                - TicksToMs(nestedNetworkTicks) / frameCount;
+            var known =
+                network
                 + Main("script")
                 + Main("physics")
                 + Main("parallelWait");
@@ -458,7 +479,7 @@ namespace Quasar.Agent
             }
         }
 
-        private enum ProfilerCategoryId
+        internal enum ProfilerCategoryId
         {
             Method,
             Frame,
@@ -682,26 +703,27 @@ namespace Quasar.Agent
                 }
             }
 
-            private static double TicksToMs(long ticks)
-            {
-                return ticks * 1000d / Stopwatch.Frequency;
-            }
+        }
+
+        private static double TicksToMs(long ticks)
+        {
+            return ticks * 1000d / Stopwatch.Frequency;
         }
     }
 
     internal readonly struct AgentProfilerToken
     {
-        public AgentProfilerToken(int callSiteId, object instance, long startTick)
+        public AgentProfilerToken(int callSiteId, object instance, (long StartTick, long NetworkTicks) timer)
         {
             CallSiteId = callSiteId;
             Instance = instance;
-            StartTick = startTick;
+            Timer = timer;
         }
 
         public int CallSiteId { get; }
 
         public object Instance { get; }
 
-        public long StartTick { get; }
+        public (long StartTick, long NetworkTicks) Timer { get; }
     }
 }

@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Quasar.Agent;
 using Quasar.Services.Analytics;
 using Xunit;
+using Category = Quasar.Agent.AgentProfiler.ProfilerCategoryId;
 
 namespace Quasar.Tests;
 
@@ -47,6 +48,49 @@ public sealed class ProfilerTimingTests
         var loop = AgentProfiler.BuildBreakdown(entries, 1);
         Assert.Equal(expected, loop.PhysicsMs);
         Assert.Equal(20 - expected, loop.OtherMs);
+    }
+
+    [Fact]
+    public void OtherCountsNestedNetworkWorkOnceButKeepsInclusiveCounters()
+    {
+        var network = new AgentProfiler.NetworkTime();
+        var entries = new List<ProfilerEntrySnapshot> { Entry("frame", 40) };
+
+        var tick = network.CoveredTicks;
+        Record(Category.Replication, "SendUpdate", network.CoveredTicks, 8);
+        Record(Category.Network, "Tick", tick, 10);
+
+        var process = network.CoveredTicks;
+        Record(Category.NetworkEvent, "OnClientAcks", network.CoveredTicks, 2);
+        Record(Category.NetworkEvent, "OnClientUpdate", network.CoveredTicks, 4);
+        Record(Category.Network, "Process", process, 8);
+        Record(Category.Replication, "UpdateBefore", network.CoveredTicks, 2);
+
+        var loop = AgentProfiler.BuildBreakdown(entries, 2, network.TakeNestedTicks());
+        Assert.Equal(10, loop.OtherMs, 3);
+        Assert.Equal(12, loop.NetworkMs);
+        Assert.Equal(5, loop.ReplicationMs);
+        Assert.Equal(0, network.TakeNestedTicks());
+
+        void Record(Category category, string method, long start, int milliseconds)
+        {
+            network.Record(
+                category,
+                start,
+                milliseconds * System.Diagnostics.Stopwatch.Frequency / 1000
+            );
+            entries.Add(Entry(category.ToString(), milliseconds, method: method));
+        }
+    }
+
+    [Fact]
+    public void StandaloneReplicationAndEventsStillCountWithoutTheirParentHooks()
+    {
+        var network = new AgentProfiler.NetworkTime();
+        network.Record(Category.Replication, network.CoveredTicks, 4);
+        network.Record(Category.NetworkEvent, network.CoveredTicks, 2);
+        Assert.Equal(6, network.CoveredTicks);
+        Assert.Equal(0, network.TakeNestedTicks());
     }
 
     [Fact]
