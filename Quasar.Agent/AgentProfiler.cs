@@ -226,7 +226,7 @@ namespace Quasar.Agent
                     TopScripts = Top(entries, "script"),
                     TopEntityTypes = Top(entries, "entity"),
                     TopMethods = TopSystems(entries),
-                    TopPhysics = TopAny(entries, "physics", "physicsDetail"),
+                    TopPhysics = TopPhysics(entries),
                     TopNetworkEvents = TopAny(entries, "network", "networkEvent", "replication", "session"),
                 };
 
@@ -245,35 +245,52 @@ namespace Quasar.Agent
             }
         }
 
-        private static ProfilerTimingBreakdown BuildBreakdown(IEnumerable<ProfilerEntrySnapshot> entries, int frameCount)
+        internal static List<ProfilerEntrySnapshot> TopPhysics(
+            IEnumerable<ProfilerEntrySnapshot> entries
+        ) => TopAny(entries, "physics", "physicsDetail");
+
+        internal static ProfilerTimingBreakdown BuildBreakdown(
+            IEnumerable<ProfilerEntrySnapshot> entries,
+            int frameCount
+        )
         {
             var byCategory = entries
                 .GroupBy(entry => entry.Category, StringComparer.OrdinalIgnoreCase)
-                .ToDictionary(group => group.Key, group => group.Sum(entry => entry.TotalMs), StringComparer.OrdinalIgnoreCase);
+                .ToDictionary(
+                    group => group.Key,
+                    group =>
+                        (
+                            Main: group.Sum(entry => entry.MainThreadMs) / frameCount,
+                            Total: group.Sum(entry => entry.TotalMs) / frameCount
+                        ),
+                    StringComparer.OrdinalIgnoreCase
+                );
 
-            double PerFrame(string key) => byCategory.TryGetValue(key, out var ms) ? ms / frameCount : 0d;
+            double Main(string key) => byCategory.TryGetValue(key, out var ms) ? ms.Main : 0d;
+            double Total(string key) => byCategory.TryGetValue(key, out var ms) ? ms.Total : 0d;
 
-            var frame = PerFrame("frame");
-            var network = PerFrame("network") + PerFrame("networkEvent");
-            var known = PerFrame("update")
-                        + network
-                        + PerFrame("replication")
-                        + PerFrame("session")
-                        + PerFrame("script")
-                        + PerFrame("physics")
-                        + PerFrame("parallelWait");
+            var frame = Main("frame");
+            var update = Main("update");
+            // Update and session components wrap the work below. Worker time can overlap it.
+            var known =
+                Main("network")
+                + Main("networkEvent")
+                + Main("replication")
+                + Main("script")
+                + Main("physics")
+                + Main("parallelWait");
 
             return new ProfilerTimingBreakdown
             {
                 FrameMs = frame,
-                UpdateMs = PerFrame("update"),
-                NetworkMs = network,
-                ReplicationMs = PerFrame("replication"),
-                SessionComponentsMs = PerFrame("session"),
-                ScriptsMs = PerFrame("script"),
-                PhysicsMs = PerFrame("physics"),
-                ParallelWaitMs = PerFrame("parallelWait"),
-                OtherMs = Math.Max(0d, frame - known),
+                UpdateMs = update,
+                NetworkMs = Total("network") + Total("networkEvent"),
+                ReplicationMs = Total("replication"),
+                SessionComponentsMs = Total("session"),
+                ScriptsMs = Total("script"),
+                PhysicsMs = Main("physics"),
+                ParallelWaitMs = Total("parallelWait"),
+                OtherMs = Math.Max(0d, (frame > 0 ? frame : update) - known),
             };
         }
 

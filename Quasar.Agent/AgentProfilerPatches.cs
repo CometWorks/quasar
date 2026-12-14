@@ -83,8 +83,7 @@ namespace Quasar.Agent
             count += PatchDeclared(typeof(MySandboxGame), "UpdateInternal", "update") ? 1 : 0;
             count += Patch(AccessTools.Method(typeof(MyProgrammableBlock), "RunSandboxedProgramAction"), "script") ? 1 : 0;
 
-            count += PatchDeclaredByTypeName("Sandbox.Engine.Physics.MyPhysics", "Simulate", "physics") ? 1 : 0;
-            count += PatchDeclaredByTypeName("Sandbox.Engine.Physics.MyPhysics", "StepWorldsInternal", "physics") ? 1 : 0;
+            count += PatchPhysics(PatchDeclaredByTypeName);
             count += PatchDeclaredByTypeName("Sandbox.Engine.Networking.MyGameService", "Update", "network") ? 1 : 0;
             count += PatchDeclaredByTypeName("VRage.Network.MyReplicationServer", "UpdateBefore", "replication") ? 1 : 0;
             count += PatchDeclaredByTypeName("VRage.Network.MyReplicationServer", "UpdateAfter", "replication") ? 1 : 0;
@@ -111,6 +110,15 @@ namespace Quasar.Agent
                 count += PatchDeclaredByTypeName("Sandbox.Game.World.MySession", "UpdateComponents", "session") ? 1 : 0;
 
             return count;
+        }
+
+        internal static int PatchPhysics(Func<string, string, string, bool> patch)
+        {
+            const string type = "Sandbox.Engine.Physics.MyPhysics";
+            var simulate = patch(type, "Simulate", "physics");
+            // Simulate includes the step. Promote the step only when the outer hook failed.
+            var step = patch(type, "StepWorldsInternal", simulate ? "physicsDetail" : "physics");
+            return (simulate ? 1 : 0) + (step ? 1 : 0);
         }
 
         private static int PatchDeepCallSites()
