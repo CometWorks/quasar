@@ -77,16 +77,39 @@ public sealed class HungNodeEvidenceTests : IDisposable
     {
         if (!OperatingSystem.IsLinux())
             return;
-        await HostApp.HungNodeEvidence.CaptureAsync(
-            root,
-            Environment.ProcessId,
-            true,
-            "node_hung",
-            "Fixture hang.",
-            TimeSpan.FromSeconds(15)
-        );
-        Assert.Contains("Stacks: from createdump. Minidump: hang.dmp.", Evidence);
-        Assert.True(new FileInfo(Path.Combine(root, "hang.dmp")).Length > 0);
+
+        // A dump of the full test runner can exceed the Host's 2 GiB retention limit.
+        var start = new ProcessStartInfo(
+            Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet"
+        )
+        {
+            ArgumentList = { typeof(HostApp.Program).Assembly.Location, "--self-test-child" },
+        };
+        start.Environment["TMPDIR"] = root;
+        using var hung = Process.Start(start)!;
+        try
+        {
+            await RunningServer.WaitUntilAsync(
+                () => Directory.EnumerateFiles(root, $"dotnet-diagnostic-{hung.Id}-*-socket").Any(),
+                $"Timed out waiting for the diagnostics socket of Host process {hung.Id} in {root}."
+            );
+            await HostApp.HungNodeEvidence.CaptureAsync(
+                root,
+                hung.Id,
+                true,
+                "node_hung",
+                "Fixture hang.",
+                TimeSpan.FromSeconds(15)
+            );
+            Assert.Contains("Stacks: from createdump. Minidump: hang.dmp.", Evidence);
+            Assert.True(new FileInfo(Path.Combine(root, "hang.dmp")).Length > 0);
+        }
+        finally
+        {
+            if (!hung.HasExited)
+                hung.Kill();
+            await hung.WaitForExitAsync();
+        }
     }
 
     public void Dispose() => Directory.Delete(root, true);

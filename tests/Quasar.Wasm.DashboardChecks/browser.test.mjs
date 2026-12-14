@@ -180,13 +180,20 @@ for (const browserType of [chromium, firefox].filter(type => selected.includes(t
             assert.equal(await page.evaluate(() => window.fixtureGeneration), generation);
             assert.equal(snapshots.length, beforeNavigation, "Warm navigation must reuse the initial access snapshot");
             assert.deepEqual(permissionRequests, [], "Navigation and page controls must not request permissions");
-            // A worker event refreshes the current page even when the operator stays on it.
+            // The access watcher calls location.reload() once per permission change.
+            let reloads = 0;
+            page.on("framenavigated", frame => { if (frame === page.mainFrame()) reloads++; });
             assert.ok((await context.request.post(base + "fixture/page-permissions/false")).ok());
             await page.getByText("You do not have permission to view this page.").waitFor();
             assert.equal(await input.count(), 0);
+            assert.equal(reloads, 1, "Revoking access must reload the dashboard once");
+            assert.ok(snapshots.length > beforeNavigation, "Revoking access must refresh the snapshot");
+            const beforeRestore = snapshots.length;
             assert.ok((await context.request.post(base + "fixture/page-permissions/true")).ok());
             await input.waitFor();
-            assert.equal(snapshots.length, beforeNavigation + 2);
+            assert.equal(reloads, 2, "Restoring access must reload the dashboard once");
+            assert.ok(snapshots.length > beforeRestore, "Restoring access must refresh the snapshot");
+            assert.ok(snapshots.length <= beforeNavigation + 3, "At most one extra snapshot across both changes");
             const loggedOut = page.waitForResponse(r => r.request().isNavigationRequest() && r.status() === 401);
             assert.ok((await context.request.post(base + "fixture/logout")).ok());
             await loggedOut;

@@ -5,6 +5,8 @@ export async function checkFleet(browser, base) {
     const context = await browser.newContext({ignoreHTTPSErrors: true});
     try {
         const page = await context.newPage();
+        // Use the dashboard fallback fonts so a Google Fonts outage cannot fail the route checks.
+        await page.route("https://fonts.googleapis.com/**", route => route.fulfill({ contentType: "text/css", body: "" }));
         const errors = [], circuits = [];
         page.on("pageerror", error => errors.push(error.message));
         page.on("console", message => {
