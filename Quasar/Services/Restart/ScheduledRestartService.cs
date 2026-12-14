@@ -24,6 +24,9 @@ public sealed class ScheduledRestartService : BackgroundService
 
     internal static readonly TimeSpan RetryInterval = TimeSpan.FromSeconds(5);
 
+    /// <summary>How long past its timeout a restart backup job may take to report its cancel.</summary>
+    internal static readonly TimeSpan BackupTimeoutGrace = TimeSpan.FromMinutes(1);
+
     /// <summary>The stop time the messages assume until a stop has been measured.</summary>
     internal const int DefaultExpectedStopSeconds = 60;
 
@@ -568,12 +571,37 @@ public sealed class ScheduledRestartService : BackgroundService
             run.Message = "Backing up the stopped cluster.";
             run.BackupStartedUtc = now;
             Save(entry, run);
-            target.BeginBackup(run.BackupId.Value, rule.RetentionCount);
+            target.BeginBackup(
+                run.BackupId.Value,
+                rule.RetentionCount,
+                TimeSpan.FromMinutes(entry.Schedule.BackupTimeoutMinutes)
+            );
             return;
         }
         if (run.BackupId is { } snapshot && run.BackupSucceeded is null)
         {
-            if (target.BackupStatus(snapshot) is not { } succeeded)
+            bool succeeded;
+            if (target.BackupStatus(snapshot) is { } status)
+                succeeded = status;
+            // The job cancels itself at the timeout. Raise the alert even if the copy ignores the cancel;
+            // the start still waits until the job lets go of the cluster.
+            else if (
+                run.BackupStartedUtc is { } began
+                && now
+                    >= began
+                        + TimeSpan.FromMinutes(entry.Schedule.BackupTimeoutMinutes)
+                        + BackupTimeoutGrace
+            )
+            {
+                succeeded = false;
+                _logger.LogError(
+                    "Restart backup {Snapshot} of {Cluster} is still running after {Minutes} minutes.",
+                    snapshot,
+                    entry.UniqueName,
+                    entry.Schedule.BackupTimeoutMinutes
+                );
+            }
+            else
                 return;
             run.BackupSucceeded = succeeded;
             if (succeeded)

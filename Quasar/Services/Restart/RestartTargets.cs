@@ -42,7 +42,7 @@ internal interface IRestartTarget
     Task<string?> StartAsync(Guid? updateId, CancellationToken token);
 
     QuasarBackupRuleSettings BackupRule { get; }
-    void BeginBackup(Guid id, int retention);
+    void BeginBackup(Guid id, int retention, TimeSpan timeout);
     bool? BackupStatus(Guid id);
 
     bool UpdateQueued { get; }
@@ -200,24 +200,37 @@ internal sealed class RestartTargets(IServiceProvider services) : IRestartTarget
         public QuasarBackupRuleSettings BackupRule =>
             services.GetRequiredService<Backup.QuasarBackupSettingsService>().GetSettings().Server;
 
-        public void BeginBackup(Guid id, int retention) =>
+        public void BeginBackup(Guid id, int retention, TimeSpan timeout) =>
             Jobs.Start(
                 uniqueName,
                 "restart-backup",
                 async (scope, progress, stopping) =>
                 {
                     var backups = scope.GetRequiredService<ClusterBackupService>();
-                    var result = await backups.CaptureAsync(
-                        uniqueName,
-                        new(id, Automatic: true),
-                        BackupKey(id),
-                        Actor,
-                        stopping,
-                        progress
-                    );
+                    // A stalled copy, such as from a Host that dropped off the network, must not keep the cluster down.
+                    using var limit = CancellationTokenSource.CreateLinkedTokenSource(stopping);
+                    limit.CancelAfter(timeout);
+                    bool TimedOut() => limit.IsCancellationRequested && !stopping.IsCancellationRequested;
+                    var late = $"Restart backup did not finish in {timeout.TotalMinutes:0.#} minutes.";
+                    ClusterOperation result;
+                    try
+                    {
+                        result = await backups.CaptureAsync(
+                            uniqueName,
+                            new(id, Automatic: true),
+                            BackupKey(id),
+                            Actor,
+                            limit.Token,
+                            progress
+                        );
+                    }
+                    catch (OperationCanceledException) when (TimedOut())
+                    {
+                        throw new TimeoutException(late);
+                    }
                     if (result.State != ClusterOperationState.Succeeded)
                         throw new InvalidOperationException(
-                            result.Error?.Message ?? "Restart backup failed."
+                            TimedOut() ? late : result.Error?.Message ?? "Restart backup failed."
                         );
                     backups.Prune(uniqueName, retention);
                     return null;

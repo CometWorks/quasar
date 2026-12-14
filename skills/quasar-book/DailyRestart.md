@@ -13,6 +13,7 @@ It is for clusters only. A standalone server already has two ways: Essentials' s
 | **Restart every day** | Turns the schedule on or off. Turning it off during the reminders calls the restart off and tells the players. Turning it off while the cluster is stopped and waiting leaves it stopped; start it yourself. |
 | **Update the cluster, mods and plugins during restart** | On by default, including for existing daily schedules. Turn it off to skip automatic checks. An update explicitly queued for restart still applies. Saving an enabled schedule with updates on also needs configuration editing permission. |
 | **Back up during restart** | Off by default. Schedules automatic backups after a clean stop. Requires the **Servers** backup rule and configuration editing permission. See [Restart backups](#restart-backups). |
+| **Restart backup timeout** | 60 minutes by default, 1 to 1440. A restart backup still running then is cancelled and counts as failed. Set it well above the measured backup time. |
 | **Stop at** | Time of day the stop starts, in the time zone below. |
 | **Time zone (IANA)** | Such as `Europe/Stockholm`. Daylight saving time is handled: 03:55 stays 03:55 local in summer and winter. Blank uses the Quasar machine's time zone. A time that doesn't exist on the day the clocks go forward moves an hour later. |
 | **Start no earlier than** | The start waits until this time of day, the first one at or after the stop. Blank lets the cluster start as soon as maintenance and any network checks finish. |
@@ -46,7 +47,7 @@ Turn on **Back up during restart** in the cluster settings and enable the **Serv
 
 After a clean stop, Quasar waits until **Start no earlier than** before it begins checking the network. All targets must answer for the full stability interval. Quasar checks again at the end of the interval. A failed check, a change to the targets or a Quasar restart resets the interval. If a target stays down, the cluster stays stopped.
 
-Quasar then copies every Host at full speed and verifies the backup before checking for updates. An update reuses the same backup for recovery. If the backup fails or Quasar loses the job, it skips updates, keeps any queued deployment and continues startup once the network is stable. A critical notification stays visible until the next successful restart backup. Check **Maintenance** and the Quasar log for details.
+Quasar then copies every Host at full speed and verifies the backup before checking for updates. An update reuses the same backup for recovery. If the backup fails, runs past **Restart backup timeout** or Quasar loses the job, it skips updates, keeps any queued deployment and continues startup once the network is stable. A critical notification stays visible until the next successful restart backup. Check **Maintenance** and the Quasar log for details. A timed-out copy is cancelled; if it ignores the cancel, the alert still appears one minute later, and the start waits until the copy lets go of the cluster.
 
 ## Automatic updates
 
@@ -76,7 +77,7 @@ Three SDK operations, which the card uses too. A `kind` of `Server` is refused w
 |---|---|---|
 | `restart.schedule.get` | `{ "kind": "Cluster", "uniqueName": ... }` | The schedule, next stop, expected back, expected startup and stop seconds, how many starts were measured, the run in progress and the last result. |
 | `restart.schedule.list` | `{}` | The same for every cluster that has a schedule. |
-| `restart.schedule.save` | `{ "kind", "uniqueName", "schedule": { ... } }` | Saves the whole schedule. Times are `"HH:mm:ss"`. Saving needs `ClusterManage`. The `schedule.autoUpdate` field defaults to `true` and `schedule.backupBeforeStart` to `false`. Saving an enabled schedule with either option on also needs `CanEditConfigs`. |
+| `restart.schedule.save` | `{ "kind", "uniqueName", "schedule": { ... } }` | Saves the whole schedule. Times are `"HH:mm:ss"`. Saving needs `ClusterManage`. The `schedule.autoUpdate` field defaults to `true`, `schedule.backupBeforeStart` to `false` and `schedule.backupTimeoutMinutes` to `60`. Saving an enabled schedule with either option on also needs `CanEditConfigs`. |
 
 From a script on the Quasar machine (loopback needs no login), get a session and its antiforgery header first:
 

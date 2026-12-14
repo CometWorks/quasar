@@ -146,6 +146,37 @@ public sealed class ScheduledRestartTests : IDisposable
     }
 
     [Fact]
+    public async Task AHungRestartBackupAlertsAtItsTimeoutAndStartsOnceTheJobLetsGo()
+    {
+        var schedule = Octahedron();
+        schedule.TimeOfDay = new(3, 57);
+        schedule.EarliestStart = new(4, 1);
+        schedule.BackupBeforeStart = true;
+        schedule.BackupTimeoutMinutes = 2;
+        var (store, service) = Create(schedule);
+        _target.UpdateQueued = true;
+        // The job never reports; it holds the cluster until 03:07Z, when the cancel lands.
+        await RunAsync(
+            service,
+            Utc(2, 52),
+            Utc(3, 10),
+            now =>
+            {
+                Lifecycle(now);
+                _target.Busy = _target.Backups.Count > 0 && now < Utc(3, 7) ? "copying" : null;
+            }
+        );
+        var (at, _) = Assert.Single(_target.Backups);
+        Assert.Equal(Utc(3, 1, 30), at);
+        Assert.Equal(TimeSpan.FromMinutes(2), _target.BackupTimeout);
+        Assert.Empty(_target.Updates);
+        Assert.Equal([Utc(3, 7)], _target.Starts);
+        var entry = Assert.Single(store.GetAll());
+        Assert.Equal(Utc(3, 4, 30), entry.BackupFailedAtUtc);
+        Assert.Contains("Backup failed", entry.LastResult!.Message);
+    }
+
+    [Fact]
     public async Task BackupDoesNotCountNetworkTimeBeforeTheWindowOrRequireAnUpdate()
     {
         var schedule = Octahedron();
@@ -738,6 +769,7 @@ public sealed class ScheduledRestartTests : IDisposable
         Assert.NotNull(new RestartSchedule { ReminderMinutes = [0] }.Validate());
         Assert.NotNull(new RestartSchedule { ShutdownTemplate = " " }.Validate());
         Assert.NotNull(new RestartSchedule { NetworkStableSeconds = -1 }.Validate());
+        Assert.NotNull(new RestartSchedule { BackupTimeoutMinutes = 0 }.Validate());
         Assert.Equal(
             [10.0, 2, 1],
             new RestartSchedule { ReminderMinutes = [1, 10, 2, 10] }
@@ -871,9 +903,14 @@ public sealed class ScheduledRestartTests : IDisposable
 
         public QuasarBackupRuleSettings BackupRule { get; } = new() { Enabled = true };
         public List<(DateTimeOffset At, Guid Id)> Backups { get; } = [];
+        public TimeSpan BackupTimeout { get; private set; }
         public bool? Stored { get; set; }
 
-        public void BeginBackup(Guid id, int retention) => Backups.Add((Now, id));
+        public void BeginBackup(Guid id, int retention, TimeSpan timeout)
+        {
+            Backups.Add((Now, id));
+            BackupTimeout = timeout;
+        }
 
         public bool? BackupStatus(Guid id) => Stored;
 

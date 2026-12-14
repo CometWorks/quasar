@@ -95,6 +95,7 @@
                 </div>
                 <div class="quasar-col-12 quasar-col-sm-6 quasar-col-md-3">
                     <QuasarNumberField T="int" Min="0" Max="3600" @bind-Value="_draft.NetworkStableSeconds" Label="Network up for (seconds)" Disabled="@(!CanManage)" />
+                    <QuasarNumberField T="int" Min="1" Max="1440" @bind-Value="_draft.BackupTimeoutMinutes" Label="Restart backup timeout (minutes)" Disabled="@(!CanManage || !_draft.BackupBeforeStart)" />
                 </div>
                 <div class="quasar-col-12 quasar-col-sm-6 quasar-col-md-3">
                     <QuasarNumberField T="int" Min="0" Max="86400" @bind-Value="_draft.ExpectedStartupSeconds" Label="Assumed startup (seconds)" Disabled="@(!CanManage)"

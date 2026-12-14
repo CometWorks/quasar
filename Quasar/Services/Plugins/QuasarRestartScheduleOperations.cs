@@ -114,7 +114,7 @@ public static class QuasarRestartScheduleOperations
             {
                 Reversal = QuasarReversal.NothingToReverse,
                 Description =
-                    "Saves the daily restart schedule of a cluster (standalone servers are refused): on/off, autoUpdate (default true), backupBeforeStart (default false). Both require configuration editing when enabled. Other settings include stop time and IANA time zone, reminder minutes, message templates ({in}, {back}, {backIn}), earliest start time, network check targets (gateway, host, host:port) and the startup time to assume before one is measured. A run in progress picks up the change; turning the schedule off calls it off.",
+                    "Saves the daily restart schedule of a cluster (standalone servers are refused): on/off, autoUpdate (default true), backupBeforeStart (default false) with backupTimeoutMinutes (default 60, then the backup counts as failed). Both options require configuration editing when enabled. Other settings include stop time and IANA time zone, reminder minutes, message templates ({in}, {back}, {backIn}), earliest start time, network check targets (gateway, host, host:port) and the startup time to assume before one is measured. A run in progress picks up the change; turning the schedule off calls it off.",
             }
         );
     }

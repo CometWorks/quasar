@@ -392,7 +392,7 @@ public sealed class ClusterDeploymentTests : IDisposable
         await using var provider = services.AddSingleton(backups).BuildServiceProvider();
         var target = new RestartTargets(provider).Resolve("demo");
         var id = Guid.NewGuid();
-        target.BeginBackup(id, 7);
+        target.BeginBackup(id, 7, TimeSpan.FromMinutes(60));
         await RunningServer.WaitUntilAsync(() => target.BackupStatus(id) is not null);
         Assert.False(target.BackupStatus(id));
         Assert.False(new RestartTargets(reloaded).Resolve("demo").BackupStatus(id));
@@ -410,6 +410,52 @@ public sealed class ClusterDeploymentTests : IDisposable
         );
         await backups.CaptureDueAsync(rules, default);
         Assert.True(Assert.Single(backups.List("demo")).Online);
+    }
+
+    [Fact]
+    public async Task AStalledRestartBackupFailsAtItsTimeout()
+    {
+        using var catalog = Catalog();
+        var handler = new Handler(credential);
+        await Service(catalog, handler)
+            .ActivateAsync("demo", Request(), "initial", "test", default);
+        var cluster = catalog.GetCluster("demo")!;
+        await catalog.RecordShutdownProofAsync(
+            cluster,
+            new(
+                cluster.GetLifecycleId(),
+                DateTimeOffset.UtcNow,
+                new GatewayStopFence(123, DateTimeOffset.UtcNow)
+            ),
+            default
+        );
+        handler.StallCaptures = true;
+        var operations = new ClusterOperationStore(Path.Combine(root, "operations"));
+        var backups = new ClusterBackupService(
+            catalog,
+            new ClusterHostClient(new HttpClient(handler)),
+            operations,
+            null!,
+            new WebServiceOptions { BackupDirectory = Path.Combine(root, "backups") },
+            null!,
+            new ClusterGatewayClient(new HttpClient(new OnlineGatewayHandler(handler)))
+        );
+        await using var provider = new ServiceCollection()
+            .AddLogging()
+            .AddSingleton<IHostApplicationLifetime, StopLifetime>()
+            .AddSingleton<ClusterMaintenanceJobs>()
+            .AddSingleton(operations)
+            .AddSingleton(backups)
+            .BuildServiceProvider();
+        var target = new RestartTargets(provider).Resolve("demo");
+        var id = Guid.NewGuid();
+        target.BeginBackup(id, 7, TimeSpan.FromMilliseconds(500));
+        await RunningServer.WaitUntilAsync(() => target.BackupStatus(id) is not null);
+        Assert.False(target.BackupStatus(id));
+        Assert.Contains("did not finish", provider.GetRequiredService<ClusterMaintenanceJobs>().Get("demo")!.Message);
+        Assert.NotEmpty(handler.Captures);
+        Assert.Null(target.Busy);
+        Assert.Empty(backups.List("demo"));
     }
 
     [Fact]
@@ -1205,7 +1251,7 @@ public sealed class ClusterDeploymentTests : IDisposable
                     .AddSingleton(operations)
                     .BuildServiceProvider();
                 var target = new RestartTargets(services).Resolve("demo");
-                target.BeginBackup(id, 7);
+                target.BeginBackup(id, 7, TimeSpan.FromMinutes(60));
                 await RunningServer.WaitUntilAsync(() => target.BackupStatus(id) is not null);
                 Assert.True(target.BackupStatus(id));
                 Assert.True(Assert.Single(backups.List("demo")).Automatic);
@@ -2473,6 +2519,8 @@ public sealed class ClusterDeploymentTests : IDisposable
         private readonly Dictionary<string, string> active = [];
         internal readonly List<string> Applied = [];
         internal int FailCaptures;
+        /// <summary>Capture requests never answer until cancelled, as from a Host that dropped off the network.</summary>
+        internal bool StallCaptures;
         internal bool FailReleases;
         internal Func<CancellationToken, Task>? ReleaseObserved;
         internal Action<string>? CaptureObserved;
@@ -2560,6 +2608,7 @@ public sealed class ClusterDeploymentTests : IDisposable
                     Captures.Add((host, capture));
                     CaptureObserved?.Invoke(host);
                     if (FailCaptures > 0 && FailCaptures-- > 0) throw new HttpRequestException("disk full");
+                    if (StallCaptures) await Task.Delay(Timeout.Infinite, token);
                     Assert.Equal(capture.Online, request.RequestUri.Query == "?online=true");
                     data = new HostSnapshot("demo", host, capture.SnapshotId, SnapshotRevision, capture.ExpectedBundleManifestSha256,
                         Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(archive)), archive.Length);

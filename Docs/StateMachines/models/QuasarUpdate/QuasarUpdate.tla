@@ -283,6 +283,8 @@ SchedCapture ==
     /\ run' = "capturing"
     /\ UNCHANGED <<recent, core, cl, mid, holdOut, missed, owed, lateStop, cnt>>
 
+\* The capture ends: verified, failed, lost or cancelled at BackupTimeoutMinutes. The timeout is what
+\* makes the weak fairness on this action hold for a copy that stalls on an unreachable Host.
 SchedCaptured ==
     /\ qUp /\ run = "capturing"
     /\ run' \in {"waiting", "alert"}
