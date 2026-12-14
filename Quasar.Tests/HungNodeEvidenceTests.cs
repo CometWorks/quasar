@@ -89,8 +89,9 @@ public sealed class HungNodeEvidenceTests : IDisposable
         using var hung = Process.Start(start)!;
         try
         {
-            await RunningServer.WaitUntilAsync(() =>
-                Directory.EnumerateFiles(root, $"dotnet-diagnostic-{hung.Id}-*-socket").Any()
+            await RunningServer.WaitUntilAsync(
+                () => Directory.EnumerateFiles(root, $"dotnet-diagnostic-{hung.Id}-*-socket").Any(),
+                $"Timed out waiting for the diagnostics socket of Host process {hung.Id} in {root}."
             );
             await HostApp.HungNodeEvidence.CaptureAsync(
                 root,

@@ -146,12 +146,15 @@ internal sealed record RunningServer(
         await WaitUntilAsync(() => Get("Process") is null);
     }
 
-    public static async Task WaitUntilAsync(Func<bool> condition)
+    public static async Task WaitUntilAsync(
+        Func<bool> condition,
+        string timeoutMessage = "Timed out waiting for the supervisor."
+    )
     {
         var deadline = DateTime.UtcNow.AddSeconds(10);
         while (!condition())
         {
-            Assert.True(DateTime.UtcNow < deadline, "Timed out waiting for the supervisor.");
+            Assert.True(DateTime.UtcNow < deadline, timeoutMessage);
             await Task.Delay(20);
         }
     }
