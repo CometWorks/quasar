@@ -186,6 +186,12 @@ Expand **Analytics profiles** to see one row per selected standalone server or c
 
 Changing the mode needs `CanControlServers`. Quasar saves it in the server's `server.json` and applies it to a connected agent right away, without a restart. Servers without their own setting use `Quasar:AgentProfilerMode` or `QUASAR_AGENT_PROFILER_MODE`. Use Simple or Off if a game update breaks the deep profiler. **Show simple profiler charts** and **Show extensive charts** add the matching panels.
 
+**Physics ms** shows main-thread time per frame in `MyPhysics.Simulate`. It includes the Havok step. The profiler lists `StepWorldsInternal` separately in `TopPhysics` so you can see how much of that time went to stepping the worlds. If Quasar cannot hook `Simulate`, the chart uses the step alone.
+
+**Other ms** estimates the main-thread time left in a frame after physics, scripts, networking, replication and parallel waits. It uses Update when the frame timer is missing. Update and session components can include the same work, so Quasar does not subtract them again.
+
+The server tick includes `SendUpdate`, and the packet reader includes its event handlers. **Other ms** counts each of those intervals once. **Network ms** still reports inclusive timings, so it counts those nested calls twice. Scripts and Network can also include worker time. Adding the charts together will not give an exact frame total.
+
 ## Players
 
 **Players** (`/players`, heading **Known players**) lists live and historical players Quasar has observed on standalone servers and clusters, with server, Steam ID, available client metadata, status and last seen time. Each cluster appears as one server, with one entry per player even after moving between nodes. Registry clients determine cluster presence; Quasar collects them every five seconds in the background, without an open browser. Saved history remains after players disconnect, the Gateway becomes unavailable or Quasar restarts, subject to retention and cleanup. Cluster access restrictions still apply. Plugins and their AI agents read a cluster's online players with the `cluster.players` operation, since `players.list` covers standalone servers only. They moderate cluster players with `cluster.players.kick`, `cluster.players.ban`, `cluster.players.unban`, `cluster.players.kick-cooldown.clear` and `cluster.players.promotion.set`, which make the same checks as the cluster row menu below. An admin can undo a ban, unban or role change from the audit log while the Gateway still reports what the action left.
@@ -506,6 +512,8 @@ collisions, limits and the required Magnetar version.
 - `Quasar/wwwroot/quasar-ui.css`
 - `Quasar/Services/EntityPresentation.cs`
 - `Quasar/Services/EntityService.cs`
+- `Quasar.Agent/AgentProfiler.cs`
+- `Quasar.Agent/AgentProfilerPatches.cs`
 - `Quasar.Agent/EntityInspector.cs`
 - `Magnetar.Protocol/Model/EntitySummary.cs`
 - `Quasar.Client/Administration/NotificationPage.razor`

@@ -22,7 +22,8 @@ namespace Quasar.Agent
 
         private static readonly object Sync = new object();
         private static readonly object CallSitesSync = new object();
-        private static readonly ConcurrentDictionary<ProfilerKey, Accumulator> Accumulators = new ConcurrentDictionary<ProfilerKey, Accumulator>();
+        private static readonly ConcurrentDictionary<ProfilerKey, Accumulator> Accumulators =
+            new ConcurrentDictionary<ProfilerKey, Accumulator>();
         private static CallSite[] _callSites = new CallSite[128];
         private static int _nextCallSiteId;
         private static DateTime _windowStartUtc = DateTime.MinValue;
@@ -31,6 +32,7 @@ namespace Quasar.Agent
         private static volatile bool _enabled = true;
         private static AgentProfilerMode _mode = AgentProfilerMode.SafeContinuous;
         private static int _gameThreadId;
+        private static NetworkTime _network;
         private static ProfilerSnapshot _latestSnapshot;
 
         public static bool Enabled => _enabled;
@@ -86,41 +88,35 @@ namespace Quasar.Agent
                 PublishSnapshot(now);
         }
 
-        public static long Begin()
+        public static (long StartTick, long NetworkTicks) Begin()
         {
-            return _enabled ? Stopwatch.GetTimestamp() : 0L;
+            return _enabled ? (Stopwatch.GetTimestamp(), _network.CoveredTicks) : default;
         }
 
-        public static void End(long startTick, int callSiteId, object instance)
+        public static void End(
+            (long StartTick, long NetworkTicks) timer,
+            int callSiteId,
+            object instance
+        )
         {
-            if (startTick <= 0 || !_enabled)
+            if (timer.StartTick <= 0 || !_enabled)
                 return;
 
-            var elapsed = Stopwatch.GetTimestamp() - startTick;
+            var elapsed = Stopwatch.GetTimestamp() - timer.StartTick;
             if (elapsed <= 0)
                 return;
 
-            AddElapsed(GetCallSite(callSiteId), instance, elapsed);
+            AddElapsed(GetCallSite(callSiteId), instance, elapsed, timer.NetworkTicks);
         }
 
         public static AgentProfilerToken BeginCallSite(object instance, int callSiteId)
         {
-            if (!_enabled)
-                return default(AgentProfilerToken);
-
-            return new AgentProfilerToken(callSiteId, instance, Stopwatch.GetTimestamp());
+            return new AgentProfilerToken(callSiteId, instance, Begin());
         }
 
         public static void EndCallSite(AgentProfilerToken token)
         {
-            if (token.StartTick <= 0 || !_enabled)
-                return;
-
-            var elapsed = Stopwatch.GetTimestamp() - token.StartTick;
-            if (elapsed <= 0)
-                return;
-
-            AddElapsed(GetCallSite(token.CallSiteId), token.Instance, elapsed);
+            End(token.Timer, token.CallSiteId, token.Instance);
         }
 
         public static int RegisterCallSite(string category, MethodBase method)
@@ -138,7 +134,11 @@ namespace Quasar.Agent
             return _latestSnapshot;
         }
 
-        private static int RegisterCallSite(ProfilerCategoryId category, string methodName, MethodBase method)
+        private static int RegisterCallSite(
+            ProfilerCategoryId category,
+            string methodName,
+            MethodBase method
+        )
         {
             if (string.IsNullOrWhiteSpace(methodName))
                 methodName = "<unknown>";
@@ -163,41 +163,99 @@ namespace Quasar.Agent
             return CallSite.Unknown;
         }
 
-        private static void AddElapsed(CallSite callSite, object instance, long elapsedTicks)
+        private static void AddElapsed(
+            CallSite callSite,
+            object instance,
+            long elapsedTicks,
+            long networkAtStart
+        )
         {
             var mainThread = Thread.CurrentThread.ManagedThreadId == _gameThreadId;
+            if (mainThread)
+                _network.Record(callSite.Category, networkAtStart, elapsedTicks);
             switch (callSite.Category)
             {
                 case ProfilerCategoryId.Script:
-                    AddToAccumulator(MakeScriptKey(callSite, instance), callSite, instance, elapsedTicks, mainThread);
+                    AddToAccumulator(
+                        MakeScriptKey(callSite, instance),
+                        callSite,
+                        instance,
+                        elapsedTicks,
+                        mainThread
+                    );
                     return;
 
                 case ProfilerCategoryId.Entity:
-                    AddToAccumulator(MakeTypeKey(ProfilerCategoryId.Entity, instance), callSite, instance, elapsedTicks, mainThread);
+                    AddToAccumulator(
+                        MakeTypeKey(ProfilerCategoryId.Entity, instance),
+                        callSite,
+                        instance,
+                        elapsedTicks,
+                        mainThread
+                    );
                     if (TryGetGrid(instance, out var grid))
-                        AddToAccumulator(MakeEntityKey(ProfilerCategoryId.Grid, grid.EntityId), CallSite.GridProjection, grid, elapsedTicks, mainThread);
+                        AddToAccumulator(
+                            MakeEntityKey(ProfilerCategoryId.Grid, grid.EntityId),
+                            CallSite.GridProjection,
+                            grid,
+                            elapsedTicks,
+                            mainThread
+                        );
                     return;
 
                 case ProfilerCategoryId.Grid:
                     if (TryGetGrid(instance, out var directGrid))
-                        AddToAccumulator(MakeEntityKey(ProfilerCategoryId.Grid, directGrid.EntityId), CallSite.GridProjection, directGrid, elapsedTicks, mainThread);
+                        AddToAccumulator(
+                            MakeEntityKey(ProfilerCategoryId.Grid, directGrid.EntityId),
+                            CallSite.GridProjection,
+                            directGrid,
+                            elapsedTicks,
+                            mainThread
+                        );
                     else
-                        AddToAccumulator(MakeTypeKey(ProfilerCategoryId.Entity, instance), callSite, instance, elapsedTicks, mainThread);
+                        AddToAccumulator(
+                            MakeTypeKey(ProfilerCategoryId.Entity, instance),
+                            callSite,
+                            instance,
+                            elapsedTicks,
+                            mainThread
+                        );
                     return;
 
                 case ProfilerCategoryId.Session:
-                    AddToAccumulator(MakeTypeKey(ProfilerCategoryId.Session, instance), callSite, instance, elapsedTicks, mainThread);
+                    AddToAccumulator(
+                        MakeTypeKey(ProfilerCategoryId.Session, instance),
+                        callSite,
+                        instance,
+                        elapsedTicks,
+                        mainThread
+                    );
                     return;
 
                 default:
-                    AddToAccumulator(MakeMethodKey(callSite.Category, callSite.Id), callSite, instance, elapsedTicks, mainThread);
+                    AddToAccumulator(
+                        MakeMethodKey(callSite.Category, callSite.Id),
+                        callSite,
+                        instance,
+                        elapsedTicks,
+                        mainThread
+                    );
                     return;
             }
         }
 
-        private static void AddToAccumulator(ProfilerKey key, CallSite callSite, object instance, long elapsedTicks, bool mainThread)
+        private static void AddToAccumulator(
+            ProfilerKey key,
+            CallSite callSite,
+            object instance,
+            long elapsedTicks,
+            bool mainThread
+        )
         {
-            var accumulator = Accumulators.GetOrAdd(key, _ => new Accumulator(key, callSite, instance));
+            var accumulator = Accumulators.GetOrAdd(
+                key,
+                _ => new Accumulator(key, callSite, instance)
+            );
             accumulator.Add(elapsedTicks, mainThread, instance);
         }
 
@@ -206,7 +264,14 @@ namespace Quasar.Agent
             lock (Sync)
             {
                 var endFrame = MySandboxGame.Static?.SimulationFrameCounter ?? _windowStartFrame;
-                var frameCount = (int)Math.Max(1, Math.Min(int.MaxValue, endFrame >= _windowStartFrame ? endFrame - _windowStartFrame : 0));
+                var frameCount = (int)
+                    Math.Max(
+                        1,
+                        Math.Min(
+                            int.MaxValue,
+                            endFrame >= _windowStartFrame ? endFrame - _windowStartFrame : 0
+                        )
+                    );
                 var entries = Accumulators
                     .Select(pair => pair.Value.ToSnapshotAndReset(frameCount))
                     .Where(entry => entry != null && IsUsable(entry))
@@ -217,17 +282,26 @@ namespace Quasar.Agent
                 _latestSnapshot = new ProfilerSnapshot
                 {
                     CapturedAtUtc = DateTimeOffset.UtcNow,
-                    WindowSeconds = Math.Max(1, (int)Math.Round((nowUtc - _windowStartUtc).TotalSeconds)),
+                    WindowSeconds = Math.Max(
+                        1,
+                        (int)Math.Round((nowUtc - _windowStartUtc).TotalSeconds)
+                    ),
                     StartFrame = _windowStartFrame,
                     EndFrame = endFrame,
                     FrameCount = frameCount,
-                    GameLoop = BuildBreakdown(entries, frameCount),
+                    GameLoop = BuildBreakdown(entries, frameCount, _network.TakeNestedTicks()),
                     TopGrids = Top(entries, "grid"),
                     TopScripts = Top(entries, "script"),
                     TopEntityTypes = Top(entries, "entity"),
                     TopMethods = TopSystems(entries),
-                    TopPhysics = TopAny(entries, "physics", "physicsDetail"),
-                    TopNetworkEvents = TopAny(entries, "network", "networkEvent", "replication", "session"),
+                    TopPhysics = TopPhysics(entries),
+                    TopNetworkEvents = TopAny(
+                        entries,
+                        "network",
+                        "networkEvent",
+                        "replication",
+                        "session"
+                    ),
                 };
 
                 _windowStartUtc = nowUtc;
@@ -245,48 +319,104 @@ namespace Quasar.Agent
             }
         }
 
-        private static ProfilerTimingBreakdown BuildBreakdown(IEnumerable<ProfilerEntrySnapshot> entries, int frameCount)
+        internal static List<ProfilerEntrySnapshot> TopPhysics(
+            IEnumerable<ProfilerEntrySnapshot> entries
+        ) => TopAny(entries, "physics", "physicsDetail");
+
+        internal struct NetworkTime
+        {
+            public long CoveredTicks { get; private set; }
+            private long _nestedTicks;
+
+            public void Record(ProfilerCategoryId category, long coveredAtStart, long elapsed)
+            {
+                if (
+                    category
+                    is not (
+                        ProfilerCategoryId.Network
+                        or ProfilerCategoryId.NetworkEvent
+                        or ProfilerCategoryId.Replication
+                    )
+                )
+                    return;
+
+                // Children finish first. Tick includes SendUpdate, and Process includes its handlers.
+                // Replace their coverage with the parent's while retaining all per-method timings.
+                _nestedTicks += CoveredTicks - coveredAtStart;
+                CoveredTicks = coveredAtStart + elapsed;
+            }
+
+            public long TakeNestedTicks()
+            {
+                var nested = _nestedTicks;
+                _nestedTicks = 0;
+                return nested;
+            }
+        }
+
+        internal static ProfilerTimingBreakdown BuildBreakdown(
+            IEnumerable<ProfilerEntrySnapshot> entries,
+            int frameCount,
+            long nestedNetworkTicks = 0
+        )
         {
             var byCategory = entries
                 .GroupBy(entry => entry.Category, StringComparer.OrdinalIgnoreCase)
-                .ToDictionary(group => group.Key, group => group.Sum(entry => entry.TotalMs), StringComparer.OrdinalIgnoreCase);
+                .ToDictionary(
+                    group => group.Key,
+                    group =>
+                        (
+                            Main: group.Sum(entry => entry.MainThreadMs) / frameCount,
+                            Total: group.Sum(entry => entry.TotalMs) / frameCount
+                        ),
+                    StringComparer.OrdinalIgnoreCase
+                );
 
-            double PerFrame(string key) => byCategory.TryGetValue(key, out var ms) ? ms / frameCount : 0d;
+            double Main(string key) => byCategory.TryGetValue(key, out var ms) ? ms.Main : 0d;
+            double Total(string key) => byCategory.TryGetValue(key, out var ms) ? ms.Total : 0d;
 
-            var frame = PerFrame("frame");
-            var network = PerFrame("network") + PerFrame("networkEvent");
-            var known = PerFrame("update")
-                        + network
-                        + PerFrame("replication")
-                        + PerFrame("session")
-                        + PerFrame("script")
-                        + PerFrame("physics")
-                        + PerFrame("parallelWait");
+            var frame = Main("frame");
+            var update = Main("update");
+            // Update and session components wrap the work below. Worker time can overlap it.
+            var network =
+                Main("network")
+                + Main("networkEvent")
+                + Main("replication")
+                - TicksToMs(nestedNetworkTicks) / frameCount;
+            var known = network + Main("script") + Main("physics") + Main("parallelWait");
 
             return new ProfilerTimingBreakdown
             {
                 FrameMs = frame,
-                UpdateMs = PerFrame("update"),
-                NetworkMs = network,
-                ReplicationMs = PerFrame("replication"),
-                SessionComponentsMs = PerFrame("session"),
-                ScriptsMs = PerFrame("script"),
-                PhysicsMs = PerFrame("physics"),
-                ParallelWaitMs = PerFrame("parallelWait"),
-                OtherMs = Math.Max(0d, frame - known),
+                UpdateMs = update,
+                NetworkMs = Total("network") + Total("networkEvent"),
+                ReplicationMs = Total("replication"),
+                SessionComponentsMs = Total("session"),
+                ScriptsMs = Total("script"),
+                PhysicsMs = Main("physics"),
+                ParallelWaitMs = Total("parallelWait"),
+                OtherMs = Math.Max(0d, (frame > 0 ? frame : update) - known),
             };
         }
 
-        private static List<ProfilerEntrySnapshot> Top(IEnumerable<ProfilerEntrySnapshot> entries, string category)
+        private static List<ProfilerEntrySnapshot> Top(
+            IEnumerable<ProfilerEntrySnapshot> entries,
+            string category
+        )
         {
             return entries
-                .Where(entry => string.Equals(entry.Category, category, StringComparison.OrdinalIgnoreCase))
+                .Where(entry =>
+                    string.Equals(entry.Category, category, StringComparison.OrdinalIgnoreCase)
+                )
                 .OrderByDescending(entry => entry.TotalMs)
                 .Take(TopLimit)
                 .ToList();
         }
 
-        private static List<ProfilerEntrySnapshot> TopAny(IEnumerable<ProfilerEntrySnapshot> entries, params string[] categories)
+        private static List<ProfilerEntrySnapshot> TopAny(
+            IEnumerable<ProfilerEntrySnapshot> entries,
+            params string[] categories
+        )
         {
             var categorySet = new HashSet<string>(categories, StringComparer.OrdinalIgnoreCase);
             return entries
@@ -296,13 +426,16 @@ namespace Quasar.Agent
                 .ToList();
         }
 
-        private static List<ProfilerEntrySnapshot> TopSystems(IEnumerable<ProfilerEntrySnapshot> entries)
+        private static List<ProfilerEntrySnapshot> TopSystems(
+            IEnumerable<ProfilerEntrySnapshot> entries
+        )
         {
             return entries
                 .Where(entry =>
-                    !string.Equals(entry.Category, "grid", StringComparison.OrdinalIgnoreCase) &&
-                    !string.Equals(entry.Category, "script", StringComparison.OrdinalIgnoreCase) &&
-                    !string.Equals(entry.Category, "entity", StringComparison.OrdinalIgnoreCase))
+                    !string.Equals(entry.Category, "grid", StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(entry.Category, "script", StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(entry.Category, "entity", StringComparison.OrdinalIgnoreCase)
+                )
                 .OrderByDescending(entry => entry.TotalMs)
                 .Take(TopLimit)
                 .ToList();
@@ -311,9 +444,9 @@ namespace Quasar.Agent
         private static bool IsUsable(ProfilerEntrySnapshot entry)
         {
             return entry.TotalMs >= 0
-                   && !double.IsNaN(entry.TotalMs)
-                   && !double.IsInfinity(entry.TotalMs)
-                   && !string.IsNullOrWhiteSpace(entry.Category);
+                && !double.IsNaN(entry.TotalMs)
+                && !double.IsInfinity(entry.TotalMs)
+                && !string.IsNullOrWhiteSpace(entry.Category);
         }
 
         private static ProfilerKey MakeScriptKey(CallSite callSite, object instance)
@@ -441,7 +574,7 @@ namespace Quasar.Agent
             }
         }
 
-        private enum ProfilerCategoryId
+        internal enum ProfilerCategoryId
         {
             Method,
             Frame,
@@ -463,10 +596,25 @@ namespace Quasar.Agent
 
         private sealed class CallSite
         {
-            public static readonly CallSite Unknown = new CallSite(0, ProfilerCategoryId.Method, "<unknown>", null);
-            public static readonly CallSite GridProjection = new CallSite(0, ProfilerCategoryId.Grid, string.Empty, null);
+            public static readonly CallSite Unknown = new CallSite(
+                0,
+                ProfilerCategoryId.Method,
+                "<unknown>",
+                null
+            );
+            public static readonly CallSite GridProjection = new CallSite(
+                0,
+                ProfilerCategoryId.Grid,
+                string.Empty,
+                null
+            );
 
-            public CallSite(int id, ProfilerCategoryId category, string methodName, MethodBase method)
+            public CallSite(
+                int id,
+                ProfilerCategoryId category,
+                string methodName,
+                MethodBase method
+            )
             {
                 Id = id;
                 Category = category;
@@ -491,7 +639,13 @@ namespace Quasar.Agent
             private readonly Type _type;
             private readonly object _reference;
 
-            public ProfilerKey(ProfilerCategoryId category, int methodId, long entityId, Type type, object reference)
+            public ProfilerKey(
+                ProfilerCategoryId category,
+                int methodId,
+                long entityId,
+                Type type,
+                object reference
+            )
             {
                 _category = category;
                 _methodId = methodId;
@@ -513,10 +667,10 @@ namespace Quasar.Agent
             public bool Equals(ProfilerKey other)
             {
                 return _category == other._category
-                       && _methodId == other._methodId
-                       && _entityId == other._entityId
-                       && _type == other._type
-                       && ReferenceEquals(_reference, other._reference);
+                    && _methodId == other._methodId
+                    && _entityId == other._entityId
+                    && _type == other._type
+                    && ReferenceEquals(_reference, other._reference);
             }
 
             public override bool Equals(object obj)
@@ -532,7 +686,9 @@ namespace Quasar.Agent
                     hash = (hash * 397) ^ _methodId;
                     hash = (hash * 397) ^ _entityId.GetHashCode();
                     hash = (hash * 397) ^ (_type?.GetHashCode() ?? 0);
-                    hash = (hash * 397) ^ (_reference == null ? 0 : RuntimeHelpers.GetHashCode(_reference));
+                    hash =
+                        (hash * 397)
+                        ^ (_reference == null ? 0 : RuntimeHelpers.GetHashCode(_reference));
                     return hash;
                 }
             }
@@ -540,7 +696,14 @@ namespace Quasar.Agent
 
         private readonly struct EntryInfo
         {
-            public EntryInfo(string key, string name, long? entityId, string gridName, string blockName, string typeName)
+            public EntryInfo(
+                string key,
+                string name,
+                long? entityId,
+                string gridName,
+                string blockName,
+                string typeName
+            )
             {
                 Key = key ?? string.Empty;
                 Name = name ?? string.Empty;
@@ -631,60 +794,112 @@ namespace Quasar.Agent
                 };
             }
 
-            private static EntryInfo BuildEntryInfo(ProfilerKey key, CallSite callSite, object instance)
+            private static EntryInfo BuildEntryInfo(
+                ProfilerKey key,
+                CallSite callSite,
+                object instance
+            )
             {
                 switch (key.Category)
                 {
                     case ProfilerCategoryId.Grid:
                         if (instance is MyCubeGrid grid)
-                            return new EntryInfo(grid.EntityId.ToString(), grid.DisplayName ?? "<grid>", grid.EntityId, grid.DisplayName ?? string.Empty, string.Empty, grid.GetType().FullName);
-                        return new EntryInfo(key.EntityId.ToString(), key.EntityId.ToString(), key.EntityId, string.Empty, string.Empty, string.Empty);
+                            return new EntryInfo(
+                                grid.EntityId.ToString(),
+                                grid.DisplayName ?? "<grid>",
+                                grid.EntityId,
+                                grid.DisplayName ?? string.Empty,
+                                string.Empty,
+                                grid.GetType().FullName
+                            );
+                        return new EntryInfo(
+                            key.EntityId.ToString(),
+                            key.EntityId.ToString(),
+                            key.EntityId,
+                            string.Empty,
+                            string.Empty,
+                            string.Empty
+                        );
 
                     case ProfilerCategoryId.Script:
                         if (instance is MyProgrammableBlock block)
                         {
                             var gridName = block.CubeGrid?.DisplayName ?? string.Empty;
                             var blockName = block.DisplayNameText ?? "<script>";
-                            return new EntryInfo(block.EntityId.ToString(), string.IsNullOrWhiteSpace(gridName) ? blockName : $"{gridName}/{blockName}", block.EntityId, gridName, blockName, block.GetType().FullName);
+                            return new EntryInfo(
+                                block.EntityId.ToString(),
+                                string.IsNullOrWhiteSpace(gridName)
+                                    ? blockName
+                                    : $"{gridName}/{blockName}",
+                                block.EntityId,
+                                gridName,
+                                blockName,
+                                block.GetType().FullName
+                            );
                         }
 
-                        return new EntryInfo(key.EntityId.ToString(), key.EntityId.ToString(), key.EntityId, string.Empty, string.Empty, string.Empty);
+                        return new EntryInfo(
+                            key.EntityId.ToString(),
+                            key.EntityId.ToString(),
+                            key.EntityId,
+                            string.Empty,
+                            string.Empty,
+                            string.Empty
+                        );
 
                     case ProfilerCategoryId.Entity:
                     case ProfilerCategoryId.Session:
                         var type = key.Type ?? instance?.GetType();
                         var typeName = type?.FullName ?? "<unknown>";
-                        return new EntryInfo(typeName, type?.Name ?? typeName, null, string.Empty, string.Empty, typeName);
+                        return new EntryInfo(
+                            typeName,
+                            type?.Name ?? typeName,
+                            null,
+                            string.Empty,
+                            string.Empty,
+                            typeName
+                        );
 
                     default:
                         var methodKey = key.MethodId.ToString();
                         var methodName = string.IsNullOrWhiteSpace(callSite?.MethodName)
                             ? methodKey
                             : callSite.MethodName;
-                        return new EntryInfo(methodKey, methodName, null, string.Empty, string.Empty, instance?.GetType().FullName ?? string.Empty);
+                        return new EntryInfo(
+                            methodKey,
+                            methodName,
+                            null,
+                            string.Empty,
+                            string.Empty,
+                            instance?.GetType().FullName ?? string.Empty
+                        );
                 }
             }
+        }
 
-            private static double TicksToMs(long ticks)
-            {
-                return ticks * 1000d / Stopwatch.Frequency;
-            }
+        private static double TicksToMs(long ticks)
+        {
+            return ticks * 1000d / Stopwatch.Frequency;
         }
     }
 
     internal readonly struct AgentProfilerToken
     {
-        public AgentProfilerToken(int callSiteId, object instance, long startTick)
+        public AgentProfilerToken(
+            int callSiteId,
+            object instance,
+            (long StartTick, long NetworkTicks) timer
+        )
         {
             CallSiteId = callSiteId;
             Instance = instance;
-            StartTick = startTick;
+            Timer = timer;
         }
 
         public int CallSiteId { get; }
 
         public object Instance { get; }
 
-        public long StartTick { get; }
+        public (long StartTick, long NetworkTicks) Timer { get; }
     }
 }
