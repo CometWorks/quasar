@@ -1,5 +1,9 @@
 name: Quasar build inputs
 description: Restore dependencies shared by the test, browser and package jobs.
+inputs:
+  part:
+    description: Matrix leg. Legs restore different packages, so each keeps its own NuGet cache.
+    required: true
 runs:
   using: composite
   steps:
@@ -24,13 +28,15 @@ runs:
 
     # Restore still runs for every project. Keep the fixed-version diagnostics
     # package out of this store's cache because its source pin changes independently.
+    # A leg without its own entry starts from another leg's with the same inputs.
     - name: Cache NuGet packages
       uses: actions/cache@v4
       with:
         path: |
           ${{ runner.temp }}/quasar-packages/*
           !${{ runner.temp }}/quasar-packages/cometworks.diagnostics
-        key: quasar-nuget-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.dotnet.outputs.dotnet-version }}-${{ hashFiles('NuGet.Config', '**/*.csproj', '**/Directory.Packages.props', '**/packages.lock.json', 'global.json') }}
+        key: quasar-nuget-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.dotnet.outputs.dotnet-version }}-${{ hashFiles('NuGet.Config', '**/*.csproj', '**/Directory.Packages.props', '**/packages.lock.json', 'global.json') }}-${{ inputs.part }}
+        restore-keys: quasar-nuget-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.dotnet.outputs.dotnet-version }}-${{ hashFiles('NuGet.Config', '**/*.csproj', '**/Directory.Packages.props', '**/packages.lock.json', 'global.json') }}-
 
     # Guard against a restored copy if the exclusion above ever misses: restore
     # would prefer it over the freshly packed feed.

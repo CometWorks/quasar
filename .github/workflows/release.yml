@@ -280,6 +280,8 @@ jobs:
           echo "Cached DS library set:"; du -sh ds64
 
       - uses: ./.github/actions/build-inputs
+        with:
+          part: ${{ matrix.part }}
 
       - uses: actions/setup-python@v5
         with:
@@ -507,6 +509,8 @@ jobs:
           exit 0
 
       - uses: ./.github/actions/build-inputs
+        with:
+          part: ${{ matrix.part }}
 
       - uses: actions/setup-python@v5
         with:

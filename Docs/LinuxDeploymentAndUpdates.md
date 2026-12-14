@@ -84,7 +84,7 @@ and Windows assets in parallel. On a version bump on `main`, all Linux jobs
 must pass. If a Windows job fails, CI publishes the Linux archive and container
 image and omits the Windows ZIP. Ready pull requests
 that raise the version in the Quasar repository publish a draft prerelease for review. The release carries one combined
-`SHA256SUMS` covering every archive, and the updater locates the asset it needs
+`SHA256SUMS` covering every published archive, and the updater locates the asset it needs
 by name, so all platforms share the same release.
 `Version` is taken from `scripts/package-linux-release.sh` and can fall back to a git value.
 For assembly/file metadata, the script always emits a valid `major.minor.build`
