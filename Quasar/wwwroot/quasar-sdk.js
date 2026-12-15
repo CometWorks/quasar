@@ -5,6 +5,7 @@
         .then(module => module.createClient({ baseUrl: document.baseURI }));
     const accessUrl = new URL("_quasar/sdk/v1/dashboard/access", document.baseURI);
     let access;
+    let reloadingForAccess = false;
     function dashboardAccess() {
         return access ||= (async () => {
             const response = await fetch(accessUrl, { credentials: "same-origin", cache: "no-store", redirect: "error" });
@@ -14,6 +15,7 @@
             url.searchParams.set("stamp", stamp);
             let watch;
             function start() {
+                reloadingForAccess = false;
                 watch?.abort();
                 watch = new AbortController();
                 void watchAccess(url, watch.signal);
@@ -32,7 +34,9 @@
                 if (response.status === 204) continue;
                 if (response.status === 401 || response.status === 403 ||
                     (response.ok && await response.json() === "reload")) {
-                    if (!signal.aborted) location.reload();
+                    if (signal.aborted) return;
+                    reloadingForAccess = true;
+                    location.reload();
                     return;
                 }
             } catch { /* Reconnect with the same stamp to catch changes missed offline. */ }
@@ -52,7 +56,10 @@
     async function guarded(work) {
         try { return await work(); }
         catch (error) {
-            if (error?.name !== "AbortError" && await quasarUnreachable() && window.quasarConfigs?.awaitQuasarReconnect?.())
+            // Firefox can fail an in-flight health probe as the access watcher reloads the same URL.
+            // Saving a reconnect here would make the next document reload a second time.
+            if (error?.name !== "AbortError" && await quasarUnreachable()
+                && (reloadingForAccess || window.quasarConfigs?.awaitQuasarReconnect?.()))
                 return new Promise(() => {});
             throw error;
         }
