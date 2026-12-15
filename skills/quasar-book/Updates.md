@@ -249,6 +249,10 @@ outage. Errors from a running Quasar, such as missing permissions, still appear
 as usual. The SDK also retries a session setup up to three times after a brief
 gateway or network error. A lasting gateway error names its HTTP status, for
 example "Quasar SDK request failed (HTTP 502)."
+
+When an admin changes your dashboard permissions, the page reloads once to
+apply them. This reload does not trigger the connection popup.
+
 See [dashboard startup and transport](Troubleshooting.md#dashboard-startup-and-transport)
 if the runtime fails to load.
 

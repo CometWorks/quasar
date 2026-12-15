@@ -140,6 +140,10 @@ restarts started elsewhere and hosted-relay outages. The public SDK client retri
 session setup runs no feature work. Operations are never retried. A generic failure
 message includes the HTTP status.
 
+When permissions change, the dashboard reloads to fetch the new access rules.
+Firefox can cancel a pending health check during that reload. The SDK skips
+reconnect handling in that case so the next page loads only once.
+
 ## Durable status and recovery
 
 `<data directory>/Updates/operation.json` records the operation ID, target version,
