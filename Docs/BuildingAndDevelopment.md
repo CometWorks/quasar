@@ -68,9 +68,14 @@ The solution file is `Quasar.sln`.
 
 To cut a stable release, raise `<Version>` in `Directory.Build.props` and merge
 to `main`. CI compares that three-part version with the highest published stable
-version and, after both platforms pass, creates the GitHub release, its tag and
-the GHCR image. On ordinary merges, the release workflow runs only the
-release-policy tests and version lookup. A failed release can be retried at the same commit.
+version. After the Linux checks pass and the Windows jobs finish, CI creates the
+GitHub release, its tag and the GHCR image. If a Windows job fails, the workflow
+stays red and the release omits the Windows ZIP. The release notes tell Windows
+users which package to download.
+
+On ordinary merges, the release workflow runs only the release-policy tests
+and version lookup. A full rerun skips a version that has already shipped,
+even if it shipped only on Linux.
 
 The first version after `1.8.0.20` can be `1.8.1`. The updater compares all
 numeric components of existing four-part versions. See the [tag and preview
@@ -99,16 +104,23 @@ checksum. No neighboring Gateway checkout or private contract package is needed.
   resolves to `$(Magnetar)/Libraries/MagnetarInterim`, falling back to
   `$(Magnetar)/Bin` only while an older Magnetar install with that layout is
   still present.
-- Release CI locates `PluginSdk.dll` recursively in the extracted Magnetar
-  archive and sets `MagnetarBin` to its directory. This supports both the older
-  Linux `Bin/` layout and the current `Libraries/MagnetarInterim/` layout. Local
-  reference paths can be supplied as `DS64` and `MagnetarBin` environment
-  variables or as `-p:DS64=... -p:MagnetarBin=...` on the command line.
-- The Linux release workflow probes the Space Engineers Dedicated Server public
-  build id, restores/caches only `DedicatedServer64/` by that id, and feeds the
-  cached path to the build through `DS64`. On a cache miss it downloads the
-  Windows depot with SteamCMD and retries the install to work around transient
-  missing-configuration failures.
+- Both release matrices use [build-inputs](../.github/actions/build-inputs/action.yml).
+  NuGet packages are cached by OS, architecture, .NET SDK and dependency files.
+  The `package` leg restores other packages than the `test` and `verify` legs,
+  so it keeps its own entry. A miss starts from the other entry. Each job still
+  restores the packages its projects need, and a miss uses the usual package
+  sources. Quasar rebuilds from source on every runner.
+- The diagnostics package can keep the same NuGet version across source changes.
+  CI keeps it out of the NuGet cache, deletes any restored copy, and caches its local feed separately
+  by the reviewed commit, platform, SDK and packaging inputs. Change
+  `DIAGNOSTICS_SOURCE_REF` to update it.
+- CI caches the extracted Magnetar SDK by platform and `MAGNETAR_SDK_TAG`.
+  It finds `PluginSdk.dll` recursively after a download or a cache hit and sets
+  `MagnetarBin` to its directory. For local builds, set `DS64` and `MagnetarBin`
+  in the environment or pass `-p:DS64=...` and `-p:MagnetarBin=...` to MSBuild.
+- Both platforms probe the public Dedicated Server build ID and cache
+  `DedicatedServer64/` under that ID. A miss downloads the Windows depot with
+  SteamCMD. Linux skips apt setup if the runner has the required packages and 7-Zip.
 - Routine ready PRs run the Linux and Windows test suites and Linux Chromium
   verification. Raising `<Version>` above the PR target version adds both platform
   packages and the full browser checks. For an installable preview of another
@@ -117,8 +129,8 @@ checksum. No neighboring Gateway checkout or private contract package is needed.
   `package` builds the archives, `verify` runs the browser SDK, RTC and
   published-dashboard checks, and `test` runs the whole `Quasar.Tests` suite.
   The Linux `test` leg also runs the `scripts/test_*.py` checks. A change to
-  `Quasar.Tests/**` alone starts the workflow, and nothing is published unless
-  every leg passed. Each `test` leg uploads its TRX results as `tests-linux` or
+  `Quasar.Tests/**` alone starts the workflow. Draft releases require all six
+  jobs to pass. Each `test` leg uploads its TRX results as `tests-linux` or
   `tests-windows`.
 - Test classes that point `MagnetarPaths._cachedQuasarDirectory` at a temp root
   delete it with `TestDirectory.Delete`, not `Directory.Delete`. Work left running
@@ -154,7 +166,8 @@ checksum. No neighboring Gateway checkout or private contract package is needed.
 
 After publishing, the release workflow retains the two highest versions in each
 managed release stream (full releases, each PR, manual builds, and other
-prereleases), always preserving the current release. Older releases and their
+prereleases). It also keeps the current release and the two newest stable
+releases with a Windows ZIP and checksums. Older releases and their
 existing tags are deleted. Only published, non-prerelease version tags without a
 PR prefix or prerelease suffix count as full releases. Publishing a PR or manual
 build without the prerelease flag does not let it displace a full rollback release.
@@ -555,7 +568,7 @@ broadcast and player-view contracts shipped in Magnetar v2.4.2.4 or newer. Set
 `MagnetarBin` to the directory containing that release's `PluginSdk.dll`; when
 building the worker locally, export `MagnetarBin` in the environment so its nested
 Agent build receives the same reference. The SDK remains supplied by Magnetar at
-runtime. The release workflows already obtain the latest full Magnetar release.
+runtime. Release CI uses the Magnetar version pinned by `MAGNETAR_SDK_TAG`.
 
 ### Game chat capture regression tests
 

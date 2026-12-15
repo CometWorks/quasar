@@ -12,7 +12,16 @@ spec.loader.exec_module(cleanup)
 
 
 def release(tag, draft=False, prerelease=False):
-    return {"id": tag, "tag_name": tag, "draft": draft, "prerelease": prerelease}
+    return {
+        "id": tag,
+        "tag_name": tag,
+        "draft": draft,
+        "prerelease": prerelease,
+        "assets": [
+            {"name": name}
+            for name in ("quasar-linux-x64.tar.gz", "quasar-win-x64.zip", "SHA256SUMS")
+        ],
+    }
 
 
 def bridge_release(tag):
@@ -20,6 +29,14 @@ def bridge_release(tag):
 
 
 class ReleaseCleanupTests(unittest.TestCase):
+
+    def test_linux_only_releases_preserve_windows_update_and_rollback(self):
+        builds = [release(f"v1.8.{n}") for n in range(6)]
+        for build in builds[3:]:
+            build["assets"].remove({"name": "quasar-win-x64.zip"})
+        deleted = cleanup.plan_cleanup(builds, "v1.8.5", set())
+        self.assertEqual([builds[0], builds[3]], deleted)
+
     def test_latest_full_141_bridge_survives_newer_release_cleanup(self):
         builds = [bridge_release("v1.4.1.1"), bridge_release("v1.4.1.2"), release("v1.5.0"), release("v1.5.1"), release("v1.5.2")]
         deleted = {r["tag_name"] for r in cleanup.plan_cleanup(builds, "v1.5.2", set())}

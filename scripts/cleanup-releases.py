@@ -67,6 +67,15 @@ def plan_cleanup(releases, current_tag, closed_prs):
             release.get("published_at") or release.get("created_at") or "",
         ), reverse=True)
         retained = ordered[:2]
+        if stream == "active":
+            # A Linux-only release must not displace a Windows update or rollback.
+            windows = [
+                build
+                for build in ordered
+                if {"quasar-win-x64.zip", "SHA256SUMS"}
+                <= {a["name"] for a in build.get("assets", [])}
+            ]
+            retained.extend(build for build in windows[:2] if build not in retained)
         keep.update(release["tag_name"] for release in retained)
         print(f"{stream}: keeping {', '.join(release['tag_name'] for release in retained)}")
 

@@ -28,8 +28,8 @@ Linux packager, under `artifacts/windows/`:
 Quasar 1.5 does not build a separate web-worker archive. Legacy `quasar-web-*`
 assets belong to the retained 1.4.1 migration release. The complete package includes
 `Quasar.Plugin.Abstractions.dll`, deployable `Agent/` assemblies and static UI assets.
-Symbols remain CI artifacts. The release's combined `SHA256SUMS` covers the two
-complete platform archives, each with one top-level `Quasar/` directory.
+Symbols remain CI artifacts. The release's `SHA256SUMS` covers each published
+archive. Each archive has one top-level `Quasar/` directory.
 
 Version normalization is identical to `scripts/package-linux-release.sh`: the same
 input yields the same `AssemblyVersion`/`FileVersion` (`major.minor.build`) and
@@ -43,19 +43,20 @@ restart. A manual full stop/start loads the new plugin because launch preparatio
 injects the bundled deployable DLL before relaunch.
 
 The `build-windows` job in the unified `.github/workflows/release.yml` builds these
-assets on `windows-latest`, caching only `DedicatedServer64/` keyed by the Space
-Engineers Dedicated Server public build id. It installs the SE DS reference set
-with the native Windows depot (no `+@sSteamCmdForcePlatformType` override) and the
-Magnetar PluginSdk from the latest full `MagnetarForWindows-*.7z` release asset.
-The separate `build-linux` job builds the Linux assets in parallel, and a final
-`release` job attaches both platforms' archives to one release.
+assets on `windows-latest`. It caches `DedicatedServer64/` from the native
+Windows depot by public build ID and uses the pinned `MagnetarForWindows-*.7z`
+release. See [build setup](BuildingAndDevelopment.md#build-setup) for the shared
+dependency caches.
+Linux builds in parallel. If a Windows job fails, the stable release can ship
+with Linux assets alone. The Windows ZIP requires all Windows jobs to pass.
 
 ## Release Tags
 
 Windows and Linux share one release tag when the release workflow publishes. See
 [Release Tags](LinuxDeploymentAndUpdates.md#release-tags) for the tag scheme.
-Asset discovery is by complete-package name (`quasar-win-x64.zip`), not by tag, so the Windows updater always finds the
-Windows archives in that combined release.
+The Windows updater skips releases without `quasar-win-x64.zip`. For a manual
+install, choose the newest stable release with that file. Cleanup keeps the two
+latest stable Windows packages even when newer releases ship only on Linux.
 
 ## Guided installation
 

@@ -1,0 +1,97 @@
+name: Quasar build inputs
+description: Restore dependencies shared by the test, browser and package jobs.
+inputs:
+  part:
+    description: Matrix leg. Packaging restores other packages than the checks, so it keeps its own NuGet cache.
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-dotnet@v4
+      id: dotnet
+      with:
+        dotnet-version: "10.0.x"
+
+    - name: Check diagnostics pin and isolate the NuGet store
+      id: paths
+      shell: bash
+      run: |
+        if [[ ! "$DIAGNOSTICS_SOURCE_REF" =~ ^[0-9a-f]{40}$ ]]; then
+          echo 'Set DIAGNOSTICS_SOURCE_REF to the reviewed error-reporting commit SHA.' >&2
+          exit 1
+        fi
+        # actions/cache rejects ".." in paths. NuGet.Config points outside the checkout.
+        cd ..
+        if [[ "$RUNNER_OS" == Windows ]]; then parent=$(pwd -W); else parent=$PWD; fi
+        echo "feed=$parent/diagnostics-artifacts/packages" >> "$GITHUB_OUTPUT"
+        echo "NUGET_PACKAGES=$RUNNER_TEMP/quasar-packages" >> "$GITHUB_ENV"
+
+    # Restore still runs for every project. Keep the fixed-version diagnostics
+    # package out of this store's cache because its source pin changes independently.
+    # The test and verify legs restore the same packages and share an entry.
+    # A miss starts from the other entry with the same inputs.
+    - name: Cache NuGet packages
+      uses: actions/cache@v4
+      with:
+        path: |
+          ${{ runner.temp }}/quasar-packages/*
+          !${{ runner.temp }}/quasar-packages/cometworks.diagnostics
+        key: quasar-nuget-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.dotnet.outputs.dotnet-version }}-${{ hashFiles('NuGet.Config', '**/*.csproj', '**/Directory.Packages.props', '**/packages.lock.json', 'global.json') }}-${{ inputs.part == 'package' && 'package' || 'checks' }}
+        restore-keys: quasar-nuget-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.dotnet.outputs.dotnet-version }}-${{ hashFiles('NuGet.Config', '**/*.csproj', '**/Directory.Packages.props', '**/packages.lock.json', 'global.json') }}-
+
+    # Guard against a restored copy if the exclusion above ever misses: restore
+    # would prefer it over the freshly packed feed.
+    - name: Drop cached diagnostics package
+      shell: bash
+      run: rm -rf "$NUGET_PACKAGES/cometworks.diagnostics"
+
+    - name: Cache diagnostics package
+      uses: actions/cache@v4
+      id: diagnostics
+      with:
+        path: ${{ steps.paths.outputs.feed }}
+        key: quasar-diagnostics-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.dotnet.outputs.dotnet-version }}-${{ env.DIAGNOSTICS_SOURCE_REF }}-${{ hashFiles('scripts/bootstrap-diagnostics.sh', 'NuGet.Config', 'Directory.Build.targets') }}
+
+    - name: Checkout diagnostic archive source
+      if: steps.diagnostics.outputs.cache-hit != 'true'
+      uses: actions/checkout@v4
+      with:
+        repository: CometWorks/error-reporting
+        ref: ${{ env.DIAGNOSTICS_SOURCE_REF }}
+        path: diagnostics-source
+
+    - name: Build diagnostic archive package
+      if: steps.diagnostics.outputs.cache-hit != 'true'
+      shell: bash
+      run: scripts/bootstrap-diagnostics.sh diagnostics-source/Diagnostics/CometWorks.Diagnostics.csproj
+
+    - name: Cache Magnetar SDK
+      id: magnetar
+      uses: actions/cache@v4
+      with:
+        path: magnetar-sdk
+        key: quasar-magnetar-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.MAGNETAR_SDK_TAG }}
+
+    - name: Install pinned Magnetar SDK
+      if: steps.magnetar.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        pattern="MagnetarFor$RUNNER_OS-*.7z"
+        url=$(gh api "repos/CometWorks/magnetar/releases/tags/$MAGNETAR_SDK_TAG" --jq \
+          "select(.draft == false and .prerelease == false) | .assets[] | select(.name | startswith(\"MagnetarFor$RUNNER_OS-\") and endswith(\".7z\")) | .browser_download_url")
+        if [[ -z "$url" || "$url" == *$'\n'* ]]; then
+          echo "Expected one $pattern asset on a full release of $MAGNETAR_SDK_TAG" >&2
+          exit 1
+        fi
+        curl -fsSL "$url" -o magnetar.7z
+        7z x magnetar.7z -omagnetar-sdk -y
+        rm magnetar.7z
+
+    - name: Locate PluginSdk.dll
+      shell: bash
+      run: |
+        sdk=$(find magnetar-sdk -type f -name PluginSdk.dll -print -quit)
+        test -n "$sdk" || { echo "PluginSdk.dll missing from Magnetar" >&2; exit 1; }
+        echo "MagnetarBin=$GITHUB_WORKSPACE/$(dirname "$sdk")" >> "$GITHUB_ENV"
