@@ -61,7 +61,7 @@ how often an update is offered and nothing in this model.
 | Action | Meaning | Code |
 | --- | --- | --- |
 | `BackupDue` | The hour since the newest backup is over (any kind, SE-2157) | `CaptureDueAsync`, `IsDue` |
-| `ClusterUpdateBackup`, `HourPasses` | A cluster update stores a backup in its stop, which makes a due scheduled backup not due; an hour passes | `ClusterUpdateService` Stopping, `CaptureCoreAsync` |
+| `ManualUpdate(capture)`, `HourPasses` | A stopped update that takes a backup defers the next timed capture for an hour. Skipping it leaves the previous backup time and any due capture alone. | `ClusterUpdateRequest.SkipBackup`, `ClusterUpdateService.BeginCoreAsync` and Stopping in `AdvanceAllAsync`, `CaptureCoreAsync` |
 | `BackupStart` | Schedule; take the lease (skipped while the updater holds it or a daily restart runs) and start the capture | `CaptureDueAsync`, `EnterBackupLease`, `IsRestarting` |
 | `BackupStore` | Verified store, release with `?backup=stored` | `CaptureOnlineCoreAsync` |
 | `BackupFail` | The capture fails on its own (Host timeout) and releases the copy | same, `finally` |
@@ -80,6 +80,14 @@ how often an update is offered and nothing in this model.
 | `SchedCheck`, `SchedSkip` | Record one attempt before launching maintenance, or skip it. A preparation failure or lost job leaves the normal start available. | `WaitToStartAsync`, `RestartTargets.ClusterTarget.BeginUpdate`, `ClusterRestartUpdates.BeginScheduledAsync` |
 | `SchedUpdate`, `SchedUpdated` | The stopped update stores a backup or verifies the restart backup, then completes with goal Off. The run waits for its own update across Quasar restarts. | `ClusterUpdateService.AdvanceAllAsync`, `RestartTargets.ClusterTarget.UpdateStatus` |
 | `SchedStart`, `SchedDone` | Earliest start time, network check and `CanStartAsync` passed: goal On; the run ends when the cluster serves | `WaitToStartAsync`, `AdvanceAsync` |
+
+`ManualBackupChoices` covers both manual update paths. `SkipBackup.cfg` checks liveness when every manual update skips the backup. Scheduled updates still use `SchedUpdate`.
+
+`MigrationSkip.cfg` sets `ProfileMigration` and requests only skips, with scheduled restarts disabled.
+`MigrationSkipRefused` checks that no update starts. This maps to the profile check in
+`ClusterUpdateService.BeginCoreAsync` before Quasar changes the goal. The model treats a changed
+profile as an input. Service tests check how Quasar compares staged settings and mod files with
+the active preparation.
 
 In `RestartBackup.cfg`, the Servers rule is enabled and `UsesRestartBackup` suppresses `BackupDue`.
 The model treats the offline job as a persisted attempt with two outcomes. It abstracts the file transfer,
@@ -136,6 +144,7 @@ Bounds: 2 backups, 2 updates, 1 failed capture, 1 expired wait, 1 Quasar crash, 
 | `Fixed.cfg` | lock on | S1 to S10 hold | 365,288 | 1 s |
 | `RestartBackup.cfg` | daily restart owns automatic backups | S5, S10, S11 and L1 to L3 hold | 10,244 | 2 s |
 | `FixedLive.cfg` | lock on | L1 to L3 hold | 365,288 | 18 s |
+| `SkipBackup.cfg` | manual updates skip the backup | S8 and liveness hold | 269,124 | 20 s |
 | `Se1351Restart.cfg` | lock off | violates S1: the incident of 2026-11-11 | | under 1 s |
 | `Se1351Cleanup.cfg` | lock off | violates S2: ships cleaned up after a failed backup | | 1 s |
 | `Se2040OldUpdater.cfg` | Quasar on, updater off | violates S1: the incident of 2026-11-28 | | under 1 s |

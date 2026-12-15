@@ -20,12 +20,15 @@ CONSTANTS
     MaxHoldExpiries,    \* times the stop's 10 minute wait for a backup runs out
     MaxUncleanStops,    \* cluster stops that end needing a recovery
     MaxLongOutages,     \* times Quasar stays down past a counted-down stop by over 5 minutes
-    MaxClusterUpdates,  \* cluster updates (deploys), each storing a backup in its stop
+    MaxClusterUpdates,  \* cluster updates (deploys)
     QuasarUsesLease,    \* quasar#394: Quasar holds the lease while it backs up
     UpdaterUsesLease,   \* quasar#394: the updater takes the lease before it stops Quasar
     StoredRelease       \* quasar#394 + cluster#67: only a stored backup moves backupAt
 
 RestartBackup == FALSE
+ManualBackupChoices == BOOLEAN
+ProfileMigration == FALSE
+NoManualBackup == {FALSE}
 
 VARIABLES
     pending,            \* "none", "staged", "queued" for the next restart, or "held" after cancellation
@@ -351,14 +354,17 @@ Sched ==
 (***************************************************************************)
 (* A cluster update (a deploy) and the hour after it (SE-2157).            *)
 (***************************************************************************)
-\* The update's stop stores a backup of the stopped cluster (purpose "update"). It does not
+\* Unless skipped, the update's stop stores a backup of the stopped cluster (purpose "update"). It does not
 \* start under a running capture, and it calls a daily restart off (left out: run = "none").
 \* CaptureDueAsync takes the newest backup of any kind as the last one, so a scheduled
 \* backup that was due is not due any more.
-ClusterUpdateBackup ==
+ManualUpdate(capture) ==
+    /\ ProfileMigration => capture
     /\ pending' = "none"  \* includes a manual Restart of an explicitly queued deployment
     /\ qUp /\ backup = "idle" /\ run = "none" /\ clUpdates < MaxClusterUpdates
-    /\ clUpdates' = clUpdates + 1 /\ recent' = TRUE /\ due' = FALSE
+    /\ clUpdates' = clUpdates + 1
+    /\ IF capture THEN /\ recent' = TRUE /\ due' = FALSE
+                  ELSE UNCHANGED <<recent, due>>
     /\ UNCHANGED <<qUp, backup, hold, lease, upd, waited, stored, cutShort, movedOnFailure, sched,
                    backups, updates, failures, expiries, qCrashes, runs, holdExpiries, uncleans,
                    outages>>
@@ -388,7 +394,8 @@ Ordinary ==
 
 Next ==
     \/ /\ Ordinary /\ UNCHANGED pending
-    \/ EditPending \/ SchedUpdate \/ ClusterUpdateBackup
+    \/ EditPending \/ SchedUpdate
+    \/ \E capture \in ManualBackupChoices : ManualUpdate(capture)
 
 Spec == Init /\ [][Next]_vars
 
@@ -448,6 +455,9 @@ StopWaitsForBackup == (cl = "stopping" /\ run \in {"countdown", "stopping"} /\ b
 \* S8. In the hour after a cluster update's backup no scheduled backup copies the cluster, so a
 \* restore of that backup (the way back from a failed deploy) is not refused (SE-2157).
 RestoreFreeAfterUpdate == recent => backup = "idle"
+
+\* With only migration requests that skip the backup and no scheduled updates, no update can start.
+MigrationSkipRefused == clUpdates = 0
 
 \* S9. No scheduled start or scheduled backup can overlap the stopped update.
 UpdateWhileStopped == run = "updating" => cl = "stopped" /\ owed /\ backup = "idle"

@@ -71,8 +71,9 @@ monitoring reports a plugin that a registered dev folder overrides as "Dev overr
 and offers no hub commit as its update; a new dev folder commit reaches the cluster only
 when the profile is staged again. See [local development plugins](BuildingAndDevelopment.md#local-development-plugins).
 
-The update workflow stops the cluster, captures a verified backup under its update ID,
-then migrates preserved checkpoints and node mod directories. It starts the cluster only
+The update workflow stops the cluster, then migrates preserved checkpoints and node
+mod directories. By default Quasar takes a verified backup before migration. Keep it
+for changes that rewrite saved data. Quasar starts the cluster only
 after every Host activates the same revision. Interrupted activation replays the pinned
 candidate. Host preflight rejects an older bundle without profile migration metadata
 after a profile migration, before Quasar stops the cluster. Restore the saved snapshot with a
