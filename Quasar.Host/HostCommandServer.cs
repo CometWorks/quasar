@@ -1044,7 +1044,10 @@ internal sealed class HostCommandServer : IDisposable
     private static HostContract.HostAttachmentStatus ToStatus(HostContract.HostAttachmentSpec attachment) =>
         new(attachment.ClusterId, attachment.GatewayUrl,
             !string.IsNullOrWhiteSpace(attachment.BundleManifestPath),
-            attachment.BundleManifestSha256, attachment.RunRoot);
+            attachment.BundleManifestSha256,
+            attachment.RunRoot,
+            attachment.CandidateBundleManifestSha256
+        );
 
     private static async Task<T> ReadJsonAsync<T>(HttpListenerRequest request,
         CancellationToken cancellationToken)
