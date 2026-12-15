@@ -43,10 +43,10 @@ restart. A manual full stop/start loads the new plugin because launch preparatio
 injects the bundled deployable DLL before relaunch.
 
 The `build-windows` job in the unified `.github/workflows/release.yml` builds these
-assets on `windows-latest`, caching only `DedicatedServer64/` keyed by the Space
-Engineers Dedicated Server public build id. It installs the SE DS reference set
-with the native Windows depot (no `+@sSteamCmdForcePlatformType` override) and the
-Magnetar PluginSdk from the latest full `MagnetarForWindows-*.7z` release asset.
+assets on `windows-latest`. It caches `DedicatedServer64/` from the native
+Windows depot by public build ID and uses the pinned `MagnetarForWindows-*.7z`
+release. See [build setup](BuildingAndDevelopment.md#build-setup) for the shared
+dependency caches.
 Linux builds in parallel. If a Windows job fails, the stable release can ship
 with Linux assets alone. The Windows ZIP requires all Windows jobs to pass.
 

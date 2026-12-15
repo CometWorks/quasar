@@ -5,7 +5,7 @@ Bootstrap is retained in the source tree for older-installation recovery, but is
 not the entry point in current platform packages. Each normal platform package
 contains Quasar, a small updater, the matching Host, install scripts and defaults.
 Legacy `quasar-web-*` assets remain on the retained 1.4.1 migration release only.
-Quasar 1.5 builds and publishes just the two complete platform packages. Old
+Quasar 1.5 builds and publishes only complete platform packages. Old
 `quasar-installer-*` launcher assets are deliberately absent so legacy Bootstrap cannot self-activate
 the incompatible layout; debug symbols remain CI
 artifacts rather than another normal installation package.

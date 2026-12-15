@@ -84,7 +84,7 @@ and Windows assets in parallel. On a version bump on `main`, all Linux jobs
 must pass. If a Windows job fails, CI publishes the Linux archive and container
 image and omits the Windows ZIP. Ready pull requests
 that raise the version in the Quasar repository publish a draft prerelease for review. The release carries one combined
-`SHA256SUMS` covering every archive, and the updater locates the asset it needs
+`SHA256SUMS` covering every published archive, and the updater locates the asset it needs
 by name, so all platforms share the same release.
 `Version` is taken from `scripts/package-linux-release.sh` and can fall back to a git value.
 For assembly/file metadata, the script always emits a valid `major.minor.build`
@@ -104,9 +104,9 @@ The bundled `Quasar.Agent.dll` is not release-version stamped. Agent deploy
 drift is detected by comparing the bundled DLL SHA-256 hash with the deployed
 Magnetar local-agent DLL hash, so version-only release changes do not force an
 agent restart warning.
-The workflow caches only the `DedicatedServer64/` reference library set by the
-Space Engineers Dedicated Server public build id, so unchanged DS builds restore
-without re-downloading the multi-GB depot content.
+CI caches `DedicatedServer64/` by the public Dedicated Server build ID.
+See [build setup](BuildingAndDevelopment.md#build-setup) for the NuGet,
+diagnostics and Magnetar caches.
 
 ## Release Tags
 
