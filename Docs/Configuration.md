@@ -2438,6 +2438,13 @@ The individual Agent editor cannot change cluster-owned configuration.
 exact ID to reach Complete. A request contains `id` (UUID) and `deployment` (the result
 of preparation). For rollback use `{"id":"<new UUID>","rollback":true}`.
 
+A manual update can skip the full backup by setting `"skipBackup": true` in the request.
+Check for the `Quasar-Update-Skip-Backup: 1` response header on
+`GET /api/v1/clusters/{name}/lifecycle` first. Older versions can ignore the field.
+Quasar records the choice with the update ID. Use a new ID to change it.
+The dashboard and scheduled updates keep their usual backup behavior. Quasar rejects
+a skip after a dirty shutdown.
+
 **Update despite the recorded dirty shutdown** (Maintenance → Pending update; API field
 `acceptDirtyShutdown`) is for a cluster whose every graceful stop ends dirty, for example a node
 that crashes in its drain, so that Recovery only restarts the build whose next stop is dirty again.
@@ -2473,15 +2480,19 @@ The one command an update accepts is an emergency shutdown (`cluster command NAM
 with `{"action":"shutdown","parameters":{"emergency":true}}`) while it stops or starts the cluster.
 It closes the update first, with the actor in `lastError`, because no clean shutdown proof can follow
 it. While Hosts switch deployments the Gateway is already down and the command is refused.
-Every update backs up the cleanly stopped cluster before activation, under the update's ID; it is
-the way back to the previous version and world. If nobody abandons a stuck update, Quasar gives it up
+By default, Quasar backs up a previously running cluster after a clean stop and before activation.
+Check `backup` in `cluster update-status` for the snapshot ID. Without a backup, a failed start
+leaves the new deployment in place. A binary rollback keeps the current world and plugin data.
+Keep the backup for risky changes such as a save migration or a change of Hosts.
+
+If nobody abandons a stuck update, Quasar gives it up
 itself after 60 minutes in Stopping, 30 minutes of failed attempts in Activating or 60 minutes in
 Starting, and says why in `lastError`. When every wanted node keeps failing at startup it gives up
 12 minutes after reaching Starting, once the Gateway's retry has failed as well:
 - Before any Host switched, the previous version carries on. If the cluster was On before the update,
   its goal returns to On when its Gateway still runs or stopped with clean proof; otherwise it stays
   stopped and `lastError` says what to recover.
-- After activation the new version may already have changed the world, so the update reverts
+- After activation, an update with a backup reverts the previous version and world
   from that backup (phase Reverting, the reason in `failure`). It sets goal Off and lets the
   reconciler stop the failed deployment cleanly; after 10 minutes, or as soon as the Gateway is Down,
   it stops the Gateway with a fence instead, once every Host reports its nodes stopped, because the

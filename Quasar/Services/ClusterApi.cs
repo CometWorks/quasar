@@ -834,6 +834,7 @@ internal static class ClusterApi
         if (!context.User.CanQueryCluster(uniqueName))
             return Error(StatusCodes.Status403Forbidden, "cluster_forbidden",
                 "The credential cannot access this cluster.");
+        context.Response.Headers["Quasar-Update-Skip-Backup"] = "1";
         return Results.Json(Envelope(reconciler.GetStatus(uniqueName)), JsonOptions);
     }
 

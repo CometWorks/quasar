@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json.Serialization;
 using Quasar.Models;
 using Admin = CometWorks.ClusterGateway.AdminContract.V1;
 using HostContract = Quasar.Host.Contract.V1;
@@ -114,7 +115,8 @@ public sealed class ClusterUpdateService(ClusterCatalog catalog, ClusterDeployme
     {
         if (cluster.Update is { } recorded && recorded.Id == request.Id)
         {
-            if (recorded.Rollback != request.Rollback || !request.Rollback && System.Text.Json.JsonSerializer.Serialize(recorded.Deployment)
+            if (recorded.SkipBackup != request.SkipBackup || recorded.Rollback != request.Rollback
+                || !request.Rollback && System.Text.Json.JsonSerializer.Serialize(recorded.Deployment)
                 != System.Text.Json.JsonSerializer.Serialize(request.Deployment))
                 throw new InvalidOperationException("Update ID already identifies different inputs.");
             return recorded;
@@ -129,6 +131,8 @@ public sealed class ClusterUpdateService(ClusterCatalog catalog, ClusterDeployme
             throw new InvalidOperationException("This stopped cluster has no clean shutdown proof. Recover the stopped cluster after an unclean shutdown, or update it despite the recorded dirty shutdown in Maintenance, before starting an update.");
         if (!dirty && request.AcceptDirtyShutdown is not null)
             throw new InvalidOperationException("Only a stopped cluster without a clean shutdown proof can be updated despite a dirty shutdown.");
+        if (dirty && request.SkipBackup)
+            throw new InvalidOperationException("An update after a dirty shutdown requires a backup.");
         if (dirty && request.Rollback)
             throw new InvalidOperationException("A rollback cannot start despite a dirty shutdown. Restore a backup instead.");
         var candidate = request.Rollback ? RollbackDeployment(cluster) : request.Deployment
@@ -147,12 +151,13 @@ public sealed class ClusterUpdateService(ClusterCatalog catalog, ClusterDeployme
         }
         await TimedAsync(cluster, "begin: online dry run", () =>
             deployments.ActivateCoreAsync(cluster, candidate, token, dryRun: true, preflight: true, update: true));
-        bool backupRequired = ClusterUpdatePreparationService.RequiresProfileMigration(cluster, candidate.Revision);
+        bool backupRequired = !request.SkipBackup
+            && ClusterUpdatePreparationService.RequiresProfileMigration(cluster, candidate.Revision);
         if (backupRequired && backups is null)
             throw new InvalidOperationException("Profile migration needs cluster backup service.");
         var workflow = new ClusterUpdate(request.Id, candidate, cluster.ActiveDeployment, request.Rollback,
             ClusterUpdatePhase.Stopping, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, BackupRequired: backupRequired,
-            GoalBefore: cluster.GoalState, DirtyShutdown: accepted);
+            GoalBefore: cluster.GoalState, DirtyShutdown: accepted, SkipBackup: request.SkipBackup);
         await catalog.RecordUpdateAsync(beforeRestart ?? cluster, workflow, token, DedicatedServerGoalState.Off,
             scheduled: beforeRestart is null ? null : cluster);
         // SE-2095: the full stop replaces an online roll; activation drops the staged candidate on every Host.
@@ -249,9 +254,9 @@ public sealed class ClusterUpdateService(ClusterCatalog catalog, ClusterDeployme
     private static ClusterDeploymentRequest RollbackDeployment(ClusterDefinition cluster)
     {
         var previous = cluster.PreviousDeployment ?? throw new InvalidOperationException("No previous installation is recorded.");
-        // SE-2631: the previous installation of another host inventory comes back through the update's backup, not a rollback.
+        // SE-2631: rollback cannot change the Host inventory.
         if (previous.Hosts.Select(h => h.HostId).Order().SequenceEqual(cluster.ActiveDeployment!.Hosts.Select(h => h.HostId).Order()) is false)
-            throw new InvalidOperationException("The previous installation ran on other host machines; restore the backup the host change took instead.");
+            throw new InvalidOperationException("The previous installation ran on other host machines. Restore a backup from before the host change.");
         return new(cluster.ActiveDeployment!.Revision, previous.Revision, previous.Hosts.Select(host => new ClusterHostActivation(
             host.HostId, host.CommandUrl, host.TokenEnvironmentVariable, new(cluster.UniqueName,
                 cluster.ActiveDeployment.Hosts.Single(h => h.HostId == host.HostId).Deployment.BundleManifestSha256,
@@ -302,13 +307,13 @@ public sealed class ClusterUpdateService(ClusterCatalog catalog, ClusterDeployme
                                     cluster = await catalog.RecordUpdateAsync(cluster, workflow, token);
                                 }
                             }
-                            // The stopped cut taken here is the way back to the previous version and world
-                            // if the new deployment fails after it ran. Begin refuses a migration without it.
-                            // After a dirty shutdown it is crash-consistent: it holds what the Dirty list names as unsaved.
+                            // Only a backup taken before activation can restore the old world after a failed start.
+                            // A dirty shutdown always gets a crash-consistent backup.
                             logger.LogInformation("Cluster {Cluster} update stopped {Seconds:0.0} s after it began.", cluster.UniqueName,
                                 (DateTimeOffset.UtcNow - workflow.StartedAt).TotalSeconds);
                             // A first deployment that never ran has no world to back up yet.
-                            bool backUp = backups is not null && (dirtyShutdown || cluster.IsProvenStopped(requireRun: true));
+                            bool backUp = !workflow.SkipBackup && backups is not null
+                                && (dirtyShutdown || cluster.IsProvenStopped(requireRun: true));
                             if (backUp)
                                 await TimedAsync(cluster, "backup", () => backups!.CaptureCoreAsync(cluster,
                                     new(workflow.Id, AllowCrashConsistent: dirtyShutdown), token, updateId: workflow.Id));
@@ -701,5 +706,11 @@ public sealed class ClusterUpdateService(ClusterCatalog catalog, ClusterDeployme
 /// <param name="AcceptDirtyShutdown">Update a stopped cluster without a clean shutdown proof: the exact Dirty list of its
 /// last shutdown (<see cref="ClusterUpdateService.GetRecordedDirtyShutdownAsync"/>, or the Gateway's CleanShutdown
 /// snapshot). The new deployment then starts as a recovery start.</param>
-public sealed record ClusterUpdateRequest(Guid Id, ClusterDeploymentRequest? Deployment = null, bool Rollback = false,
-    string[]? AcceptDirtyShutdown = null);
+public sealed record ClusterUpdateRequest(
+    Guid Id,
+    ClusterDeploymentRequest? Deployment = null,
+    bool Rollback = false,
+    string[]? AcceptDirtyShutdown = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        bool SkipBackup = false
+);

@@ -1436,8 +1436,10 @@ public sealed class ClusterDeploymentTests : IDisposable
         Assert.Equal(2, handler.Captures.Count);
     }
 
-    [Fact]
-    public async Task UpdateOfAStoppedClusterLeavesItStoppedUntilStartedOnTheNewVersion()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UpdateOfAStoppedClusterLeavesItStoppedUntilStartedOnTheNewVersion(bool skipBackup)
     {
         using var catalog = Catalog();
         var handler = new Handler(credential);
@@ -1459,7 +1461,25 @@ public sealed class ClusterDeploymentTests : IDisposable
         handler.Revision = "candidate";
         var id = Guid.NewGuid();
 
-        await update.BeginAsync("demo", new(id, Next("revision", "candidate", 'a', 'b')), "begin", "test", default);
+        var request = new ClusterUpdateRequest(
+            id,
+            Next("revision", "candidate", 'a', 'b'),
+            SkipBackup: skipBackup
+        );
+        await update.BeginAsync("demo", request, "begin", "test", default);
+        Assert.Equal(skipBackup, catalog.GetCluster("demo")!.Update!.SkipBackup);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            update.BeginAsync(
+                "demo",
+                request with
+                {
+                    SkipBackup = !skipBackup,
+                },
+                "changed",
+                "test",
+                default
+            )
+        );
         for (int i = 0; i < 3; i++) await update.AdvanceAllAsync(default);
 
         var cluster = catalog.GetCluster("demo")!;
@@ -1468,7 +1488,11 @@ public sealed class ClusterDeploymentTests : IDisposable
         Assert.Equal(id, cluster.Update!.Id);
         Assert.Equal(ClusterUpdatePhase.Complete, cluster.Update!.Phase);
         Assert.Null(cluster.Update.LastError);
-        Assert.Equal(id, cluster.Update.Backup);
+        Assert.Equal(skipBackup ? null : id, cluster.Update.Backup);
+        if (skipBackup)
+            Assert.Empty(handler.Captures);
+        else
+            Assert.NotEmpty(handler.Captures);
         Assert.Equal(DedicatedServerGoalState.Off, cluster.GoalState);
         Assert.True(cluster.IsProvenStopped(requireRun: true));
         Assert.Equal(0, handler.GatewayStops);
@@ -1555,7 +1579,7 @@ public sealed class ClusterDeploymentTests : IDisposable
         // The previous installation ran on the old hosts; a rollback says so instead of failing on a missing host.
         var rollback = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             update.BeginAsync("demo", new(Guid.NewGuid(), Rollback: true), "rollback", "test", default));
-        Assert.Equal("The previous installation ran on other host machines; restore the backup the host change took instead.", rollback.Message);
+        Assert.Equal("The previous installation ran on other host machines. Restore a backup from before the host change.", rollback.Message);
     }
 
     [Fact]
@@ -1725,6 +1749,16 @@ public sealed class ClusterDeploymentTests : IDisposable
         var plain = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             update.BeginAsync("demo", new(Guid.NewGuid(), candidate), "plain", "test", default));
         Assert.Contains("update it despite the recorded dirty shutdown", plain.Message);
+        var skip = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            update.BeginAsync(
+                "demo",
+                new(Guid.NewGuid(), candidate, AcceptDirtyShutdown: shown, SkipBackup: true),
+                "skip",
+                "test",
+                default
+            )
+        );
+        Assert.Contains("requires a backup", skip.Message);
         var stale = await Assert.ThrowsAsync<InvalidOperationException>(() => update.BeginAsync("demo",
             new(Guid.NewGuid(), candidate, AcceptDirtyShutdown: ["node:local-node-0"]), "stale", "test", default));
         Assert.Contains("It now lists: node:local-node-0, partition:836.", stale.Message);
@@ -2235,18 +2269,23 @@ public sealed class ClusterDeploymentTests : IDisposable
         await catalog.SetGoalStateAsync("demo", DedicatedServerGoalState.On);
         var gateway = new GatewayHandler();
         var update = new ClusterUpdateService(catalog, new ClusterDeploymentService(catalog, client, operations),
-            new ClusterGatewayClient(new HttpClient(gateway)), client, operations, NullLogger<ClusterUpdateService>.Instance);
+            new ClusterGatewayClient(new HttpClient(gateway)), client, operations, NullLogger<ClusterUpdateService>.Instance,
+            new ClusterBackupService(catalog, client, operations, null!,
+                new WebServiceOptions { BackupDirectory = Path.Combine(root, "skipped-backups") }, null!, null!));
         handler.Revision = "candidate";
         var candidate = new ClusterDeploymentRequest("revision", "candidate", Request().Hosts.Select(h => h with {
             Activation = h.Activation with { ExpectedBundleManifestSha256 = h.Activation.BundleManifestSha256,
                 BundleManifestSha256 = new string('b', 64) } }).ToArray());
-        await update.BeginAsync("demo", new(Guid.NewGuid(), candidate), "begin", "test", default);
+        await update.BeginAsync("demo", new(Guid.NewGuid(), candidate, SkipBackup: true), "begin", "test", default);
         var stopped = catalog.GetCluster("demo")!;
         await catalog.RecordShutdownProofAsync(stopped, new(stopped.GetLifecycleId(), DateTimeOffset.UtcNow,
             new GatewayStopFence(124, DateTimeOffset.UtcNow)), default);
         await update.AdvanceAllAsync(default);
         await update.AdvanceAllAsync(default);
         Assert.Equal(ClusterUpdatePhase.Starting, catalog.GetCluster("demo")!.Update!.Phase);
+
+        Assert.Empty(handler.Captures);
+        Assert.Null(catalog.GetCluster("demo")!.Update!.Backup);
 
         // Nothing failed yet: a slow start is only waited for.
         NodePlan Slot(string key, NodeObservation observed, string? failure, bool alert = false) => new(key, "one", NodeRole.Regular,

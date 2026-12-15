@@ -123,8 +123,8 @@ Such a snapshot has manifest schema 4, which older Hosts refuse to restore inste
 it without its mods. `plugin-shared` stays in: plugins keep state there. On the Octahedron test
 cluster's 8.6 GB backup of 2026-11-11 these rules leave out 4.2 GB (SE-1348).
 
-Scheduled backups follow the Servers backup rule's retention. The pre-update backup of each
-managed update and the backup a conversion takes are recorded with their purpose
+Scheduled backups follow the Servers backup rule's retention. Quasar records the purpose of
+backups made during managed updates and conversions
 (`purpose`: `update` or `conversion`) and Quasar keeps the newest 3 of each per cluster.
 Backups taken before this, and manual backups, stay for as long as the cluster exists.
 

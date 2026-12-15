@@ -430,18 +430,21 @@ For a manual update, a cluster that is stopped when the update begins stays stop
 
 For a daily restart, the schedule starts its own newly activated deployment once the time and network checks pass. The update then watches startup and can revert if the new deployment fails.
 
+For routine deployments through `cluster update NAME FILE` or the API, you can set `"skipBackup": true` in the request. First check that the lifecycle response includes `Quasar-Update-Skip-Backup: 1`. Omit the field for risky changes such as save migrations or moving the cluster to different Hosts. A dirty shutdown requires a backup. Check `backup` in `cluster update-status` for the snapshot ID. Skipping the backup leaves no automatic way to restore the previous world if startup fails. Scheduled updates and the dashboard still take or reuse a backup.
+
 While an update runs, goal changes, commands, backups, restores, deletion and staging are locked. The only command allowed is an emergency shutdown while the update stops or starts the cluster; it closes the update.
 
 If an update gets stuck, **Abandon update** (`./Quasar cluster update-abandon NAME --idempotency-key KEY`) closes it without rolling anything back. A refused staging (`profile_preparation_conflict`, or the same for hot spares, names and other stagings) names the update, what it waits for and this way out. Quasar gives up by itself after 60 minutes in Stopping, 30 minutes of failed attempts in Activating or 60 minutes in Starting, and writes the reason to the update's last error.
 
-If nodes keep failing at startup, for example because a plugin throws in its preload hook, the update's last error says so as soon as the Gateway stops respawning them: which nodes, the exception they reported and where the node log is on the Host. When all of them fail, Quasar gives up 12 minutes after Starting began, once the Gateway's retry has failed too, and reverts from the pre-update backup. Then stage the fixed build and apply it as usual.
+If nodes keep failing at startup, for example because a plugin throws in its preload hook, the update's last error says so as soon as the Gateway stops respawning them: which nodes, the exception they reported and where the node log is on the Host. When all of them fail, Quasar gives up 12 minutes after Starting began, once the Gateway's retry has failed too, and reverts if it has a pre-update backup. Then stage the fixed build and apply it as usual.
 
 To stage a fixed build sooner, abandon the update, then stage and apply the fixed build as usual. The world comes from its newest cataloged saves, since the failed deployment never ran.
 
 When Quasar gives up:
 
 - Before any Host switched, the previous version carries on, and Quasar restores the On goal if the cluster was On before.
-- After activation, Quasar reverts from the pre-update backup (phase Reverting) and starts the previous version again if it was On. A revert that cannot finish in 3 hours is given up, with the backup named in the error.
+- After activation without a backup, Quasar keeps the new deployment. A rollback keeps the current world and plugin data.
+- With a backup, Quasar reverts from the pre-update backup (phase Reverting) and starts the previous version again if it was On. A revert that cannot finish in 3 hours is given up, with the backup named in the error.
 
 **Advanced deployment tools → Roll back binaries and configuration** reuses the update workflow with the previous installation and keeps the current world and plugin data.
 
