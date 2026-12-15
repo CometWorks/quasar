@@ -1,6 +1,7 @@
 extern alias Host;
 using System.Diagnostics;
 using System.Net;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Text.Json;
 using Quasar.Host.Contract.V1;
@@ -319,6 +320,25 @@ public sealed class HostGatewayPreparationTests : IDisposable
         Assert.Null(failed.ProcessId);
     }
 
+    [Fact]
+    public async Task BusyGatewayPortReportsConflictWithoutLaunching()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        var spec = CreateBundle() with { Ports = [port] };
+        using var actualizer = new HostApp.GatewayActualizer(Path.Combine(_root, "state"), "host");
+        var status = await ReconcileUntilAsync(
+            actualizer,
+            spec,
+            GatewayObservedState.UnmanagedConflict
+        );
+        Assert.Contains($"reserved port {port} is already in use", status.Failure);
+        Assert.Null(status.ProcessId);
+    }
+
     private GatewaySpec CreateBundle()
     {
         string bundle = Path.Combine(_root, "bundle");
@@ -337,10 +357,14 @@ public sealed class HostGatewayPreparationTests : IDisposable
             ClusterId: "cluster", HostId: "host");
         string path = Path.Combine(bundle, "bundle.json");
         File.WriteAllBytes(path, JsonSerializer.SerializeToUtf8Bytes(manifest, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
+        // The sleep stub never listens. Choose an unused port below Linux's default ephemeral
+        // range so the command server and other tests do not get it from bind(0).
+        var network = IPGlobalProperties.GetIPGlobalProperties();
+        var busy = network.GetActiveTcpListeners().Concat(network.GetActiveUdpListeners());
+        int port = Enumerable
+            .Range(10000, 10000)
+            .Except(busy.Select(endpoint => endpoint.Port))
+            .First();
         return new GatewaySpec("cluster", GatewayGoal.On, path, Hash(path), "revision-1", [port],
             Path.Combine(_root, "runtime/gateway"), StartGeneration: Guid.NewGuid());
     }
@@ -352,7 +376,13 @@ public sealed class HostGatewayPreparationTests : IDisposable
         while (true)
         {
             GatewayStatus status = await actualizer.ReconcileAsync(spec, CancellationToken.None);
-            if (status.Observed == expected || deadline.Elapsed > TimeSpan.FromSeconds(30)) return status;
+            if (status.Observed == expected)
+                return status;
+            if (
+                status.Observed != GatewayObservedState.Missing
+                || deadline.Elapsed > TimeSpan.FromSeconds(30)
+            )
+                Assert.Fail($"Expected {expected}, observed {status.Observed}: {status.Failure}");
             await Task.Delay(50);
         }
     }
