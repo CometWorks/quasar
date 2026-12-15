@@ -4,8 +4,6 @@ import {join} from "node:path";
 export async function checkFleet(browser, base) {
     const context = await browser.newContext({ignoreHTTPSErrors: true});
     try {
-        // Use the dashboard fallback fonts so a Google Fonts outage cannot fail the route checks.
-        await context.route("https://fonts.googleapis.com/**", route => route.fulfill({ contentType: "text/css", body: "" }));
         const errors = [], circuits = [];
         context.on("weberror", event => errors.push(event.error().message));
         context.on("console", message => {
@@ -35,6 +33,8 @@ export async function checkFleet(browser, base) {
         await page.goto(base);
         const fleet = page.getByRole("heading", {name: "Fleet overview"});
         await fleet.waitFor();
+        const fonts = page.locator('link[href^="https://fonts.googleapis.com"], link[href^="https://fonts.gstatic.com"]');
+        assert.equal(await fonts.count(), 0, "The fixture must use fallback fonts");
         await page.locator(".quasar-server-name-cell").filter({hasText: "Europa fleet fixture"}).waitFor();
         await page.getByRole("button", {name: "Cards", exact: true}).click();
         await page.locator(".quasar-card-grid .quasar-server-identity").filter({hasText: "Europa fleet fixture"}).waitFor();
@@ -107,7 +107,7 @@ export async function checkFleet(browser, base) {
             "settings/server-list", "settings/ui-plugins", "settings/updates", "world-templates", "worlds"
         ];
         // Each direct visit starts with its own sessionStorage and no requests from the last page.
-        for (const route of routes) {
+        async function checkRoute(route) {
             const page = await context.newPage();
             try {
                 await page.setViewportSize({width: 1440, height: 900});
@@ -127,7 +127,12 @@ export async function checkFleet(browser, base) {
                 throw new Error(`route ${route} at ${page.url()}: ${error.message} ${errors.slice(0, 3).join(" ")}`, {cause: error});
             } finally { await page.close(); }
         }
-        console.log(browser.browserType().name() + " rendered every top-level dashboard route at " + base);
+        // Only overlap the read-only visits. The setup and permission checks change shared state.
+        const start = performance.now();
+        for (let i = 0; i < routes.length; i += 2)
+            await Promise.all(routes.slice(i, i + 2).map(checkRoute));
+        console.log(browser.browserType().name() + " rendered every top-level dashboard route at " + base
+            + " (" + routes.length + " routes in " + Math.round(performance.now() - start) + " ms)");
 
         // Base-reset policy: raw semantic lists keep their indent, component lists keep their own padding,
         // paragraphs and headings keep no global margin, and the three pages stay inside the viewport.

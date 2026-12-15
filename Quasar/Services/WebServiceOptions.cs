@@ -50,6 +50,8 @@ public sealed class WebServiceOptions
 
     public bool OpenBrowserOnStart { get; init; } = true;
 
+    internal bool LoadExternalFonts { get; init; } = true;
+
     public bool Headless { get; init; }
 
     public string BackupDirectory { get; set; } = MagnetarPaths.GetQuasarBackupsDirectory();

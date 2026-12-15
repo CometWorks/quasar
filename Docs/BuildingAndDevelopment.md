@@ -632,7 +632,11 @@ are simulated; no push subscription or running Quasar service is required.
 Run `node --test Quasar.Tests/Browser/connection-boot.test.mjs Quasar.Tests/Browser/restart-reload.test.mjs`
 for loading errors, update polling, worker changes and manual reload. Release CI
 runs `tests/Quasar.Wasm.DashboardChecks` against a framework-dependent published
-dashboard, including panel-prefixed routes. Routine pull requests run this browser/RTC
+dashboard, including panel-prefixed routes. The fixture uses fallback fonts so
+Playwright can leave the browser cache enabled. Chromium trusts the temporary
+certificate by its public key for this run. The fleet checks open two read-only
+routes at a time in separate tabs. Setup, permission changes and logout run
+serially. Routine pull requests run this browser/RTC
 verify leg on Linux with Chromium. Version-bump PRs, stable releases and manual
 previews use Chromium and Firefox on Linux and Windows. Locally, `QUASAR_BROWSER` (default
 `chromium,firefox`) selects browsers for these checks and
