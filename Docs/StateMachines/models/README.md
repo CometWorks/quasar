@@ -16,6 +16,7 @@ by hand.
 | [QuasarUpdate](QuasarUpdate/README.md) | Quasar's own update against an online cluster backup and the lock between them (SE-1351, SE-2040); a cluster's daily restart against the backup and a Quasar restart (SE-2377) |
 | [QuasarCapture](QuasarCapture/README.md) | The incremental capture of a stopped cluster on a Host: the capture cache, the stream of what the backup store lacks and the store's seal (SE-2873) |
 | [QuasarCluster](QuasarCluster/README.md) | Quasar and a managed cluster: reconciler, Host executor, shutdown journal, clean-Down evidence, activation and update, a region host that can be unreachable and can join or leave through an update (SE-2631) |
+| [RollPromotion](RollPromotion/README.md) | Confirming an online roll on every Host: the relay and storage specs survive the promotion, a Host that lost its candidate stops the confirm, retries finish it (SE-3036) |
 
 
 ## Running
