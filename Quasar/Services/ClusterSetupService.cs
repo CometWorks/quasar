@@ -23,6 +23,7 @@ public sealed class ClusterSetupService(ClusterCatalog catalog, ClusterHostCatal
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     public const string RuntimeProvisioningPhase = "Provisioning Dedicated Server and Magnetar";
+    public const string FrozenSnapshotPhase = "Verifying the frozen runtime snapshot";
     public const string DiscardedPhase = "Setup discarded";
     internal TimeSpan HostStartWait { get; init; } = TimeSpan.FromSeconds(60);
     private readonly ConcurrentDictionary<string, SemaphoreSlim> gates = new();
@@ -348,6 +349,7 @@ public sealed class ClusterSetupService(ClusterCatalog catalog, ClusterHostCatal
             await StageAsync(request, 5, "Freezing the common runtime snapshot", null, token);
             cluster = await FreezeDependenciesAsync(cluster, exported, installedSdk, installedSdkHash, token);
         }
+        else await StageAsync(request, 5, FrozenSnapshotPhase, null, token); // A failure here is not the mod staging (DIS-0190).
         var inputs = await dependencies.GetDeploymentInputsAsync(cluster, token);
         var result = new PreparedSetupInputs(inputs, mods.Profile, mods.Versions,
             await ClusterDeploymentFiles.InspectAsync(mods.Directory, token),

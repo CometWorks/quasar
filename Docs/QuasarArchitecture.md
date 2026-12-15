@@ -385,7 +385,13 @@ It reuses installed-runtime discovery without invoking the standalone updater. T
 manifest binds the selected cluster package, dependency file hashes and executable
 flags. Copies are verified against an explicitly selected candidate before atomic
 promotion, then attached using package/dependency selection checks. Existing snapshots
-remain reusable offline after shared inputs change or disappear.
+remain reusable offline after shared inputs change or disappear. Every verification of a
+snapshot compares its payload with the manifest. On a mismatch it restores each pinned
+file from a copy with the pinned bytes, found in the snapshot itself, content storage,
+another snapshot or the installed inputs. It also removes unlisted files. When no such
+copy is left, it fails and names the files. Freezing again reuses the directory of an
+existing manifest hash, so without the repair a damaged snapshot failed every later
+setup (DIS-0190).
 
 Staging runs on the worker host and does not activate files or launch processes.
 The manage-authorized deployment-input export feeds `Quasar.Host deployment prepare`:

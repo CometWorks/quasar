@@ -51,31 +51,60 @@ internal sealed class ClusterContentStore : IDisposable
         return pin.Sha256 + (pin.Executable ? "-x" : "-r");
     }
 
-    internal async Task ReferenceAsync(string source, string destination, DeploymentFile pin, CancellationToken token)
+    internal string ObjectPath(DeploymentFile pin) => Path.Combine(root, ObjectKey(pin));
+
+    // replaceDamaged: an object whose bytes or mode no longer match its key is stored again from source, which the
+    // caller has verified against the pin. Its other links keep the damaged file. Without it, a damaged object fails.
+    // It checks the object again even when this store verified it before: only its bytes were checked then.
+    internal async Task ReferenceAsync(string source, string destination, DeploymentFile pin, CancellationToken token,
+        bool replaceDamaged = false)
     {
         string key = ObjectKey(pin);
         string path = Path.Combine(root, key);
-        if (!File.Exists(path))
-        {
-            RefuseLink(source);
-            string temporary = Path.Combine(root, ".write-" + Guid.NewGuid().ToString("N"));
-            try
-            {
-                File.Copy(source, temporary);
-                await VerifyAsync(temporary, pin, token, source);
-                File.SetUnixFileMode(temporary, UnixFileMode.UserRead | UnixFileMode.GroupRead | UnixFileMode.OtherRead
-                    | (pin.Executable ? UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute : 0));
-                File.Move(temporary, path);
-                verified.Add(key);
-            }
-            finally { File.Delete(temporary); }
-        }
-        else if (verified.Add(key)) await VerifyAsync(path, pin, token);
+        if (!File.Exists(path)) await StoreAsync(source, path, pin, token, replace: false);
+        else if (replaceDamaged && !await IsIntactAsync(path, pin, token))
+            await StoreAsync(source, path, pin, token, replace: true);
+        else if (!verified.Contains(key)) await VerifyAsync(path, pin, token);
+        verified.Add(key);
         token.ThrowIfCancellationRequested();
         Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
         ClusterWorldFiles.Private(Path.GetDirectoryName(destination)!);
         if (Link(path, destination) != 0) throw new IOException("Cannot create content reference.", new Win32Exception(Marshal.GetLastPInvokeError()));
         ClusterStorageActivity.MarkChanged();
+    }
+
+    private async Task StoreAsync(string source, string path, DeploymentFile pin, CancellationToken token, bool replace)
+    {
+        RefuseLink(source);
+        string temporary = Path.Combine(root, ".write-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            File.Copy(source, temporary);
+            await VerifyAsync(temporary, pin, token, source);
+            File.SetUnixFileMode(temporary, ObjectMode(pin));
+            File.Move(temporary, path, replace);
+        }
+        finally { File.Delete(temporary); }
+    }
+
+    private static UnixFileMode ObjectMode(DeploymentFile pin) => UnixFileMode.UserRead | UnixFileMode.GroupRead | UnixFileMode.OtherRead
+        | (pin.Executable ? UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute : 0);
+
+    // The stored bytes and the read-only mode its key names. A chmod through any of its links changes the mode of all.
+    private static async Task<bool> IsIntactAsync(string path, DeploymentFile pin, CancellationToken token)
+    {
+        RefuseLink(path);
+        if (File.GetUnixFileMode(path) != ObjectMode(pin)) return false;
+        return await MatchesAsync(path, pin, token);
+    }
+
+    // True when path holds the pinned bytes. Links are never followed.
+    internal static async Task<bool> MatchesAsync(string path, DeploymentFile pin, CancellationToken token)
+    {
+        var info = new FileInfo(path);
+        if (!info.Exists || info.LinkTarget is not null || info.Length != pin.Bytes) return false;
+        await using var file = File.OpenRead(path);
+        return Convert.ToHexString(await SHA256.HashDataAsync(file, token)).ToLowerInvariant() == pin.Sha256;
     }
 
     // Used for legacy snapshots and newly received files. Publish each replacement
