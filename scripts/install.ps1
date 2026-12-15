@@ -43,35 +43,97 @@ function Set-InstallationAcl {
     if ($LASTEXITCODE) { throw "Cannot apply required installation permissions to $($AclArguments[0]): $($output -join ' ')" }
     Write-Verbose ($output -join [Environment]::NewLine)
 }
-function Set-InstallationTreeAcl([string]$Path, [hashtable]$ServiceAccess, [switch]$Protected, [switch]$RemoveInheritedAccess, [string[]]$ExcludedPaths = @()) {
-    if ($ExcludedPaths -contains [IO.Path]::GetFullPath($Path)) { return }
-    $item = Get-Item -LiteralPath $Path -Force
-    if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Installation ACL path is a reparse point: $Path" }
-    $acl = if (-not $Protected) { Get-Acl -LiteralPath $Path } elseif ($item.PSIsContainer) { New-Object Security.AccessControl.DirectorySecurity } else { New-Object Security.AccessControl.FileSecurity }
-    $administrators = New-Object Security.Principal.SecurityIdentifier('S-1-5-32-544')
-    $system = New-Object Security.Principal.SecurityIdentifier('S-1-5-18')
-    $inheritance = if ($item.PSIsContainer) { [Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit' } else { [Security.AccessControl.InheritanceFlags]::None }
-    if ($Protected) { $acl.SetOwner($administrators) }
-    if ($Protected -or $RemoveInheritedAccess) { $acl.SetAccessRuleProtection($true, $false) }
-    $entries = @(@($administrators, 'FullControl'), @($system, 'FullControl'))
+function Get-InstallationGrant([hashtable]$ServiceAccess) {
+    $grants = [ordered]@{ 'S-1-5-32-544' = 'FullControl'; 'S-1-5-18' = 'FullControl' }
     foreach ($account in $ServiceAccess.Keys) {
         # Well-known groups are passed as SIDs; their names are localized.
         $sid = if ($account -is [Security.Principal.SecurityIdentifier]) { $account } else { (New-Object Security.Principal.NTAccount($account)).Translate([Security.Principal.SecurityIdentifier]) }
-        $entries += ,@($sid, $ServiceAccess[$account])
+        $grants[$sid.Value] = $ServiceAccess[$account]
     }
-    foreach ($entry in $entries) {
-        $rule = New-Object Security.AccessControl.FileSystemAccessRule($entry[0], $entry[1], $inheritance, [Security.AccessControl.PropagationFlags]::None, [Security.AccessControl.AccessControlType]::Allow)
-        [void]$acl.AddAccessRule($rule)
+    return $grants
+}
+function Add-InstallationGrant($Acl, $Grants, [bool]$Container) {
+    # Files need effective grants without directory inheritance flags.
+    $inheritance = if ($Container) { [Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit' } else { [Security.AccessControl.InheritanceFlags]::None }
+    foreach ($sid in $Grants.Keys) {
+        $rule = New-Object Security.AccessControl.FileSystemAccessRule((New-Object Security.Principal.SecurityIdentifier($sid)), $Grants[$sid], $inheritance, [Security.AccessControl.PropagationFlags]::None, [Security.AccessControl.AccessControlType]::Allow)
+        [void]$Acl.AddAccessRule($rule)
     }
-    # Files need effective grants without directory inheritance flags. Publish
-    # each complete DACL once, including recovery access, before visiting children.
-    # Ordinary trees retain unrelated explicit rules; protected trees start empty.
+}
+# Paths that need tighter access than their folder: every item gets its own
+# protected DACL with exactly these grants and Administrators as owner.
+function Set-InstallationTreeAcl([string]$Path, $Grants) {
+    $item = Get-Item -LiteralPath $Path -Force
+    if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Installation ACL path is a reparse point: $Path" }
+    $acl = if ($item.PSIsContainer) { New-Object Security.AccessControl.DirectorySecurity } else { New-Object Security.AccessControl.FileSecurity }
+    $acl.SetOwner((New-Object Security.Principal.SecurityIdentifier('S-1-5-32-544')))
+    $acl.SetAccessRuleProtection($true, $false)
+    Add-InstallationGrant $acl $Grants $item.PSIsContainer
+    # Publish each complete DACL, including recovery access, before visiting children.
     Set-Acl -LiteralPath $Path -AclObject $acl
     if ($item.PSIsContainer) {
-        foreach ($child in Get-ChildItem -LiteralPath $Path -Force) {
-            Set-InstallationTreeAcl $child.FullName $ServiceAccess -Protected:$Protected -RemoveInheritedAccess:$RemoveInheritedAccess -ExcludedPaths $ExcludedPaths
-        }
+        foreach ($child in Get-ChildItem -LiteralPath $Path -Force) { Set-InstallationTreeAcl $child.FullName $Grants }
     }
+}
+# A folder that already exists before installation must not belong to another
+# account: its owner can rewrite its DACL at any time, and may have left files
+# or links in it that the services would then load or write through.
+function Assert-InstallationRootOwner([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path)) { return }
+    $owner = (Get-Acl -LiteralPath $Path).GetOwner([Security.Principal.SecurityIdentifier])
+    $trusted = @('S-1-5-32-544', 'S-1-5-18', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464', [Security.Principal.WindowsIdentity]::GetCurrent().User.Value)
+    if ($trusted -contains $owner.Value) { return }
+    $ownerName = try { $owner.Translate([Security.Principal.NTAccount]).Value } catch { $owner.Value }
+    throw ("$Path already exists and belongs to $ownerName, not to Administrators, SYSTEM or the account running this installer. " +
+        "Another account may have prepared it. Check its contents, then delete it or take it over with " +
+        "icacls `"$Path`" /setowner *S-1-5-32-544 /T /C and icacls `"$Path`" /reset /T /C, and run the installer again.")
+}
+function Get-InstallationDescendant([string]$Path, [string[]]$ExcludedPaths) {
+    foreach ($child in Get-ChildItem -LiteralPath $Path -Force) {
+        if ($ExcludedPaths -contains $child.FullName) { continue }
+        if ($child.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Installation ACL path is a reparse point: $($child.FullName)" }
+        $child
+        if ($child.PSIsContainer) { Get-InstallationDescendant $child.FullName $ExcludedPaths }
+    }
+}
+# Earlier installers gave every item under a root its own protected copy
+# of the root grants. Such an item blocks later root grants and stays as it is
+# on later runs. Return it to inheritance once, keeping unrelated explicit rules.
+# A protected item missing one of the grants was restricted on purpose and stays.
+function Reset-InstallationItemAcl([string]$Path, $Grants) {
+    $acl = Get-Acl -LiteralPath $Path
+    if (-not $acl.AreAccessRulesProtected) { return }
+    $explicit = @($acl.GetAccessRules($true, $false, [Security.Principal.SecurityIdentifier]) | Where-Object { $_.AccessControlType -eq 'Allow' })
+    foreach ($sid in $Grants.Keys) {
+        if (-not @($explicit | Where-Object { $_.IdentityReference.Value -eq $sid }).Count) { return }
+    }
+    foreach ($rule in $explicit) {
+        if ($Grants.Contains($rule.IdentityReference.Value)) { [void]$acl.RemoveAccessRuleSpecific($rule) }
+    }
+    $acl.SetAccessRuleProtection($false, $false)
+    Set-Acl -LiteralPath $Path -AclObject $acl
+}
+# Data and application folders: only the root gets a protected DACL, so its
+# grants, and any an administrator adds to it, reach every descendant by
+# inheritance. Unrelated explicit rules on the root are kept.
+function Set-InstallationRootAcl([string]$Path, [hashtable]$ServiceAccess, [string[]]$ExcludedPaths = @()) {
+    $item = Get-Item -LiteralPath $Path -Force
+    if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Installation ACL path is a reparse point: $Path" }
+    Assert-InstallationRootOwner $Path
+    $grants = Get-InstallationGrant $ServiceAccess
+    # Windows writes a changed root DACL through to every inheriting descendant,
+    # so check the whole tree for links first.
+    $descendants = @(Get-InstallationDescendant $Path $ExcludedPaths)
+    $acl = Get-Acl -LiteralPath $Path
+    $current = $acl.Sddl
+    $acl.SetOwner((New-Object Security.Principal.SecurityIdentifier('S-1-5-32-544')))
+    $acl.SetAccessRuleProtection($true, $false)
+    Add-InstallationGrant $acl $grants $true
+    # An unchanged root is not written again, so its descendants are left alone.
+    if ($acl.Sddl -ne $current) { Set-Acl -LiteralPath $Path -AclObject $acl }
+    # Parents first: a folder returned to inheritance passes the root grants on
+    # to its children before they are visited.
+    foreach ($descendant in $descendants) { Reset-InstallationItemAcl $descendant.FullName $grants }
 }
 if (-not $IsWindows -and $PSVersionTable.PSEdition -ne 'Desktop') { throw 'Windows only.' }
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -95,6 +157,8 @@ $unsafeDirectories = @([IO.Path]::GetPathRoot($InstallDir), [IO.Path]::GetPathRo
     Where-Object { $_ } | ForEach-Object { $_.TrimEnd('\','/') }
 foreach ($directory in @($InstallDir, $DataDir)) {
     if ($unsafeDirectories -contains $directory.TrimEnd('\','/')) { throw "Choose a dedicated Quasar folder, not a system or drive root: $directory" }
+    # Refuse before anything is stopped or copied; checked again when the root is secured.
+    Assert-InstallationRootOwner $directory
 }
 $legacy = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
 if ($legacy -and -not $MigrateScheduledTask) { throw 'An existing Scheduled Task needs -MigrateScheduledTask. Save worlds and stop that installation first; task-job migration may require a one-time game-server restart.' }
@@ -219,10 +283,21 @@ try {
             catch { Write-Warning "Could not remove the old update cache ${legacyCache}: $($_.Exception.Message) The updater service removes it when it starts." }
         }
     }
-    # Reapplying ordinary grants must not temporarily open protected subtrees to
-    # detached processes that still run as the main service account during repair.
+    # Paths that need tighter access than their folder are secured first: a root
+    # grant then never reaches them, not even briefly on a fresh installation,
+    # where detached processes may still run as the main service account.
     $protectedPaths = @($updaterDir, $privateCache, $metadata, (Join-Path $InstallDir 'service-installation.json'))
-    Set-InstallationTreeAcl $DataDir @{ $mainAccount = 'Modify'; $updaterAccount = 'Modify' } -RemoveInheritedAccess -ExcludedPaths $protectedPaths
+    Set-InstallationTreeAcl $updaterDir (Get-InstallationGrant @{ $updaterAccount = 'ReadAndExecute' })
+    New-Item -ItemType Directory -Path $privateCache -Force | Out-Null
+    Set-InstallationTreeAcl $privateCache (Get-InstallationGrant @{ $updaterAccount = 'Modify' })
+    Set-InstallationAcl $metadataDir /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'BUILTIN\Administrators:(OI)(CI)F' | Out-Null
+    Set-InstallationAcl $metadataDir /grant "${mainAccount}:RX" "${updaterAccount}:RX" | Out-Null
+    Set-InstallationTreeAcl $metadata (Get-InstallationGrant @{ $mainAccount = 'Read'; $updaterAccount = 'Read' })
+    Set-InstallationTreeAcl (Join-Path $InstallDir 'service-installation.json') (Get-InstallationGrant @{ $mainAccount = 'Read'; $updaterAccount = 'Read' })
+    # Each root leaves the other alone when one is nested in the other.
+    $dataExclusions = $protectedPaths
+    if ($DataDir.TrimEnd('\','/') -ine $InstallDir.TrimEnd('\','/')) { $dataExclusions += $InstallDir.TrimEnd('\','/') }
+    Set-InstallationRootAcl $DataDir @{ $mainAccount = 'Modify'; $updaterAccount = 'Modify' } -ExcludedPaths $dataExclusions
     # Inherited access is removed: a folder directly under a drive root, such as
     # C:\Quasar, would otherwise inherit Modify for Authenticated Users. Local users
     # keep the read access Program Files gives them, never on co-located data.
@@ -230,17 +305,10 @@ try {
     $applicationExclusions = $protectedPaths
     if ($DataDir.TrimEnd('\','/') -ine $InstallDir.TrimEnd('\','/')) {
         $applicationAccess[(New-Object Security.Principal.SecurityIdentifier('S-1-5-32-545'))] = 'ReadAndExecute'
-        # Nested data already carries its own complete grants from the pass above.
+        # Nested data is a root of its own and does not inherit from the application folder.
         $applicationExclusions += $DataDir.TrimEnd('\','/')
     }
-    Set-InstallationTreeAcl $InstallDir $applicationAccess -RemoveInheritedAccess -ExcludedPaths $applicationExclusions
-    Set-InstallationTreeAcl $updaterDir @{ $updaterAccount = 'ReadAndExecute' } -Protected
-    New-Item -ItemType Directory -Path $privateCache -Force | Out-Null
-    Set-InstallationTreeAcl $privateCache @{ $updaterAccount = 'Modify' } -Protected
-    Set-InstallationAcl $metadataDir /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'BUILTIN\Administrators:(OI)(CI)F' | Out-Null
-    Set-InstallationAcl $metadataDir /grant "${mainAccount}:RX" "${updaterAccount}:RX" | Out-Null
-    Set-InstallationTreeAcl $metadata @{ $mainAccount = 'Read'; $updaterAccount = 'Read' } -Protected
-    Set-InstallationTreeAcl (Join-Path $InstallDir 'service-installation.json') @{ $mainAccount = 'Read'; $updaterAccount = 'Read' } -Protected
+    Set-InstallationRootAcl $InstallDir $applicationAccess -ExcludedPaths $applicationExclusions
     # Grant the updater query/start/stop rights for this one service, not SCM-wide administration.
     $sid = (New-Object Security.Principal.NTAccount($updaterAccount)).Translate([Security.Principal.SecurityIdentifier])
     $securityOutput = & sc.exe sdshow $ServiceName

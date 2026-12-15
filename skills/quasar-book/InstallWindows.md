@@ -78,7 +78,7 @@ Without `-InstallDir`, a packaged install stays in the extracted folder, and the
 
 What the installer does, in order:
 
-1. Checks elevation, the service names and the folders. It refuses a drive root, `%SystemRoot%`, `%ProgramFiles%`, `%ProgramFiles(x86)%`, `%ProgramData%` and `%USERPROFILE%` themselves.
+1. Checks elevation, the service names and the folders. It refuses a drive root, `%SystemRoot%`, `%ProgramFiles%`, `%ProgramFiles(x86)%`, `%ProgramData%` and `%USERPROFILE%` themselves. It also refuses an existing application or data folder owned by another account, see [Permissions set by the installer](#where-quasar-keeps-its-files).
 2. Refuses an existing Scheduled Task with the same name unless `-MigrateScheduledTask` is given.
 3. Refuses existing services that run under another account, and stops existing `Quasar` and `QuasarUpdater` services.
 4. Copies the previous application files to a recovery folder in `%TEMP%` when it replaces an existing installation, then copies the new files. It checks first that no `Quasar.exe` of this installation is running. An existing `appsettings.json` is kept; a new data folder gets the default one.
@@ -176,14 +176,30 @@ The application folder and the data folder can differ. `QUASAR_INSTALL_DIR` is t
 Permissions set by the installer:
 
 - Data folder: inherited permissions removed; full control for SYSTEM and Administrators, Modify for both service accounts. Unrelated explicit rules, including denies, stay in place.
-- Application folder: inherited permissions removed; Read and Execute for `NT SERVICE\Quasar`, Modify for `NT SERVICE\QuasarUpdater`, full recovery access for SYSTEM and Administrators. With a separate data folder, local Users also get Read and Execute, as under Program Files. Co-located data keeps the main account's Modify grant and gives Users nothing; nested data keeps its own grants. Unrelated explicit rules stay in place.
+- Application folder: inherited permissions removed; Read and Execute for `NT SERVICE\Quasar`, Modify for `NT SERVICE\QuasarUpdater`, full recovery access for SYSTEM and Administrators. With a separate data folder, local Users also get Read and Execute, as under Program Files. Co-located data keeps the main account's Modify grant and gives Users nothing; a nested data folder doesn't inherit from the application folder. Unrelated explicit rules stay in place.
+
+The installer sets these on the two folders themselves, owned by Administrators. Everything inside inherits them. A permission you add to the data or application folder, such as read access for a backup account, reaches the files already in it and stays after an upgrade or `-RepairSupervision`, and you can manage the data folder like any other folder. The installer only rewrites a folder's permissions when they differ from what it needs.
+
+Installers up to 1.8.19 gave every file and folder its own protected copy of these permissions, and redid it on every run. The next upgrade or `-RepairSupervision` turns inheritance back on for those items once, and keeps their other explicit rules. A protected item that lacks one of the installer's grants was restricted on purpose and is left as it is.
 
 A custom folder directly under a drive root, such as `C:\Quasar`, would otherwise inherit Modify for Authenticated Users from the drive, letting any local account change the program files the services run. Upgrading or running `-RepairSupervision` with the current installer removes that inherited access from existing installations.
+
+If the application or data folder already exists and its owner isn't Administrators, SYSTEM, TrustedInstaller or the account running the installer, the installer stops before changing anything: `<folder> already exists and belongs to <account>, not to Administrators, SYSTEM or the account running this installer.` A standard user can create a folder such as `C:\ProgramData\Quasar` before installation and keep control of it as its owner. Check what is in the folder, then delete it or take it over and reset its permissions from an elevated shell, and run the installer again:
+
+```powershell
+icacls "C:\ProgramData\Quasar" /setowner *S-1-5-32-544 /T /C
+icacls "C:\ProgramData\Quasar" /reset /T /C
+```
+
+This also happens when a different administrator account extracted the zip. After it accepts a folder, the installer makes Administrators its owner.
+
+These need tighter permissions than their folder, so every file in them keeps its own permissions, rebuilt on each run:
+
 - `Updater\`: owned by Administrators, full control for SYSTEM and Administrators, Read and Execute for the updater account only. The application account can't change it.
 - `Updates\Package\`: private to SYSTEM, Administrators and the updater account; only the updater has Modify service access. This also holds when the data folder is the application folder.
 - The installation record and its folder: full control for SYSTEM and Administrators, read for both service accounts.
 
-Files receive direct effective grants; directory inheritance flags apply only to directories. Repair skips protected updater, cache and metadata paths when applying ordinary grants, then restores their restricted ACLs. Recursive ACL changes reject reparse points.
+The installer sets these before the two folders, so the folder permissions never reach them. It refuses links (reparse points) anywhere in the two folders.
 
 Both installation-record files get complete replacement ACLs: only SYSTEM and Administrators have full control, and both service accounts have read access. Extra explicit grants left by file creation or an older installation are removed from those files.
 

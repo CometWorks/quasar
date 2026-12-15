@@ -82,13 +82,23 @@ main service. It preserves existing service audit rules; repeated supervision
 repair merges the same grant without adding duplicates. Service-permission failures
 include the Windows command output so an administrator can identify the cause.
 
-File permissions are applied per object: files receive effective access rules without
-directory inheritance flags; directories also carry rules for new descendants.
-SYSTEM and Administrators retain full recovery access to application and data files.
-Both service accounts can modify data; the main account reads/executes application
-files and the updater can replace them. When data is co-located with the application,
-the main account retains Modify there. A nested data folder retains its own Modify
-grants. Unrelated explicit rules on ordinary files, including denies, are retained.
+File permissions are set on the data folder and the application folder themselves,
+not on every file in them. Each of these roots is owned by Administrators, gets a
+protected DACL with rules for new and existing descendants, and passes them on by
+inheritance. SYSTEM and Administrators retain full recovery access to application and
+data files. Both service accounts can modify data; the main account reads/executes
+application files and the updater can replace them. When data is co-located with the
+application, the main account retains Modify there. A nested data folder is a root of
+its own and does not inherit from the application folder. Unrelated explicit rules on
+a root and on files below it, including denies, are retained, and a grant an
+administrator adds to a root reaches existing descendants and survives reinstalls and
+`-RepairSupervision`. The installer only writes a root's DACL when it changes, so a
+repair does not rewrite the descendants.
+
+Installers up to 1.8.19 gave every existing item its own protected copy of the root
+grants and redid it on every run. The next run returns each such item to inheritance
+once, removing those per-item grants and keeping its other explicit rules. A protected
+item that lacks one of the root grants was restricted on purpose and is left alone.
 
 The application tree drops inherited permissions, like the data tree. A custom folder
 directly under a drive root (for example `C:\Quasar`) otherwise inherits Modify for
@@ -97,17 +107,32 @@ service binaries. When data is in a separate folder, local Users get Read and Ex
 on the application tree, matching what Program Files grants; co-located data gives
 them nothing. Reinstalling or `-RepairSupervision` applies this to existing installs.
 
+The installer refuses an existing application or data folder whose owner is not
+Administrators, SYSTEM, TrustedInstaller or the account running the installer, before
+it stops or copies anything. A standard user can create such a folder in advance (for
+example `C:\ProgramData\Quasar`), keep the right to rewrite its permissions as its
+owner, and leave files or links in it for the services to load. Resetting the owner
+would not remove those files, so the installer stops and names the owner instead.
+Inspect the folder, then delete it or take it over with
+`icacls "<folder>" /setowner *S-1-5-32-544 /T /C` and `icacls "<folder>" /reset /T /C`,
+and run the installer again. This also applies when another administrator account
+extracted the package; the installer sets the owner to Administrators once it accepts
+a folder.
+
 The updater executable tree remains private and read/execute-only for its service
 account. The private `Updates\Package` tree (the updater's package copies) grants only the
-updater Modify access, also when the data folder is the application folder. The installer
+updater Modify access, also when the data folder is the application folder. These need
+tighter permissions than their folder, so every item in them keeps its own protected
+DACL, owned by Administrators, rebuilt on every run. The installer
 deletes the legacy hidden `.update-cache` tree that older updaters used, with both services
 stopped, and removes its `%TEMP%` copy of the previous application after a successful run.
 Both trees retain SYSTEM/Administrators full control; both metadata files stay
 read-only for the two service identities. Metadata ACLs are rebuilt with only
 SYSTEM/Administrators full control and those two read grants, removing leftover
-explicit grants from file creation or an older installation. Ordinary permission repair skips these
-protected paths, including when detached game processes still run as the main
-account. Recursive ACL setup rejects reparse points rather than following them.
+explicit grants from file creation or an older installation. The installer secures these
+protected paths before the roots, so root grants never reach them, including when
+detached game processes still run as the main account. ACL setup rejects reparse points
+anywhere in a root's tree rather than following them.
 The existing narrowly scoped service-control grant and service audit rules remain.
 
 For an install that fails with access denied to `release.json` or an incomplete
