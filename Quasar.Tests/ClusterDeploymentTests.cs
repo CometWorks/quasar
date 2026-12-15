@@ -1437,9 +1437,101 @@ public sealed class ClusterDeploymentTests : IDisposable
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task UpdateOfAStoppedClusterLeavesItStoppedUntilStartedOnTheNewVersion(bool skipBackup)
+    [InlineData("""{"profileSettingsXml":"<Settings/>"}""")]
+    [InlineData("""{"modFiles":{"item":"new"}}""")]
+    public async Task ProfileMigrationRefusesSkippingBeforeShutdown(string spec)
+    {
+        using var catalog = Catalog();
+        var handler = new Handler(credential);
+        var operations = new ClusterOperationStore(Path.Combine(root, "migration-operations"));
+        var client = new ClusterHostClient(new HttpClient(handler));
+        var deployment = new ClusterDeploymentService(catalog, client, operations);
+        await deployment.ActivateAsync("demo", Request(), "initial", "test", default);
+        await catalog.SetGoalStateAsync("demo", DedicatedServerGoalState.On);
+        var preparation = new ClusterPreparationRequest("inputs", spec, "http://gateway.test", []);
+        string revision = ClusterDependencyService.DeploymentRevision(preparation);
+        var candidate = Next("revision", revision, 'a', 'b');
+        await catalog.RecordPreparationAsync(
+            catalog.GetCluster("demo")!,
+            preparation,
+            candidate,
+            default
+        );
+        var service = new ClusterUpdateService(
+            catalog,
+            deployment,
+            new ClusterGatewayClient(new HttpClient(new FailingGatewayHandler())),
+            client,
+            operations,
+            NullLogger<ClusterUpdateService>.Instance,
+            new ClusterBackupService(
+                catalog,
+                client,
+                operations,
+                null!,
+                new WebServiceOptions { BackupDirectory = Path.Combine(root, "migration-backups") },
+                null!,
+                null!
+            )
+        );
+        var request = new ClusterUpdateRequest(Guid.NewGuid(), candidate, SkipBackup: true);
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            service.BeginAsync("demo", request, "skip", "test", default)
+        );
+        Assert.Contains("migrates the profile requires a backup", error.Message);
+        var cluster = catalog.GetCluster("demo")!;
+        Assert.Null(cluster.Update);
+        Assert.Equal(DedicatedServerGoalState.On, cluster.GoalState);
+        Assert.Equal(0, handler.GatewayStops);
+    }
+
+    [Theory]
+    [InlineData(
+        """{"profileSettingsXml":"same","modFiles":{"b":"2","a":"1"},"pluginConfigurations":{}}""",
+        false
+    )]
+    [InlineData("""{"profileSettingsXml":"new","modFiles":{"a":"1","b":"2"}}""", true)]
+    [InlineData("""{"profileSettingsXml":"same","modFiles":{"a":"3","b":"2"}}""", true)]
+    [InlineData("""{"profileSettingsXml":"same"}""", true)]
+    public void ProfileMigrationChecksTheActiveSettingsAndModInventory(string spec, bool changed)
+    {
+        var active = new ClusterPreparationRequest(
+            "old",
+            """{"profileSettingsXml":"same","modFiles":{"a":"1","b":"2"}}""",
+            "http://gateway.test",
+            []
+        );
+        var staged = active with { InputsSha256 = "new", SpecificationJson = spec };
+        var cluster = new ClusterDefinition
+        {
+            Preparation = staged,
+            ActiveDeployment = new("active", [], DateTimeOffset.UtcNow)
+            {
+                Provenance = new(new(1, "1.0", "sha", "commit", "key"), "dependencies", active),
+            },
+        };
+        var revision = ClusterDependencyService.DeploymentRevision(staged);
+        Assert.Equal(
+            changed,
+            ClusterUpdatePreparationService.RequiresProfileMigration(cluster, revision)
+        );
+        Assert.True(
+            ClusterUpdatePreparationService.RequiresProfileMigration(
+                cluster,
+                revision,
+                includeUnchanged: true
+            )
+        );
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task UpdateOfAStoppedClusterLeavesItStoppedUntilStartedOnTheNewVersion(
+        bool skipBackup,
+        bool reuseSnapshot
+    )
     {
         using var catalog = Catalog();
         var handler = new Handler(credential);
@@ -1451,15 +1543,43 @@ public sealed class ClusterDeploymentTests : IDisposable
         await catalog.SetGoalStateAsync("demo", DedicatedServerGoalState.On);
         await catalog.SetGoalStateAsync("demo", DedicatedServerGoalState.Off);
         var stopped = catalog.GetCluster("demo")!;
-        await catalog.RecordShutdownProofAsync(stopped, new(stopped.GetLifecycleId(), DateTimeOffset.UtcNow,
-            new GatewayStopFence(123, DateTimeOffset.UtcNow)), default);
-        var update = new ClusterUpdateService(catalog, deployment,
-            new ClusterGatewayClient(new HttpClient(new FailingGatewayHandler())), client, operations,
+        await catalog.RecordShutdownProofAsync(
+            stopped,
+            new(
+                stopped.GetLifecycleId(),
+                DateTimeOffset.UtcNow,
+                new GatewayStopFence(123, DateTimeOffset.UtcNow)
+            ),
+            default
+        );
+        var backups = new ClusterBackupService(
+            catalog,
+            client,
+            operations,
+            null!,
+            new WebServiceOptions
+            {
+                BackupDirectory = Path.Combine(root, "stopped-update-backups"),
+            },
+            null!,
+            null!
+        );
+        var update = new ClusterUpdateService(
+            catalog,
+            deployment,
+            new ClusterGatewayClient(new HttpClient(new FailingGatewayHandler())),
+            client,
+            operations,
             NullLogger<ClusterUpdateService>.Instance,
-            new ClusterBackupService(catalog, client, operations, null!,
-                new WebServiceOptions { BackupDirectory = Path.Combine(root, "stopped-update-backups") }, null!, null!));
+            backups
+        );
         handler.Revision = "candidate";
         var id = Guid.NewGuid();
+        if (reuseSnapshot)
+        {
+            await backups.CaptureCoreAsync(catalog.GetCluster("demo")!, new(id), default);
+            Assert.Equal(2, handler.Captures.Count);
+        }
 
         var request = new ClusterUpdateRequest(
             id,

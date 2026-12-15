@@ -313,13 +313,32 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
         return ProfileHash(legacy) == hash;
     }
 
-    internal static bool RequiresProfileMigration(ClusterDefinition cluster, string revision)
+    internal static bool RequiresProfileMigration(
+        ClusterDefinition cluster,
+        string revision,
+        bool includeUnchanged = false
+    )
     {
-        if (cluster.Preparation is not { } preparation
-            || ClusterDependencyService.DeploymentRevision(preparation) != revision) return false;
+        if (
+            cluster.Preparation is not { } preparation
+            || ClusterDependencyService.DeploymentRevision(preparation) != revision
+        )
+            return false;
         using var spec = JsonDocument.Parse(preparation.SpecificationJson);
-        return spec.RootElement.TryGetProperty("profileSettingsXml", out _)
-            || spec.RootElement.TryGetProperty("modFiles", out _);
+        // Every profile staging supplies both fields, even a plugin-only rebuild.
+        if (includeUnchanged || cluster.ActiveDeployment?.Provenance?.Preparation is not { } active)
+            return spec.RootElement.TryGetProperty("profileSettingsXml", out _)
+                || spec.RootElement.TryGetProperty("modFiles", out _);
+
+        using var previous = JsonDocument.Parse(active.SpecificationJson);
+        return Changed("profileSettingsXml") || Changed("modFiles");
+
+        bool Changed(string field)
+        {
+            bool had = previous.RootElement.TryGetProperty(field, out var before);
+            bool has = spec.RootElement.TryGetProperty(field, out var after);
+            return had != has || has && !JsonElement.DeepEquals(before, after);
+        }
     }
 
     internal static void EnsureCompatibleProfileSelection(QuasarConfigProfile current, QuasarConfigProfile selected)

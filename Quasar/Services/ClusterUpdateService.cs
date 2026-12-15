@@ -138,6 +138,16 @@ public sealed class ClusterUpdateService(ClusterCatalog catalog, ClusterDeployme
         var candidate = request.Rollback ? RollbackDeployment(cluster) : request.Deployment
             ?? throw new InvalidDataException("Candidate deployment is required.");
         if (candidate.Revision == cluster.ActiveDeployment.Revision) throw new InvalidOperationException("Candidate must be a different deployment revision.");
+        bool backupRequired = ClusterUpdatePreparationService.RequiresProfileMigration(
+            cluster,
+            candidate.Revision
+        );
+        if (backupRequired && request.SkipBackup)
+            throw new InvalidOperationException(
+                "An update that migrates the profile requires a backup."
+            );
+        if (backupRequired && backups is null)
+            throw new InvalidOperationException("Profile migration needs cluster backup service.");
         string[]? accepted = null;
         if (dirty)
         {
@@ -151,10 +161,6 @@ public sealed class ClusterUpdateService(ClusterCatalog catalog, ClusterDeployme
         }
         await TimedAsync(cluster, "begin: online dry run", () =>
             deployments.ActivateCoreAsync(cluster, candidate, token, dryRun: true, preflight: true, update: true));
-        bool backupRequired = !request.SkipBackup
-            && ClusterUpdatePreparationService.RequiresProfileMigration(cluster, candidate.Revision);
-        if (backupRequired && backups is null)
-            throw new InvalidOperationException("Profile migration needs cluster backup service.");
         var workflow = new ClusterUpdate(request.Id, candidate, cluster.ActiveDeployment, request.Rollback,
             ClusterUpdatePhase.Stopping, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, BackupRequired: backupRequired,
             GoalBefore: cluster.GoalState, DirtyShutdown: accepted, SkipBackup: request.SkipBackup);

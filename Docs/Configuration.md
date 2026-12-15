@@ -2443,7 +2443,14 @@ Check for the `Quasar-Update-Skip-Backup: 1` response header on
 `GET /api/v1/clusters/{name}/lifecycle` first. Older versions can ignore the field.
 Quasar records the choice with the update ID. Use a new ID to change it.
 The dashboard and scheduled updates keep their usual backup behavior. Quasar rejects
-a skip after a dirty shutdown.
+a skip after a dirty shutdown or when a staged profile changes saved settings or mod files.
+Restaging identical settings and mods is safe to skip. If the active profile has no recorded
+inputs, Quasar requires a backup when the staged profile supplies settings or mods.
+
+Before warning players of the stop, query the lifecycle endpoint with `?skipBackupFor=`
+followed by the staged deployment revision. A stale revision returns HTTP 409 with
+`update_conflict`. A migration returns HTTP 409 with `profile_backup_required`.
+Quasar checks again when the update begins.
 
 **Update despite the recorded dirty shutdown** (Maintenance → Pending update; API field
 `acceptDirtyShutdown`) is for a cluster whose every graceful stop ends dirty, for example a node

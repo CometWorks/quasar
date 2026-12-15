@@ -83,6 +83,12 @@ how often an update is offered and nothing in this model.
 
 `ManualBackupChoices` covers both manual update paths. `SkipBackup.cfg` checks liveness when every manual update skips the backup. Scheduled updates still use `SchedUpdate`.
 
+`MigrationSkip.cfg` sets `ProfileMigration` and requests only skips, with scheduled restarts disabled.
+`MigrationSkipRefused` checks that no update starts. This maps to the profile check in
+`ClusterUpdateService.BeginCoreAsync` before Quasar changes the goal. The model treats a changed
+profile as an input. Service tests check how Quasar compares staged settings and mod files with
+the active preparation.
+
 In `RestartBackup.cfg`, the Servers rule is enabled and `UsesRestartBackup` suppresses `BackupDue`.
 The model treats the offline job as a persisted attempt with two outcomes. It abstracts the file transfer,
 lease and verification inside that job. The existing `backup` variable tracks timed captures only.

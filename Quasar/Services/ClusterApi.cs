@@ -829,11 +829,31 @@ internal static class ClusterApi
         ClusterCatalog catalog, ClusterReconciler reconciler)
     {
         SetProtocolHeader(context);
-        if (catalog.GetCluster(uniqueName) == null)
+        if (catalog.GetCluster(uniqueName) is not { } cluster)
             return Error(StatusCodes.Status404NotFound, "unknown_cluster", $"Unknown cluster '{uniqueName}'.");
         if (!context.User.CanQueryCluster(uniqueName))
             return Error(StatusCodes.Status403Forbidden, "cluster_forbidden",
                 "The credential cannot access this cluster.");
+        if (context.Request.Query.TryGetValue("skipBackupFor", out var revision))
+        {
+            if (cluster.PreparedDeployment?.Revision != revision.ToString())
+                return Error(
+                    409,
+                    "update_conflict",
+                    "The requested deployment is no longer staged."
+                );
+            if (
+                ClusterUpdatePreparationService.RequiresProfileMigration(
+                    cluster,
+                    revision.ToString()
+                )
+            )
+                return Error(
+                    409,
+                    "profile_backup_required",
+                    "An update that migrates the profile requires a backup."
+                );
+        }
         context.Response.Headers["Quasar-Update-Skip-Backup"] = "1";
         return Results.Json(Envelope(reconciler.GetStatus(uniqueName)), JsonOptions);
     }
