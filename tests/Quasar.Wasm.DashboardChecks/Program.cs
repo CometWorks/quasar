@@ -106,7 +106,8 @@ static async Task<int> RunFixtureAsync()
     builder.Services.AddSingleton(new QuasarAuthOptions());
     builder.Services.AddSingleton<QuasarAuthSettingsService>();
     builder.Services.AddSingleton<DashboardAccessChanges>();
-    builder.Services.AddSingleton(new WebServiceOptions());
+    // Playwright routing disables the browser cache for every request, including the WASM assemblies.
+    builder.Services.AddSingleton(new WebServiceOptions { LoadExternalFonts = false });
     builder.Services.AddSingleton<BrandingService>();
     builder.Services.AddSingleton<QuasarConfigProfileCatalog>();
     var catalog = ViewerFixture.CreateCatalog(builder);
@@ -188,6 +189,9 @@ static async Task<int> RunFixtureAsync()
     var runner = new ProcessStartInfo("node") { UseShellExecute = false };
     runner.ArgumentList.Add(Path.GetFullPath("../../../browser.test.mjs", AppContext.BaseDirectory));
     runner.ArgumentList.Add(address);
+    runner.ArgumentList.Add(
+        Convert.ToBase64String(SHA256.HashData(key.ExportSubjectPublicKeyInfo()))
+    );
     using var process = Process.Start(runner)!;
     await process.WaitForExitAsync();
     await app.StopAsync();

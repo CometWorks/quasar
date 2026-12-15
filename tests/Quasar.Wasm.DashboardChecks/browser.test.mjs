@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 const { chromium, firefox } = await import(process.env.PLAYWRIGHT_MODULE
     ? pathToFileURL(process.env.PLAYWRIGHT_MODULE).href : "playwright");
 const address = process.argv[2];
+const fixtureSpki = process.argv[3];
 const pluginDriver = process.env.QUASAR_TEST_PLUGIN_DRIVER
     ? (await import(pathToFileURL(process.env.QUASAR_TEST_PLUGIN_DRIVER).href)).checkPlugin : undefined;
 if (process.env.QUASAR_TEST_PLUGIN_DRIVER) assert.equal(typeof pluginDriver, "function", "Browser driver must export checkPlugin(page, base)");
@@ -48,7 +49,11 @@ async function checkPopupSurfaces(page) {
 // CI pull requests set QUASAR_BROWSER=chromium; main and release runs check both.
 const selected = (process.env.QUASAR_BROWSER || "chromium,firefox").split(",").map(name => name.trim());
 for (const browserType of [chromium, firefox].filter(type => selected.includes(type.name()))) {
-    const browser = await browserType.launch(browserType === chromium ? { executablePath: process.env.CHROME_PATH } : {});
+    // Chromium skips its HTTP cache on certificate errors. Trust the fixture's ephemeral key for this run.
+    const browser = await browserType.launch(browserType === chromium ? {
+        executablePath: process.env.CHROME_PATH,
+        args: ["--ignore-certificate-errors-spki-list=" + fixtureSpki]
+    } : {});
     try {
         const context = await browser.newContext({ignoreHTTPSErrors: true});
         const errors = [], circuits = [], shared = [], fallbacks = [];
