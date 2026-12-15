@@ -105,11 +105,11 @@ checksum. No neighboring Gateway checkout or private contract package is needed.
   `$(Magnetar)/Bin` only while an older Magnetar install with that layout is
   still present.
 - Both release matrices use [build-inputs](../.github/actions/build-inputs/action.yml).
-  Each matrix leg caches its NuGet packages by OS, architecture, .NET SDK and
-  dependency files, because the legs restore different packages. A leg without
-  its own entry starts from another leg's. Each job still restores the packages
-  its projects need, and a miss uses the usual package sources. Quasar rebuilds
-  from source on every runner.
+  NuGet packages are cached by OS, architecture, .NET SDK and dependency files.
+  The `package` leg restores other packages than the `test` and `verify` legs,
+  so it keeps its own entry. A miss starts from the other entry. Each job still
+  restores the packages its projects need, and a miss uses the usual package
+  sources. Quasar rebuilds from source on every runner.
 - The diagnostics package can keep the same NuGet version across source changes.
   CI keeps it out of the NuGet cache, deletes any restored copy, and caches its local feed separately
   by the reviewed commit, platform, SDK and packaging inputs. Change
