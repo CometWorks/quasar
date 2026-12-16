@@ -2377,10 +2377,11 @@ plugins can swap the Gateway the same way, onto the candidate a roll already mov
 from the candidate package's `cli/deployment-capabilities.json`. It gives the Gateway's Host the Gateway spec on the
 candidate bundle (the Host accepts the staged candidate's sha, keeps the old process and verifies the new bundle), then
 calls the Gateway's `POST /admin/v1/gateway/swap` (feature `gatewaySwap=v1`) with the candidate revision and contract.
-The old Gateway freezes the global commands, has the World Authority save, tells the clients to reconnect and exits;
-the Host starts the candidate in the same reconcile pass. Once the new process serves unfrozen
-(`GET /admin/v1/gateway/swap`), Quasar records the cluster's Gateway spec and its `roll`; past 90 s it gives the Host
-the old spec back. `GET .../gateway/swap` returns the Gateway's swap state with the last swap's `freezeMs`.
+The old Gateway waits for the simulation nodes and World Authority to acknowledge the pause, freezes global commands,
+has the World Authority save, tells clients to reconnect and exits.
+The Host starts the candidate in the same reconcile pass. Once the new process serves unfrozen
+(`GET /admin/v1/gateway/swap`), Quasar records the cluster's Gateway spec and its `roll`. After 120 seconds without a new process, Quasar restores
+the old spec. A live replacement still waiting for healthy nodes stays paused and Quasar reports the timeout. `GET .../gateway/swap` returns the Gateway's swap state with the last swap's `freezeMs`.
 
 SE-2097 ends a roll one of two ways, both with cluster manage and an `Idempotency-Key`, and both needing the Gateway
 feature `rollBack=v1`. `POST .../roll/confirm` (`./Quasar cluster roll-confirm NAME`) asks the Gateway to confirm the

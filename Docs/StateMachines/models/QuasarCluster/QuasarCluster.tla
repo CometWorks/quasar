@@ -941,7 +941,7 @@ SwapAsk ==
                    reg, cut, hist, cnt>>
     /\ UNCHANGED mem
 
-\* RunGatewaySwap: freeze, global save, AuthorizeGatewayRevision, marker, checkpoint, exit 0.
+\* RunGatewaySwap: acknowledged pause, freeze, global save, AuthorizeGatewayRevision, marker, checkpoint, exit 0.
 \* The Host then starts the Gateway of its spec at once (HostSpawnGateway).
 GwSwapExit ==
     /\ gwPid # 0 /\ gsw # 0
@@ -971,7 +971,7 @@ SwapRecord ==
                    jrn, qUp, relIntent, swTo, hst, prc, reg, cut, hist, cnt>>
     /\ UNCHANGED mem
 
-\* The Gateway's operation failed, or the target did not serve within StartLimit (90 s): the old
+\* The Gateway's operation failed, or the target did not serve within StartLimit (120 s): the old
 \* spec goes back to the Host, which starts the old bundle again once nothing runs.
 SwapGiveUp ==
     /\ qUp /\ gate = "swap" /\ sw = "asked" /\ hUp["gw"]
