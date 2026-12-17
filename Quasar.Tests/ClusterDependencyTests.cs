@@ -622,6 +622,11 @@ public sealed class ClusterDependencyTests
     public async Task ContentInventoryMustMatchActivePreparationAndVerifiedDependencies()
     {
         using var fixture = await Fixture.CreateAsync();
+        string prebuilt = Path.Combine(fixture.Sources["CommonPlugins"], "example");
+        string assembly = ClusterDeploymentFiles.Hash("fixture"u8.ToArray());
+        Directory.CreateDirectory(prebuilt);
+        File.WriteAllText(Path.Combine(prebuilt, "example.dll"), "fixture");
+        File.WriteAllText(Path.Combine(prebuilt, "example.xml"), ExportedPrebuilt(assembly));
         var candidate = await fixture.Service.InspectAsync(fixture.Cluster, default);
         await fixture.Service.StageAsync(fixture.Cluster, new(candidate.ManifestSha256, 1, null), default);
         fixture.Cluster.DependencyManifestSha256 = candidate.ManifestSha256;
@@ -630,8 +635,10 @@ public sealed class ClusterDependencyTests
         fixture.Cluster.Preparation = new(hash, "{}", "http://gateway.test", []);
         fixture.Cluster.ActiveDeployment = new(ClusterDependencyService.DeploymentRevision(fixture.Cluster.Preparation), [], DateTimeOffset.UtcNow);
         var pins = await fixture.Service.ReadActivePluginPinsAsync(fixture.Cluster, default);
-        Assert.Equal(3, pins.Length);
+        Assert.Equal(4, pins.Length);
         Assert.Equal(new string('c', 40), Assert.Single(pins, p => p.Id == "direct-transport").Commit);
+        Assert.Equal(new ClusterPluginPin("example", "Example", "", "", assembly), Assert.Single(pins, p => p.Id == "example"));
+        Assert.Null(Assert.Single(pins, p => p.Id == "linux-compat").AssemblySha256);
         fixture.Cluster.Preparation = fixture.Cluster.Preparation with { SpecificationJson = "{\"candidate\":true}" };
         await Assert.ThrowsAsync<InvalidDataException>(() => fixture.Service.ReadActivePluginPinsAsync(fixture.Cluster, default));
         fixture.Cluster.Preparation = fixture.Cluster.Preparation with { SpecificationJson = "{}" };
@@ -645,6 +652,58 @@ public sealed class ClusterDependencyTests
         File.SetUnixFileMode(metadata, UnixFileMode.UserRead | UnixFileMode.UserWrite);
         File.AppendAllText(metadata, "changed");
         await Assert.ThrowsAsync<InvalidDataException>(() => fixture.Service.ReadActivePluginPinsAsync(fixture.Cluster, default));
+    }
+
+    // Verbatim from Pulsar's XmlSerializer, which Magnetar's -prepareManaged uses for CommonPlugins/<id>/<id>.xml.
+    // GitHubPlugin.RepoId falls back to the Id, so a prebuilt manifest comes out with a RepoId and without its pin.
+    private const string ExportedFromSource = """
+        <?xml version="1.0" encoding="utf-8"?>
+        <PluginData xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xsi:type="GitHubPlugin">
+          <Id>sample</Id>
+          <FriendlyName>Sample</FriendlyName>
+          <Hidden>false</Hidden>
+          <Runtimes>CoreCLR</Runtimes>
+          <Platforms>Linux</Platforms>
+          <Commit>0123456789abcdef0123456789abcdef01234567</Commit>
+          <RepoId>Owner/sample</RepoId>
+        </PluginData>
+        """;
+    private const string ExportedPrebuiltUnpinned = """
+        <?xml version="1.0" encoding="utf-8"?>
+        <PluginData xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xsi:type="GitHubPlugin">
+          <Id>example</Id>
+          <FriendlyName>Example</FriendlyName>
+          <Hidden>false</Hidden>
+          <Runtimes>CoreCLR</Runtimes>
+          <Platforms>Linux</Platforms>
+          <RepoId>example</RepoId>
+        </PluginData>
+        """;
+
+    // What CometWorks/magnetar#134 (ManagedPreparation.WriteMetadata, merged as c315738) writes for a pinned plugin: the
+    // serializer's output without RepoId and Commit, and the pin as 64 lowercase hexadecimal characters.
+    private static string ExportedPrebuilt(string pin) =>
+        ExportedPrebuiltUnpinned.Replace("<RepoId>example</RepoId>", $"<AssemblySha256>{pin}</AssemblySha256>");
+
+    [Fact]
+    public void CommonPluginMetadataNeedsExactlyOneOfTheTwoPins()
+    {
+        string built = ClusterDeploymentFiles.Hash("built"u8.ToArray());
+        static bool Pinned(string xml, string assembly) =>
+            ClusterPluginBundles.IsPinned(System.Xml.Linq.XDocument.Parse(xml).Root!, () => assembly);
+        static string WithPin(string xml, string pin) => xml.Replace("<Hidden>", $"<AssemblySha256>{pin}</AssemblySha256><Hidden>");
+
+        Assert.True(Pinned(ExportedFromSource, built));
+        Assert.True(Pinned(ExportedPrebuilt(built), built));
+        // An export that does not pin the plugin: its RepoId is only the plugin id, and nothing names the build.
+        Assert.False(Pinned(ExportedPrebuiltUnpinned, built));
+        Assert.False(Pinned(ExportedPrebuilt(built), ClusterDeploymentFiles.Hash("rebuilt"u8.ToArray())));
+        Assert.False(Pinned(ExportedPrebuilt(built.ToUpperInvariant()), built));
+        Assert.False(Pinned(WithPin(ExportedPrebuilt(built), built), built));
+        Assert.False(Pinned(WithPin(ExportedFromSource, built), built));
+        Assert.False(Pinned(WithPin(ExportedPrebuiltUnpinned, built), built));
+        Assert.False(Pinned(ExportedFromSource.Replace("<RepoId>Owner/sample</RepoId>", ""), built));
+        Assert.False(Pinned(ExportedFromSource.Replace("0123456789abcdef0123456789abcdef01234567", "0123456"), built));
     }
 
     // QSR-27: cluster 0.3.20 was built for 1.211.017, the frozen server was 1.210.014, and every node failed on its patches.
@@ -1363,7 +1422,7 @@ public sealed class ClusterDependencyTests
                 File.SetUnixFileMode(Path.Combine(fixture.Sources["Magnetar"], "MagnetarInterim.bin"), UnixFileMode.UserRead | UnixFileMode.UserExecute);
             foreach (string name in new[] { "DirectTransport.xml", "DirectTransport.dll.xml", "DirectTransport.xml.original" })
                 File.WriteAllText(Path.Combine(fixture.Sources["DirectTransport"], name),
-                    "<PluginData><Id>direct-transport</Id><Commit>" + new string('c', 40)
+                    "<PluginData><Id>direct-transport</Id><RepoId>CometWorks/direct-transport</RepoId><Commit>" + new string('c', 40)
                     + "</Commit><Runtimes>CoreCLR</Runtimes><Platforms>Linux</Platforms></PluginData>");
             fixture.Service = new(() => new(fixture.Sources), fixture.Store, fixture.Packages.Service);
             foreach (string id in new[] { "dotnet-compat", "linux-compat" })
@@ -1373,7 +1432,7 @@ public sealed class ClusterDependencyTests
                 File.WriteAllText(Path.Combine(folder, id + ".dll"), "fixture");
                 File.WriteAllText(Path.Combine(folder, id + ".xml"),
                     "<PluginData xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:type=\"GitHubPlugin\">"
-                    + "<Id>" + id + "</Id><Commit>" + new string('d', 40)
+                    + "<Id>" + id + "</Id><RepoId>CometWorks/" + id + "</RepoId><Commit>" + new string('d', 40)
                     + "</Commit><Runtimes>CoreCLR</Runtimes><Platforms>Linux</Platforms><Asset Name=\"bundle\" Path=\".\"/></PluginData>");
                 if (id == "linux-compat")
                     foreach (string name in new[] { "libHavok.so", "libRecastDetour.so", "libVRageNative.so", "libEOSSDK-Linux-Shipping.so" })

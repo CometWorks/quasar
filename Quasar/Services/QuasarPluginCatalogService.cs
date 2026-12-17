@@ -114,10 +114,21 @@ public sealed class QuasarPluginCatalogService
         return Sort(merged.Values);
     }
 
-    // A dev folder overrides a hub entry with the same id, the way Magnetar prefers it.
+    /// <summary>The operator's prebuilt plugins, read from prebuilt-plugins.json on every call. Throws
+    /// <see cref="InvalidDataException"/> when the list is unusable.</summary>
+    public IReadOnlyList<QuasarPrebuiltPlugin> GetPrebuiltPlugins() => QuasarPrebuiltPlugin.Load();
+
+    // A dev folder overrides a hub entry with the same id, the way Magnetar prefers it. A prebuilt
+    // plugin that a hub also lists is a conflict, like a plugin two hubs list.
     public IReadOnlyList<QuasarPluginCatalogEntry> GetEntries()
     {
         var entries = GetHubEntries().ToDictionary(entry => entry.PluginId, StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in BuildPrebuiltEntries())
+        {
+            if (entries.TryGetValue(entry.PluginId, out var hub))
+                entry.ConflictingHubs = [.. hub.ConflictingHubs.Count != 0 ? hub.ConflictingHubs : [hub.HubName], entry.HubName];
+            entries[entry.PluginId] = entry;
+        }
         foreach (var entry in BuildDevFolderEntries())
             entries[entry.PluginId] = entry;
 
@@ -441,6 +452,34 @@ public sealed class QuasarPluginCatalogService
                 Tooltip = metadata.Tooltip,
                 Runtimes = metadata.Runtimes,
                 IsLocalDevFolder = true,
+            };
+        }
+    }
+
+    // An unusable list lists nothing here; preparing a server that selects a plugin fails on it.
+    private IEnumerable<QuasarPluginCatalogEntry> BuildPrebuiltEntries()
+    {
+        IReadOnlyList<QuasarPrebuiltPlugin> plugins = [];
+        try
+        {
+            plugins = GetPrebuiltPlugins();
+        }
+        catch (InvalidDataException exception)
+        {
+            _logger.LogError(exception, "Prebuilt plugins are unavailable.");
+        }
+        foreach (var plugin in plugins)
+        {
+            var metadata = PluginManifestReader.ReadMetadata(plugin.Manifest);
+            yield return new QuasarPluginCatalogEntry
+            {
+                PluginId = plugin.Id,
+                FriendlyName = FirstNonEmpty(metadata.FriendlyName, plugin.Id),
+                Author = metadata.Author,
+                Description = FirstNonEmpty(metadata.Description, $"Prebuilt plugin: {plugin.Folder}"),
+                Tooltip = metadata.Tooltip,
+                Runtimes = metadata.Runtimes,
+                HubName = QuasarPrebuiltPlugin.FileName,
             };
         }
     }

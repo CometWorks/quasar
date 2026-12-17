@@ -193,7 +193,8 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
     /// plugin and the installation with it, and a roll could not carry the update.
     /// SE-2429: a dev-folder build keeps the build the cluster runs (<paramref name="running"/>, the active deployment's
     /// snapshot) on the same terms: its metadata names the commit, and Magnetar exports a dev folder only from a clean
-    /// checkout, so the same commit is the same source. A new commit, or no active deployment, takes the new build.</summary>
+    /// checkout, so the same commit is the same source. A new commit, or no active deployment, takes the new build.
+    /// A prebuilt plugin stays as exported: preparation.json reports the exported build's hash for it.</summary>
     internal static void KeepFrozenBuilds(string exported, IReadOnlyDictionary<string, string> frozen, string? exporterSdk,
         IReadOnlyDictionary<string, string>? running = null)
     {
@@ -201,17 +202,20 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
             && File.Exists(Path.Combine(sources["Magnetar"], PluginSdkPath))
             && ClusterDeploymentFiles.Hash(File.ReadAllBytes(Path.Combine(sources["Magnetar"], PluginSdkPath))) == exporterSdk;
         IReadOnlyDictionary<string, string>? hub = Fits(frozen) ? frozen : null, dev = Fits(running) ? running : null;
-        var devIds = (JsonNode.Parse(File.ReadAllText(Path.Combine(exported, "preparation.json")))?["plugins"]?.AsArray() ?? [])
-            .Where(plugin => plugin?["source"]?.GetValue<string>() == "dev-folder")
+        var plugins = JsonNode.Parse(File.ReadAllText(Path.Combine(exported, "preparation.json")))?["plugins"]?.AsArray() ?? [];
+        HashSet<string?> Ids(string source) => plugins.Where(plugin => plugin?["source"]?.GetValue<string>() == source)
             .Select(plugin => plugin!["id"]?.GetValue<string>()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var devIds = Ids("dev-folder");
+        var prebuiltIds = Ids("prebuilt");
         string common = Path.Combine(exported, "CommonPlugins");
         var folders = (Directory.Exists(common) ? Directory.GetDirectories(common) : [])
             .Select(folder => (folder, Path.Combine("CommonPlugins", Path.GetFileName(folder))))
             .Append((Path.Combine(exported, "DirectTransport"), "DirectTransport"));
         foreach (var (folder, relative) in folders)
         {
-            var from = devIds.Contains(PluginId(folder)) ? dev : hub;
-            if (from is null) continue;
+            string? id = PluginId(folder);
+            var from = devIds.Contains(id) ? dev : hub;
+            if (from is null || prebuiltIds.Contains(id)) continue;
             string old = relative == "DirectTransport" ? from["DirectTransport"]
                 : Path.Combine(from["CommonPlugins"], Path.GetFileName(folder));
             if (!SameSource(folder, old)) continue;

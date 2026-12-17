@@ -162,7 +162,99 @@ the configuration backup.
   conflict: it overrides the hub plugin.
 - Removing a hub asks for confirmation and names the profiles that use its plugins. A
   regular server then starts without those plugins and Quasar logs their ids. Cluster
-  setup and profile staging refuse plugins that no hub or dev folder lists.
+  setup and profile staging refuse plugins that no hub, dev folder or prebuilt plugin
+  entry lists.
+
+## Prebuilt plugins
+
+A plugin whose source is private, or that Magnetar doesn't build from source, can be
+given to Quasar as a built DLL. List its folder in `prebuilt-plugins.json` in the Quasar
+directory, with the SHA-256 of every file in it. The UI has no editor for this list yet.
+Quasar reads the file whenever it lists the plugin catalog or prepares a server, so a
+change needs no restart.
+
+```json
+[
+  {
+    "folder": "/srv/quasar-plugins/example",
+    "files": {
+      "example.dll": "64 lowercase hexadecimal characters",
+      "example.xml": "...",
+      "runtimes/linux-x64/native/libexample.so": "..."
+    }
+  }
+]
+```
+
+This prints an entry for a folder:
+
+```sh
+python3 -c 'import hashlib,json,os,sys; d=sys.argv[1]; print(json.dumps({"folder": d, "files": {os.path.relpath(os.path.join(r, f), d).replace(os.sep, "/"): hashlib.sha256(open(os.path.join(r, f), "rb").read()).hexdigest() for r, _, fs in os.walk(d) for f in fs}}, indent=2))' /srv/quasar-plugins/example
+```
+
+Each folder is given by its absolute path and named after the plugin id. The id starts
+and ends with a letter or digit, uses only letters, digits, `_`, `.` and `-`, doesn't end
+in `.dll`, is not a Windows device name (`CON`, `NUL`, `COM1`, ...), and is not the id of a Magnetar core
+plugin (`linux-compat`, `dotnet-compat`, `error-reporting`), of the Quasar Agent, or of a
+plugin a cluster supplies itself (`direct-transport`, `cluster-node`, `cluster-wa`,
+Concealment). `files` lists every file in the folder by its `/`-separated relative path.
+The folder holds what Magnetar expects in `Local/<id>/`: the plugin's `<id>.dll` with the
+files it needs, and an `<id>.xml` manifest with the same `Id` that pins the DLL's SHA-256
+and names no `RepoId` or `Commit`:
+
+```xml
+<PluginData xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="GitHubPlugin">
+  <Id>example</Id>
+  <FriendlyName>Example</FriendlyName>
+  <AssemblySha256>the SHA-256 of example.dll, as listed in files</AssemblySha256>
+  <Runtimes>CoreCLR</Runtimes>
+  <Platforms>Linux</Platforms>
+</PluginData>
+```
+
+The folder must not hold anything else Magnetar would load or export: a `plugin.dll`,
+which Magnetar loads in place of `<id>.dll`, a subfolder's `<dir>/<dir>.dll`, which it
+loads as a plugin of its own, a `source-metadata.xml`, or a symbolic link. Assets the
+manifest names must be inside the folder too; a cluster export refuses a bundle with an
+asset copied from elsewhere.
+
+- If `prebuilt-plugins.json` can't be read or any entry breaks these rules, the catalog
+  lists no prebuilt plugin, Quasar logs the error, and preparing any server fails with
+  it until the file is fixed or removed. Quasar never stages part of the list.
+- The plugin appears in every profile's plugin catalog as "Hub: prebuilt-plugins.json",
+  described as "Prebuilt plugin: <folder>" unless its manifest has a `Description`, and
+  is selected like a hub plugin.
+- When a server starts with a profile that selects it, Quasar checks that the folder
+  holds exactly the listed files, copies them to the server's Magnetar `Local/<id>/`,
+  replacing an earlier copy, checks the SHA-256 of every copy against the list and the
+  manifest's pin against the listed `<id>.dll`, and adds `<id>` to the `Local` list of
+  `Profiles/Current.xml`. It logs "Staged prebuilt plugin <id> from <folder>: <n> files,
+  <id>.dll SHA-256 <hash>." Any mismatch fails the preparation and removes the copy.
+- Quasar records the ids it staged in `prebuilt-plugins-staged.json` in the server's
+  Magnetar folder, and removes the copy of every recorded or listed id the profile no
+  longer stages, also after the plugin is removed from the list. Magnetar would
+  otherwise load a stale copy in place of a hub plugin with the same id. If that record
+  is damaged, preparation fails until you remove the folders it names and the record.
+- An id that a plugin hub also lists is a conflict, like a plugin two hubs list: the
+  catalog names both, the profile editor won't select it, and server preparation fails
+  with "More than one plugin hub lists ...". A dev folder with the same id overrides the
+  prebuilt plugin, as it overrides a hub plugin.
+- What the pins cover: Quasar checks every listed file when it stages the plugin, and
+  nothing checks the copies again on a regular server. Magnetar's `AssemblySha256` covers
+  only `<id>.dll`. A cluster export must ship exactly the listed files with the listed
+  hashes, apart from the manifest Magnetar rewrites and the `source-metadata.xml` it adds,
+  and the frozen snapshot then pins every file of the bundle.
+- Listing a plugin trusts its code on the Quasar machine too: cluster setup and staging
+  run Magnetar's managed preparation there, which loads the plugin to read its
+  configuration types.
+- Clusters freeze a prebuilt plugin like any other. Managed preparation checks the pin
+  again and reports the plugin with `source: "prebuilt"`; see
+  [cluster plugins](ClusterPlugins.md#staged-profile-changes-cluster-010-beta). This needs
+  a Magnetar release that includes CometWorks/magnetar#134. Older releases stop with
+  "Plugin provenance requires its exact ID, repository and 40-character commit".
+- `prebuilt-plugins.json` is part of the configuration backup; the plugin folders are not.
+  Server backups leave out the staged copies and `prebuilt-plugins-staged.json`: staging
+  copies the plugins from their listed folders again.
 
 ## Implicit Magnetar mod
 

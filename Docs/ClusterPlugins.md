@@ -59,8 +59,27 @@ A plugin from a registered [plugin hub](Configuration.md#plugin-hubs) is exporte
 MagnetarHub plugin: Magnetar compiles it from its manifest's `RepoId` at the manifest's
 `Commit` and the snapshot pins that commit. A private repository needs the GitHub token
 from **Updates** to have read access. Setup and staging stop before running Magnetar
-when no hub or dev folder lists a selected plugin, or when two hubs list it. The content
-monitor compares the pinned commit with the hub that lists the plugin.
+when no hub, dev folder or prebuilt plugin entry lists a selected plugin, or when two hubs,
+or a hub and `prebuilt-plugins.json`, list it. The content monitor compares the pinned commit with the hub that lists the plugin.
+
+A [prebuilt plugin](Configuration.md#prebuilt-plugins) is staged from the operator's
+built files: Quasar copies the files `prebuilt-plugins.json` lists to `Local/<id>/` and
+checks each copy's SHA-256 against the list, and Magnetar checks the manifest's
+`AssemblySha256`, which covers only `<id>.dll`, again during the export. Its exported
+metadata names no `RepoId` or `Commit` and pins `AssemblySha256` as 64 lowercase
+hexadecimal characters; Quasar accepts bundle metadata only with exactly one of the two
+pins, a `RepoId` with a 40-character `Commit` or an `AssemblySha256` that matches the
+bundle's `<id>.dll`. `preparation.json` reports the plugin with `source: "prebuilt"` and
+its `assemblySha256`, and staging stops unless the prebuilt plugins it reports are
+exactly the ones Quasar staged, with the hashes it checked, and each bundle holds
+exactly the files Quasar staged, with the same bytes apart from the manifest Magnetar
+rewrites and the `source-metadata.xml` it adds. Magnetar loads the plugin before it
+copies the folder, so this catches a file changed in between. The frozen snapshot
+records the hash of every file in the bundle, and a later staging keeps the exported
+build rather than the frozen one. The content
+monitor shows the pin as `sha256:<hash>` and "Prebuilt plugin: pinned by its assembly
+hash, so no hub commit is observed." for it. To deploy a new build, replace its files,
+update the list and the manifest's pin, and stage the profile again.
 
 A plugin selected from a dev folder is compiled from the checkout during that
 preparation, always as a release build, and pinned to its HEAD commit, which `preparation.json` reports with

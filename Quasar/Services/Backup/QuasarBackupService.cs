@@ -61,6 +61,7 @@ public sealed class QuasarBackupService
         "rbac.json",
         "dev-folders.json",
         "plugin-hubs.json",
+        "prebuilt-plugins.json",
     ];
 
     // Per-entity definition files. The fixed file names mean History/ (timestamped
@@ -558,12 +559,17 @@ public sealed class QuasarBackupService
             paths.DedicatedServerAppDataPath,
             cancellationToken,
             sourcePath => IsExcludedDedicatedServerBackupPath(dedicatedServerAppDataRoot, savesRoot, sourcePath));
+        // Staging copies prebuilt plugins from their listed folders again; a restored copy would outlive its listing.
+        var stagedPrebuiltPaths = QuasarPrebuiltPlugin.ReadStaged(paths.MagnetarAppDataPath).Keys
+            .Select(id => MagnetarLocalDirectory + "/" + id).Append(QuasarPrebuiltPlugin.StagedFileName).ToArray();
         AddDirectory(
             archive,
             MagnetarPrefix,
             paths.MagnetarAppDataPath,
             cancellationToken,
-            sourcePath => IsExcludedMagnetarBackupPath(paths.MagnetarAppDataPath, sourcePath));
+            sourcePath => IsExcludedMagnetarBackupPath(paths.MagnetarAppDataPath, sourcePath)
+                || stagedPrebuiltPaths.Any(staged => StartsWithEntrySegment(
+                    ToEntryPath(Path.GetRelativePath(paths.MagnetarAppDataPath, sourcePath)), staged)));
         AddExternalDedicatedConfig(archive, definition, cancellationToken);
     }
 

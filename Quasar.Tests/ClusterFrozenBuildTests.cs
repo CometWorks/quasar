@@ -77,7 +77,9 @@ public sealed class ClusterFrozenBuildTests : IDisposable
     [Theory]
     [InlineData("dev-folder", "GitHubPlugin")]
     [InlineData("hub", "DevFolderPlugin")]
-    public void ADevFolderBuildTakesTheNewBuild(string source, string type)
+    // preparation.json reports a prebuilt plugin's exported hash, so its frozen build can't stand in for it.
+    [InlineData("prebuilt", "GitHubPlugin")]
+    public void ADevFolderOrPrebuiltBuildTakesTheNewBuild(string source, string type)
     {
         var (exported, frozen) = Layout(type: type, source: source);
         ClusterUpdatePreparationService.KeepFrozenBuilds(exported, frozen, Sdk("sdk-1"));

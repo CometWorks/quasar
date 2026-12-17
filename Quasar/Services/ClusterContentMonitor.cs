@@ -6,7 +6,9 @@ using Quasar.Services.Updates;
 
 namespace Quasar.Services;
 
-public sealed record ClusterPluginPin(string Id, string Name, string Repository, string Commit);
+// A plugin built from source pins its repository and commit. A prebuilt plugin pins only the SHA-256 of its assembly:
+// its Repository and Commit are empty.
+public sealed record ClusterPluginPin(string Id, string Name, string Repository, string Commit, string? AssemblySha256 = null);
 public sealed record ClusterContentItem(string Kind, string Id, string Name, string? PinnedVersion,
     string? BaselineVersion, string? LatestVersion, DateTimeOffset? ObservedAt, string? Error, string? DetailsUrl)
 {
@@ -226,10 +228,15 @@ public sealed class ClusterContentMonitor : BackgroundService
         : new() { PluginId = AgentPluginId, SourceRepo = "CometWorks/quasar", SourceCommit = quasarCommit };
 
     // A registered dev folder with the plugin's id replaces its hub build at every staging, so a
-    // hub commit is no update for this cluster: name the override instead.
+    // hub commit is no update for this cluster: name the override instead. A prebuilt plugin has
+    // no hub entry to observe.
     internal static ClusterContentItem ObservePlugin(ClusterPluginPin pin, QuasarPluginCatalogEntry? entry,
         ClusterContentItem? prior, string? error, DateTimeOffset now, string? devFolder = null)
     {
+        if (pin.AssemblySha256 is not null)
+            return new("plugin", pin.Id, pin.Name, "sha256:" + pin.AssemblySha256, null, null, now,
+                "Prebuilt plugin: pinned by its assembly hash, so no hub commit is observed. "
+                + "Replace its files and stage the profile again to deploy a new build.", null);
         if (devFolder is not null)
             return new("plugin", pin.Id, pin.Name, pin.Commit, null, null, now,
                 $"Dev override: staging builds this plugin from the dev folder {devFolder}, not from its hub, so hub commits are not observed. "
