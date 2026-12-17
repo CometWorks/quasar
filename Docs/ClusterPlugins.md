@@ -86,9 +86,12 @@ preparation, always as a release build, and pinned to its HEAD commit, which `pr
 `source: "dev-folder"`. The repository must be clean. A dev folder with the id of a hub
 plugin is a dev override, also of a core plugin such as `linux-compat` that no profile
 selects; staging names every dev-built plugin in its progress and log. Content update
-monitoring reports a plugin that a registered dev folder overrides as "Dev override"
+monitoring notes a plugin that a registered dev folder overrides as "Dev override"
 and offers no hub commit as its update; a new dev folder commit reaches the cluster only
-when the profile is staged again. See [local development plugins](BuildingAndDevelopment.md#local-development-plugins).
+when the profile is staged again. It also notes an owned companion of a UI plugin, which
+no Magnetar hub lists: staging pins it to the UI plugin installed in Quasar. These notes
+are information, so the daily restart still reports "No updates found." when nothing
+else changed. See [local development plugins](BuildingAndDevelopment.md#local-development-plugins).
 
 The update workflow stops the cluster, then migrates preserved checkpoints and node
 mod directories. By default Quasar takes a verified backup before migration. Keep it

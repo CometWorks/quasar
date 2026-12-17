@@ -264,7 +264,7 @@ When a server starts, Quasar copies the built companions of every enabled UI plu
 
 Because the package list is fixed at worker start, a newly installed UI plugin's companion reaches servers after a Quasar restart and then a server start.
 
-For clusters, guided setup includes owned companions only of UI plugins installed from QuasarHub and pins them to the installed commit. Setup leaves out companions of other UI plugins and names them. See [Clusters](Clusters.md).
+For clusters, guided setup includes owned companions only of UI plugins installed from QuasarHub and pins them to the installed commit. Setup leaves out companions of other UI plugins and names them. Staging pins them again to the commit installed at that time. Cluster content checks and daily restarts don't update companions, because no Magnetar hub lists them: update the UI plugin, then stage the profile. See [Clusters](Clusters.md).
 
 ### Companion data channel
 

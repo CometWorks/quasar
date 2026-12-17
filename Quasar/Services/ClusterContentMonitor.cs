@@ -239,8 +239,8 @@ public sealed class ClusterContentMonitor : BackgroundService
     // hub commit is no update for this cluster: name the override instead. A prebuilt plugin has
     // no hub entry to observe. Both are choices, not failed checks, so they go into the note and
     // leave the restart result alone (SE-2820).
-    // A UI-plugin companion is on no Magnetar hub: staging builds it from the UI plugin installed in
-    // Quasar, so it follows that plugin's QuasarHub updates and the cluster check has nothing to compare.
+    // A UI-plugin companion is on no Magnetar hub: staging pins it to the UI plugin installed in Quasar,
+    // so it follows that plugin's QuasarHub updates and the cluster check has nothing to compare.
     internal static ClusterContentItem ObservePlugin(ClusterPluginPin pin, QuasarPluginCatalogEntry? entry,
         ClusterContentItem? prior, string? error, DateTimeOffset now, string? devFolder = null, bool companion = false)
     {
@@ -254,8 +254,8 @@ public sealed class ClusterContentMonitor : BackgroundService
                 + "Remove the dev folder in Configs → Developer and stage again to return to the hub build.");
         if (companion)
             return new("plugin", pin.Id, pin.Name, pin.Commit, null, null, now, null, null,
-                "Magnetar companion of a Quasar UI plugin: it is not on a Magnetar plugin hub, so restarts do not update it. "
-                + "Staging builds it from the UI plugin installed in Quasar; update that plugin under UI Plugins.");
+                "Magnetar companion of a Quasar UI plugin: it is not on a Magnetar plugin hub, so content checks and restarts do not update it. "
+                + "Staging builds it from the UI plugin installed in Quasar: update that plugin under UI Plugins, then stage the profile again.");
         if (error is null && entry is { HubError.Length: > 0 })
             error = $"Plugin hub {entry.HubName} could not be checked; previous observation retained.";
         if (error is null && entry is { ConflictingHubs.Count: > 1 })
