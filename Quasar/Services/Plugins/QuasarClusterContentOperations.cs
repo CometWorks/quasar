@@ -19,7 +19,7 @@ internal static partial class QuasarClusterDetailOperations
             var snapshot = content.GetSnapshot(cluster);
             return Task.FromResult(new ClusterContentView(content.ScheduledChecksEnabled, cluster.QueuedContentUpdates is not null, snapshot.CheckedAt,
                 snapshot.Items.Select(i => new ContentItem(i.Kind, i.Id, i.Name, i.PinnedVersion, i.BaselineVersion, i.LatestVersion, i.ObservedAt,
-                    i.Error, i.DetailsUrl, i.HasUpdate)).ToArray(), snapshot.InventoryError, snapshot.CheckError));
+                    i.Error, i.DetailsUrl, i.HasUpdate, i.Note)).ToArray(), snapshot.InventoryError, snapshot.CheckError));
         }, Read with { Description = "Returns the state of cluster content and pending changes." });
         services.AddQuasarOperation<ClusterPanelRequest, bool>(Plugin, "cluster.content.check", Manage, async (caller, input, token) =>
         {

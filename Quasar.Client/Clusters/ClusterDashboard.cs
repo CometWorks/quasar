@@ -15,4 +15,4 @@ public sealed record ClusterPluginTarget(string PluginId, string ConfigType);
 public sealed record ClusterPluginLookup(string PluginId, string ConfigType, string Source, string Query, int Limit);
 public sealed record ClusterContentView(bool Scheduled, bool Queued, DateTimeOffset? CheckedAt, ContentItem[] Items, string? InventoryError, string? CheckError);
 public sealed record ContentItem(string Kind, string Id, string Name, string? PinnedVersion, string? BaselineVersion, string? LatestVersion,
-    DateTimeOffset? ObservedAt, string? Error, string? DetailsUrl, bool HasUpdate);
+    DateTimeOffset? ObservedAt, string? Error, string? DetailsUrl, bool HasUpdate, string? Note = null);

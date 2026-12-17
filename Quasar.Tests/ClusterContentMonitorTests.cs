@@ -318,8 +318,41 @@ public sealed class ClusterContentMonitorTests
         var item = ClusterContentMonitor.ObservePlugin(pin, hub, prior, null, DateTimeOffset.UtcNow, "/src/linux-compat");
         Assert.False(item.HasUpdate);
         Assert.Equal(pin.Commit, item.PinnedVersion);
-        Assert.StartsWith("Dev override: ", item.Error);
-        Assert.Contains("/src/linux-compat", item.Error);
+        Assert.Null(item.Error);
+        Assert.StartsWith("Dev override: ", item.Note);
+        Assert.Contains("/src/linux-compat", item.Note);
+    }
+
+    // SE-2820: a dev override and a UI-plugin companion are information, not failed checks, so a night
+    // with nothing to update says so, while a real check error still shows the warning.
+    [Fact]
+    public async Task DevOverrideAndCompanionDoNotTurnNoUpdatesIntoFailedChecks()
+    {
+        using var fixture = new Fixture();
+        fixture.ExtraPins.Add(new("dev-plugin", "Dev plugin", "CometWorks/dev-plugin", new('c', 40)));
+        fixture.ExtraPins.Add(new("cometworks.entityviewer", "Entity Viewer (Magnetar companion)", "CometWorks/viewer", new('d', 40)));
+        fixture.DevFolders = [new() { Name = "Dev plugin", FolderPath = "/src/dev-plugin", PluginId = "dev-plugin" }];
+        fixture.Companions = ["cometworks.entityviewer"];
+        fixture.ExtraHubEntries.Add(new() { PluginId = "dev-plugin", SourceRepo = "CometWorks/dev-plugin", SourceCommit = new('e', 40) });
+        using var monitor = fixture.Create();
+        await monitor.CheckCoreAsync(default);
+        var snapshot = monitor.GetSnapshot(fixture.Cluster);
+        var dev = snapshot.Items.Single(i => i.Id == "dev-plugin");
+        var viewer = snapshot.Items.Single(i => i.Id == "cometworks.entityviewer");
+        Assert.All(new[] { dev, viewer }, item => { Assert.Null(item.Error); Assert.False(item.HasUpdate); Assert.NotNull(item.Note); });
+        Assert.StartsWith("Dev override: ", dev.Note);
+        Assert.Contains("not on a Magnetar plugin hub", viewer.Note);
+        var release = new ClusterReleaseSnapshot(null, DateTimeOffset.UtcNow, null);
+        Assert.Equal("No updates found.", Quasar.Services.Restart.ClusterRestartUpdates.NothingStagedMessage(fixture.Cluster, release, snapshot));
+
+        // Without the companion registration the same pin is a real failed check again.
+        fixture.Companions = [];
+        await monitor.CheckCoreAsync(default);
+        snapshot = monitor.GetSnapshot(fixture.Cluster);
+        Assert.Equal("Plugin manifest is unavailable or has no exact commit.",
+            snapshot.Items.Single(i => i.Id == "cometworks.entityviewer").Error);
+        Assert.Equal("Some updates could not be checked or staged. See Maintenance.",
+            Quasar.Services.Restart.ClusterRestartUpdates.NothingStagedMessage(fixture.Cluster, release, snapshot));
     }
 
     [Fact]
@@ -362,6 +395,10 @@ public sealed class ClusterContentMonitorTests
         public bool Offline, MissingPins, MissingProfile;
         public int PinReads, WorkshopReads, HubReads;
         public long[] RequestedIds = [];
+        public List<ClusterPluginPin> ExtraPins = [];
+        public List<QuasarPluginCatalogEntry> ExtraHubEntries = [];
+        public QuasarDevFolderSelection[] DevFolders = [];
+        public string[] Companions = [];
         public Fixture() => Directory.CreateDirectory(_root);
         public ClusterContentMonitor Create() => new(() => Clusters,
             _ => MissingProfile ? null : new QuasarModSelection[] { new() { WorkshopId = 123456, DisplayName = "Example mod" } },
@@ -369,7 +406,8 @@ public sealed class ClusterContentMonitorTests
             {
                 PinReads++;
                 if (MissingPins) throw new InvalidDataException("No active pins");
-                return Task.FromResult(new[] { new ClusterPluginPin("plugin", "Example plugin", "CometWorks/plugin", PinCommit) });
+                return Task.FromResult(new[] { new ClusterPluginPin("plugin", "Example plugin", "CometWorks/plugin", PinCommit) }
+                    .Concat(ExtraPins).ToArray());
             },
             (ids, _) =>
             {
@@ -383,8 +421,8 @@ public sealed class ClusterContentMonitorTests
                 HubReads++;
                 if (Offline) throw new HttpRequestException("offline");
                 return Task.FromResult<IReadOnlyList<QuasarPluginCatalogEntry>>(new[] { new QuasarPluginCatalogEntry
-                    { PluginId = "plugin", SourceRepo = "CometWorks/plugin", SourceCommit = Commit } });
-            }, Path, new QuasarUpdateOptions(), NullLogger<ClusterContentMonitor>.Instance);
+                    { PluginId = "plugin", SourceRepo = "CometWorks/plugin", SourceCommit = Commit } }.Concat(ExtraHubEntries).ToArray());
+            }, Path, new QuasarUpdateOptions(), NullLogger<ClusterContentMonitor>.Instance, () => DevFolders, () => Companions);
         public void Dispose() => Directory.Delete(_root, true);
     }
 }
