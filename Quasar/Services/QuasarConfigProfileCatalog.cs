@@ -314,6 +314,8 @@ public sealed class QuasarConfigProfileCatalog : IDisposable
             .DistinctBy(mod => mod.WorkshopId)
             .ToList();
         QuasarClusterProfileRules.EnsureRequiredMod(profile);
+        profile.ExcludedDependencies = QuasarModDependencyExclusions.Normalize(profile);
+        QuasarModDependencyExclusions.RemoveExcludedMods(profile);
         profile.OfferedDefaultPlugins = profile.OfferedDefaultPlugins?
             .Where(value => !string.IsNullOrWhiteSpace(value))
             .Select(value => value.Trim())

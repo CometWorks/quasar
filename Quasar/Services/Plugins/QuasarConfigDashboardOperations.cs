@@ -12,7 +12,7 @@ internal static class QuasarConfigDashboardOperations
 {
     private sealed record TextInput(string Value);
     private sealed record DirectoryInput(string Path, bool ShowHidden, bool Xml);
-    private sealed record ModInput(IReadOnlyList<QuasarModSelection> Mods, bool SortLoadOrder = false);
+    private sealed record ModInput(IReadOnlyList<QuasarModSelection> Mods, bool SortLoadOrder = false, IReadOnlyList<long>? ExcludedDependencies = null);
     private sealed record IdsInput(IReadOnlyList<long> Ids);
     private sealed record DevInput(string FolderPath, string DataFile, bool DebugBuild = false);
     private sealed record AccountInput(string Username, string Password, bool Clear);
@@ -139,7 +139,7 @@ internal static class QuasarConfigDashboardOperations
         Read<TextInput, QuasarWorkshopSearchResultSet>("workshop.search", "Searches the Steam Workshop catalog.", (c, input, ct) =>
             string.IsNullOrWhiteSpace(input.Value) ? Workshop(c).GetPopularModsAsync(ct) : Workshop(c).SearchModsAsync(input.Value, ct));
         Read<TextInput, QuasarWorkshopResolutionResult>("workshop.resolve", "Resolves the selected Workshop item or collection.", (c, input, ct) => Workshop(c).ResolveAsync(input.Value, ct));
-        Read<ModInput, QuasarModDependencyResolutionResult>("workshop.dependencies", "Resolves dependencies for selected Workshop mods.", (c, input, ct) => Workshop(c).ResolveDependenciesAsync(input.Mods, input.SortLoadOrder, ct));
+        Read<ModInput, QuasarModDependencyResolutionResult>("workshop.dependencies", "Resolves dependencies for selected Workshop mods.", (c, input, ct) => Workshop(c).ResolveDependenciesAsync(input.Mods, input.SortLoadOrder, input.ExcludedDependencies?.ToHashSet(), ct));
         Read<ModInput, QuasarWorkshopAvailabilityResult>("workshop.availability", "Checks Steam Workshop availability.", (c, input, ct) => Workshop(c).CheckAvailabilityAsync(input.Mods, ct));
         Read<IdsInput, IReadOnlyDictionary<long,string>>("workshop.names", "Resolves display names for Workshop IDs.", (c, input, ct) => Workshop(c).GetDisplayNamesAsync(input.Ids, ct));
         Read<DirectoryInput, ConfigDirectory>("directory", "Lists directories on the worker for the configuration editor.", (c, input, _) =>

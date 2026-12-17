@@ -349,6 +349,34 @@ flattened dependency outline. Rows are tagged as root mods, dependency mods,
 already-listed repeats, or circular references so operators can inspect why a
 dependency warning was raised without changing the saved mod list.
 
+### Excluded dependencies
+
+A mod can declare a Workshop dependency that the profile must not load, for
+example when another selected mod is a patched re-upload or a maintained fork of
+it and the two conflict. Removing a row marked **Dependency** from the Mods tab
+(or with `config.mods.remove`) puts its Workshop ID on the profile's
+`ExcludedDependencies` list. Each profile has its own list. Every dependency
+check skips listed IDs: saving, **Auto sort dependencies**, cloning,
+`config.mods.add`, merging world or template mods, and cluster staging. An
+excluded mod is not added back, its own dependencies are not followed, and it
+does not count as an unresolved dependency, so a clean check still turns the
+DS **Autodetect Dependencies** fallback off. Merges skip excluded IDs that the
+world's mod list still contains, and the stored profile drops an excluded ID
+from its mod list.
+
+The Mods tab lists excluded IDs under **Excluded dependencies**. **Restore
+dependency** removes an ID from the list, and the next save or auto sort adds it
+back where the dependency check places it. Adding the mod by hand (Workshop
+search, **Resolve and Add Workshop Mods**, **Add mod** or `config.mods.add`)
+also lifts its exclusion. A cluster profile's required MagnetarMod cannot be
+excluded.
+
+Quasar can only keep the dependency out while the DS **Autodetect
+Dependencies** setting stays off. When another warning (a missing API key, a
+failed check, an unresolved dependency) turns the fallback on, the Dedicated
+Server expands dependencies itself and can load the excluded mod again. Fix
+those warnings so the check comes back clean.
+
 ## Dedicated Server log retention
 
 Each server has a **Space Engineers DS logs to keep** setting in the server

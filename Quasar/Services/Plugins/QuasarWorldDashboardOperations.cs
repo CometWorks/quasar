@@ -236,14 +236,15 @@ public static class QuasarWorldDashboardOperations
                 else
                 {
                     profileToSave = profiles.GetProfile(input.ProfileId ?? "") ?? throw new QuasarOperationException(404, "The selected profile no longer exists.");
-                    var existing = profileToSave.Mods.Select(m => m.WorkshopId).ToHashSet();
+                    // Excluded dependencies stay out of the profile.
+                    var existing = profileToSave.Mods.Select(m => m.WorkshopId).Concat(QuasarModDependencyExclusions.Ids(profileToSave)).ToHashSet();
                     var additions = imported.Profile.Mods.Where(m => m.WorkshopId > 0 && existing.Add(m.WorkshopId)).ToArray();
                     profileToSave.Mods.AddRange(additions);
                     messages.Add($"Imported {additions.Length} mod(s) into {profileToSave.Name}.");
                 }
                 if (profileToSave.Mods.Count > 0)
                 {
-                    var resolved = await caller.Services.GetRequiredService<QuasarWorkshopModResolver>().ResolveDependenciesAsync(profileToSave.Mods, cancellationToken: token);
+                    var resolved = await caller.Services.GetRequiredService<QuasarWorkshopModResolver>().ResolveDependenciesAsync(profileToSave, cancellationToken: token);
                     profileToSave.Mods = resolved.Mods.ToList();
                     profileToSave.RootSettings.AutodetectDependencies = resolved.Warnings.Count > 0;
                     messages.AddRange(resolved.Warnings);

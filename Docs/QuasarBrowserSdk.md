@@ -529,7 +529,7 @@ explicitly with `uniqueName` (a standalone server or cluster) or `profileId`.
 | `servers.definition.save` | `CanEditServers` | whole definition, no rename, denied to agents; undo |
 | `config.profiles.list`, `config.settings.get`, `config.plugins.list`, `config.mods.list` | `CanView` | read; passwords are never returned |
 | `config.settings.set` | `CanEditConfigs` | one option per call, checked against its kind, limits and choices, no passwords; undo |
-| `config.plugins.set`, `config.mods.add`, `config.mods.remove` | `CanEditConfigs` | undo |
+| `config.plugins.set`, `config.mods.add`, `config.mods.remove` | `CanEditConfigs` | undo; removing a dependency row excludes it from later dependency checks, and adding the mod lifts the exclusion. `config.mods.list` returns the excluded dependencies |
 | `config.profile.save` | `CanEditConfigs` | whole profile, denied to agents; undo |
 | `players.list` | `CanView` | read |
 | `players.ban`, `players.unban`, `players.promote`, `players.demote`, `players.promotion.set` | `CanControlServers` | undo sends the inverse command while the known-player state is unchanged |

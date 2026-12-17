@@ -58,6 +58,14 @@ public sealed class QuasarConfigProfile
 
     public List<QuasarModSelection> Mods { get; set; } = [];
 
+    /// <summary>
+    /// Workshop dependencies the operator keeps out of this profile, for example when another selected mod
+    /// replaces them. Dependency resolution never adds them back (<see cref="Quasar.Services.QuasarModDependencyExclusions"/>).
+    /// Null while empty, which keeps older profiles' JSON and hashes unchanged.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<QuasarModSelection>? ExcludedDependencies { get; set; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<QuasarCommandAlias>? CommandAliases { get; set; }
 

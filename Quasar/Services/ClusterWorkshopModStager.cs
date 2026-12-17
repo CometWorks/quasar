@@ -37,7 +37,7 @@ public sealed class ClusterWorkshopModStager(ManagedDedicatedServerRuntimeResolv
         // The companion has no Workshop dependencies. A companion-only profile can stage without a Web API key.
         if (effective.Mods.Any(mod => mod.WorkshopId != QuasarClusterProfileRules.MagnetarModId))
         {
-            var resolved = await workshop.ResolveDependenciesAsync(effective.Mods, sortLoadOrder: true, cancellationToken: token);
+            var resolved = await workshop.ResolveDependenciesAsync(effective, sortLoadOrder: true, cancellationToken: token);
             var unresolved = resolved.Warnings.Where(w => !w.StartsWith("Reordered dependency ", StringComparison.Ordinal)).ToArray();
             if (unresolved.Length != 0)
                 throw new InvalidOperationException("Resolve Workshop dependencies before staging: " + string.Join(" ", unresolved));
