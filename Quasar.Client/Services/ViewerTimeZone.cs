@@ -16,18 +16,29 @@ public sealed class ViewerTimeZone
 
     /// <summary>
     /// Invariant timestamp pattern for logs, configs and machine-readable output.
-    /// The UI display uses the viewer's culture instead.
+    /// The UI display uses the browser's <c>Intl.DateTimeFormat</c> instead.
     /// </summary>
     public const string Pattern = DatePattern + "\u00A0" + TimePattern;
 
-    private const string DisplayFormat = "G";
-    private const string DisplayDatePattern = "d";
-    private const string DisplayTimePattern = "T";
+    // Display text is cached per wall-clock second, so re-rendering a table does not cross into JS again.
+    private const int DisplayCacheLimit = 4096;
 
     public TimeZoneInfo? Zone { get; private set; }
     public string? PreferredId { get; private set; }
     public string? BrowserId { get; private set; }
     private TimeZoneInfo? _browserZone;
+
+    // Synchronous interop, available in WebAssembly. Without it the display falls back to Pattern.
+    private IJSInProcessRuntime? _intl;
+    private readonly Dictionary<(long Ticks, bool Stacked), string> _displayCache = [];
+
+    public ViewerTimeZone() { }
+
+    internal ViewerTimeZone(TimeZoneInfo? zone, IJSInProcessRuntime? intl = null)
+    {
+        Zone = zone;
+        _intl = intl;
+    }
 
     public static IReadOnlyList<string> AvailableIds { get; } =
         TimeZoneInfo
@@ -54,6 +65,7 @@ public sealed class ViewerTimeZone
                 PreferredId = AsIanaId(info!.PreferredId!);
                 Zone = preferred;
             }
+            _intl = js as IJSInProcessRuntime;
         }
         catch (JSException) { }
         catch (JSDisconnectedException) { }
@@ -76,17 +88,18 @@ public sealed class ViewerTimeZone
     }
 
     /// <summary>
-    /// Formats a timestamp in the viewer's culture and selected zone for display.
+    /// Formats a timestamp in the viewer's selected zone for display, as the browser's
+    /// <c>Intl.DateTimeFormat</c> writes it for the browser locale.
     /// Logs, configs and API payloads must not use this formatter.
     /// </summary>
-    public string Format(DateTimeOffset value) => Format(value, Zone);
+    public string Format(DateTimeOffset value) => Display(value, stacked: false);
 
     /// <summary>
     /// Formats a timestamp as a date line and a time line for dense tables.
-    /// The visible text follows the viewer's culture; machine-readable output
+    /// The visible text follows the browser locale; machine-readable output
     /// keeps the invariant pattern.
     /// </summary>
-    public string FormatStacked(DateTimeOffset value) => FormatStacked(value, Zone);
+    public string FormatStacked(DateTimeOffset value) => Display(value, stacked: true);
 
     public string Format(DateTimeOffset? value, string missing) =>
         value is { } time ? Format(time) : missing;
@@ -117,20 +130,49 @@ public sealed class ViewerTimeZone
             : new DateTimeOffset(unspecified, zone.GetUtcOffset(unspecified)).ToUniversalTime();
     }
 
-    internal static string Format(DateTimeOffset value, TimeZoneInfo? zone)
+    private string Display(DateTimeOffset value, bool stacked)
     {
-        var local = zone is null ? value.UtcDateTime : TimeZoneInfo.ConvertTime(value, zone).DateTime;
-        return local.ToString(DisplayFormat, CultureInfo.CurrentCulture) + (zone is null ? "\u00A0UTC" : "");
+        var local = ToWallClock(value, Zone);
+        // The display shows whole seconds; dropping the rest keeps the cache small.
+        local = new DateTime(local.Ticks - local.Ticks % TimeSpan.TicksPerSecond);
+        var text = FormatWallClock(local, stacked);
+        return Zone is null ? text + "\u00A0UTC" : text;
     }
 
-    internal static string FormatStacked(DateTimeOffset value, TimeZoneInfo? zone)
+    // Razor renders synchronously, so this uses in-process interop plus a cache rather than an async round trip.
+    private string FormatWallClock(DateTime local, bool stacked)
     {
-        var local = zone is null ? value.UtcDateTime : TimeZoneInfo.ConvertTime(value, zone).DateTime;
-        var text = local.ToString(DisplayDatePattern, CultureInfo.CurrentCulture)
-            + "\n"
-            + local.ToString(DisplayTimePattern, CultureInfo.CurrentCulture);
-        return text + (zone is null ? "\u00A0UTC" : "");
+        if (_intl is not { } intl)
+            return FormatInvariant(local, stacked);
+        if (_displayCache.TryGetValue((local.Ticks, stacked), out var cached))
+            return cached;
+        string? text;
+        try
+        {
+            text = intl.Invoke<string?>(
+                "quasarConfigs.formatDisplayTime",
+                (local.Ticks - DateTime.UnixEpoch.Ticks) / TimeSpan.TicksPerMillisecond,
+                stacked
+            );
+        }
+        catch (JSException)
+        {
+            _intl = null;
+            return FormatInvariant(local, stacked);
+        }
+        if (string.IsNullOrEmpty(text))
+            return FormatInvariant(local, stacked);
+        if (_displayCache.Count >= DisplayCacheLimit)
+            _displayCache.Clear();
+        _displayCache[(local.Ticks, stacked)] = text;
+        return text;
     }
+
+    /// <summary>Display text when the browser cannot format: the invariant <see cref="Pattern"/>.</summary>
+    private static string FormatInvariant(DateTime local, bool stacked) =>
+        stacked
+            ? local.ToString(DatePattern, CultureInfo.InvariantCulture) + "\n" + local.ToString(TimePattern, CultureInfo.InvariantCulture)
+            : local.ToString(Pattern, CultureInfo.InvariantCulture);
 
     /// <summary>
     /// The IANA zone the browser named, or a fixed offset when this machine does not know that zone.
