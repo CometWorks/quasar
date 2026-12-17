@@ -561,7 +561,8 @@ public sealed class PluginHubTests : IDisposable
         Assert.Equal("sha256:" + Sha256("built"), item.PinnedVersion);
         Assert.Null(item.LatestVersion);
         Assert.False(item.HasUpdate);
-        Assert.StartsWith("Prebuilt plugin", item.Error);
+        Assert.Null(item.Error);
+        Assert.StartsWith("Prebuilt plugin", item.Note);
     }
 
     [Fact]

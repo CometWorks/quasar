@@ -89,8 +89,8 @@ selects; staging names every dev-built plugin in its progress and log. Content u
 monitoring notes a plugin that a registered dev folder overrides as "Dev override"
 and offers no hub commit as its update; a new dev folder commit reaches the cluster only
 when the profile is staged again. It also notes an owned companion of a UI plugin, which
-no Magnetar hub lists: staging pins it to the UI plugin installed in Quasar. These notes
-are information, so the daily restart still reports "No updates found." when nothing
+no Magnetar hub lists: staging pins it to the UI plugin installed in Quasar. These notes,
+like the prebuilt plugin note, are information, so the daily restart still reports "No updates found." when nothing
 else changed. See [local development plugins](BuildingAndDevelopment.md#local-development-plugins).
 
 The update workflow stops the cluster, then migrates preserved checkpoints and node

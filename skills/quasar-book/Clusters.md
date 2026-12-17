@@ -367,9 +367,11 @@ Workshop downloads try anonymous SteamCMD first. Private items need a Steam acco
 
 A plugin that a registered dev folder overrides shows "Not checked against a hub" with the note "Dev override: staging builds this plugin from the dev folder <folder>, not from its hub, so hub commits are not observed." in this panel, and its hub commits are never offered as an update. New commits in a dev folder reach the cluster only when you stage the profile again; removing the dev folder and staging again returns the cluster to the hub build.
 
-The Magnetar companion of a UI plugin, such as Entity Viewer's, isn't on a Magnetar plugin hub either. It shows "Not checked against a hub" with a note: staging pins it to the UI plugin installed in Quasar, so update that plugin on **UI Plugins** and stage the profile again. Neither note counts as a failed check, so a daily restart with nothing else to update reports "No updates found.".
+The Magnetar companion of a UI plugin, such as Entity Viewer's, isn't on a Magnetar plugin hub either. It shows "Not checked against a hub" with a note: staging pins it to the UI plugin installed in Quasar, so update that plugin on **UI Plugins** and stage the profile again.
 
-A [prebuilt plugin](Plugins.md#prebuilt-plugins) shows its pin as `sha256:{hash}` and "Prebuilt plugin: pinned by its assembly hash, so no hub commit is observed.", and is never offered as an update. Replace its files, update the hashes in `prebuilt-plugins.json` and the manifest, and stage the profile again to deploy a new build.
+A [prebuilt plugin](Plugins.md#prebuilt-plugins) shows its pin as `sha256:{hash}`, "Not checked against a hub" and the note "Prebuilt plugin: pinned by its assembly hash, so no hub commit is observed.", and is never offered as an update. Replace its files, update the hashes in `prebuilt-plugins.json` and the manifest, and stage the profile again to deploy a new build.
+
+None of these notes counts as a failed check, so a daily restart with nothing else to update reports "No updates found.".
 
 Observations live in `<install root>/ClusterContentUpdates.json`. If that file is damaged, checks pause with "Saved content observations are unavailable. Restore ClusterContentUpdates.json and restart Quasar; checks are paused to preserve baselines."
 

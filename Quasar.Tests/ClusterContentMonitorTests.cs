@@ -323,14 +323,15 @@ public sealed class ClusterContentMonitorTests
         Assert.Contains("/src/linux-compat", item.Note);
     }
 
-    // SE-2820: a dev override and a UI-plugin companion are information, not failed checks, so a night
+    // SE-2820: a dev override, a UI-plugin companion and a prebuilt plugin are information, not failed checks, so a night
     // with nothing to update says so, while a real check error still shows the warning.
     [Fact]
-    public async Task DevOverrideAndCompanionDoNotTurnNoUpdatesIntoFailedChecks()
+    public async Task PluginNotesDoNotTurnNoUpdatesIntoFailedChecks()
     {
         using var fixture = new Fixture();
         fixture.ExtraPins.Add(new("dev-plugin", "Dev plugin", "CometWorks/dev-plugin", new('c', 40)));
         fixture.ExtraPins.Add(new("cometworks.entityviewer", "Entity Viewer (Magnetar companion)", "CometWorks/viewer", new('d', 40)));
+        fixture.ExtraPins.Add(new("prebuilt", "Prebuilt plugin", "", "", new('f', 64)));
         fixture.DevFolders = [new() { Name = "Dev plugin", FolderPath = "/src/dev-plugin", PluginId = "dev-plugin" }];
         fixture.Companions = ["cometworks.entityviewer"];
         fixture.ExtraHubEntries.Add(new() { PluginId = "dev-plugin", SourceRepo = "CometWorks/dev-plugin", SourceCommit = new('e', 40) });
@@ -339,9 +340,11 @@ public sealed class ClusterContentMonitorTests
         var snapshot = monitor.GetSnapshot(fixture.Cluster);
         var dev = snapshot.Items.Single(i => i.Id == "dev-plugin");
         var viewer = snapshot.Items.Single(i => i.Id == "cometworks.entityviewer");
-        Assert.All(new[] { dev, viewer }, item => { Assert.Null(item.Error); Assert.False(item.HasUpdate); Assert.NotNull(item.Note); });
+        var prebuilt = snapshot.Items.Single(i => i.Id == "prebuilt");
+        Assert.All(new[] { dev, viewer, prebuilt }, item => { Assert.Null(item.Error); Assert.False(item.HasUpdate); Assert.NotNull(item.Note); });
         Assert.StartsWith("Dev override: ", dev.Note);
         Assert.Contains("not on a Magnetar plugin hub", viewer.Note);
+        Assert.StartsWith("Prebuilt plugin: ", prebuilt.Note);
         var release = new ClusterReleaseSnapshot(null, DateTimeOffset.UtcNow, null);
         Assert.Equal("No updates found.", Quasar.Services.Restart.ClusterRestartUpdates.NothingStagedMessage(fixture.Cluster, release, snapshot));
 
