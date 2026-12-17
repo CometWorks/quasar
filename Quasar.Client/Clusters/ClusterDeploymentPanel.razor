@@ -71,9 +71,10 @@
         {
             <QuasarOperationLoader Title="Cluster maintenance" Message="Submitting maintenance request…" />
         }
-        else if (Current.Job is { } job && (!job.Complete || job.Failed || (!job.StartsUpdate && !Updating)))
+        else if (Current.Job is { } job && (!job.Complete || job.Failed || (!job.StartsUpdate && !Updating && Current.Update?.Id != job.Id)))
         {
-            <StagedOperationProgress @key="job.Id" Title="@(job.Failed ? "Cluster maintenance failed" : job.StartsUpdate ? "Cluster update" : "Cluster maintenance")" Message="@job.Message"
+            @* A daily restart's update job has the id of the cluster update it starts, so the two cards key apart. *@
+            <StagedOperationProgress @key='("job", job.Id)' Title="@(job.Failed ? "Cluster maintenance failed" : job.StartsUpdate ? "Cluster update" : "Cluster maintenance")" Message="@job.Message"
                 Stage="job.Stage" StageCount="job.StageCount" Finished="job.Complete" Complete="@(job.Complete && !job.Failed)" FinishedBar="false" />
         }
         <p class="quasar-text quasar-type-body1 cluster-long-value">Active revision: @(Current.ActiveRevision ?? "None")</p>
@@ -173,7 +174,7 @@
             <p class="quasar-text quasar-type-body1">Update @update.Id · @(update.Phase == "Complete" && update.LastError is not null ? "Ended" : update.Phase)</p>
             @if (update.Activity is { } activity && Current.Job is not { StartsUpdate: true, Complete: false })
             {
-                <StagedOperationProgress @key="update.Id" Title="@(update.Phase == "Reverting" ? "Cluster update recovery" : "Cluster update")"
+                <StagedOperationProgress @key='("update", update.Id)' Title="@(update.Phase == "Reverting" ? "Cluster update recovery" : "Cluster update")"
                     Message="@activity" Stage="update.Stage" StageCount="update.StageCount"
                     Finished="@(update.Phase == "Complete")" Complete="@(update.Phase == "Complete")" FinishedBar="false" />
             }

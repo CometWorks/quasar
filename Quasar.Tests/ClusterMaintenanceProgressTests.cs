@@ -107,6 +107,28 @@ public sealed class ClusterMaintenanceProgressTests
         Assert.Contains("reached Serving", panel.Markup);
     }
 
+    // A daily restart's update job shares its id with the cluster update it starts. Both cards are drawn while the job
+    // runs, and the finished job gives way to the update's card, so the panel never renders two siblings with one key.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AScheduledUpdateJobAndItsUpdateShareAnIdWithoutBreakingTheRender(bool jobComplete)
+    {
+        using var context = new QuasarBunitContext();
+        var id = Guid.NewGuid();
+        var job = new MaintenanceJob(id, "scheduled-update", jobComplete ? "Completed." : "Starting the cluster update…", jobComplete, false,
+            Stage: jobComplete ? 5 : 4, StageCount: 5);
+        var update = new MaintenanceUpdate(id, "Complete", true, null, 5, 5, "Update complete. The updated cluster reached Serving.");
+        // Blazor checks sibling keys when it compares a render with the one before, so the panel draws twice.
+        var panel = Render(context, Idle(job with { Id = Guid.NewGuid() }, update));
+        context.JSInterop.Setup<ClusterMaintenance>("quasarSdk.readJson",
+            call => Equals(call.Arguments[1], "cluster.maintenance.status")).SetResult(Idle(job, update));
+        panel.Render(p => p.Add(c => c.RefreshVersion, 1));
+        Assert.Contains("reached Serving", panel.Markup);
+        Assert.Equal(!jobComplete, panel.Markup.Contains("Starting the cluster update…"));
+        Assert.DoesNotContain("Completed.", panel.Markup);
+    }
+
     [Theory]
     [InlineData(false, true)]
     [InlineData(true, false)]
