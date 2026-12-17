@@ -21,6 +21,12 @@ public sealed class HostGatewaySwapTests : IDisposable
     }
 
     [Fact]
+    public void SupervisorAllowsTheFullMaintenanceBudget()
+    {
+        Assert.True(Quasar.Services.ClusterGatewaySwapService.StartLimit >= TimeSpan.FromMinutes(2));
+    }
+
+    [Fact]
     public async Task TheSwappedSpecStartsAsSoonAsTheOldGatewayExits()
     {
         if (!OperatingSystem.IsLinux()) return;

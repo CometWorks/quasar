@@ -12,13 +12,13 @@ public sealed record ClusterGatewaySwapRequest(Guid Id, bool Back = false, doubl
 public sealed record ClusterGatewaySwapResult(string Revision, string Instance, IReadOnlyDictionary<string, string>? Phases);
 
 /// <summary>
-/// SE-2104: updates the Gateway of a running cluster by a quick reconnect. The nodes and the World Authority keep
-/// running. The prepared deployment must differ from the active one in the Gateway (the cluster package without its
+/// SE-2104: updates the Gateway of a running cluster by a quick reconnect. The nodes and World Authority stay
+/// alive during the planned simulation pause. The prepared deployment must differ from the active one in the Gateway (the cluster package without its
 /// node plugins) or in the whole cluster package, staged on every Host first as a roll candidate; the Gateway checks the
 /// candidate build's compatibility contract against every live node before anything changes.
 ///
 /// The Gateway Host gets the Gateway spec on the candidate bundle and verifies it while the old process runs. The old
-/// Gateway freezes the global commands, has the World Authority save, tells the clients to reconnect and exits; the
+/// Gateway waits for pause acknowledgments, freezes global commands, has the World Authority save, tells the clients to reconnect and exits; the
 /// Host starts the candidate at once, which thaws once every node is linked again (cluster Docs/Gateway/GatewaySwap.md).
 /// When the candidate does not serve within <see cref="StartLimit"/>, the Host goes back to the old spec.
 /// <see cref="ClusterGatewaySwapRequest.Back"/> swaps back the same way. The roll it records stays until a full-stop
@@ -27,7 +27,7 @@ public sealed record ClusterGatewaySwapResult(string Revision, string Instance, 
 public sealed class ClusterGatewaySwapService(ClusterCatalog catalog, ClusterGatewayClient gateway,
     ClusterHostClient hosts, ClusterOperationStore operations, ILogger<ClusterGatewaySwapService> logger)
 {
-    internal static TimeSpan StartLimit { get; set; } = TimeSpan.FromSeconds(90);
+    internal static TimeSpan StartLimit { get; set; } = TimeSpan.FromSeconds(120);
     internal static TimeSpan Poll { get; set; } = TimeSpan.FromMilliseconds(250);
 
     public Task<ClusterOperation> SwapAsync(string clusterId, ClusterGatewaySwapRequest request, string key,

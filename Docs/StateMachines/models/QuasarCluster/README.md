@@ -157,7 +157,7 @@ the SE-2631 inventory change last compared with the code on branch `se-2631-regi
 | `RcRebind` | Goal Off, the Gateway missing and no evidence, but the Host shows the kept stop: the catalog takes its generation, bundle and recovery flag back and the evidence is bound again (SE-2368) | `ClusterReconciler.ReconcileAsync`, `ClusterCatalog.RebindKeptStopAsync` |
 | `SwapBegin`, `SwapAsk`, `SwapRecord`, `SwapGiveUp` | Gateway swap on Quasar's side, under the lifecycle gate: stage the candidate and give the Host the target spec; ask the Gateway; record the new spec once the target serves; put the old spec back when it does not | `ClusterGatewaySwapService.SwapCoreAsync`, `StageRollCandidateAsync`, `RecordGatewaySwapAsync` |
 | `GwSwapExit`, `GwSwapFail` | The Gateway authorizes the target revision and exits, or fails before the hand-over and thaws. `HostSpawnGateway` then starts the bundle of the Host's spec | `RunGatewaySwap`, `AuthorizeGatewayRevision`, `GatewayActualizer.ReconcileCoreAsync` |
-| `SwapLost` | The swap operation ends without settling: a failed Host call or a cancelled request, or `StartLimit` with the target alive, which records the target instead of putting the old spec back | the wait loop of `SwapCoreAsync` |
+| `SwapLost` | The swap operation ends without settling: a failed Host call or a cancelled request, or `StartLimit` with the target alive, which records the target instead of putting the old spec back | the wait loop of `SwapCoreAsync` (120 s, abstracted as a timeout event) |
 | `RcAdoptSwap`, `RcRestoreSpec`, `RcFallback` | A pass records the bundle of a live Gateway the Registry admits (`GatewaySwapStatus.GatewayRevision`, else its deployment's), or puts the catalog's spec back when that is what runs; a candidate that refuses every launch of its generation (exit 3, "A start generation cannot change deployment inputs") falls back to the active bundle. The code restores the spec under either goal; under goal On `RcApplyOn` does the same in the model | `ClusterReconciler.AdoptLiveGatewayAsync`, the fallback in `ReconcileAsync`, `ClusterGatewaySwapService.SpecFor` |
 | `StandbyLaunch`, `StandbyStop` | The Host launches the standby slot, which parks; a draining or Down Gateway tells it to end | `NodeActualizer.ReconcileSlotAsync`, `WaitAsStandby`, `StandbyStops` |
 | `StandbyGiveUp` | Proposed fix of SE-2422 | |
@@ -227,7 +227,7 @@ different lock from QuasarLifecycle's per-server maintenance slot, and cluster n
 `DedicatedServerSupervisor`, so the two models share no state. The names are kept alike: `gate`,
 `goal`, `qUp`, a Quasar stop that loses the gate and keeps the files. What takes the cluster gate
 here: a reconcile pass, the stop's teardown, an activation, a goal change, recovery, a Gateway swap
-for all of its up to 90 s. A cluster backup or restore takes the same gate for up to hours and is
+for up to 120 s. A cluster backup or restore takes the same gate for up to hours and is
 the next thing to add.
 
 ## Switches
