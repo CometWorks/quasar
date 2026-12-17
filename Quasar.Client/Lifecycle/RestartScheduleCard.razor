@@ -34,6 +34,14 @@
                 <strong>@Minutes(view.ExpectedStartupSeconds)</strong>
                 <span class="quasar-muted quasar-caption">@(view.MeasuredStarts > 0 ? $"median of {view.MeasuredStarts} measured" : "assumed, nothing measured yet")</span>
             </div>
+            @if (view.ExpectedRestartSeconds is { } restart)
+            {
+                <div>
+                    <p class="quasar-eyebrow">Expected restart</p>
+                    <strong>@Minutes(restart)</strong>
+                    <span class="quasar-muted quasar-caption">@(view.MeasuredRestarts > 0 ? $"from the stop, average of {view.MeasuredRestarts} nights" : "assumed, nothing measured yet")</span>
+                </div>
+            }
         </div>
         @if (view.Run is { } run)
         {
@@ -100,6 +108,8 @@
                 <div class="quasar-col-12 quasar-col-sm-6 quasar-col-md-3">
                     <QuasarNumberField T="int" Min="0" Max="86400" @bind-Value="_draft.ExpectedStartupSeconds" Label="Assumed startup (seconds)" Disabled="@(!CanManage)"
                                        Hint="Until Quasar has measured a start." />
+                    <QuasarNumberField T="int?" Min="0" Max="86400" @bind-Value="_draft.ExpectedRestartSeconds" Label="Assumed whole restart (seconds)" Disabled="@(!CanManage)"
+                                       Hint="Stop to back, backup and updates included, until Quasar has measured a restart. Empty uses the startup time." />
                 </div>
             </div>
             @if (CanManage)

@@ -69,6 +69,13 @@ public sealed class RestartSchedule
     /// <summary>The startup time the reminders promise until Quasar has measured a start.</summary>
     public int ExpectedStartupSeconds { get; set; } = DefaultExpectedStartupSeconds;
 
+    /// <summary>
+    /// How long a whole scheduled restart takes, from the scheduled stop until it serves again, backup and updates
+    /// included. The messages promise it until Quasar has measured a restart. Null leaves the promise to the stop
+    /// and start times.
+    /// </summary>
+    public int? ExpectedRestartSeconds { get; set; }
+
     public RestartSchedule Clone() =>
         new()
         {
@@ -85,6 +92,7 @@ public sealed class RestartSchedule
             NetworkCheck = [.. NetworkCheck],
             NetworkStableSeconds = NetworkStableSeconds,
             ExpectedStartupSeconds = ExpectedStartupSeconds,
+            ExpectedRestartSeconds = ExpectedRestartSeconds,
         };
 
     /// <summary>The first problem with these settings, or null when they are valid.</summary>
@@ -118,6 +126,8 @@ public sealed class RestartSchedule
             return "The restart backup timeout must be 1 to 1440 minutes.";
         if (ExpectedStartupSeconds is < 0 or > 24 * 3600)
             return "The expected startup time must be 0 to 86400 seconds.";
+        if (ExpectedRestartSeconds is < 0 or > 24 * 3600)
+            return "The expected restart time must be 0 to 86400 seconds.";
         return null;
     }
 
@@ -254,6 +264,10 @@ public sealed class RestartScheduleEntry
 
     /// <summary>Measured stops in seconds, newest last: from the stop request until it is cleanly down.</summary>
     public List<double> StopSeconds { get; set; } = [];
+
+    /// <summary>Measured scheduled restarts in seconds, newest last: from the scheduled stop until it serves again,
+    /// backup and updates included.</summary>
+    public List<double> RestartSeconds { get; set; } = [];
 }
 
 /// <summary>A target's schedule as the UI and the API see it.</summary>
@@ -268,5 +282,7 @@ public sealed record RestartScheduleView(
     int MeasuredStarts,
     RestartRun? Run,
     RestartRunResult? LastResult,
-    string TimeZoneId
+    string TimeZoneId,
+    int? ExpectedRestartSeconds = null,
+    int MeasuredRestarts = 0
 );

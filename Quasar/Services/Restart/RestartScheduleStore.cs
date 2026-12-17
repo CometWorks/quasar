@@ -6,13 +6,16 @@ using Quasar.Models;
 namespace Quasar.Services.Restart;
 
 /// <summary>
-/// The restart schedules of all clusters with the runs in progress and the measured start and stop
-/// times, in <c>restart-schedules.json</c> in the Quasar directory. Every change is written at once, so a Quasar
+/// The restart schedules of all clusters with the runs in progress and the measured start, stop and whole
+/// restart times, in <c>restart-schedules.json</c> in the Quasar directory. Every change is written at once, so a Quasar
 /// restart resumes a run where it was.
 /// </summary>
 public sealed class RestartScheduleStore
 {
     internal const int KeptMeasurements = 5;
+
+    /// <summary>Whole scheduled restarts kept: a week of nights.</summary>
+    internal const int KeptRestarts = 7;
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
@@ -70,8 +73,9 @@ public sealed class RestartScheduleStore
                 _entries.Add(entry);
             }
             change(entry);
-            Trim(entry.StartSeconds);
-            Trim(entry.StopSeconds);
+            Trim(entry.StartSeconds, KeptMeasurements);
+            Trim(entry.StopSeconds, KeptMeasurements);
+            Trim(entry.RestartSeconds, KeptRestarts);
             Save();
             result = Copy(entry);
         }
@@ -89,10 +93,10 @@ public sealed class RestartScheduleStore
             )
         );
 
-    private static void Trim(List<double> measurements)
+    private static void Trim(List<double> measurements, int kept)
     {
-        if (measurements.Count > KeptMeasurements)
-            measurements.RemoveRange(0, measurements.Count - KeptMeasurements);
+        if (measurements.Count > kept)
+            measurements.RemoveRange(0, measurements.Count - kept);
     }
 
     private static RestartScheduleEntry Copy(RestartScheduleEntry entry) =>

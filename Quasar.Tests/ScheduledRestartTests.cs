@@ -303,6 +303,8 @@ public sealed class ScheduledRestartTests : IDisposable
         Assert.Equal(Utc(2, 55, 20), entry.LastResult.StoppedUtc);
         Assert.Equal([20.0], entry.StopSeconds);
         Assert.Equal([120.0], entry.StartSeconds);
+        // SE-2821: the whole restart, from the scheduled stop at 02:55Z until it served again at 03:07:30Z.
+        Assert.Equal([750.0], entry.RestartSeconds);
     }
 
     [Fact]
@@ -367,6 +369,8 @@ public sealed class ScheduledRestartTests : IDisposable
         Assert.Contains("Updated to 1.2.3.", result.Message);
         Assert.Single(_target.Stops);
         Assert.Single(_target.Starts);
+        // SE-2821: the whole restart counts until the update workflow let go of the start, at 03:06:01Z.
+        Assert.Equal([661.0], Assert.Single(store.GetAll()).RestartSeconds);
     }
 
     [Fact]
@@ -475,6 +479,125 @@ public sealed class ScheduledRestartTests : IDisposable
         );
     }
 
+    // SE-2821: live Octahedron, 03:57 Stockholm (02:57Z on 2026-12-17), backup and updates in the restart, start
+    // and stop medians that alone promise 03:05Z.
+    private static RestartScheduleEntry LiveRestart(int? assumed, params double[] nights) =>
+        new()
+        {
+            Schedule = new()
+            {
+                Enabled = true,
+                BackupBeforeStart = true,
+                TimeOfDay = new(3, 57),
+                TimeZone = "Europe/Stockholm",
+                EarliestStart = new(4, 1),
+                ExpectedRestartSeconds = assumed,
+            },
+            StartSeconds = [234],
+            StopSeconds = [36],
+            RestartSeconds = [.. nights],
+        };
+
+    private static readonly DateTimeOffset LiveStop = Utc(2, 57, day: 17);
+
+    [Fact]
+    public void WithoutAMeasuredRestartTheAssumedRestartTimeIsPromised()
+    {
+        // 22 min 16 s, the 2026-12-17 night: back at 03:19:16Z, 04:20 Stockholm time rounded up.
+        var entry = LiveRestart(1336);
+        Assert.Equal(
+            Utc(3, 19, 16, day: 17),
+            ScheduledRestartService.EstimateBack(entry, Stockholm, LiveStop)
+        );
+        Assert.Equal(
+            "Back at about 04:20 UTC+1",
+            ScheduledRestartService.Render(
+                "Back at about {back}",
+                TimeSpan.Zero,
+                ScheduledRestartService.EstimateBack(entry, Stockholm, LiveStop),
+                Stockholm,
+                LiveStop
+            )
+        );
+        // A schedule without one keeps the estimate from the earliest start and the startup time.
+        Assert.Equal(
+            Utc(3, 1, day: 17) + TimeSpan.FromSeconds(234),
+            ScheduledRestartService.EstimateBack(LiveRestart(null), Stockholm, LiveStop)
+        );
+    }
+
+    [Fact]
+    public void OneMeasuredRestartReplacesTheAssumedOne()
+    {
+        var entry = LiveRestart(1336, 1400);
+        Assert.Equal(1400, ScheduledRestartService.ExpectedRestartSeconds(entry));
+        Assert.Equal(
+            LiveStop + TimeSpan.FromSeconds(1400),
+            ScheduledRestartService.EstimateBack(entry, Stockholm, LiveStop)
+        );
+        // Measured on a schedule with no assumed restart time too.
+        Assert.Equal(1400, ScheduledRestartService.ExpectedRestartSeconds(LiveRestart(null, 1400)));
+        // A release staging on the first nights is judged against the assumed time and left out, until three
+        // nights give a median.
+        Assert.Equal(1336, ScheduledRestartService.ExpectedRestartSeconds(LiveRestart(1336, 2400)));
+        Assert.Equal(
+            1336,
+            ScheduledRestartService.ExpectedRestartSeconds(LiveRestart(1336, 2400, 1336))
+        );
+        Assert.Equal(2400, ScheduledRestartService.ExpectedRestartSeconds(LiveRestart(null, 2400)));
+        // A stop held up by a backup moves the promise with it.
+        Assert.Equal(
+            LiveStop + TimeSpan.FromMinutes(5) + TimeSpan.FromSeconds(1400),
+            ScheduledRestartService.EstimateBack(
+                entry,
+                Stockholm,
+                LiveStop,
+                LiveStop + TimeSpan.FromMinutes(5)
+            )
+        );
+        // A restart shorter than the stop and start estimate never promises an earlier return.
+        Assert.Equal(
+            Utc(3, 1, day: 17) + TimeSpan.FromSeconds(234),
+            ScheduledRestartService.EstimateBack(LiveRestart(null, 60), Stockholm, LiveStop)
+        );
+    }
+
+    [Fact]
+    public void OnlyTheLastSevenNightsCountAndAnUnusualNightIsLeftOut()
+    {
+        var store = new RestartScheduleStore(_path);
+        var nights = new double[] { 3000, 3000, 1300, 1340, 1320, 1360, 1336, 2400, 1324 };
+        foreach (var night in nights)
+            store.Update(
+                RestartTargetKind.Cluster,
+                "octahedron-test",
+                entry => entry.RestartSeconds.Add(night)
+            );
+        var kept = store.Get(RestartTargetKind.Cluster, "octahedron-test")!;
+        Assert.Equal(nights[^7..], kept.RestartSeconds);
+        // The two 3000 s nights fell off; the 2400 s release night is more than a quarter off the median and left
+        // out: the average of the other six.
+        Assert.Equal(1330, ScheduledRestartService.ExpectedRestartSeconds(kept));
+        // Without the filter a failed backup night (600 s) would pull the promise ten minutes early.
+        Assert.Equal(
+            1336,
+            ScheduledRestartService.ExpectedRestartSeconds(LiveRestart(null, 1336, 600, 1336))
+        );
+    }
+
+    [Fact]
+    public void AnAssumedRestartTimeIsValidated()
+    {
+        Assert.Null(new RestartSchedule { ExpectedRestartSeconds = 1336 }.Validate());
+        Assert.NotNull(new RestartSchedule { ExpectedRestartSeconds = -1 }.Validate());
+        Assert.Equal(
+            1336,
+            new RestartSchedule { ExpectedRestartSeconds = 1336 }
+                .Clone()
+                .ExpectedRestartSeconds
+        );
+    }
+
     [Fact]
     public async Task AnUpdateDuringTheCountdownCallsTheRestartOff()
     {
@@ -559,10 +682,9 @@ public sealed class ScheduledRestartTests : IDisposable
 
         Assert.Empty(_target.Starts);
         Assert.Empty(_target.Updates);
-        Assert.Contains(
-            "not clean",
-            store.Get(RestartTargetKind.Cluster, "octahedron-test")!.LastResult!.Message
-        );
+        var entry = store.Get(RestartTargetKind.Cluster, "octahedron-test")!;
+        Assert.Contains("not clean", entry.LastResult!.Message);
+        Assert.Empty(entry.RestartSeconds);
     }
 
     [Fact]
@@ -579,6 +701,27 @@ public sealed class ScheduledRestartTests : IDisposable
         await RunAsync(restarted, Utc(3, 0), Utc(3, 10), Lifecycle);
 
         Assert.Equal([Utc(3, 2)], _target.Starts);
+    }
+
+    [Fact]
+    public async Task AClusterThatCameUpWhileQuasarWasDownIsNotMeasured()
+    {
+        // SE-2821: the start is requested at 03:02Z, then Quasar is down until 03:30Z while the cluster comes up.
+        var (store, service) = Create(Octahedron());
+        await RunAsync(service, Utc(2, 54, 30), Utc(3, 3), Lifecycle);
+        Assert.Equal(
+            RestartRunPhase.Starting,
+            store.Get(RestartTargetKind.Cluster, "octahedron-test")!.Run!.Phase
+        );
+        _target.State = RestartTargetState.Running;
+
+        var reloaded = new RestartScheduleStore(_path);
+        await RunAsync(Service(reloaded), Utc(3, 30), Utc(3, 31), Lifecycle);
+
+        var entry = reloaded.Get(RestartTargetKind.Cluster, "octahedron-test")!;
+        Assert.Null(entry.Run);
+        Assert.True(entry.LastResult!.Success, entry.LastResult.Message);
+        Assert.Empty(entry.RestartSeconds);
     }
 
     [Fact]
@@ -821,17 +964,43 @@ public sealed class ScheduledRestartTests : IDisposable
     {
         using var fixture = new OfflineGatewayFixture();
         var store = new RestartScheduleStore(_path);
-        var services = new ServiceCollection().AddLogging().AddAuthorization(Program.ConfigureAuthorizationPolicies)
-            .AddSingleton(fixture.Catalog).AddSingleton(store).AddSingleton(Service(store));
+        var services = new ServiceCollection()
+            .AddLogging()
+            .AddAuthorization(Program.ConfigureAuthorizationPolicies)
+            .AddSingleton(fixture.Catalog)
+            .AddSingleton(store)
+            .AddSingleton(Service(store));
         services.AddQuasarRestartScheduleOperations();
         await using var provider = services.BuildServiceProvider();
-        var save = provider.GetServices<QuasarOperation>().Single(op => op.OperationId == "restart.schedule.save");
-        var identity = new ClaimsIdentity([new Claim(QuasarClaimTypes.Scope, QuasarScopes.ClusterManage)], "fixture");
-        var caller = new QuasarOperationContext(new ClaimsPrincipal(identity), provider) { Undo = new(Path.GetTempPath()) };
-        Task<object?> Submit(object schedule) => save.InvokeAsync(caller, JsonSerializer.SerializeToElement(
-            new { kind = "Cluster", uniqueName = "demo", schedule }, QuasarCoreOperations.Json), default);
+        var save = provider
+            .GetServices<QuasarOperation>()
+            .Single(op => op.OperationId == "restart.schedule.save");
+        var identity = new ClaimsIdentity(
+            [new Claim(QuasarClaimTypes.Scope, QuasarScopes.ClusterManage)],
+            "fixture"
+        );
+        var caller = new QuasarOperationContext(new ClaimsPrincipal(identity), provider)
+        {
+            Undo = new(Path.GetTempPath()),
+        };
+        Task<object?> Submit(object schedule) =>
+            save.InvokeAsync(
+                caller,
+                JsonSerializer.SerializeToElement(
+                    new
+                    {
+                        kind = "Cluster",
+                        uniqueName = "demo",
+                        schedule,
+                    },
+                    QuasarCoreOperations.Json
+                ),
+                default
+            );
 
-        var error = await Assert.ThrowsAsync<QuasarOperationException>(() => Submit(new { enabled = true }));
+        var error = await Assert.ThrowsAsync<QuasarOperationException>(() =>
+            Submit(new { enabled = true })
+        );
         Assert.Equal(403, error.StatusCode);
         await Assert.ThrowsAsync<QuasarOperationException>(() =>
             Submit(
@@ -946,7 +1115,9 @@ public sealed class ScheduledRestartTests : IDisposable
         public List<(DateTimeOffset At, Guid Id)> Updates { get; } = [];
         public bool UpdateQueued { get; set; }
         public RestartUpdateStatus Status { get; set; } = new("No updates found.");
+
         public void BeginUpdate(Guid id) => Updates.Add((Now, id));
+
         public RestartUpdateStatus UpdateStatus(Guid id)
         {
             Assert.Equal(Updates[^1].Id, id);
@@ -958,7 +1129,8 @@ public sealed class ScheduledRestartTests : IDisposable
 
         public Task<string?> StartAsync(Guid? updateId, CancellationToken token)
         {
-            if (BlockStart) return Task.FromResult<string?>("still stopping");
+            if (BlockStart)
+                return Task.FromResult<string?>("still stopping");
             StartUpdateId = updateId;
             Starts.Add(Now);
             State = RestartTargetState.Starting;

@@ -97,7 +97,7 @@ Liveness assumes that the targets eventually stop changing and the network stays
 to finish the checks. The model abstracts the interval as `probing`. Clock-driven tests in
 `ScheduledRestartTests` check the elapsed time and the final probe.
 
-Reminders, chat messages, time zones, the measured start and stop times and individual packets are
+Reminders, chat messages, time zones, the measured start, stop and whole restart times and individual packets are
 left out, and so are the run's other exits: an admin starting or stopping the cluster during the
 run (an admin's stop before the stop time calls the run off: "it is not running"), the schedule turned off, an update or roll-out that calls the countdown off, and the one hour
 limit on a stop or start. A manual backup during a run is left out as well; only the scheduled one
