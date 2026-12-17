@@ -64,16 +64,21 @@ public sealed class ClusterRestartUpdates(ClusterCatalog catalog, RestartSchedul
             {
                 var (latest, snapshot) = result;
                 staged = await preparation.PrepareRestartAsync(cluster, latest.Release, snapshot, actor, token, progress);
-                if (staged is null)
-                    return (null, latest.Error is not null || ClusterUpdatePreparationService.NewerRelease(cluster, latest.Release)
-                        || snapshot.CheckedAt is null || snapshot.CheckError is not null || snapshot.InventoryError is not null
-                        || snapshot.Items.Any(item => item.Error is not null || item.HasUpdate)
-                        ? "Some updates could not be checked or staged. See Maintenance."
-                        : "No updates found.");
+                if (staged is null) return (null, NothingStagedMessage(cluster, latest, snapshot));
             }
             if (!Enabled()) return (null, "Restart update cancelled.");
             var operation = await updates.BeginRestartAsync(cluster, staged, scheduledId, key, actor, token);
             return (operation, null);
         }, token);
     }
+
+    /// <summary>The restart result when nothing was staged. Notes on items, like dev overrides and UI-plugin
+    /// companions, are information and never count as failed checks (SE-2820).</summary>
+    internal static string NothingStagedMessage(ClusterDefinition cluster, ClusterReleaseSnapshot latest,
+        ClusterContentSnapshot snapshot) =>
+        latest.Error is not null || ClusterUpdatePreparationService.NewerRelease(cluster, latest.Release)
+            || snapshot.CheckedAt is null || snapshot.CheckError is not null || snapshot.InventoryError is not null
+            || snapshot.Items.Any(item => item.Error is not null || item.HasUpdate)
+            ? "Some updates could not be checked or staged. See Maintenance."
+            : "No updates found.";
 }

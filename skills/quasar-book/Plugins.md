@@ -166,7 +166,7 @@ A dev folder whose id a plugin hub lists too is a dev override: wherever that id
 
 - An ordinary plugin is replaced in every profile that selects its id.
 - A core plugin that Magnetar loads by itself (`linux-compat`, `dotnet-compat`, `error-reporting`) is replaced on every server start and every cluster staging of this Quasar install, whatever the profile selects. Quasar logs "Server {name} loads dev overrides of Magnetar core plugins instead of their hub builds: ..." at each start. Cluster staging builds it as a Release build.
-- Cluster setup and staging show "dev overrides, not the hub pins: {id} {commit} from {folder}" in their progress and log it as a warning. The cluster's content panel shows "Dev override: ..." for the plugin and offers no hub update for it.
+- Cluster setup and staging show "dev overrides, not the hub pins: {id} {commit} from {folder}" in their progress and log it as a warning. The cluster's content panel notes "Dev override: ..." for the plugin and offers no hub update for it. The note is not a failed check, so it doesn't change the daily restart's result.
 - Dev folders belong to the whole Quasar install, not to one cluster. To test on one cluster only, run that cluster from its own Quasar install.
 
 Native assets. Magnetar compiles the C# sources of a dev folder and resolves the manifest's `<Asset Path="...">` entries relative to the dev folder, so native libraries come from those paths. For linux-compat they are `../../linux-dependencies/dist/se1-dependencies.tar.gz` and `../../linux-native-wrappers/build`, outside the checkout. To run a branch build with the same native libraries as the hub pin, put the hub's pinned downloads there with `scripts/dev-override-assets.py` from the Quasar source:

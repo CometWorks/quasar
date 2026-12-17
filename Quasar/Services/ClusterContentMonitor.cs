@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using Magnetar.Protocol.Runtime;
 using Quasar.Models;
+using Quasar.Services.Plugins;
 using Quasar.Services.Updates;
 
 namespace Quasar.Services;
@@ -10,7 +11,8 @@ namespace Quasar.Services;
 // its Repository and Commit are empty.
 public sealed record ClusterPluginPin(string Id, string Name, string Repository, string Commit, string? AssemblySha256 = null);
 public sealed record ClusterContentItem(string Kind, string Id, string Name, string? PinnedVersion,
-    string? BaselineVersion, string? LatestVersion, DateTimeOffset? ObservedAt, string? Error, string? DetailsUrl)
+    string? BaselineVersion, string? LatestVersion, DateTimeOffset? ObservedAt, string? Error, string? DetailsUrl,
+    string? Note = null)
 {
     public bool HasUpdate => (PinnedVersion ?? BaselineVersion) is { } baseline
         && LatestVersion is { } latest && !string.Equals(baseline, latest, StringComparison.OrdinalIgnoreCase);
@@ -37,6 +39,7 @@ public sealed class ClusterContentMonitor : BackgroundService
     private readonly Func<IEnumerable<long>, CancellationToken, Task<IReadOnlyDictionary<long, WorkshopUpdateObservation>>> _workshop;
     private readonly Func<CancellationToken, Task<IReadOnlyList<QuasarPluginCatalogEntry>>> _hub;
     private readonly Func<IReadOnlyList<QuasarDevFolderSelection>> _devFolders;
+    private readonly Func<IReadOnlyCollection<string>> _companions;
     private readonly QuasarUpdateOptions _options;
     private readonly ILogger<ClusterContentMonitor> _logger;
     private readonly string _path;
@@ -48,10 +51,12 @@ public sealed class ClusterContentMonitor : BackgroundService
 
     public ClusterContentMonitor(ClusterCatalog clusters, QuasarConfigProfileCatalog profiles,
         ClusterDependencyService dependencies, QuasarWorkshopModResolver workshop, QuasarPluginCatalogService hub,
-        QuasarDevFolderCatalog devFolders, QuasarUpdateOptions options, ILogger<ClusterContentMonitor> logger)
+        QuasarDevFolderCatalog devFolders, QuasarUiPluginCatalog uiPlugins, QuasarUpdateOptions options,
+        ILogger<ClusterContentMonitor> logger)
         : this(clusters.GetClusters, id => profiles.GetProfile(id)?.Mods, dependencies.ReadActivePluginPinsAsync,
             workshop.CheckUpdatesAsync, async token => { await hub.RefreshAsync(token); return hub.GetHubEntries(); },
-            Path.Combine(MagnetarPaths.GetQuasarDirectory(), "ClusterContentUpdates.json"), options, logger, devFolders.GetDevFolders) { }
+            Path.Combine(MagnetarPaths.GetQuasarDirectory(), "ClusterContentUpdates.json"), options, logger, devFolders.GetDevFolders,
+            () => uiPlugins.Packages.SelectMany(p => p.Manifest.CompanionPluginManifests).Where(c => c.IsOwned).Select(c => c.Id).ToArray()) { }
 
     internal ClusterContentMonitor(Func<IReadOnlyList<ClusterDefinition>> clusters,
         Func<string, IReadOnlyList<QuasarModSelection>?> mods,
@@ -59,11 +64,12 @@ public sealed class ClusterContentMonitor : BackgroundService
         Func<IEnumerable<long>, CancellationToken, Task<IReadOnlyDictionary<long, WorkshopUpdateObservation>>> workshop,
         Func<CancellationToken, Task<IReadOnlyList<QuasarPluginCatalogEntry>>> hub,
         string path, QuasarUpdateOptions options, ILogger<ClusterContentMonitor> logger,
-        Func<IReadOnlyList<QuasarDevFolderSelection>>? devFolders = null)
+        Func<IReadOnlyList<QuasarDevFolderSelection>>? devFolders = null, Func<IReadOnlyCollection<string>>? companions = null)
     {
         (_clusters, _mods, _pins, _workshop, _hub, _path, _options, _logger) =
             (clusters, mods, pins, workshop, hub, path, options, logger);
         _devFolders = devFolders ?? (() => []);
+        _companions = companions ?? (() => []);
         if (File.Exists(path))
         {
             try
@@ -148,6 +154,7 @@ public sealed class ClusterContentMonitor : BackgroundService
         catch (Exception error) { _logger.LogWarning(error, "Cluster plugin check failed."); hubError = "Plugin hub check failed; previous observations retained."; }
         var now = DateTimeOffset.UtcNow;
         var devFolders = _devFolders();
+        var companions = _companions();
         foreach (var cluster in clusters)
         {
             previous.TryGetValue(cluster.UniqueName, out var old);
@@ -198,7 +205,8 @@ public sealed class ClusterContentMonitor : BackgroundService
                 var entry = pin.Id == AgentPluginId
                     ? AgentEntry(AgentLatest(pin.Commit, ClusterSetupService.AgentCommit(), ClusterSetupService.AgentSourceCommits()))
                     : hub.FirstOrDefault(e => e.PluginId == pin.Id);
-                items.Add(ObservePlugin(pin, entry, prior, pin.Id == AgentPluginId ? null : hubError, now, devFolder?.FolderPath));
+                bool companion = entry is null && companions.Contains(pin.Id, StringComparer.OrdinalIgnoreCase);
+                items.Add(ObservePlugin(pin, entry, prior, pin.Id == AgentPluginId ? null : hubError, now, devFolder?.FolderPath, companion));
             }
             // A candidate/activation racing network requests must not publish observations as its inventory.
             if (!prepared && _clusters().FirstOrDefault(c => c.UniqueName == cluster.UniqueName)?.ActiveDeployment?.Revision != revision)
@@ -229,18 +237,25 @@ public sealed class ClusterContentMonitor : BackgroundService
 
     // A registered dev folder with the plugin's id replaces its hub build at every staging, so a
     // hub commit is no update for this cluster: name the override instead. A prebuilt plugin has
-    // no hub entry to observe.
+    // no hub entry to observe. Both are choices, not failed checks, so they go into the note and
+    // leave the restart result alone (SE-2820).
+    // A UI-plugin companion is on no Magnetar hub: staging pins it to the UI plugin installed in Quasar,
+    // so it follows that plugin's QuasarHub updates and the cluster check has nothing to compare.
     internal static ClusterContentItem ObservePlugin(ClusterPluginPin pin, QuasarPluginCatalogEntry? entry,
-        ClusterContentItem? prior, string? error, DateTimeOffset now, string? devFolder = null)
+        ClusterContentItem? prior, string? error, DateTimeOffset now, string? devFolder = null, bool companion = false)
     {
         if (pin.AssemblySha256 is not null)
-            return new("plugin", pin.Id, pin.Name, "sha256:" + pin.AssemblySha256, null, null, now,
+            return new("plugin", pin.Id, pin.Name, "sha256:" + pin.AssemblySha256, null, null, now, null, null,
                 "Prebuilt plugin: pinned by its assembly hash, so no hub commit is observed. "
-                + "Replace its files and stage the profile again to deploy a new build.", null);
+                + "Replace its files and stage the profile again to deploy a new build.");
         if (devFolder is not null)
-            return new("plugin", pin.Id, pin.Name, pin.Commit, null, null, now,
+            return new("plugin", pin.Id, pin.Name, pin.Commit, null, null, now, null, null,
                 $"Dev override: staging builds this plugin from the dev folder {devFolder}, not from its hub, so hub commits are not observed. "
-                + "Remove the dev folder in Configs → Developer and stage again to return to the hub build.", null);
+                + "Remove the dev folder in Configs → Developer and stage again to return to the hub build.");
+        if (companion)
+            return new("plugin", pin.Id, pin.Name, pin.Commit, null, null, now, null, null,
+                "Magnetar companion of a Quasar UI plugin: it is not on a Magnetar plugin hub, so content checks and restarts do not update it. "
+                + "Staging builds it from the UI plugin installed in Quasar: update that plugin under UI Plugins, then stage the profile again.");
         if (error is null && entry is { HubError.Length: > 0 })
             error = $"Plugin hub {entry.HubName} could not be checked; previous observation retained.";
         if (error is null && entry is { ConflictingHubs.Count: > 1 })

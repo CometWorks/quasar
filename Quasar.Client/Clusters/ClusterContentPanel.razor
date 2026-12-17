@@ -48,6 +48,7 @@
                         else
                         {
                             <p class="quasar-text quasar-type-body1 quasar-tone-@(((context.HasUpdate ? QuasarTone.Warning : QuasarTone.Default)).ToString().ToLowerInvariant())">@Status(context)</p>
+                            @if (context.Note is not null) { <span class="quasar-text quasar-type-caption">@context.Note</span> }
                         }
                     </QuasarTableCell>
                     <QuasarTableCell Label="Changes">
@@ -114,6 +115,7 @@
     }
     private static string Status(ContentItem item)
     {
+        if (item.Note is not null) return "Not checked against a hub";
         if (item.Kind == "mod" && item.PinnedVersion is null)
             return item.HasUpdate ? "Changed since first check" : "No change observed";
         if (!item.HasUpdate) return "Matches active pin";
