@@ -30,6 +30,10 @@ public sealed class ScheduledRestartService : BackgroundService
     /// <summary>The stop time the messages assume until a stop has been measured.</summary>
     internal const int DefaultExpectedStopSeconds = 60;
 
+    /// <summary>A measured restart further than this share from the median of the kept ones is left out of the
+    /// average, so one unusual night, such as a release staging or a failed backup, does not move the promise.</summary>
+    internal const double RestartOutlierShare = 0.25;
+
     internal const string CalledOffMessage = "The scheduled server restart is called off.";
 
     private readonly RestartScheduleStore _store;
@@ -161,7 +165,9 @@ public sealed class ScheduledRestartService : BackgroundService
             entry.StartSeconds.Count,
             entry.Run,
             entry.LastResult,
-            zone?.Id ?? entry.Schedule.TimeZone
+            zone?.Id ?? entry.Schedule.TimeZone,
+            ExpectedRestartSeconds(entry),
+            entry.RestartSeconds.Count
         );
     }
 
@@ -236,8 +242,11 @@ public sealed class ScheduledRestartService : BackgroundService
             return;
         // The workflow may have committed the start before Quasar saved the run. It owns
         // startup and any revert until it reports the outcome, even if the goal goes Off.
-        if (run.UpdateMessage is not null && run.UpdateId is { } id
-            && target.UpdateStatus(id) is { Started: true } update)
+        if (
+            run.UpdateMessage is not null
+            && run.UpdateId is { } id
+            && target.UpdateStatus(id) is { Started: true } update
+        )
         {
             if (run.Phase == RestartRunPhase.Waiting)
             {
@@ -303,6 +312,7 @@ public sealed class ScheduledRestartService : BackgroundService
             case RestartRunPhase.Starting:
                 if (state == RestartTargetState.Running)
                 {
+                    Measure(entry, run, now);
                     var late = now - run.BackAtUtc;
                     End(
                         entry,
@@ -873,6 +883,23 @@ public sealed class ScheduledRestartService : BackgroundService
         }
     }
 
+    /// <summary>Records how long the whole restart took, from the scheduled stop until it serves again.</summary>
+    private void Measure(RestartScheduleEntry entry, RestartRun run, DateTimeOffset now)
+    {
+        var seconds = (now - run.StopAtUtc).TotalSeconds;
+        _logger.LogInformation(
+            "Scheduled restart of {Kind} {Name} took {Seconds:0} s from the scheduled stop.",
+            entry.Kind,
+            entry.UniqueName,
+            seconds
+        );
+        _store.Update(
+            entry.Kind,
+            entry.UniqueName,
+            stored => stored.RestartSeconds.Add(Math.Round(seconds, 1))
+        );
+    }
+
     private sealed record Observation(
         RestartTargetState State,
         RestartTargetState From,
@@ -887,20 +914,39 @@ public sealed class ScheduledRestartService : BackgroundService
     internal static int ExpectedStopSeconds(RestartScheduleEntry entry) =>
         Median(entry.StopSeconds) ?? DefaultExpectedStopSeconds;
 
-    private static int? Median(List<double> values)
+    /// <summary>
+    /// The average of the measured restarts, leaving out those further than <see cref="RestartOutlierShare"/> from
+    /// their median; the schedule's assumed restart time until one is measured, or null when it has none.
+    /// </summary>
+    internal static int? ExpectedRestartSeconds(RestartScheduleEntry entry)
+    {
+        if (MedianOf(entry.RestartSeconds) is not { } median)
+            return entry.Schedule.ExpectedRestartSeconds;
+        var typical = entry
+            .RestartSeconds.Where(seconds =>
+                Math.Abs(seconds - median) <= median * RestartOutlierShare
+            )
+            .ToArray();
+        return (int)Math.Ceiling(typical.Length > 0 ? typical.Average() : median);
+    }
+
+    private static int? Median(List<double> values) =>
+        MedianOf(values) is { } median ? (int)Math.Ceiling(median) : null;
+
+    private static double? MedianOf(List<double> values)
     {
         if (values.Count == 0)
             return null;
         var sorted = values.Order().ToArray();
         var middle = sorted.Length / 2;
-        var median =
-            sorted.Length % 2 == 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
-        return (int)Math.Ceiling(median);
+        return sorted.Length % 2 == 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
     }
 
     /// <summary>
     /// When the target is expected back: the stop, or the earliest start time if that is later, plus the expected
     /// startup time. <paramref name="stopRequested"/> moves the stop when it began late, such as after a backup.
+    /// The scheduled stop plus the expected whole restart, which includes the restart backup and updates, is later
+    /// on a cluster that backs up in the restart, and then wins.
     /// </summary>
     internal static DateTimeOffset EstimateBack(
         RestartScheduleEntry entry,
@@ -916,7 +962,12 @@ public sealed class ScheduledRestartService : BackgroundService
             EarliestStart(entry.Schedule, zone, stopAt) is { } earliest && earliest > stopped
                 ? earliest
                 : stopped;
-        return start + TimeSpan.FromSeconds(ExpectedStartSeconds(entry));
+        var back = start + TimeSpan.FromSeconds(ExpectedStartSeconds(entry));
+        return
+            ExpectedRestartSeconds(entry) is { } restart
+            && stopAt + TimeSpan.FromSeconds(restart) > back
+            ? stopAt + TimeSpan.FromSeconds(restart)
+            : back;
     }
 
     /// <summary>The first earliest start time of day at or after the stop, or null when the schedule has none.</summary>

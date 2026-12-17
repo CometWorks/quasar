@@ -303,6 +303,8 @@ public sealed class ScheduledRestartTests : IDisposable
         Assert.Equal(Utc(2, 55, 20), entry.LastResult.StoppedUtc);
         Assert.Equal([20.0], entry.StopSeconds);
         Assert.Equal([120.0], entry.StartSeconds);
+        // SE-2821: the whole restart, from the scheduled stop at 02:55Z until it served again at 03:07:30Z.
+        Assert.Equal([750.0], entry.RestartSeconds);
     }
 
     [Fact]
@@ -473,6 +475,96 @@ public sealed class ScheduledRestartTests : IDisposable
                 new RestartScheduleEntry { Schedule = Octahedron() }
             )
         );
+    }
+
+    // SE-2821: live Octahedron, 03:57 Stockholm (02:57Z on 2026-12-17), backup and updates in the restart, start
+    // and stop medians that alone promise 03:05Z.
+    private static RestartScheduleEntry LiveRestart(int? assumed, params double[] nights) =>
+        new()
+        {
+            Schedule = new()
+            {
+                Enabled = true,
+                BackupBeforeStart = true,
+                TimeOfDay = new(3, 57),
+                TimeZone = "Europe/Stockholm",
+                EarliestStart = new(4, 1),
+                ExpectedRestartSeconds = assumed,
+            },
+            StartSeconds = [234],
+            StopSeconds = [36],
+            RestartSeconds = [.. nights],
+        };
+
+    private static readonly DateTimeOffset LiveStop = Utc(2, 57, day: 17);
+
+    [Fact]
+    public void WithoutAMeasuredRestartTheAssumedRestartTimeIsPromised()
+    {
+        // 22 min 16 s, the 2026-12-17 night: back at 03:19:16Z, 04:20 Stockholm time rounded up.
+        var entry = LiveRestart(1336);
+        Assert.Equal(Utc(3, 19, 16, day: 17), ScheduledRestartService.EstimateBack(entry, Stockholm, LiveStop));
+        Assert.Equal(
+            "Back at about 04:20 UTC+1",
+            ScheduledRestartService.Render(
+                "Back at about {back}",
+                TimeSpan.Zero,
+                ScheduledRestartService.EstimateBack(entry, Stockholm, LiveStop),
+                Stockholm,
+                LiveStop
+            )
+        );
+        // A schedule without one keeps the estimate from the earliest start and the startup time.
+        Assert.Equal(
+            Utc(3, 1, day: 17) + TimeSpan.FromSeconds(234),
+            ScheduledRestartService.EstimateBack(LiveRestart(null), Stockholm, LiveStop)
+        );
+    }
+
+    [Fact]
+    public void OneMeasuredRestartReplacesTheAssumedOne()
+    {
+        var entry = LiveRestart(1336, 1400);
+        Assert.Equal(1400, ScheduledRestartService.ExpectedRestartSeconds(entry));
+        Assert.Equal(
+            LiveStop + TimeSpan.FromSeconds(1400),
+            ScheduledRestartService.EstimateBack(entry, Stockholm, LiveStop)
+        );
+        // Measured on a schedule with no assumed restart time too.
+        Assert.Equal(1400, ScheduledRestartService.ExpectedRestartSeconds(LiveRestart(null, 1400)));
+        // A restart shorter than the stop and start estimate never promises an earlier return.
+        Assert.Equal(
+            Utc(3, 1, day: 17) + TimeSpan.FromSeconds(234),
+            ScheduledRestartService.EstimateBack(LiveRestart(null, 60), Stockholm, LiveStop)
+        );
+    }
+
+    [Fact]
+    public void OnlyTheLastSevenNightsCountAndAnUnusualNightIsLeftOut()
+    {
+        var store = new RestartScheduleStore(_path);
+        var nights = new double[] { 3000, 3000, 1300, 1340, 1320, 1360, 1336, 2400, 1324 };
+        foreach (var night in nights)
+            store.Update(
+                RestartTargetKind.Cluster,
+                "octahedron-test",
+                entry => entry.RestartSeconds.Add(night)
+            );
+        var kept = store.Get(RestartTargetKind.Cluster, "octahedron-test")!;
+        Assert.Equal(nights[^7..], kept.RestartSeconds);
+        // The two 3000 s nights fell off; the 2400 s release night is more than a quarter off the median and left
+        // out: the average of the other six.
+        Assert.Equal(1330, ScheduledRestartService.ExpectedRestartSeconds(kept));
+        // Without the filter a failed backup night (600 s) would pull the promise ten minutes early.
+        Assert.Equal(1336, ScheduledRestartService.ExpectedRestartSeconds(LiveRestart(null, 1336, 600, 1336)));
+    }
+
+    [Fact]
+    public void AnAssumedRestartTimeIsValidated()
+    {
+        Assert.Null(new RestartSchedule { ExpectedRestartSeconds = 1336 }.Validate());
+        Assert.NotNull(new RestartSchedule { ExpectedRestartSeconds = -1 }.Validate());
+        Assert.Equal(1336, new RestartSchedule { ExpectedRestartSeconds = 1336 }.Clone().ExpectedRestartSeconds);
     }
 
     [Fact]
