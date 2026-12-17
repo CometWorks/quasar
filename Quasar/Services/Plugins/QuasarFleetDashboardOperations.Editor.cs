@@ -88,7 +88,7 @@ internal static partial class QuasarFleetDashboardOperations
             var missing = MissingMods(caller.Services, d);
             if (missing.Length == 0) return "Selected profile already has all world mods.";
             foreach (var mod in missing) profile.Mods.Add(mod);
-            var resolved = await caller.Services.GetRequiredService<QuasarWorkshopModResolver>().ResolveDependenciesAsync(profile.Mods, cancellationToken: token);
+            var resolved = await caller.Services.GetRequiredService<QuasarWorkshopModResolver>().ResolveDependenciesAsync(profile, cancellationToken: token);
             profile.Mods = resolved.Mods.ToList();
             profile.RootSettings.AutodetectDependencies = resolved.Warnings.Count > 0;
             await caller.EnsureAuthorizedAsync(token);
@@ -185,7 +185,8 @@ internal static partial class QuasarFleetDashboardOperations
         if (profile is null || string.IsNullOrEmpty(d.WorldSaveName)) return [];
         var path = Path.Combine(d.GetWorldSavePath(), WorldSandboxConfigEditor.SandboxConfigFileName);
         if (!File.Exists(path)) return [];
-        var installed = profile.Mods.Select(m => m.WorkshopId).ToHashSet();
+        // An excluded dependency is left out on purpose: not missing, and a merge does not bring it back.
+        var installed = profile.Mods.Select(m => m.WorkshopId).Concat(QuasarModDependencyExclusions.Ids(profile)).ToHashSet();
         try
         {
             return WorldSandboxConfigEditor.ReadMods(path).Where(m => m.WorkshopId > 0 && installed.Add(m.WorkshopId) &&

@@ -55,6 +55,16 @@ the world-options UI and managed from these results: Quasar disables it after a
 clean check or successful sort, and enables it when dependency state is
 unchecked or unresolved warnings remain.
 
+`ExcludedDependencies` (omitted from the JSON while empty) lists Workshop
+dependencies the operator removed. Removing an `IsDependency` row adds it; adding
+the same mod by hand or restoring it in the Mods tab removes it. The resolver
+drops listed IDs from the mod list, never adds them as dependencies, does not
+follow their own dependencies and does not warn about them. Every resolution
+path passes the list: editor saves and checks, `config.mods.add`, world and
+server-editor mod merges, and cluster staging. Profile normalization dedupes the
+list, keeps a cluster profile's required MagnetarMod off it, and removes listed
+IDs from `Mods`.
+
 Opening the Mods tab refreshes selected mod display names from Steam Workshop as
 pending editor changes. The refresh preserves Workshop IDs, list order, and
 dependency flags, and failures leave the stored names intact.

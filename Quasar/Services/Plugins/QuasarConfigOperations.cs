@@ -88,7 +88,11 @@ public static class QuasarConfigOperations
         IReadOnlyList<QuasarPluginSelection> Plugins
     );
 
-    public sealed record ProfileMods(string ProfileId, IReadOnlyList<QuasarModSelection> Mods);
+    public sealed record ProfileMods(
+        string ProfileId,
+        IReadOnlyList<QuasarModSelection> Mods,
+        IReadOnlyList<QuasarModSelection> ExcludedDependencies
+    );
 
     public sealed record SaveResult(
         string Target,
@@ -311,12 +315,18 @@ public static class QuasarConfigOperations
             (caller, input, _) =>
             {
                 var profile = ResolveProfile(caller.Services, input.ProfileId, input.UniqueName);
-                return Task.FromResult(new ProfileMods(profile.ConfigProfileId, profile.Mods));
+                return Task.FromResult(
+                    new ProfileMods(
+                        profile.ConfigProfileId,
+                        profile.Mods,
+                        profile.ExcludedDependencies ?? []
+                    )
+                );
             },
             Read with
             {
                 Description =
-                    "Lists the Workshop mods of a config profile in load order, given by profileId or by a server's uniqueName.",
+                    "Lists the Workshop mods of a config profile in load order, and the dependencies excluded from it, given by profileId or by a server's uniqueName.",
             }
         );
         services.AddQuasarOperation<PluginSetRequest, FieldChangeResult>(
@@ -345,12 +355,16 @@ public static class QuasarConfigOperations
             }
         );
         var modsUndo = new ProfilePartUndo(
-            (profile, _) => new ModState(profile.Mods, profile.RootSettings.AutodetectDependencies),
+            (profile, _) => ReadModState(profile),
             (profile, _, value) =>
             {
                 var state = value.Deserialize<ModState>(QuasarCoreOperations.Json)!;
                 profile.Mods = state.Mods.ToList();
                 profile.RootSettings.AutodetectDependencies = state.AutodetectDependencies;
+                // Undo records written before exclusions existed carry none; they leave the list as it is.
+                if (state.ExcludedDependencies is not null)
+                    profile.ExcludedDependencies =
+                        state.ExcludedDependencies.Count == 0 ? null : state.ExcludedDependencies.ToList();
             }
         );
         services.AddQuasarOperation<ModRequest, FieldChangeResult>(
@@ -363,7 +377,7 @@ public static class QuasarConfigOperations
                 Reversal = QuasarReversal.Undo,
                 Undo = modsUndo,
                 Description =
-                    "Adds a Workshop mod to a config profile, at index in the load order or at the end, with the mods it depends on. Applies at the next start of the servers using the profile.",
+                    "Adds a Workshop mod to a config profile, at index in the load order or at the end, with the mods it depends on. Adding an excluded dependency lifts its exclusion. Applies at the next start of the servers using the profile.",
             }
         );
         services.AddQuasarOperation<ModRequest, FieldChangeResult>(
@@ -376,7 +390,7 @@ public static class QuasarConfigOperations
                 Reversal = QuasarReversal.Undo,
                 Undo = modsUndo,
                 Description =
-                    "Removes a Workshop mod from a config profile. Applies at the next start of the servers using the profile.",
+                    "Removes a Workshop mod from a config profile. Removing a dependency also excludes it, so dependency checks do not add it back; config.mods.add lifts the exclusion. Applies at the next start of the servers using the profile.",
             }
         );
     }
@@ -607,6 +621,7 @@ public static class QuasarConfigOperations
             : (await resolver.GetDisplayNamesAsync([input.WorkshopId], token)).GetValueOrDefault(
                 input.WorkshopId
             );
+        var excluded = QuasarModDependencyExclusions.Ids(profile).Where(id => id != input.WorkshopId).ToHashSet();
         var mods = profile.Mods.ToList();
         mods.Insert(
             Math.Clamp(input.Index ?? mods.Count, 0, mods.Count),
@@ -619,15 +634,16 @@ public static class QuasarConfigOperations
         // The Configs page resolves dependencies the same way when it saves.
         var resolved = resolver is null
             ? null
-            : await resolver.ResolveDependenciesAsync(mods, cancellationToken: token);
+            : await resolver.ResolveDependenciesAsync(mods, excludedDependencyIds: excluded, cancellationToken: token);
         return await ChangeProfileAsync(
             caller,
             profile,
             input.UniqueName,
             "mods",
-            current => new ModState(current.Mods, current.RootSettings.AutodetectDependencies),
+            ReadModState,
             current =>
             {
+                QuasarModDependencyExclusions.Include(current, input.WorkshopId);
                 current.Mods = resolved?.Mods.ToList() ?? mods;
                 if (resolved is not null)
                     current.RootSettings.AutodetectDependencies = resolved.Warnings.Count > 0;
@@ -652,8 +668,8 @@ public static class QuasarConfigOperations
             profile,
             input.UniqueName,
             "mods",
-            current => new ModState(current.Mods, current.RootSettings.AutodetectDependencies),
-            current => current.Mods.RemoveAll(mod => mod.WorkshopId == input.WorkshopId),
+            ReadModState,
+            current => QuasarModDependencyExclusions.Remove(current, input.WorkshopId),
             token
         );
     }
@@ -985,8 +1001,12 @@ public static class QuasarConfigOperations
 
     private sealed record ModState(
         IReadOnlyList<QuasarModSelection> Mods,
-        bool AutodetectDependencies
+        bool AutodetectDependencies,
+        IReadOnlyList<QuasarModSelection>? ExcludedDependencies = null
     );
+
+    private static ModState ReadModState(QuasarConfigProfile profile) =>
+        new(profile.Mods, profile.RootSettings.AutodetectDependencies, profile.ExcludedDependencies ?? []);
 
     private sealed class DefinitionFieldUndo : IQuasarUndoHandler
     {

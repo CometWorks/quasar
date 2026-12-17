@@ -950,6 +950,44 @@ public sealed class QuasarCoreOperationTests : IDisposable
     }
 
     [Fact]
+    public async Task RemovingADependencyExcludesItUntilItIsAddedAgain()
+    {
+        await CreateProfileAsync();
+        var profile = _profiles.GetProfile("shared")!;
+        profile.Mods =
+        [
+            new QuasarModSelection { WorkshopId = 10, DisplayName = "Parent" },
+            new QuasarModSelection { WorkshopId = 20, DisplayName = "Original", IsDependency = true },
+        ];
+        await _profiles.UpsertAsync(profile);
+
+        Assert.Equal(200, (await CallAsync(Editor(), "config.mods.remove", new { profileId = "shared", workshopId = 20 })).StatusCode);
+        var mods = Assert.IsType<QuasarConfigOperations.ProfileMods>(
+            (await CallAsync(Editor(), "config.mods.list", new { profileId = "shared" })).Value
+        );
+        Assert.Equal(new[] { 10L }, mods.Mods.Select(mod => mod.WorkshopId));
+        var excluded = Assert.Single(mods.ExcludedDependencies);
+        Assert.Equal((20L, "Original"), (excluded.WorkshopId, excluded.DisplayName));
+
+        // Undo puts the row back and lifts the exclusion.
+        var undone = await UndoAsync((await LatestAsync("config.mods.remove")).Id);
+        Assert.True(undone.Status == QuasarUndoStatus.Done, undone.Detail);
+        Assert.Equal(new[] { 10L, 20L }, _profiles.GetProfile("shared")!.Mods.Select(mod => mod.WorkshopId));
+        Assert.Null(_profiles.GetProfile("shared")!.ExcludedDependencies);
+
+        // Removing a mod the operator selected does not exclude it.
+        Assert.Equal(200, (await CallAsync(Editor(), "config.mods.remove", new { profileId = "shared", workshopId = 10 })).StatusCode);
+        Assert.Null(_profiles.GetProfile("shared")!.ExcludedDependencies);
+
+        // Adding an excluded dependency by hand lifts its exclusion.
+        Assert.Equal(200, (await CallAsync(Editor(), "config.mods.remove", new { profileId = "shared", workshopId = 20 })).StatusCode);
+        Assert.Equal(20L, Assert.Single(_profiles.GetProfile("shared")!.ExcludedDependencies!).WorkshopId);
+        Assert.Equal(200, (await CallAsync(Editor(), "config.mods.add", new { profileId = "shared", workshopId = 20 })).StatusCode);
+        Assert.Equal(new[] { 20L }, _profiles.GetProfile("shared")!.Mods.Select(mod => mod.WorkshopId));
+        Assert.Null(_profiles.GetProfile("shared")!.ExcludedDependencies);
+    }
+
+    [Fact]
     public async Task ClusterProfilesRefuseClusterPluginsAndStandaloneServers()
     {
         await CreateProfileAsync();

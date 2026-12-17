@@ -780,6 +780,37 @@ else
                                         </div>
                                     </div>
                                 }
+
+                                @if (_editor?.ExcludedDependencies is { Count: > 0 } excludedDependencies)
+                                {
+                                    <section class="quasar-mt-4" aria-label="Excluded dependencies">
+                                        <div class="quasar-layout quasar-layout-row quasar-align-center quasar-gap-1 quasar-mb-1">
+                                            <h3 class="quasar-text quasar-type-subtitle2">Excluded dependencies</h3>
+                                            <QuasarChip Size="QuasarSize.Small">@excludedDependencies.Count</QuasarChip>
+                                        </div>
+                                        <span class="quasar-text quasar-type-caption config-secondary">
+                                            Workshop dependencies removed from this profile. Dependency checks skip them and do not report them as missing.
+                                            Restore one to let the next save or auto sort add it back.
+                                        </span>
+                                        <QuasarTable T="QuasarModSelection" Dense="true" NarrowLayout="QuasarTableNarrowLayout.Stack" Breakpoint="QuasarBreakpoint.Small" Items="excludedDependencies" Class="quasar-mt-2" ShowPager="false">
+                                            <HeaderContent>
+                                                <QuasarTableColumn Title="Name" />
+                                                <QuasarTableColumn Title="Workshop ID" />
+                                                <QuasarTableColumn Title="Actions" Class="quasar-actions-column"><span class="quasar-visually-hidden">Actions</span></QuasarTableColumn>
+                                            </HeaderContent>
+                                            <RowTemplate>
+                                                <QuasarTableCell Label="Name">@context.DisplayName</QuasarTableCell>
+                                                <QuasarTableCell Label="Workshop ID" Class="mono">@context.WorkshopId</QuasarTableCell>
+                                                <QuasarTableCell Label="" Class="quasar-actions-column">
+                                                    <div class="plugin-actions">
+                                                        <QuasarIconButton Label="Open Steam Workshop page" Icon="@QuasarIcons.OpenInNew" Href="@GetWorkshopUrl(context.WorkshopId)" Target="_blank" />
+                                                        <QuasarIconButton Label="Restore dependency" Icon="@QuasarIcons.Restore" OnClick="@(() => RestoreExcludedDependency(context.WorkshopId))" />
+                                                    </div>
+                                                </QuasarTableCell>
+                                            </RowTemplate>
+                                        </QuasarTable>
+                                    </section>
+                                }
                                 </ChildContent>
                             </QuasarDisclosure>
 
@@ -1486,7 +1517,7 @@ else
         {
             var profile = _editor;
             var profileId = profile.ConfigProfileId;
-            var result = await Api.ReadAsync<QuasarModDependencyResolutionResult>("workshop.dependencies", new { profile.Mods, sortLoadOrder = false });
+            var result = await Api.ReadAsync<QuasarModDependencyResolutionResult>("workshop.dependencies", new { profile.Mods, sortLoadOrder = false, excludedDependencies = QuasarModDependencyExclusions.Ids(profile) });
             if (version != _modDependencyCheckVersion ||
                 _editor is null ||
                 !string.Equals(_editor.ConfigProfileId, profileId, StringComparison.OrdinalIgnoreCase))
@@ -1544,7 +1575,7 @@ else
         if (profile.Mods.Count == 0)
             return;
 
-        var result = await Api.ReadAsync<QuasarModDependencyResolutionResult>("workshop.dependencies", new { profile.Mods, sortLoadOrder });
+        var result = await Api.ReadAsync<QuasarModDependencyResolutionResult>("workshop.dependencies", new { profile.Mods, sortLoadOrder, excludedDependencies = QuasarModDependencyExclusions.Ids(profile) });
         ApplyProfileModDependencyResult(profile, result, sortLoadOrder);
     }
 
@@ -1814,6 +1845,7 @@ else
         clone.RootSettings.CrossPlatform = true;
         clone.SessionSettings.ExperimentalMode = false;
         clone.Mods = [];
+        clone.ExcludedDependencies = null;
         return clone;
     }
 
@@ -2590,6 +2622,7 @@ else
             return;
         }
 
+        QuasarModDependencyExclusions.Include(_editor, _newModWorkshopId);
         _editor.Mods.Add(new QuasarModSelection
         {
             WorkshopId = _newModWorkshopId,
@@ -2720,6 +2753,7 @@ else
             return;
         }
 
+        QuasarModDependencyExclusions.Include(_editor, result.WorkshopId);
         _editor.Mods.Add(new QuasarModSelection
         {
             WorkshopId = result.WorkshopId,
@@ -2760,6 +2794,7 @@ else
                     continue;
                 }
 
+                QuasarModDependencyExclusions.Include(_editor, mod.WorkshopId);
                 _editor.Mods.Add(mod);
                 added++;
             }
@@ -2801,8 +2836,22 @@ else
         if (_editor is null || IsRequiredMod(workshopId))
             return;
 
-        if (_editor.Mods.RemoveAll(mod => mod.WorkshopId == workshopId) > 0)
-            RefreshModList();
+        var mod = _editor.Mods.FirstOrDefault(item => item.WorkshopId == workshopId);
+        if (mod is null)
+            return;
+
+        if (QuasarModDependencyExclusions.Remove(_editor, workshopId))
+            Toasts.Add($"Excluded dependency '{mod.DisplayName}'. Dependency checks will not add it back. Restore it under Excluded dependencies.", QuasarSeverity.Info);
+        RefreshModList();
+    }
+
+    private void RestoreExcludedDependency(long workshopId)
+    {
+        if (_editor is null || !QuasarModDependencyExclusions.Include(_editor, workshopId))
+            return;
+
+        RefreshModList();
+        Toasts.Add("Dependency restored. Save or auto-sort the profile to add it back.", QuasarSeverity.Success);
     }
 
     private long? _draggedModId;
@@ -2916,11 +2965,15 @@ else
         if (_editor is null)
             return;
 
-        var modName = _editor.Mods.FirstOrDefault(mod => mod.WorkshopId == workshopId)?.DisplayName;
+        var selected = _editor.Mods.FirstOrDefault(mod => mod.WorkshopId == workshopId);
+        var modName = selected?.DisplayName;
         var name = string.IsNullOrWhiteSpace(modName) ? workshopId.ToString(System.Globalization.CultureInfo.InvariantCulture) : modName.Trim();
+        var message = selected?.IsDependency == true
+            ? $"Mod '{name}' is a Workshop dependency of another selected mod. Removing it excludes it from this profile, so dependency checks do not add it back. You can restore it under Excluded dependencies."
+            : $"Mod '{name}' will be removed from the pending config profile changes.";
         if (!await ConfirmDestructiveActionAsync(
                 "Remove mod?",
-                $"Mod '{name}' will be removed from the pending config profile changes.",
+                message,
                 "Remove"))
         {
             return;
@@ -3123,21 +3176,34 @@ else
         var existing = _editor.Mods
             .Select(mod => mod.WorkshopId)
             .ToHashSet();
+        var excluded = QuasarModDependencyExclusions.Ids(_editor);
 
         var added = 0;
+        var skipped = 0;
         foreach (var mod in mergedMods)
         {
             if (mod.WorkshopId <= 0 || !existing.Add(mod.WorkshopId))
                 continue;
 
+            if (excluded.Contains(mod.WorkshopId))
+            {
+                skipped++;
+                continue;
+            }
+
             _editor.Mods.Add(mod);
             added++;
         }
 
+        var skippedText = skipped > 0 ? $" Skipped {skipped} excluded dependency mod(s)." : string.Empty;
         if (added > 0)
         {
             RefreshModList();
-            Toasts.Add($"Merged {added} mod(s) from world template.", QuasarSeverity.Success);
+            Toasts.Add($"Merged {added} mod(s) from world template.{skippedText}", QuasarSeverity.Success);
+        }
+        else if (skipped > 0)
+        {
+            Toasts.Add($"No mods merged.{skippedText}", QuasarSeverity.Info);
         }
         else
         {

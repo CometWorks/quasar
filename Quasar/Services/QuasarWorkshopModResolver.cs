@@ -207,12 +207,25 @@ public sealed class QuasarWorkshopModResolver
             .ToDictionary(pair => pair.Key, pair => pair.Value.Title.Trim());
     }
 
+    /// <summary>Resolves the profile's mods with its exclusion list
+    /// (<see cref="QuasarConfigProfile.ExcludedDependencies"/>).</summary>
+    public Task<QuasarModDependencyResolutionResult> ResolveDependenciesAsync(
+        QuasarConfigProfile profile,
+        bool sortLoadOrder = false,
+        CancellationToken cancellationToken = default) =>
+        ResolveDependenciesAsync(profile.Mods, sortLoadOrder, QuasarModDependencyExclusions.Ids(profile), cancellationToken);
+
+    /// <summary>Adds the Workshop dependencies the mods declare and checks their load order. Mods in
+    /// <paramref name="excludedDependencyIds"/> are dropped from the list and never added as a dependency, and
+    /// an excluded dependency is not reported as a warning: the operator chose to leave it out.</summary>
     public async Task<QuasarModDependencyResolutionResult> ResolveDependenciesAsync(
         IReadOnlyList<QuasarModSelection> mods,
         bool sortLoadOrder = false,
+        IReadOnlySet<long>? excludedDependencyIds = null,
         CancellationToken cancellationToken = default)
     {
-        var sourceMods = NormalizeModSelections(mods);
+        var excluded = excludedDependencyIds ?? new HashSet<long>();
+        var sourceMods = NormalizeModSelections(mods.Where(mod => !excluded.Contains(mod.WorkshopId)));
         if (sourceMods.Count == 0)
             return new QuasarModDependencyResolutionResult(sourceMods, 0, 0, [], []);
 
@@ -241,6 +254,7 @@ public sealed class QuasarWorkshopModResolver
         {
             detailsById = await LoadDependencyDetailsAsync(
                 sourceMods.Select(mod => mod.WorkshopId),
+                excluded,
                 webApiKey.Trim(),
                 warnings,
                 cancellationToken);
@@ -256,7 +270,7 @@ public sealed class QuasarWorkshopModResolver
                 []);
         }
 
-        var dependenciesByParent = BuildDependencyMap(detailsById, originalIds, warnings);
+        var dependenciesByParent = BuildDependencyMap(detailsById, originalIds, excluded, warnings);
         var dependencyIds = dependenciesByParent
             .SelectMany(pair => pair.Value)
             .ToHashSet();
@@ -469,6 +483,7 @@ public sealed class QuasarWorkshopModResolver
 
     private async Task<Dictionary<long, PublishedFileDetailsItem>> LoadDependencyDetailsAsync(
         IEnumerable<long> rootIds,
+        IReadOnlySet<long> excludedIds,
         string webApiKey,
         List<string> warnings,
         CancellationToken cancellationToken)
@@ -502,7 +517,7 @@ public sealed class QuasarWorkshopModResolver
                 detailsById[workshopId] = detail;
                 foreach (var childId in GetChildWorkshopIds(detail))
                 {
-                    if (childId > 0 && !requestedIds.Contains(childId))
+                    if (childId > 0 && !requestedIds.Contains(childId) && !excludedIds.Contains(childId))
                         queuedIds.Enqueue(childId);
                 }
             }
@@ -514,6 +529,7 @@ public sealed class QuasarWorkshopModResolver
     private static Dictionary<long, List<long>> BuildDependencyMap(
         IReadOnlyDictionary<long, PublishedFileDetailsItem> detailsById,
         IReadOnlySet<long> originalIds,
+        IReadOnlySet<long> excludedIds,
         List<string> warnings)
     {
         var dependenciesByParent = new Dictionary<long, List<long>>();
@@ -523,8 +539,14 @@ public sealed class QuasarWorkshopModResolver
             var seen = new HashSet<long>();
             foreach (var rawChildId in GetChildWorkshopIds(parentDetail))
             {
+                if (excludedIds.Contains(rawChildId))
+                    continue;
+
                 foreach (var childId in ExpandCollectionDependencyIds(rawChildId, detailsById, []))
                 {
+                    if (excludedIds.Contains(childId))
+                        continue;
+
                     if (childId == parentId)
                     {
                         warnings.Add($"Workshop item {parentId} declares itself as a dependency.");
