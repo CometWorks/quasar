@@ -30,6 +30,9 @@ public sealed class RestartScheduleCardTests
         );
 
         Assert.Contains("assumed, nothing measured yet", card.Markup);
+        Assert.DoesNotContain("Expected restart", card.Markup);
+        // SE-2821: the whole restart time the messages promise until a night is measured.
+        Field(card, "Assumed whole restart (seconds)").Change("1336");
         Field(card, "Reminders (minutes before)").Change("10, 5 2 1");
         Field(card, "Start no earlier than").Change("04:02");
         Field(card, "Network check before the start").Change("gateway 1.1.1.1");
@@ -59,6 +62,8 @@ public sealed class RestartScheduleCardTests
         Assert.Equal([10.0, 5, 2, 1], schedule.ReminderMinutes);
         Assert.Equal(["gateway", "1.1.1.1"], schedule.NetworkCheck);
         Assert.Equal("Europe/Stockholm", schedule.TimeZone);
+        Assert.Equal(1336, schedule.ExpectedRestartSeconds);
+        Assert.Contains("Expected restart", card.Markup);
     }
 
     private static AngleSharp.Dom.IElement Field(
@@ -119,7 +124,8 @@ public sealed class RestartScheduleCardTests
                                     0,
                                     null,
                                     null,
-                                    "Europe/Stockholm"
+                                    "Europe/Stockholm",
+                                    _schedule.ExpectedRestartSeconds
                                 )
                     );
             }

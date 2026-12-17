@@ -42,7 +42,7 @@ public static class QuasarRestartScheduleOperations
             read with
             {
                 Description =
-                    "Returns the daily restart schedule of a cluster: its settings, the next stop and when it is expected back, the measured start and stop times, the run in progress and the last result.",
+                    "Returns the daily restart schedule of a cluster: its settings, the next stop and when it is expected back, the measured start, stop and whole restart times, the run in progress and the last result.",
             }
         );
         services.AddQuasarOperation<QuasarCoreOperations.EmptyRequest, RestartScheduleView[]>(

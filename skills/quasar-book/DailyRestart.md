@@ -23,8 +23,9 @@ It is for clusters only. A standalone server already has two ways: Essentials' s
 | **Network check before the start** | Each target must answer before the start: `gateway` pings the machine's default gateway, a host name or address is pinged, `host:port` opens a TCP connection. Blank skips the check. |
 | **Network up for (seconds)** | How long the check must keep passing before the start, so a network that flaps right after a router restart doesn't start the cluster too early. Default 30. |
 | **Assumed startup (seconds)** | The startup time the messages promise until Quasar has measured a start. Default 300. |
+| **Assumed whole restart (seconds)** | How long a whole restart takes, from the scheduled stop until the cluster serves again, backup and updates included. The messages promise it until Quasar has measured a scheduled restart. Blank by default, which leaves the promise to the stop and start times. See [When it's back](#when-its-back). |
 
-The card also shows the next stop, the expected time back, the expected startup time, the run in progress and how the last run ended.
+The card also shows the next stop, the expected time back, the expected startup time, the expected whole restart when there is one, the run in progress and how the last run ended.
 
 ## What happens
 
@@ -63,11 +64,13 @@ If nothing changed or preparation fails, the regular restart continues with the 
 
 ## When it's back
 
-Allow time for downloads, preparation, backup and activation. The estimate excludes this work. A restart backup starts after **Start no earlier than**. If the copy takes a long time, use reminder text without a promised return time.
+The messages promise the later of two estimates.
 
-The messages promise: the stop, or **Start no earlier than** if that's later, plus the expected startup time. Quasar measures every start and stop of a cluster that has a schedule, scheduled or not: a start from the start request until the cluster serves, a stop from the stop request until it is cleanly stopped. It keeps the last 5 of each and uses their median. Until a start has been measured it uses **Assumed startup**, and 60 seconds for the stop. The clock time is rounded up to the minute and shown in the schedule's time zone with its UTC offset.
+The first is the stop, or **Start no earlier than** if that's later, plus the expected startup time. Quasar measures every start and stop of a cluster that has a schedule, scheduled or not: a start from the start request until the cluster serves, a stop from the stop request until it is cleanly stopped. It keeps the last 5 of each and uses their median. Until a start has been measured it uses **Assumed startup**, and 60 seconds for the stop. The clock time is rounded up to the minute and shown in the schedule's time zone with its UTC offset.
 
-Example: a cluster stops at 03:55 with **Start no earlier than** 04:02. Its last stops took about 30 seconds and its starts about 4 minutes, so the reminders say "Back at about 04:06 UTC+1".
+The second covers the work between the stop and the start: a restart backup, which starts after **Start no earlier than**, and the update check, preparation and activation. Quasar measures every scheduled restart that it starts again itself, from the scheduled stop until the cluster serves again, and keeps the last 7. A restart that someone else started, that failed, or that came back while Quasar itself was down isn't measured. The estimate is the stop plus the average of the kept nights. A night more than 25% away from their median is left out of the average, so one release staging or failed backup doesn't move the promise for a week. With fewer than 3 nights the nights are compared with **Assumed whole restart** instead, when it is set. If the restart time changes for good, the new time counts once it is the median, after 4 of 7 nights. Until a restart has been measured Quasar uses **Assumed whole restart**, and without one only the first estimate counts.
+
+Example: a cluster stops at 03:55 with **Start no earlier than** 04:02. Its last stops took about 30 seconds and its starts about 4 minutes, so the first estimate is 04:06. Without a restart backup its measured restarts took about 11 minutes, so the reminders say "Back at about 04:06 UTC+1". With a 15 minute restart backup its restarts take about 26 minutes, and the reminders say "Back at about 04:21 UTC+1".
 
 ## API
 
@@ -75,7 +78,7 @@ Three SDK operations, which the card uses too. A `kind` of `Server` is refused w
 
 | Operation | Input | Returns |
 |---|---|---|
-| `restart.schedule.get` | `{ "kind": "Cluster", "uniqueName": ... }` | The schedule, next stop, expected back, expected startup and stop seconds, how many starts were measured, the run in progress and the last result. |
+| `restart.schedule.get` | `{ "kind": "Cluster", "uniqueName": ... }` | The schedule, next stop, expected back, expected startup and stop seconds, how many starts were measured, the expected whole restart seconds (`expectedRestartSeconds`, null without a measurement or an assumed value) and how many restarts were measured (`measuredRestarts`), the run in progress and the last result. |
 | `restart.schedule.list` | `{}` | The same for every cluster that has a schedule. |
 | `restart.schedule.save` | `{ "kind", "uniqueName", "schedule": { ... } }` | Saves the whole schedule. Times are `"HH:mm:ss"`. Saving needs `ClusterManage`. The `schedule.autoUpdate` field defaults to `true`, `schedule.backupBeforeStart` to `false` and `schedule.backupTimeoutMinutes` to `60`. Saving an enabled schedule with either option on also needs `CanEditConfigs`. |
 
@@ -90,7 +93,7 @@ curl -s -b jar -H "Content-Type: application/json" -H "<headerName>: <requestTok
 
 ## Files
 
-`restart-schedules.json` in the Quasar install directory holds every schedule, the run in progress, the measured start and stop times, and the last result. Quasar writes it on every change. Edit schedules in the UI or through the API, not in the file, while Quasar runs. A Quasar config backup doesn't include it: restoring a run in progress could start a cluster nobody expects to start.
+`restart-schedules.json` in the Quasar install directory holds every schedule, the run in progress, the measured start, stop and whole restart times, and the last result. Quasar writes it on every change. Edit schedules in the UI or through the API, not in the file, while Quasar runs. A Quasar config backup doesn't include it: restoring a run in progress could start a cluster nobody expects to start.
 
 ## Sources
 

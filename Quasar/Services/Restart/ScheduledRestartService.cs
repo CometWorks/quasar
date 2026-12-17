@@ -6,7 +6,8 @@ namespace Quasar.Services.Restart;
 /// <summary>
 /// Runs the daily restart schedules of clusters: reminders in game chat, the clean stop the Stop button
 /// does, and a start once the earliest start time has come and the network answers. It also measures how long the
-/// starts and stops of scheduled targets take, which the reminders use to say when the server is back.
+/// starts, stops and whole scheduled restarts of scheduled targets take, which the reminders use to say when the
+/// server is back.
 /// Plain code on a one-second tick; a run in progress is kept in the store, so a Quasar restart resumes it.
 /// </summary>
 public sealed class ScheduledRestartService : BackgroundService
@@ -33,6 +34,10 @@ public sealed class ScheduledRestartService : BackgroundService
     /// <summary>A measured restart further than this share from the median of the kept ones is left out of the
     /// average, so one unusual night, such as a release staging or a failed backup, does not move the promise.</summary>
     internal const double RestartOutlierShare = 0.25;
+
+    /// <summary>With fewer measured restarts the schedule's assumed restart time, when it has one, is what they are
+    /// judged against: one or two nights have no median worth the name.</summary>
+    internal const int RestartsForMedian = 3;
 
     internal const string CalledOffMessage = "The scheduled server restart is called off.";
 
@@ -312,7 +317,9 @@ public sealed class ScheduledRestartService : BackgroundService
             case RestartRunPhase.Starting:
                 if (state == RestartTargetState.Running)
                 {
-                    Measure(entry, run, now);
+                    // On the first tick after a Quasar restart the cluster may have come up while Quasar was down.
+                    if (_observations.ContainsKey(Key(entry)))
+                        Measure(entry, run, now);
                     var late = now - run.BackAtUtc;
                     End(
                         entry,
@@ -916,18 +923,22 @@ public sealed class ScheduledRestartService : BackgroundService
 
     /// <summary>
     /// The average of the measured restarts, leaving out those further than <see cref="RestartOutlierShare"/> from
-    /// their median; the schedule's assumed restart time until one is measured, or null when it has none.
+    /// their median, or from the schedule's assumed restart time while fewer than <see cref="RestartsForMedian"/>
+    /// are measured. The assumed time until one is measured or when all are left out, and null without either.
     /// </summary>
     internal static int? ExpectedRestartSeconds(RestartScheduleEntry entry)
     {
+        var assumed = entry.Schedule.ExpectedRestartSeconds;
         if (MedianOf(entry.RestartSeconds) is not { } median)
-            return entry.Schedule.ExpectedRestartSeconds;
+            return assumed;
+        double reference =
+            entry.RestartSeconds.Count < RestartsForMedian && assumed is { } value ? value : median;
         var typical = entry
             .RestartSeconds.Where(seconds =>
-                Math.Abs(seconds - median) <= median * RestartOutlierShare
+                Math.Abs(seconds - reference) <= reference * RestartOutlierShare
             )
             .ToArray();
-        return (int)Math.Ceiling(typical.Length > 0 ? typical.Average() : median);
+        return (int)Math.Ceiling(typical.Length > 0 ? typical.Average() : reference);
     }
 
     private static int? Median(List<double> values) =>
@@ -945,8 +956,8 @@ public sealed class ScheduledRestartService : BackgroundService
     /// <summary>
     /// When the target is expected back: the stop, or the earliest start time if that is later, plus the expected
     /// startup time. <paramref name="stopRequested"/> moves the stop when it began late, such as after a backup.
-    /// The scheduled stop plus the expected whole restart, which includes the restart backup and updates, is later
-    /// on a cluster that backs up in the restart, and then wins.
+    /// The stop plus the expected whole restart, which includes the restart backup and updates, is later on a
+    /// cluster that backs up in the restart, and then wins.
     /// </summary>
     internal static DateTimeOffset EstimateBack(
         RestartScheduleEntry entry,
@@ -955,9 +966,8 @@ public sealed class ScheduledRestartService : BackgroundService
         DateTimeOffset? stopRequested = null
     )
     {
-        var stopped =
-            (stopRequested is { } requested && requested > stopAt ? requested : stopAt)
-            + TimeSpan.FromSeconds(ExpectedStopSeconds(entry));
+        var stop = stopRequested is { } requested && requested > stopAt ? requested : stopAt;
+        var stopped = stop + TimeSpan.FromSeconds(ExpectedStopSeconds(entry));
         var start =
             EarliestStart(entry.Schedule, zone, stopAt) is { } earliest && earliest > stopped
                 ? earliest
@@ -965,8 +975,8 @@ public sealed class ScheduledRestartService : BackgroundService
         var back = start + TimeSpan.FromSeconds(ExpectedStartSeconds(entry));
         return
             ExpectedRestartSeconds(entry) is { } restart
-            && stopAt + TimeSpan.FromSeconds(restart) > back
-            ? stopAt + TimeSpan.FromSeconds(restart)
+            && stop + TimeSpan.FromSeconds(restart) > back
+            ? stop + TimeSpan.FromSeconds(restart)
             : back;
     }
 
