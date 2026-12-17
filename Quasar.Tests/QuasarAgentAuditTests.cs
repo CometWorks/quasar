@@ -934,14 +934,12 @@ public sealed class QuasarAgentAuditTests : IDisposable
         );
         Assert.Contains("Undo of " + new ViewerTimeZone().Format(change.Time), rows[1].TextContent);
         var timestamp = rows[2].QuerySelector("time")!;
-        // The visible timestamp follows the viewer's culture; the datetime
-        // attribute stays ISO for tools and accessibility.
+        // The visible timestamp comes from the viewer's formatter (browser Intl, or the
+        // invariant pattern without a browser); the datetime attribute stays ISO for
+        // tools and accessibility.
         Assert.Equal(change.Time.ToString("O"), timestamp.GetAttribute("datetime"));
-        var expectedTimestamp = change.Time.UtcDateTime.ToString("d", CultureInfo.CurrentCulture)
-            + "\n"
-            + change.Time.UtcDateTime.ToString("T", CultureInfo.CurrentCulture)
-            + "\u00A0UTC";
-        Assert.Equal(expectedTimestamp, timestamp.TextContent);
+        Assert.Equal(new ViewerTimeZone().FormatStacked(change.Time), timestamp.TextContent);
+        Assert.Contains("\n", timestamp.TextContent);
         Assert.Contains("Undone", rows[2].TextContent);
         Assert.DoesNotContain(
             "Undo",

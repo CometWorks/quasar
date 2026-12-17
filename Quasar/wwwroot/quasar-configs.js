@@ -8,6 +8,20 @@ window.quasarConfigs = window.quasarConfigs || {
             preferredId: this.getLocalStorage("quasar.timeZone")
         };
     },
+    // Display text for a wall-clock time .NET already converted into the viewer's zone, passed as
+    // milliseconds since 1970-01-01 of that wall clock. Formatting it in UTC prints that wall clock
+    // unchanged. Intl follows the browser locale's usual CLDR pattern, including its 12/24-hour
+    // choice; hourCycle stays unset on purpose.
+    formatDisplayTime(wallClockMs, stacked) {
+        const formats = this._displayTimeFormats ??= {
+            full: new Intl.DateTimeFormat(undefined, { dateStyle: "short", timeStyle: "medium", timeZone: "UTC" }),
+            date: new Intl.DateTimeFormat(undefined, { dateStyle: "short", timeZone: "UTC" }),
+            time: new Intl.DateTimeFormat(undefined, { timeStyle: "medium", timeZone: "UTC" })
+        };
+        return stacked
+            ? formats.date.format(wallClockMs) + "\n" + formats.time.format(wallClockMs)
+            : formats.full.format(wallClockMs);
+    },
     getSystemDarkMode() {
         return !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
     },

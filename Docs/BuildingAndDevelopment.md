@@ -687,8 +687,16 @@ Number formatting follows three rules:
 - **User input accepts local and invariant formats.** `NumberText.TryParseUser`
   tries the current culture first, then invariant, so a user can type their
   local decimal separator or paste a value from a config or log.
-- **Display timestamps use the viewer's culture.** `ViewerTimeZone.Format` and
-  `FormatStacked` render in the browser's culture and selected time zone.
+- **Display timestamps use the browser's `Intl.DateTimeFormat`.**
+  `ViewerTimeZone.Format` and `FormatStacked` convert to the selected time zone
+  in .NET, then ask `quasarConfigs.formatDisplayTime` to print that wall clock
+  with `dateStyle: "short"` and `timeStyle: "medium"`, so each locale gets its
+  usual CLDR pattern (zh-CN `00:44:43`, en-US `12:44:43 AM`). Do not set
+  `hourCycle`, and do not format display timestamps with .NET culture patterns
+  (`"G"`, `"T"`): .NET maps CLDR day periods to `tt` and prints zh-CN midnight
+  as `上午12:44:43` (DIS-0207). The call uses synchronous WebAssembly interop and
+  caches each second's text; without a browser (bUnit, server code) the
+  formatter falls back to `ViewerTimeZone.Pattern`.
 - **Logs, configs, API payloads and `datetime` attributes keep ISO 8601.**
   `ViewerTimeZone.Pattern` remains the invariant standard; do not use the
   display formatter for saved or machine-readable timestamps. The NLog

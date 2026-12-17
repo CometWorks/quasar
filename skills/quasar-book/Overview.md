@@ -6,8 +6,9 @@ Quasar runs and manages Space Engineers 1 (SE1) dedicated servers. This page say
 
 Quasar is a supervisor with a browser dashboard (Blazor WebAssembly) and a REST API. One Quasar install manages several dedicated servers on the same machine. It starts, stops, restarts and health-checks them, edits their configuration, downloads and updates the server software, keeps backups, and shows telemetry, chat and players. Admins open the UI in a browser, by default on port 8080.
 
-The UI shows timestamps in the viewer's culture and the browser's local time by
-default. To use a different zone, open **Settings → Display**, select a time
+The UI shows timestamps in the browser language's usual date and time format
+(for example 24-hour time for `zh-CN`, `AM`/`PM` for `en-US`) and in the
+browser's local time by default. To use a different zone, open **Settings → Display**, select a time
 zone such as `Europe/Stockholm`, and click **Save**. The preference is saved in
 that browser. **Use browser time** restores the default. Recent activity and
 dense tables put the date above the time. If Quasar can't determine the
@@ -90,3 +91,4 @@ A cluster splits one world across several server processes, possibly on several 
 - `Dockerfile`
 - `Quasar.Agent/AgentConnection.cs`
 - `Quasar.Agent/AgentOptions.cs`
+- `Quasar.Client/Services/ViewerTimeZone.cs`
