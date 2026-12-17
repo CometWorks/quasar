@@ -111,29 +111,27 @@ function Assert-InstallationAccess {
    $stream=[IO.File]::Open($path,'Open','ReadWrite','ReadWrite, Delete');$stream.Dispose()
   }
  }
- foreach($file in @('release.json','fixture-release.txt')){
-  $path=Join-Path $root $file
-  $stream=[IO.File]::Open($path,'Open','ReadWrite','ReadWrite, Delete');$stream.Dispose()
-  $rules=@((Get-Acl -LiteralPath $path).GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]))
-  foreach($sid in @($adminSid,$systemSid,$mainSid,$updaterSid)){
-   if(-not @($rules|Where-Object{$_.IdentityReference.Value -eq $sid -and -not $_.IsInherited -and $_.AccessControlType -eq 'Allow' -and $_.InheritanceFlags -eq 'None' -and $_.PropagationFlags -eq 'None'}).Count){
-    throw "Missing direct file grant for $sid on $path"
-   }
-  }
-  if($file -eq 'release.json' -and -not @($rules|Where-Object{$_.IdentityReference.Value -eq 'S-1-5-32-546' -and -not $_.IsInherited -and $_.AccessControlType -eq 'Deny'}).Count){
-   throw 'Installer removed an unrelated explicit deny from the application file'
-  }
- }
- # Space-free roots sit directly under the system drive, whose ACL hands Authenticated
- # Users Modify to new folders. Nothing inherited may survive on the application tree,
- # and broad groups may only read: Users on nested-data roots, nobody on data.
+ # Only the data and application roots carry their own protected grants. Space-free roots
+ # sit directly under the system drive, whose ACL hands Authenticated Users Modify to new
+ # folders: nothing inherited may survive on a root, and broad groups may only read:
+ # Users on nested-data roots, nobody on data. Everything below a root inherits its grants.
  $broad=@('S-1-1-0','S-1-5-11','S-1-5-32-545','S-1-3-0')
  $write=0x50000000 -bor [int][Security.AccessControl.FileSystemRights]'WriteData, AppendData, WriteExtendedAttributes, WriteAttributes, Delete, DeleteSubdirectoriesAndFiles, ChangePermissions, TakeOwnership'
  foreach($path in @($root,(Join-Path $root 'release.json'),(Join-Path $root 'fixture-release.txt'),(Join-Path $root 'Quasar.exe'),$data,(Join-Path $data 'appsettings.json'))){
   $acl=Get-Acl -LiteralPath $path
-  if(-not $acl.AreAccessRulesProtected){throw "Installation path still inherits parent access: $path $($acl.Sddl)"}
   $rules=@($acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]))
-  if(@($rules|Where-Object{$_.IsInherited}).Count){throw "Installation path keeps inherited access: $path $($acl.Sddl)"}
+  $isRoot=$path -eq $root -or $path -eq $data
+  if($isRoot){
+   if(-not $acl.AreAccessRulesProtected -or @($rules|Where-Object{$_.IsInherited}).Count){throw "Installation root still inherits parent access: $path $($acl.Sddl)"}
+   if($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $adminSid){throw "Installation root is not owned by Administrators: $path $($acl.Sddl)"}
+  }elseif($acl.AreAccessRulesProtected){throw "Installation item has its own protected ACL instead of inheriting from its root: $path $($acl.Sddl)"}
+  foreach($sid in @($adminSid,$systemSid,$mainSid,$updaterSid)){
+   $grants=@($rules|Where-Object{$_.IdentityReference.Value -eq $sid -and $_.AccessControlType -eq 'Allow'})
+   if(-not @($grants|Where-Object{$_.IsInherited -ne $isRoot -and (-not $isRoot -or $_.InheritanceFlags -eq 'ContainerInherit, ObjectInherit')}).Count){
+    throw "Missing $(if($isRoot){'inheritable root'}else{'inherited'}) grant for $sid on $path $($acl.Sddl)"
+   }
+   if(-not $isRoot -and @($grants|Where-Object{-not $_.IsInherited}).Count){throw "Installer left its own grant for $sid on $path $($acl.Sddl)"}
+  }
   foreach($rule in $rules){
    if($rule.AccessControlType -eq 'Allow' -and $broad -contains $rule.IdentityReference.Value -and ([int]$rule.FileSystemRights -band $write)){
     throw "Broad group can write installation path: $path $($acl.Sddl)"
@@ -143,7 +141,13 @@ function Assert-InstallationAccess {
   $applicationOnly=$NestedData -and -not $path.StartsWith($data,[StringComparison]::OrdinalIgnoreCase)
   if($usersRead -ne $applicationOnly){throw "Unexpected local Users access ($usersRead): $path $($acl.Sddl)"}
  }
- Write-Host "PASS actual main/updater identity access, effective leaf grants, protected ACLs and administrator recovery access (nested data: $NestedData)"
+ foreach($file in @('release.json','fixture-release.txt')){
+  $stream=[IO.File]::Open((Join-Path $root $file),'Open','ReadWrite','ReadWrite, Delete');$stream.Dispose()
+ }
+ if(-not @((Get-Acl -LiteralPath (Join-Path $root 'release.json')).GetAccessRules($true,$false,[Security.Principal.SecurityIdentifier])|Where-Object{$_.IdentityReference.Value -eq 'S-1-5-32-546' -and $_.AccessControlType -eq 'Deny'}).Count){
+  throw 'Installer removed an unrelated explicit deny from the application file'
+ }
+ Write-Host "PASS actual main/updater identity access, protected roots with inherited descendants, protected updater paths and administrator recovery access (nested data: $NestedData)"
 }
 try{
  New-Item -ItemType Directory -Path $root|Out-Null
@@ -188,12 +192,71 @@ try{
  Wait-Until {Test-Path -LiteralPath (Join-Path $data 'server.pid')} 'Native main service did not start'
  $sentinel=[int](Get-Content -LiteralPath (Join-Path $data 'server.pid') -Raw)
  if((Get-Process -Id $sentinel).Path -ieq (Join-Path $root 'Quasar.exe')){throw 'Detached server sentinel must use a separate executable from Quasar'}
+ # Earlier installers gave every item under a root a protected copy of the root grants.
+ # The next run returns such items to inheritance once and keeps their unrelated rules,
+ # keeps an item an administrator restricted on purpose, and keeps an administrator's
+ # grant on the root, which then reaches existing descendants.
+ $sids=@{}
+ foreach($entry in @(@('admin','S-1-5-32-544'),@('system','S-1-5-18'),@('backup','S-1-5-32-551'),@('guests','S-1-5-32-546'))){$sids[$entry[0]]=New-Object Security.Principal.SecurityIdentifier($entry[1])}
+ $sids.main=(New-Object Security.Principal.NTAccount('NT SERVICE\'+$name)).Translate([Security.Principal.SecurityIdentifier])
+ $sids.updater=(New-Object Security.Principal.NTAccount('NT SERVICE\'+$updater)).Translate([Security.Principal.SecurityIdentifier])
+ $installerSids=@($sids.admin.Value,$sids.system.Value,$sids.main.Value,$sids.updater.Value)
+ $legacyFile=Join-Path $data 'legacy-acl/nested/legacy.txt'
+ $legacyPaths=@((Join-Path $data 'legacy-acl'),(Join-Path $data 'legacy-acl/nested'),$legacyFile)
+ New-Item -ItemType Directory -Path $legacyPaths[1]|Out-Null
+ [IO.File]::WriteAllText($legacyFile,'legacy')
+ foreach($path in $legacyPaths){
+  $container=Test-Path -LiteralPath $path -PathType Container
+  $acl=if($container){New-Object Security.AccessControl.DirectorySecurity}else{New-Object Security.AccessControl.FileSecurity}
+  $flags=if($container){[Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'}else{[Security.AccessControl.InheritanceFlags]::None}
+  $acl.SetAccessRuleProtection($true,$false)
+  foreach($grant in @(@($sids.admin,'FullControl'),@($sids.system,'FullControl'),@($sids.main,'Modify'),@($sids.updater,'Modify'))){
+   $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($grant[0],$grant[1],$flags,'None','Allow')))
+  }
+  if(-not $container){$acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($sids.guests,'Write','Deny')))}
+  Set-Acl -LiteralPath $path -AclObject $acl
+ }
+ $restricted=Join-Path $data 'admin-private'
+ New-Item -ItemType Directory -Path $restricted|Out-Null
+ $acl=New-Object Security.AccessControl.DirectorySecurity
+ $acl.SetAccessRuleProtection($true,$false)
+ foreach($sid in @($sids.admin,$sids.system)){$acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($sid,'FullControl','ContainerInherit, ObjectInherit','None','Allow')))}
+ Set-Acl -LiteralPath $restricted -AclObject $acl
+ $restrictedSddl=(Get-Acl -LiteralPath $restricted).Sddl
+ $acl=Get-Acl -LiteralPath $data
+ $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($sids.backup,'ReadAndExecute','ContainerInherit, ObjectInherit','None','Allow')))
+ Set-Acl -LiteralPath $data -AclObject $acl
  & (Join-Path $repo 'scripts/install.ps1') -RepairSupervision -InstallDir $root -DataDir $data -ServiceName $name -UpdaterServiceName $updater -MigrateScheduledTask -TaskName $task -Start
  Assert-ServiceCommands
  Assert-ServiceControl
  Assert-InstallationAccess
  Assert-Sentinel
  Write-Host 'PASS native service DACL grant preserves audit rules and remains idempotent after repair'
+ foreach($path in $legacyPaths+@((Join-Path $data 'appsettings.json'))){
+  $acl=Get-Acl -LiteralPath $path
+  $rules=@($acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]))
+  if($acl.AreAccessRulesProtected){throw "Installer kept an earlier installer's per-item protected ACL: $path $($acl.Sddl)"}
+  if(@($rules|Where-Object{-not $_.IsInherited -and $_.AccessControlType -eq 'Allow' -and $installerSids -contains $_.IdentityReference.Value}).Count){throw "Installer kept an earlier per-item grant: $path $($acl.Sddl)"}
+  foreach($sid in $installerSids+@($sids.backup.Value)){
+   if(-not @($rules|Where-Object{$_.IsInherited -and $_.AccessControlType -eq 'Allow' -and $_.IdentityReference.Value -eq $sid}).Count){throw "Root grant for $sid did not reach $path $($acl.Sddl)"}
+  }
+ }
+ if(-not @((Get-Acl -LiteralPath $legacyFile).GetAccessRules($true,$false,[Security.Principal.SecurityIdentifier])|Where-Object{$_.IdentityReference.Value -eq $sids.guests.Value -and $_.AccessControlType -eq 'Deny'}).Count){throw 'Installer removed an unrelated explicit deny while restoring inheritance'}
+ if((Get-Acl -LiteralPath $restricted).Sddl -ne $restrictedSddl){throw "Installer changed a folder an administrator restricted: $((Get-Acl -LiteralPath $restricted).Sddl)"}
+ if(-not @((Get-Acl -LiteralPath $data).GetAccessRules($true,$false,[Security.Principal.SecurityIdentifier])|Where-Object{$_.IdentityReference.Value -eq $sids.backup.Value}).Count){throw 'Installer removed an administrator grant from the data root'}
+ Write-Host 'PASS earlier per-item ACLs return to inheritance once; administrator root grants and restricted folders survive repair'
+ # A folder another account prepared before installation is refused before anything changes.
+ $foreign=$root+'-foreign'
+ New-Item -ItemType Directory -Path $foreign|Out-Null
+ $output=& icacls $foreign /setowner '*S-1-5-32-546' 2>&1
+ if($LASTEXITCODE){throw "Cannot prepare a folder owned by another account: $output"}
+ $refused=$false
+ try{& (Join-Path $repo 'scripts/install.ps1') -RepairSupervision -InstallDir $root -DataDir $foreign -ServiceName $name -UpdaterServiceName $updater -MigrateScheduledTask -TaskName $task -Start}
+ catch{if($_.Exception.Message -notlike '*already exists and belongs to*'){throw};$refused=$true}
+ if(-not $refused){throw 'Installer accepted a data folder owned by another account'}
+ if((Get-Service $name).Status -ne 'Running'){throw 'Refused installation stopped the running main service'}
+ Assert-Sentinel
+ Write-Host 'PASS pre-existing folder owned by another account is refused before services stop'
  # Verify the security gates still fail on actual ownership/account mismatches.
  foreach($invalid in @('--wrong-pid','--wrong-account')){
   & dotnet $dll verify $invalid
@@ -327,4 +390,5 @@ try{
  Remove-Item -LiteralPath (Join-Path $env:ProgramData ('Quasar-ServiceInstallations/'+$name+'.json')) -ErrorAction SilentlyContinue
  $env:QUASAR_INSTALL_DIR=$previous
  Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
+ Remove-Item -LiteralPath ($root+'-foreign') -Recurse -Force -ErrorAction SilentlyContinue
 }
