@@ -638,6 +638,12 @@ public sealed class ClusterDependencyTests
         string metadata = Path.Combine(inputs.DependencyDirectory, "payload/CommonPlugins/linux-compat/linux-compat.xml");
         File.SetUnixFileMode(metadata, UnixFileMode.UserRead | UnixFileMode.UserWrite);
         File.AppendAllText(metadata, "changed");
+        // DIS-0190: the input it was frozen from still has the pinned bytes, so verification restores them.
+        Assert.Equal(3, (await fixture.Service.ReadActivePluginPinsAsync(fixture.Cluster, default)).Length);
+        Assert.DoesNotContain("changed", File.ReadAllText(metadata));
+        Directory.Delete(Path.Combine(fixture.Root, "inputs"), true);
+        File.SetUnixFileMode(metadata, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        File.AppendAllText(metadata, "changed");
         await Assert.ThrowsAsync<InvalidDataException>(() => fixture.Service.ReadActivePluginPinsAsync(fixture.Cluster, default));
     }
 
@@ -820,8 +826,60 @@ public sealed class ClusterDependencyTests
         Assert.Empty(Directory.GetDirectories(fixture.Store, ".stage-*"));
         File.SetUnixFileMode(ds, UnixFileMode.UserRead | UnixFileMode.UserWrite);
         File.WriteAllText(ds, "tampered");
-        await Assert.ThrowsAsync<InvalidDataException>(() => fixture.Service.VerifyAsync(fixture.Cluster, candidate.ManifestSha256, default));
-        await Assert.ThrowsAsync<InvalidDataException>(() => fixture.Service.StageAsync(fixture.Cluster, request, default));
+        // DIS-0190: no intact copy is left (the inputs are gone and the store object is the same file), so it names them.
+        string pinned = ClusterDeploymentFiles.Hash("fixture"u8.ToArray()), tampered = ClusterDeploymentFiles.Hash("tampered"u8.ToArray());
+        foreach (var error in new[] {
+            await Assert.ThrowsAsync<InvalidDataException>(() => fixture.Service.VerifyAsync(fixture.Cluster, candidate.ManifestSha256, default)),
+            await Assert.ThrowsAsync<InvalidDataException>(() => fixture.Service.StageAsync(fixture.Cluster, request, default)) })
+        {
+            Assert.StartsWith($"Provisioned dependency files changed in snapshot {candidate.ManifestSha256}: ", error.Message);
+            Assert.Contains($"changed DedicatedServer/DedicatedServer64/SpaceEngineers.Game.dll (pinned SHA-256 {pinned}, 7 bytes, found SHA-256 {tampered}, 8 bytes)", error.Message);
+            Assert.Contains(" No verified copy is left of ", error.Message);
+        }
+        Assert.Equal("tampered", File.ReadAllText(ds));
+    }
+
+    // DIS-0190: every cluster whose runtime hashes the same freezes into the same snapshot directory, so a damaged
+    // snapshot failed every setup, resume, staging and content check for good. It is repaired from intact copies.
+    [LinuxFact]
+    public async Task ADamagedSnapshotIsRepairedFromIntactCopies()
+    {
+        using var fixture = await Fixture.CreateAsync();
+        var candidate = await fixture.Service.InspectAsync(fixture.Cluster, default);
+        var request = new ClusterDependencyRequest(candidate.ManifestSha256, 1, null);
+        await fixture.Service.StageAsync(fixture.Cluster, request, default);
+        fixture.Cluster.DependencyManifestSha256 = candidate.ManifestSha256;
+        var inputs = await fixture.Service.GetDeploymentInputsAsync(fixture.Cluster, default);
+        string payload = Path.Combine(fixture.Store, candidate.ManifestSha256, "payload");
+        string ds = Path.Combine(payload, "DedicatedServer/DedicatedServer64/SpaceEngineers.Game.dll");
+        string vrage = Path.Combine(payload, "DedicatedServer/DedicatedServer64/VRage.dll");
+        string transport = Path.Combine(payload, "DirectTransport/DirectTransport.xml");
+        string written = Path.Combine(payload, "DedicatedServer/DedicatedServer64/ProfileOptimization/Startup.profile");
+        const UnixFileMode readOnly = UnixFileMode.UserRead | UnixFileMode.GroupRead | UnixFileMode.OtherRead;
+
+        // Only the mode changed: a chmod through any link of the shared object changes all of them.
+        File.SetUnixFileMode(vrage, readOnly | UnixFileMode.UserExecute);
+        Assert.Equal(JsonSerializer.Serialize(inputs), JsonSerializer.Serialize(await fixture.Service.GetDeploymentInputsAsync(fixture.Cluster, default)));
+        Assert.Equal(readOnly, File.GetUnixFileMode(vrage));
+
+        // Bytes rewritten in place (every file sharing that object), a file missing and one the manifest does not list.
+        File.SetUnixFileMode(ds, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        File.WriteAllText(ds, "tampered");
+        File.Delete(transport);
+        Directory.CreateDirectory(Path.GetDirectoryName(written)!);
+        File.WriteAllText(written, "written at exit");
+        Assert.Equal(candidate, await fixture.Service.StageAsync(fixture.Cluster, request, default));
+        Assert.Equal("fixture", File.ReadAllText(ds));
+        Assert.Equal("fixture", File.ReadAllText(vrage));
+        Assert.Equal(readOnly, File.GetUnixFileMode(ds));
+        Assert.True(File.Exists(transport));
+        Assert.False(File.Exists(written));
+        Assert.Empty(Directory.GetFiles(payload, "*.repair-*", SearchOption.AllDirectories));
+        Assert.Equal(JsonSerializer.Serialize(inputs), JsonSerializer.Serialize(await fixture.Service.GetDeploymentInputsAsync(fixture.Cluster, default)));
+
+        // The repaired object is what later freezes link, and the inputs may go now.
+        Directory.Delete(Path.Combine(fixture.Root, "inputs"), true);
+        Assert.Equal(candidate, await fixture.Service.VerifyAsync(fixture.Cluster, candidate.ManifestSha256, default));
     }
 
     // SE-820: a DS running from the installed folder rewrites its JIT profile at exit, mid-freeze on a shared install.

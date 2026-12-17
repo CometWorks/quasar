@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Xml;
 using System.Xml.Linq;
 using Magnetar.Protocol.Runtime;
+using Microsoft.Extensions.Logging;
 using Quasar.Models;
 using Quasar.ClusterDeployment;
 
@@ -18,6 +19,7 @@ public sealed class ClusterDependencyService
     private readonly string _directory;
     private readonly ClusterPackageService _packages;
     private readonly Players.PlayerAccessCatalog? _playerAccess;
+    private readonly ILogger? _logger;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     // Caller owns the storage collection lease, so no staging/selection can race it.
@@ -58,12 +60,14 @@ public sealed class ClusterDependencyService
     }
 
     public ClusterDependencyService(ManagedDedicatedServerRuntimeResolver runtime, IConfiguration configuration,
-        ClusterPackageService packages, Players.PlayerAccessCatalog? playerAccess = null)
+        ClusterPackageService packages, Players.PlayerAccessCatalog? playerAccess = null,
+        ILogger<ClusterDependencyService>? logger = null)
         : this(() => ResolveSources(runtime, configuration),
-            Path.Combine(MagnetarPaths.GetQuasarManagedRuntimeToolsDirectory(), "ClusterDependencies"), packages, playerAccess) { }
+            Path.Combine(MagnetarPaths.GetQuasarManagedRuntimeToolsDirectory(), "ClusterDependencies"), packages, playerAccess, logger) { }
 
-    internal ClusterDependencyService(Func<Dictionary<string, string>> sources, string directory, ClusterPackageService packages, Players.PlayerAccessCatalog? playerAccess = null)
-        => (_sources, _directory, _packages, _playerAccess) = (sources, directory, packages, playerAccess);
+    internal ClusterDependencyService(Func<Dictionary<string, string>> sources, string directory, ClusterPackageService packages,
+        Players.PlayerAccessCatalog? playerAccess = null, ILogger? logger = null)
+        => (_sources, _directory, _packages, _playerAccess, _logger) = (sources, directory, packages, playerAccess, logger);
 
     public async Task<ClusterDependencyCandidate> InspectAsync(ClusterDefinition cluster, CancellationToken token)
         => await InspectAsync(cluster, null, token);
@@ -101,7 +105,7 @@ public sealed class ClusterDependencyService
                 throw new ClusterOperationConflictException(409, "package_selection_conflict", "Package selection changed.");
             string destination = Path.Combine(_directory, request.ManifestSha256);
             if (Directory.Exists(destination))
-                return await VerifyAsyncCore(selected, request.ManifestSha256, token);
+                return await VerifyAsyncCore(selected, request.ManifestSha256, token, content, preparedSources);
 
             var sources = ResolveSourcePaths(preparedSources);
             var manifest = await InspectSourcesAsync(selected, sources, token);
@@ -292,8 +296,10 @@ public sealed class ClusterDependencyService
     internal static string DeploymentRevision(ClusterPreparationRequest preparation) => Hash(
         System.Text.Encoding.UTF8.GetBytes(Hash(System.Text.Encoding.UTF8.GetBytes(preparation.SpecificationJson)) + preparation.InputsSha256));
 
+    // content: the store the caller already holds open; its lock is exclusive, so a repair must not open it again.
+    // sources: inputs besides the installed runtime that a repair may copy pinned files from.
     private async Task<ClusterDependencyCandidate> VerifyAsyncCore(ClusterPackageSelection selected, string hash,
-        CancellationToken token)
+        CancellationToken token, ClusterContentStore? content = null, Dictionary<string, string>? sources = null)
     {
         string root = Path.Combine(_directory, hash);
         string receipt = Path.Combine(root, "manifest.json");
@@ -310,14 +316,112 @@ public sealed class ClusterDependencyService
             throw new InvalidDataException("Dependency manifest does not match the selected cluster package.");
         string payload = Path.Combine(root, "payload");
         var files = await ScanAsync(new() { [""] = payload }, token);
-        if (files.Count != manifest.Files.Count || files.Any(pair =>
-                !manifest.Files.TryGetValue(pair.Key, out var pin) || pair.Value != pin))
-            throw new InvalidDataException("Provisioned dependency files changed.");
+        if (Differences(manifest.Files, files) is { Count: > 0 } differences)
+        {
+            await RepairAsync(hash, manifest.Files, files, differences, content, sources, token);
+            files = await ScanAsync(new() { [""] = payload }, token);
+            if (Differences(manifest.Files, files) is { Count: > 0 } remaining)
+                throw new InvalidDataException(ChangedMessage(hash, manifest.Files, files, remaining)
+                    + " They are still different after a repair from verified copies.");
+        }
         ValidateLayout(files);
         ClusterPluginBundles.Validate(Path.Combine(payload, "CommonPlugins"));
         if (ReadTransportCommit(Path.Combine(payload, "DirectTransport")) != manifest.DirectTransportCommit)
             throw new InvalidDataException("Direct Transport provenance does not match the dependency manifest.");
         return Candidate(selected.Revision, manifest);
+    }
+
+    // The manifest paths whose file is missing or differs, and the files the manifest does not list, in path order.
+    private static List<string> Differences(Dictionary<string, ClusterDependencyFile> pinned,
+        Dictionary<string, ClusterDependencyFile> found) => pinned.Keys.Union(found.Keys)
+        .Where(path => !pinned.TryGetValue(path, out var pin) || !found.TryGetValue(path, out var file) || file != pin)
+        .Order(StringComparer.Ordinal).ToList();
+
+    private static string ChangedMessage(string hash, Dictionary<string, ClusterDependencyFile> pinned,
+        Dictionary<string, ClusterDependencyFile> found, List<string> differences)
+    {
+        static string Describe(ClusterDependencyFile file) =>
+            $"SHA-256 {file.Sha256}, {file.Bytes} bytes{(file.Executable ? ", executable" : "")}";
+        var named = differences.Take(10).Select(path => (pinned.GetValueOrDefault(path), found.GetValueOrDefault(path)) switch
+        {
+            (null, { } file) => $"unexpected {path} ({Describe(file)})",
+            ({ } pin, null) => $"missing {path} (pinned {Describe(pin)})",
+            ({ } pin, { } file) => $"changed {path} (pinned {Describe(pin)}, found {Describe(file)})",
+            _ => path,
+        });
+        string more = differences.Count > 10 ? $"; and {differences.Count - 10} more" : "";
+        return $"Provisioned dependency files changed in snapshot {hash}: {string.Join("; ", named)}{more}.";
+    }
+
+    /// <summary>
+    /// DIS-0190: a snapshot is shared by every cluster whose runtime hashes the same, and freezing again reuses its
+    /// directory, so a damaged snapshot failed every setup, resume and staging for good. Restores each pinned file from a
+    /// copy that still has its exact bytes (the snapshot's own file when only its mode changed, the content store,
+    /// another snapshot, the installed runtime) and removes files the manifest does not list. Changes nothing, and names
+    /// every difference, when a pinned file has no intact copy left.
+    /// </summary>
+    private async Task RepairAsync(string hash, Dictionary<string, ClusterDependencyFile> pinned,
+        Dictionary<string, ClusterDependencyFile> found, List<string> differences, ClusterContentStore? content,
+        Dictionary<string, string>? sources, CancellationToken token)
+    {
+        string payload = Path.Combine(_directory, hash, "payload");
+        var roots = new List<KeyValuePair<string, string>>(sources ?? []);
+        try { roots.AddRange(_sources()); }
+        catch (Exception error) when (error is not OperationCanceledException) { } // No installed runtime to copy from.
+        using var opened = content is null ? await ClusterContentStore.OpenAsync(_directory, token) : null;
+        var store = content ?? opened!;
+        var plan = new List<(string Path, string? Source)>();
+        var lost = new List<string>();
+        foreach (string path in differences)
+        {
+            if (!pinned.TryGetValue(path, out var pin)) { plan.Add((path, null)); continue; }
+            string? source = await FindIntactCopyAsync(store, hash, payload, path, pin, roots, token);
+            if (source is null) lost.Add(path);
+            else plan.Add((path, source));
+        }
+        string message = ChangedMessage(hash, pinned, found, differences);
+        if (lost.Count != 0)
+            throw new InvalidDataException(message + " No verified copy is left of "
+                + string.Join(", ", lost.Take(10)) + (lost.Count > 10 ? $" and {lost.Count - 10} more" : "")
+                + ". Quasar never writes into a frozen snapshot: check the disk and anything else that writes under ManagedRuntime, restore those files, then retry.");
+        _logger?.LogWarning("{Message} Restoring the pinned files from verified copies.", message);
+        foreach (var (path, source) in plan)
+        {
+            token.ThrowIfCancellationRequested();
+            ClusterDeploymentFiles.ValidateRelative(path);
+            string target = Path.Combine(payload, path);
+            if (source is null) { File.Delete(target); continue; }
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            RefuseLink(Path.GetDirectoryName(target)!);
+            string temporary = target + ".repair-" + Guid.NewGuid().ToString("N");
+            try
+            {
+                await store.ReferenceAsync(source, temporary, new(pinned[path].Sha256, pinned[path].Bytes, pinned[path].Executable),
+                    token, replaceDamaged: true);
+                File.Move(temporary, target, true);
+            }
+            finally { File.Delete(temporary); }
+        }
+        ClusterStorageActivity.MarkChanged();
+    }
+
+    private async Task<string?> FindIntactCopyAsync(ClusterContentStore store, string hash, string payload, string path,
+        ClusterDependencyFile pin, List<KeyValuePair<string, string>> roots, CancellationToken token)
+    {
+        var wanted = new Quasar.Host.Contract.V1.DeploymentFile(pin.Sha256, pin.Bytes, pin.Executable);
+        var candidates = new List<string> { Path.Combine(payload, path), store.ObjectPath(wanted) };
+        foreach (string other in Directory.EnumerateDirectories(_directory))
+            if (Path.GetFileName(other) is { } name && name != hash && ClusterPackageService.IsHash(name, 64))
+                candidates.Add(Path.Combine(other, "payload", path));
+        foreach (var (prefix, root) in roots)
+            if (!string.IsNullOrWhiteSpace(root) && path.StartsWith(prefix + "/", StringComparison.Ordinal))
+                candidates.Add(Path.Combine(root, path[(prefix.Length + 1)..]));
+        foreach (string candidate in candidates)
+        {
+            try { if (await ClusterContentStore.MatchesAsync(candidate, wanted, token)) return candidate; }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { } // Unreadable: try the next.
+        }
+        return null;
     }
 
     private async Task<ClusterPackageSelection> VerifyPackageAsync(ClusterDefinition cluster, CancellationToken token)

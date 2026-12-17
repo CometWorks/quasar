@@ -78,6 +78,39 @@ public sealed class ClusterContentStorageTests : IDisposable
         Assert.False(File.Exists(Path.Combine(snapshots, "one/file")));
     }
 
+    // DIS-0190: a repair stores a damaged object again from a verified copy; links made before keep the damaged file.
+    [Fact]
+    public async Task ARepairReplacesADamagedObjectAndLeavesItsOldLinks()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        string source = Path.Combine(root, "source");
+        await File.WriteAllTextAsync(source, "pinned");
+        var pin = new DeploymentFile(ClusterDeploymentFiles.Hash(await File.ReadAllBytesAsync(source)), 6, false);
+        string snapshots = Path.Combine(root, "snapshots"), old = Path.Combine(snapshots, "old/file"), repaired = Path.Combine(snapshots, "new/file");
+        using var content = await ClusterContentStore.OpenAsync(snapshots, default);
+        await content.ReferenceAsync(source, old, pin, default);
+        string stored = content.ObjectPath(pin);
+        const UnixFileMode readOnly = UnixFileMode.UserRead | UnixFileMode.GroupRead | UnixFileMode.OtherRead;
+
+        // A mode change alone: its bytes still verify, but its key says not executable.
+        File.SetUnixFileMode(old, readOnly | UnixFileMode.UserExecute);
+        await content.ReferenceAsync(source, repaired, pin, default, replaceDamaged: true);
+        Assert.Equal(readOnly, File.GetUnixFileMode(repaired));
+        Assert.Equal(ClusterContentStore.FileIdentity(stored), ClusterContentStore.FileIdentity(repaired));
+        Assert.NotEqual(ClusterContentStore.FileIdentity(stored), ClusterContentStore.FileIdentity(old));
+        File.Delete(repaired);
+
+        File.SetUnixFileMode(stored, readOnly | UnixFileMode.UserWrite);
+        await File.WriteAllTextAsync(stored, "rewrote");
+        Assert.True(await ClusterContentStore.MatchesAsync(source, pin, default));
+        Assert.False(await ClusterContentStore.MatchesAsync(stored, pin, default));
+        await content.ReferenceAsync(source, repaired, pin, default, replaceDamaged: true);
+        Assert.Equal("pinned", await File.ReadAllTextAsync(repaired));
+        Assert.Equal("pinned", await File.ReadAllTextAsync(stored));
+        Assert.Equal(readOnly, File.GetUnixFileMode(stored));
+        Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(stored)!, ".write-*"));
+    }
+
     [Fact]
     public async Task InspectHashesHardLinksOnceAndStillPinsEveryPath()
     {
