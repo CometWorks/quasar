@@ -21,6 +21,32 @@ internal static class NativeDumpCapture
         if (getrlimit(4, out var limit) == 0) { limit.Current = limit.Maximum; _ = setrlimit(4, in limit); }
     }
 
+    [DllImport("libc", SetLastError = true)] private static extern int prlimit(int pid, int resource, in RLimit limit, IntPtr previous);
+
+    // SE-2871: Magnetar makes the installation's DedicatedServer64 a node's working folder. With a core_pattern
+    // without a path ("core", "core.%p") the kernel writes a crashing node's core (9-12 GB) there, into the
+    // shared installation, and the next verification of it fails. Such a node gets no kernel core. A granted
+    // crash dump still comes from createdump, into the run's diagnostic folder.
+    internal static void KeepCoreOutOfWorkingDirectory(int pid, string? corePattern = null)
+    {
+        if (!OperatingSystem.IsLinux() || !CoreLandsInWorkingDirectory(corePattern ?? ReadCorePattern())) return;
+        // The child inherited the Host's limits, so its hard limit is the Host's and only the soft one drops.
+        if (getrlimit(4, out var limit) != 0) return;
+        limit.Current = 0;
+        if (prlimit(pid, 4, in limit, IntPtr.Zero) != 0)
+            Console.Error.WriteLine($"Core limit of process {pid} unchanged (errno {Marshal.GetLastPInvokeError()}).");
+    }
+
+    // A pipe ("|...") hands the core to a collector such as systemd-coredump, an absolute path puts it in a fixed folder.
+    internal static bool CoreLandsInWorkingDirectory(string? pattern) =>
+        pattern?.Trim() is { Length: > 0 } p && p[0] is not ('|' or '/');
+
+    private static string? ReadCorePattern()
+    {
+        try { return File.ReadAllText("/proc/sys/kernel/core_pattern"); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    }
+
     internal static async Task ImportAsync(string directory, int? pid, string executable,
         DateTimeOffset started, DateTimeOffset ended, string? kernelIdentity, CancellationToken token)
     {
