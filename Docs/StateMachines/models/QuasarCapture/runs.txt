@@ -1,0 +1,5 @@
+# <configuration> <module> <pass|violates:Property> <ci|manual>     (see ../README.md)
+Main.cfg           QuasarCapture.tla pass                            ci
+NoSettle.cfg       QuasarCapture.tla violates:CacheHitsAreTrue       ci
+NoObjectCheck.cfg  QuasarCapture.tla violates:SealedRestoresRuntime  ci
+Large.cfg          QuasarCapture.tla pass                            manual
