@@ -82,6 +82,8 @@ internal static partial class ClusterDeploymentFiles
         if (Directory.Exists(destination))
         {
             RefuseLinks(destination);
+            foreach (var (dump, moved) in MoveCoreDumps(destination, inputs, Path.Combine(Path.GetDirectoryName(directory)!, "core-dumps")))
+                Console.Error.WriteLine($"Moved the core dump {dump} out of the installation to {moved}");
             string[] expectedEntries = ["Package", "Dependencies", "inputs.json", "launch-environment.json"];
             if (!Directory.EnumerateFileSystemEntries(destination).Select(Path.GetFileName).ToHashSet()
                     .SetEquals(expectedEntries))
@@ -163,6 +165,30 @@ internal static partial class ClusterDeploymentFiles
             throw new InvalidDataException("The frozen Magnetar cannot run this cluster release: " + mismatch);
         if (FrozenGameVersionMismatch(package, dependencies) is { } game)
             throw new InvalidDataException("The frozen Dedicated Server cannot run this cluster release: " + game);
+    }
+
+    // SE-2871: a node runs in the installation's DedicatedServer64 (Magnetar makes it the working folder), and a
+    // crashing node that the kernel dumps writes core or core.<pid> there. Nothing else writes into an installation,
+    // so an unpinned file of that name is such a dump: it moves to the folder for core dumps, instead of failing
+    // the verification of the installation, and of every restore and update that reuses it.
+    internal static List<(string Dump, string Moved)> MoveCoreDumps(string installation, ClusterDeploymentInputs inputs, string dumps)
+    {
+        var moved = new List<(string, string)>();
+        var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
+        foreach (string path in Directory.EnumerateFiles(installation, "core*", options))
+        {
+            string name = Path.GetFileName(path);
+            if (name != "core" && !(name.StartsWith("core.", StringComparison.Ordinal) && name.Length > 5 && name[5..].All(char.IsAsciiDigit)))
+                continue;
+            if (inputs.Files.ContainsKey(Path.GetRelativePath(installation, path).Replace(Path.DirectorySeparatorChar, '/')))
+                continue;
+            Directory.CreateDirectory(dumps);
+            string target = Path.Combine(dumps, $"{Path.GetFileName(installation)[..12]}-{name}");
+            if (File.Exists(target)) target += "-" + Guid.NewGuid().ToString("N")[..8];
+            File.Move(path, target);
+            moved.Add((path, target));
+        }
+        return moved;
     }
 
     // Keep diagnostics bounded even for an entirely different tree, while counting every mismatch.

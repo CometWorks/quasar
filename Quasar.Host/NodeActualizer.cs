@@ -335,6 +335,7 @@ internal sealed class NodeActualizer
             if (!process.Start())
                 throw new InvalidOperationException("Process start returned false");
             processStarted = true;
+            NativeDumpCapture.KeepCoreOutOfWorkingDirectory(process.Id);
             _diagnostics.Started(diagnosticDirectory, process, ProcessIdentity.Capture(process.Id));
             DateTimeOffset startedAt = process.StartTime.ToUniversalTime();
             record = record with
