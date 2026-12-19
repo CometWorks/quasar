@@ -7,3 +7,5 @@ Se2040OldUpdater.cfg  QuasarUpdate.tla violates:NoBackupCutShort          ci
 RestartBackup.cfg     QuasarUpdate.tla pass                               ci
 SkipBackup.cfg        QuasarUpdate.tla pass                               ci
 MigrationSkip.cfg     QuasarUpdate.tla pass                               ci
+RestartBackupOnline.cfg        QuasarUpdate.tla pass                               ci
+RestartBackupOnlineOverlap.cfg QuasarUpdate.tla violates:RestartCaptureAlone      ci

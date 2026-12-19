@@ -1283,6 +1283,7 @@ public sealed class QuasarCoreOperationTests : IDisposable
         );
         Assert.Equal("Daily", settings.World.Frequency);
         Assert.Equal("03:00", settings.World.TimeOfDay);
+        Assert.False(settings.OnlineClusterBackupsWithRestartBackups);
     }
 
     // Every operation this change added, and what a Viewer may call.

@@ -232,8 +232,9 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
                 || cluster.Update is { Phase: not ClusterUpdatePhase.Complete }
             )
                 continue;
-            // A missed or failed restart backup must not trigger an online catch-up.
-            if (restarts?.UsesRestartBackup(cluster.UniqueName) == true)
+            // A missed or failed restart backup must not trigger an online catch-up, unless the admin also wants the
+            // online backup at the rule's time (SE-2870).
+            if (!current.OnlineClusterBackupsWithRestartBackups && restarts?.UsesRestartBackup(cluster.UniqueName) == true)
                 continue;
             // SE-2377: a scheduled restart neither waits behind a backup nor starts late because of an offline one.
             if (restarts?.IsRestarting(RestartTargetKind.Cluster, cluster.UniqueName) == true)

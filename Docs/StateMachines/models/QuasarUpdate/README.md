@@ -60,7 +60,7 @@ how often an update is offered and nothing in this model.
 
 | Action | Meaning | Code |
 | --- | --- | --- |
-| `BackupDue` | The hour since the newest backup is over (any kind, SE-2157) | `CaptureDueAsync`, `IsDue` |
+| `BackupDue` | The hour since the newest backup is over (any kind, SE-2157). Off with restart backups unless `OnlineWithRestartBackup` (SE-2870) | `CaptureDueAsync`, `IsDue`, `UsesRestartBackup`, `OnlineClusterBackupsWithRestartBackups` |
 | `ManualUpdate(capture)`, `HourPasses` | A stopped update that takes a backup defers the next timed capture for an hour. Skipping it leaves the previous backup time and any due capture alone. | `ClusterUpdateRequest.SkipBackup`, `ClusterUpdateService.BeginCoreAsync` and Stopping in `AdvanceAllAsync`, `CaptureCoreAsync` |
 | `BackupStart` | Schedule; take the lease (skipped while the updater holds it or a daily restart runs) and start the capture | `CaptureDueAsync`, `EnterBackupLease`, `IsRestarting` |
 | `BackupStore` | Verified store, release with `?backup=stored` | `CaptureOnlineCoreAsync` |
@@ -76,7 +76,7 @@ how often an update is offered and nothing in this model.
 | `SchedSeesStopped`, `SchedSeesFailed` | Clean stop: wait for the start. Unclean stop: the run ends, the admin recovers | `AdvanceAsync`, `Stopping` |
 | `pending`, `EditPending` | Staging replaces the previous choice. Queue or cancel the prepared revision. Any change invalidates a preview in progress. Manual Restart with a queue uses the ordinary cluster update. | `ClusterCatalog.SetRestartUpdateAsync`, `RecordPreparationAsync`, `RecordUpdateAsync` |
 | `window`, `SchedProbe`, `SchedRecheck` | The first successful check after the earliest start begins the stability interval. A failed check, a target change or a lost observation starts the wait over. | `WaitToStartAsync`, `_networkChecks`, `RestartRun.NetworkUpSinceUtc` |
-| `SchedCapture`, `SchedCaptured` | Confirm connectivity at the end of the interval and persist the snapshot ID before starting the job. Success allows maintenance to reuse the snapshot. Failure, interruption or the backup timeout goes to `alert` and allows startup without consuming the queue. The timeout (`BackupTimeoutMinutes`, cancel in the job plus a fallback one minute later in the schedule) is what justifies the weak fairness on `SchedCaptured`. | `WaitToStartAsync`, `RestartRun.BackupId`, `RestartTargets.ClusterTarget.BeginBackup`, `BackupStatus`, `ScheduledRestartService.BackupTimeoutGrace`, `RestartBackupNotices` |
+| `SchedCapture`, `SchedCaptured` | Confirm connectivity at the end of the interval and persist the snapshot ID before starting the job. Success allows maintenance to reuse the snapshot. Failure, interruption or the backup timeout goes to `alert` and allows startup without consuming the queue. Beside a running online capture only `alert` is possible. The timeout (`BackupTimeoutMinutes`, cancel in the job plus a fallback one minute later in the schedule) is what justifies the weak fairness on `SchedCaptured`. | `WaitToStartAsync`, `RestartRun.BackupId`, `RestartTargets.ClusterTarget.BeginBackup`, `BackupStatus`, `ScheduledRestartService.BackupTimeoutGrace`, `RestartBackupNotices`, `DeploymentSnapshots.RefuseDuringOnlineCapture` |
 | `SchedCheck`, `SchedSkip` | Record one attempt before launching maintenance, or skip it. A preparation failure or lost job leaves the normal start available. | `WaitToStartAsync`, `RestartTargets.ClusterTarget.BeginUpdate`, `ClusterRestartUpdates.BeginScheduledAsync` |
 | `SchedUpdate`, `SchedUpdated` | The stopped update stores a backup or verifies the restart backup, then completes with goal Off. The run waits for its own update across Quasar restarts. | `ClusterUpdateService.AdvanceAllAsync`, `RestartTargets.ClusterTarget.UpdateStatus` |
 | `SchedStart`, `SchedDone` | Earliest start time, network check and `CanStartAsync` passed: goal On; the run ends when the cluster serves | `WaitToStartAsync`, `AdvanceAsync` |
@@ -90,6 +90,10 @@ profile as an input. Service tests check how Quasar compares staged settings and
 the active preparation.
 
 In `RestartBackup.cfg`, the Servers rule is enabled and `UsesRestartBackup` suppresses `BackupDue`.
+`RestartBackupOnline.cfg` turns on `OnlineWithRestartBackup` (`QuasarBackupSettings.OnlineClusterBackupsWithRestartBackups`,
+SE-2870): `BackupDue` runs beside restart backups. An online backup still copying when the stop's 10 minute wait runs
+out meets the restart's own capture, which the Host refuses (`RefuseDuringOnlineCapture`), so `SchedCaptured` can
+only end in the alert then. `RestartBackupOnlineOverlap.cfg` shows that path as a violation of `RestartCaptureAlone`.
 The model treats the offline job as a persisted attempt with two outcomes. It abstracts the file transfer,
 lease and verification inside that job. The existing `backup` variable tracks timed captures only.
 
@@ -108,6 +112,7 @@ waits.
 | Constant | `FALSE` | `TRUE` |
 | --- | --- | --- |
 | `RestartBackup` | timed automatic captures | automatic capture during a clean daily restart |
+| `OnlineWithRestartBackup` | restart backups only | timed online captures too, beside restart backups |
 | `QuasarUsesLease` | before quasar#394 | Quasar holds the lease while it backs up |
 | `UpdaterUsesLease` | before quasar#394, or an updater installed before it (SE-2040) | the updater takes the lease before stopping Quasar |
 | `StoredRelease` | every release of the registry copy moves the Gateway's last-backup time | only a release after a verified store does (quasar#394 with cluster#67) |

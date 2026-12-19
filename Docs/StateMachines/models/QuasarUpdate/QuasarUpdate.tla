@@ -26,6 +26,7 @@ CONSTANTS
     StoredRelease       \* quasar#394 + cluster#67: only a stored backup moves backupAt
 
 RestartBackup == FALSE
+OnlineWithRestartBackup == FALSE   \* SE-2870: the Servers rule's online backup also runs beside restart backups
 ManualBackupChoices == BOOLEAN
 ProfileMigration == FALSE
 NoManualBackup == {FALSE}
@@ -75,7 +76,7 @@ Init ==
 
 \* The schedule makes a backup due
 BackupDue ==
-    /\ ~RestartBackup
+    /\ ~RestartBackup \/ OnlineWithRestartBackup
     /\ ~due /\ backup = "idle" /\ backups < MaxBackups /\ ~recent
     /\ backups' = backups + 1 /\ due' = TRUE
     /\ UNCHANGED <<recent, clUpdates, qUp, backup, hold, lease, upd, waited, stored, cutShort,
@@ -288,9 +289,11 @@ SchedCapture ==
 
 \* The capture ends: verified, failed, lost or cancelled at BackupTimeoutMinutes. The timeout is what
 \* makes the weak fairness on this action hold for a copy that stalls on an unreachable Host.
+\* The Host refuses an offline capture while an online one copies the cluster (RefuseDuringOnlineCapture), so a
+\* restart capture beside a running online backup can only fail (SE-2870).
 SchedCaptured ==
     /\ qUp /\ run = "capturing"
-    /\ run' \in {"waiting", "alert"}
+    /\ run' \in IF backup = "running" THEN {"alert"} ELSE {"waiting", "alert"}
     /\ UNCHANGED <<recent, core, cl, mid, holdOut, missed, owed, lateStop, cnt>>
 
 \* Waiting with no attempt yet. The schedule records its id before submitting maintenance.
@@ -469,8 +472,12 @@ RestartQueueSafe ==
     /\ run = "updating" => pending = "none"
 
 RestartBackupSafe ==
-    /\ RestartBackup => ~due /\ backup = "idle"
+    /\ RestartBackup /\ ~OnlineWithRestartBackup => ~due /\ backup = "idle"
     /\ run \in {"window", "probing", "capturing", "alert"} => RestartBackup /\ cl = "stopped" /\ owed
+
+\* S11 (SE-2870). The restart's offline capture never runs beside an online capture. It does when an
+\* online backup outlasts the stop's 10 minute wait; RestartBackupOnlineOverlap.cfg shows how.
+RestartCaptureAlone == run = "capturing" => backup = "idle"
 
 \* L1. A backup that is due gets stored once failures stop.
 DueGetsStored == due ~> ~due

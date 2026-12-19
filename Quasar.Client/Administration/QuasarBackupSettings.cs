@@ -100,6 +100,12 @@ public sealed class QuasarBackupSettings
     public int OnlineClusterMiBPerSecond { get; set; } = DefaultOnlineClusterMiBPerSecond;
 
     /// <summary>
+    /// Whether a cluster whose daily restart takes its backup also gets the Server rule's scheduled backup while it
+    /// runs. Off: the restart backup is the only one, and a failed one is not caught up online.
+    /// </summary>
+    public bool OnlineClusterBackupsWithRestartBackups { get; set; }
+
+    /// <summary>
     /// How long a deleted cluster's backups, world and Host data stay before Quasar removes them. 0 keeps them forever.
     /// </summary>
     public int DeletedClusterRetentionDays { get; set; } = DefaultDeletedClusterRetentionDays;
@@ -112,6 +118,7 @@ public sealed class QuasarBackupSettings
             Server = Server.Clone(),
             World = World.Clone(),
             OnlineClusterMiBPerSecond = OnlineClusterMiBPerSecond,
+            OnlineClusterBackupsWithRestartBackups = OnlineClusterBackupsWithRestartBackups,
             DeletedClusterRetentionDays = DeletedClusterRetentionDays,
         };
     }
@@ -131,6 +138,7 @@ public sealed class QuasarBackupSettings
                 MinOnlineClusterMiBPerSecond,
                 MaxOnlineClusterMiBPerSecond
             ),
+            OnlineClusterBackupsWithRestartBackups = settings.OnlineClusterBackupsWithRestartBackups,
             DeletedClusterRetentionDays = Math.Clamp(
                 settings.DeletedClusterRetentionDays,
                 MinDeletedClusterRetentionDays,
