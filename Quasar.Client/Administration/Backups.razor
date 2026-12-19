@@ -244,10 +244,13 @@ else
                                                      Max="@(System.FormattableString.Invariant($"{QuasarBackupSettings.MaxDeletedClusterRetentionDays}"))" @bind-Value="_settings.DeletedClusterRetentionDays" Label="Keep deleted clusters (days)" />
                                 </div>
                             </div>
+                            <QuasarSwitch @bind-Value="_settings.OnlineClusterBackupsWithRestartBackups" Label="Also back up running clusters whose daily restart takes a backup" Disabled="!_settings.Server.Enabled" />
                             <p class="quasar-text quasar-type-caption">
                                 Managed clusters follow the same schedule. A stopped cluster gets a clean backup. A running one is
                                 copied without downtime, at most at the copy rate, and restores to the state of a crash at the
-                                start of the copy. The newest clean backup is kept beyond the retention count. After the days
+                                start of the copy. A cluster whose daily restart takes a backup gets only that one, unless the switch above is
+                                on: then it also gets this schedule's backup while it runs, and both count toward the retention.
+                                The newest clean backup is kept beyond the retention count. After the days
                                 set above, Quasar removes all backups, the world and the Host data of a deleted cluster,
                                 manual backups included. 0 keeps them forever.
                             </p>
