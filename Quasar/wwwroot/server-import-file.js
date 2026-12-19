@@ -23,6 +23,9 @@ export function openFile(input) {
             const directory = Number(record.getBigUint64(48, true));
             return Number.isSafeInteger(directory) && directory <= file.size ? directory : file.size;
         },
+        async readBytes(offset, length) {
+            return new Uint8Array(await this.readRange(offset, length).arrayBuffer());
+        },
         readRange(offset, length) {
             if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(length)
                 || offset < 0 || length <= 0 || offset > file.size - length)

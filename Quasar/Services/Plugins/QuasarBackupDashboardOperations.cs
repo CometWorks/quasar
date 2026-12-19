@@ -45,17 +45,21 @@ internal static class QuasarBackupDashboardOperations
             async (caller, input, token) =>
             {
                 var settings = QuasarBackupSettings.Normalize(input);
-                foreach (var rule in new[] { settings.World, settings.Server, settings.Configuration })
+                foreach (var rule in settings.ServerOverrides.Values.SelectMany(pair => new[] { pair.Server, pair.World })
+                    .Concat([settings.World, settings.Server, settings.Configuration]))
                 {
                     if (!Enum.IsDefined(rule.Frequency) || !Enum.IsDefined(rule.DayOfWeek))
                         throw new QuasarOperationException(400, "Invalid schedule.");
-                    rule.LastBackupUtc = null;
                 }
                 await caller.Services.GetRequiredService<QuasarBackupSettingsService>().SaveAsync(settings, token);
                 return true;
             }, write with { Description = "Saves automatic backup preferences." });
-        services.AddQuasarOperation<QuasarCoreOperations.EmptyRequest, Guid>(plugin, "backup.schedule.run", security,
-            (caller, _, _) => Task.FromResult(caller.Services.GetRequiredService<AutomaticBackupService>().QueueEnabledBackupsNow()), write with { Description = "Queues a manual run of the configured backup." });
+        services.AddQuasarOperation<QuasarBackupOperations.BackupListRequest, Guid>(plugin, "backup.schedule.run", security,
+            (caller, input, _) =>
+            {
+                var name = input.UniqueName is null ? null : QuasarCoreOperations.RequireServer(caller.Services, input.UniqueName).UniqueName;
+                return Task.FromResult(caller.Services.GetRequiredService<AutomaticBackupService>().QueueEnabledBackupsNow(name));
+            }, write with { Description = "Queues a manual run of the configured backup." });
         services.AddQuasarOperation<FolderRequest, bool>(plugin, "backup.directory.save", security,
             async (caller, input, token) =>
             {
@@ -81,8 +85,8 @@ internal static class QuasarBackupDashboardOperations
                 var server = QuasarCoreOperations.RequireServer(caller.Services, input.UniqueName);
                 return Task.FromResult(caller.Services.GetRequiredService<AutomaticBackupService>().QueueWorldBackup(server.UniqueName, WorldBackupAction.StopAndBackUp));
             }, write with { Description = "Queues a world backup after stopping the selected server." });
-        services.AddQuasarOperation<QuasarCoreOperations.BackupRequest, QuasarRestoreReport>(plugin, "backup.stored.restore", security,
-            (caller, input, token) => caller.Services.GetRequiredService<QuasarBackupService>().RestoreFromFileAsync(input.Name ?? "", token),
+        services.AddQuasarOperation<QuasarBackupOperations.BackupRestoreRequest, QuasarRestoreReport>(plugin, "backup.stored.restore", security,
+            (caller, input, token) => caller.Services.GetRequiredService<QuasarBackupService>().RestoreFromFileAsync(input.Name ?? "", token, input.Choice),
             write with { Description = "Restores the selected Quasar backup archive.", Deadline = QuasarOperationMetadata.MaximumDeadline });
         services.AddQuasarOperation<QuasarCoreOperations.BackupRequest, bool>(plugin, "backup.stored.delete", security,
             (caller, input, _) => Task.FromResult(caller.Services.GetRequiredService<QuasarBackupService>().DeleteBackup(input.Name ?? "")), write with { Description = "Deletes a selected stored Quasar backup." });

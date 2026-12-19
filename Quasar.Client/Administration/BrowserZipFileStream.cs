@@ -3,6 +3,7 @@ namespace Quasar.Services;
 /// <summary>Seekable access to a browser file without uploading its unused contents.</summary>
 internal sealed class BrowserZipFileStream : Stream
 {
+    internal const long MaxUploadBytes = 10L * 1024 * 1024 * 1024;
     private readonly Func<long, long, CancellationToken, Task<Stream>> _openRange;
     private readonly CancellationToken _cancellation;
     private readonly long _length, _directoryOffset;
@@ -17,6 +18,19 @@ internal sealed class BrowserZipFileStream : Stream
         if (length is <= 0 or > 9_007_199_254_740_991L || directoryOffset < 0 || directoryOffset > length)
             throw new InvalidDataException("The selected ZIP size or central directory is invalid.");
         (_length, _directoryOffset, _openRange, _cancellation) = (length, directoryOffset, openRange, cancellation);
+    }
+
+    // ZipArchive.GetEntry reads the directory synchronously even after CreateAsync.
+    // In WebAssembly all of those reads must hit memory, never wait on JS interop.
+    internal async Task BufferDirectoryAsync(CancellationToken token)
+    {
+        long size = Length - _directoryOffset;
+        if (size is <= 0 or > 32 * 1024 * 1024)
+            throw new InvalidDataException("The ZIP directory is missing or exceeds 32 MiB.");
+        Position = _directoryOffset;
+        BeginEntry(size);
+        await ReadExactlyAsync(new byte[1], token);
+        Position = 0;
     }
 
     // After ZipArchive opens an entry, Position is its compressed data offset. Stream exactly
@@ -42,7 +56,7 @@ internal sealed class BrowserZipFileStream : Stream
             // Buffer the central-directory metadata, so browsing a large archive doesn't require a network turn per name.
             long size = _entryEnd is { } end && end > Position ? end - Position
                 : Position >= _directoryOffset ? Math.Min(Length - Position, Math.Max(256 * 1024, count)) : count;
-            if (size > WorldSaveFiles.MaxUploadBytes - _requestedBytes)
+            if (size > MaxUploadBytes - _requestedBytes)
                 throw new InvalidOperationException("Required ZIP data exceeds the 10 GiB transfer limit.");
             _requestedBytes += size;
             _range = await _openRange(Position, size, token);
@@ -58,7 +72,11 @@ internal sealed class BrowserZipFileStream : Stream
     }
 
     public override int Read(byte[] buffer, int offset, int count)
-        => ReadAsync(buffer.AsMemory(offset, count), _cancellation).AsTask().GetAwaiter().GetResult();
+    {
+        if (OperatingSystem.IsBrowser() && (_range is null || Position < _rangeStart || Position >= _rangeEnd))
+            throw new InvalidDataException("Could not read the backup ZIP directory.");
+        return ReadAsync(buffer.AsMemory(offset, count), _cancellation).AsTask().GetAwaiter().GetResult();
+    }
 
     public override int Read(Span<byte> buffer)
     {

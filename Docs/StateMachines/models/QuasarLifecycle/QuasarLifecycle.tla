@@ -72,12 +72,12 @@ vars == <<dur, os, sup, rst, agt, hist, cnt, qUp, gate, persistDue, lw>>
 
 Pids == 1..MaxStarts
 States == {"Stopped", "Starting", "Running", "Stopping", "Restarting", "Crashed"}
-Gates == {"none", "bkSnap", "bkLive", "bkSave", "bkStopping", "rsClaimed", "rsWrite"}
+Gates == {"none", "bkSnap", "bkLive", "bkSave", "bkStopping", "rsClaimed", "rsKeep", "rsWrite"}
 
 \* ---- the interface SE-2324 builds on -------------------------------------
 GateFree == gate = "none"
 BackupHeld == gate \in {"bkSnap", "bkLive", "bkSave", "bkStopping"}   \* IsBackupInProgress
-RestoreHeld == gate \in {"rsClaimed", "rsWrite"}                      \* IsRestoreInProgress
+RestoreHeld == gate \in {"rsClaimed", "rsKeep", "rsWrite"}                      \* IsRestoreInProgress
 Jobs == {"start", "stop", "restart", "backup", "restore"}
 \* IsProcessActive(state.Process)
 Active == proc # 0 /\ proc \in alive
@@ -378,13 +378,14 @@ ClearErrorStatus ==
 NewBackup == qUp /\ backups < MaxBackups /\ GateFree /\ backups' = backups + 1
 BkCntRest == <<ops, qCrashes, procCrashes, drops, autoRestarts, restores>>
 
-\* LatestSave (automatic rules, stopped servers) and SaveAndBackUp: ResolveWorldSnapshotSource.
+\* Full server and world backups share the slot. Stopped servers read the selected save.
+\* Active servers can only read a game snapshot.
 \* Without a snapshot the slot is claimed and IsServerProcessActive re-checked; an active
 \* server fails the job (LiveWorldBackupRefusedException), which is no step here.
 BackupLatest ==
     /\ NewBackup
     /\ HasSnapshot \/ ~ServerActive
-    /\ gate' = IF HasSnapshot THEN "bkSnap" ELSE "bkLive"
+    /\ gate' = IF ServerActive THEN "bkSnap" ELSE "bkLive"
     /\ UNCHANGED <<dur, os, sup, rst, agt, hist, BkCntRest, qUp, persistDue>>
     /\ UNCHANGED lw
 
@@ -443,13 +444,14 @@ RestoreRecheck ==
     /\ qUp /\ gate = "rsClaimed"
     /\ IF ServerActive
        THEN gate' = "none" /\ UNCHANGED <<world, marker>>
-       ELSE gate' = "rsWrite" /\ world' = "torn" /\ marker' = TRUE
+       ELSE \/ /\ gate' = "rsWrite" /\ world' = "torn" /\ marker' = TRUE
+            \/ /\ ~marker /\ gate' = "rsKeep" /\ marker' = TRUE /\ UNCHANGED world
     /\ UNCHANGED <<goal, pidFile, os, sup, rst, agt, hist, cnt, qUp, persistDue>>
     /\ UNCHANGED lw
 
 RestoreDone ==
-    /\ qUp /\ gate = "rsWrite"
-    /\ gate' = "none" /\ world' = "ok" /\ marker' = FALSE
+    /\ qUp /\ gate \in {"rsKeep", "rsWrite"}
+    /\ gate' = "none" /\ world' = (IF gate = "rsKeep" THEN world ELSE "ok") /\ marker' = FALSE
     /\ UNCHANGED <<goal, pidFile, os, sup, rst, agt, hist, cnt, qUp, persistDue>>
     /\ UNCHANGED lw
 
@@ -556,7 +558,8 @@ StopFenced == ~misdelivered
 BackupReadsQuiet == gate = "bkLive" => (alive = {} /\ ~startInProgress)
 
 \* S4. While a restore rewrites the world, no start is claimed and no process runs.
-RestoreExclusive == gate = "rsWrite" => (alive = {} /\ ~startInProgress)
+KeepWorldSafe == gate = "rsKeep" => (world = "ok" /\ marker)
+RestoreExclusive == gate \in {"rsKeep", "rsWrite"} => (alive = {} /\ ~startInProgress)
 
 \* S5. No server process runs on a world a restore left half written.
 NoRunOnTornWorld == world = "torn" => alive = {}

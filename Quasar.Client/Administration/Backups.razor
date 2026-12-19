@@ -22,10 +22,8 @@ else
             <div class="quasar-layout quasar-gap-3">
                 <h2 class="quasar-text quasar-type-h6">Create &amp; restore</h2>
                 <p class="quasar-text quasar-type-body2">
-                    A backup contains all Quasar configurations (server configs, Config profiles, world
-                    templates, Discord, branding, players, security/RBAC and more). <b>No world state is
-                        backed up. Please use the world backup below for save files, and the server backup for
-                        non-cache Dedicated Server and Magnetar app data.</b>
+                    Configuration backups include Quasar catalogs and settings. To save game progress,
+                    use a server backup or a world backup below.
                 </p>
 
                 <QuasarButton
@@ -94,10 +92,9 @@ else
             <div class="quasar-layout quasar-gap-3">
                 <h2 class="quasar-text quasar-type-h6">Server &amp; world backups</h2>
                 <p class="quasar-text quasar-type-body2">
-                    Server backups include Quasar's server definition plus non-cache Dedicated Server and Magnetar app
-                    data. World backups restore only world files and keep the current server/world config intact. World
-                    backups of active servers ask whether to save first or stop and back up. Stop and back up leaves
-                    the server stopped. Automatic world backups use the latest valid Space Engineers snapshot when available.
+                    Server backups include the selected world, server settings and non-cache app data.
+                    A running server needs a game snapshot. If the world cannot be copied safely, the backup fails.
+                    World-only backups keep the current configuration when restored.
                 </p>
 
                 @if (_servers.Count == 0)
@@ -148,91 +145,47 @@ else
                 <hr class="quasar-divider" />
 
                 <h2 class="quasar-text quasar-type-h6">Automatic backups</h2>
-                <p class="quasar-text quasar-type-body2">
-                    Configure independent automatic backup rules. Server and world rules run for every configured
-                    server and prune retained backups per server.
-                </p>
-
-                <div class="quasar-disclosures">
-                    <QuasarDisclosure Summary="Quasar config" Open="@_settings.Configuration.Enabled">
-                        <div class="quasar-layout quasar-gap-3">
-                            <p class="quasar-text quasar-type-body2">
-                                Backs up Quasar configuration only: server definitions, config profiles, world templates,
-                                Discord, branding, players, security/RBAC and other Quasar catalogs. It does not include
-                                Dedicated Server app data, Magnetar app data or world save files.
-                            </p>
-                            <QuasarSwitch @bind-Value="_settings.Configuration.Enabled" Label="Enable Quasar config backups" />
+                <QuasarSelect T="string" Label="Backup schedule for" @bind-Value="_scheduleServer" Disabled="_busy">
+                    <QuasarSelectItem T="string" Value="@string.Empty">Defaults and Quasar settings</QuasarSelectItem>
+                    @foreach (var server in _servers)
+                    {
+                        <QuasarSelectItem T="string" Value="@server.UniqueName">@server.DisplayName (@server.UniqueName)</QuasarSelectItem>
+                    }
+                </QuasarSelect>
+                @if (EditingDefaults)
+                {
+                    <p class="quasar-text quasar-type-body2">
+                        Server and world defaults apply to servers without custom rules. Times use the host's time zone.
+                    </p>
+                }
+                else
+                {
+                    <QuasarSwitch Value="@HasCustomRules" ValueChanged="SetCustomRules" Label="Use custom rules for this server" />
+                    @if (!HasCustomRules)
+                    {
+                        <p class="quasar-text quasar-type-body2">This server follows the default server and world schedules.</p>
+                    }
+                }
+                <div class="quasar-disclosures" @key="_scheduleServer">
+                    @if (EditingDefaults)
+                    {
+                        <QuasarDisclosure Summary="Quasar config" Open="@_settings.Configuration.Enabled">
+                            <BackupRuleEditor Rule="_settings.Configuration" Label="Enable Quasar config backups" />
+                        </QuasarDisclosure>
+                    }
+                    @if (EditingDefaults || HasCustomRules)
+                    {
+                        <QuasarDisclosure Summary="Server backups" Open="@ServerRule.Enabled">
+                            <BackupRuleEditor Rule="ServerRule" Label="Enable server backups including the world" />
+                        </QuasarDisclosure>
+                        <QuasarDisclosure Summary="World-only backups" Open="@WorldRule.Enabled">
+                            <BackupRuleEditor Rule="WorldRule" Label="Enable world-only backups" />
+                        </QuasarDisclosure>
+                    }
+                    @if (EditingDefaults)
+                    {
+                        <QuasarDisclosure Summary="Cluster backups">
                             <div class="quasar-grid">
-                                <div class="quasar-col-12 quasar-col-sm-6 quasar-col-md-3">
-                                    <QuasarSelect T="BackupFrequency" @bind-Value="_settings.Configuration.Frequency" Label="Frequency" Disabled="!_settings.Configuration.Enabled">
-                                        <QuasarSelectItem T="BackupFrequency" Value="BackupFrequency.Hourly">Hourly</QuasarSelectItem>
-                                        <QuasarSelectItem T="BackupFrequency" Value="BackupFrequency.Daily">Daily</QuasarSelectItem>
-                                        <QuasarSelectItem T="BackupFrequency" Value="BackupFrequency.Weekly">Weekly</QuasarSelectItem>
-                                    </QuasarSelect>
-                                </div>
-                                @if (_settings.Configuration.Frequency != BackupFrequency.Hourly)
-                                {
-                                    <div class="quasar-col-12 quasar-col-sm-6 quasar-col-md-3">
-                                        <QuasarTimeField Label="Time of day" @bind-Value="_configurationTimeOfDay" Disabled="@(!_settings.Configuration.Enabled)" />
-                                    </div>
-                                }
-                                @if (_settings.Configuration.Frequency == BackupFrequency.Weekly)
-                                {
-                                    <div class="quasar-col-12 quasar-col-sm-6 quasar-col-md-3">
-                                        <QuasarSelect T="DayOfWeek" @bind-Value="_settings.Configuration.DayOfWeek" Label="Day of week" Disabled="!_settings.Configuration.Enabled">
-                                            @foreach (var day in Enum.GetValues<DayOfWeek>())
-                                            {
-                                                <QuasarSelectItem T="DayOfWeek" Value="day">@day</QuasarSelectItem>
-                                            }
-                                        </QuasarSelect>
-                                    </div>
-                                }
-                                <div class="quasar-col-12 quasar-col-sm-6 quasar-col-md-3">
-                                    <QuasarNumberField T="int"
-                                                     Min="@(System.FormattableString.Invariant($"{QuasarBackupSettings.MinRetentionCount}"))"
-                                                     Max="@(System.FormattableString.Invariant($"{QuasarBackupSettings.MaxRetentionCount}"))" @bind-Value="_settings.Configuration.RetentionCount" Label="Keep last N backups" Disabled="!_settings.Configuration.Enabled" />
-                                </div>
-                            </div>
-                        </div>
-                    </QuasarDisclosure>
-
-                    <QuasarDisclosure Summary="Servers" Open="@_settings.Server.Enabled">
-                        <div class="quasar-layout quasar-gap-3">
-                            <p class="quasar-text quasar-type-body2">
-                                Backs up each server's Quasar server definition plus non-cache Dedicated Server and
-                                Magnetar app data. It does not include world save files; use world backups for saves.
-                            </p>
-                            <QuasarSwitch @bind-Value="_settings.Server.Enabled" Label="Enable server backups" />
-                            <div class="quasar-grid">
-                                <div class="quasar-col-12 quasar-col-sm-6 quasar-col-md-3">
-                                    <QuasarSelect T="BackupFrequency" @bind-Value="_settings.Server.Frequency" Label="Frequency" Disabled="!_settings.Server.Enabled">
-                                        <QuasarSelectItem T="BackupFrequency" Value="BackupFrequency.Hourly">Hourly</QuasarSelectItem>
-                                        <QuasarSelectItem T="BackupFrequency" Value="BackupFrequency.Daily">Daily</QuasarSelectItem>
-                                        <QuasarSelectItem T="BackupFrequency" Value="BackupFrequency.Weekly">Weekly</QuasarSelectItem>
-                                    </QuasarSelect>
-                                </div>
-                                @if (_settings.Server.Frequency != BackupFrequency.Hourly)
-                                {
-                                    <div class="quasar-col-12 quasar-col-sm-6 quasar-col-md-3">
-                                        <QuasarTimeField Label="Time of day" @bind-Value="_serverTimeOfDay" Disabled="@(!_settings.Server.Enabled)" />
-                                    </div>
-                                }
-                                @if (_settings.Server.Frequency == BackupFrequency.Weekly)
-                                {
-                                    <div class="quasar-col-12 quasar-col-sm-6 quasar-col-md-3">
-                                        <QuasarSelect T="DayOfWeek" @bind-Value="_settings.Server.DayOfWeek" Label="Day of week" Disabled="!_settings.Server.Enabled">
-                                            @foreach (var day in Enum.GetValues<DayOfWeek>())
-                                            {
-                                                <QuasarSelectItem T="DayOfWeek" Value="day">@day</QuasarSelectItem>
-                                            }
-                                        </QuasarSelect>
-                                    </div>
-                                }
-                                <div class="quasar-col-12 quasar-col-sm-6 quasar-col-md-3">
-                                    <QuasarNumberField T="int"
-                                                     Min="@(System.FormattableString.Invariant($"{QuasarBackupSettings.MinRetentionCount}"))"
-                                                     Max="@(System.FormattableString.Invariant($"{QuasarBackupSettings.MaxRetentionCount}"))" @bind-Value="_settings.Server.RetentionCount" Label="Keep last N per server" Disabled="!_settings.Server.Enabled" />
-                                </div>
                                 <div class="quasar-col-12 quasar-col-sm-6 quasar-col-md-3">
                                     <QuasarNumberField T="int"
                                                      Min="@(System.FormattableString.Invariant($"{QuasarBackupSettings.MinOnlineClusterMiBPerSecond}"))"
@@ -246,7 +199,7 @@ else
                             </div>
                             <QuasarSwitch @bind-Value="_settings.OnlineClusterBackupsWithRestartBackups" Label="Also back up running clusters whose daily restart takes a backup" Disabled="!_settings.Server.Enabled" />
                             <p class="quasar-text quasar-type-caption">
-                                Managed clusters follow the same schedule. A stopped cluster gets a clean backup. A running one is
+                                Managed clusters follow the default server schedule. A stopped cluster gets a clean backup. A running one is
                                 copied without downtime, at most at the copy rate, and restores to the state of a crash at the
                                 start of the copy. A cluster whose daily restart takes a backup gets only that one, unless the switch above is
                                 on: then it also gets this schedule's backup while it runs, and both count toward the retention.
@@ -254,50 +207,8 @@ else
                                 set above, Quasar removes all backups, the world and the Host data of a deleted cluster,
                                 manual backups included. 0 keeps them forever.
                             </p>
-                        </div>
-                    </QuasarDisclosure>
-
-                    <QuasarDisclosure Summary="Worlds" Open="@_settings.World.Enabled">
-                        <div class="quasar-layout quasar-gap-3">
-                            <p class="quasar-text quasar-type-body2">
-                                Backs up each server's world save files only. When a Space Engineers <code>Backup</code>
-                                snapshot exists, Quasar uses the latest valid snapshot so running servers can be backed up
-                                without copying the live save folder.
-                            </p>
-                            <QuasarSwitch @bind-Value="_settings.World.Enabled" Label="Enable world backups" />
-                            <div class="quasar-grid">
-                                <div class="quasar-col-12 quasar-col-sm-6 quasar-col-md-3">
-                                    <QuasarSelect T="BackupFrequency" @bind-Value="_settings.World.Frequency" Label="Frequency" Disabled="!_settings.World.Enabled">
-                                        <QuasarSelectItem T="BackupFrequency" Value="BackupFrequency.Hourly">Hourly</QuasarSelectItem>
-                                        <QuasarSelectItem T="BackupFrequency" Value="BackupFrequency.Daily">Daily</QuasarSelectItem>
-                                        <QuasarSelectItem T="BackupFrequency" Value="BackupFrequency.Weekly">Weekly</QuasarSelectItem>
-                                    </QuasarSelect>
-                                </div>
-                                @if (_settings.World.Frequency != BackupFrequency.Hourly)
-                                {
-                                    <div class="quasar-col-12 quasar-col-sm-6 quasar-col-md-3">
-                                        <QuasarTimeField Label="Time of day" @bind-Value="_worldTimeOfDay" Disabled="@(!_settings.World.Enabled)" />
-                                    </div>
-                                }
-                                @if (_settings.World.Frequency == BackupFrequency.Weekly)
-                                {
-                                    <div class="quasar-col-12 quasar-col-sm-6 quasar-col-md-3">
-                                        <QuasarSelect T="DayOfWeek" @bind-Value="_settings.World.DayOfWeek" Label="Day of week" Disabled="!_settings.World.Enabled">
-                                            @foreach (var day in Enum.GetValues<DayOfWeek>())
-                                            {
-                                                <QuasarSelectItem T="DayOfWeek" Value="day">@day</QuasarSelectItem>
-                                            }
-                                        </QuasarSelect>
-                                    </div>
-                                }
-                                <div class="quasar-col-12 quasar-col-sm-6 quasar-col-md-3">
-                                    <QuasarNumberField T="int"
-                                                     Min="@(System.FormattableString.Invariant($"{QuasarBackupSettings.MinRetentionCount}"))"
-                                                     Max="@(System.FormattableString.Invariant($"{QuasarBackupSettings.MaxRetentionCount}"))" @bind-Value="_settings.World.RetentionCount" Label="Keep last N per server" Disabled="!_settings.World.Enabled" />
-                                </div>
-                            </div>
-                        </div>
-                    </QuasarDisclosure>
+                        </QuasarDisclosure>
+                    }
                 </div>
 
                 <div class="quasar-layout quasar-layout-row quasar-gap-2">
@@ -307,7 +218,7 @@ else
                     </QuasarButton>
                     <QuasarButton
                                StartIcon="@QuasarIcons.BackupTable" Tone="QuasarTone.Primary" OnClick="MakeBackupNowAsync" Disabled="_busy">
-                        Run enabled rules now
+                        @(EditingDefaults ? "Run all enabled rules now" : "Run saved rules for this server")
                     </QuasarButton>
                 </div>
             </div>
@@ -412,12 +323,23 @@ else
 
     private InputFile? _uploadInput;
     private int _uploadKey;
-    private const long MaxUploadBytes = 10L * 1024 * 1024 * 1024;
+    private const long MaxUploadBytes = BrowserZipFileStream.MaxUploadBytes;
 
     private QuasarBackupSettings _settings = new();
-    private TimeSpan? _configurationTimeOfDay;
-    private TimeSpan? _serverTimeOfDay;
-    private TimeSpan? _worldTimeOfDay;
+    private string _scheduleServer = "";
+    private bool EditingDefaults => string.IsNullOrEmpty(_scheduleServer);
+    private bool HasCustomRules => _settings.ServerOverrides.ContainsKey(_scheduleServer);
+    private QuasarBackupRuleSettings ServerRule => _settings.GetRule(QuasarBackupKind.Server, _scheduleServer);
+    private QuasarBackupRuleSettings WorldRule => _settings.GetRule(QuasarBackupKind.World, _scheduleServer);
+
+    private void SetCustomRules(bool enabled)
+    {
+        if (enabled)
+            _settings.ServerOverrides[_scheduleServer] = new() { Server = _settings.Server.Clone(), World = _settings.World.Clone() };
+        else
+            _settings.ServerOverrides.Remove(_scheduleServer);
+    }
+
     private IReadOnlyList<QuasarBackupFileInfo> _backups = [];
     private IReadOnlyList<BackupServer> _servers = [];
     private BackupDashboard? _snapshot;
@@ -464,10 +386,7 @@ else
             if (generation != _loadGeneration || _lifetime.IsCancellationRequested) return;
             if (_snapshot is null)
             {
-                _settings = next.Settings;
-                _configurationTimeOfDay = _settings.Configuration.TimeOfDay.ToTimeSpan();
-                _serverTimeOfDay = _settings.Server.TimeOfDay.ToTimeSpan();
-                _worldTimeOfDay = _settings.World.TimeOfDay.ToTimeSpan();
+                _settings = next.Settings.Clone();
             }
             else foreach (var job in next.Jobs.Where(job => !_recentJobs.Contains(job.Id)))
                 Toasts.Add(job.Message, job.Success ? QuasarSeverity.Success : QuasarSeverity.Error);
@@ -503,16 +422,6 @@ else
 
     private async Task SaveSettingsAsync()
     {
-        _settings.Configuration.TimeOfDay = _configurationTimeOfDay is { } configurationTime
-            ? TimeOnly.FromTimeSpan(configurationTime)
-            : new TimeOnly(3, 0);
-        _settings.Server.TimeOfDay = _serverTimeOfDay is { } serverTime
-            ? TimeOnly.FromTimeSpan(serverTime)
-            : new TimeOnly(3, 0);
-        _settings.World.TimeOfDay = _worldTimeOfDay is { } worldTime
-            ? TimeOnly.FromTimeSpan(worldTime)
-            : new TimeOnly(3, 0);
-
         _busy = true;
         try
         {
@@ -533,7 +442,7 @@ else
     {
         try
         {
-            await Sdk.RequestAsync<Guid>("backup.schedule.run");
+            await Sdk.RequestAsync<Guid>("backup.schedule.run", new { uniqueName = EditingDefaults ? null : _scheduleServer });
             Toasts.Add("Enabled backup rules queued.", QuasarSeverity.Info);
         }
         catch (Exception exception)
@@ -660,6 +569,7 @@ else
     {
         if (_busy || _uploadInput?.Element is not { } input) return;
         var file = selection.File;
+        var submitted = false;
         _busy = true;
         try
         {
@@ -668,14 +578,24 @@ else
                 Toasts.Add("The backup exceeds the 10 GiB upload limit.", QuasarSeverity.Error);
                 return;
             }
-            if (!await ConfirmRestoreAsync()) return;
+            var backup = await BackupUpload.InspectAsync(JS, input, file.Name, file.Size, file.LastModified, _lifetime.Token);
+            if (IsBackupRestoreBlocked(backup))
+            {
+                Toasts.Add("Stop the server before restoring.", QuasarSeverity.Warning);
+                return;
+            }
+            var (confirmed, choice) = await ConfirmRestoreAsync(backup);
+            if (!confirmed) return;
+            submitted = true;
             _lastReport = await JS.InvokeAsync<QuasarRestoreReport>("quasarSdk.uploadFile", CancellationToken.None,
-                "quasar.core", "backup.restore.upload", input, file.Name, file.Size);
+                "quasar.core", "backup.restore.upload", input, file.Name, file.Size, new { choice });
             await ReportRestoreAsync();
         }
         catch (Exception exception)
         {
-            Toasts.Add($"The restore outcome could not be confirmed. Check the server state before trying again. {exception.Message}", QuasarSeverity.Error);
+            Toasts.Add(submitted
+                ? $"The restore outcome could not be confirmed. Check the server state before trying again. {exception.Message}"
+                : $"Restore did not start. {exception.Message}", QuasarSeverity.Error);
         }
         finally
         {
@@ -694,13 +614,13 @@ else
             return;
         }
 
-        if (!await ConfirmRestoreAsync(backup))
-            return;
+        var (confirmed, choice) = await ConfirmRestoreAsync(backup);
+        if (!confirmed) return;
 
         _busy = true;
         try
         {
-            _lastReport = await Sdk.RequestAsync<QuasarRestoreReport>("backup.stored.restore", new { backup.Name });
+            _lastReport = await Sdk.RequestAsync<QuasarRestoreReport>("backup.stored.restore", new { backup.Name, choice });
             await ReportRestoreAsync();
         }
         catch (Exception exception)
@@ -735,22 +655,22 @@ else
         }
     }
 
-    private async Task<bool> ConfirmRestoreAsync()
+    private async Task<(bool Confirmed, ServerRestoreChoice? Choice)> ConfirmRestoreAsync(QuasarBackupFileInfo backup)
     {
-        var confirmed = await DialogService.ShowMessageBoxAsync(
-            "Restore backup?",
-            "This restores the selected ZIP according to its backup type. Configuration backups merge by ID; server backups restore server definition plus non-cache app data; world backups restore save files. Restored server definitions come back stopped. Continue?",
-            yesText: "Restore",
-            cancelText: "Cancel");
-        return confirmed == true;
-    }
+        if (backup.Kind == QuasarBackupKind.Server)
+        {
+            var dialog = await DialogService.ShowAsync<ServerRestoreDialog>("Restore server backup?",
+                new QuasarDialogParameters
+                {
+                    [nameof(ServerRestoreDialog.Backup)] = backup,
+                    [nameof(ServerRestoreDialog.Backups)] = _backups,
+                },
+                new QuasarDialogOptions { CloseOnEscapeKey = true, MaxWidth = QuasarDialogWidth.Medium, FullWidth = true });
+            return await dialog.Result is { Canceled: false, Data: ServerRestoreChoice choice } ? (true, choice) : (false, null);
+        }
 
-    private async Task<bool> ConfirmRestoreAsync(QuasarBackupFileInfo backup)
-    {
         var message = backup.Kind switch
         {
-            QuasarBackupKind.Server =>
-                $"This restores the server definition plus non-cache Dedicated Server and Magnetar app data for '{backup.ServerDisplayName ?? backup.ServerUniqueName ?? backup.Name}'. The server will be restored stopped. Continue?",
             QuasarBackupKind.World =>
                 $"This overwrites world save files for '{backup.ServerDisplayName ?? backup.ServerUniqueName ?? backup.Name}' but keeps existing server and world config. Continue?",
             _ =>
@@ -762,7 +682,7 @@ else
             message,
             yesText: "Restore",
             cancelText: "Cancel");
-        return confirmed == true;
+        return (confirmed == true, null);
     }
 
     private async Task ReportRestoreAsync()
@@ -790,7 +710,9 @@ else
 
     private static string FormatBackupType(QuasarBackupFileInfo backup)
     {
-        var kind = FormatBackupKind(backup.Kind);
+        var kind = backup.Kind == QuasarBackupKind.Server
+            ? backup.HasWorld ? "Server + world" : "Server only"
+            : FormatBackupKind(backup.Kind);
         return backup.Automatic ? $"{kind} (auto)" : kind;
     }
 

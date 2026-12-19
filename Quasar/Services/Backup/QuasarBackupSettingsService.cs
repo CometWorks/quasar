@@ -22,6 +22,7 @@ public sealed class QuasarBackupSettingsService : IDisposable
     };
 
     private readonly object _sync = new();
+    private readonly SemaphoreSlim _scheduleGate = new(1, 1);
     private readonly SemaphoreSlim _appSettingsGate = new(1, 1);
     private readonly ILogger<QuasarBackupSettingsService> _logger;
     private readonly WebServiceOptions _options;
@@ -55,33 +56,42 @@ public sealed class QuasarBackupSettingsService : IDisposable
 
     public async Task SaveAsync(QuasarBackupSettings settings, CancellationToken cancellationToken = default)
     {
-        // Preserve the scheduler's own LastBackupUtc bookkeeping across UI saves.
         var normalized = QuasarBackupSettings.Normalize(settings);
-        lock (_sync)
+        await _scheduleGate.WaitAsync(cancellationToken);
+        try
         {
-            normalized.Configuration.LastBackupUtc ??= _settings.Configuration.LastBackupUtc;
-            normalized.Server.LastBackupUtc ??= _settings.Server.LastBackupUtc;
-            normalized.World.LastBackupUtc ??= _settings.World.LastBackupUtc;
+            // A draft may have been open for hours. Only the scheduler owns the clocks.
+            var current = GetSettings();
+            normalized.Configuration.LastBackupUtc = current.Configuration.LastBackupUtc;
+            normalized.Server.LastBackupUtc = current.Server.LastBackupUtc;
+            normalized.World.LastBackupUtc = current.World.LastBackupUtc;
+            foreach (var (name, rules) in normalized.ServerOverrides)
+            {
+                var old = current.ServerOverrides.GetValueOrDefault(name);
+                rules.Server.LastBackupUtc = old?.Server.LastBackupUtc;
+                rules.World.LastBackupUtc = old?.World.LastBackupUtc;
+            }
+            await PersistAsync(normalized, cancellationToken);
         }
-
-        await PersistAsync(normalized, cancellationToken);
+        finally { _scheduleGate.Release(); }
         Changed?.Invoke();
     }
 
-    /// <summary>Records the timestamp of the most recent automatic backup.</summary>
-    public async Task UpdateLastBackupAsync(
-        QuasarBackupKind kind,
-        DateTimeOffset timestamp,
-        CancellationToken cancellationToken = default)
+    internal async Task RecordRunsAsync(
+        IEnumerable<(QuasarBackupKind Kind, string? Override)> completed,
+        DateTimeOffset timestamp, CancellationToken cancellationToken)
     {
-        QuasarBackupSettings updated;
-        lock (_sync)
+        await _scheduleGate.WaitAsync(cancellationToken);
+        try
         {
-            updated = _settings.Clone();
-            updated.GetRule(kind).LastBackupUtc = timestamp;
+            var updated = GetSettings();
+            // The operator may have removed this override while the ZIP was being written.
+            foreach (var (kind, server) in completed)
+                if (server is null || updated.ServerOverrides.ContainsKey(server))
+                    updated.GetRule(kind, server).LastBackupUtc = timestamp;
+            await PersistAsync(updated, cancellationToken);
         }
-
-        await PersistAsync(QuasarBackupSettings.Normalize(updated), cancellationToken);
+        finally { _scheduleGate.Release(); }
     }
 
     public QuasarBackupDirectorySettings GetBackupDirectorySettings()

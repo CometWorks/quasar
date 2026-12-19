@@ -563,8 +563,12 @@ environment variables can contain secrets.
 Stored Quasar, server, and world backups are written to `Quasar:BackupDirectory`.
 Change it from **Backup → Stored backups**, or edit `appsettings.json` directly.
 Quasar config backups contain Quasar-managed configuration/catalog files only;
-server backups contain one server definition plus non-cache Dedicated Server and
-Magnetar app data; world backups contain world save files. Restored server
+server backups include the selected world, server definition and non-cache
+Dedicated Server and Magnetar app data. World-only backups contain the save
+without its configuration. In **Automatic backups**, select a server to
+override both schedules and retention counts. Quasar stores these overrides
+by unique name in `serverOverrides` in `backup-settings.json`. The top-level
+`server` and `world` rules remain the defaults. See the [restore choices](../skills/quasar-book/Backups.md#choosing-a-world-during-server-restore). Restored server
 definitions are written with `Off` goal state so they do not auto-start before
 matching world files are restored.
 Leave it empty to use the default `Backups` folder under the Quasar data

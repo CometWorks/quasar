@@ -435,13 +435,7 @@ public sealed class WorldBackupTests : IDisposable
     {
         await CreateWorld(running: state != DedicatedServerProcessState.Stopped);
         SetProcessState(state);
-        await using var context = new QuasarBunitContext();
-        context.Services.AddQuasarUi();
-        context.AddAuthorization().SetAuthorized("admin");
-        context.JSInterop.Mode = JSRuntimeMode.Loose;
-        context.Services.AddSingleton(servers).AddSingleton(supervisor).AddSingleton(queue)
-            .AddSingleton(backups).AddSingleton(settings).AddSingleton(options).AddDirectCoreOperations();
-        context.Services.AddSingleton(provider => new Quasar.Client.DashboardSdk(new DashboardTestTransport(provider)));
+        await using var context = Dashboard();
         var provider = context.Render<QuasarDialogHost>();
         var page = context.Render<Quasar.Client.Administration.Backups>();
         var action = page.Find("button[aria-label='Back up world']").ClickAsync();
@@ -461,6 +455,250 @@ public sealed class WorldBackupTests : IDisposable
             Assert.Equal(expected.Value, arguments[0]!.GetType().GetProperty("WorldAction")!.GetValue(arguments[0]));
         Assert.Empty(provider.FindAll("dialog"));
         Assert.False(commands.Reader.TryRead(out _));
+    }
+
+    [Fact]
+    public async Task ConversionCanBackUpOnlyWithItsOwnStoppedServerReservation()
+    {
+        await CreateWorld();
+        Assert.True(operations.TryBeginRestore("other", out var unrelated));
+        using (unrelated)
+            await Assert.ThrowsAsync<InvalidOperationException>(() => backups.WriteConversionBackupsAsync("test", unrelated, default));
+        Assert.True(operations.TryBeginRestore("test", out var reservation));
+        using (reservation)
+        {
+            await backups.WriteConversionBackupsAsync("test", reservation, default);
+            Assert.True(operations.IsRestoreInProgress("test"));
+            Assert.Equal(2, backups.ListBackups().Count);
+            Assert.All(backups.ListBackups(), file => Assert.True(file.HasWorld));
+        }
+    }
+
+    [Fact]
+    public async Task ServerArchiveIncludesCurrentSaveAndOffersItOnUpload()
+    {
+        var world = await CreateWorld();
+        await WriteSnapshot(world, "old", "stale");
+        Directory.CreateDirectory(Path.Combine(world, ".new"));
+        await File.WriteAllTextAsync(Path.Combine(world, ".new", "Sandbox.sbc"), "partial");
+        await File.WriteAllTextAsync(Path.Combine(world, "Sandbox_config.sbc"), "world config");
+        await File.WriteAllTextAsync(Path.Combine(world, "SANDBOX_0_0_0_.sbs"), "sector");
+        await File.WriteAllTextAsync(Path.Combine(world, "Planet.vx2"), "voxel");
+        var path = await backups.WriteServerBackupFileAsync("test", DateTimeOffset.UtcNow);
+        using var zip = ZipFile.OpenRead(path);
+        Assert.NotNull(zip.GetEntry("world/Sandbox_config.sbc"));
+        Assert.NotNull(zip.GetEntry("world/SANDBOX_0_0_0_.sbs"));
+        Assert.NotNull(zip.GetEntry("world/Planet.vx2"));
+        Assert.DoesNotContain(zip.Entries, x => x.FullName.StartsWith("dedicated-server/Saves/")
+            || x.FullName.StartsWith("world/.new/") || x.FullName.StartsWith("world/Backup/"));
+        using var reader = new StreamReader(zip.GetEntry("world/Sandbox.sbc")!.Open());
+        Assert.Equal("latest save", await reader.ReadToEndAsync());
+        var info = Assert.Single(backups.ListBackups());
+        Assert.True(info.HasWorld);
+        Assert.NotNull(info.WorldSavedAtUtc);
+        var bytes = await File.ReadAllBytesAsync(path);
+        var directory = BitConverter.ToUInt32(bytes, bytes.Length - 6);
+        using var upload = new BrowserZipFileStream(bytes.Length, directory, async (offset, length, _) =>
+        {
+            await Task.Yield();
+            return new MemoryStream(bytes, (int)offset, (int)length, writable: false);
+        }, default);
+        var preview = await Quasar.Client.Administration.BackupUpload.InspectArchiveAsync(upload, info.Name, default, default);
+        Assert.Equal(info, preview);
+    }
+
+    [Fact]
+    public async Task PartialGameSnapshotCannotProduceASuccessfulServerBackup()
+    {
+        var world = await CreateWorld(running: true);
+        await File.WriteAllTextAsync(Path.Combine(world, "SANDBOX_0_0_0_.sbs"), "sector");
+        await WriteSnapshot(world, "partial", "checkpoint");
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => backups.WriteServerBackupFileAsync("test", DateTimeOffset.Now));
+        Assert.Contains("incomplete", error.Message);
+        Assert.Empty(backups.ListBackups());
+        Assert.False(operations.IsFileOperationInProgress("test"));
+    }
+
+    [Fact]
+    public async Task ActiveServerBackupRequiresSnapshotAndHoldsReservation()
+    {
+        var world = await CreateWorld(running: true);
+        await Assert.ThrowsAsync<LiveWorldBackupRefusedException>(() => backups.WriteServerBackupFileAsync("test", DateTimeOffset.Now));
+        Assert.Empty(backups.ListBackups());
+        await WriteSnapshot(world, "latest", "game snapshot");
+        Assert.True(operations.TryBeginRestore("test", out var reservation));
+        using (reservation)
+            await Assert.ThrowsAsync<InvalidOperationException>(() => backups.WriteServerBackupFileAsync("test", DateTimeOffset.Now));
+        var path = await backups.WriteServerBackupFileAsync("test", DateTimeOffset.Now);
+        using var zip = ZipFile.OpenRead(path);
+        using var reader = new StreamReader(zip.GetEntry("world/Sandbox.sbc")!.Open());
+        Assert.Equal("game snapshot", await reader.ReadToEndAsync());
+    }
+
+    [Theory]
+    [InlineData(ServerRestoreWorld.Keep, "live", "live config")]
+    [InlineData(ServerRestoreWorld.Included, "latest save", "included config")]
+    [InlineData(ServerRestoreWorld.Stored, "alternate", "live config")]
+    public async Task ServerRestoreWritesOnlyChosenWorld(ServerRestoreWorld mode, string expected, string expectedConfig)
+    {
+        var world = await CreateWorld();
+        var save = Path.Combine(world, "Sandbox.sbc");
+        var config = Path.Combine(world, "Sandbox_config.sbc");
+        var app = Path.Combine(world, "..", "..", "settings.txt");
+        await File.WriteAllTextAsync(config, "included config");
+        await File.WriteAllTextAsync(app, "archived");
+        var server = Path.GetFileName(await backups.WriteServerBackupFileAsync("test", DateTimeOffset.Now));
+        await File.WriteAllTextAsync(save, "alternate");
+        var alternate = Path.GetFileName(await backups.WriteWorldBackupFileAsync("test", DateTimeOffset.Now));
+        await File.WriteAllTextAsync(save, "live");
+        await File.WriteAllTextAsync(config, "live config");
+        await File.WriteAllTextAsync(app, "changed");
+        var report = await backups.RestoreFromFileAsync(server, choice: new(mode, mode == ServerRestoreWorld.Stored ? alternate : null));
+        Assert.True(report.Success, report.Message);
+        Assert.Equal("archived", await File.ReadAllTextAsync(app));
+        Assert.Equal(expected, await File.ReadAllTextAsync(save));
+        Assert.Equal(expectedConfig, await File.ReadAllTextAsync(config));
+        Assert.False(File.Exists(ServerRestoreMarker.GetPath("test")));
+    }
+
+    [Fact]
+    public async Task LegacyBackupCanKeepWorldAndInvalidPairingNeverWritesServerFiles()
+    {
+        var world = await CreateWorld();
+        var app = Path.Combine(world, "..", "..", "settings.txt");
+        await File.WriteAllTextAsync(app, "original");
+        var path = await backups.WriteServerBackupFileAsync("test", DateTimeOffset.Now);
+        using (var zip = ZipFile.Open(path, ZipArchiveMode.Update))
+            zip.GetEntry("world/Sandbox.sbc")!.Delete();
+        var legacy = Assert.Single(backups.ListBackups());
+        Assert.False(legacy.HasWorld);
+        await File.WriteAllTextAsync(app, "changed");
+        await CreateOtherServer();
+        var other = Path.GetFileName(await backups.WriteWorldBackupFileAsync("other", DateTimeOffset.Now));
+        foreach (var choice in new ServerRestoreChoice[] { new(ServerRestoreWorld.Included),
+            new(ServerRestoreWorld.Stored, other), new(ServerRestoreWorld.Stored, "../missing.zip") })
+        {
+            Assert.False((await backups.RestoreFromFileAsync(legacy.Name, choice: choice)).Success);
+            Assert.Equal("changed", await File.ReadAllTextAsync(app));
+            Assert.False(File.Exists(ServerRestoreMarker.GetPath("test")));
+        }
+        Assert.True((await backups.RestoreFromFileAsync(legacy.Name)).Success);
+        Assert.Equal("original", await File.ReadAllTextAsync(app));
+    }
+
+    private async Task CreateOtherServer()
+    {
+        await servers.UpsertAsync(new DedicatedServerDefinition { UniqueName = "other", DisplayName = "Other", WorldSaveName = "World" });
+        var world = servers.GetServer("other")!.GetWorldSavePath();
+        Directory.CreateDirectory(world);
+        await File.WriteAllTextAsync(Path.Combine(world, "Sandbox.sbc"), "other save");
+    }
+
+    [Fact]
+    public async Task OverridesKeepSeparateClocksRetentionAndManualScope()
+    {
+        await CreateWorld();
+        await CreateOtherServer();
+        var draft = settings.GetSettings();
+        draft.World.Enabled = true;
+        draft.ServerOverrides["TEST"] = new() { Server = new() { Enabled = true, RetentionCount = 1 } };
+        await settings.SaveAsync(draft);
+        await queue.RunDueBackupAsync(default);
+        var first = backups.ListBackups();
+        Assert.Equal(2, first.Count);
+        Assert.Contains(first, b => b.ServerUniqueName == "test" && b.Kind == QuasarBackupKind.Server && b.HasWorld);
+        Assert.Contains(first, b => b.ServerUniqueName == "other" && b.Kind == QuasarBackupKind.World);
+        await settings.SaveAsync(draft);
+        await queue.RunDueBackupAsync(default);
+        Assert.Equal(first, backups.ListBackups());
+        Assert.Equal(1, await queue.RunEnabledBackupsNowAsync(server: "test"));
+        var latest = backups.ListBackups();
+        Assert.Equal(2, latest.Count);
+        Assert.Contains(first.Single(x => x.ServerUniqueName == "other"), latest);
+        using var reloaded = new QuasarBackupSettingsService(NullLogger<QuasarBackupSettingsService>.Instance, options);
+        var saved = reloaded.GetSettings();
+        Assert.NotNull(saved.ServerOverrides["test"].Server.LastBackupUtc);
+        Assert.Null(saved.Server.LastBackupUtc);
+        Assert.NotNull(saved.World.LastBackupUtc);
+        Assert.Null(saved.ServerOverrides["test"].World.LastBackupUtc);
+    }
+
+    private QuasarBunitContext Dashboard()
+    {
+        var context = new QuasarBunitContext();
+        context.AddAuthorization().SetAuthorized("admin");
+        context.JSInterop.Mode = JSRuntimeMode.Loose;
+        context.Services.AddSingleton(servers).AddSingleton(supervisor).AddSingleton(queue)
+            .AddSingleton(backups).AddSingleton(settings).AddSingleton(options).AddDirectCoreOperations();
+        context.Services.AddSingleton(provider => new Quasar.Client.DashboardSdk(new DashboardTestTransport(provider)));
+        return context;
+    }
+
+    [Fact]
+    public async Task SelectingServersPreservesScheduleDrafts()
+    {
+        await CreateWorld();
+        await CreateOtherServer();
+        await using var context = Dashboard();
+        var page = context.Render<Quasar.Client.Administration.Backups>();
+        async Task Select(string name)
+        {
+            var picker = page.Find("select");
+            var option = picker.QuerySelectorAll("option").Single(option => option.TextContent.Contains($"({name})"));
+            await picker.ChangeAsync(option.GetAttribute("value")!);
+        }
+        await Select("test");
+        await page.Find("input[role=switch]").ChangeAsync(true);
+        await page.FindAll("input[role=switch]")[1].ChangeAsync(true);
+        await page.Find("input[type=time]").ChangeAsync("15:42");
+        await Select("other");
+        Assert.Single(page.FindAll("input[role=switch]"));
+        await Select("test");
+        Assert.Equal("15:42", page.Find("input[type=time]").GetAttribute("value"));
+        await page.FindAll("button").Single(button => button.TextContent.Trim() == "Save rules").ClickAsync();
+        var saved = settings.GetSettings();
+        Assert.True(saved.ServerOverrides["test"].Server.Enabled);
+        Assert.Equal(new TimeOnly(15, 42), saved.ServerOverrides["test"].Server.TimeOfDay);
+        Assert.False(saved.GetRule(QuasarBackupKind.Server, "other").Enabled);
+        Assert.False(saved.Server.Enabled);
+    }
+
+    [Theory]
+    [InlineData("Latest backed-up world", "newer")]
+    [InlineData("Choose a world save point", "older")]
+    [InlineData("Leave current world as is", "live")]
+    [InlineData("World included", "latest save")]
+    public async Task ServerRestoreDialogUsesOnlyChosenSameServerSave(string selection, string expected)
+    {
+        var world = await CreateWorld();
+        var save = Path.Combine(world, "Sandbox.sbc");
+        await File.WriteAllTextAsync(save, "older");
+        File.SetLastWriteTimeUtc(save, DateTime.UtcNow.AddMinutes(-10));
+        var older = Path.GetFileName(await backups.WriteServerBackupFileAsync("test", DateTimeOffset.Now.AddMinutes(-10)));
+        await File.WriteAllTextAsync(save, "latest save");
+        File.SetLastWriteTimeUtc(save, DateTime.UtcNow.AddMinutes(-5));
+        await backups.WriteServerBackupFileAsync("test", DateTimeOffset.Now.AddMinutes(-5));
+        await File.WriteAllTextAsync(save, "newer");
+        await backups.WriteWorldBackupFileAsync("test", DateTimeOffset.Now);
+        await File.WriteAllTextAsync(save, "live");
+        await CreateOtherServer();
+        await backups.WriteWorldBackupFileAsync("other", DateTimeOffset.Now.AddMinutes(2));
+        await using var context = Dashboard();
+        var dialogs = context.Render<QuasarDialogHost>();
+        var page = context.Render<Quasar.Client.Administration.Backups>();
+        var action = page.Find("button[aria-label='Restore latest server backup']:not([disabled])").ClickAsync();
+        await dialogs.WaitForAssertionAsync(() => Assert.Contains("Leave current world as is", dialogs.Markup));
+        var option = dialogs.FindAll("option").Single(option => option.TextContent.Contains(selection));
+        await dialogs.Find("select").ChangeAsync(option.GetAttribute("value")!);
+        if (selection.StartsWith("Choose"))
+        {
+            var point = dialogs.FindAll("option").Single(item => item.TextContent.Contains(older));
+            await dialogs.FindAll("select")[1].ChangeAsync(point.GetAttribute("value")!);
+        }
+        Assert.DoesNotContain("quasar-world-other-", dialogs.Markup);
+        await dialogs.FindAll("button").Single(button => button.TextContent.Trim() == "Restore server").ClickAsync();
+        await action.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(expected, await File.ReadAllTextAsync(save));
     }
 
     public void Dispose()

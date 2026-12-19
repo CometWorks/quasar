@@ -1,0 +1,85 @@
+@inject ViewerTimeZone ViewerTime
+
+<QuasarDialogFrame ShowClose="true">
+    <TitleContent><h2>Restore server backup?</h2></TitleContent>
+    <ChildContent>
+        <div class="quasar-layout quasar-gap-3">
+            <p>Restore settings and app data for <strong>@(Backup.ServerDisplayName ?? Backup.ServerUniqueName)</strong>
+                from <code>@Backup.Name</code>. The server will stay stopped.</p>
+            @if (!Backup.HasWorld)
+            {
+                <QuasarInlineNotice Severity="QuasarSeverity.Info">This server backup contains no world save.</QuasarInlineNotice>
+            }
+            <QuasarSelect T="string" Label="World to restore" @bind-Value="_selection">
+                <QuasarSelectItem T="string" Value="@("keep")">Leave current world as is</QuasarSelectItem>
+                @if (Backup.HasWorld)
+                {
+                    <QuasarSelectItem T="string" Value="@("included")">World included in this backup · @Time(Backup)</QuasarSelectItem>
+                }
+                @if (_points.Length > 0)
+                {
+                    <QuasarSelectItem T="string" Value="@("latest")">Latest backed-up world · @Time(_points[0])</QuasarSelectItem>
+                    <QuasarSelectItem T="string" Value="@("other")">Choose a world save point</QuasarSelectItem>
+                }
+            </QuasarSelect>
+            @if (_selection == "other")
+            {
+                <QuasarSelect T="int" Label="World save point" @bind-Value="_index">
+                    @for (var i = 0; i < _points.Length; i++)
+                    {
+                        var point = _points[i];
+                        <QuasarSelectItem T="int" Value="i">@Time(point) · @(point == Backup ? "Included" : point.Name)</QuasarSelectItem>
+                    }
+                </QuasarSelect>
+            }
+            @if (Selected is { } source)
+            {
+                <QuasarInlineNotice Severity="QuasarSeverity.Warning">
+                    This overwrites the current world with the save from <strong>@source.Name</strong>.
+                    Back up the current world first if you need to keep it.
+                </QuasarInlineNotice>
+            }
+        </div>
+    </ChildContent>
+    <Actions>
+        <QuasarButton Variant="QuasarVariant.Text" OnClick="@(() => Dialog.Cancel())">Cancel</QuasarButton>
+        <QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary" OnClick="Restore">Restore server</QuasarButton>
+    </Actions>
+</QuasarDialogFrame>
+
+@code {
+    [CascadingParameter] private IQuasarDialogInstance Dialog { get; set; } = default!;
+    [Parameter, EditorRequired] public QuasarBackupFileInfo Backup { get; set; } = default!;
+    [Parameter, EditorRequired] public IReadOnlyList<QuasarBackupFileInfo> Backups { get; set; } = [];
+
+    private QuasarBackupFileInfo[] _points = [];
+    private string _selection = "keep";
+    private int _index;
+    private string Time(QuasarBackupFileInfo point) => ViewerTime.Format(point.WorldSavedAtUtc ?? point.CreatedAtUtc);
+
+    protected override void OnInitialized()
+    {
+        _points = Backups.Prepend(Backup).Distinct()
+            .Where(item => item.HasWorld && item.Kind is QuasarBackupKind.World or QuasarBackupKind.Server
+                && string.Equals(item.ServerUniqueName, Backup.ServerUniqueName, StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(item => item.WorldSavedAtUtc ?? item.CreatedAtUtc)
+            .ThenByDescending(item => item.CreatedAtUtc)
+            .ToArray();
+    }
+
+    private QuasarBackupFileInfo? Selected => _selection switch
+    {
+        "included" => Backup,
+        "latest" => _points[0],
+        "other" => _points[_index],
+        _ => null,
+    };
+
+    private void Restore()
+    {
+        var choice = Selected is not { } point ? new ServerRestoreChoice(ServerRestoreWorld.Keep)
+            : point == Backup ? new ServerRestoreChoice(ServerRestoreWorld.Included)
+            : new ServerRestoreChoice(ServerRestoreWorld.Stored, point.Name);
+        Dialog.Close(QuasarDialogResult.Ok(choice));
+    }
+}
