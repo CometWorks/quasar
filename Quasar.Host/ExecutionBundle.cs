@@ -287,7 +287,7 @@ internal sealed record ExecutionBundle(string Root, BundleManifest Manifest, IRe
         LogStep(clusterId, "data seed", seeding);
     }
 
-    private string? ConfigRoot { get; init; }
+    internal string? ConfigRoot { get; private init; }
     private static void ValidateRelative(string path)
     {
         if (Path.IsPathRooted(path) || path.Contains('\\') || path.Split('/').Any(part => part is "" or "." or ".."))

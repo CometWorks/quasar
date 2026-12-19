@@ -342,6 +342,8 @@ Every node (regular nodes, the World Authority, spares and replacements) runs th
 
 A cluster has one plugin configuration for all its nodes, like a single server. The [Plugins page](Plugins.md#plugin-configuration) lists each deployed cluster once, as "<name> (cluster)", next to the standalone servers; nodes are not listed one by one. **Settings** on the cluster page links to it. Selecting the cluster shows the normal plugin settings editor for each plugin in the saved preparation. **Save and stage update** prepares a new deployment for all nodes; it does not change running nodes. Apply it from **Maintenance → Pending update → Apply pending update** (full downtime). Editing needs the `ClusterManage` permission; without it the page says "Cluster plugin configuration requires cluster management access because it may contain credentials." If a cluster has no editors, the page says "No editable plugin configurations are available in the saved preparation. Complete guided setup or prepare an imported deployment first."
 
+Every staging ends with a check on each Host: for each node, the Host loads the staged settings of every plugin the way that node will, in a process with the node's own environment, and compares them with what Quasar recorded. A node does the same check when it starts serving and closes if anything differs. So a plugin whose default depends on the node, for example on `CLUSTER_NODE_ID`, would close every node after the stop. The check fails the staging instead, before anything stops, with "Plugin configs fail the nodes' canonical config check, so every node would close at Serving." followed by the nodes, the config type and each differing field, for example `/defaults/havokThreadCount: canonical 6, plugin 2`. Nodes with the same differences share one entry. The running cluster and its staged changes stay as they were. Update the plugin to a build whose defaults don't depend on the node, then stage again.
+
 New clusters start with each plugin's SDK default values. A converted server keeps the plugin settings the Agent recorded before you stopped it.
 
 The same staging without the web UI is `POST /api/v1/clusters/{name}/plugin-configuration-preparation` with `{"pluginId":"...","configType":"...","values":{...}}` (needs cluster manage and configuration editing). `values` replaces all values of that configuration, so read the others from the saved preparation first. An unknown plugin or configuration type returns 409 `plugin_configuration_preparation_conflict`. A cluster that has not run since guided setup can get its values before its first start: its update takes no backup, because there is no world yet, and starts the cluster.
@@ -651,6 +653,7 @@ collisions, limits and the required Magnetar version.
 - `Quasar.Client/Components/PlayersView.razor`
 - `Quasar.Host.Contract/HostContract.cs`
 - `Quasar.Host/GatewayActualizer.cs`
+- `Quasar.Host/CanonicalConfigCheck.cs`
 - `Docs/ClusterTerminology.md`
 - `Docs/ClusterConversion.md`
 - `Docs/ClusterPlugins.md`

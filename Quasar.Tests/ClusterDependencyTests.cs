@@ -182,6 +182,50 @@ public sealed class ClusterDependencyTests
         finally { Environment.SetEnvironmentVariable(credential, null); }
     }
 
+    // SE-2872: a Host whose nodes would refuse the plugin configs at Serving fails the staging with the differing
+    // path, and the cluster keeps its active deployment and what it had staged.
+    [LinuxFact]
+    public async Task ACanonicalConfigCheckRefusalFailsTheStagingAndKeepsTheCluster()
+    {
+        using var fixture = await Fixture.CreateAsync();
+        var candidate = await fixture.Service.InspectAsync(fixture.Cluster, default);
+        await fixture.Service.StageAsync(fixture.Cluster, new(candidate.ManifestSha256, 1, null), default);
+        fixture.Cluster.DependencyManifestSha256 = candidate.ManifestSha256;
+        var inputs = await fixture.Service.GetDeploymentInputsAsync(fixture.Cluster, default);
+        string hash = ClusterDeploymentFiles.Hash(JsonSerializer.SerializeToUtf8Bytes(inputs, ClusterDeploymentFiles.JsonOptions));
+        string credential = "CANONICAL_CHECK_" + Guid.NewGuid().ToString("N");
+        Environment.SetEnvironmentVariable(credential, "token");
+        try
+        {
+            fixture.Cluster.ActiveDeployment = new("active", [], DateTimeOffset.UtcNow, fixture.Cluster.PackageSelection!.Version);
+            fixture.Cluster.Preparation = new(hash, """
+                {"clusterId":"demo","hosts":[{"id":"one"},{"id":"two"}],
+                "pluginConfigurations":{"plugin":{"configType":"Primary","configuration":{"values":{"limit":1}}}}}
+                """, "http://gateway.test", new[] { "one", "two" }.Select(id => new ClusterPreparationHost(
+                    id, "http://" + id, credential, credential, "/installation", "/world", "/configuration/original")).ToArray());
+            string directory = Path.Combine(fixture.Root, "clusters");
+            Directory.CreateDirectory(Path.Combine(directory, "demo"));
+            File.WriteAllText(Path.Combine(directory, "demo", "cluster.json"), JsonSerializer.Serialize(fixture.Cluster, ClusterDeploymentFiles.JsonOptions));
+            using var catalog = new ClusterCatalog(NullLogger<ClusterCatalog>.Instance, new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?> { ["Quasar:ClusterCatalogPath"] = directory }).Build());
+            string before = JsonSerializer.Serialize(catalog.GetCluster("demo"), ClusterDeploymentFiles.JsonOptions);
+            const string refusal = "Plugin configs fail the nodes' canonical config check, so every node would close at Serving."
+                + "\nnode-0, node-1:\n  FAIL ServerPlugin.Config.PerformanceConfig\n     /defaults/havokThreadCount: canonical 6, plugin 2";
+            using var handler = new ConfigurationPreparationHandler { Refusals = { ["two"] = refusal } };
+            using var http = new HttpClient(handler);
+            var hosts = new ClusterHostClient(http);
+            var deployments = new ClusterDeploymentService(catalog, hosts, new ClusterOperationStore(Path.Combine(fixture.Root, "operations")));
+            var preparation = new ClusterUpdatePreparationService(catalog, fixture.Service, hosts, deployments,
+                null!, null!, null!, null!, null!, NullLogger<ClusterUpdatePreparationService>.Instance);
+            var result = await preparation.StageChangesAsync("demo", new Dictionary<string, byte[]>(),
+                [("plugin", "Primary", "{\"limit\":9}")], "test", default);
+            Assert.Equal(ClusterOperationState.Failed, result.State);
+            Assert.Contains("/defaults/havokThreadCount: canonical 6, plugin 2", result.Error!.Message);
+            Assert.Equal(before, JsonSerializer.Serialize(catalog.GetCluster("demo"), ClusterDeploymentFiles.JsonOptions));
+        }
+        finally { Environment.SetEnvironmentVariable(credential, null); }
+    }
+
     [LinuxFact]
     public async Task SavingPluginConfigurationStagesEveryHostAndRetainsActiveRevision()
     {
@@ -521,6 +565,8 @@ public sealed class ClusterDependencyTests
     {
         private int inFlight;
         public List<string> Hosts { get; } = [];
+        /// <summary>What a Host answers a preparation with instead, as its Host command error.</summary>
+        public Dictionary<string, string> Refusals { get; } = [];
         /// <summary>The most Host preparations in flight at once.</summary>
         public int MostAtOnce { get; private set; }
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
@@ -533,6 +579,13 @@ public sealed class ClusterDependencyTests
             }
             await Task.Delay(200, token);
             lock (Hosts) inFlight--;
+            if (Refusals.TryGetValue(request.RequestUri.Host, out string? refusal))
+            {
+                var refused = new HttpResponseMessage(System.Net.HttpStatusCode.BadRequest) { Content = System.Net.Http.Json.JsonContent.Create(
+                    new Quasar.Host.Contract.V1.HostErrorEnvelope(1, DateTimeOffset.UtcNow, new("invalid_host_command", refusal))) };
+                refused.Headers.Add(Quasar.Host.Contract.V1.HostProtocol.HeaderName, "1");
+                return refused;
+            }
             var data = new Quasar.Host.Contract.V1.HostPreparedConfiguration(request.RequestUri.Host, "candidate", "/manifest.json", new string('c', 64));
             var response = new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = System.Net.Http.Json.JsonContent.Create(
                 new Quasar.Host.Contract.V1.HostEnvelope<Quasar.Host.Contract.V1.HostPreparedConfiguration>(1, DateTimeOffset.UtcNow, data)) };
