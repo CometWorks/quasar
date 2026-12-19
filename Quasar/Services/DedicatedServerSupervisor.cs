@@ -1483,6 +1483,7 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
         // /proc/<pid>/cmdline, so the token must never be added to the launch arguments.
         if (!string.IsNullOrWhiteSpace(launch.GitHubToken))
             process.StartInfo.Environment[PulsarGitHubTokenVariableName] = launch.GitHubToken;
+        ApplySteamLoginToken(process.StartInfo, launch.SteamLoginToken);
 
         // How the agent should behave when it loses contact with Quasar: keep the
         // server running and reconnect, and only save+stop after the configured
@@ -1667,9 +1668,20 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
     private static readonly HashSet<string> SecretEnvironmentVariableNames = new(StringComparer.OrdinalIgnoreCase)
     {
         PulsarGitHubTokenVariableName,
+        MagnetarSteamLoginToken.EnvironmentVariable,
         AgentSocketToken.EnvironmentVariable,
         "QUASAR_LAUNCHER_TOKEN",
     };
+
+    // The server's Steam game server login token, set only when one is configured. Like the GitHub token it goes
+    // through the environment, never the arguments; a value inherited from Quasar's own environment is dropped, so
+    // only the server it belongs to logs in with it.
+    internal static void ApplySteamLoginToken(ProcessStartInfo startInfo, string? token)
+    {
+        startInfo.Environment.Remove(MagnetarSteamLoginToken.EnvironmentVariable);
+        if (!string.IsNullOrWhiteSpace(token))
+            startInfo.Environment[MagnetarSteamLoginToken.EnvironmentVariable] = token;
+    }
 
     private void LogManagedServerLaunchEnvironment(DedicatedServerDefinition definition, ProcessStartInfo startInfo)
     {
@@ -1707,12 +1719,16 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
     // Quasar strips -github-token from user-supplied arguments, but the LEGACY-MAGNETAR-COMPAT
     // path still emits it for pre-2.3.3.0 builds, so it must stay redacted in this log. Keep
     // the redaction even after the compat code is removed, as a safety net.
+    // -loginToken is stripped from user arguments as well (DedicatedServerRuntimePreparer), and redacted here as a
+    // safety net.
     private static string RedactLaunchArguments(string arguments) =>
-        Regex.Replace(
-            arguments,
-            @"(?<!\S)(-github-token)(?!\S)(?:\s+(?:""(?:""""|\\.|[^""])*""|\S+))?",
-            $"$1 {RedactedValue}",
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        DedicatedServerRuntimePreparer.SteamLoginTokenOptionPattern.Replace(
+            Regex.Replace(
+                arguments,
+                @"(?<!\S)(-github-token)(?!\S)(?:\s+(?:""(?:""""|\\.|[^""])*""|\S+))?",
+                $"$1 {RedactedValue}",
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant),
+            "-loginToken " + RedactedValue);
 
     private void SetRuntimeMessage(string uniqueName, string message)
     {

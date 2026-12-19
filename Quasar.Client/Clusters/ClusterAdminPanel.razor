@@ -79,6 +79,11 @@
                                 <button class="quasar-button quasar-tone-primary quasar-button-fill" type="button" disabled="@(Busy || string.IsNullOrWhiteSpace(_displayName))" @onclick="SaveAdministrationAsync">Save cluster settings</button>
                             </div>
                         </details>
+                        <details class="quasar-details"><summary>Steam login</summary>
+                            <div class="quasar-py-2 cluster-form-section">
+                                <SteamLoginTokenSettings UniqueName="@Cluster.UniqueName" Cluster="true" Disabled="@Busy" />
+                            </div>
+                        </details>
                 }
                 <p>Plugin configuration for all nodes is on the <a href="@($"plugins?cluster={Uri.EscapeDataString(Cluster.UniqueName)}")">Plugins</a> page.</p>
                 <details class="quasar-details"><summary>Advanced cluster controls</summary>

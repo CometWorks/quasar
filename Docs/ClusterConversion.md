@@ -154,6 +154,14 @@ convert/import that world into a fresh managed deployment. Preserve the original
 and plugin stores for explicit migration or rollback. Quasar's reverse wizard requires
 a managed source and does not provide an unmanaged Cluster Registry migration.
 
+## Steam game server login token
+
+A conversion moves the source's Steam game server login token (GSLT) to the destination:
+a standalone server's token becomes the cluster Gateway's, and a cluster's token becomes the
+new standalone server's. The source keeps none, because two running servers cannot share a
+token. A destination that already has its own token keeps it, and the source's token stays
+with the source. See [Steam game server login token](Configuration.md#steam-game-server-login-token-gslt).
+
 ## Operator labels and suggested names
 
 Standalone-to-cluster conversion has only **Destination cluster** (including **Create a new

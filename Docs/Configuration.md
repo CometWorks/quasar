@@ -493,6 +493,67 @@ The server console dialog can view **Most recent** or a specific older DS /
 Magnetar log file. Auto-refresh and the Refresh button are active only for
 **Most recent**; selecting an older file keeps that snapshot fixed for review.
 
+## Steam game server login token (GSLT)
+
+A standalone server and a cluster can each have a Steam game server login token.
+It is a server option, not part of the configuration profile. Set it in the server
+editor under **Steam login**, or for a cluster under **Administration → Steam login**
+on the cluster page. The field is optional.
+
+Without a token the server logs in to Steam anonymously and gets a new Steam ID every
+time it starts. With a token it logs in as a game server registered to your Steam
+account and keeps the same Steam ID across restarts, updates and IP changes, so
+players' favorites, Steam's server history and server-list sites keep finding it.
+Hosting providers often require one. A token does not make the Steam login faster,
+and has no effect on servers that use EOS networking.
+
+Create the token for app ID **244850** (Space Engineers Dedicated Server) at
+[steamcommunity.com/dev/managegameservers](https://steamcommunity.com/dev/managegameservers).
+Use a different token for every server that runs at the same time: Steam disconnects
+a server when another one logs in with the same token. Quasar refuses to save a token
+that another standalone server or cluster on the same Quasar already uses. Keep the
+token secret: anyone who has it can run a server under your account, and Valve can
+revoke tokens that are abused.
+
+**Standalone servers.** Quasar passes the token to Magnetar in the
+`MAGNETAR_STEAM_LOGIN_TOKEN` environment variable, never on the command line, where
+every local user could read it. Magnetar logs the Dedicated Server's Steam game
+server in with it instead of anonymously. This needs Magnetar 2.4.3.17 or newer;
+older builds ignore the variable and log in anonymously (Quasar logs a warning at
+start). A change takes effect the next time the server starts. Quasar removes
+`-loginToken` from the server's launch arguments, and the editor refuses to save
+launch arguments that contain it.
+
+**Clusters.** The cluster's public Steam server is its Cluster Gateway, so the token
+goes to the Gateway only, as `CLUSTER_STEAM_LOGIN_TOKEN`. Game nodes, the World
+Authority, region relays and the storage service never get it. With the token the
+Gateway keeps its Steam ID across Gateway processes and Gateway swaps. Quasar hands
+the token to the Gateway's Host executor when you save it and again every time it
+starts the Gateway. The running Gateway keeps its current Steam login until its
+process next starts: **Restart Cluster Gateway**, a Gateway swap during a deployment
+or update, or a cluster restart. The Host executor must be from this Quasar release
+or newer; with an older one the Gateway logs in anonymously and the cluster's Steam
+login section says why.
+
+**Storage.** Tokens are kept in `steam-login-tokens.json` in the Quasar data folder,
+encrypted with ASP.NET Data Protection and readable only by the service account,
+never in `server.json`, the cluster definition, exports or Quasar's config backups.
+The web UI and API never return a token: they tell only whether one is set, and its
+last four characters. The audit log records each change with the value redacted.
+The Host executor keeps the cluster's token beside its other managed credentials in
+its `credentials.json` (owner-only), because it must start the Gateway on its own.
+Renaming a server keeps its token; cloning one does not copy it; deleting a server or
+cluster deletes its token. Converting a standalone server into a cluster moves its
+token to the cluster's Gateway, and converting a cluster back moves the token to the
+new standalone server, unless the destination already has a token of its own. The
+source keeps none.
+
+API operations (`quasar.core`): `fleet.editor.steam-login-token` and
+`fleet.editor.steam-login-token.set` (`{ uniqueName, token }`, empty token clears)
+need permission to edit servers; `cluster.settings.steam-login-token` and
+`cluster.settings.steam-login-token.set` need the permission to edit the cluster's
+settings.
+
 ## Audit log retention
 
 `Quasar:Audit:RetentionDays` in `appsettings.json` (default `30`) sets how long

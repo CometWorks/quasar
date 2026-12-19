@@ -36,6 +36,8 @@ internal static partial class QuasarFleetDashboardOperations
                     current => current.GoalState == DedicatedServerGoalState.Off && !supervisor.IsServerProcessActive(current.UniqueName), token);
                 caller.Services.GetRequiredService<AgentRegistry>().PruneDisconnectedByUniqueName(server.UniqueName);
             }
+            if (caller.Services.GetService<SteamLoginTokenStore>() is { } steamLoginTokens)
+                await steamLoginTokens.ClearAsync(SteamLoginTokenOwner.Server(server.UniqueName), CancellationToken.None);
             return true;
         }, Change with { Description = "Deletes the reviewed standalone server." });
         services.AddQuasarUpload<FleetTarget, string>(PluginId, "fleet.template.create", [QuasarPolicyNames.CanEditConfigs], QuasarSdkLimits.MaximumJsonBytes,

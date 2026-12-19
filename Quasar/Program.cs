@@ -242,6 +242,7 @@ public class Program
                 { ConnectCallback = services.GetRequiredService<ClusterHostTunnels>().OpenAsync, UseProxy = false,
                     AllowAutoRedirect = false, MaxConnectionsPerServer = 8, PooledConnectionIdleTimeout = TimeSpan.FromMinutes(1) });
             builder.Services.AddSingleton<ClusterCredentialStore>();
+            builder.Services.AddSingleton<SteamLoginTokenStore>();
             builder.Services.AddSingleton<ClusterHostCatalog>();
             builder.Services.AddSingleton<ClusterHostTunnels>();
             builder.Services.AddSingleton<ClusterHostInstaller>();

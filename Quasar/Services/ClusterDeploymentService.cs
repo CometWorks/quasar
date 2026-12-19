@@ -7,7 +7,8 @@ using HostContract = Quasar.Host.Contract.V1;
 namespace Quasar.Services;
 
 public sealed class ClusterDeploymentService(ClusterCatalog catalog, ClusterHostClient hosts, ClusterOperationStore operations,
-    QuasarConfigProfileCatalog? profiles = null, ILogger<ClusterDeploymentService>? logger = null, ClusterRegionService? regions = null)
+    QuasarConfigProfileCatalog? profiles = null, ILogger<ClusterDeploymentService>? logger = null, ClusterRegionService? regions = null,
+    SteamLoginTokenStore? steamLoginTokens = null)
 {
     public Task ForgetAsync(string clusterId, string confirmation, CancellationToken token = default) =>
         catalog.WithLifecycleAsync(clusterId, async cluster =>
@@ -15,8 +16,16 @@ public sealed class ClusterDeploymentService(ClusterCatalog catalog, ClusterHost
             if (!string.Equals(confirmation, cluster.UniqueName, StringComparison.Ordinal))
                 throw new InvalidOperationException("Enter the exact cluster ID to forget its registration.");
             await catalog.DeleteDefinitionAsync(cluster, token, forget: true);
+            await ForgetSteamLoginTokenAsync(cluster.UniqueName);
             return true;
         }, token);
+
+    // A cluster created later under the same ID must not log in with the deleted one's token.
+    private async Task ForgetSteamLoginTokenAsync(string clusterId)
+    {
+        if (steamLoginTokens is not null)
+            await steamLoginTokens.ClearAsync(SteamLoginTokenOwner.Cluster(clusterId), CancellationToken.None);
+    }
 
     public Task DeleteAsync(string clusterId, CancellationToken token = default) =>
         catalog.WithLifecycleAsync(clusterId, async cluster =>
@@ -70,6 +79,7 @@ public sealed class ClusterDeploymentService(ClusterCatalog catalog, ClusterHost
             }
             // Observation-only entries own no processes; removing them only stops observation.
             await catalog.DeleteDefinitionAsync(cluster, token);
+            await ForgetSteamLoginTokenAsync(cluster.UniqueName);
             // Only after the definition is gone: a Host that keeps a deleted cluster just polls it, while a
             // definition whose Host forgot it could not start again. Detaching keeps all runtime data.
             foreach (var (target, hostId, sha256, supported) in detach)

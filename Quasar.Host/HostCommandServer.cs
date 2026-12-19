@@ -602,6 +602,17 @@ internal sealed class HostCommandServer : IDisposable
             await WriteAsync(context, 200, new { installed = true }, cancellationToken);
             return;
         }
+        string steamLoginPrefix = HostContract.HostProtocol.RoutePrefix + "/steam-login-tokens/";
+        if (context.Request.HttpMethod is "PUT" or "DELETE" && path.StartsWith(steamLoginPrefix, StringComparison.Ordinal))
+        {
+            string clusterId = Uri.UnescapeDataString(path[steamLoginPrefix.Length..]);
+            string? token = context.Request.HttpMethod == "DELETE" ? null
+                : (await ReadJsonAsync<HostContract.HostSteamLoginToken>(context.Request, cancellationToken)).Token?.Trim();
+            // The answer never echoes the token.
+            HostCredentials.SetSteamLoginToken(_config.StateDirectory, clusterId, token);
+            await WriteAsync(context, 200, new { set = token is not null }, cancellationToken);
+            return;
+        }
         if (context.Request.HttpMethod == "PUT" && path == HostContract.HostProtocol.SteamClientLibraryRoute)
         {
             await WriteAsync(context, 200, await SteamClientLibrary.InstallAsync(
@@ -618,7 +629,7 @@ internal sealed class HostCommandServer : IDisposable
                 GatewayStopFencing: true, SteamClientLibrary: true, StartedAt: Program.StartedAt,
                 Warnings: HostShutdown.Warnings(_config.HostId), ClusterDetach: true,
                 NodeFailures: NodeActualizer.ReadFailures(_config.StateDirectory), PlayerAccessFencing: true,
-                Relays: _relays.GetStatuses(), Storages: _storages.GetStatuses(), SparseSnapshots: true), cancellationToken);
+                Relays: _relays.GetStatuses(), Storages: _storages.GetStatuses(), SparseSnapshots: true, SteamLoginToken: true), cancellationToken);
             return;
         }
 
@@ -1009,8 +1020,10 @@ internal sealed class HostCommandServer : IDisposable
             string clusterId = Uri.UnescapeDataString(path[prefix.Length..]);
             _snapshots.RefuseDuringOnlineCapture(clusterId);
             _snapshots.RefuseDuringRestore(clusterId);
-            await WriteAsync(context, 200, _deployments.Detach(clusterId, context.Request.QueryString["sha256"] ?? ""),
-                cancellationToken);
+            var detached = _deployments.Detach(clusterId, context.Request.QueryString["sha256"] ?? "");
+            // A cluster created later under the same ID must not log in with the deleted one's token.
+            HostCredentials.SetSteamLoginToken(_config.StateDirectory, clusterId, null);
+            await WriteAsync(context, 200, detached, cancellationToken);
             return;
         }
 

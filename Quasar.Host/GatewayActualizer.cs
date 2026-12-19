@@ -540,7 +540,8 @@ internal sealed class GatewayActualizer : IDisposable
                     outputOffset = log.Length;
             process = new Process
             {
-                StartInfo = CreateStartInfo(spec, spawn, bundle.Root, executablePath),
+                StartInfo = CreateStartInfo(spec, spawn, bundle.Root, executablePath,
+                    steamLoginToken: _role == GatewayProcessRole.Gateway),
             };
             string? diagnosticDirectory = _diagnostics.Configure(process.StartInfo, new()
             {
@@ -599,7 +600,7 @@ internal sealed class GatewayActualizer : IDisposable
     }
 
     internal static ProcessStartInfo CreateStartInfo(HostContract.GatewaySpec spec,
-        GatewaySpawnSpec spawn, string bundleRoot, string executablePath)
+        GatewaySpawnSpec spawn, string bundleRoot, string executablePath, bool steamLoginToken = false)
     {
         string Expand(string value) => value
             .Replace("{clusterId}", spec.ClusterId, StringComparison.Ordinal)
@@ -636,6 +637,7 @@ internal sealed class GatewayActualizer : IDisposable
             start.Environment["CLUSTER_START_GENERATION"] = generation.ToString("D");
         start.Environment["CLUSTER_START_RECOVERY"] = !spec.Recover ? "false" : spec.RecoveryUpdate ? "update" : "true";
         ExecutionBundle.ApplySecrets(start, spawn.SecretEnvironment);
+        ApplySteamLoginToken(start, spec.ClusterId, steamLoginToken);
         // Only the authenticated Host spec owns these values; bundle environment cannot override them.
         start.Environment.Remove("QUASAR_PLAYER_WHITELIST");
         start.Environment.Remove("QUASAR_PLAYER_ACCESS_REVISION");
@@ -645,6 +647,21 @@ internal sealed class GatewayActualizer : IDisposable
             start.Environment["QUASAR_PLAYER_ACCESS_REVISION"] = intent.Revision.ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
         return start;
+    }
+
+    /// <summary>
+    /// SE-4087: the cluster's public Steam identity is its Gateway. With the cluster's Steam game server login token
+    /// (set through PUT steam-login-tokens/…) the Gateway logs in as a registered game server and keeps its SteamID
+    /// across processes and Gateway swaps. Only the Gateway gets it: the relays and storage service never do, and a
+    /// second server logging in with the same token would disconnect the Gateway. Without a token the Gateway logs
+    /// in anonymously, as a bundle that names no token leaves it.
+    /// </summary>
+    internal static void ApplySteamLoginToken(ProcessStartInfo start, string clusterId, bool gateway)
+    {
+        const string name = "CLUSTER_STEAM_LOGIN_TOKEN";
+        string? token = gateway ? Environment.GetEnvironmentVariable(HostCredentials.SteamLoginReference(clusterId)) : null;
+        if (!string.IsNullOrWhiteSpace(token)) start.Environment[name] = token;
+        else if (!gateway) start.Environment.Remove(name);
     }
 
     private static void ValidateSpawn(GatewaySpawnSpec spawn, VerifiedBundle bundle)

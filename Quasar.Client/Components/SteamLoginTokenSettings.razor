@@ -1,0 +1,155 @@
+@using Microsoft.JSInterop
+@using Quasar.Client.Fleet
+@inject DashboardSdk Sdk
+
+@* SE-4087: the Steam game server login token (GSLT) of a standalone server or of a cluster's Gateway. Write-only: the
+   page only ever learns whether a token is set and its last four characters. *@
+<div class="quasar-stack steam-login-token" data-testid="steam-login-token">
+    <div>
+        <strong>Steam game server login token (GSLT)</strong>
+        <span class="quasar-muted"> · optional</span>
+    </div>
+    <p class="quasar-text quasar-type-body2">
+        Without a token the @Subject logs in to Steam anonymously and gets a new Steam ID every time it starts. With a
+        token it logs in as a game server registered to your Steam account and keeps the same Steam ID across restarts,
+        updates and IP changes, so players' favorites, Steam's server history and server-list sites keep finding it.
+        Hosting providers often require one.
+    </p>
+    <p class="quasar-text quasar-type-body2">
+        Create a token for app ID <strong>@SteamLoginTokenInfo.DedicatedServerAppId</strong> (Space Engineers Dedicated Server) at
+        <a href="@SteamLoginTokenInfo.ManageUrl" target="_blank" rel="noopener noreferrer">steamcommunity.com/dev/managegameservers</a>.
+        Use a different token for every server that runs at the same time: Steam disconnects a server when another one
+        logs in with the same token. Keep it secret: anyone who has it can run a server under your account, and Valve
+        can revoke tokens that are abused.
+    </p>
+    <p class="quasar-text quasar-type-body2">
+        It does not make Steam log in faster, and has no effect on servers using EOS networking.
+        @if (Cluster)
+        {
+            <text>The Cluster Gateway uses it: it is the cluster's public Steam server, and game nodes never use the token.
+            It takes effect when the Gateway process next starts (Restart Cluster Gateway, a Gateway swap during a deployment or update, or a cluster restart).</text>
+        }
+        else
+        {
+            <text>Needs Magnetar 2.4.3.17 or newer; older builds ignore it. It takes effect the next time the server starts.</text>
+        }
+        Converting between a standalone server and a cluster moves the token to the new server or cluster.
+    </p>
+
+    @if (string.IsNullOrEmpty(UniqueName))
+    {
+        <p class="quasar-muted" data-testid="steam-login-token-unsaved">Save the server first, then set its token here.</p>
+    }
+    else if (_status is null)
+    {
+        <p class="quasar-muted">@(_error is null ? "Loading the token status…" : null)</p>
+    }
+    else
+    {
+        <p data-testid="steam-login-token-state">
+            @if (_status.IsSet)
+            {
+                <span class="quasar-chip quasar-tone-success">Set</span>
+                <span> ending in <code>@_status.LastFour</code>@(_status.UpdatedAtUtc is { } updated ? $", saved {updated.ToLocalTime():yyyy-MM-dd HH:mm}" : null).</span>
+            }
+            else
+            {
+                <span class="quasar-chip">Not set</span>
+                <span> The @Subject logs in to Steam anonymously.</span>
+            }
+        </p>
+        @if (_editing || !_status.IsSet)
+        {
+            <label class="quasar-field">
+                <span>@(_status.IsSet ? "New login token" : "Login token")</span>
+                <input type="password" autocomplete="new-password" spellcheck="false" placeholder="32 characters from Steam"
+                       data-testid="steam-login-token-input" @bind="_token" @bind:event="oninput" disabled="@(Disabled || _busy)" />
+            </label>
+            <div class="quasar-row">
+                <button class="quasar-button quasar-tone-primary" type="button" data-testid="steam-login-token-save"
+                        disabled="@(Disabled || _busy || string.IsNullOrWhiteSpace(_token))" @onclick="SaveAsync">Save token</button>
+                @if (_status.IsSet)
+                {
+                    <button class="quasar-button" type="button" disabled="@_busy" @onclick="CancelEdit">Cancel</button>
+                }
+            </div>
+        }
+        else
+        {
+            <div class="quasar-row">
+                <button class="quasar-button quasar-tone-primary" type="button" data-testid="steam-login-token-replace"
+                        disabled="@(Disabled || _busy)" @onclick="BeginReplace">Replace</button>
+                <button class="quasar-button quasar-tone-error" type="button" data-testid="steam-login-token-clear"
+                        disabled="@(Disabled || _busy)" @onclick="ClearAsync">Clear</button>
+            </div>
+        }
+    }
+    @if (_status?.LoginResult is { } loginResult)
+    {
+        <p data-testid="steam-login-token-result">Last Steam login: @loginResult</p>
+    }
+    @if (_status?.Notice is { } notice)
+    {
+        <div class="quasar-notice quasar-notice-info" role="status" data-testid="steam-login-token-notice">@notice</div>
+    }
+    @if (_error is not null)
+    {
+        <div class="quasar-notice quasar-notice-warning" role="alert" data-testid="steam-login-token-error">@_error</div>
+    }
+</div>
+
+@code {
+    /// <summary>The server or cluster unique name; empty while a new server is not saved yet.</summary>
+    [Parameter] public string UniqueName { get; set; } = "";
+    /// <summary>True for a cluster's Gateway, false for a standalone server.</summary>
+    [Parameter] public bool Cluster { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+
+    private SteamLoginTokenStatus? _status;
+    private string _token = "";
+    private bool _editing;
+    private bool _busy;
+    private string? _error;
+    private string? _loadedFor;
+
+    private string Subject => Cluster ? "cluster" : "server";
+    private string Operation => Cluster ? "cluster.settings.steam-login-token" : "fleet.editor.steam-login-token";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (string.IsNullOrEmpty(UniqueName) || _loadedFor == UniqueName) return;
+        _loadedFor = UniqueName;
+        try
+        {
+            _error = null;
+            _status = await Sdk.RequestAsync<SteamLoginTokenStatus>(Operation, new SteamLoginTokenRequest(UniqueName));
+        }
+        catch (JSException e) { _error = e.Message; }
+    }
+
+    private void BeginReplace() { _editing = true; _token = ""; _error = null; }
+
+    private void CancelEdit() { _editing = false; _token = ""; _error = null; }
+
+    private Task SaveAsync() => ChangeAsync(_token);
+
+    private Task ClearAsync() => ChangeAsync(null);
+
+    private async Task ChangeAsync(string? token)
+    {
+        _busy = true;
+        _error = null;
+        try
+        {
+            _status = await Sdk.RequestAsync<SteamLoginTokenStatus>(Operation + ".set", new SteamLoginTokenChange(UniqueName, token));
+            _editing = false;
+        }
+        catch (JSException e) { _error = e.Message; }
+        finally
+        {
+            // The token leaves the page as soon as it is sent, whatever the answer.
+            _token = "";
+            _busy = false;
+        }
+    }
+}
