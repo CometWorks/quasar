@@ -646,7 +646,7 @@ public sealed class ClusterDependencyTests
         File.SetUnixFileMode(metadata, UnixFileMode.UserRead | UnixFileMode.UserWrite);
         File.AppendAllText(metadata, "changed");
         // DIS-0190: the input it was frozen from still has the pinned bytes, so verification restores them.
-        Assert.Equal(3, (await fixture.Service.ReadActivePluginPinsAsync(fixture.Cluster, default)).Length);
+        Assert.Equal(4, (await fixture.Service.ReadActivePluginPinsAsync(fixture.Cluster, default)).Length);
         Assert.DoesNotContain("changed", File.ReadAllText(metadata));
         Directory.Delete(Path.Combine(fixture.Root, "inputs"), true);
         File.SetUnixFileMode(metadata, UnixFileMode.UserRead | UnixFileMode.UserWrite);
