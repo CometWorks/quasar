@@ -153,6 +153,18 @@ compressed already are not tried: partition saves (`.mps`), voxel files (`.vx2`)
 binary saves (`.sbcB5`, `.sbsB5`), images and archives. Any other file is gzipped and kept plain
 when that saves less than a tenth. A Quasar from before this cannot read gzipped objects.
 
+A stopped capture does not build the Host's archive in full (SE-2873). The Host keeps the size,
+modification and change times, inode and SHA-256 of each runtime file in `capture-cache.bin` and
+hashes only the files of 4 KiB or more the cache cannot vouch for. A file changed less than two
+seconds before the listing is hashed again next time, since a later write in the same tick would
+leave its times alone. Quasar tells the Host which of those hashes the store holds, and the Host
+streams the archive with those files left out, without reading them and without writing a local
+tar. If a file changed since the listing, the Host fails the capture. Quasar then reads the stored
+backup once: that pass gives `backup.json` its SHA-256 and size and checks every object against
+its name, so it replaces the verification read. An object that fails the check is deleted, and
+the next capture sends that file again. Online captures and Hosts from before this send the full
+archive as before. The stored format is the same either way.
+
 Measured on the 42.4 GB Host archive of a copy of Octahedron's live world (2026-11-26, 497,745
 files), stored into an empty store on one laptop NVMe: the store took 17.5 GB instead of 23.2 GB
 (93,889 objects gzipped, mostly voxel journals, the registry and configuration), and 9.3 minutes

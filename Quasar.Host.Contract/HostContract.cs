@@ -90,7 +90,10 @@ public sealed record HostStatus(
     GatewayStatus[]? Storages = null,
     // SE-2651: this Host can send a snapshot without the files the backup store already has
     // (GET snapshots/…?index=true, POST snapshots/…?sparse=true).
-    bool SparseSnapshots = false);
+    bool SparseSnapshots = false,
+    // SE-2873: this Host can plan a stopped snapshot instead of writing it (HostSnapshotRequest.Incremental) and
+    // stream it from the runtime as sparse frames, reading only the files the backup store lacks.
+    bool IncrementalSnapshots = false);
 
 /// <summary>Why a node slot's last launch on this Host failed. <c>Cause</c> is the exception the node reported, when it
 /// reported one; <c>LogPath</c> is the node's own log on this Host. Null when there is none.</summary>
@@ -202,8 +205,11 @@ public sealed record HostPreparedConfiguration(string HostId, string Revision, s
 
 // Online: copy a running cluster without stopping it, at most BytesPerSecond. On the Gateway Host, the Gateway's
 // registry copy (RegistryArtifactId, with its RegistrySha256) stands in for the live registry database.
+// Incremental (SE-2873, stopped captures only): the Host lists the runtime without writing an archive. The answer has no
+// archive hash or length; the snapshot exists only as the sparse stream the caller then takes (?index, ?sparse).
 public sealed record HostSnapshotRequest(string ClusterId, Guid SnapshotId, string ExpectedBundleManifestSha256, string CaptureFence,
-    bool Online = false, string? RegistryArtifactId = null, string? RegistrySha256 = null, long BytesPerSecond = 0);
+    bool Online = false, string? RegistryArtifactId = null, string? RegistrySha256 = null, long BytesPerSecond = 0,
+    bool Incremental = false);
 public sealed record HostSnapshot(string ClusterId, string HostId, Guid SnapshotId, string Revision,
     string BundleManifestSha256, string ArchiveSha256, long ArchiveBytes);
 public sealed record HostSnapshotRestore(string ClusterId, Guid RestoreId, Guid SnapshotId, string ArchiveSha256,
