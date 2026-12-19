@@ -33,6 +33,8 @@ internal static class Program
             return await DeploymentPreparation.RunAsync(args[2..]);
         if (args.Length >= 2 && args[0] == "deployment" && args[1] == "configure")
             return await ManagedPreparation.RunAsync(args[2..]);
+        if (args.Length >= 2 && args[0] == "deployment" && args[1] == "canonical-check")
+            return CanonicalConfigCheck.Run(args[2..]);
         if (args.SequenceEqual(["--self-test-child"]))
         {
             await Task.Delay(Timeout.InfiniteTimeSpan);
