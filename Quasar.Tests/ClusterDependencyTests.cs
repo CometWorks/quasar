@@ -1320,6 +1320,41 @@ public sealed class ClusterDependencyTests
         Assert.Empty(Directory.GetDirectories(destination, ".stage-*"));
     }
 
+    // SE-2871: two restores of a live update backup failed on a node's core.<pid> in the shared installation.
+    [LinuxFact]
+    public async Task CoreDumpsInAnInstallationMoveOutInsteadOfFailingItsVerification()
+    {
+        using var fixture = await Fixture.CreateAsync();
+        var candidate = await fixture.Service.InspectAsync(fixture.Cluster, default);
+        await fixture.Service.StageAsync(fixture.Cluster, new(candidate.ManifestSha256, 1, null), default);
+        fixture.Cluster.DependencyManifestSha256 = candidate.ManifestSha256;
+        var inputs = await fixture.Service.GetDeploymentInputsAsync(fixture.Cluster, default);
+        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(inputs, ClusterDeploymentFiles.JsonOptions);
+        string hash = ClusterDeploymentFiles.Hash(bytes);
+        string installations = Path.Combine(fixture.Root, "conversions/installations");
+        var prepared = await ClusterDeploymentFiles.PrepareAsync(bytes, hash, installations, default);
+        string ds64 = Path.Combine(prepared.Directory, "Dependencies/payload/DedicatedServer/DedicatedServer64");
+        File.WriteAllText(Path.Combine(ds64, "core.705307"), "crash dump of a node");
+        File.WriteAllText(Path.Combine(ds64, "core"), "crash dump without a PID");
+
+        Assert.Equal(prepared, await ClusterDeploymentFiles.PrepareAsync(bytes, hash, installations, default));
+        string dumps = Path.Combine(fixture.Root, "conversions/core-dumps");
+        Assert.Equal("crash dump of a node", File.ReadAllText(Path.Combine(dumps, hash[..12] + "-core.705307")));
+        Assert.Equal("crash dump without a PID", File.ReadAllText(Path.Combine(dumps, hash[..12] + "-core")));
+        Assert.Empty(Directory.GetFiles(ds64, "core*"));
+
+        // A second dump of the same name keeps the first one.
+        File.WriteAllText(Path.Combine(ds64, "core.705307"), "second crash");
+        await ClusterDeploymentFiles.PrepareAsync(bytes, hash, installations, default);
+        Assert.Equal(3, Directory.GetFiles(dumps).Length);
+
+        // Only crash dump names move: any other unexpected file still fails the verification.
+        File.WriteAllText(Path.Combine(ds64, "core.notes"), "not a dump");
+        Assert.Contains("1 unexpected", (await Assert.ThrowsAsync<InvalidDataException>(() =>
+            ClusterDeploymentFiles.PrepareAsync(bytes, hash, installations, default))).Message);
+        Assert.True(File.Exists(Path.Combine(ds64, "core.notes")));
+    }
+
     [LinuxFact]
     public async Task MissingNativeAssetsAndUnsafeAssetPathsCannotBePinned()
     {
