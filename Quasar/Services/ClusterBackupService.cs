@@ -68,9 +68,13 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
     // objects, the rest of the archive its skeleton. Nothing is written for content the store already has.
     // SE-2651: a Host that can leaves out the files the store has already, so a backup costs the link to a region
     // host only what changed since the last one. The store still reads the whole archive and checks its SHA-256.
-    private async Task StoreArchiveAsync(ClusterDefinition target, HostContract.HostSnapshot snapshot, string path, CancellationToken token)
+    // SE-2873: an incremental snapshot exists only as the Host's frames. The store keeps a file the Host left out as a
+    // reference without reading it, then seals the stored archive in one pass: that gives the snapshot its SHA-256 and
+    // length, and checks every object on the way. Returns the snapshot as the backup records it.
+    internal async Task<HostContract.HostSnapshot> StoreArchiveAsync(ClusterDefinition target, HostContract.HostSnapshot snapshot, string path,
+        CancellationToken token, bool incremental = false)
     {
-        bool sparse = (await hosts.GetStatusAsync(target, token)).Data.SparseSnapshots;
+        bool sparse = incremental || (await hosts.GetStatusAsync(target, token)).Data.SparseSnapshots;
         var watch = System.Diagnostics.Stopwatch.StartNew();
         string root = Root(target.UniqueName);
         var gate = Store(target.UniqueName);
@@ -84,13 +88,22 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
                 try
                 {
                     using var input = pipe.Reader.AsStream();
-                    return ClusterBackupStore.Write(root, path, input);
+                    if (!incremental) return ClusterBackupStore.Write(root, path, input);
+                    using var frames = new Quasar.ClusterDeployment.SparseArchive.Reader(input, sha => ClusterBackupStore.OpenObject(root, sha));
+                    return (ClusterBackupStore.WriteFrames(root, path, frames), "");
                 }
                 catch { abort.Cancel(); throw; } // No point in downloading the rest.
             }, CancellationToken.None);
             try
             {
-                if (sparse)
+                if (incremental)
+                {
+                    long transferred = await hosts.TransferSnapshotFramesAsync(target, snapshot.SnapshotId, sha => ClusterBackupStore.HasObject(root, sha),
+                        pipe.Writer.AsStream(leaveOpen: true), abort.Token);
+                    logger?.LogInformation("Cluster {Cluster} backup: host {Host} streamed its snapshot in {Seconds:F1} s, {Transferred} MiB transferred.",
+                        target.UniqueName, snapshot.HostId, watch.Elapsed.TotalSeconds, transferred / (1024 * 1024));
+                }
+                else if (sparse)
                 {
                     var (transferred, reusedBytes, reusedFiles) = await hosts.TransferSnapshotSparseAsync(target, snapshot,
                         sha => ClusterBackupStore.HasObject(root, sha), sha => ClusterBackupStore.OpenObject(root, sha),
@@ -119,8 +132,19 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
                 throw;
             }
             var (bytes, sha256) = await stored;
+            if (incremental)
+            {
+                watch.Restart();
+                var seal = await Task.Run(() => ClusterBackupStore.Seal(root, path), token);
+                if (seal.Bytes != bytes)
+                    throw new InvalidDataException("The stored snapshot does not read back as the Host's stream.");
+                logger?.LogInformation("Cluster {Cluster} backup: snapshot of host {Host} is {MiB} MiB, sealed in {Seconds:F1} s.",
+                    target.UniqueName, snapshot.HostId, bytes / (1024 * 1024), watch.Elapsed.TotalSeconds);
+                return snapshot with { ArchiveSha256 = seal.Sha256, ArchiveBytes = seal.Bytes };
+            }
             if (bytes != snapshot.ArchiveBytes || !sha256.Equals(snapshot.ArchiveSha256, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("The stored snapshot does not match the Host's archive.");
+            return snapshot;
         }
         finally { gate.Release(); }
     }
@@ -368,17 +392,22 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
         try
         {
             var snapshots = new List<HostContract.HostSnapshot>();
+            var sealedHosts = new HashSet<string>(StringComparer.Ordinal);
             foreach (var host in cluster.ActiveDeployment.Hosts)
             {
                 var target = Target(cluster, host);
                 OperationStageProgress.Report(progress, 2, 3, $"Copying snapshot from host {host.HostId} ({snapshots.Count + 1} of {cluster.ActiveDeployment.Hosts.Length})…");
+                // SE-2873: a Host that can streams the stopped runtime instead of writing an archive of it first.
+                bool incremental = (await hosts.GetStatusAsync(target, token)).Data.IncrementalSnapshots;
                 var snapshot = (await hosts.CaptureSnapshotAsync(target,
-                    new(cluster.UniqueName, request.SnapshotId, host.Deployment.BundleManifestSha256, cluster.GetLifecycleId()), token)).Data;
+                    new(cluster.UniqueName, request.SnapshotId, host.Deployment.BundleManifestSha256, cluster.GetLifecycleId(),
+                        Incremental: incremental), token)).Data;
                 if (snapshot.ClusterId != cluster.UniqueName || snapshot.HostId != host.HostId
                     || snapshot.SnapshotId != request.SnapshotId || snapshot.Revision != cluster.ActiveDeployment.Revision
                     || snapshot.BundleManifestSha256 != host.Deployment.BundleManifestSha256)
                     throw new InvalidDataException("Host snapshot does not match the stopped deployment.");
-                await StoreArchiveAsync(target, snapshot, Path.Combine(staging, FileName(snapshot.HostId)), token);
+                snapshot = await StoreArchiveAsync(target, snapshot, Path.Combine(staging, FileName(snapshot.HostId)), token, incremental);
+                if (incremental) sealedHosts.Add(snapshot.HostId);
                 snapshots.Add(snapshot);
             }
             OperationStageProgress.Report(progress, 3, 3, "Verifying and storing the backup…");
@@ -386,7 +415,8 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
                 clean ? Admin.ExportConsistency.Quiescent : Admin.ExportConsistency.CrashConsistent,
                 cluster.Clone(), snapshots.ToArray(), request.Automatic, Purpose: purpose);
             await File.WriteAllBytesAsync(Path.Combine(staging, "backup.json"), JsonSerializer.SerializeToUtf8Bytes(backup, Json), token);
-            Verify(staging, cluster.UniqueName);
+            // A sealed snapshot was just read back from the store whole; reading it again would only cost the time.
+            Verify(staging, cluster.UniqueName, sealedHosts);
             Directory.Move(staging, destination);
             await ReleaseStoredAsync(backup, token);
             if (purpose is not null) PrunePurpose(cluster.UniqueName, purpose, KeptPurposeBackups, request.SnapshotId);
@@ -939,13 +969,13 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
     private static string FileName(string host) => Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(host))) + ".tar";
     private static ClusterBackup Read(string path) => JsonSerializer.Deserialize<ClusterBackup>(File.ReadAllBytes(path), Json)
         ?? throw new InvalidDataException("Backup manifest is empty.");
-    private static ClusterBackup Verify(string directory, string clusterId)
+    private static ClusterBackup Verify(string directory, string clusterId, IReadOnlySet<string>? sealedHosts = null)
     {
         var backup = Read(Path.Combine(directory, "backup.json"));
         if (backup.ClusterId != clusterId || backup.Hosts.Length == 0
             || backup.Hosts.Select(h => h.HostId).Distinct().Count() != backup.Hosts.Length)
             throw new InvalidDataException("Backup identity or inventory is invalid.");
-        foreach (var host in backup.Hosts)
+        foreach (var host in backup.Hosts.Where(h => sealedHosts?.Contains(h.HostId) != true))
         {
             // A tar file before SE-1349, a skeleton and the cluster's objects since.
             using var input = ClusterBackupStore.Open(Path.GetDirectoryName(Path.GetFullPath(directory))!, Path.Combine(directory, FileName(host.HostId)));

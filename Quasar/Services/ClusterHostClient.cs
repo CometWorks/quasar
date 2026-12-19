@@ -203,8 +203,50 @@ public sealed partial class ClusterHostClient
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromHours(2));
         token = deadline.Token;
+        var (answer, asked) = await RequestSparseAsync(cluster, snapshot.SnapshotId, has, token);
+        using var _ = answer;
+        using var frames = new CountingStream(await answer.Content.ReadAsStreamAsync(token));
+        using var archive = new Quasar.ClusterDeployment.SparseArchive.Reader(frames, open);
+        using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+        byte[] buffer = new byte[1024 * 1024]; long total = 0; int read;
+        // The frames arrive over the network; the reader's own copies are local files.
+        while ((read = await Task.Run(() => archive.Read(buffer, 0, buffer.Length), token)) != 0)
+        {
+            total += read;
+            if (total > snapshot.ArchiveBytes) throw new InvalidDataException("Snapshot download exceeds descriptor size.");
+            hash.AppendData(buffer, 0, read);
+            await output.WriteAsync(buffer.AsMemory(0, read), token);
+        }
+        await output.FlushAsync(token);
+        if (total != snapshot.ArchiveBytes || !Convert.ToHexString(hash.GetHashAndReset()).Equals(snapshot.ArchiveSha256, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Snapshot download failed SHA-256 verification.");
+        return (asked + frames.Count, archive.ReusedBytes, archive.ReusedFiles);
+    }
+
+    /// <summary>SE-2873: an incremental snapshot's frames as the Host sends them, without the files
+    /// <paramref name="has"/> says the caller holds. The caller stores them; nothing here rebuilds or hashes the
+    /// archive. Returns the bytes that crossed the connection.</summary>
+    public async Task<long> TransferSnapshotFramesAsync(ClusterDefinition cluster, Guid snapshotId, Func<string, bool> has,
+        Stream output, CancellationToken token)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromHours(2));
+        token = deadline.Token;
+        var (answer, asked) = await RequestSparseAsync(cluster, snapshotId, has, token);
+        using var _ = answer;
+        using var frames = new CountingStream(await answer.Content.ReadAsStreamAsync(token));
+        await frames.CopyToAsync(output, 1 << 20, token);
+        await output.FlushAsync(token);
+        return asked + frames.Count;
+    }
+
+    // SE-2651: the Host's index of the archive's larger files, then one bit per file the caller has; the answer
+    // streams the archive as frames. Returns the answer and the bytes the two requests moved.
+    private async Task<(HttpResponseMessage Answer, long Bytes)> RequestSparseAsync(ClusterDefinition cluster, Guid snapshotId,
+        Func<string, bool> has, CancellationToken token)
+    {
         string url = cluster.HostCommandUrl + HostContract.HostProtocol.RoutePrefix + "/snapshots/"
-            + Uri.EscapeDataString(cluster.UniqueName) + "/" + snapshot.SnapshotId;
+            + Uri.EscapeDataString(cluster.UniqueName) + "/" + snapshotId;
         string credential = ResolveCredential(cluster.HostCommandTokenEnvironmentVariable)
             ?? throw new InvalidOperationException("Host executor credential is unavailable.");
         HttpRequestMessage Request(HttpMethod method, string query)
@@ -224,24 +266,10 @@ public sealed partial class ClusterHostClient
         byte[] omit = Quasar.ClusterDeployment.SparseArchive.Omit(Quasar.ClusterDeployment.SparseArchive.ReadIndex(index), has);
         using var sparse = Request(HttpMethod.Post, "?sparse=true");
         sparse.Content = new ByteArrayContent(omit);
-        using var answer = await _http.SendAsync(sparse, HttpCompletionOption.ResponseHeadersRead, token);
-        answer.EnsureSuccessStatusCode();
-        using var frames = new CountingStream(await answer.Content.ReadAsStreamAsync(token));
-        using var archive = new Quasar.ClusterDeployment.SparseArchive.Reader(frames, open);
-        using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
-        byte[] buffer = new byte[1024 * 1024]; long total = 0; int read;
-        // The frames arrive over the network; the reader's own copies are local files.
-        while ((read = await Task.Run(() => archive.Read(buffer, 0, buffer.Length), token)) != 0)
-        {
-            total += read;
-            if (total > snapshot.ArchiveBytes) throw new InvalidDataException("Snapshot download exceeds descriptor size.");
-            hash.AppendData(buffer, 0, read);
-            await output.WriteAsync(buffer.AsMemory(0, read), token);
-        }
-        await output.FlushAsync(token);
-        if (total != snapshot.ArchiveBytes || !Convert.ToHexString(hash.GetHashAndReset()).Equals(snapshot.ArchiveSha256, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("Snapshot download failed SHA-256 verification.");
-        return (index.Length + omit.Length + frames.Count, archive.ReusedBytes, archive.ReusedFiles);
+        var answer = await _http.SendAsync(sparse, HttpCompletionOption.ResponseHeadersRead, token);
+        try { answer.EnsureSuccessStatusCode(); }
+        catch { answer.Dispose(); throw; }
+        return (answer, index.Length + omit.Length);
     }
 
     private sealed class CountingStream(Stream inner) : Stream

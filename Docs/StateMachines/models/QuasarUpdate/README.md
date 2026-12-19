@@ -15,7 +15,8 @@ cluster update (a deploy) it checks that no scheduled backup copies the cluster 
 the update's own backup, so the restore of that backup is not refused (SE-2157).
 
 Left out: what the capture, the stop and the start do on the Hosts and the Gateway
-([QuasarCluster](../QuasarCluster/README.md); here the cluster is five states as the restart
+([QuasarCluster](../QuasarCluster/README.md), and [QuasarCapture](../QuasarCapture/README.md) for how a
+stopped capture reads the runtime and stores it; here the cluster is five states as the restart
 reads them), the update's staging, file replacement and rollback, and standalone servers
 ([QuasarLifecycle](../QuasarLifecycle/README.md): for them an update is a Quasar stop with the
 servers preserved, and the daily restart does not apply).

@@ -1,3 +1,5 @@
+using System.Buffers;
+using System.Collections.Concurrent;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
@@ -44,6 +46,22 @@ internal static class ClusterBackupStore
     {
         using var whole = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         var input = new HashingReader(archive, whole);
+        WriteCore(clusterRoot, path, input, buffered);
+        return (input.Total, Convert.ToHexString(whole.GetHashAndReset()).ToLowerInvariant());
+    }
+
+    /// <summary>SE-2873: stores a Host's archive from its sparse frames. A file the Host left out becomes a
+    /// reference to the object the store has, without reading it, so a capture costs only what changed. Nothing
+    /// hashes the whole archive here: <see cref="Seal"/> does, from what was stored. Returns the archive's length.</summary>
+    internal static long WriteFrames(string clusterRoot, string path, Reader frames, int buffered = BufferedBytes)
+    {
+        var input = new HashingReader(frames, null);
+        WriteCore(clusterRoot, path, input, buffered);
+        return input.Total;
+    }
+
+    private static void WriteCore(string clusterRoot, string path, HashingReader input, int buffered)
+    {
         var references = new SortedSet<string>(StringComparer.Ordinal);
         using (var objects = new ClusterBackupObjectWriter(clusterRoot))
         {
@@ -56,7 +74,112 @@ internal static class ClusterBackupStore
             objects.Complete(); // The references name only objects that are complete.
         }
         File.WriteAllLines(path + ReferencesSuffix, references);
-        return (input.Total, Convert.ToHexString(whole.GetHashAndReset()).ToLowerInvariant());
+    }
+
+    /// <summary>SE-2873: reads a stored archive back once, as a restore would get it, and returns its length and
+    /// SHA-256. Each object is checked against its name on the way: an object whose bytes went bad is deleted, so the
+    /// next capture sends that file again, and the seal fails.</summary>
+    internal static (long Bytes, string Sha256) Seal(string clusterRoot, string path)
+    {
+        // Pieces of up to 4 MiB are read and checked ahead on worker threads, so small objects are not read one at a
+        // time; this thread hashes the archive in order. A larger object is read here, its own hash on a second core.
+        const int Piece = 4 << 20;
+        using var cancel = new CancellationTokenSource();
+        using var pieces = new BlockingCollection<Task<(byte[]? Data, int Length, string? Sha, long Size)>>(64);
+        var reading = Task.Run(() =>
+        {
+            try
+            {
+                using var records = new BinaryReader(new GZipStream(File.OpenRead(path + SkeletonSuffix), CompressionMode.Decompress));
+                int kind;
+                while ((kind = records.BaseStream.ReadByte()) >= 0)
+                {
+                    if (kind == Raw)
+                    {
+                        for (long left = records.ReadInt64(); left > 0;)
+                        {
+                            int want = (int)Math.Min(Piece, left);
+                            byte[] data = ArrayPool<byte>.Shared.Rent(want);
+                            int read = records.BaseStream.ReadAtLeast(data.AsSpan(0, want), want, throwOnEndOfStream: false);
+                            if (read < want) throw new InvalidDataException("A backup skeleton ends early.");
+                            pieces.Add(Task.FromResult<(byte[]?, int, string?, long)>((data, read, null, 0)), cancel.Token);
+                            left -= read;
+                        }
+                        continue;
+                    }
+                    if (kind != Object) throw new InvalidDataException("Invalid backup skeleton.");
+                    string sha = Convert.ToHexString(records.ReadBytes(32)).ToLowerInvariant();
+                    long size = records.ReadInt64();
+                    if (!HasObject(clusterRoot, sha)) throw new InvalidDataException($"Backup object {sha} is missing.");
+                    pieces.Add(size > Piece
+                        ? Task.FromResult<(byte[]?, int, string?, long)>((null, 0, sha, size))
+                        : Task.Run(() =>
+                        {
+                            byte[] data = ArrayPool<byte>.Shared.Rent((int)size + 1);
+                            int read;
+                            using (var file = OpenObject(clusterRoot, sha)) read = file.ReadAtLeast(data, (int)size + 1, throwOnEndOfStream: false);
+                            if (read != size || Convert.ToHexString(SHA256.HashData(data.AsSpan(0, read))).ToLowerInvariant() != sha)
+                                Damaged(clusterRoot, sha);
+                            return ((byte[]?)data, read, (string?)null, 0L);
+                        }), cancel.Token);
+                }
+            }
+            finally
+            {
+                pieces.CompleteAdding();
+            }
+        });
+        using var whole = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        long total = 0;
+        try
+        {
+            foreach (var next in pieces.GetConsumingEnumerable())
+            {
+                var (data, length, sha, size) = next.GetAwaiter().GetResult();
+                if (data != null)
+                {
+                    whole.AppendData(data, 0, length);
+                    ArrayPool<byte>.Shared.Return(data);
+                    total += length;
+                }
+                else total += Stream(clusterRoot, sha!, size, whole);
+            }
+        }
+        catch
+        {
+            cancel.Cancel();
+            try { reading.Wait(); } catch (AggregateException) { }
+            throw;
+        }
+        reading.GetAwaiter().GetResult();
+        return (total, Convert.ToHexString(whole.GetHashAndReset()).ToLowerInvariant());
+
+        static long Stream(string clusterRoot, string sha, long size, IncrementalHash whole)
+        {
+            using var own = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            byte[] current = new byte[Piece], next = new byte[Piece];
+            long length = 0;
+            using (var data = OpenObject(clusterRoot, sha))
+                for (int count = data.ReadAtLeast(current, Piece, throwOnEndOfStream: false); count > 0;)
+                {
+                    length += count;
+                    byte[] piece = current, spare = next;
+                    int got = count;
+                    var reading = got < Piece ? Task.FromResult(0) : Task.Run(() => data.ReadAtLeast(spare, Piece, throwOnEndOfStream: false));
+                    Parallel.Invoke(() => whole.AppendData(piece, 0, got), () => own.AppendData(piece, 0, got));
+                    count = reading.GetAwaiter().GetResult();
+                    (current, next) = (next, current);
+                }
+            if (length != size || Convert.ToHexString(own.GetHashAndReset()).ToLowerInvariant() != sha) Damaged(clusterRoot, sha);
+            return length;
+        }
+    }
+
+    private static void Damaged(string clusterRoot, string sha)
+    {
+        foreach (string damaged in new[] { ObjectPath(clusterRoot, sha), ObjectPath(clusterRoot, sha) + PackedSuffix })
+            File.Delete(damaged);
+        throw new InvalidDataException($"Backup object {sha} does not hold the file it names; it was deleted, so the next backup stores that file again.");
     }
 
     private static void WriteEntries(string clusterRoot, HashingReader input, BinaryWriter skeleton, SortedSet<string> references, int buffered,
@@ -89,7 +212,7 @@ internal static class ClusterBackupStore
             // The Host's snapshot.json differs in every backup; in the skeleton it is at least compressed.
             if (type is '0' or '\0' or '7' && size >= InlineBytes && !IsManifest(header))
             {
-                string? sha = StoreObject(clusterRoot, input, skeleton, size, buffered, objects, Compressible(name));
+                string? sha = input.TakeObject(size) ?? StoreObject(clusterRoot, input, skeleton, size, buffered, objects, Compressible(name));
                 if (sha is null) return; // The archive ended inside the file; its bytes are in the skeleton.
                 references.Add(sha);
                 skeleton.Write(Object);
@@ -222,8 +345,8 @@ internal static class ClusterBackupStore
 
     internal static bool Compressible(string name) => !Compressed.Contains(Path.GetExtension(name));
 
-    // Reads the archive once, hashing every byte that passes.
-    private sealed class HashingReader(Stream source, IncrementalHash hash)
+    // Reads the archive once, hashing every byte that passes, unless the whole archive is sealed afterward.
+    private sealed class HashingReader(Stream source, IncrementalHash? hash)
     {
         internal long Total { get; private set; }
 
@@ -232,9 +355,17 @@ internal static class ClusterBackupStore
         {
             int at = 0;
             while (at < buffer.Length && source.Read(buffer[at..]) is var read and > 0) at += read;
-            hash.AppendData(buffer[..at]);
+            hash?.AppendData(buffer[..at]);
             Total += at;
             return at;
+        }
+
+        // SE-2873: a file the Host left out, taken as the store's object without reading it.
+        internal string? TakeObject(long size)
+        {
+            if (hash is not null || source is not Reader frames || frames.TakeObject(size) is not { } sha) return null;
+            Total += size;
+            return sha;
         }
 
         internal void CopyRest(BinaryWriter skeleton)
