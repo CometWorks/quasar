@@ -40,7 +40,7 @@ class HostDeploymentCommandTest(unittest.TestCase):
                 write(folder, plugin_id + ".dll", "inert plugin")
                 write(folder, plugin_id + ".xml",
                       '<PluginData xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="GitHubPlugin">'
-                      f'<Id>{plugin_id}</Id><Commit>{"c" * 40}</Commit><Runtimes>CoreCLR</Runtimes></PluginData>')
+                      f'<Id>{plugin_id}</Id><RepoId>CometWorks/{plugin_id}</RepoId><Commit>{"c" * 40}</Commit><Runtimes>CoreCLR</Runtimes></PluginData>')
             for native in ("libHavok.so", "libRecastDetour.so", "libVRageNative.so", "libsteam_api.so", "libEOSSDK-Linux-Shipping.so"):
                 write(payload / "CommonPlugins/linux-compat", native, "inert native")
             manifest = {"schemaVersion": 2, "packageVersion": "1.0.3", "packageSha256": "a" * 64,
