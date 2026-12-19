@@ -130,7 +130,20 @@ function Set-InstallationRootAcl([string]$Path, [hashtable]$ServiceAccess, [stri
     $acl.SetAccessRuleProtection($true, $false)
     Add-InstallationGrant $acl $grants $true
     # An unchanged root is not written again, so its descendants are left alone.
-    if ($acl.Sddl -ne $current) { Set-Acl -LiteralPath $Path -AclObject $acl }
+    if ($acl.Sddl -ne $current) {
+        # Windows keeps the inherited grants of a descendant whose DACL lacks the
+        # auto-inherited flag as explicit grants when the root changes. Items created
+        # under %TEMP% and other profile folders have no such flag. Writing the DACL
+        # back unchanged sets the flag, so the root change replaces those grants.
+        foreach ($descendant in $descendants) {
+            $itemAcl = Get-Acl -LiteralPath $descendant.FullName
+            $flags = [Security.AccessControl.RawSecurityDescriptor]::new($itemAcl.Sddl).ControlFlags
+            if (-not $itemAcl.AreAccessRulesProtected -and -not ($flags -band [Security.AccessControl.ControlFlags]::DiscretionaryAclAutoInherited)) {
+                Set-Acl -LiteralPath $descendant.FullName -AclObject $itemAcl
+            }
+        }
+        Set-Acl -LiteralPath $Path -AclObject $acl
+    }
     # Parents first: a folder returned to inheritance passes the root grants on
     # to its children before they are visited.
     foreach ($descendant in $descendants) { Reset-InstallationItemAcl $descendant.FullName $grants }
