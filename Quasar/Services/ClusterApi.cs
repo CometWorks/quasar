@@ -389,6 +389,7 @@ internal static class ClusterApi
         RouteHandlerBuilder stageLatestRelease = routes.MapPost("/{uniqueName}/release-update-preparation", StageLatestRelease);
         routes.MapGet("/{uniqueName}/world-files", GetWorldFiles);
         RouteHandlerBuilder stageWorldFiles = routes.MapPost("/{uniqueName}/world-files-preparation", StageWorldFiles);
+        RouteHandlerBuilder stageChanges = routes.MapPost("/{uniqueName}/changes-preparation", StageChanges);
         RouteHandlerBuilder setGoal = routes.MapPut("/{uniqueName}/goal", SetGoal);
         RouteHandlerBuilder setGatewaySpec = routes.MapPut("/{uniqueName}/gateway-spec", SetGatewaySpec);
         RouteHandlerBuilder restartGateway = routes.MapPost("/{uniqueName}/gateway/restart", RestartGateway);
@@ -446,6 +447,7 @@ internal static class ClusterApi
             stagePluginConfiguration.RequireAuthorization(QuasarPolicyNames.ClusterManage, QuasarPolicyNames.CanEditConfigs);
             stageLatestRelease.RequireAuthorization(QuasarPolicyNames.ClusterManage, QuasarPolicyNames.CanEditConfigs);
             stageWorldFiles.RequireAuthorization(QuasarPolicyNames.ClusterManage, QuasarPolicyNames.CanEditConfigs);
+            stageChanges.RequireAuthorization(QuasarPolicyNames.ClusterManage, QuasarPolicyNames.CanEditConfigs);
             setGoal.RequireAuthorization(QuasarPolicyNames.ClusterManage);
             setGatewaySpec.RequireAuthorization(QuasarPolicyNames.ClusterManage);
             restartGateway.RequireAuthorization(QuasarPolicyNames.ClusterManage);
@@ -842,19 +844,10 @@ internal static class ClusterApi
                     "update_conflict",
                     "The requested deployment is no longer staged."
                 );
-            if (
-                ClusterUpdatePreparationService.RequiresProfileMigration(
-                    cluster,
-                    revision.ToString()
-                )
-            )
-                return Error(
-                    409,
-                    "profile_backup_required",
-                    "An update that migrates the profile requires a backup."
-                );
         }
         context.Response.Headers["Quasar-Update-Skip-Backup"] = "1";
+        // SE-2868: an update that changes profile settings or mod files may skip its backup too.
+        context.Response.Headers["Quasar-Update-Skip-Migration-Backup"] = "1";
         return Results.Json(Envelope(reconciler.GetStatus(uniqueName)), JsonOptions);
     }
 
@@ -1171,6 +1164,30 @@ internal static class ClusterApi
         { return Error(409, "world_files_preparation_conflict", error.Message); }
     }
 
+    // SE-2868: world files and plugin configurations in one preparation instead of one each.
+    private static async Task<IResult> StageChanges(string uniqueName, ClusterChangesSelection request,
+        HttpContext context, ClusterUpdatePreparationService preparation, CancellationToken token)
+    {
+        SetProtocolHeader(context);
+        if (!context.User.CanQueryCluster(uniqueName))
+            return Error(403, "cluster_forbidden", "The credential cannot access this cluster.");
+        var files = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        if ((request.Files ?? []).Any(f => f?.Path is null || f.Content is null || !files.TryAdd(f.Path, f.Content)))
+            return Error(400, "invalid_world_files", "Each world file needs a unique path and its content.");
+        var plugins = request.PluginConfigurations ?? [];
+        if (plugins.Any(p => p?.PluginId is null || p.ConfigType is null || p.Values is null)
+            || plugins.Select(p => (p.PluginId, p.ConfigType)).Distinct().Count() != plugins.Length)
+            return Error(400, "invalid_plugin_configurations", "Each plugin configuration needs a unique plugin, its type and values.");
+        try { return AcceptedOperation(uniqueName, context, await preparation.StageChangesAsync(uniqueName, files,
+            plugins.Select(p => (p.PluginId, p.ConfigType, p.Values.ToJsonString())).ToArray(),
+            context.User.Identity?.Name ?? "anonymous", token)); }
+        catch (KeyNotFoundException) { return Error(404, "unknown_cluster", "Cluster was not found."); }
+        catch (ArgumentException error) { return Error(400, "invalid_changes", error.Message); }
+        catch (Exception error) when (error is InvalidDataException or InvalidOperationException or IOException
+            or ClusterHostException or HttpRequestException)
+        { return Error(409, "changes_preparation_conflict", error.Message); }
+    }
+
     // Queued content is staged with the release, so the route requires config editing like profile staging.
     private static async Task<IResult> StageLatestRelease(string uniqueName, HttpContext context,
         ClusterUpdatePreparationService preparation, CancellationToken token)
@@ -1424,3 +1441,5 @@ public sealed record ClusterPluginConfigurationSelection(string PluginId, string
 /// <summary>World files to stage: paths under <c>Storage/</c> of the world, contents base64 in JSON.</summary>
 public sealed record ClusterWorldFilesSelection(ClusterWorldFile[] Files);
 public sealed record ClusterWorldFile(string Path, byte[] Content);
+
+public sealed record ClusterChangesSelection(ClusterWorldFile[]? Files, ClusterPluginConfigurationSelection[]? PluginConfigurations);

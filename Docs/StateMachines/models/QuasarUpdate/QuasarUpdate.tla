@@ -27,7 +27,6 @@ CONSTANTS
 
 RestartBackup == FALSE
 ManualBackupChoices == BOOLEAN
-ProfileMigration == FALSE
 NoManualBackup == {FALSE}
 
 VARIABLES
@@ -354,12 +353,12 @@ Sched ==
 (***************************************************************************)
 (* A cluster update (a deploy) and the hour after it (SE-2157).            *)
 (***************************************************************************)
-\* Unless skipped, the update's stop stores a backup of the stopped cluster (purpose "update"). It does not
+\* Unless skipped, the update's stop stores a backup of the stopped cluster (purpose "update"); a changed profile
+\* (settings or mod files) may skip it too (SE-2868). It does not
 \* start under a running capture, and it calls a daily restart off (left out: run = "none").
 \* CaptureDueAsync takes the newest backup of any kind as the last one, so a scheduled
 \* backup that was due is not due any more.
 ManualUpdate(capture) ==
-    /\ ProfileMigration => capture
     /\ pending' = "none"  \* includes a manual Restart of an explicitly queued deployment
     /\ qUp /\ backup = "idle" /\ run = "none" /\ clUpdates < MaxClusterUpdates
     /\ clUpdates' = clUpdates + 1
@@ -455,9 +454,6 @@ StopWaitsForBackup == (cl = "stopping" /\ run \in {"countdown", "stopping"} /\ b
 \* S8. In the hour after a cluster update's backup no scheduled backup copies the cluster, so a
 \* restore of that backup (the way back from a failed deploy) is not refused (SE-2157).
 RestoreFreeAfterUpdate == recent => backup = "idle"
-
-\* With only migration requests that skip the backup and no scheduled updates, no update can start.
-MigrationSkipRefused == clUpdates = 0
 
 \* S9. No scheduled start or scheduled backup can overlap the stopped update.
 UpdateWhileStopped == run = "updating" => cl = "stopped" /\ owed /\ backup = "idle"

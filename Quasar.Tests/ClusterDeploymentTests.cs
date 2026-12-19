@@ -1439,7 +1439,7 @@ public sealed class ClusterDeploymentTests : IDisposable
     [Theory]
     [InlineData("""{"profileSettingsXml":"<Settings/>"}""")]
     [InlineData("""{"modFiles":{"item":"new"}}""")]
-    public async Task ProfileMigrationRefusesSkippingBeforeShutdown(string spec)
+    public async Task ProfileMigrationCanSkipTheBackup(string spec)
     {
         using var catalog = Catalog();
         var handler = new Handler(credential);
@@ -1474,15 +1474,16 @@ public sealed class ClusterDeploymentTests : IDisposable
                 null!
             )
         );
+        handler.Revision = revision;
+        // SE-2868: a mod or settings change is a routine deploy; the operator decides on the backup.
         var request = new ClusterUpdateRequest(Guid.NewGuid(), candidate, SkipBackup: true);
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            service.BeginAsync("demo", request, "skip", "test", default)
-        );
-        Assert.Contains("migrates the profile requires a backup", error.Message);
+        await service.BeginAsync("demo", request, "skip", "test", default);
         var cluster = catalog.GetCluster("demo")!;
-        Assert.Null(cluster.Update);
-        Assert.Equal(DedicatedServerGoalState.On, cluster.GoalState);
-        Assert.Equal(0, handler.GatewayStops);
+        Assert.True(cluster.Update!.SkipBackup);
+        Assert.True(cluster.Update.BackupRequired);
+        Assert.Equal(ClusterUpdatePhase.Stopping, cluster.Update.Phase);
+        Assert.Equal(DedicatedServerGoalState.Off, cluster.GoalState);
+        Assert.Empty(handler.Captures);
     }
 
     [Theory]
