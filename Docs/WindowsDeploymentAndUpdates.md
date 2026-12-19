@@ -94,6 +94,10 @@ a root and on files below it, including denies, are retained, and a grant an
 administrator adds to a root reaches existing descendants and survives reinstalls and
 `-RepairSupervision`. The installer only writes a root's DACL when it changes, so a
 repair does not rewrite the descendants.
+Before it writes a root, it rewrites, unchanged, the DACL of each descendant that
+lacks the auto-inherited flag, as items created under `%TEMP%` and other profile
+folders do. Windows would otherwise turn such an item's inherited grants into explicit
+ones when the root changes, and they would stay after the parent's grants are gone.
 
 Installers up to 1.8.19 gave every existing item its own protected copy of the root
 grants and redid it on every run. The next run returns each such item to inheritance
