@@ -43,7 +43,8 @@ public sealed class ClusterConversionService(ClusterCatalog clusters, DedicatedS
     DedicatedServerSupervisor supervisor, ServerRestoreCoordinator stoppedServers, QuasarConfigProfileCatalog profiles,
     PluginConfigService pluginConfigs, ClusterDependencyService dependencies, ClusterHostClient hosts,
     ClusterDeploymentService deployments, ClusterBackupService clusterBackups, QuasarBackupService serverBackups,
-    ClusterOperationStore operations, WebServiceOptions options, ClusterWorkshopModStager modStager, ClusterSetupService? setup = null)
+    ClusterOperationStore operations, WebServiceOptions options, ClusterWorkshopModStager modStager, ClusterSetupService? setup = null,
+    SteamLoginTokenStore? steamLoginTokens = null)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly ConcurrentDictionary<Guid, ClusterConversionStatus> progress = new();
@@ -158,7 +159,7 @@ public sealed class ClusterConversionService(ClusterCatalog clusters, DedicatedS
                     RequireStopped(servers.GetServer(request.Server) ?? throw new InvalidOperationException("Source server was removed."));
                     if (cluster.ActiveDeployment?.Revision != resume.Revision)
                         await deployments.ActivateCoreAsync(cluster, resume, ct);
-                    return await CompleteAsync(request.Id, clusterId, "to-cluster", "/clusters/" + Uri.EscapeDataString(clusterId), ct);
+                    return await CompleteToClusterAsync(request, clusterId, ct);
                 }
                 RequireEmpty(cluster);
                 if (request.Automatic)
@@ -271,7 +272,7 @@ public sealed class ClusterConversionService(ClusterCatalog clusters, DedicatedS
                 await ClusterWorldFiles.VerifyAsync(source.GetWorldSavePath(), await ClusterDeploymentFiles.InspectAsync(seed, ct), ct);
                 await WriteAsync(activationReceipt, activation, ct);
                 await deployments.ActivateCoreAsync(cluster, activation, ct);
-                return await CompleteAsync(request.Id, clusterId, "to-cluster", "/clusters/" + Uri.EscapeDataString(clusterId), ct);
+                return await CompleteToClusterAsync(request, clusterId, ct);
             }, ct);
         }
     }
@@ -290,7 +291,10 @@ public sealed class ClusterConversionService(ClusterCatalog clusters, DedicatedS
             var published = servers.GetServer(request.UniqueName);
             string publishedMarker = Path.Combine(MagnetarPaths.GetQuasarDirectory(), "Magnetars", request.UniqueName, ".conversion-id");
             if (published is not null && File.Exists(publishedMarker) && await File.ReadAllTextAsync(publishedMarker, ct) == request.Id.ToString("D"))
+            {
+                await CarrySteamLoginTokenAsync(SteamLoginTokenOwner.Cluster(clusterId), SteamLoginTokenOwner.Server(request.UniqueName));
                 return await CompleteAsync(request.Id, clusterId, "to-server", "/", ct);
+            }
             if (servers.GetServers().Any(s => s.ServerPort == request.Port)) throw new InvalidOperationException("Destination port is already assigned.");
             string work = Workspace(request.Id);
             var profile = profiles.GetProfile(request.ConfigProfileId) ?? throw new InvalidOperationException("Choose a destination configuration profile.");
@@ -338,8 +342,24 @@ public sealed class ClusterConversionService(ClusterCatalog clusters, DedicatedS
             }
             else if (!File.Exists(marker) || await File.ReadAllTextAsync(marker, ct) != request.Id.ToString("D"))
                 throw new InvalidOperationException("A different server already uses this name.");
+            await CarrySteamLoginTokenAsync(SteamLoginTokenOwner.Cluster(clusterId), SteamLoginTokenOwner.Server(request.UniqueName));
             return await CompleteAsync(request.Id, clusterId, "to-server", "/", ct);
         }, ct), token);
+
+    private async Task<ClusterConversionStatus> CompleteToClusterAsync(ServerToClusterRequest request, string clusterId, CancellationToken ct)
+    {
+        await CarrySteamLoginTokenAsync(SteamLoginTokenOwner.Server(request.Server), SteamLoginTokenOwner.Cluster(clusterId));
+        return await CompleteAsync(request.Id, clusterId, "to-cluster", "/clusters/" + Uri.EscapeDataString(clusterId), ct);
+    }
+
+    // The destination takes over the source's Steam game server login token, so it keeps the Steam ID players know.
+    // The source keeps none: it stays stopped, and two running servers cannot share a token. A destination that
+    // already has a token keeps its own.
+    private async Task CarrySteamLoginTokenAsync(SteamLoginTokenOwner from, SteamLoginTokenOwner to)
+    {
+        if (steamLoginTokens is not null)
+            await steamLoginTokens.MoveAsync(from, to, CancellationToken.None);
+    }
 
     private async Task<ClusterOperation> RunAsync<T>(string cluster, Guid id, string direction, string key, string actor,
         T request, Func<CancellationToken, Task<ClusterConversionStatus>> action, CancellationToken token)

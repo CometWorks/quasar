@@ -267,6 +267,21 @@
                         </ChildContent>
                     </QuasarDisclosure>
 
+                    <QuasarDisclosure Open="@_steamLoginExpanded" OpenChanged="@(expanded => _steamLoginExpanded = expanded)">
+                        <SummaryContent>
+                            <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-justify-spacebetween quasar-gap-3 w-100">
+                                <div class="quasar-layout quasar-gap-0">
+                                    <h3 class="quasar-text quasar-type-subtitle2">Steam login</h3>
+                                    <span class="quasar-text quasar-type-caption">Optional game server login token (GSLT) for a Steam ID that stays the same.</span>
+                                </div>
+                            </div>
+                        </SummaryContent>
+                        <ChildContent>
+                            @* The token is saved on its own, right away, and never travels with the server definition. *@
+                            <SteamLoginTokenSettings UniqueName="@(_isEditing ? UniqueName : string.Empty)" Disabled="@_busy" />
+                        </ChildContent>
+                    </QuasarDisclosure>
+
                     <QuasarDisclosure Open="@_runtimeExpanded" OpenChanged="HandleRuntimeExpandedChanged">
                         <SummaryContent>
                             <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-justify-spacebetween quasar-gap-3 w-100">
@@ -360,7 +375,7 @@
                                         Lines="3"
                                         @bind-Value="_editor.LaunchArguments"
                                         Label="Launch arguments"
-                                        Hint="Tokens: {uniqueName} {configPath} {quasarBaseUrl} {hostId} {dsAppDataPath} {magnetarAppDataPath} {ds64Path} {worldPath}. Quasar owns -noconsole, -daemon, -noimplicitmod, -logMaxAgeDays, -logMaxSizeMB, -path, -config, and -ds64 for managed servers."
+                                        Hint="Tokens: {uniqueName} {configPath} {quasarBaseUrl} {hostId} {dsAppDataPath} {magnetarAppDataPath} {ds64Path} {worldPath}. Quasar owns -noconsole, -daemon, -noimplicitmod, -logMaxAgeDays, -logMaxSizeMB, -path, -config, and -ds64 for managed servers. Set a Steam login token under Steam login, never as -loginToken here."
  />
                                 </div>
                             </div>
@@ -488,6 +503,7 @@
     private bool _restartPolicyExpanded;
     private bool _healthPolicyExpanded;
     private bool _runtimeExpanded;
+    private bool _steamLoginExpanded;
     private bool _pathsExpanded;
     private bool _disableImplicitMagnetarModLoadDialogOpen;
     private bool _creatingWorldSave;

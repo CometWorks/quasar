@@ -26,7 +26,12 @@ public sealed class HostChildEnvironmentTests : IDisposable
         ["CLUSTER_WORLD"] = "/stale/world",
         ["SE1186_UNRELATED"] = "1",
         ["DOTNET_SE1186"] = "1",
+        // SE-4087: the cluster's Steam login token, as HostCredentials keeps it, and a stale copy in the Host's own
+        // environment. Only the Gateway gets the former.
+        [ManagedCredentialReference.Cluster("cluster", "steam-login")] = SteamLoginToken,
+        ["CLUSTER_STEAM_LOGIN_TOKEN"] = "stale-host-token",
     };
+    private const string SteamLoginToken = "0123456789ABCDEF0123456789ABCDEF";
 
     private readonly string _root = Path.Combine(
         Path.GetTempPath(),
@@ -56,6 +61,7 @@ public sealed class HostChildEnvironmentTests : IDisposable
         );
         Assert.DoesNotContain("MAGNETAR_HOST_ID", child.Keys);
         Assert.DoesNotContain("SE1186_UNRELATED", child.Keys);
+        Assert.Equal(SteamLoginToken, child["CLUSTER_STEAM_LOGIN_TOKEN"]);
     }
 
     [Fact]
@@ -87,6 +93,53 @@ public sealed class HostChildEnvironmentTests : IDisposable
             child.Keys.Where(name => name.StartsWith("QUASAR_") || name.StartsWith("QSR_")).Order()
         );
         Assert.DoesNotContain("SE1186_UNRELATED", child.Keys);
+        Assert.DoesNotContain("CLUSTER_STEAM_LOGIN_TOKEN", child.Keys);
+        Assert.DoesNotContain(child.Values, value => value.Contains(SteamLoginToken, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task RelaysAndStorageNeverGetTheClusterSteamLoginToken()
+    {
+        var spec = new GatewaySpec("cluster", GatewayGoal.On, Path.Combine(_root, "bundle.json"), new string('a', 64),
+            "revision", [], Path.Combine(_root, "run"));
+        var spawn = new HostApp.GatewaySpawnSpec("relay", "", [], new() { ["CLUSTER_STEAM_LOGIN_TOKEN"] = "from-bundle" });
+        await WithHostEnvironmentAsync(() =>
+        {
+            var relay = HostApp.GatewayActualizer.CreateStartInfo(spec, spawn, _root, "/bin/sleep", steamLoginToken: false);
+            Assert.False(relay.Environment.ContainsKey("CLUSTER_STEAM_LOGIN_TOKEN"));
+            var gateway = HostApp.GatewayActualizer.CreateStartInfo(spec, spawn, _root, "/bin/sleep", steamLoginToken: true);
+            Assert.Equal(SteamLoginToken, gateway.Environment["CLUSTER_STEAM_LOGIN_TOKEN"]);
+            return Task.FromResult(new Dictionary<string, string>());
+        });
+    }
+
+    [Fact]
+    public void HostKeepsChangesAndClearsTheClusterSteamLoginToken()
+    {
+        string state = Path.Combine(_root, "state");
+        Directory.CreateDirectory(state);
+        string reference = HostApp.HostCredentials.SteamLoginReference("se4087");
+        try
+        {
+            HostApp.HostCredentials.SetSteamLoginToken(state, "se4087", SteamLoginToken);
+            Assert.Equal(SteamLoginToken, Environment.GetEnvironmentVariable(reference));
+            Assert.Contains(SteamLoginToken, File.ReadAllText(Path.Combine(state, "credentials.json")));
+            if (!OperatingSystem.IsWindows())
+                Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(Path.Combine(state, "credentials.json")));
+            HostApp.HostCredentials.SetSteamLoginToken(state, "se4087", "FEDCBA9876543210FEDCBA9876543210");
+            Assert.Equal("FEDCBA9876543210FEDCBA9876543210", Environment.GetEnvironmentVariable(reference));
+
+            Environment.SetEnvironmentVariable(reference, null);
+            HostApp.HostCredentials.Load(state);
+            Assert.Equal("FEDCBA9876543210FEDCBA9876543210", Environment.GetEnvironmentVariable(reference));
+
+            HostApp.HostCredentials.SetSteamLoginToken(state, "se4087", null);
+            Assert.Null(Environment.GetEnvironmentVariable(reference));
+            Assert.DoesNotContain(reference, File.ReadAllText(Path.Combine(state, "credentials.json")));
+            Assert.Throws<InvalidDataException>(() => HostApp.HostCredentials.SetSteamLoginToken(state, "../other", SteamLoginToken));
+            Assert.Throws<InvalidDataException>(() => HostApp.HostCredentials.SetSteamLoginToken(state, "se4087", "has space token"));
+        }
+        finally { Environment.SetEnvironmentVariable(reference, null); }
     }
 
     private static async Task<Dictionary<string, string>> WithHostEnvironmentAsync(

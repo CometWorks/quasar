@@ -303,6 +303,14 @@ updates, separate from world backups. Hover or focus these labels for explanatio
 - **Shutdown grace period (seconds)**: used on the next managed shutdown.
 - **Save cluster settings**.
 
+### Steam login token of a cluster
+
+**Settings → Steam login** (needs configuration editing) takes an optional Steam game server login token for the cluster. The cluster's public Steam server is its Cluster Gateway, so only the Gateway uses the token, as `CLUSTER_STEAM_LOGIN_TOKEN`; game nodes, the World Authority, region relays and the storage service never get it. With a token the Gateway keeps its Steam ID across Gateway processes and Gateway swaps, so players' favorites and server-list sites keep finding the cluster. Without one it logs in anonymously and gets a new Steam ID per Gateway process.
+
+Create the token for app ID 244850 at `https://steamcommunity.com/dev/managegameservers`, and use a token no other server or cluster uses: Steam disconnects a server when another one logs in with the same token, and Quasar refuses a token that another server or cluster on this Quasar has. The section shows **Set** (last four characters) or **Not set**, with **Replace** and **Clear**; the token itself is never shown.
+
+Saving hands the token to the Gateway's Host executor, and Quasar sends it again whenever it starts the Gateway. The running Gateway keeps its Steam login until its process next starts: **Restart Cluster Gateway**, a Gateway swap during a deployment or update, or a cluster restart. A Host executor from an older Quasar release cannot take the token; the section then says "The Gateway Host runs a Quasar.Host that cannot pass a Steam login token to the Gateway. Update the Host executor; until then the Gateway logs in to Steam anonymously." Converting a standalone server to a cluster moves the server's token to the cluster, and converting back moves it to the new server, unless the destination already has a token. Deleting the cluster deletes its token.
+
 Cluster profiles must list administrators as numeric SteamID64 values and have max players of at least 2. Otherwise staging, setup and conversion fail with "Administrator '…' is not a SteamID64; a cluster accepts only numeric Steam IDs." or "Max players is N; a cluster needs at least 2."
 
 Guided setup copies the chosen profile to a new profile named "<Server name> (cluster)", so later edits to the original profile do not affect the cluster.
@@ -651,6 +659,11 @@ collisions, limits and the required Magnetar version.
 - `Quasar.Client/Components/PlayersView.razor`
 - `Quasar.Host.Contract/HostContract.cs`
 - `Quasar.Host/GatewayActualizer.cs`
+- `Quasar.Host/HostCredentials.cs`
+- `Quasar/Services/ClusterHostClient.cs`
+- `Quasar/Services/SteamLoginTokenStore.cs`
+- `Quasar/Services/Plugins/QuasarClusterSettingsOperations.cs`
+- `Quasar.Client/Clusters/ClusterAdminPanel.razor`
 - `Docs/ClusterTerminology.md`
 - `Docs/ClusterConversion.md`
 - `Docs/ClusterPlugins.md`

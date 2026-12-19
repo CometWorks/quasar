@@ -107,6 +107,20 @@ internal static partial class QuasarFleetDashboardOperations
             staged.Publish(Path.Combine(saves, name));
             return name;
         }, Change with { Description = "Creates a server world from the selected template.", Deadline = QuasarOperationMetadata.MaximumDeadline });
+        // SE-4087: the server's Steam game server login token. Write-only: reads tell only whether one is set.
+        services.AddQuasarOperation<SteamLoginTokenRequest, SteamLoginTokenStatus>(PluginId, "fleet.editor.steam-login-token", EditServer, (caller, input, _) =>
+        {
+            var server = RequireServer(caller.Services, input.UniqueName);
+            return Task.FromResult(caller.Services.GetRequiredService<SteamLoginTokenStore>().GetStatus(SteamLoginTokenOwner.Server(server.UniqueName)));
+        }, Read with { Description = "Tells whether the standalone server has a Steam game server login token, never the token itself." });
+        services.AddQuasarOperation<SteamLoginTokenChange, SteamLoginTokenStatus>(PluginId, "fleet.editor.steam-login-token.set", EditServer, async (caller, input, token) =>
+        {
+            var server = RequireServer(caller.Services, input.UniqueName);
+            var owner = SteamLoginTokenOwner.Server(server.UniqueName);
+            var store = caller.Services.GetRequiredService<SteamLoginTokenStore>();
+            await SetSteamLoginTokenAsync(caller.Services, store, owner, input.Token, token);
+            return store.GetStatus(owner) with { Notice = "Takes effect the next time the server starts." };
+        }, Change with { Description = "Sets, replaces or clears the standalone server's Steam game server login token. It takes effect at the server's next start." });
         RegisterSave("fleet.editor.update", true);
         RegisterSave("fleet.editor.save", false);
         void RegisterSave(string id, bool undo)
@@ -133,6 +147,26 @@ internal static partial class QuasarFleetDashboardOperations
                     catch (InvalidDataException e) { throw new QuasarOperationException(400, e.Message); }
                 })), metadata);
         }
+    }
+
+    internal static async Task SetSteamLoginTokenAsync(IServiceProvider services, SteamLoginTokenStore store, SteamLoginTokenOwner owner,
+        string? value, CancellationToken token)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            await store.ClearAsync(owner, token);
+            return;
+        }
+        var servers = services.GetRequiredService<DedicatedServerCatalog>();
+        var clusters = services.GetService<ClusterCatalog>();
+        try
+        {
+            await store.SetAsync(owner, value, other => other.Kind == SteamLoginTokenOwnerKind.Server
+                ? servers.GetServer(other.Name) is not null
+                : clusters?.GetCluster(other.Name) is not null, token);
+        }
+        catch (ArgumentException e) { throw new QuasarOperationException(400, e.Message); }
+        catch (SteamLoginTokenInUseException e) { throw new QuasarOperationException(409, e.Message); }
     }
 
     internal static DedicatedServerDefinition CreateEditorDraft(IServiceProvider services, int port, string profile, string template)
@@ -272,6 +306,10 @@ internal static partial class QuasarFleetDashboardOperations
         }
         finally { staged?.Dispose(); sourceReservation?.Dispose(); }
         if (backup is not null) WorldSaveFiles.Cleanup(backup);
+        // A renamed server keeps its Steam login token; a clone gets none, because two servers cannot share one.
+        if (before is not null && !input.Source.IsClone && !string.Equals(before.UniqueName, draft.UniqueName, StringComparison.OrdinalIgnoreCase)
+            && caller.Services.GetService<SteamLoginTokenStore>() is { } steamLoginTokens)
+            await steamLoginTokens.MoveAsync(SteamLoginTokenOwner.Server(before.UniqueName), SteamLoginTokenOwner.Server(draft.UniqueName), CancellationToken.None);
         if (before is not null && !input.Source.IsClone && before.UniqueName == draft.UniqueName)
             await QuasarConfigOperations.RecordDefinitionUndoAsync(caller, before, catalog.GetServer(draft.UniqueName)!, token);
         return input.Source.IsClone ? copying ? "Server cloned with a copy of the source world." : "Server cloned with its selected save." : "Server saved.";
@@ -280,6 +318,7 @@ internal static partial class QuasarFleetDashboardOperations
     internal static void ValidateEditor(IServiceProvider services, DedicatedServerDefinition draft, string? previousProfileId = null)
     {
         if (draft.ServerPort is < 1 or > 65535) throw new QuasarOperationException(400, "Port must be between 1 and 65535.");
+        if (MagnetarSteamLoginToken.HasLaunchArgument(draft.LaunchArguments)) throw new QuasarOperationException(400, MagnetarSteamLoginToken.LaunchArgumentRefusal);
         if (!CpuAffinitySpec.TryParse(draft.CpuAffinity, Environment.ProcessorCount, out _, out var error)) throw new QuasarOperationException(400, error ?? "Invalid CPU affinity.");
         var profile = services.GetRequiredService<QuasarConfigProfileCatalog>().GetProfile(draft.ConfigProfileId)
             ?? throw new QuasarOperationException(400, "Choose an existing configuration profile.");

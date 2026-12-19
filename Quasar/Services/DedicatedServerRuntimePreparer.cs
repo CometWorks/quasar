@@ -34,6 +34,10 @@ public sealed class DedicatedServerRuntimePreparer
     // stays permanently so a token pasted into LaunchArguments never reaches a command
     // line, where /proc/<pid>/cmdline would expose it to every local user.
     private static readonly Regex GitHubTokenOptionPattern = new(@"(?<!\S)-github-token(?!\S)(?:\s+(?:""(?:""""|\\.|[^""])*""|\S+))?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    // Magnetar also takes the Steam game server login token as -loginToken, but Quasar passes it only through
+    // MAGNETAR_STEAM_LOGIN_TOKEN (the server's GSLT setting). A token typed into LaunchArguments is stripped, so it
+    // never reaches /proc/<pid>/cmdline or the launch log. -loginToken=VALUE and -loginToken:VALUE forms included.
+    internal static readonly Regex SteamLoginTokenOptionPattern = new(@"(?<!\S)-logintoken(?:[=:]\S*|(?!\S)(?:\s+(?:""(?:""""|\\.|[^""])*""|\S+))?)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
     private static readonly XNamespace XsiNamespace = "http://www.w3.org/2001/XMLSchema-instance";
     private static readonly XNamespace XsdNamespace = "http://www.w3.org/2001/XMLSchema";
 
@@ -45,6 +49,7 @@ public sealed class DedicatedServerRuntimePreparer
     private readonly QuasarDevFolderCatalog _devFolderCatalog;
     private readonly QuasarUiPluginCatalog _uiPluginCatalog;
     private readonly GitHubUpdateCredentialsCatalog _githubCredentials;
+    private readonly SteamLoginTokenStore? _steamLoginTokens;
 
     public DedicatedServerRuntimePreparer(
         ILogger<DedicatedServerRuntimePreparer> logger,
@@ -54,7 +59,8 @@ public sealed class DedicatedServerRuntimePreparer
         QuasarPluginCatalogService pluginCatalog,
         QuasarDevFolderCatalog devFolderCatalog,
         QuasarUiPluginCatalog uiPluginCatalog,
-        GitHubUpdateCredentialsCatalog githubCredentials)
+        GitHubUpdateCredentialsCatalog githubCredentials,
+        SteamLoginTokenStore? steamLoginTokens = null)
     {
         _logger = logger;
         _options = options;
@@ -64,6 +70,7 @@ public sealed class DedicatedServerRuntimePreparer
         _devFolderCatalog = devFolderCatalog;
         _uiPluginCatalog = uiPluginCatalog;
         _githubCredentials = githubCredentials;
+        _steamLoginTokens = steamLoginTokens;
     }
 
     // LEGACY-MAGNETAR-COMPAT: the launchArgumentStyle parameter exists only to support
@@ -153,7 +160,28 @@ public sealed class DedicatedServerRuntimePreparer
             lastSessionPath,
             arguments,
             gitHubToken,
-            unresolvedPluginIds);
+            unresolvedPluginIds)
+        {
+            SteamLoginToken = PrepareSteamLoginToken(definition, magnetarVersion),
+        };
+    }
+
+    private string? PrepareSteamLoginToken(DedicatedServerDefinition definition, Version? magnetarVersion)
+    {
+        string? token = _steamLoginTokens?.Get(SteamLoginTokenOwner.Server(definition.UniqueName));
+        if (string.IsNullOrEmpty(token))
+            return null;
+        // Older builds ignore the variable and log in anonymously; it is set anyway, so the token works as soon as
+        // Magnetar is updated.
+        if (!MagnetarSteamLoginToken.IsSupported(magnetarVersion))
+        {
+            _logger.LogWarning(
+                "Server {UniqueName} runs Magnetar {MagnetarVersion}; the Steam game server login token needs {FirstSupportedVersion} or newer, so this server logs in to Steam anonymously.",
+                definition.UniqueName,
+                magnetarVersion?.ToString() ?? "of unknown version",
+                MagnetarSteamLoginToken.FirstSupportedVersion);
+        }
+        return token;
     }
 
     public AgentDeploymentComparison GetAgentDeploymentComparison(DedicatedServerDefinition definition)
@@ -1114,6 +1142,7 @@ public sealed class DedicatedServerRuntimePreparer
         sanitized = LogRetentionOptionPattern.Replace(sanitized, string.Empty);
         sanitized = ConsentOptionPattern.Replace(sanitized, string.Empty);
         sanitized = GitHubTokenOptionPattern.Replace(sanitized, string.Empty);
+        sanitized = SteamLoginTokenOptionPattern.Replace(sanitized, string.Empty);
         sanitized = Regex.Replace(sanitized, @"\s{2,}", " ");
         return sanitized.Trim();
     }
@@ -1253,7 +1282,11 @@ public sealed record PreparedDedicatedServerLaunch(
     string LastSessionPath,
     string Arguments,
     string GitHubToken,
-    IReadOnlyList<string>? UnresolvedPluginIds = null);
+    IReadOnlyList<string>? UnresolvedPluginIds = null)
+{
+    /// <summary>The server's Steam game server login token, passed only as MAGNETAR_STEAM_LOGIN_TOKEN.</summary>
+    public string? SteamLoginToken { get; init; }
+}
 
 /// <summary>A Magnetar companion built from an installed Quasar UI plugin package.</summary>
 public sealed record UiPluginCompanion(

@@ -15,6 +15,7 @@ internal static class FleetFixture
     {
         services.AddDataProtection();
         services.AddSingleton<ClusterCredentialStore>();
+        services.AddSingleton<SteamLoginTokenStore>();
         services.AddSingleton<ClusterHostCatalog>();
         services.AddSingleton<ClusterHostTunnels>();
         services.AddSingleton<ClusterHostInstaller>();

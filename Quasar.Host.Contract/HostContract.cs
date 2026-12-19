@@ -5,6 +5,9 @@ namespace Quasar.Host.Contract.V1;
 public sealed record HostManagedCredentials(string ClusterId, string AdminToken, string JoinToken,
     Dictionary<string, string> ExecutorTokens, string? Generation = null);
 
+/// <summary>A cluster Gateway's Steam game server login token (GSLT). A secret: never logged or echoed.</summary>
+public sealed record HostSteamLoginToken(string Token);
+
 public static class ManagedCredentialReference
 {
     public static string Cluster(string cluster, string purpose) => "QSR_MANAGED_" + Convert.ToHexString(
@@ -50,6 +53,11 @@ public static class HostProtocol
     public static string RelayRoute(string clusterId) =>
         $"{RoutePrefix}/relays/{Uri.EscapeDataString(clusterId)}";
 
+    /// <summary>PUT a <see cref="HostSteamLoginToken"/> to set a cluster's Steam game server login token, DELETE to clear
+    /// it. The Host passes it to the cluster's Gateway only, when it next starts the Gateway process.</summary>
+    public static string SteamLoginTokenRoute(string clusterId) =>
+        $"{RoutePrefix}/steam-login-tokens/{Uri.EscapeDataString(clusterId)}";
+
     /// <summary>DELETE detaches a deleted cluster from the Host; <c>?sha256=</c> fences it to the active bundle.</summary>
     public static string ClusterRoute(string clusterId) =>
         $"{RoutePrefix}/clusters/{Uri.EscapeDataString(clusterId)}";
@@ -90,7 +98,10 @@ public sealed record HostStatus(
     GatewayStatus[]? Storages = null,
     // SE-2651: this Host can send a snapshot without the files the backup store already has
     // (GET snapshots/…?index=true, POST snapshots/…?sparse=true).
-    bool SparseSnapshots = false);
+    bool SparseSnapshots = false,
+    // SE-4087: this Host keeps a cluster's Steam game server login token (PUT/DELETE steam-login-tokens/…) and gives
+    // it to that cluster's Gateway only, as CLUSTER_STEAM_LOGIN_TOKEN.
+    bool SteamLoginToken = false);
 
 /// <summary>Why a node slot's last launch on this Host failed. <c>Cause</c> is the exception the node reported, when it
 /// reported one; <c>LogPath</c> is the node's own log on this Host. Null when there is none.</summary>

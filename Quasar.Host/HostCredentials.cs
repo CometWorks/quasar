@@ -48,6 +48,32 @@ internal static class HostCredentials
         Save(path, values);
         Load(stateDirectory);
     }
+    /// <summary>The managed credential that holds a cluster's Steam game server login token on this Host.</summary>
+    internal static string SteamLoginReference(string clusterId) =>
+        global::Quasar.Host.Contract.V1.ManagedCredentialReference.Cluster(clusterId, "steam-login");
+
+    /// <summary>
+    /// SE-4087: sets (or with <paramref name="token"/> null clears) a cluster's Steam game server login token. Unlike the
+    /// cluster's own credentials it may change at any time: the Gateway reads it when it next starts. Kept beside them in
+    /// credentials.json (owner-only) and the Host's environment, from where only the Gateway's start takes it.
+    /// </summary>
+    internal static void SetSteamLoginToken(string stateDirectory, string clusterId, string? token)
+    {
+        if (string.IsNullOrWhiteSpace(clusterId) || !System.Text.RegularExpressions.Regex.IsMatch(clusterId, "^[a-zA-Z0-9_-]{1,64}$"))
+            throw new InvalidDataException("Invalid cluster identity.");
+        if (token is not null && !System.Text.RegularExpressions.Regex.IsMatch(token, @"\A[\x21-\x7E]{8,256}\z"))
+            throw new InvalidDataException("Invalid Steam game server login token format.");
+        ClusterWorldFiles.Private(stateDirectory);
+        string path = Path.Combine(stateDirectory, "credentials.json");
+        if (File.Exists(path)) ClusterWorldFiles.Private(path);
+        var values = File.Exists(path) ? JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllBytes(path))! : [];
+        string reference = SteamLoginReference(clusterId);
+        if (token is null) values.Remove(reference);
+        else values[reference] = token;
+        Save(path, values);
+        Environment.SetEnvironmentVariable(reference, token);
+    }
+
     private static void Save(string path, string json)
     {
         string temp = path + "." + Guid.NewGuid().ToString("N");

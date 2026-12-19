@@ -2,6 +2,7 @@ using System.Text.Json;
 using Magnetar.Protocol.Transport;
 using Microsoft.AspNetCore.Authorization;
 using Quasar.Client.Clusters;
+using Quasar.Client.Fleet;
 using Quasar.Models;
 using Quasar.Plugin.Abstractions.Operations;
 using Quasar.Services.Auth;
@@ -47,6 +48,31 @@ internal static partial class QuasarClusterDetailOperations
             var saved = await caller.Services.GetRequiredService<ClusterCatalog>().UpdateAdministrationAsync(c.UniqueName, new(settings.DisplayName, settings.ShutdownGracePeriodSeconds), token);
             return new(saved.DisplayName, saved.ShutdownGracePeriodSeconds);
         }, Change with { Description = "Saves the selected cluster's reviewed settings." });
+        // SE-4087: the Steam game server login token of the cluster's Gateway. Write-only: reads tell only whether one is set.
+        services.AddQuasarOperation<SteamLoginTokenRequest, SteamLoginTokenStatus>(Plugin, "cluster.settings.steam-login-token", EditSettings, (caller, input, _) =>
+        {
+            var cluster = Cluster(caller, input.UniqueName);
+            var owner = SteamLoginTokenOwner.Cluster(cluster.UniqueName);
+            var store = caller.Services.GetRequiredService<SteamLoginTokenStore>();
+            var status = store.GetStatus(owner);
+            // TODO(SE-4087): fill LoginResult from the Gateway's Steam login status once the cluster admin API reports it
+            // (CometWorks/cluster, in progress); the page already shows it when set.
+            return Task.FromResult(status with { Notice = status.Notice ?? store.GetDeliveryProblem(owner) });
+        }, Read with { Description = "Tells whether the cluster's Gateway has a Steam game server login token, never the token itself." });
+        services.AddQuasarOperation<SteamLoginTokenChange, SteamLoginTokenStatus>(Plugin, "cluster.settings.steam-login-token.set", EditSettings, async (caller, input, token) =>
+        {
+            var cluster = Cluster(caller, input.UniqueName);
+            var owner = SteamLoginTokenOwner.Cluster(cluster.UniqueName);
+            var store = caller.Services.GetRequiredService<SteamLoginTokenStore>();
+            await QuasarFleetDashboardOperations.SetSteamLoginTokenAsync(caller.Services, store, owner, input.Token, token);
+            var hosts = caller.Services.GetRequiredService<ClusterHostClient>();
+            string notice = cluster.Gateway is null
+                ? "The Gateway gets the token when the cluster first starts."
+                : await hosts.TrySyncSteamLoginTokenAsync(cluster, token)
+                    ? "Takes effect when the Gateway process next starts: Restart Cluster Gateway, a Gateway swap during a deployment or update, or a cluster restart. The running Gateway keeps its current Steam login until then."
+                    : $"Saved, but not yet passed to the Gateway Host: {store.GetDeliveryProblem(owner)} Quasar tries again when it next starts the Gateway.";
+            return store.GetStatus(owner) with { Notice = notice };
+        }, Change with { Description = "Sets, replaces or clears the Steam game server login token of the cluster's Gateway. It takes effect when the Gateway is next replaced." });
         services.AddQuasarOperation<ClusterPanelRequest, bool>(Plugin, "cluster.settings.defaults", EditSettings, async (caller, input, token) =>
         {
             _ = Cluster(caller, input.UniqueName);

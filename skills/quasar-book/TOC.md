@@ -21,7 +21,7 @@ For a term, setting, environment variable or file name, see [Index.md](Index.md)
 
 ## Servers
 
-- [Servers](Servers.md): creating and editing servers, start, stop, restart and kill, crash and health recovery, stops and restarts requested by plugins, the console, ports, .NET 10 or .NET Framework 4.8, SteamCMD, DS and Magnetar downloads, Workshop mods, process priority.
+- [Servers](Servers.md): creating and editing servers, start, stop, restart and kill, crash and health recovery, stops and restarts requested by plugins, the console, ports, .NET 10 or .NET Framework 4.8, SteamCMD, DS and Magnetar downloads, Workshop mods, the Steam login token (GSLT), process priority.
 - [Daily restart](DailyRestart.md): a daily cluster restart with chat reminders, a clean stop, optional offline backups, queued deployments, automatic cluster, mod and plugin updates, and a start that waits for an earliest time and the network; the expected time back; the `restart.schedule.*` API.
 - [Config profiles and worlds](ConfigProfiles.md): config profiles, direct folder/ZIP import to servers, world templates, world saves, mods, access lists, and what Quasar writes into the server files on every start.
 - [Plugins](Plugins.md): server plugins from MagnetarHub and other plugin hubs, choosing them per config profile, plugin settings and logs, dev folders, Quasar.Agent, registering a plugin.

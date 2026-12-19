@@ -18,9 +18,10 @@ public sealed partial class ClusterHostClient
 
     private readonly ClusterCredentialStore? _credentials;
     private readonly Players.PlayerAccessCatalog? _playerAccess;
+    private readonly SteamLoginTokenStore? _steamLoginTokens;
     public ClusterHostClient(HttpClient http, ClusterCredentialStore? credentials = null,
-        Players.PlayerAccessCatalog? playerAccess = null)
-        => (_http, _credentials, _playerAccess) = (http, credentials, playerAccess);
+        Players.PlayerAccessCatalog? playerAccess = null, SteamLoginTokenStore? steamLoginTokens = null)
+        => (_http, _credentials, _playerAccess, _steamLoginTokens) = (http, credentials, playerAccess, steamLoginTokens);
 
     private string? ResolveCredential(string reference) => _credentials?.Resolve(reference) ?? Environment.GetEnvironmentVariable(reference);
     private static void TunnelAuthority(HttpRequestMessage request)
@@ -51,8 +52,56 @@ public sealed partial class ClusterHostClient
         gateway = gateway with { PlayerAccess = PlayerAccessIntent(cluster.UniqueName) };
         if (gateway.Goal == HostContract.GatewayGoal.On && gateway.PlayerAccess?.Enabled == true)
             await RequirePlayerAccessHostAsync(cluster, cancellationToken);
+        // The Gateway takes the cluster's Steam login token when it starts, so the Host gets the current one first.
+        // A Host that cannot take it does not stop the cluster from starting: the Gateway logs in anonymously, and
+        // the cluster's settings show why.
+        if (gateway.Goal == HostContract.GatewayGoal.On)
+            await TrySyncSteamLoginTokenAsync(cluster, cancellationToken);
         return await SendAsync<HostContract.GatewayStatus>(cluster,
             HttpMethod.Put, HostContract.HostProtocol.GatewayRoute(gateway.ClusterId), gateway, cancellationToken);
+    }
+
+    /// <summary>
+    /// SE-4087: hands the cluster's Steam game server login token (or its removal) to the Gateway Host, which gives it
+    /// to the cluster's Gateway, and only the Gateway, when it next starts the Gateway process. No-op for a cluster
+    /// without a Quasar-managed Gateway yet: its first start sends the token.
+    /// </summary>
+    public async Task SyncSteamLoginTokenAsync(ClusterDefinition cluster, CancellationToken token)
+    {
+        if (_steamLoginTokens is null) return;
+        var owner = SteamLoginTokenOwner.Cluster(cluster.UniqueName);
+        if (cluster.Gateway is null || string.IsNullOrWhiteSpace(cluster.HostCommandUrl))
+        {
+            _steamLoginTokens.SetDeliveryProblem(owner, null);
+            return;
+        }
+        string? value = _steamLoginTokens.Get(owner);
+        var status = (await GetStatusAsync(cluster, token)).Data;
+        if (!status.SteamLoginToken)
+        {
+            if (value is null) { _steamLoginTokens.SetDeliveryProblem(owner, null); return; }
+            throw new InvalidOperationException("The Gateway Host runs a Quasar.Host that cannot pass a Steam login token to the Gateway. Update the Host executor; until then the Gateway logs in to Steam anonymously.");
+        }
+        string route = HostContract.HostProtocol.SteamLoginTokenRoute(cluster.UniqueName);
+        if (value is null) await SendAsync<JsonElement>(cluster, HttpMethod.Delete, route, null, token);
+        else await SendAsync<JsonElement>(cluster, HttpMethod.Put, route, new HostContract.HostSteamLoginToken(value), token);
+        _steamLoginTokens.SetDeliveryProblem(owner, null);
+    }
+
+    /// <summary>Like <see cref="SyncSteamLoginTokenAsync"/>, but records a failure for the cluster's settings instead of
+    /// throwing it.</summary>
+    public async Task<bool> TrySyncSteamLoginTokenAsync(ClusterDefinition cluster, CancellationToken token)
+    {
+        try
+        {
+            await SyncSteamLoginTokenAsync(cluster, token);
+            return true;
+        }
+        catch (Exception exception) when (exception is ClusterHostException or InvalidOperationException)
+        {
+            _steamLoginTokens?.SetDeliveryProblem(SteamLoginTokenOwner.Cluster(cluster.UniqueName), exception.Message);
+            return false;
+        }
     }
 
     /// <summary>SE-2198: the goal of the cluster's region relay on the Host <paramref name="target"/> points at.</summary>

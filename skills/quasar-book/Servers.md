@@ -325,13 +325,27 @@ A server's **Launcher executable path** (Paths section) can point at a custom Ma
 
 ### Launch arguments
 
-Quasar always adds `-noconsole`, `-daemon`, `-path <DS app-data>`, `-config <Magnetar app-data>`, `-ds64 <DedicatedServer64>` and `-consent accept` or `-consent deny` (from the stored data handling consent), plus `-noimplicitmod` when **Disable implicit Magnetar mod load** is on. It removes these flags, `-console`, `-nosplash` and `-github-token` from what you type in **Launch arguments**. Tokens you can use: `{uniqueName}`, `{configPath}`, `{quasarBaseUrl}`, `{hostId}`, `{dsAppDataPath}`, `{magnetarAppDataPath}`, `{ds64Path}`, `{worldPath}`.
+Quasar always adds `-noconsole`, `-daemon`, `-path <DS app-data>`, `-config <Magnetar app-data>`, `-ds64 <DedicatedServer64>` and `-consent accept` or `-consent deny` (from the stored data handling consent), plus `-noimplicitmod` when **Disable implicit Magnetar mod load** is on. It removes these flags, `-console`, `-nosplash`, `-github-token` and `-loginToken` from what you type in **Launch arguments**. The editor refuses to save launch arguments that contain `-loginToken`: set the token under [Steam login](#steam-login-token-gslt) instead. Tokens you can use: `{uniqueName}`, `{configPath}`, `{quasarBaseUrl}`, `{hostId}`, `{dsAppDataPath}`, `{magnetarAppDataPath}`, `{ds64Path}`, `{worldPath}`.
 
 For a Magnetar build older than 2.3.3.0, Quasar sends the old `-consent`/`-noconsent` flags instead. See [Configuration](Configuration.md) for consent.
 
 **Disable implicit Magnetar mod load** (Runtime section, default off) adds `-noimplicitmod`, so Magnetar doesn't add its `MagnetarMod` companion mod to the world. That breaks the mission screen popups of server-side plugins, so the editor asks for confirmation. Use it for a server that can't download the mod from the Workshop, for example one without Steam access, where the world would otherwise fail with "Unable to download mods". Magnetar already skips the mod by itself when cross-play is on.
 
-**Log launch environment** (Runtime section) writes the full launch command and environment to the Quasar log on the next start. The GitHub token, the agent token, the launcher token and `QSR_MANAGED_*` values are redacted, but other environment values may contain secrets.
+**Log launch environment** (Runtime section) writes the full launch command and environment to the Quasar log on the next start. The GitHub token, the Steam login token (`MAGNETAR_STEAM_LOGIN_TOKEN`), the agent token, the launcher token and `QSR_MANAGED_*` values are redacted, but other environment values may contain secrets.
+
+## Steam login token (GSLT)
+
+The server editor's **Steam login** section takes an optional Steam game server login token. It is a server option, not part of the config profile, and the server must be saved before you can set one.
+
+Without a token the server logs in to Steam anonymously and gets a new Steam ID every time it starts. With a token it logs in as a game server registered to your Steam account and keeps the same Steam ID across restarts, updates and IP changes, so players' favorites, Steam's server history and server-list sites keep finding it. Hosting providers often require one. It does not make the Steam login faster and does nothing for servers on EOS networking.
+
+- Create the token for app ID 244850 (Space Engineers Dedicated Server) at `https://steamcommunity.com/dev/managegameservers`.
+- Use one token per server that runs at the same time. Steam disconnects a server when another one logs in with the same token, so Quasar refuses a token another server or cluster already uses: "This Steam game server login token is already used by server …".
+- The section shows **Set** (with the last four characters) or **Not set**, and **Replace** and **Clear**. Quasar never shows or returns the token itself.
+- It needs Magnetar 2.4.3.17 or newer. Older Magnetar builds ignore it and the server logs in anonymously; the Quasar log then says "the Steam game server login token needs 2.4.3.17 or newer".
+- A change takes effect the next time the server starts.
+
+Quasar passes the token in the `MAGNETAR_STEAM_LOGIN_TOKEN` environment variable, never on the command line, and keeps it encrypted in `<quasar-root>/steam-login-tokens.json`, not in `server.json` or backups. Renaming the server keeps the token, a clone gets none, and deleting the server deletes it. Converting the server to a cluster moves the token to the cluster ([Clusters](Clusters.md#steam-login-token-of-a-cluster)).
 
 ## Steam Workshop mods
 
@@ -456,6 +470,10 @@ collisions, limits and the required Magnetar version.
 - `Quasar/Services/Plugins/QuasarFleetDashboardOperations.Editor.cs`
 - `Quasar/Services/SteamWorkshopCacheRepairer.cs`
 - `Quasar/Services/SteamWorkshopCredentialsCatalog.cs`
+- `Quasar/Services/SteamLoginTokenStore.cs`
+- `Quasar/Services/MagnetarSteamLoginToken.cs`
+- `Quasar.Client/Components/SteamLoginTokenSettings.razor`
+- `Quasar.Client/Fleet/SteamLoginToken.cs`
 - `Quasar/Services/ClusterWorkshopModStager.cs`
 - `Quasar/Services/WorldStartupCompatibilityGuard.cs`
 - `Quasar/Services/WorldSandboxConfigEditor.cs`

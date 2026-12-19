@@ -433,6 +433,9 @@ public static class QuasarConfigOperations
 
     private static void ValidateDefinitionValue(string field, object? value)
     {
+        if (field == nameof(DedicatedServerDefinition.LaunchArguments) && value is string arguments
+            && MagnetarSteamLoginToken.HasLaunchArgument(arguments))
+            throw new QuasarOperationException(400, MagnetarSteamLoginToken.LaunchArgumentRefusal);
         string? error = (field, value) switch
         {
             (_, null) => "a value",
@@ -482,6 +485,8 @@ public static class QuasarConfigOperations
             ?? throw new QuasarOperationException(400, "A definition is required.");
         var catalog = caller.Services.GetRequiredService<DedicatedServerCatalog>();
         var current = QuasarCoreOperations.RequireServer(caller.Services, definition.UniqueName);
+        if (MagnetarSteamLoginToken.HasLaunchArgument(definition.LaunchArguments))
+            throw new QuasarOperationException(400, MagnetarSteamLoginToken.LaunchArgumentRefusal);
         definition.OriginalUniqueName = current.UniqueName;
         if (!string.Equals(definition.ConfigProfileId, current.ConfigProfileId, StringComparison.OrdinalIgnoreCase)
             && caller.Services.GetRequiredService<QuasarConfigProfileCatalog>().GetProfile(definition.ConfigProfileId) is { ClusterProfile: true } clusterProfile)
