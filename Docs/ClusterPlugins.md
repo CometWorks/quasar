@@ -423,6 +423,18 @@ on every Host. Activation requires a stopped cluster and full downtime. No per-n
 configuration write bypass is allowed. Canonical storage precedes plugin construction;
 continuous live read-back gates runtime readiness independently of Agent.
 
+Quasar records the canonical envelope (schema, defaults, values) in its own process,
+without any node's environment. Before a Host reports a prepared deployment, it runs
+the node's own check on it (SE-2872, `Quasar.Host/CanonicalConfigCheck.cs`): for each
+node with `CLUSTER_PLUGIN_CONFIGURATION`, it starts itself as `deployment canonical-check`
+with the environment `NodeActualizer.CreateStartInfo` gives that node, less the canonical
+file itself and the node's credentials. The child loads every config with the bundle's
+PluginSdk and plugin DLLs through `ConfigStorage.LoadJson`, saves it with `SaveJson` and
+compares the result with `ManagedPluginConfiguration.Equivalent`. A plugin default read
+from the node's environment, like Performance 1.24.0's thread count from
+`CLUSTER_NODE_ID` (SE-2866), fails the preparation with the nodes and the differing JSON
+paths, before any stop, instead of closing every node at Serving after it.
+
 The Plugins page directs individual node/epoch configuration entries to **Open
 cluster plugin settings**, which opens the cluster's **Settings** view. Expand
 **Plugin configuration** there for the schema-based editor. Individual node views

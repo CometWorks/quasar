@@ -814,7 +814,7 @@ internal sealed class NodeActualizer
         File.Move(temporary, path, overwrite: true);
     }
 
-    private static string ResolveBundlePath(string root, string relative)
+    internal static string ResolveBundlePath(string root, string relative)
     {
         string normalized = NormalizeRelativePath(relative);
         string fullRoot = Path.GetFullPath(root);

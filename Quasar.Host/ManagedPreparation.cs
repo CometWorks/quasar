@@ -21,6 +21,7 @@ internal static class ManagedPreparation
             throw new InvalidDataException("Installation directory does not match its pinned inputs.");
         await ClusterDeploymentFiles.PrepareAsync(inputs, request.InputsSha256, Path.GetDirectoryName(root)!, token);
         string temporary = Path.Combine(Path.GetTempPath(), "quasar-spec-" + Guid.NewGuid().ToString("N"));
+        bool existed = Directory.Exists(request.ConfigurationDirectory);
         string mutableInputs = temporary + ".inputs";
         try
         {
@@ -49,6 +50,14 @@ internal static class ManagedPreparation
             var bundle = ExecutionBundle.Load(manifest, hash);
             if (bundle.Manifest.ClusterId != request.ClusterId || bundle.Manifest.HostId != hostId)
                 throw new InvalidDataException("Prepared deployment identity mismatch.");
+            // SE-2872: a config the nodes would refuse at Serving fails the staging, before anything stops.
+            try { await CanonicalConfigCheck.CheckAsync(bundle, request.ClusterId, hostId, token); }
+            catch (InvalidDataException) when (!existed)
+            {
+                // Only a successful preparation registers its directory for removal; this one would stay forever.
+                ClusterStagingSweep.DeleteTree(Path.GetFullPath(request.ConfigurationDirectory));
+                throw;
+            }
             // SE-2296: a release older than the storage service ignores storageListen and would give every Host's nodes
             // a shared directory of their own.
             if (bundle.Manifest.Storage is null && document.RootElement.TryGetProperty("storageListen", out _)
