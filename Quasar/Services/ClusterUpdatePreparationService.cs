@@ -69,7 +69,6 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
                 UseRestartPluginVersions(effective, restart.Observed);
             }
             string mods = staged.Directory;
-            string modArchive = Path.Combine(work, "mods.tar");
 
             string sourceWorld = Path.Combine(work, "profile-source");
             // Specifications from before SE-755 have no worldName; their nodes showed the cluster id.
@@ -105,7 +104,6 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
                 throw new InvalidOperationException("Magnetar changed during plugin preparation. Stage again.");
             byte[] inputBytes = JsonSerializer.SerializeToUtf8Bytes(inputs, Json);
             string inputsHash = ClusterDeploymentFiles.Hash(inputBytes);
-            string archive = Path.Combine(work, "installation.tar");
 
             var spec = JsonNode.Parse(request.SpecificationJson)!.AsObject();
             spec["memberLimit"] = ClusterConversionService.MemberLimit(effective);
@@ -123,30 +121,31 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
             spec["pluginConfigurations"] = canonical;
             string json = spec.ToJsonString();
             var transfer = Guid.NewGuid();
-            var preparationHosts = new List<ClusterPreparationHost>();
             OperationStageProgress.Report(progress, 3, 5, "Transferring deployment files to the hosts…");
-            foreach (var old in request.Hosts)
+            // SE-2868: to every Host at once, each from its own archives (a Host gets only what it lacks).
+            var preparationHosts = await Task.WhenAll(request.Hosts.Select(async (old, i) =>
             {
                 var active = Endpoint(activeDeployment, old);
                 var target = cluster.Clone();
                 target.HostCommandUrl = active.CommandUrl;
                 target.HostCommandTokenEnvironmentVariable = active.TokenEnvironmentVariable;
                 var installation = await TransferInstallationAsync(hosts, target, old.HostId, request.InputsSha256,
-                    transfer, inputBytes, inputsHash, archive, token, progress);
+                    transfer, inputBytes, inputsHash, Path.Combine(work, $"installation-{i}.tar"), token, progress);
                 string previousModsHash = Path.GetFileName(old.ModDirectory) ?? "";
                 var previousMods = await hosts.GetModInputsAsync(target, previousModsHash, token);
-                string modHash = await ClusterWorldFiles.PackAsync(mods, modArchive, token, requireCheckpoint: false, previous: previousMods);
-                progress?.Report($"Transferring {new FileInfo(modArchive).Length / 1048576d:N1} MiB of changed mod files to {old.HostId}...");
-                var payload = await hosts.TransferConversionInputAsync(target, transfer, "mods", modArchive, modHash, token,
+                string hostModArchive = Path.Combine(work, $"mods-{i}.tar");
+                string modHash = await ClusterWorldFiles.PackAsync(mods, hostModArchive, token, requireCheckpoint: false, previous: previousMods);
+                progress?.Report($"Transferring {new FileInfo(hostModArchive).Length / 1048576d:N1} MiB of changed mod files to {old.HostId}...");
+                var payload = await hosts.TransferConversionInputAsync(target, transfer, "mods", hostModArchive, modHash, token,
                     previousMods is null ? null : previousModsHash);
                 if (installation.HostId != old.HostId || payload.HostId != old.HostId)
                     throw new InvalidDataException("Transfer returned another Host identity.");
-                preparationHosts.Add(old with { CommandUrl = active.CommandUrl,
+                return old with { CommandUrl = active.CommandUrl,
                     TokenEnvironmentVariable = active.TokenEnvironmentVariable, InstallationDirectory = installation.Directory,
                     ModDirectory = payload.Directory,
-                    ConfigurationDirectory = ConfigurationDirectory(old.ConfigurationDirectory, json, inputsHash) });
-            }
-            request = request with { InputsSha256 = inputsHash, SpecificationJson = json, Hosts = preparationHosts.ToArray() };
+                    ConfigurationDirectory = ConfigurationDirectory(old.ConfigurationDirectory, json, inputsHash) };
+            }));
+            request = request with { InputsSha256 = inputsHash, SpecificationJson = json, Hosts = preparationHosts };
             if (scheduled is null)
             {
                 await catalog.SelectDependenciesAsync(clusterId,
@@ -584,19 +583,29 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
     /// </summary>
     public Task<ClusterOperation> StageWorldFilesAsync(string clusterId, IReadOnlyDictionary<string, byte[]> files,
         string actor, CancellationToken token) =>
+        StageChangesAsync(clusterId, files, [], actor, token);
+
+    /// <summary>
+    /// Stages world files and plugin configurations in one preparation (SE-2868): each preparation rebuilds every
+    /// Host's configuration, minutes on a large cluster, so a deploy that changes several of them pays it once.
+    /// </summary>
+    public Task<ClusterOperation> StageChangesAsync(string clusterId, IReadOnlyDictionary<string, byte[]> files,
+        IReadOnlyList<(string PluginId, string ConfigType, string Values)> plugins, string actor, CancellationToken token) =>
         catalog.WithLifecycleAsync(clusterId, async cluster =>
         {
             if (cluster.ActiveDeployment is null || cluster.Update is { Phase: not ClusterUpdatePhase.Complete }
                 || cluster.PendingDeploymentHash is not null || cluster.PendingRestoreHash is not null)
                 throw new InvalidOperationException(cluster.BusyMessage("changing world files"));
-            ValidateWorldFiles(files);
+            if (files.Count > 0 || plugins.Count == 0) ValidateWorldFiles(files);
             var request = BasePreparation(cluster) ?? throw new InvalidOperationException("Complete guided setup before changing world files.");
             var inputs = await dependencies.GetDeploymentInputsAsync(cluster, token);
             if (ClusterDeploymentFiles.Hash(JsonSerializer.SerializeToUtf8Bytes(inputs, Json)) != request.InputsSha256)
                 throw new InvalidOperationException("Stage the selected release before changing world files.");
             var spec = JsonNode.Parse(request.SpecificationJson)!.AsObject();
+            foreach (var (pluginId, configType, values) in plugins) SetPluginValues(spec, pluginId, configType, values);
+            if (files.Count == 0) return await PrepareSpecificationAsync(cluster, request, spec, actor, token);
             var seed = SeedPins(spec);
-            if (files.All(f => seed.TryGetValue(f.Key, out var pin) && pin == ClusterDeploymentFiles.Hash(f.Value)))
+            if (plugins.Count == 0 && files.All(f => seed.TryGetValue(f.Key, out var pin) && pin == ClusterDeploymentFiles.Hash(f.Value)))
                 throw new InvalidOperationException("The world already has these files.");
             string work = Path.Combine(MagnetarPaths.GetQuasarDirectory(), "ClusterUpdates", Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(work);
@@ -1147,27 +1156,26 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
         {
             Directory.CreateDirectory(workspace);
             ClusterWorldFiles.Private(workspace);
-            string archive = Path.Combine(workspace, "installation.tar");
             var transfer = Guid.NewGuid();
-            var preparationHosts = new List<ClusterPreparationHost>();
             OperationStageProgress.Report(progress, 3, 5, "Transferring deployment files to the hosts…");
-            foreach (var old in previous.Hosts)
+            // SE-2868: to every Host at once, each from its own archive.
+            var preparationHosts = await Task.WhenAll(previous.Hosts.Select(async (old, i) =>
             {
                 var active = Endpoint(cluster.ActiveDeployment, old);
                 var target = cluster.Clone();
                 target.HostCommandUrl = active.CommandUrl;
                 target.HostCommandTokenEnvironmentVariable = active.TokenEnvironmentVariable;
                 var remote = await TransferInstallationAsync(hosts, target, old.HostId, previous.InputsSha256,
-                    transfer, bytes, hash, archive, token, progress);
+                    transfer, bytes, hash, Path.Combine(workspace, $"installation-{i}.tar"), token, progress);
                 if (remote.HostId != old.HostId) throw new InvalidDataException("Transfer returned another Host identity.");
-                preparationHosts.Add(old with { CommandUrl = active.CommandUrl,
+                return old with { CommandUrl = active.CommandUrl,
                     TokenEnvironmentVariable = active.TokenEnvironmentVariable,
-                    InstallationDirectory = remote.Directory, ConfigurationDirectory = remote.ConfigurationDirectory });
-            }
+                    InstallationDirectory = remote.Directory, ConfigurationDirectory = remote.ConfigurationDirectory };
+            }));
             var specification = JsonNode.Parse(previous.SpecificationJson)!.AsObject();
             ClusterConversionService.AddSharedStorage(specification);
             var request = previous with { InputsSha256 = hash, SpecificationJson = specification.ToJsonString(Json),
-                Hosts = preparationHosts.ToArray() };
+                Hosts = preparationHosts };
             if (!scheduled && (catalog.GetCluster(clusterId)?.PackageSelection != cluster.PackageSelection
                 || catalog.GetCluster(clusterId)?.DependencyManifestSha256 != cluster.DependencyManifestSha256))
                 throw new InvalidOperationException("Package inputs changed during transfer. Prepare again.");
