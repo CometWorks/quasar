@@ -35,7 +35,7 @@ public sealed class SteamLoginTokenBrowserTests : IDisposable
         alpha.WaitForAssertion(() => Assert.Contains("Not set", alpha.Find("[data-testid=steam-login-token-state]").TextContent));
         Assert.Contains("244850", alpha.Markup);
         Assert.Contains("https://steamcommunity.com/dev/managegameservers", alpha.Markup);
-        Assert.Contains("Needs Magnetar", alpha.Markup);
+        Assert.Contains("Needs Magnetar 2.4.3.17 or newer", alpha.Markup);
 
         alpha.Find("[data-testid=steam-login-token-input]").Input(Token);
         await alpha.Find("[data-testid=steam-login-token-save]").ClickAsync(new());

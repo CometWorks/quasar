@@ -1,5 +1,3 @@
-using Quasar.Client.Fleet;
-
 namespace Quasar.Services;
 
 // Magnetar logs the Dedicated Server's Steam game server in with the token in MAGNETAR_STEAM_LOGIN_TOKEN instead of
@@ -9,7 +7,8 @@ internal static class MagnetarSteamLoginToken
 {
     internal const string EnvironmentVariable = "MAGNETAR_STEAM_LOGIN_TOKEN";
 
-    internal static readonly Version FirstSupportedVersion = Version.Parse(SteamLoginTokenInfo.FirstMagnetarVersion);
+    // The first Magnetar release that reads MAGNETAR_STEAM_LOGIN_TOKEN (CometWorks/magnetar#144).
+    internal static readonly Version FirstSupportedVersion = new(2, 4, 3, 17);
 
     internal const string LaunchArgumentRefusal =
         "Remove -loginToken from the launch arguments: every local user can read a process's arguments, and Quasar logs them. Set the token in the server's Steam game server login token (GSLT) setting instead.";

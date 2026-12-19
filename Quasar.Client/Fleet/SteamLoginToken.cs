@@ -16,11 +16,6 @@ public sealed record SteamLoginTokenStatus(bool IsSet, string? LastFour, DateTim
 
 public static class SteamLoginTokenInfo
 {
-    /// <summary>The first Magnetar release that logs the Dedicated Server in with MAGNETAR_STEAM_LOGIN_TOKEN
-    /// (CometWorks/magnetar#144). Older builds ignore the variable and log in anonymously.</summary>
-    // TODO: confirm once CometWorks/magnetar#144 ships in a release; 2.4.3.17 is the next version after 2.4.3.16.
-    public const string FirstMagnetarVersion = "2.4.3.17";
-
     /// <summary>Steam app ID of the Space Engineers Dedicated Server, which a GSLT is created for.</summary>
     public const int DedicatedServerAppId = 244850;
 
