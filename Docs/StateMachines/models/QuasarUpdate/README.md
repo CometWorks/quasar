@@ -90,6 +90,10 @@ profile as an input. Service tests check how Quasar compares staged settings and
 the active preparation.
 
 In `RestartBackup.cfg`, the Servers rule is enabled and `UsesRestartBackup` suppresses `BackupDue`.
+`RestartBackupOnline.cfg` turns on `OnlineWithRestartBackup` (`QuasarBackupSettings.OnlineClusterBackupsWithRestartBackups`,
+SE-2870): `BackupDue` runs beside restart backups. An online backup still copying when the stop's 10 minute wait runs
+out meets the restart's own capture, which the Host refuses (`RefuseDuringOnlineCapture`), so `SchedCaptured` can
+only end in the alert then. `RestartBackupOnlineOverlap.cfg` shows that path as a violation of `RestartCaptureAlone`.
 The model treats the offline job as a persisted attempt with two outcomes. It abstracts the file transfer,
 lease and verification inside that job. The existing `backup` variable tracks timed captures only.
 
@@ -108,6 +112,7 @@ waits.
 | Constant | `FALSE` | `TRUE` |
 | --- | --- | --- |
 | `RestartBackup` | timed automatic captures | automatic capture during a clean daily restart |
+| `OnlineWithRestartBackup` | restart backups only | timed online captures too, beside restart backups |
 | `QuasarUsesLease` | before quasar#394 | Quasar holds the lease while it backs up |
 | `UpdaterUsesLease` | before quasar#394, or an updater installed before it (SE-2040) | the updater takes the lease before stopping Quasar |
 | `StoredRelease` | every release of the registry copy moves the Gateway's last-backup time | only a release after a verified store does (quasar#394 with cluster#67) |

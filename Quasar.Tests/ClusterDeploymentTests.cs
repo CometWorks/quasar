@@ -338,8 +338,10 @@ public sealed class ClusterDeploymentTests : IDisposable
         Assert.Equal(captures, handler.Captures.Count);
     }
 
-    [Fact]
-    public async Task AFailedRestartBackupSurvivesReloadWithoutAnOnlineCatchUp()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AFailedRestartBackupGetsAnOnlineCatchUpOnlyWhenOptedIn(bool onlineWithRestartBackups)
     {
         using var catalog = Catalog();
         var handler = new Handler(credential) { FailCaptures = 1 };
@@ -399,8 +401,18 @@ public sealed class ClusterDeploymentTests : IDisposable
         Assert.Single(handler.Captures);
 
         await catalog.SetGoalStateAsync("demo", DedicatedServerGoalState.On);
-        var rules = new QuasarBackupSettings { Server = new() { Enabled = true } };
+        var rules = new QuasarBackupSettings
+        {
+            Server = new() { Enabled = true },
+            OnlineClusterBackupsWithRestartBackups = onlineWithRestartBackups,
+        };
         await backups.CaptureDueAsync(rules, default);
+        // SE-2870: opted in, the running cluster gets the rule's online backup beside its restart backups.
+        if (onlineWithRestartBackups)
+        {
+            Assert.True(Assert.Single(backups.List("demo")).Online);
+            return;
+        }
         Assert.Empty(backups.List("demo"));
         Assert.Single(handler.Captures);
         store.Update(

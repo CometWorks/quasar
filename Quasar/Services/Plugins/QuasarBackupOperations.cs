@@ -53,7 +53,8 @@ public static class QuasarBackupOperations
         BackupRule Server,
         BackupRule World,
         int OnlineClusterMiBPerSecond,
-        int DeletedClusterRetentionDays
+        int DeletedClusterRetentionDays,
+        bool OnlineClusterBackupsWithRestartBackups
     );
 
     public static void AddQuasarBackupOperations(this IServiceCollection services)
@@ -188,7 +189,8 @@ public static class QuasarBackupOperations
                         Rule(settings.Server),
                         Rule(settings.World),
                         settings.OnlineClusterMiBPerSecond,
-                        settings.DeletedClusterRetentionDays
+                        settings.DeletedClusterRetentionDays,
+                        settings.OnlineClusterBackupsWithRestartBackups
                     )
                 );
             },
@@ -196,7 +198,7 @@ public static class QuasarBackupOperations
             {
                 Effect = QuasarOperationEffect.Read,
                 Description =
-                    "Returns the automatic backup rules for Quasar config, server and world backups (enabled, frequency, time, retention, last run), the backup folder and the cluster backup limits.",
+                    "Returns the automatic backup rules for Quasar config, server and world backups (enabled, frequency, time, retention, last run), the backup folder, the cluster backup limits and whether running clusters with restart backups also get timed online backups.",
             }
         );
         services.AddQuasarUpload<QuasarCoreOperations.EmptyRequest, QuasarRestoreReport>(
