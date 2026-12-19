@@ -137,25 +137,28 @@ public sealed class ClusterDeploymentService(ClusterCatalog catalog, ClusterHost
                     || required.Distinct().Count() != required.Length)
                     throw new InvalidDataException("Preparation requires the exact declared Host inventory.");
                 string hash = Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(request.SpecificationJson))).ToLowerInvariant();
-                string? revision = null;
-                var activations = new List<ClusterHostActivation>();
-                foreach (var host in request.Hosts)
+                // SE-2868: every Host builds its own configuration, minutes each on a large cluster: all at once.
+                OperationStageProgress.Report(progress, 2, 3, $"Preparing {required.Length} host(s)…");
+                var prepared = await Task.WhenAll(request.Hosts.Select(async host =>
                 {
                     var target = cluster.Clone();
                     target.HostCommandUrl = host.CommandUrl;
                     target.HostCommandTokenEnvironmentVariable = host.TokenEnvironmentVariable;
-                    OperationStageProgress.Report(progress, 2, 3, $"Preparing host {host.HostId} ({activations.Count + 1} of {required.Length})…");
-                    var prepared = (await hosts.PrepareDeploymentAsync(target, new(clusterId, host.InstallationDirectory,
+                    var result = (await hosts.PrepareDeploymentAsync(target, new(clusterId, host.InstallationDirectory,
                         request.InputsSha256, request.SpecificationJson, hash, host.WorldDirectory, host.ConfigurationDirectory,
                         host.ModDirectory), cancellation)).Data;
-                    if (prepared.HostId != host.HostId || revision is not null && prepared.Revision != revision)
-                        throw new InvalidDataException("Hosts prepared different deployment identities.");
-                    revision = prepared.Revision;
-                    activations.Add(new(host.HostId, host.CommandUrl, host.TokenEnvironmentVariable,
-                        new(clusterId, cluster.ActiveDeployment?.Hosts.SingleOrDefault(h => h.HostId == host.HostId)?.Deployment.BundleManifestSha256,
-                            prepared.Manifest, prepared.Sha256, request.GatewayUrl, host.ExecutorTokenEnvironmentVariable)));
-                }
-                var deployment = new ClusterDeploymentRequest(cluster.ActiveDeployment?.Revision, revision!, activations.ToArray());
+                    progress?.Report($"Host {host.HostId} prepared.");
+                    return result;
+                }));
+                if (prepared.Where((p, i) => p.HostId != request.Hosts[i].HostId).Any()
+                    || prepared.Select(p => p.Revision).Distinct().Count() != 1)
+                    throw new InvalidDataException("Hosts prepared different deployment identities.");
+                string revision = prepared[0].Revision;
+                var activations = request.Hosts.Select((host, i) => new ClusterHostActivation(host.HostId, host.CommandUrl,
+                    host.TokenEnvironmentVariable, new(clusterId,
+                        cluster.ActiveDeployment?.Hosts.SingleOrDefault(h => h.HostId == host.HostId)?.Deployment.BundleManifestSha256,
+                        prepared[i].Manifest, prepared[i].Sha256, request.GatewayUrl, host.ExecutorTokenEnvironmentVariable))).ToList();
+                var deployment = new ClusterDeploymentRequest(cluster.ActiveDeployment?.Revision, revision, activations.ToArray());
                 OperationStageProgress.Report(progress, 3, 3, "Recording the prepared deployment…");
                 if (scheduled is null)
                     await catalog.RecordPreparationAsync(cluster, request, deployment, cancellation);
