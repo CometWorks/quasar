@@ -203,8 +203,7 @@ public sealed class ClusterConversionService(ClusterCatalog clusters, DedicatedS
                 string backupReceipt = Path.Combine(work, "source-backups.json");
                 if (!File.Exists(backupReceipt))
                 {
-                    var serverArchive = await serverBackups.WriteServerBackupFileAsync(source.UniqueName, DateTimeOffset.UtcNow, cancellationToken: ct);
-                    var worldArchive = await serverBackups.WriteWorldBackupFileAsync(source.UniqueName, DateTimeOffset.UtcNow, cancellationToken: ct);
+                    var (serverArchive, worldArchive) = await serverBackups.WriteConversionBackupsAsync(source.UniqueName, reservation, ct);
                     await WriteAsync(backupReceipt, new { serverArchive, worldArchive, server = source, profile, snapshot }, ct);
                 }
                 string seed = Path.Combine(work, "source-world");

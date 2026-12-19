@@ -534,10 +534,10 @@ explicitly with `uniqueName` (a standalone server or cluster) or `profileId`.
 | `players.list` | `CanView` | read |
 | `players.ban`, `players.unban`, `players.promote`, `players.demote`, `players.promotion.set` | `CanControlServers` | undo sends the inverse command while the known-player state is unchanged |
 | `players.kick`, `players.kick-cooldown.clear` | `CanControlServers` | nothing to reverse |
-| `backups.list` | `CanControlServers` | read; world and server backups only |
-| `backups.world.create`, `backups.server.create` | `CanControlServers` | queued, nothing to reverse; never stop and back up |
-| `backups.settings.read` | `CanManageSecurity` | read: automatic backup rules and folder |
-| `backups.restore` | `CanManageSecurity` | a stored world or server backup of a stopped server, never a configuration backup; not reversible; 300 s deadline |
+| `backups.list` | `CanControlServers` | Lists world and server archives. `hasWorld` identifies archives containing a save. |
+| `backups.world.create`, `backups.server.create` | `CanControlServers` | Queued without stopping the server. Server archives include the selected world. |
+| `backups.settings.read` | `CanManageSecurity` | Returns the automatic backup defaults, `serverOverrides` by server unique name and backup folder. |
+| `backups.restore` | `CanManageSecurity` | Restores a stored world or server archive for a stopped server. Irreversible, with a 300 s deadline. Server restores keep the current world by default. Set `choice.world` to 1 for the included save or 2 with `choice.worldBackupName` for another same-server ZIP. |
 | `cluster.list`, `cluster.status`, `cluster.operation` | `ClusterQuery` | read |
 | `cluster.players` | `CanView`, `ClusterQuery` | read |
 | `cluster.logs.tail`, `cluster.events.tail` | `ClusterQuery` | read: node plugin logs (one `node` or all) and Cluster Registry events, with the options of `logs.magnetar.tail` |

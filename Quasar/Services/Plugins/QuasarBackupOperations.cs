@@ -22,12 +22,13 @@ public static class QuasarBackupOperations
         string? Server,
         long SizeBytes,
         DateTimeOffset CreatedAtUtc,
-        bool Automatic
+        bool Automatic,
+        bool HasWorld
     );
 
     public sealed record BackupQueued(string UniqueName, Guid JobId, string Message);
 
-    public sealed record BackupRestoreRequest(string Name = "");
+    public sealed record BackupRestoreRequest(string Name = "", ServerRestoreChoice? Choice = null);
 
     public sealed record BackupRestored(
         string Name,
@@ -54,7 +55,8 @@ public static class QuasarBackupOperations
         BackupRule World,
         int OnlineClusterMiBPerSecond,
         int DeletedClusterRetentionDays,
-        bool OnlineClusterBackupsWithRestartBackups
+        bool OnlineClusterBackupsWithRestartBackups,
+        Dictionary<string, ServerBackupRules> ServerOverrides
     );
 
     public static void AddQuasarBackupOperations(this IServiceCollection services)
@@ -87,7 +89,8 @@ public static class QuasarBackupOperations
                             backup.ServerUniqueName,
                             backup.SizeBytes,
                             backup.CreatedAtUtc,
-                            backup.Automatic
+                            backup.Automatic,
+                            backup.HasWorld
                         ))
                         .ToList()
                 ),
@@ -169,7 +172,7 @@ public static class QuasarBackupOperations
             {
                 Reversal = QuasarReversal.NothingToReverse,
                 Description =
-                    "Queues a backup of a standalone server's runtime state and settings, without the world. Returns the job ID; the backup runs in the background.",
+                    "Queues a backup of a standalone server's runtime state, settings and latest safe world save. Returns the job ID; the backup runs in the background.",
             }
         );
         services.AddQuasarOperation<QuasarCoreOperations.EmptyRequest, BackupSettings>(
@@ -190,7 +193,8 @@ public static class QuasarBackupOperations
                         Rule(settings.World),
                         settings.OnlineClusterMiBPerSecond,
                         settings.DeletedClusterRetentionDays,
-                        settings.OnlineClusterBackupsWithRestartBackups
+                        settings.OnlineClusterBackupsWithRestartBackups,
+                        settings.ServerOverrides
                     )
                 );
             },
@@ -201,10 +205,10 @@ public static class QuasarBackupOperations
                     "Returns the automatic backup rules for Quasar config, server and world backups (enabled, frequency, time, retention, last run), the backup folder, the cluster backup limits and whether running clusters with restart backups also get timed online backups.",
             }
         );
-        services.AddQuasarUpload<QuasarCoreOperations.EmptyRequest, QuasarRestoreReport>(
+        services.AddQuasarUpload<BackupRestoreRequest, QuasarRestoreReport>(
             plugin, "backup.restore.upload", [QuasarPolicyNames.CanManageSecurity], 10L * 1024 * 1024 * 1024,
-            (caller, _, staged, _) => Task.FromResult(new QuasarUpload<QuasarRestoreReport>(
-                token => caller.Services.GetRequiredService<QuasarBackupService>().RestoreStagedAsync(staged, token))),
+            (caller, input, staged, _) => Task.FromResult(new QuasarUpload<QuasarRestoreReport>(
+                token => caller.Services.GetRequiredService<QuasarBackupService>().RestoreStagedAsync(staged, token, input.Choice))),
             new() { RequireDefaultPolicies = true, AgentAccess = QuasarAgentAccess.Denied, Description = "Restores an uploaded backup archive after operator confirmation." }
         );
         services.AddQuasarOperation<BackupRestoreRequest, BackupRestored>(
@@ -216,7 +220,7 @@ public static class QuasarBackupOperations
             {
                 Deadline = QuasarOperationMetadata.MaximumDeadline,
                 Description =
-                    "Restores a stored world or server backup by its file name from backups.list. The server must be stopped: a world restore overwrites its save files, a server restore brings back its definition and app data and leaves it stopped. It cannot be undone, so back up the current world first.",
+                    "Restores a stored world or server backup by its file name from backups.list. The server must be stopped: a world restore overwrites its save files, a server restore brings back its definition and app data and leaves it stopped. By default it keeps the current world. Choose Included or Stored with a world backup name to overwrite it. It cannot be undone, so back up the current world first.",
             }
         );
     }
@@ -240,7 +244,7 @@ public static class QuasarBackupOperations
             ?? throw new QuasarOperationException(404, $"Backup '{name}' not found.");
         caller.Undo!.Server = backup.ServerUniqueName;
         // The deadline ends the wait, never the restore itself.
-        var report = await backups.RestoreFromFileAsync(backup.Name).WaitAsync(token);
+        var report = await backups.RestoreFromFileAsync(backup.Name, choice: input.Choice).WaitAsync(token);
         if (!report.Success)
             throw new QuasarOperationException(409, report.Message);
         return new BackupRestored(

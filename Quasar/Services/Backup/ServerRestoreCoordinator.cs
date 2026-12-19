@@ -55,6 +55,9 @@ public sealed class ServerRestoreCoordinator
     public bool TryBeginRestore(string uniqueName, [NotNullWhen(true)] out IDisposable? scope) =>
         TryBegin(uniqueName, _restoring, out scope);
 
+    internal bool OwnsRestore(IDisposable reservation, string server) =>
+        reservation is OperationScope scope && scope.Owns(_restoring, server);
+
     private bool TryBegin(string uniqueName, HashSet<string> operations, [NotNullWhen(true)] out IDisposable? scope)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(uniqueName);
@@ -82,6 +85,10 @@ public sealed class ServerRestoreCoordinator
     private sealed class OperationScope(ServerRestoreCoordinator owner, string uniqueName, HashSet<string> operations) : IDisposable
     {
         private int _disposed;
+
+        public bool Owns(HashSet<string> expected, string server) =>
+            operations == expected && string.Equals(uniqueName, server, StringComparison.OrdinalIgnoreCase)
+                && Volatile.Read(ref _disposed) == 0;
 
         public void Dispose()
         {

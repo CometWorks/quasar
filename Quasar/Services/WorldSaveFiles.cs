@@ -33,7 +33,7 @@ public sealed class StagedWorld : IDisposable
 /// <summary>Raw save ingestion shared by server imports and reusable templates.</summary>
 public static class WorldSaveFiles
 {
-    public const long MaxUploadBytes = 10L * 1024 * 1024 * 1024;
+    public const long MaxUploadBytes = BrowserZipFileStream.MaxUploadBytes;
     public const long MaxWorldBytes = 50L * 1024 * 1024 * 1024;
     public const int MaxEntries = 100_000;
 

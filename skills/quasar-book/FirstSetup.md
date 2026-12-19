@@ -241,7 +241,7 @@ With **Network** selected, the world's online mode is copied as is, including Of
 - `Quasar.Client/Administration/DashboardSetupDialog.razor`
 - `Quasar/Services/ExistingServerImportService.cs`
 - `Quasar/Services/WorldSaveFiles.cs`
-- `Quasar/Services/BrowserZipFileStream.cs`
+- `Quasar.Client/Administration/BrowserZipFileStream.cs`
 - `Quasar/wwwroot/server-import-file.js`
 - `Quasar/Services/QuasarWorldTemplateCatalog.cs`
 - `Quasar/Services/WorldSandboxConfigEditor.cs`

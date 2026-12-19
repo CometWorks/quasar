@@ -16,6 +16,8 @@ public sealed class QuasarBackupManifest
 
     public DateTimeOffset CreatedAtUtc { get; set; }
 
+    public DateTimeOffset? WorldSavedAtUtc { get; set; }
+
     public string? CreatedByHost { get; set; }
 
     public QuasarBackupKind BackupKind { get; set; } = QuasarBackupKind.Configuration;

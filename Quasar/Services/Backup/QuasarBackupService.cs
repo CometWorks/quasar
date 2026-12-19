@@ -155,29 +155,31 @@ public sealed class QuasarBackupService
         bool automatic = false,
         CancellationToken cancellationToken = default)
     {
-        var definition = RequireServer(uniqueName);
-        return WriteBackupFileAsync(
-            BuildFileName(timestamp, automatic, QuasarBackupKind.Server, definition.UniqueName),
-            archive => BuildServerArchive(archive, definition, timestamp, cancellationToken),
-            cancellationToken);
+        return WriteSaveBackupAsync(uniqueName, timestamp, automatic, cancellationToken,
+            QuasarBackupKind.Server, WorldBackupAction.LatestSave);
     }
 
-    public async Task<string> WriteWorldBackupFileAsync(
+    public Task<string> WriteWorldBackupFileAsync(
         string uniqueName,
         DateTimeOffset timestamp,
         bool automatic = false,
         CancellationToken cancellationToken = default,
-        WorldBackupAction action = WorldBackupAction.LatestSave)
+        WorldBackupAction action = WorldBackupAction.LatestSave) =>
+        WriteSaveBackupAsync(uniqueName, timestamp, automatic, cancellationToken, QuasarBackupKind.World, action);
+
+    private async Task<string> WriteSaveBackupAsync(
+        string uniqueName, DateTimeOffset timestamp, bool automatic, CancellationToken cancellationToken,
+        QuasarBackupKind kind, WorldBackupAction action)
     {
         if (!Enum.IsDefined(action))
             throw new ArgumentOutOfRangeException(nameof(action));
+        if (!_restoreCoordinator.TryBeginBackup(uniqueName, out var scope))
+            throw new InvalidOperationException($"A backup or restore is already in progress for '{uniqueName}'.");
+        using var backupScope = scope;
         var definition = RequireServer(uniqueName);
         var worldPath = RequireWorldSavePath(definition);
         if (!File.Exists(Path.Combine(worldPath, "Sandbox.sbc")))
             throw new InvalidOperationException($"Server '{uniqueName}' has no valid world save to back up.");
-        if (!_restoreCoordinator.TryBeginBackup(uniqueName, out var scope))
-            throw new InvalidOperationException($"A backup or restore is already in progress for '{uniqueName}'.");
-        using var backupScope = scope;
 
         if (action != WorldBackupAction.LatestSave)
         {
@@ -195,19 +197,48 @@ public sealed class QuasarBackupService
             }
         }
 
-        var source = action == WorldBackupAction.StopAndBackUp
-            ? worldPath
-            : ResolveWorldSnapshotSource(worldPath, requireCurrentSave: action == WorldBackupAction.SaveAndBackUp);
-        // Without a game-made snapshot the source is the world folder itself, which a running
-        // server saves into and a starting one rewrites. The slot is held, so no start can be
-        // claimed from here on; one claimed before shows here as an active server (SE-2357).
-        if (action != WorldBackupAction.StopAndBackUp && source == worldPath && _supervisor.IsServerProcessActive(uniqueName))
-            throw new LiveWorldBackupRefusedException(definition.DisplayName);
-        return await WriteBackupFileAsync(
-            BuildFileName(timestamp, automatic, QuasarBackupKind.World, definition.UniqueName),
-            archive => BuildWorldArchive(archive, definition, timestamp, source, cancellationToken),
-            cancellationToken);
+        // A stopped server may have had a world restored since its last game-made snapshot.
+        // The reservation blocks starts. A start claimed before it counts as active (SE-2357).
+        var source = worldPath;
+        if (_supervisor.IsServerProcessActive(uniqueName))
+        {
+            source = ResolveWorldSnapshotSource(worldPath, requireCurrentSave: action == WorldBackupAction.SaveAndBackUp);
+            if (source == worldPath)
+                throw new LiveWorldBackupRefusedException(definition.DisplayName);
+
+            // The game creates the snapshot directory before copying files into it. A checkpoint
+            // can appear before the sector and voxels. Never publish that partial copy.
+            foreach (var file in new DirectoryInfo(worldPath).EnumerateFiles())
+            {
+                if (file.Extension.ToLowerInvariant() is not (".sbs" or ".sbsb5" or ".vx2"))
+                    continue;
+                var copy = new FileInfo(Path.Combine(source, file.Name));
+                if (!copy.Exists || copy.Length != file.Length)
+                    throw new InvalidOperationException($"The game snapshot for '{uniqueName}' is incomplete. Wait for the next save and try again.");
+            }
+        }
+        return await WriteSaveArchiveAsync(definition, timestamp, automatic, kind, source, cancellationToken);
     }
+
+    // Conversion already owns the offline slot for the entire migration, including both ZIPs.
+    internal async Task<(string Server, string World)> WriteConversionBackupsAsync(
+        string uniqueName, IDisposable reservation, CancellationToken token)
+    {
+        if (!_restoreCoordinator.OwnsRestore(reservation, uniqueName) || _supervisor.IsServerProcessActive(uniqueName))
+            throw new InvalidOperationException("Conversion backups require the stopped source server's reservation.");
+        var definition = RequireServer(uniqueName);
+        var source = RequireWorldSavePath(definition);
+        var now = DateTimeOffset.UtcNow;
+        return (await WriteSaveArchiveAsync(definition, now, false, QuasarBackupKind.Server, source, token),
+            await WriteSaveArchiveAsync(definition, now, false, QuasarBackupKind.World, source, token));
+    }
+
+    private Task<string> WriteSaveArchiveAsync(DedicatedServerDefinition definition, DateTimeOffset timestamp,
+        bool automatic, QuasarBackupKind kind, string source, CancellationToken cancellationToken) =>
+        WriteBackupFileAsync(
+            BuildFileName(timestamp, automatic, kind, definition.UniqueName),
+            archive => BuildSaveArchive(archive, definition, timestamp, kind, source, cancellationToken),
+            cancellationToken);
 
     /// <summary>Deletes the oldest automatic backups beyond <paramref name="retentionCount"/>.</summary>
     public int PruneAutomaticBackups(int retentionCount)
@@ -298,17 +329,8 @@ public sealed class QuasarBackupService
             .Select(path =>
             {
                 var info = new FileInfo(path);
-                var manifest = TryReadManifest(path);
-                var automatic = Path.GetFileNameWithoutExtension(path)
-                    .EndsWith(AutomaticSuffix, StringComparison.OrdinalIgnoreCase);
-                return new QuasarBackupFileInfo(
-                    info.Name,
-                    info.Length,
-                    info.LastWriteTimeUtc,
-                    manifest?.BackupKind ?? QuasarBackupKind.Configuration,
-                    automatic,
-                    manifest?.ServerUniqueName,
-                    manifest?.ServerDisplayName);
+                var manifest = TryReadManifest(path, out var hasWorld);
+                return QuasarBackupFileInfo.FromArchive(info.Name, info.Length, info.LastWriteTimeUtc, manifest, hasWorld);
             })
             .OrderByDescending(file => file.CreatedAtUtc)
             .ToList();
@@ -346,14 +368,15 @@ public sealed class QuasarBackupService
         return true;
     }
 
-    public async Task<QuasarRestoreReport> RestoreFromFileAsync(string fileName, CancellationToken cancellationToken = default)
+    public async Task<QuasarRestoreReport> RestoreFromFileAsync(string fileName, CancellationToken cancellationToken = default,
+        ServerRestoreChoice? choice = null)
     {
         var path = ResolveBackupPath(fileName);
         if (path is null)
             return QuasarRestoreReport.Failed($"Backup '{fileName}' was not found.");
 
         await using var stream = File.OpenRead(path);
-        return await RestoreAsync(stream, cancellationToken);
+        return await RestoreAsync(stream, cancellationToken, choice);
     }
 
     /// <summary>
@@ -362,7 +385,8 @@ public sealed class QuasarBackupService
     /// are added while matching IDs are replaced. Rejects archives whose version is
     /// incompatible per <see cref="BackupCompatibility"/>.
     /// </summary>
-    public async Task<QuasarRestoreReport> RestoreAsync(Stream zipStream, CancellationToken cancellationToken = default)
+    public async Task<QuasarRestoreReport> RestoreAsync(Stream zipStream, CancellationToken cancellationToken = default,
+        ServerRestoreChoice? choice = null)
     {
         ArgumentNullException.ThrowIfNull(zipStream);
 
@@ -374,7 +398,7 @@ public sealed class QuasarBackupService
 
             await using var tempRead = File.Open(tempPath, FileMode.Open, FileAccess.Read, FileShare.Read);
 
-            return await RestoreStagedAsync(tempRead, cancellationToken);
+            return await RestoreStagedAsync(tempRead, cancellationToken, choice);
         }
         finally
         {
@@ -382,7 +406,8 @@ public sealed class QuasarBackupService
         }
     }
 
-    internal async Task<QuasarRestoreReport> RestoreStagedAsync(Stream staged, CancellationToken cancellationToken)
+    internal async Task<QuasarRestoreReport> RestoreStagedAsync(Stream staged, CancellationToken cancellationToken,
+        ServerRestoreChoice? choice = null)
     {
         ZipArchive archive;
         try
@@ -418,10 +443,12 @@ public sealed class QuasarBackupService
             if (!compatibility.Allowed)
                 return QuasarRestoreReport.Failed(compatibility.Reason, manifest.QuasarVersion, _options.Version);
 
+            if (choice is not null && manifest.BackupKind != QuasarBackupKind.Server)
+                return QuasarRestoreReport.Failed("World selection requires a server backup.");
             return manifest.BackupKind switch
             {
                 QuasarBackupKind.Configuration => RestoreConfigurationArchive(archive, manifest, cancellationToken),
-                QuasarBackupKind.Server => await RestoreServerArchiveAsync(archive, manifest, cancellationToken),
+                QuasarBackupKind.Server => await RestoreServerArchiveAsync(archive, manifest, choice ?? new(ServerRestoreWorld.Keep), cancellationToken),
                 QuasarBackupKind.World => await RestoreWorldArchiveAsync(archive, manifest, cancellationToken),
                 _ => QuasarRestoreReport.Failed($"Unsupported backup kind '{manifest.BackupKind}'.", manifest.QuasarVersion, _options.Version),
             };
@@ -541,15 +568,11 @@ public sealed class QuasarBackupService
         }
     }
 
-    private void BuildServerArchive(
+    private void AddServerFiles(
         ZipArchive archive,
         DedicatedServerDefinition definition,
-        DateTimeOffset timestamp,
         CancellationToken cancellationToken)
     {
-        WriteServerManifest(archive, definition, timestamp, QuasarBackupKind.Server);
-        WriteEntry(archive, ServerDefinitionEntryName, JsonSerializer.SerializeToUtf8Bytes(definition, JsonOptions));
-
         var paths = DedicatedServerPathResolver.Resolve(definition);
         var dedicatedServerAppDataRoot = paths.DedicatedServerAppDataPath;
         var savesRoot = paths.SavesPath;
@@ -573,25 +596,32 @@ public sealed class QuasarBackupService
         AddExternalDedicatedConfig(archive, definition, cancellationToken);
     }
 
-    private void BuildWorldArchive(
+    private void BuildSaveArchive(
         ZipArchive archive,
         DedicatedServerDefinition definition,
         DateTimeOffset timestamp,
+        QuasarBackupKind kind,
         string sourceDirectory,
         CancellationToken cancellationToken)
     {
-        if (!File.Exists(Path.Combine(sourceDirectory, "Sandbox.sbc")))
+        var checkpoint = Path.Combine(sourceDirectory, "Sandbox.sbc");
+        if (!File.Exists(checkpoint) || new FileInfo(checkpoint).Length == 0)
             throw new InvalidOperationException("The world save is no longer available. No backup was created.");
-        WriteServerManifest(archive, definition, timestamp, QuasarBackupKind.World);
+        var saved = File.GetLastWriteTimeUtc(checkpoint);
+        WriteServerManifest(archive, definition, timestamp, kind, saved);
         WriteEntry(archive, ServerDefinitionEntryName, JsonSerializer.SerializeToUtf8Bytes(definition, JsonOptions));
         AddDirectory(
             archive,
             WorldPrefix,
             sourceDirectory,
             cancellationToken,
-            path => IsWorldConfigPath(path) ||
+            path => (kind == QuasarBackupKind.World && IsWorldConfigPath(path)) ||
                 StartsWithEntrySegment(ToEntryPath(Path.GetRelativePath(sourceDirectory, path)), "Backup") ||
                 StartsWithEntrySegment(ToEntryPath(Path.GetRelativePath(sourceDirectory, path)), ".new"));
+        if (!File.Exists(checkpoint) || File.GetLastWriteTimeUtc(checkpoint) != saved)
+            throw new InvalidOperationException("The selected save changed during the backup. Try again.");
+        if (kind == QuasarBackupKind.Server)
+            AddServerFiles(archive, definition, cancellationToken);
     }
 
     private async Task<string> WriteBackupFileAsync(
@@ -629,33 +659,91 @@ public sealed class QuasarBackupService
     private async Task<QuasarRestoreReport> RestoreServerArchiveAsync(
         ZipArchive archive,
         QuasarBackupManifest manifest,
+        ServerRestoreChoice choice,
         CancellationToken cancellationToken)
     {
-        var archivedDefinition = await ReadArchivedServerDefinitionAsync(archive, cancellationToken);
-        var target = ResolveRestoreTarget(manifest, archivedDefinition, requireExisting: false);
-        if (target is null)
-            return QuasarRestoreReport.Failed("The server backup does not identify a target server.", manifest.QuasarVersion, _options.Version);
+        var definition = await ReadArchivedServerDefinitionAsync(archive, cancellationToken);
+        if (definition is null || string.IsNullOrWhiteSpace(definition.UniqueName)
+            || definition.UniqueName.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not '-' and not '_')
+            || !string.Equals(definition.UniqueName, manifest.ServerUniqueName, StringComparison.OrdinalIgnoreCase))
+            return QuasarRestoreReport.Failed("The server definition is missing or does not match the backup.");
 
-        if (!TryBeginServerRestore(target, manifest, "server", out var restoreScope, out var refusal))
+        if (!Enum.IsDefined(choice.World) ||
+            (choice.World == ServerRestoreWorld.Stored) != (choice.WorldBackupName is not null))
+            return QuasarRestoreReport.Failed("Invalid world restore selection.");
+
+        if (!TryBeginServerRestore(definition, manifest, "server", out var restoreScope, out var refusal))
             return refusal;
 
         using (restoreScope)
         {
-            ServerRestoreMarker.Write(target.UniqueName, "Server");
-            var restored = RestoreServerEntries(archive, target, includeWorldConfig: true, cancellationToken);
-            ServerRestoreMarker.Clear(target.UniqueName);
-            _logger.LogInformation(
-                "Restored {Count} files from server backup for {UniqueName}.",
-                restored,
-                target.UniqueName);
+            var current = _servers.GetServer(definition.UniqueName);
+            if (current is not null)
+            {
+                // Extract to the configured locations and keep server.json pointing at those files.
+                definition.UniqueName = current.UniqueName;
+                definition.DedicatedServerAppDataPath = current.DedicatedServerAppDataPath;
+                definition.MagnetarAppDataPath = current.MagnetarAppDataPath;
+                definition.ConfigFilePath = current.ConfigFilePath;
+                definition.WorldPath = current.WorldPath;
+                if (choice.World == ServerRestoreWorld.Keep || !string.IsNullOrWhiteSpace(current.WorldSaveName))
+                    definition.WorldSaveName = current.WorldSaveName;
+                if (choice.World == ServerRestoreWorld.Keep)
+                {
+                    definition.WorldTemplateId = current.WorldTemplateId;
+                    definition.InGameWorldName = current.InGameWorldName;
+                }
+            }
+            else
+            {
+                // A ZIP cannot authorize a new server to overwrite arbitrary external directories.
+                var paths = DedicatedServerPathResolver.Resolve(definition);
+                if (new[] { paths.DedicatedServerAppDataPath, paths.MagnetarAppDataPath, paths.ConfigFilePath, paths.SavesPath }
+                    .Any(path => !DedicatedServerPathResolver.IsPathWithinRoot(path, paths.ServerRoot)))
+                    return QuasarRestoreReport.Failed("Create the server with its custom storage paths before restoring this backup.");
+            }
 
+            var path = choice.WorldBackupName is null ? null : ResolveBackupPath(choice.WorldBackupName);
+            if (choice.World == ServerRestoreWorld.Stored && path is null)
+                return QuasarRestoreReport.Failed("The selected world backup is no longer available.");
+
+            using var stored = path is null ? null : ZipFile.OpenRead(path);
+            var includeWorldConfig = true;
+            if (stored is not null)
+            {
+                var other = ReadManifest(stored);
+                if (other?.BackupKind is not (QuasarBackupKind.World or QuasarBackupKind.Server)
+                    || !string.Equals(other.ServerUniqueName, definition.UniqueName, StringComparison.OrdinalIgnoreCase))
+                    return QuasarRestoreReport.Failed("Choose a world backup from the same server.");
+                includeWorldConfig = other.BackupKind == QuasarBackupKind.Server;
+                var compatibility = BackupCompatibility.Evaluate(other.QuasarVersion, _options.Version);
+                if (!compatibility.Allowed)
+                    return QuasarRestoreReport.Failed(compatibility.Reason);
+            }
+
+            var world = choice.World == ServerRestoreWorld.Keep ? null : stored ?? archive;
+            if (world is null && ServerRestoreMarker.GetInterruptedRestoreMessage(definition.UniqueName) is { } interrupted)
+                return QuasarRestoreReport.Failed(interrupted);
+            if (world is not null && world.GetEntry(WorldPrefix + "Sandbox.sbc") is not { Length: > 0 })
+                return QuasarRestoreReport.Failed("The selected backup does not contain a world save.");
+            if (world is not null || !string.IsNullOrWhiteSpace(definition.WorldSaveName))
+                WorldSaveFiles.ValidateSaveName(definition.WorldSaveName);
+
+            ServerRestoreMarker.Write(definition.UniqueName, "Server");
+            var restored = RestoreServerEntries(archive, definition, cancellationToken);
+            if (world is not null)
+                restored += RestoreWorldEntries(world, definition, includeWorldConfig, cancellationToken);
+            ServerRestoreMarker.Clear(definition.UniqueName);
+            var outcome = world is null ? "Kept the current world." :
+                stored is null ? "Restored the included world." : $"Restored the world from {choice.WorldBackupName}.";
+            _logger.LogInformation("Restored {Count} files for {UniqueName}. {Outcome}", restored, definition.UniqueName, outcome);
             return new QuasarRestoreReport
             {
                 Success = true,
                 FilesRestored = restored,
                 BackupVersion = manifest.QuasarVersion,
                 RunningVersion = _options.Version,
-                Message = $"Restored {restored} server backup file(s) for {target.DisplayName}. Restart that server before relying on restored files.",
+                Message = $"Restored {restored} files for {definition.DisplayName}. {outcome} The server is stopped.",
             };
         }
     }
@@ -723,10 +811,10 @@ public sealed class QuasarBackupService
         CancellationToken cancellationToken)
     {
         var archivedDefinition = await ReadArchivedServerDefinitionAsync(archive, cancellationToken);
-        var target = ResolveRestoreTarget(manifest, archivedDefinition, requireExisting: true);
+        var uniqueName = manifest.ServerUniqueName ?? archivedDefinition?.UniqueName ?? "(unknown)";
+        var target = _servers.GetServer(uniqueName);
         if (target is null)
         {
-            var uniqueName = manifest.ServerUniqueName ?? archivedDefinition?.UniqueName ?? "(unknown)";
             return QuasarRestoreReport.Failed(
                 $"World backup targets server '{uniqueName}', but that server does not exist in Quasar.",
                 manifest.QuasarVersion,
@@ -760,68 +848,38 @@ public sealed class QuasarBackupService
     private int RestoreServerEntries(
         ZipArchive archive,
         DedicatedServerDefinition target,
-        bool includeWorldConfig,
         CancellationToken cancellationToken)
     {
+        var paths = DedicatedServerPathResolver.Resolve(target);
         var restored = 0;
         foreach (var entry in archive.Entries)
         {
             cancellationToken.ThrowIfCancellationRequested();
-
-            if (string.IsNullOrEmpty(entry.Name) ||
-                string.Equals(entry.FullName, ManifestEntryName, StringComparison.Ordinal))
-            {
+            if (string.IsNullOrEmpty(entry.Name))
                 continue;
-            }
 
-            string? destination = null;
-            var restoreServerDefinition = false;
-            if (string.Equals(entry.FullName, ServerDefinitionEntryName, StringComparison.Ordinal))
-            {
-                destination = MagnetarPaths.GetQuasarServerDefinitionPath(target.UniqueName);
-                restoreServerDefinition = true;
-            }
-            else if (entry.FullName.StartsWith(DedicatedServerPrefix, StringComparison.Ordinal))
-                destination = ResolvePrefixedExtractionTarget(
-                    entry.FullName,
-                    DedicatedServerPrefix,
-                    DedicatedServerPathResolver.Resolve(target).DedicatedServerAppDataPath);
-            else if (entry.FullName.StartsWith(DedicatedConfigPrefix, StringComparison.Ordinal))
-                destination = ResolveDedicatedConfigExtractionTarget(entry.FullName, target);
-            else if (entry.FullName.StartsWith(MagnetarPrefix, StringComparison.Ordinal))
-                destination = ResolvePrefixedExtractionTarget(
-                    entry.FullName,
-                    MagnetarPrefix,
-                    DedicatedServerPathResolver.Resolve(target).MagnetarAppDataPath);
-            else if (entry.FullName.StartsWith(WorldPrefix, StringComparison.Ordinal))
-            {
-                if (!includeWorldConfig && IsWorldConfigEntry(entry.FullName[WorldPrefix.Length..]))
-                    continue;
-
-                destination = ResolvePrefixedExtractionTarget(entry.FullName, WorldPrefix, RequireWorldSavePath(target));
-            }
-
-            if (destination is null)
-            {
-                _logger.LogWarning("Skipping unexpected server backup entry {Entry}", entry.FullName);
+            // Only the chosen world archive may write saves, never the app-data pass.
+            var destination = ResolvePrefixedExtractionTarget(entry.FullName, DedicatedServerPrefix, paths.DedicatedServerAppDataPath)
+                ?? ResolveDedicatedConfigExtractionTarget(entry.FullName, target)
+                ?? ResolvePrefixedExtractionTarget(entry.FullName, MagnetarPrefix, paths.MagnetarAppDataPath);
+            if (destination is null || DedicatedServerPathResolver.IsPathWithinRoot(destination, paths.SavesPath))
                 continue;
-            }
-
+            WorldSaveFiles.EnsureNoLinks(destination);
             Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-            if (restoreServerDefinition)
-            {
-                if (!TryRestoreServerDefinitionEntry(entry, destination, cancellationToken))
-                    continue;
-            }
-            else
-            {
-                entry.ExtractToFile(destination, overwrite: true);
-            }
-
+            entry.ExtractToFile(destination, overwrite: true);
             restored++;
         }
 
-        return restored;
+        cancellationToken.ThrowIfCancellationRequested();
+        WriteStoppedDefinition(target, MagnetarPaths.GetQuasarServerDefinitionPath(target.UniqueName));
+        return restored + 1;
+    }
+
+    private static void WriteStoppedDefinition(DedicatedServerDefinition definition, string destination)
+    {
+        definition.GoalState = DedicatedServerGoalState.Off;
+        definition.AutoStart = false;
+        File.WriteAllBytes(destination, JsonSerializer.SerializeToUtf8Bytes(definition, JsonOptions));
     }
 
     private bool TryRestoreServerDefinitionEntry(
@@ -840,9 +898,7 @@ public sealed class QuasarBackupService
                 return false;
             }
 
-            definition.GoalState = DedicatedServerGoalState.Off;
-            definition.AutoStart = false;
-            File.WriteAllBytes(destination, JsonSerializer.SerializeToUtf8Bytes(definition, JsonOptions));
+            WriteStoppedDefinition(definition, destination);
             return true;
         }
         catch (JsonException exception)
@@ -867,13 +923,15 @@ public sealed class QuasarBackupService
                 continue;
 
             var relative = entry.FullName[WorldPrefix.Length..];
-            if (!includeWorldConfig && IsWorldConfigEntry(relative))
+            if ((!includeWorldConfig && IsWorldConfigEntry(relative))
+                || StartsWithEntrySegment(relative, "Backup") || StartsWithEntrySegment(relative, ".new"))
                 continue;
 
             var destination = ResolvePrefixedExtractionTarget(entry.FullName, WorldPrefix, targetWorldPath);
             if (destination is null)
                 continue;
 
+            WorldSaveFiles.EnsureNoLinks(destination);
             Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
             entry.ExtractToFile(destination, overwrite: true);
             restored++;
@@ -932,7 +990,7 @@ public sealed class QuasarBackupService
 
         var fullBase = Path.GetFullPath(baseDirectory);
         var fullTarget = Path.GetFullPath(Path.Combine(fullBase, relative));
-        return IsPathWithinRoot(fullTarget, fullBase) ? fullTarget : null;
+        return DedicatedServerPathResolver.IsPathWithinRoot(fullTarget, fullBase) ? fullTarget : null;
     }
 
     private static string? ResolveDedicatedConfigExtractionTarget(string entryName, DedicatedServerDefinition target)
@@ -945,22 +1003,6 @@ public sealed class QuasarBackupService
             return null;
 
         return DedicatedServerPathResolver.Resolve(target).ConfigFilePath;
-    }
-
-    private DedicatedServerDefinition? ResolveRestoreTarget(
-        QuasarBackupManifest manifest,
-        DedicatedServerDefinition? archivedDefinition,
-        bool requireExisting)
-    {
-        var uniqueName = manifest.ServerUniqueName ?? archivedDefinition?.UniqueName;
-        if (string.IsNullOrWhiteSpace(uniqueName))
-            return null;
-
-        var current = _servers.GetServer(uniqueName);
-        if (current is not null || requireExisting)
-            return current;
-
-        return archivedDefinition;
     }
 
     private async Task<DedicatedServerDefinition?> ReadArchivedServerDefinitionAsync(
@@ -987,7 +1029,7 @@ public sealed class QuasarBackupService
         ZipArchive archive,
         DedicatedServerDefinition definition,
         DateTimeOffset timestamp,
-        QuasarBackupKind kind) =>
+        QuasarBackupKind kind, DateTimeOffset saved) =>
         WriteManifest(archive, new QuasarBackupManifest
         {
             FormatVersion = CurrentFormatVersion,
@@ -995,6 +1037,7 @@ public sealed class QuasarBackupService
             CreatedAtUtc = timestamp,
             CreatedByHost = _options.HostName,
             BackupKind = kind,
+            WorldSavedAtUtc = saved,
             ServerUniqueName = definition.UniqueName,
             ServerDisplayName = definition.DisplayName,
         });
@@ -1109,7 +1152,8 @@ public sealed class QuasarBackupService
             .Where(directory => !requireCurrentSave ||
                 File.GetLastWriteTimeUtc(Path.Combine(directory, "Sandbox.sbc")) >=
                 File.GetLastWriteTimeUtc(Path.Combine(worldPath, "Sandbox.sbc")))
-            .OrderByDescending(Directory.GetLastWriteTimeUtc)
+            .OrderByDescending(directory => File.GetLastWriteTimeUtc(Path.Combine(directory, "Sandbox.sbc")))
+            .ThenByDescending(Directory.GetLastWriteTimeUtc)
             .FirstOrDefault();
 
         return latestBackup ?? worldPath;
@@ -1139,17 +1183,21 @@ public sealed class QuasarBackupService
         entryStream.Write(content, 0, content.Length);
     }
 
-    private static QuasarBackupManifest? TryReadManifest(string path)
+    private static QuasarBackupManifest? ReadManifest(ZipArchive archive)
     {
+        using var stream = archive.GetEntry(ManifestEntryName)?.Open();
+        return stream is null ? null : JsonSerializer.Deserialize<QuasarBackupManifest>(stream, JsonOptions);
+    }
+
+    private static QuasarBackupManifest? TryReadManifest(string path, out bool hasWorld)
+    {
+        hasWorld = false;
         try
         {
             using var archive = ZipFile.OpenRead(path);
-            var entry = archive.GetEntry(ManifestEntryName);
-            if (entry is null)
-                return null;
-
-            using var stream = entry.Open();
-            return JsonSerializer.Deserialize<QuasarBackupManifest>(stream, JsonOptions);
+            var manifest = ReadManifest(archive);
+            hasWorld = archive.GetEntry(WorldPrefix + "Sandbox.sbc") is { Length: > 0 };
+            return manifest;
         }
         catch
         {
@@ -1182,7 +1230,8 @@ public sealed class QuasarBackupService
         var extension = Path.GetExtension(fileName);
         for (var index = 2; ; index++)
         {
-            var candidate = Path.Combine(backupsDirectory, $"{name}-{index}{extension}");
+            var suffix = name.EndsWith(AutomaticSuffix, StringComparison.Ordinal) ? AutomaticSuffix : "";
+            var candidate = Path.Combine(backupsDirectory, $"{name[..^suffix.Length]}-{index}{suffix}{extension}");
             if (!File.Exists(candidate))
                 return candidate;
         }

@@ -8,9 +8,9 @@ Open **Backups** in the nav menu (Infrastructure & tools group). The URL is `/ba
 
 The page has four parts:
 
-- **Create & restore**: **Back up Quasar configuration to file** downloads a configuration backup straight to your browser. **Restore Quasar configuration from file…** uploads any Quasar backup ZIP (configuration, server or world) and restores it according to its type.
+- **Create & restore**: **Back up Quasar configuration to file** downloads a configuration backup straight to your browser. **Restore backup from ZIP file…** uploads any Quasar backup ZIP (configuration, server or world) and restores it according to its type.
 - **Version compatibility**: the restore version rules (see [Version rules](#version-rules)).
-- **Server & world backups**: one row per server with four buttons: **Back up server**, **Restore latest server backup**, **Back up world**, **Restore latest world backup**. Below it, **Automatic backups** holds the three schedule rules, with **Save rules** and **Run enabled rules now**.
+- **Server & world backups**: one row per server with four buttons: **Back up server**, **Restore latest server backup**, **Back up world**, **Restore latest world backup**. Below it, **Automatic backups** lets you select a server, set rules and run them.
 - **Stored backups**: the backup folder setting and a table of every ZIP in that folder, with **Download**, **Restore** and **Delete** per file.
 
 ## Backup types
@@ -20,7 +20,7 @@ Every ZIP has a `quasar-backup.json` manifest at its root with the backup type, 
 | Type | Contains | Does not contain |
 | --- | --- | --- |
 | Quasar config | Quasar's own catalogs and settings (list below) | DS app data, Magnetar app data, world saves |
-| Server | One server's `server.json`, its Dedicated Server app data, its Magnetar app data, and its `SpaceEngineers-Dedicated.cfg` when that file lives outside the DS app data folder | World saves, caches (list below) |
+| Server | One server's `server.json`, Dedicated Server and Magnetar app data, external `SpaceEngineers-Dedicated.cfg` and selected world including its configuration | Other saves, snapshot history and caches (list below) |
 | World | One server's world save files, plus its `server.json` for identification | `Sandbox_config.sbc` (world config) |
 
 ### Quasar config backup contents
@@ -31,7 +31,7 @@ It does not include `appsettings.json`, `backup-settings.json`, `restart-schedul
 
 ### What server backups skip
 
-- the world save folder (use a world backup for it)
+- other saves, nested `Backup` history and the `.new` staging folder. The selected save appears once under `world/`.
 - `content/` inside the Dedicated Server app data (workshop content cache)
 - `GitHub/`, `NuGet/`, `Preloader/` and `Sources/Plugins/` inside the Magnetar app data
 - `Local/Harmony0.dll`, `Local/Magnetar.Protocol.dll` and `Local/Quasar.Agent.dll` inside the Magnetar app data
@@ -47,20 +47,24 @@ When you press **Back up world** for a running server, Quasar opens a modal with
 
 A stopped server queues its backup immediately, without this modal. Wait for a server that is starting, stopping, or restarting to finish that transition before making a manual world backup. A missing agent, rejected save, disconnection, timeout, or incomplete stop fails the requested operation without creating a backup ZIP. If stopping has already begun, the server's goal remains Off even if the operation later fails.
 
-Automatic world backups keep their existing behavior: if the world folder has a Space Engineers `Backup` subfolder, Quasar copies the newest snapshot folder in it that contains `Sandbox.sbc`, instead of requesting a new save. Otherwise it copies the world folder, but only while the server is stopped: a running, starting or stopping server without a snapshot is skipped with a warning in the log ("Scheduled world backup skipped"), and the other servers are still backed up. World ZIPs exclude nested `Backup` history and the `.new` save staging folder. The server needs a selected world save containing `Sandbox.sbc`.
+**Back up server** and scheduled server and world backups use the selected save on disk while stopped. An active server needs a game snapshot under `Backup`. Quasar uses the newest snapshot containing `Sandbox.sbc`. Missing or differently sized sector and voxel files cause the backup to fail. It does not force a save or stop the server. If no snapshot is available, a full backup fails without publishing a server-only ZIP. Enable **Max Backup Saves** and wait for a save, or take the backup after stopping the server. A full ZIP can take much more disk space than an older server-only ZIP.
 
 ## Making backups by hand
 
 - **Back up Quasar configuration to file** builds the ZIP in memory and downloads it. Nothing is written to the backup folder.
-- **Back up server** and **Back up world** queue a job and show "Server backup queued." or "World backup queued.". For a running world's backup, first choose an action in the modal described above. The selected save and stop actions run in the background queue, so closing the page after queuing does not cancel them. The ZIP lands in the backup folder. When the job finishes, the page (if still open) shows "Server backup created in the configured backup folder." or the failure, such as "World backup failed: <reason>".
-- **Run enabled rules now** queues all enabled automatic rules at once ("Enabled backup rules queued."). These count as automatic backups: they get the `-auto` suffix, count toward retention, and reset each rule's schedule from now.
+- **Back up server** and **Back up world** queue a job and show "Server backup queued." or "World backup queued.". For a running world's backup, first choose an action in the modal described above. The selected save and stop actions run in the background queue, so closing the page after queuing does not cancel them. The ZIP lands in the backup folder. When the job finishes, the page (if still open) shows "Server backup created with its world save." or the failure, such as "World backup failed: <reason>".
+- **Run all enabled rules now** runs the saved configuration and all saved server and world rules. **Run saved rules for this server** runs only the selected server's saved rules. Both count toward automatic retention. A single-server run updates custom schedule times and leaves shared default times alone.
 
 Backup jobs run one at a time in the background. A queued job is Queued, then Running, then Succeeded or Failed.
-World backups and restores of the same server cannot overlap. Quasar also defers starting that server until its world backup finishes.
+Server backups, world backups and restores of the same server cannot overlap. Quasar also defers starting that server until its world backup finishes.
 
 ## Automatic backups
 
-**Automatic backups** has three independent rules: **Quasar config**, **Servers** and **Worlds**. All are off by default. Each rule has:
+In **Automatic backups**, choose **Defaults and Quasar settings** for the global configuration schedule, default server and world schedules, and cluster settings. Existing schedules remain the defaults after upgrading.
+
+To customize one server, select it in **Backup schedule for**, turn on **Use custom rules for this server** and edit **Server backups** and **World-only backups**. Both start as copies of the defaults. You can switch servers while editing. Press **Save rules** to save all edits. To return to the defaults, turn off custom rules and save. Quasar tracks custom rules by server unique name. If you rename a server, check its schedules.
+
+New installations start with all rules off. Each rule has these settings.
 
 | Field | Values | Default |
 | --- | --- | --- |
@@ -78,7 +82,7 @@ How scheduling works:
 - A rule that has never run is due at the next check, so the first backup comes within about a minute of enabling it.
 - Hourly runs one hour after the last run. Daily runs at the next occurrence of the time of day after the last run. Weekly runs at that time on the chosen day.
 - Times are the Quasar host's local time.
-- The Servers and Worlds rules back up every configured server in one run.
+- Each custom rule has its own last run time. Servers without custom rules share the default schedule. A world-only rule can run more often than full backups.
 - If Quasar was down at the scheduled time, the rule is due at the first check after startup.
 
 ### Retention
@@ -107,25 +111,36 @@ In Docker, the documented example sets `QUASAR_BACKUP_DIR=/data/Backups`, inside
 
 Automatic backups add `-auto` before `.zip`. If the name already exists, Quasar appends `-2`, `-3` and so on. The timestamp is local time. Quasar creates each ZIP as an owner-readable/writable `<name>.zip.tmp` on Unix and renames it when done; the completed ZIP keeps that mode. At startup it deletes leftover `*.tmp` files from interrupted backups. Uploaded restore archives use an owner-only temporary staging file too. Backups can contain tokens, server passwords, and private plugin state, so protect the backup directory on every platform.
 
-The **Stored backups** table lists only `*.zip` files directly in the backup folder. Its Type column shows "Quasar config", "Server" or "World", with "(auto)" for automatic ones.
+The **Stored backups** table lists only `*.zip` files directly in the backup folder. The Type column distinguishes **Server + world** from older **Server only** archives. **World** means a world-only ZIP. Automatic archives show "(auto)".
 
 ## Restoring
 
-Restore from a row in **Stored backups**, from the **Restore latest ...** buttons in the server table, or by uploading a ZIP with **Restore Quasar configuration from file…** (up to 10 GiB through the browser). Quasar asks for confirmation first.
+Restore from a row in **Stored backups**, from the **Restore latest ...** buttons in the server table, or by uploading a ZIP with **Restore backup from ZIP file…** (up to 10 GiB through the browser). Quasar asks for confirmation first. The browser reads the ZIP directory and manifest locally before uploading. The directory limit is 32 MiB and the manifest limit is 64 KiB.
 
 | Type | Restore behavior |
 | --- | --- |
 | Quasar config | Merges by ID. Files from the backup overwrite files with the same path, new IDs are added, and items missing from the backup stay. For a clean restore, delete the configs in Quasar first. The result says "Restored N configuration file(s). Restart Quasar to be sure every component picks up the change." |
-| Server | Writes `server.json` and the DS and Magnetar app data back for that server. If the server no longer exists in Quasar, the backup recreates it. Result: "Restored N server backup file(s) for <name>. Restart that server before relying on restored files." |
+| Server | Restores the definition and app data. Choose the world separately in the dialog. Quasar can recreate a missing server with standard paths. For custom paths outside the server folder, configure the destination first. |
 | World | Overwrites the world save files of an existing server. The server's current `Sandbox_config.sbc` and server settings stay. Result: "Restored N world file(s) for <name>; existing world and server config was kept." |
 
 Every restored `server.json`, from a server backup or a configuration backup, comes back with goal state Off and auto-start disabled. Start the server yourself once its world is in place.
 
 Restore extracts and overwrites files. It does not delete files that exist on disk but not in the backup.
 
+### Choosing a world during server restore
+
+The same dialog opens for a stored server backup, **Restore latest server backup** and an uploaded server ZIP. Check the server name and ZIP before pressing **Restore server**.
+
+- **Leave current world as is** is selected initially. It keeps the selected save and its files.
+- **World included in this backup** brings back the save captured with that server ZIP. Older server-only backups lack this option.
+- **Latest backed-up world** uses the newest save from the same server's full or world-only ZIPs, including the selected ZIP.
+- **Choose a world save point** lists those saves by time and file name. For older files without a save timestamp, Quasar shows the archive creation time.
+
+World choices overwrite files in the server's selected save folder. Make a separate backup first if you need the current state. World-only sources preserve `Sandbox_config.sbc`. A full source includes its world configuration. The server settings always come from the server backup you opened. If a selected archive disappears or fails the version check, Quasar refuses the restore.
+
 ### Server must be stopped
 
-Server and world restores refuse to run while that server is Starting, Running, Restarting or Stopping. The restore buttons are disabled with the tooltip "Stop the server before restoring." While a restore runs, Quasar will not start that server. The same holds while a world backup of that server runs. A crash restart or an automatic restart that comes due meanwhile waits and starts the server once the restore or backup ends. Before SE-2355 was fixed, such a server stayed "Restarting" until an admin pressed Kill and then Start. Configuration restores are never blocked by running servers.
+Server and world restores refuse to run while that server is Starting, Running, Restarting or Stopping. The restore buttons are disabled with the tooltip "Stop the server before restoring." While a restore runs, Quasar will not start that server. The same holds while a full or world-only backup of that server runs. A crash restart or an automatic restart that comes due meanwhile waits and starts the server once the restore or backup ends. Before SE-2355 was fixed, such a server stayed "Restarting" until an admin pressed Kill and then Start. Configuration restores are never blocked by running servers.
 
 A server or world restore writes `Magnetars/<server>/restore-in-progress` in the Quasar folder before it overwrites the first file and deletes it after the last. If the restore stops in between (Quasar stopped, crashed or updated, or a file could not be written), the file stays, and starting that server fails with "Restore was interrupted (...), so the server's files may be half restored." Restore the backup again; a completed restore removes the file. To start on the files as they are, delete the file named in the message.
 
@@ -140,13 +155,13 @@ Take a fresh configuration backup after each Quasar update that changes the majo
 
 ## Cluster backups
 
-To back up a cluster at full speed while stopped, enable [Back up during restart](DailyRestart.md#restart-backups). This replaces timed captures for that cluster, unless **Also back up running clusters whose daily restart takes a backup** is on, and keeps the **Servers** rule’s retention count.
+To back up a cluster at full speed while stopped, enable [Back up during restart](DailyRestart.md#restart-backups). This replaces timed captures for that cluster, unless **Also back up running clusters whose daily restart takes a backup** is on, and keeps the default **Server backups** rule’s retention count.
 
-By default, managed clusters follow the **Servers** rule's schedule and retention. A cluster that is proven stopped gets a clean backup. A running cluster is copied without downtime at up to **Running cluster copy rate (MiB/s)** (default 32, range 1 to 4096). Each Host counts the full tar archive, including file headers and the manifest. The backup restores to the state of a crash at the start of the copy. Retention always keeps the newest clean backup in addition to the last N. A failed scheduled cluster backup is retried one hour later. Quasar measures the hour from the newest backup of any kind. Taking a backup during an update or by hand gives you an hour to start a restore before the next scheduled copy. An update with `skipBackup` leaves the schedule unchanged, so a due copy can start as soon as the update ends. A restore must wait for that copy to finish (about 25 minutes for a 48 GB world at 32 MiB/s).
+By default, managed clusters follow the default **Server backups** rule's schedule and retention. A cluster that is proven stopped gets a clean backup. A running cluster is copied without downtime at up to **Running cluster copy rate (MiB/s)** (default 32, range 1 to 4096). Each Host counts the full tar archive, including file headers and the manifest. The backup restores to the state of a crash at the start of the copy. Retention always keeps the newest clean backup in addition to the last N. A failed scheduled cluster backup is retried one hour later. Quasar measures the hour from the newest backup of any kind. Taking a backup during an update or by hand gives you an hour to start a restore before the next scheduled copy. An update with `skipBackup` leaves the schedule unchanged, so a due copy can start as soon as the update ends. A restore must wait for that copy to finish (about 25 minutes for a 48 GB world at 32 MiB/s).
 
-An update that reuses a restart backup leaves it under the **Servers** rule. Quasar keeps the three newest backups made specifically for managed updates and the three newest made for conversions to standalone servers. The backup just taken is never deleted, since it is the way back from that update or conversion.
+An update that reuses a restart backup leaves it under the default **Server backups** rule. Quasar keeps the three newest backups made specifically for managed updates and the three newest made for conversions to standalone servers. The backup just taken is never deleted, since it is the way back from that update or conversion.
 
-**Keep deleted clusters (days)**, in the Servers rule (default 7, range 0 to 3650), sets how long a deleted cluster's backups, world and Host data stay. After that Quasar removes them all, manual backups included. 0 keeps them forever. See [Delete or forget a cluster](Clusters.md#delete-or-forget-a-cluster).
+**Keep deleted clusters (days)**, under **Cluster backups** (default 7, range 0 to 3650), sets how long a deleted cluster's backups, world and Host data stay. After that Quasar removes them all, manual backups included. 0 keeps them forever. See [Delete or forget a cluster](Clusters.md#delete-or-forget-a-cluster).
 
 A cluster backup holds the world, the saves and the cluster's own state. It leaves out what a restore deploys again from the backup's recorded deployment: Workshop mods, the plugins Quasar prepared for each node, Magnetar's patched game files, caches and logs. A restore prepares that deployment anew, so it brings them back, and the restored cluster starts with the same plugins and mods.
 
@@ -163,7 +178,7 @@ Cluster backups are stored under `<backup folder>/Clusters/<hash of the cluster 
 - **"A restore is already in progress for '<name>'. Wait for it to finish before restoring again."**
 - **"World backup targets server '<name>', but that server does not exist in Quasar."** World backups only restore into an existing server with the same unique name. Restore its server backup first, or recreate the server.
 - **"Server '<name>' has no world save selected."** Select a world for the server before taking a world backup.
-- **A scheduled Servers or Worlds rule keeps failing.** The rule backs up every server in one run, and one failing server (for example, one without a world) fails the run. Quasar logs "Scheduled World backup failed." (or Server), does not record the run, and tries again on the next one-minute check. Fix or remove the failing server.
+- **A scheduled rule keeps failing.** Check the server name and cause in the Quasar log. Check the selected world and game snapshots first. Other servers can still back up.
 - **Backups do not show up after changing the folder.** Existing ZIPs stay in the old folder. Move them.
 - **"QUASAR_BACKUP_DIR is set; remove it before editing the backup folder from the web UI."** Remove the environment variable and restart Quasar, or change the variable instead.
 - **Steam Workshop API key missing after restoring on another machine.** Data Protection keys are not in backups. Enter the key again.
@@ -194,7 +209,12 @@ maintenance slot, so they cannot run together or race a server start.
 - `Quasar/Services/Backup/ServerRestoreCoordinator.cs`
 - `Quasar/Services/DedicatedServerSupervisor.cs`
 - `Quasar.Client/Administration/QuasarBackupSettings.cs`
-- `Quasar/Models/QuasarBackupManifest.cs`
+- `Quasar.Client/Administration/QuasarBackupManifest.cs`
+- `Quasar.Client/Administration/ServerRestoreDialog.razor`
+- `Quasar.Client/Administration/BackupUpload.cs`
+- `Quasar.Client/Administration/BackupRuleEditor.razor`
+- `Quasar/Services/Plugins/QuasarBackupDashboardOperations.cs`
+- `Quasar/Services/Plugins/QuasarBackupOperations.cs`
 - `Quasar/Services/ClusterBackupService.cs`
 - `Quasar/Services/ClusterConversionService.cs`
 - `Docs/ClusterConversion.md`

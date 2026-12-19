@@ -78,8 +78,8 @@ public sealed class AutomaticBackupService : BackgroundService
     }
 
     /// <summary>Queues all enabled automatic-backup rules to run in the background.</summary>
-    public Guid QueueEnabledBackupsNow() =>
-        QueueBackup(QueuedBackupJobKind.EnabledRules);
+    public Guid QueueEnabledBackupsNow(string? server = null) =>
+        QueueBackup(QueuedBackupJobKind.EnabledRules, server);
 
     /// <summary>Queues a server-scope backup for one configured server.</summary>
     public Guid QueueServerBackup(string uniqueName) =>
@@ -102,12 +102,12 @@ public sealed class AutomaticBackupService : BackgroundService
     /// Performs all enabled automatic-backup rules immediately, regardless of
     /// schedule. The scheduler and manual queue share this path.
     /// </summary>
-    public async Task<int> RunEnabledBackupsNowAsync(CancellationToken cancellationToken = default)
+    public async Task<int> RunEnabledBackupsNowAsync(CancellationToken cancellationToken = default, string? server = null)
     {
         await _backupGate.WaitAsync(cancellationToken);
         try
         {
-            return await RunEnabledBackupsNowCoreAsync(cancellationToken);
+            return await RunRulesAsync(false, server, cancellationToken);
         }
         finally
         {
@@ -167,7 +167,7 @@ public sealed class AutomaticBackupService : BackgroundService
             {
                 QueuedBackupJobKind.Server => await RunSingleServerBackupAsync(job, QuasarBackupKind.Server, cancellationToken),
                 QueuedBackupJobKind.World => await RunSingleServerBackupAsync(job, QuasarBackupKind.World, cancellationToken),
-                _ => await RunEnabledBackupsNowAsync(cancellationToken),
+                _ => await RunEnabledBackupsNowAsync(cancellationToken, job.ServerUniqueName),
             };
 
             ReportJob(new QueuedBackupJobResult(
@@ -195,20 +195,71 @@ public sealed class AutomaticBackupService : BackgroundService
         }
     }
 
-    private async Task<int> RunEnabledBackupsNowCoreAsync(CancellationToken cancellationToken)
+    private async Task<int> RunRulesAsync(bool dueOnly, string? selected, CancellationToken token)
     {
         var settings = _settingsService.GetSettings();
         var now = DateTimeOffset.Now;
         var created = 0;
+        var failures = new List<string>();
+        var completed = new HashSet<(QuasarBackupKind Kind, string? Override)>();
 
-        if (settings.Configuration.Enabled)
-            created += await PerformBackupAsync(QuasarBackupKind.Configuration, settings.Configuration, now, cancellationToken);
-        if (settings.Server.Enabled)
-            created += await PerformBackupAsync(QuasarBackupKind.Server, settings.Server, now, cancellationToken);
-        if (settings.World.Enabled)
-            created += await PerformBackupAsync(QuasarBackupKind.World, settings.World, now, cancellationToken);
+        if (selected is null)
+            await RunRuleAsync(QuasarBackupKind.Configuration, null);
+        foreach (var server in _servers.GetServers())
+        {
+            if (selected is not null && !string.Equals(selected, server.UniqueName, StringComparison.OrdinalIgnoreCase))
+                continue;
+            await RunRuleAsync(QuasarBackupKind.Server, server.UniqueName);
+            await RunRuleAsync(QuasarBackupKind.World, server.UniqueName);
+        }
 
+        if (completed.Count > 0)
+            await _settingsService.RecordRunsAsync(completed, now, token);
+        if (!dueOnly && failures.Count > 0)
+            throw new InvalidOperationException($"Created {created} backup(s). {string.Join(" ", failures)}");
         return created;
+
+        async Task RunRuleAsync(QuasarBackupKind kind, string? name)
+        {
+            var rule = settings.GetRule(kind, name);
+            if (!rule.Enabled || (dueOnly && !IsDue(rule, now)))
+                return;
+
+            token.ThrowIfCancellationRequested();
+            try
+            {
+                switch (kind)
+                {
+                    case QuasarBackupKind.Server:
+                        await _backupService.WriteServerBackupFileAsync(name!, now, automatic: true, token);
+                        break;
+                    case QuasarBackupKind.World:
+                        await _backupService.WriteWorldBackupFileAsync(name!, now, automatic: true, token);
+                        break;
+                    default:
+                        await _backupService.WriteBackupFileAsync(now, automatic: true, token);
+                        break;
+                }
+                created++;
+                _backupService.PruneAutomaticBackups(kind, rule.RetentionCount, name);
+            }
+            catch (LiveWorldBackupRefusedException exception) when (kind == QuasarBackupKind.World)
+            {
+                _logger.LogWarning("Scheduled world backup skipped: {Message}", exception.Message);
+            }
+            catch (Exception exception) when (!token.IsCancellationRequested)
+            {
+                _logger.LogWarning(exception, "Automatic {Kind} backup failed for {Server}.", kind, name);
+                failures.Add($"{name} {kind}: {exception.Message}");
+                return;
+            }
+
+            // A one-server run must never postpone the default schedule for other servers.
+            if (name is not null && settings.ServerOverrides.ContainsKey(name))
+                completed.Add((kind, name));
+            else if (selected is null)
+                completed.Add((kind, null));
+        }
     }
 
     private async Task<int> RunSingleServerBackupAsync(
@@ -237,62 +288,24 @@ public sealed class AutomaticBackupService : BackgroundService
         }
     }
 
-    private async Task RunDueBackupAsync(CancellationToken cancellationToken)
+    internal async Task RunDueBackupAsync(CancellationToken cancellationToken)
     {
+        await _backupGate.WaitAsync(cancellationToken);
         try
         {
-            var settings = _settingsService.GetSettings();
-            var now = DateTimeOffset.Now;
-
-            await RunDueRuleAsync(QuasarBackupKind.Configuration, settings.Configuration, now, cancellationToken);
-            await RunDueRuleAsync(QuasarBackupKind.Server, settings.Server, now, cancellationToken);
-            await RunDueRuleAsync(QuasarBackupKind.World, settings.World, now, cancellationToken);
+            await RunRulesAsync(true, null, cancellationToken);
         }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception exception)
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
             _logger.LogWarning(exception, "Scheduled backup check failed.");
         }
-    }
-
-    private async Task RunDueRuleAsync(
-        QuasarBackupKind kind,
-        QuasarBackupRuleSettings rule,
-        DateTimeOffset timestamp,
-        CancellationToken cancellationToken)
-    {
-        if (!rule.Enabled || !IsDue(rule, timestamp))
-            return;
-
-        try
-        {
-            await _backupGate.WaitAsync(cancellationToken);
-            try
-            {
-                await PerformBackupAsync(kind, rule, timestamp, cancellationToken);
-            }
-            finally
-            {
-                _backupGate.Release();
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception exception)
-        {
-            _logger.LogWarning(exception, "Scheduled {Kind} backup failed.", kind);
-        }
+        finally { _backupGate.Release(); }
     }
 
     private static string CreateSuccessMessage(QueuedBackupJob job, int created) =>
         job.Kind switch
         {
-            QueuedBackupJobKind.Server => "Server backup created in the configured backup folder.",
+            QueuedBackupJobKind.Server => "Server backup created with its world save.",
             QueuedBackupJobKind.World => "World backup created in the configured backup folder.",
             _ when created == 0 => "No enabled automatic backup rules created a backup.",
             _ => $"Created {created} backup(s) in the configured backup folder.",
@@ -305,56 +318,6 @@ public sealed class AutomaticBackupService : BackgroundService
             QueuedBackupJobKind.World => $"World backup failed: {exception.Message}",
             _ => $"Automatic backup failed: {exception.Message}",
         };
-
-    private async Task<int> PerformBackupAsync(
-        QuasarBackupKind kind,
-        QuasarBackupRuleSettings rule,
-        DateTimeOffset timestamp,
-        CancellationToken cancellationToken)
-    {
-        var created = 0;
-        switch (kind)
-        {
-            case QuasarBackupKind.Server:
-                foreach (var server in _servers.GetServers())
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    await _backupService.WriteServerBackupFileAsync(server.UniqueName, timestamp, automatic: true, cancellationToken);
-                    _backupService.PruneAutomaticBackups(QuasarBackupKind.Server, rule.RetentionCount, server.UniqueName);
-                    created++;
-                }
-                break;
-
-            case QuasarBackupKind.World:
-                foreach (var server in _servers.GetServers())
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    try
-                    {
-                        await _backupService.WriteWorldBackupFileAsync(server.UniqueName, timestamp, automatic: true, cancellationToken);
-                    }
-                    catch (LiveWorldBackupRefusedException exception)
-                    {
-                        // Skip this server until the next due time; the others still get their backup.
-                        _logger.LogWarning("Scheduled world backup skipped: {Message}", exception.Message);
-                        continue;
-                    }
-                    _backupService.PruneAutomaticBackups(QuasarBackupKind.World, rule.RetentionCount, server.UniqueName);
-                    created++;
-                }
-                break;
-
-            case QuasarBackupKind.Configuration:
-            default:
-                await _backupService.WriteBackupFileAsync(timestamp, automatic: true, cancellationToken);
-                _backupService.PruneAutomaticBackups(QuasarBackupKind.Configuration, rule.RetentionCount);
-                created++;
-                break;
-        }
-
-        await _settingsService.UpdateLastBackupAsync(kind, timestamp, cancellationToken);
-        return created;
-    }
 
     internal static bool IsDue(QuasarBackupRuleSettings settings, DateTimeOffset now)
     {

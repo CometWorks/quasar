@@ -7,10 +7,10 @@ retention policy.
 
 Relevant source:
 [`AutomaticBackupService.cs`](../../Quasar/Services/Backup/AutomaticBackupService.cs),
-[`QuasarBackupManifest.cs`](../../Quasar/Models/QuasarBackupManifest.cs),
+[`QuasarBackupManifest.cs`](../../Quasar.Client/Administration/QuasarBackupManifest.cs),
 [`BackupCompatibility.cs`](../../Quasar/Services/Backup/BackupCompatibility.cs).
 
-There are three [`QuasarBackupKind`](../../Quasar/Models/QuasarBackupManifest.cs)
+There are three [`QuasarBackupKind`](../../Quasar.Client/Administration/QuasarBackupKind.cs)
 values — `Configuration`, `Server`, `World` — corresponding to the queued job
 kinds `EnabledRules`, `Server`, and `World`.
 
@@ -42,7 +42,9 @@ stateDiagram-v2
 
 After a successful backup, `PruneAutomaticBackups` removes the oldest archives
 beyond the rule's `RetentionCount`. Each automatic backup kind (config / server /
-world) has its own schedule and retention.
+world) has its own schedule and retention. Servers can override both server and
+world rules by unique name. The scheduler evaluates the overrides independently
+and prunes each server and kind separately. Cluster jobs use the server default.
 
 ---
 
@@ -53,19 +55,26 @@ world) has its own schedule and retention.
   Discord, players, security/RBAC and other singleton settings. They do not
   include Dedicated Server app data, Magnetar app data or world save files.
 - `Server` backups contain one server definition plus that server's non-cache
-  Dedicated Server and Magnetar app data. They do not include world save files.
+  Dedicated Server and Magnetar app data and the selected save under `world/`.
+  The restore dialog can keep the current world, use the included save, or pick
+  the latest or a specific same-server world from a full or world-only archive.
+  Both parts run under one reservation and one restore marker. Older server-only
+  archives remain usable. A conversion uses its existing offline reservation
+  to write the full and world-only archives.
 - `World` backups contain world save files for one server. They use the latest
-  valid Space Engineers `Backup` snapshot when one exists and leave the current
+  valid Space Engineers `Backup` snapshot while active and leave the current
   server/world config in place on restore. Automatic backups do not request a save.
 
 Manual world backups of a running server show **Save and back up**, **Stop and
 back up**, and **Cancel**. The queued world job carries a `WorldBackupAction`:
 
 - `LatestSave`: used directly for stopped servers and by automatic rules. It
-  archives the newest `Backup` snapshot that has a `Sandbox.sbc`, and the world
-  folder itself when there is none. The world folder is archived only while the
+  archives the selected save while stopped and the newest `Backup` snapshot
+  with `Sandbox.sbc` while active. Server backups follow this rule too. Quasar
+  checks for missing or incomplete sector and voxel copies before archiving
+  a snapshot. The world folder is archived only while the
   server is inactive: with the slot held, `IsServerProcessActive` is checked again
-  and an active server fails the job with `LiveWorldBackupRefusedException`
+  and an active server without a snapshot fails the job with `LiveWorldBackupRefusedException`
   (SE-2357). An automatic rule skips that server and backs up the others.
 - `SaveAndBackUp`: wait for the agent's successful save result before archiving;
   do not select a snapshot older than the current save. Without such a snapshot

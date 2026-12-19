@@ -1,0 +1,45 @@
+<div class="quasar-layout quasar-gap-3">
+    <QuasarSwitch @bind-Value="Rule.Enabled" Label="@Label" />
+    <div class="quasar-grid">
+        <div class="quasar-col-12 quasar-col-sm-6 quasar-col-md-3">
+            <QuasarSelect T="BackupFrequency" @bind-Value="Rule.Frequency" Label="Frequency" Disabled="!Rule.Enabled">
+                @foreach (var frequency in Enum.GetValues<BackupFrequency>())
+                {
+                    <QuasarSelectItem T="BackupFrequency" Value="frequency">@frequency</QuasarSelectItem>
+                }
+            </QuasarSelect>
+        </div>
+        @if (Rule.Frequency != BackupFrequency.Hourly)
+        {
+            <div class="quasar-col-12 quasar-col-sm-6 quasar-col-md-3">
+                <QuasarTimeField Label="Time of day" @bind-Value="Time" Disabled="@(!Rule.Enabled)" />
+            </div>
+        }
+        @if (Rule.Frequency == BackupFrequency.Weekly)
+        {
+            <div class="quasar-col-12 quasar-col-sm-6 quasar-col-md-3">
+                <QuasarSelect T="DayOfWeek" @bind-Value="Rule.DayOfWeek" Label="Day of week" Disabled="!Rule.Enabled">
+                    @foreach (var day in Enum.GetValues<DayOfWeek>())
+                    {
+                        <QuasarSelectItem T="DayOfWeek" Value="day">@day</QuasarSelectItem>
+                    }
+                </QuasarSelect>
+            </div>
+        }
+        <div class="quasar-col-12 quasar-col-sm-6 quasar-col-md-3">
+            <QuasarNumberField T="int" Min="@QuasarBackupSettings.MinRetentionCount.ToString()" Max="@QuasarBackupSettings.MaxRetentionCount.ToString()"
+                               @bind-Value="Rule.RetentionCount" Label="Keep last N backups" Disabled="!Rule.Enabled" />
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public QuasarBackupRuleSettings Rule { get; set; } = default!;
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+
+    private TimeSpan? Time
+    {
+        get => Rule.TimeOfDay.ToTimeSpan();
+        set => Rule.TimeOfDay = value is { } time ? TimeOnly.FromTimeSpan(time) : new(3, 0);
+    }
+}

@@ -46,7 +46,7 @@ this model unless noted):
 | --- | --- | --- | --- |
 | `goal` | Desired state On/Off, on disk | Lifecycle, Goal state | `DedicatedServerDefinition.GoalState`, `DedicatedServerCatalog.SetGoalStateAsync` |
 | `pidFile` | Saved pid of the launched process | Lifecycle, last bullet of Restart policy | `PersistStateSnapshotAsync`, `supervisor-state.json` |
-| `world`, `marker` | World files whole or half restored; the restore-in-progress marker (SE-2358) | Backup Jobs | `QuasarBackupService.RestoreWorldEntries`, `ServerRestoreMarker` |
+| `world`, `marker` | World files whole or half restored. A server restore with an embedded or selected world uses the same write phase. Keeping the current world (rsKeep) requires no interrupted restore and leaves the world whole (KeepWorldSafe). Also models the restore-in-progress marker (SE-2358) | Backup Jobs | `QuasarBackupService.RestoreWorldEntries`, `ServerRestoreMarker` |
 | `alive`, `crashed`, `nextPid` | Server processes of this server and their exit codes | | `Process`, `IsProcessActive` |
 | `qUp` | The Quasar process | Self-Update | |
 | `st` | Process state; `Faulted` is folded into `Crashed` | Lifecycle, Process state | `ManagedServerState.State` |
@@ -78,8 +78,8 @@ this model unless noted):
 | `RcStoppingDone`, `RcRestartCancelled`, `RcOnline`, `RcStart`, `RcStop`, `RcDecideRestart` | Branches of one reconcile pass; `RcStop` also cancels a start in flight when the goal is Off | `ReconcileAsync` |
 | `RestartExec`, `RestartAfterStop` | Automatic restart: give up when the goal is Off, else stop; then the start (goal still On) or the wait for the old process | `RestartServerAsync` |
 | `SetGoal`, `Kill`, `ClearErrorStatus` | Operator | `SetGoalStateAsync`, `KillServerAsync`, `ClearErrorStatusAsync` |
-| `BackupLatest`, `BackupStopBegin`, `BackupSaved`, `BackupStopWaitDone`, `BackupStopTimeout`, `BackupDone` | World backup: latest save (refused without a snapshot while the server is active), or stop and back up | `WriteWorldBackupFileAsync`, `ResolveWorldSnapshotSource`, `LiveWorldBackupRefusedException` |
-| `RestoreClaim`, `RestoreRecheck`, `RestoreDone` | World restore: claim the slot, re-check, write the marker, overwrite in place, remove the marker | `TryBeginServerRestore`, `RestoreWorldEntries` |
+| `BackupLatest`, `BackupStopBegin`, `BackupSaved`, `BackupStopWaitDone`, `BackupStopTimeout`, `BackupDone` | World or full server backup: selected save while stopped, game snapshot while active, or stop and back up | `WriteSaveBackupAsync`, `ResolveWorldSnapshotSource`, `LiveWorldBackupRefusedException` |
+| `RestoreClaim`, `RestoreRecheck`, `RestoreDone` | Server or world restore. Hold the slot and marker through both writes or preserve the world in rsKeep | `TryBeginServerRestore`, `RestoreServerArchiveAsync`, `RestoreWorldEntries` |
 | `QuasarCrash`, `QuasarStart` | Quasar stops for any reason with servers preserved; adoption by saved pid, or a wait for the agent of a saved launch | `StopAsync` with `PreserveServersOnShutdown`, `RestorePersistedRuntimeState` |
 | `RcAdopt`, `OrphanTimeout` | Reconcile adopts the process named by the agent's hello, or ends the wait after `OrphanWatchSeconds` | `ReconcileAsync`, `AdoptProcess` |
 
@@ -112,7 +112,7 @@ SE-2324 (Quasar and cluster integration) builds on these names in `QuasarLifecyc
   The agent-attach retry (`RetryAgentAttachAsync`) is not modeled; it relaunches through the same
   `StartServerAsync` as a crash restart.
 - In-game `!stop`, `!quit`, `!restart`, the Discord commands, the manual Restart, world import,
-  Save and back up, server and configuration backups are not modeled. Import takes the same slot
+  Save and back up and configuration backups are not modeled. Import takes the same slot
   as a restore and also requires goal Off.
 - A game-made `Backup` snapshot is taken as safe to read at any time. Not checked against the game.
 - An adopted process is `Running` at once.

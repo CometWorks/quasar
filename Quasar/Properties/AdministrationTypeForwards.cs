@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 
 [assembly: TypeForwardedTo(typeof(Quasar.Models.QuasarBackupKind))]
+[assembly: TypeForwardedTo(typeof(Quasar.Models.QuasarBackupManifest))]
 [assembly: TypeForwardedTo(typeof(Quasar.Models.QuasarBackupRuleSettings))]
 [assembly: TypeForwardedTo(typeof(Quasar.Models.BackupFrequency))]
 [assembly: TypeForwardedTo(typeof(Quasar.Models.QuasarBackupSettings))]

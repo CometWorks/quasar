@@ -70,6 +70,12 @@ public sealed class QuasarBackupRuleSettings
     }
 }
 
+public sealed class ServerBackupRules
+{
+    public QuasarBackupRuleSettings Server { get; set; } = new();
+    public QuasarBackupRuleSettings World { get; set; } = new();
+}
+
 /// <summary>
 /// Persistent configuration for the automatic backup scheduler, serialized to
 /// <c>backup-settings.json</c> in the Quasar install directory. Each backup scope
@@ -93,6 +99,9 @@ public sealed class QuasarBackupSettings
 
     public QuasarBackupRuleSettings World { get; set; } = new();
 
+    // Existing installations keep their global rules until a server opts out of the defaults.
+    public Dictionary<string, ServerBackupRules> ServerOverrides { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>
     /// How fast a scheduled backup of a running cluster copies its runtime, in MiB/s. The copy competes
     /// with the cluster's own saves for disk bandwidth.
@@ -110,18 +119,7 @@ public sealed class QuasarBackupSettings
     /// </summary>
     public int DeletedClusterRetentionDays { get; set; } = DefaultDeletedClusterRetentionDays;
 
-    public QuasarBackupSettings Clone()
-    {
-        return new QuasarBackupSettings
-        {
-            Configuration = Configuration.Clone(),
-            Server = Server.Clone(),
-            World = World.Clone(),
-            OnlineClusterMiBPerSecond = OnlineClusterMiBPerSecond,
-            OnlineClusterBackupsWithRestartBackups = OnlineClusterBackupsWithRestartBackups,
-            DeletedClusterRetentionDays = DeletedClusterRetentionDays,
-        };
-    }
+    public QuasarBackupSettings Clone() => Normalize(this);
 
     /// <summary>Returns a copy with values clamped to their valid ranges.</summary>
     public static QuasarBackupSettings Normalize(QuasarBackupSettings? settings)
@@ -133,6 +131,13 @@ public sealed class QuasarBackupSettings
             Configuration = QuasarBackupRuleSettings.Normalize(settings.Configuration),
             Server = QuasarBackupRuleSettings.Normalize(settings.Server),
             World = QuasarBackupRuleSettings.Normalize(settings.World),
+            ServerOverrides = (settings.ServerOverrides ?? [])
+                .Where(pair => !string.IsNullOrWhiteSpace(pair.Key) && pair.Value is not null)
+                .ToDictionary(pair => pair.Key, pair => new ServerBackupRules
+                {
+                    Server = QuasarBackupRuleSettings.Normalize(pair.Value.Server),
+                    World = QuasarBackupRuleSettings.Normalize(pair.Value.World),
+                }, StringComparer.OrdinalIgnoreCase),
             OnlineClusterMiBPerSecond = Math.Clamp(
                 settings.OnlineClusterMiBPerSecond,
                 MinOnlineClusterMiBPerSecond,
@@ -147,11 +152,14 @@ public sealed class QuasarBackupSettings
         };
     }
 
-    public QuasarBackupRuleSettings GetRule(QuasarBackupKind kind) =>
-        kind switch
+    public QuasarBackupRuleSettings GetRule(QuasarBackupKind kind, string? server = null)
+    {
+        var rules = server is null ? null : ServerOverrides.GetValueOrDefault(server);
+        return kind switch
         {
-            QuasarBackupKind.Server => Server,
-            QuasarBackupKind.World => World,
+            QuasarBackupKind.Server => rules?.Server ?? Server,
+            QuasarBackupKind.World => rules?.World ?? World,
             _ => Configuration,
         };
+    }
 }
