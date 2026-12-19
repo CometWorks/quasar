@@ -151,12 +151,23 @@ function Assert-InstallationAccess {
 }
 try{
  New-Item -ItemType Directory -Path $root|Out-Null
+ # SE-2896: %TEMP% on the runners has a DACL without the auto-inherited flag, and so does every item
+ # created under it. Give the root such a DACL in every layout, with a broad write grant, written with
+ # the legacy API that keeps the descriptor as given. The installer must not turn the grants the items
+ # inherit from it into explicit ones.
+ Add-Type -Namespace QuasarFixture -Name LegacyAcl -MemberDefinition '[DllImport("advapi32.dll",CharSet=CharSet.Unicode,SetLastError=true)] public static extern bool SetFileSecurity(string name,int information,byte[] descriptor);'
+ $legacy=[Security.AccessControl.RawSecurityDescriptor]::new('D:(A;OICIID;FA;;;SY)(A;OICIID;FA;;;BA)(A;OICIID;0x1301bf;;;AU)')
+ $bytes=New-Object byte[] $legacy.BinaryLength;$legacy.GetBinaryForm($bytes,0)
+ if(-not [QuasarFixture.LegacyAcl]::SetFileSecurity($root,4,$bytes)){throw 'Cannot write the legacy fixture root DACL'}
  Get-ChildItem -LiteralPath $bin|Copy-Item -Destination $root -Recurse
  Copy-Item -LiteralPath (Join-Path $bin 'Quasar.UpdateIntegration.exe') -Destination (Join-Path $root 'Quasar.exe')
  Copy-Item -LiteralPath $bin -Destination (Join-Path $root 'Updater') -Recurse
  Copy-Item -LiteralPath (Join-Path $bin 'Quasar.UpdateIntegration.exe') -Destination (Join-Path $root 'Updater/Quasar.Updater.exe')
  [IO.File]::WriteAllText((Join-Path $root 'fixture-release.txt'),'1.4.1')
  [IO.File]::WriteAllText((Join-Path $root 'release.json'),'{"version":"1.4.1","updaterProtocol":1}')
+ if((Get-Acl -LiteralPath (Join-Path $root 'fixture-release.txt')).Sddl -notmatch 'D:\(A;ID;FA;;;SY\)\(A;ID;FA;;;BA\)\(A;ID;0x1301bf;;;AU\)$'){
+  throw "Fixture items did not get the legacy inherited DACL: $((Get-Acl -LiteralPath (Join-Path $root 'fixture-release.txt')).Sddl)"
+ }
  $files=Get-ChildItem -LiteralPath $root -File -Recurse|ForEach-Object{$_.FullName.Substring($root.Length).TrimStart('\','/').Replace('\','/')}|Where-Object{$_ -notlike 'Updater/*'}
  [IO.File]::WriteAllLines((Join-Path $root 'launcher-files.txt'),[string[]]$files)
  [IO.File]::WriteAllText((Join-Path $root 'Updater/acl-probe.txt'),'protected updater probe')
