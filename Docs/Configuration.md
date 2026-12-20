@@ -394,7 +394,7 @@ profile's Workshop panel. Quasar encrypts these values with its local Data Prote
 keyring and keeps the temporary SteamCMD login script private. Steam Guard may require
 an interactive SteamCMD login before the account can fetch protected items. The
 profile update is prepared offline and applied during a full cluster downtime after
-a verified backup; a failed download never changes active nodes.
+a verified backup, unless the update skips it; a failed download never changes active nodes.
 For rollback, stop the cluster and select the pre-migration backup under Maintenance.
 Quasar records the active deployment's package, dependencies and preparation in each
 backup, even when a newer candidate was already staged. It prepares a restore revision
@@ -1956,6 +1956,12 @@ the Gateway's `runtime/world` and every node's `premade-world` and `Saves/<world
 nodes and spares). Storage files the seed did not change are left as the mods wrote them, so later updates,
 which keep the seed, neither revert nor reapply the files. `GET /api/v1/clusters/{uniqueName}/world-files`
 lists the seed's `Storage/` files and their SHA-256.
+
+`POST /api/v1/clusters/{uniqueName}/changes-preparation` with
+`{"files":[…],"pluginConfigurations":[{"pluginId","configType","values"}]}` stages world files and plugin
+configurations in one preparation instead of one each (SE-2868); either list may be empty. It answers 400
+`invalid_world_files`, `invalid_plugin_configurations` or `invalid_changes`, and 409
+`changes_preparation_conflict`.
 
 The World Authority's mod Storage is canonical (#1281). Before each node process starts, the Host
 (`ModStorageSeed`) builds the World Authority's world `Storage` from its `premade-world/Storage` with its

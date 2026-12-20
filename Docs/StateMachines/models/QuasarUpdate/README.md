@@ -84,8 +84,7 @@ how often an update is offered and nothing in this model.
 `ManualBackupChoices` covers both manual update paths. `SkipBackup.cfg` checks liveness when every manual update skips the backup. Scheduled updates still use `SchedUpdate`.
 
 A staged profile that changes saved settings or mod files skips the backup like any other manual
-update (SE-2868); until then `MigrationSkip.cfg` checked that `ClusterUpdateService.BeginCoreAsync`
-refused it. `SkipBackup.cfg` covers both now.
+update (SE-2868); `SkipBackup.cfg` covers it.
 
 In `RestartBackup.cfg`, the Servers rule is enabled and `UsesRestartBackup` suppresses `BackupDue`.
 `RestartBackupOnline.cfg` turns on `OnlineWithRestartBackup` (`QuasarBackupSettings.OnlineClusterBackupsWithRestartBackups`,

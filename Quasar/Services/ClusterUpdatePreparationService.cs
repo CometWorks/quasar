@@ -595,12 +595,12 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
         {
             if (cluster.ActiveDeployment is null || cluster.Update is { Phase: not ClusterUpdatePhase.Complete }
                 || cluster.PendingDeploymentHash is not null || cluster.PendingRestoreHash is not null)
-                throw new InvalidOperationException(cluster.BusyMessage("changing world files"));
+                throw new InvalidOperationException(cluster.BusyMessage("staging changes"));
             if (files.Count > 0 || plugins.Count == 0) ValidateWorldFiles(files);
-            var request = BasePreparation(cluster) ?? throw new InvalidOperationException("Complete guided setup before changing world files.");
+            var request = BasePreparation(cluster) ?? throw new InvalidOperationException("Complete guided setup before staging changes.");
             var inputs = await dependencies.GetDeploymentInputsAsync(cluster, token);
             if (ClusterDeploymentFiles.Hash(JsonSerializer.SerializeToUtf8Bytes(inputs, Json)) != request.InputsSha256)
-                throw new InvalidOperationException("Stage the selected release before changing world files.");
+                throw new InvalidOperationException("Stage the selected release before staging changes.");
             var spec = JsonNode.Parse(request.SpecificationJson)!.AsObject();
             foreach (var (pluginId, configType, values) in plugins) SetPluginValues(spec, pluginId, configType, values);
             if (files.Count == 0) return await PrepareSpecificationAsync(cluster, request, spec, actor, token);

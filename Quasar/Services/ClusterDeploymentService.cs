@@ -316,7 +316,7 @@ public sealed class ClusterDeploymentService(ClusterCatalog catalog, ClusterHost
             )
         )
             throw new InvalidOperationException(
-                "Apply a staged profile through the managed update workflow so Quasar backs up the stopped cluster before migration."
+                "Apply a staged profile through the managed update workflow so Quasar stops the cluster and, unless the update skips it, backs it up before migration."
             );
         if (!restore && cluster.QueuedContentUpdates is not null)
             throw new InvalidOperationException("Stage queued mod/plugin changes before activating a deployment, or remove the queue to apply only the prepared deployment.");
