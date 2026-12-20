@@ -136,6 +136,52 @@ public sealed class ClusterDependencyTests
             System.Text.Json.Nodes.JsonNode.Parse("{\"plugins\":[]}")!.AsObject()));
     }
 
+    // SE-2868: a deploy's plugin configurations go into one preparation, not one each.
+    [LinuxFact]
+    public async Task StagingChangesSetsSeveralPluginConfigurationsInOnePreparation()
+    {
+        using var fixture = await Fixture.CreateAsync();
+        var candidate = await fixture.Service.InspectAsync(fixture.Cluster, default);
+        await fixture.Service.StageAsync(fixture.Cluster, new(candidate.ManifestSha256, 1, null), default);
+        fixture.Cluster.DependencyManifestSha256 = candidate.ManifestSha256;
+        var inputs = await fixture.Service.GetDeploymentInputsAsync(fixture.Cluster, default);
+        string hash = ClusterDeploymentFiles.Hash(JsonSerializer.SerializeToUtf8Bytes(inputs, ClusterDeploymentFiles.JsonOptions));
+        string credential = "CHANGES_STAGE_" + Guid.NewGuid().ToString("N");
+        Environment.SetEnvironmentVariable(credential, "token");
+        try
+        {
+            fixture.Cluster.ActiveDeployment = new("active", [], DateTimeOffset.UtcNow, fixture.Cluster.PackageSelection!.Version);
+            fixture.Cluster.Preparation = new(hash, """
+                {"clusterId":"demo","hosts":[{"id":"one"},{"id":"two"}],
+                "pluginConfigurations":{"plugin":{"configType":"Primary","configuration":{"values":{"limit":1}}},
+                "other":{"configType":"Secondary","configuration":{"values":{"on":false}}}}}
+                """, "http://gateway.test", new[] { "one", "two" }.Select(id => new ClusterPreparationHost(
+                    id, "http://" + id, credential, credential, "/installation", "/world", "/configuration/original")).ToArray());
+            string directory = Path.Combine(fixture.Root, "clusters");
+            Directory.CreateDirectory(Path.Combine(directory, "demo"));
+            File.WriteAllText(Path.Combine(directory, "demo", "cluster.json"), JsonSerializer.Serialize(fixture.Cluster, ClusterDeploymentFiles.JsonOptions));
+            using var catalog = new ClusterCatalog(NullLogger<ClusterCatalog>.Instance, new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?> { ["Quasar:ClusterCatalogPath"] = directory }).Build());
+            using var handler = new ConfigurationPreparationHandler();
+            using var http = new HttpClient(handler);
+            var hosts = new ClusterHostClient(http);
+            var deployments = new ClusterDeploymentService(catalog, hosts, new ClusterOperationStore(Path.Combine(fixture.Root, "operations")));
+            var preparation = new ClusterUpdatePreparationService(catalog, fixture.Service, hosts, deployments,
+                null!, null!, null!, null!, null!, NullLogger<ClusterUpdatePreparationService>.Instance);
+            await Assert.ThrowsAsync<ArgumentException>(() => preparation.StageChangesAsync("demo",
+                new Dictionary<string, byte[]>(), [], "test", default));
+            var result = await preparation.StageChangesAsync("demo", new Dictionary<string, byte[]>(),
+                [("plugin", "Primary", "{\"limit\":9}"), ("other", "Secondary", "{\"on\":true}")], "test", default);
+            Assert.Equal(ClusterOperationState.Succeeded, result.State);
+            Assert.Equal(new[] { "one", "two" }, handler.Hosts.Order()); // One preparation per Host for both.
+            using var spec = JsonDocument.Parse(catalog.GetCluster("demo")!.Preparation!.SpecificationJson);
+            var configs = spec.RootElement.GetProperty("pluginConfigurations");
+            Assert.Equal(9, configs.GetProperty("plugin").GetProperty("configuration").GetProperty("values").GetProperty("limit").GetInt32());
+            Assert.True(configs.GetProperty("other").GetProperty("configuration").GetProperty("values").GetProperty("on").GetBoolean());
+        }
+        finally { Environment.SetEnvironmentVariable(credential, null); }
+    }
+
     [LinuxFact]
     public async Task SavingPluginConfigurationStagesEveryHostAndRetainsActiveRevision()
     {
@@ -173,7 +219,8 @@ public sealed class ClusterDependencyTests
             Assert.Equal("active", saved.ActiveDeployment!.Revision);
             Assert.True(saved.HasPreparedUpdate);
             Assert.True(saved.PreparedForSelectedRelease);
-            Assert.Equal(new[] { "one", "two" }, handler.Hosts);
+            Assert.Equal(new[] { "one", "two" }, handler.Hosts.Order());
+            Assert.Equal(2, handler.MostAtOnce); // SE-2868: the Hosts prepare at once.
             Assert.All(saved.Preparation!.Hosts, host => Assert.Contains("config-", host.ConfigurationDirectory));
             using var spec = JsonDocument.Parse(saved.Preparation.SpecificationJson);
             Assert.Equal(9, spec.RootElement.GetProperty("pluginConfigurations").GetProperty("plugin")
@@ -472,16 +519,25 @@ public sealed class ClusterDependencyTests
 
     private sealed class ConfigurationPreparationHandler : HttpMessageHandler
     {
+        private int inFlight;
         public List<string> Hosts { get; } = [];
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        /// <summary>The most Host preparations in flight at once.</summary>
+        public int MostAtOnce { get; private set; }
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             Assert.Contains("/deployment-preparations/", request.RequestUri!.AbsolutePath);
-            Hosts.Add(request.RequestUri.Host);
+            lock (Hosts)
+            {
+                Hosts.Add(request.RequestUri.Host);
+                MostAtOnce = Math.Max(MostAtOnce, ++inFlight);
+            }
+            await Task.Delay(200, token);
+            lock (Hosts) inFlight--;
             var data = new Quasar.Host.Contract.V1.HostPreparedConfiguration(request.RequestUri.Host, "candidate", "/manifest.json", new string('c', 64));
             var response = new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = System.Net.Http.Json.JsonContent.Create(
                 new Quasar.Host.Contract.V1.HostEnvelope<Quasar.Host.Contract.V1.HostPreparedConfiguration>(1, DateTimeOffset.UtcNow, data)) };
             response.Headers.Add(Quasar.Host.Contract.V1.HostProtocol.HeaderName, "1");
-            return Task.FromResult(response);
+            return response;
         }
     }
 
@@ -516,7 +572,8 @@ public sealed class ClusterDependencyTests
         {
             var preparationHosts = new[] { "one", "two" }.Select(id => new ClusterPreparationHost(id, "http://" + id, credential, credential,
                 "/installation", Path.Combine(handler.Worlds(id), seedHash), "/configuration/original")).ToArray();
-            fixture.Cluster.Preparation = new(hash, JsonSerializer.Serialize(new { clusterId = "demo", hosts = new[] { new { id = "one" }, new { id = "two" } }, worldFiles = seedPins }),
+            var plugins = new { plugin = new { configType = "Primary", configuration = new { values = new { limit = 1 } } } };
+            fixture.Cluster.Preparation = new(hash, JsonSerializer.Serialize(new { clusterId = "demo", hosts = new[] { new { id = "one" }, new { id = "two" } }, worldFiles = seedPins, pluginConfigurations = plugins }),
                 "http://gateway.test", preparationHosts);
             fixture.Cluster.ActiveDeployment = new(ClusterDependencyService.DeploymentRevision(fixture.Cluster.Preparation),
                 preparationHosts.Select(h => new ClusterHostRevision(h.HostId, h.CommandUrl, credential,
@@ -554,6 +611,18 @@ public sealed class ClusterDependencyTests
                 Assert.Contains("config-", host.ConfigurationDirectory);
             }
             Assert.Equal(preparation.GetWorldFiles("demo")[mes], ClusterDeploymentFiles.Hash(updated));
+
+            // SE-2868: a world file and a plugin configuration in one preparation.
+            int prepared = handler.Prepared;
+            byte[] again = "<MaxNpcGrids>30</MaxNpcGrids>"u8.ToArray();
+            result = await preparation.StageChangesAsync("demo", new Dictionary<string, byte[]> { [mes] = again },
+                [("plugin", "Primary", "{\"limit\":9}")], "test", default);
+            Assert.Equal(ClusterOperationState.Succeeded, result.State);
+            Assert.Equal(prepared + 2, handler.Prepared); // Once per Host.
+            using var both = JsonDocument.Parse(catalog.GetCluster("demo")!.Preparation!.SpecificationJson);
+            Assert.Equal(ClusterDeploymentFiles.Hash(again), both.RootElement.GetProperty("worldFiles").GetProperty(mes).GetString());
+            Assert.Equal(9, both.RootElement.GetProperty("pluginConfigurations").GetProperty("plugin")
+                .GetProperty("configuration").GetProperty("values").GetProperty("limit").GetInt32());
         }
         finally { Environment.SetEnvironmentVariable(credential, null); }
     }
@@ -587,6 +656,8 @@ public sealed class ClusterDependencyTests
     private sealed class WorldFilesHandler(string root) : HttpMessageHandler
     {
         public List<string> Transferred { get; } = [];
+        private int prepared;
+        public int Prepared => prepared;
         public string Worlds(string host) => Path.Combine(root, host, "worlds");
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
@@ -609,7 +680,10 @@ public sealed class ClusterDependencyTests
                 data = new Quasar.Host.Contract.V1.HostConversionPaths(host, directory, "/c", "/r");
             }
             else if (path.Contains("/deployment-preparations/"))
+            {
+                Interlocked.Increment(ref prepared);
                 data = new Quasar.Host.Contract.V1.HostPreparedConfiguration(host, "candidate", "/manifest.json", new string('c', 64));
+            }
             else throw new InvalidOperationException("Unexpected Host route " + path);
             var response = new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = System.Net.Http.Json.JsonContent.Create(
                 new Quasar.Host.Contract.V1.HostEnvelope<object>(1, DateTimeOffset.UtcNow, data)) };

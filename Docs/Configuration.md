@@ -394,7 +394,7 @@ profile's Workshop panel. Quasar encrypts these values with its local Data Prote
 keyring and keeps the temporary SteamCMD login script private. Steam Guard may require
 an interactive SteamCMD login before the account can fetch protected items. The
 profile update is prepared offline and applied during a full cluster downtime after
-a verified backup; a failed download never changes active nodes.
+a verified backup, unless the update skips it; a failed download never changes active nodes.
 For rollback, stop the cluster and select the pre-migration backup under Maintenance.
 Quasar records the active deployment's package, dependencies and preparation in each
 backup, even when a newer candidate was already staged. It prepares a restore revision
@@ -1957,6 +1957,12 @@ nodes and spares). Storage files the seed did not change are left as the mods wr
 which keep the seed, neither revert nor reapply the files. `GET /api/v1/clusters/{uniqueName}/world-files`
 lists the seed's `Storage/` files and their SHA-256.
 
+`POST /api/v1/clusters/{uniqueName}/changes-preparation` with
+`{"files":[…],"pluginConfigurations":[{"pluginId","configType","values"}]}` stages world files and plugin
+configurations in one preparation instead of one each (SE-2868); either list may be empty. It answers 400
+`invalid_world_files`, `invalid_plugin_configurations` or `invalid_changes`, and 409
+`changes_preparation_conflict`.
+
 The World Authority's mod Storage is canonical (#1281). Before each node process starts, the Host
 (`ModStorageSeed`) builds the World Authority's world `Storage` from its `premade-world/Storage` with its
 `Saves/<world>/Storage` files on top, and makes the starting node's `premade-world/Storage` and
@@ -2629,14 +2635,15 @@ Check for the `Quasar-Update-Skip-Backup: 1` response header on
 `GET /api/v1/clusters/{name}/lifecycle` first. Older versions can ignore the field.
 Quasar records the choice with the update ID. Use a new ID to change it.
 The dashboard and scheduled updates keep their usual backup behavior. Quasar rejects
-a skip after a dirty shutdown or when a staged profile changes saved settings or mod files.
-Restaging identical settings and mods is safe to skip. If the active profile has no recorded
-inputs, Quasar requires a backup when the staged profile supplies settings or mods.
+a skip after a dirty shutdown. An update whose staged profile changes saved settings or mod
+files can skip the backup too, when the lifecycle response carries
+`Quasar-Update-Skip-Migration-Backup: 1`; older versions refuse it with HTTP 409
+`profile_backup_required`. Without the backup, the way back from a failed start is the newest
+scheduled or restart backup, so check that one is recent before you skip.
 
 Before warning players of the stop, query the lifecycle endpoint with `?skipBackupFor=`
 followed by the staged deployment revision. A stale revision returns HTTP 409 with
-`update_conflict`. A migration returns HTTP 409 with `profile_backup_required`.
-Quasar checks again when the update begins.
+`update_conflict`. Quasar checks again when the update begins.
 
 **Update despite the recorded dirty shutdown** (Maintenance → Pending update; API field
 `acceptDirtyShutdown`) is for a cluster whose every graceful stop ends dirty, for example a node
