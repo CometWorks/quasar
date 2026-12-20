@@ -746,7 +746,7 @@ internal sealed class DeploymentSnapshots(
         FileStream input;
         try
         {
-            input = File.OpenRead(source);
+            input = online ? OpenHeld(source) : File.OpenRead(source);
         }
         catch (Exception error)
             when (online && error is FileNotFoundException or DirectoryNotFoundException)
@@ -776,6 +776,39 @@ internal sealed class DeploymentSnapshots(
         return true;
     }
 
+    // SE-2915: running processes hold some runtime files, like the Gateway storage's .storage.lock under an exclusive
+    // flock. File.OpenRead takes a shared flock on Linux and denies writers on Windows, so either holder failed the
+    // capture. Reading under someone else's lock is the crash-consistent copy every online file gets anyway.
+    internal static FileStream OpenHeld(string path)
+    {
+        if (!OperatingSystem.IsLinux())
+            return new FileStream(
+                path,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete
+            );
+        const int readOnlyCloseOnExec = 0x80000;
+        var handle = new Microsoft.Win32.SafeHandles.SafeFileHandle(
+            OpenFile(path, readOnlyCloseOnExec),
+            ownsHandle: true
+        );
+        if (handle.IsInvalid)
+        {
+            int errno = System.Runtime.InteropServices.Marshal.GetLastPInvokeError();
+            string message =
+                $"{path}: {System.Runtime.InteropServices.Marshal.GetPInvokeErrorMessage(errno)}";
+            const int noEntry = 2;
+            throw errno == noEntry
+                ? new FileNotFoundException(message, path)
+                : new IOException(message);
+        }
+        return new FileStream(handle, FileAccess.Read);
+    }
+
+    [System.Runtime.InteropServices.DllImport("libc", EntryPoint = "open", SetLastError = true)]
+    private static extern IntPtr OpenFile(string path, int flags);
+
     /// <summary>SE-2651: the archive's larger files in archive order, SHA-256 and size each, for a receiver that
     /// then asks only for the ones it lacks (<see cref="Quasar.ClusterDeployment.SparseArchive"/>).</summary>
     internal void WriteSparseIndex(string clusterId, Guid id, Stream output)
@@ -791,11 +824,18 @@ internal sealed class DeploymentSnapshots(
     internal void WriteSparse(string clusterId, Guid id, byte[] omit, Stream output)
     {
         using var input = File.OpenRead(ArchivePath(clusterId, id));
-        Quasar.ClusterDeployment.SparseArchive.WriteSparse(input, SparseCandidates(input), omit, output);
+        Quasar.ClusterDeployment.SparseArchive.WriteSparse(
+            input,
+            SparseCandidates(input),
+            omit,
+            output
+        );
     }
 
     // The manifest has every file's SHA-256 from the capture, so listing them reads no file data.
-    private static List<Quasar.ClusterDeployment.SparseArchive.Candidate> SparseCandidates(FileStream archive)
+    private static List<Quasar.ClusterDeployment.SparseArchive.Candidate> SparseCandidates(
+        FileStream archive
+    )
     {
         var manifest = ReadManifest(archive);
         return Quasar.ClusterDeployment.SparseArchive.Candidates(
