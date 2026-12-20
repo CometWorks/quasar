@@ -34,3 +34,8 @@ advertise support as `playerAccessGrace=v1` and restricted lobby sessions as `pl
 Package `0.17.0` adds capability `lobbySpawn=v1`: `LobbySpawn` and `LobbySpawnBlock`, the optional
 `LobbyStatus.Spawn`, and `spawn*` keys in the `PUT /admin/v1/lobby` operation result. Guests land at a working respawn
 block on the lobby station; an administrator marks the primary one with `[lobby-spawn]` in its Custom Data.
+
+Package `0.21.0` adds capability `units=v1`: `GET /admin/v1/units` (filtered by `node` and `state`),
+`GET /admin/v1/units/{unit}` and `GET /admin/v1/units/at`, the unit counts in `ClusterCounts.Units`, the units each node simulates in `OperatorNode.Units`, and the player's
+character and carrier unit in `ClientSummary`. With `lobbyUnit=v1`, `LobbyAnchor.Unit` names the unit that holds the
+lobby station.

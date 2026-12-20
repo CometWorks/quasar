@@ -86,3 +86,15 @@ Quasar discovers support through `lobbySpawn=v1`; older Gateways omit `spawn`.
 as it is in the cluster's `AdminContract.cs`, for Quasar's `wa-swap` command. Quasar discovers support through
 `rollBack=v1`.
 Pin it here once the branch is merged.
+
+## Units contract 0.21.0
+
+The version follows the cluster package, which used 0.19.0 and 0.20.0 for changes Quasar does not mirror.
+`UnitContract.cs` matches `ClusterRegistry.AdminContract/UnitContract.cs` of the cluster branch `SE-2945-unit-contracts`
+at `c78417892adc409c4421e3fa5f6a369895fab77c` (SE-2945) byte for byte, SHA-256
+`c8bb2d7d9a823df0e0ef5372aaec4bfdb279726378482a2b47199ace7c98d471`. It defines `UnitState`, `UnitSummary`,
+`UnitDetails`, `UnitAtPosition` and `UnitCounts`. `AdminContract.cs` adds `GET /admin/v1/units`,
+`GET /admin/v1/units/at` and `GET /admin/v1/units/{unit}`, the trailing `ClientSummary.Character` and
+`ClientSummary.CarrierUnit`, `ClusterCounts.Units` and `OperatorNode.Units`. `LobbyContract.cs` adds `LobbyAnchor.Unit`. Quasar discovers
+support through `units=v1` and `lobbyUnit=v1`; older Gateways leave the new fields null or 0.
+Pin it here once the branch is merged.

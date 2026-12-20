@@ -77,6 +77,11 @@ public sealed record LobbyAnchor(long GridId, ulong Partition, string Name, Lobb
     /// adopted in place before <c>lobbyPartition=v1</c>, until the lobby is set again.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Dedicated { get; init; }
+
+    /// <summary>lobbyUnit=v1: the unit that holds the station, which runs in lobby mode; 0 for a station in a
+    /// partition (<see cref="Partition"/>), which a Gateway before lobbyUnit=v1 placed.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public long Unit { get; init; }
 }
 
 /// <param name="Spawn">Capability <c>lobbySpawn=v1</c>: where waiting guests land, as the node that owns the lobby
