@@ -780,10 +780,12 @@ public sealed class ClusterDeploymentTests : IDisposable
 
     // SE-2651: a backup pulled every Host's whole archive each time, also what the store had; over the link to a
     // region host that kept players out for an hour. A Host that can sends only what the store lacks.
+    // SE-2873: an incremental Host streams its stopped runtime instead of writing an archive; the store seals it.
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ABackupTransfersOnlyWhatTheStoreLacksFromAHostThatCan(bool sparse)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task ABackupTransfersOnlyWhatTheStoreLacksFromAHostThatCan(bool sparse, bool incremental)
     {
         using var catalog = Catalog();
         byte[] Archive(int save, int manifest) => ClusterBackupStoreTests.Tar(
@@ -791,11 +793,11 @@ public sealed class ClusterDeploymentTests : IDisposable
             ("runtime/nodes/a/data/premade-world/SANDBOX_0_0_0_.sbs", ClusterBackupStoreTests.Bytes(300_000, 2)),
             ("runtime/nodes/a/data/cluster/saves/P-1/g1.mps", ClusterBackupStoreTests.Bytes(20_000, save)),
             ("snapshot.json", ClusterBackupStoreTests.Bytes(9_000, manifest)));
-        var handler = new Handler(credential) { Archive = Archive(3, 4), SparseSnapshots = sparse };
+        var handler = new Handler(credential) { Archive = Archive(3, 4), SparseSnapshots = sparse, IncrementalSnapshots = incremental };
         await Service(catalog, handler).ActivateAsync("demo", Request(), "initial", "test", default);
-        string backupRoot = Path.Combine(root, "sparse-backups-" + sparse);
+        string backupRoot = Path.Combine(root, "sparse-backups-" + sparse + incremental);
         var backups = new ClusterBackupService(catalog, new ClusterHostClient(new HttpClient(handler)),
-            new ClusterOperationStore(Path.Combine(root, "sparse-operations-" + sparse)), null!, new WebServiceOptions { BackupDirectory = backupRoot }, null!, null!);
+            new ClusterOperationStore(Path.Combine(root, "sparse-operations-" + sparse + incremental)), null!, new WebServiceOptions { BackupDirectory = backupRoot }, null!, null!);
 
         async Task<ClusterBackup> Backup()
         {
@@ -817,6 +819,10 @@ public sealed class ClusterDeploymentTests : IDisposable
         var second = await Backup();
         Assert.Equal(2, second.Hosts.Length);
         Assert.All(second.Hosts, h => Assert.Equal(handler.Archive.Length, h.ArchiveBytes));
+        // An incremental Host gives no hash; the backup records the one the store sealed, which is the archive's.
+        Assert.All(second.Hosts, h => Assert.Equal(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(handler.Archive)),
+            h.ArchiveSha256, ignoreCase: true));
+        Assert.All(handler.Captures.TakeLast(2), c => Assert.Equal(incremental, c.Request.Incremental));
         if (!sparse)
             // A Host from before: both whole archives cross again, 1.4 MB for 20 kB that changed.
             Assert.Equal(2L * handler.Archive.Length, handler.SnapshotBytesServed);
@@ -2699,6 +2705,7 @@ public sealed class ClusterDeploymentTests : IDisposable
         internal readonly List<(string Host, HostSnapshotRequest Request)> Captures = [];
         internal byte[] Archive = [1, 2, 3]; // what each Host's snapshot download returns
         internal bool SparseSnapshots; // SE-2651: the Hosts can leave out what the backup store has
+        internal bool IncrementalSnapshots; // SE-2873: the Hosts stream a stopped snapshot without writing it
         internal long SnapshotBytesServed; // archive, index and sparse bytes the Hosts sent
         // The files of the archive a real Host knows the SHA-256 of from its snapshot manifest.
         private List<Quasar.ClusterDeployment.SparseArchive.Candidate> Candidates()
@@ -2782,8 +2789,11 @@ public sealed class ClusterDeploymentTests : IDisposable
                     if (FailCaptures > 0 && FailCaptures-- > 0) throw new HttpRequestException("disk full");
                     if (StallCaptures) await Task.Delay(Timeout.Infinite, token);
                     Assert.Equal(capture.Online, request.RequestUri.Query == "?online=true");
-                    data = new HostSnapshot("demo", host, capture.SnapshotId, SnapshotRevision, capture.ExpectedBundleManifestSha256,
-                        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(archive)), archive.Length);
+                    Assert.True(IncrementalSnapshots || !capture.Incremental);
+                    data = capture.Incremental
+                        ? new HostSnapshot("demo", host, capture.SnapshotId, SnapshotRevision, capture.ExpectedBundleManifestSha256, "", 0)
+                        : new HostSnapshot("demo", host, capture.SnapshotId, SnapshotRevision, capture.ExpectedBundleManifestSha256,
+                            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(archive)), archive.Length);
                 }
                 else if (request.Method == HttpMethod.Delete && FailReleases) throw new TaskCanceledException("Host busy");
                 else if (request.Method == HttpMethod.Delete && ReleaseObserved is not null) { await ReleaseObserved(token); data = new { }; }
@@ -2835,7 +2845,7 @@ public sealed class ClusterDeploymentTests : IDisposable
                 ? [new("demo", "http://gateway.test", true, hash, "/runs/" + host)] : [],
                 GatewayStopped && host == "one" ? [new("demo", GatewayGoal.Off, GatewayObservedState.Missing, active[host], Revision,
                     [29416], "/runs/one/gateway", null, null, null, StartGeneration: StartGeneration)] : null, GatewayStopped, NodeFailures: NodeFailures,
-                SparseSnapshots: SparseSnapshots);
+                SparseSnapshots: SparseSnapshots, IncrementalSnapshots: IncrementalSnapshots);
             else
             {
                 if (StrayHost == host && request.Method == HttpMethod.Post)

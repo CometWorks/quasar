@@ -629,7 +629,7 @@ internal sealed class HostCommandServer : IDisposable
                 GatewayStopFencing: true, SteamClientLibrary: true, StartedAt: Program.StartedAt,
                 Warnings: HostShutdown.Warnings(_config.HostId), ClusterDetach: true,
                 NodeFailures: NodeActualizer.ReadFailures(_config.StateDirectory), PlayerAccessFencing: true,
-                Relays: _relays.GetStatuses(), Storages: _storages.GetStatuses(), SparseSnapshots: true, SteamLoginToken: true), cancellationToken);
+                Relays: _relays.GetStatuses(), Storages: _storages.GetStatuses(), SparseSnapshots: true, SteamLoginToken: true, IncrementalSnapshots: true), cancellationToken);
             return;
         }
 

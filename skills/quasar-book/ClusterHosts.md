@@ -35,7 +35,7 @@ This section is about enrolled machines. The Quasar machine's own Host is descri
 | `state/conversions/` | Installations, worlds and mods sent by Quasar (`installations/`, `worlds/`, `mods/`), one folder per deployment with `configuration/` and `runtime/`, and the shared content store `.objects`. |
 | `state/conversions/core-dumps/` | Node core files found in an installation when it is verified again, moved here with the installation's hash as a prefix instead of failing the verification (SE-2871). Nothing deletes them; remove them after looking at them, they can be 10 GB each. |
 | `state/conversions/<id>/runtime/` | The cluster's run root: node data, saves and, for a single-machine cluster, `plugin-shared/`. |
-| `state/snapshots/`, `state/restores/` | Backup snapshots and restore journals. |
+| `state/snapshots/`, `state/restores/` | Backup snapshots and restore journals. `state/snapshots/<hash of the cluster id>/capture-cache.bin` keeps each runtime file's size, times, inode and SHA-256 from the last stopped capture, so the next one hashes only what changed (SE-2873). |
 | `state/detached/` | Attachments, Gateway specifications and activation journals of deleted clusters, one folder per detach. The Host no longer reads them and removes them when the deleted cluster's [retention](Clusters.md#delete-or-forget-a-cluster) ends. |
 | `state/diagnostics/` | Diagnostic data of the Host and its child processes. |
 | `bin/dotnet` | Link to the system `dotnet`, put first on the service `PATH`. |

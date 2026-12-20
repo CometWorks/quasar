@@ -123,61 +123,154 @@ internal static class SparseArchive
             throw new InvalidDataException(
                 "The list of files to leave out does not fit the snapshot index."
             );
-        byte[] head = new byte[41],
-            buffer = new byte[1 << 20];
-        using var packed = new MemoryStream();
+        byte[] buffer = new byte[1 << 20];
+        using var frames = new FrameWriter(output);
         long cursor = 0;
-        int Fill(long until)
-        {
-            archive.Position = cursor;
-            int read = archive.Read(buffer, 0, (int)Math.Min(buffer.Length, until - cursor));
-            if (read == 0)
-                throw new EndOfStreamException("The snapshot archive ended early.");
-            cursor += read;
-            return read;
-        }
-        void Between(long until)
+        void Copy(long until)
         {
             while (cursor < until)
             {
-                int read = Fill(until);
-                packed.SetLength(0);
-                using (
-                    var deflate = new DeflateStream(
-                        packed,
-                        CompressionLevel.Fastest,
-                        leaveOpen: true
-                    )
-                )
-                    deflate.Write(buffer, 0, read);
-                head[0] = Deflated;
-                BinaryPrimitives.WriteInt64LittleEndian(head.AsSpan(1), read);
-                BinaryPrimitives.WriteInt64LittleEndian(head.AsSpan(9), packed.Length);
-                output.Write(head, 0, 17);
-                output.Write(packed.GetBuffer(), 0, (int)packed.Length);
+                archive.Position = cursor;
+                int read = archive.Read(buffer, 0, (int)Math.Min(buffer.Length, until - cursor));
+                if (read == 0)
+                    throw new EndOfStreamException("The snapshot archive ended early.");
+                cursor += read;
+                frames.Write(buffer, 0, read);
             }
         }
         for (int i = 0; i < candidates.Count; i++)
         {
             var candidate = candidates[i];
-            Between(candidate.DataOffset);
-            long end = candidate.DataOffset + candidate.Size;
+            Copy(candidate.DataOffset);
             if ((omit[i / 8] >> (i % 8) & 1) != 0)
             {
-                head[0] = Object;
-                Convert.FromHexString(candidate.Sha256, head.AsSpan(1, 32), out _, out _);
-                BinaryPrimitives.WriteInt64LittleEndian(head.AsSpan(33), candidate.Size);
-                output.Write(head, 0, 41);
-                cursor = end;
+                frames.Omit(candidate.Sha256, candidate.Size, follow: false);
+                cursor += candidate.Size;
                 continue;
             }
-            head[0] = Raw;
-            BinaryPrimitives.WriteInt64LittleEndian(head.AsSpan(1), candidate.Size);
-            output.Write(head, 0, 9);
-            while (cursor < end)
-                output.Write(buffer, 0, Fill(end));
+            frames.Send(candidate.Size);
+            Copy(candidate.DataOffset + candidate.Size);
         }
-        Between(archive.Length);
+        Copy(archive.Length);
+        frames.Flush();
+    }
+
+    /// <summary>Turns archive bytes written into it into frames. <see cref="Omit"/> replaces the next file's bytes
+    /// by a reference to the receiver's copy, which then discards them; <see cref="Send"/> passes them through as
+    /// they are. Everything else is deflated in pieces of up to 1 MiB. SE-2873: a Host streams a snapshot straight
+    /// from its runtime into one, so it never writes the archive and never reads a file the receiver has.</summary>
+    internal sealed class FrameWriter(Stream output) : Stream
+    {
+        private readonly byte[] _between = new byte[1 << 20];
+        private readonly byte[] _head = new byte[41];
+        private readonly MemoryStream _packed = new();
+        private int _buffered;
+        private long _discard,
+            _raw;
+
+        /// <summary>Archive bytes written, the omitted ones included.</summary>
+        internal long Total { get; private set; }
+
+        /// <summary>A file the receiver has as <paramref name="sha256"/>. When <paramref name="follow"/> is set, its
+        /// <paramref name="size"/> bytes come next and are discarded; otherwise the caller skips them itself.</summary>
+        internal void Omit(string sha256, long size, bool follow = true)
+        {
+            Settle();
+            _head[0] = Object;
+            Convert.FromHexString(sha256, _head.AsSpan(1, 32), out _, out _);
+            BinaryPrimitives.WriteInt64LittleEndian(_head.AsSpan(33), size);
+            output.Write(_head, 0, 41);
+            _discard = follow ? size : 0;
+        }
+
+        /// <summary>The next <paramref name="size"/> bytes are a file sent as it is.</summary>
+        internal void Send(long size)
+        {
+            Settle();
+            _head[0] = Raw;
+            BinaryPrimitives.WriteInt64LittleEndian(_head.AsSpan(1), size);
+            output.Write(_head, 0, 9);
+            _raw = size;
+        }
+
+        private void Settle()
+        {
+            if (_discard != 0 || _raw != 0)
+                throw new InvalidOperationException("The previous file of the snapshot is incomplete.");
+            Pack();
+        }
+
+        public override void Write(byte[] buffer, int offset, int count) =>
+            Write(buffer.AsSpan(offset, count));
+
+        public override void Write(ReadOnlySpan<byte> data)
+        {
+            Total += data.Length;
+            while (data.Length > 0)
+            {
+                if (_discard > 0)
+                {
+                    int skip = (int)Math.Min(_discard, data.Length);
+                    _discard -= skip;
+                    data = data[skip..];
+                }
+                else if (_raw > 0)
+                {
+                    int pass = (int)Math.Min(_raw, data.Length);
+                    output.Write(data[..pass]);
+                    _raw -= pass;
+                    data = data[pass..];
+                }
+                else
+                {
+                    int take = Math.Min(_between.Length - _buffered, data.Length);
+                    data[..take].CopyTo(_between.AsSpan(_buffered));
+                    _buffered += take;
+                    data = data[take..];
+                    if (_buffered == _between.Length)
+                        Pack();
+                }
+            }
+        }
+
+        private void Pack()
+        {
+            if (_buffered == 0)
+                return;
+            _packed.SetLength(0);
+            using (var deflate = new DeflateStream(_packed, CompressionLevel.Fastest, leaveOpen: true))
+                deflate.Write(_between, 0, _buffered);
+            _head[0] = Deflated;
+            BinaryPrimitives.WriteInt64LittleEndian(_head.AsSpan(1), _buffered);
+            BinaryPrimitives.WriteInt64LittleEndian(_head.AsSpan(9), _packed.Length);
+            output.Write(_head, 0, 17);
+            output.Write(_packed.GetBuffer(), 0, (int)_packed.Length);
+            _buffered = 0;
+        }
+
+        public override void Flush()
+        {
+            Settle();
+            output.Flush();
+        }
+
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => throw new NotSupportedException();
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) =>
+            throw new NotSupportedException();
+
+        public override long Seek(long offset, SeekOrigin origin) =>
+            throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
     }
 
     /// <summary>The archive's bytes from its frames; <c>open</c> gives the receiver's copy of a file left out.</summary>
@@ -185,6 +278,7 @@ internal static class SparseArchive
     {
         private Stream? _object;
         private long _left;
+        private int _next = -1; // a frame kind that TakeObject read ahead
 
         /// <summary>Bytes of the archive that came from the receiver's own copies, and how many files.</summary>
         internal long ReusedBytes { get; private set; }
@@ -200,9 +294,14 @@ internal static class SparseArchive
             {
                 _object?.Dispose();
                 _object = null;
-                if (frames.ReadAtLeast(head[..1], 1, throwOnEndOfStream: false) == 0)
-                    return 0;
-                byte kind = head[0];
+                int kind = _next;
+                _next = -1;
+                if (kind < 0)
+                {
+                    if (frames.ReadAtLeast(head[..1], 1, throwOnEndOfStream: false) == 0)
+                        return 0;
+                    kind = head[0];
+                }
                 if (kind == Raw)
                 {
                     frames.ReadExactly(head[..8]);
@@ -245,6 +344,42 @@ internal static class SparseArchive
                 );
             _left -= read;
             return read;
+        }
+
+        /// <summary>SE-2873: when the archive's next <paramref name="size"/> bytes are a file left out, the
+        /// SHA-256 of the receiver's copy, and the reader moves past them without opening it. Otherwise null, and
+        /// nothing is read.</summary>
+        internal string? TakeObject(long size)
+        {
+            if (_left != 0)
+                return null;
+            _object?.Dispose();
+            _object = null;
+            if (_next < 0)
+            {
+                _next = frames.ReadByte();
+                if (_next < 0)
+                    return null;
+            }
+            if (_next != Object)
+                return null;
+            Span<byte> head = stackalloc byte[40];
+            frames.ReadExactly(head);
+            _next = -1;
+            long length = BinaryPrimitives.ReadInt64LittleEndian(head[32..]);
+            string sha256 = Convert.ToHexString(head[..32]).ToLowerInvariant();
+            if (length != size)
+            {
+                // Not the file the caller expects: its bytes come from the receiver's copy as usual.
+                _left = length;
+                _object = open(sha256);
+                ReusedBytes += length;
+                ReusedFiles++;
+                return null;
+            }
+            ReusedBytes += length;
+            ReusedFiles++;
+            return sha256;
         }
 
         protected override void Dispose(bool disposing)

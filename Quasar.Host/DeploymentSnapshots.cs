@@ -6,7 +6,7 @@ using HostContract = Quasar.Host.Contract.V1;
 namespace Quasar.Host;
 
 // Callers hold the execution gate, except for an online capture (see Capture). Snapshots never stop a process or infer a clean shutdown.
-internal sealed class DeploymentSnapshots(
+internal sealed partial class DeploymentSnapshots(
     string stateDirectory,
     string hostId,
     AttachmentStore attachments,
@@ -47,6 +47,7 @@ internal sealed class DeploymentSnapshots(
 
     internal void Release(string clusterId, Guid id, string hash)
     {
+        ForgetPlan(clusterId, id);
         string archive = ArchivePath(clusterId, id);
         if (!File.Exists(archive))
             return;
@@ -277,12 +278,14 @@ internal sealed class DeploymentSnapshots(
         var attachment = attachments.GetAll().Single(a => a.ClusterId == request.ClusterId);
         if (attachment.BundleManifestSha256 != request.ExpectedBundleManifestSha256)
             throw new InvalidOperationException("Active deployment changed before snapshot.");
+        if (request.Incremental && request.Online)
+            throw new InvalidDataException("Only a stopped snapshot can be incremental.");
         if (!request.Online)
         {
             RefuseDuringOnlineCapture(request.ClusterId);
             nodes.EnsureStopped(request.ClusterId);
             gateway.EnsureStopped(request.ClusterId);
-            return CaptureCore(request, attachment);
+            return request.Incremental ? Plan(request, attachment) : CaptureCore(request, attachment);
         }
         if (!_online.TryAdd(request.ClusterId, true))
             throw new InvalidOperationException(
@@ -460,27 +463,7 @@ internal sealed class DeploymentSnapshots(
                         configs.Length == 0 ? null : configs,
                         RegeneratedRules
                     );
-                    // SE-2035: the manifest goes through a file, not a byte array and a copy of it (180 MB each at 500,000 files)
-                    using var metadata = new FileStream(
-                        temporary + ".manifest",
-                        FileMode.Create,
-                        FileAccess.ReadWrite,
-                        FileShare.None,
-                        1 << 16,
-                        FileOptions.DeleteOnClose
-                    );
-                    JsonSerializer.Serialize(metadata, manifest, Json);
-                    if (files.Count > MaxManifestFiles || metadata.Length > MaxManifestBytes)
-                        throw new InvalidDataException(
-                            TooManyFiles(files.Count) + $" The manifest is {metadata.Length} bytes."
-                        );
-                    metadata.Position = 0;
-                    writer.WriteEntry(
-                        new PaxTarEntry(TarEntryType.RegularFile, "snapshot.json")
-                        {
-                            DataStream = metadata,
-                        }
-                    );
+                    WriteManifest(writer, temporary + ".manifest", manifest);
                 }
                 output.Flush(true);
             }
@@ -498,6 +481,28 @@ internal sealed class DeploymentSnapshots(
             if (File.Exists(temporary))
                 File.Delete(temporary);
         }
+    }
+
+    // SE-2035: the manifest goes through a file, not a byte array and a copy of it (180 MB each at 500,000 files)
+    private static void WriteManifest(TarWriter writer, string scratch, SnapshotManifest manifest)
+    {
+        using var metadata = new FileStream(
+            scratch,
+            FileMode.Create,
+            FileAccess.ReadWrite,
+            FileShare.None,
+            1 << 16,
+            FileOptions.DeleteOnClose
+        );
+        JsonSerializer.Serialize(metadata, manifest, Json);
+        if (manifest.Files.Count > MaxManifestFiles || metadata.Length > MaxManifestBytes)
+            throw new InvalidDataException(
+                TooManyFiles(manifest.Files.Count) + $" The manifest is {metadata.Length} bytes."
+            );
+        metadata.Position = 0;
+        writer.WriteEntry(
+            new PaxTarEntry(TarEntryType.RegularFile, ManifestEntry) { DataStream = metadata }
+        );
     }
 
     private const string RegistryFile = "registry.db";
@@ -780,6 +785,11 @@ internal sealed class DeploymentSnapshots(
     /// then asks only for the ones it lacks (<see cref="Quasar.ClusterDeployment.SparseArchive"/>).</summary>
     internal void WriteSparseIndex(string clusterId, Guid id, Stream output)
     {
+        if (PlanOf(clusterId, id) is { } plan)
+        {
+            Quasar.ClusterDeployment.SparseArchive.WriteIndex(plan.Index, output);
+            return;
+        }
         string archive = ArchivePath(clusterId, id);
         Describe(archive, clusterId, id);
         using var input = File.OpenRead(archive);
@@ -790,6 +800,11 @@ internal sealed class DeploymentSnapshots(
     /// of the index. The receiver puts its own copies back and checks the archive's SHA-256.</summary>
     internal void WriteSparse(string clusterId, Guid id, byte[] omit, Stream output)
     {
+        if (PlanOf(clusterId, id) is { } plan)
+        {
+            StreamPlan(plan, omit, output);
+            return;
+        }
         using var input = File.OpenRead(ArchivePath(clusterId, id));
         Quasar.ClusterDeployment.SparseArchive.WriteSparse(input, SparseCandidates(input), omit, output);
     }
