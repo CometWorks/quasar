@@ -381,7 +381,7 @@ public sealed partial class ClusterHostClient
             throw new InvalidDataException("Snapshot download failed SHA-256 verification.");
     }
 
-    /// <summary>Stages Valve's steamclient.so under the Host account's ~/.steam/sdk64 for the Gateway's Steam frontend.</summary>
+    /// <summary>Stages Valve's steamclient.so in the Host's state folder for the Gateway's Steam frontend.</summary>
     public async Task<HostContract.HostSteamClientLibrary> InstallSteamClientLibraryAsync(ClusterDefinition cluster,
         string file, string hash, CancellationToken token)
     {

@@ -2398,12 +2398,16 @@ activation names `clusterId`, `expectedBundleManifestSha256`, `bundleManifestPat
 Exactly one returned Host manifest must own the Gateway. Quasar commits active identity
 after all Hosts acknowledge; retries reuse their durable activation receipts.
 
-The Gateway's Steam frontend loads Valve's `steamclient.so` from `~/.steam/sdk64` of the Host
-account. The cluster release cannot ship that file and a cluster machine usually has neither Steam
-nor SteamCMD. Guided setup and conversion therefore send the copy from Quasar's managed SteamCMD
-(`linux64/steamclient.so`) to the Gateway Host, which verifies its SHA-256 and stages it with an
-atomic rename. If Quasar has no copy, setup continues and logs that the Gateway only starts when
-the Host account already has the file. An older Host without this capability is refused
+The Gateway's Steam frontend needs Valve's `steamclient.so`. The cluster release cannot ship that
+file and a cluster machine usually has neither Steam nor SteamCMD. Guided setup and conversion
+therefore send the copy from Quasar's managed SteamCMD (`linux64/steamclient.so`) to the Gateway Host,
+which verifies its SHA-256 and stages it with an atomic rename at `<state>/steamclient/steamclient.so`.
+The Host puts that folder first on the `LD_LIBRARY_PATH` of the Gateway and relays it starts. The
+Steam API tries that path before `~/.steam/sdk64`, which the Host leaves alone: on an account with a
+Steam client it links to the client's own build, and the account's games load whatever is there.
+Hosts before SE-2926 staged the copy in `~/.steam/sdk64` and left it there. If Quasar has no copy,
+setup continues and logs that the Gateway only starts when the Host account already has
+`~/.steam/sdk64/steamclient.so`. An older Host without this capability is refused
 until its per-machine update timer installs the Host binary bundled with the active
 Quasar web release. The timer checks every 15 minutes. Existing remote enrollments
 without a timer need one final reinstall through **Hosts → Add cluster machine**.

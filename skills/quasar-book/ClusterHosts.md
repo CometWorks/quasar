@@ -41,7 +41,7 @@ This section is about enrolled machines. The Quasar machine's own Host is descri
 | `bin/dotnet` | Link to the system `dotnet`, put first on the service `PATH`. |
 | `bin/host-update.py` | The automatic updater. |
 | `~/.config/systemd/user/quasar-host-<id>*.service`, `*.timer` | systemd user units. |
-| `~/.steam/sdk64/steamclient.so` | Valve's Steam client library for the Gateway, sent by Quasar during setup. |
+| `state/steamclient/steamclient.so` | Valve's Steam client library for the Gateway and Steam relays, sent by Quasar during setup. The Host puts this folder on their `LD_LIBRARY_PATH` and leaves `~/.steam/sdk64` to the account's Steam client. Hosts before SE-2926 put the copy in `~/.steam/sdk64/steamclient.so`. |
 
 On the Quasar machine, enrollments are stored separately in `<install root>/Hosts/<id>/host.json` and the credentials in `<install root>/cluster-credentials.json`.
 

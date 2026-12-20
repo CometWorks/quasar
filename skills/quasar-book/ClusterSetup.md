@@ -203,7 +203,7 @@ Quasar generates all credentials. You do not set any environment variable for a 
 
 ### steamclient.so
 
-The Gateway's Steam frontend needs Valve's `steamclient.so` in `~/.steam/sdk64` of the Host account. Setup copies it from Quasar's managed SteamCMD (`linux64/steamclient.so`) or from the Quasar user's `~/.steam/sdk64/`. If Quasar has neither, setup continues and logs "steamclient.so was not found in Quasar's managed SteamCMD (linux64/steamclient.so). The Gateway's Steam frontend starts only if the Host account already has ~/.steam/sdk64/steamclient.so." Without it the Gateway exits at start with "Steam GameServer.Init failed".
+The Gateway's Steam frontend needs Valve's `steamclient.so`. Setup copies it from Quasar's managed SteamCMD (`linux64/steamclient.so`) or from the Quasar user's `~/.steam/sdk64/` to the Host's `state/steamclient/` folder, and the Host hands that folder to the Gateway through `LD_LIBRARY_PATH`. A Steam client on the Host account keeps its own `~/.steam/sdk64/steamclient.so`; the Host doesn't touch it. If Quasar has neither, setup continues and logs "steamclient.so was not found in Quasar's managed SteamCMD (linux64/steamclient.so). The Gateway's Steam frontend starts only if the Host account already has ~/.steam/sdk64/steamclient.so." Without it the Gateway exits at start with "Steam GameServer.Init failed".
 
 ## Resume and retry
 
