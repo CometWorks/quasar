@@ -33,6 +33,7 @@ This section is about enrolled machines. The Quasar machine's own Host is descri
 | `state/attachments/`, `state/gateways/`, `state/deployments/` | Cluster attachments, Gateway specifications and activation journals. |
 | `state/launch-records/`, `state/gateway-launch-records/` | Records of started nodes and Gateways, used to re-adopt them after a Host restart. A deleted cluster's go when its [retention](Clusters.md#delete-or-forget-a-cluster) ends. |
 | `state/conversions/` | Installations, worlds and mods sent by Quasar (`installations/`, `worlds/`, `mods/`), one folder per deployment with `configuration/` and `runtime/`, and the shared content store `.objects`. |
+| `state/conversions/core-dumps/` | Node core files found in an installation when it is verified again, moved here with the installation's hash as a prefix instead of failing the verification (SE-2871). Nothing deletes them; remove them after looking at them, they can be 10 GB each. |
 | `state/conversions/<id>/runtime/` | The cluster's run root: node data, saves and, for a single-machine cluster, `plugin-shared/`. |
 | `state/snapshots/`, `state/restores/` | Backup snapshots and restore journals. |
 | `state/detached/` | Attachments, Gateway specifications and activation journals of deleted clusters, one folder per detach. The Host no longer reads them and removes them when the deleted cluster's [retention](Clusters.md#delete-or-forget-a-cluster) ends. |
