@@ -17,7 +17,7 @@ public sealed class HostGatewaySwapTests : IDisposable
     public void Dispose()
     {
         Environment.SetEnvironmentVariable(_tokenVariable, null);
-        if (Directory.Exists(_root)) Directory.Delete(_root, true);
+        TestDirectory.Delete(_root);
     }
 
     [Fact]

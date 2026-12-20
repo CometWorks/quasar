@@ -102,7 +102,7 @@ public sealed class QuasarDiscordChannelsTests
     private sealed class TempDirectory : IDisposable
     {
         public string Path { get; } = Directory.CreateTempSubdirectory("quasar-log-relay-").FullName;
-        public void Dispose() => Directory.Delete(Path, recursive: true);
+        public void Dispose() => TestDirectory.Delete(Path);
     }
 
     [Fact]

@@ -28,7 +28,7 @@ public sealed class SparseSnapshotTransferTests : IDisposable
     {
         Environment.SetEnvironmentVariable(_variable, null);
         if (Directory.Exists(_root))
-            Directory.Delete(_root, true);
+            TestDirectory.Delete(_root);
     }
 
     private string Runtime => Path.Combine(_root, "runtime");

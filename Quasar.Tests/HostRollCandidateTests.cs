@@ -16,7 +16,7 @@ public sealed class HostRollCandidateTests : IDisposable
 
     public void Dispose()
     {
-        if (Directory.Exists(_root)) Directory.Delete(_root, true);
+        TestDirectory.Delete(_root);
     }
 
     private sealed record Variant(string Revision, Dictionary<string, string> Installation, Dictionary<string, string> Plugins,

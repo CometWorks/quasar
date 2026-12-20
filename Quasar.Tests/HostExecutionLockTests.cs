@@ -29,7 +29,7 @@ public sealed class HostExecutionLockTests : IDisposable
             """);
     }
 
-    public void Dispose() => Directory.Delete(root, recursive: true);
+    public void Dispose() => TestDirectory.Delete(root);
 
     [Theory]
     [InlineData(false)]

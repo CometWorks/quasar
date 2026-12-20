@@ -132,11 +132,16 @@ checksum. No neighboring Gateway checkout or private contract package is needed.
   `Quasar.Tests/**` alone starts the workflow. Draft releases require all six
   jobs to pass. Each `test` leg uploads its TRX results as `tests-linux` or
   `tests-windows`.
-- Test classes that point `MagnetarPaths._cachedQuasarDirectory` at a temp root
-  delete it with `TestDirectory.Delete`, not `Directory.Delete`. Work left running
-  by an earlier test (for example a debounced `KnownPlayerCatalog` save) can write
-  into a root while it is deleted, which made `Directory.Delete` fail a test that
-  passed. The helper retries briefly and then leaves the temp folder.
+- Test classes delete their temp roots with `TestDirectory.Delete`, not
+  `Directory.Delete`. Work left running by an earlier test (for example a
+  debounced `KnownPlayerCatalog` save) can write into a root while it is deleted,
+  and something can remove a whole root while `Directory.Delete` empties it
+  (SE-2912). Either made `Directory.Delete` fail a test that passed. The helper
+  retries briefly and then leaves the temp folder.
+- Other test classes point `MagnetarPaths._cachedQuasarDirectory` at their own
+  temp roots while they run, so code under test that defaults to a path in the
+  Quasar folder, such as the cluster backup lease, gets a path under the test's
+  own root instead.
 - Building `Quasar/Quasar.csproj` no longer requires the Entity Viewer source tree
   or its npm packages. The viewer plugin is installed from QuasarHub, where the
   catalog pins a commit in `https://github.com/CometWorks/viewer`. The plugin

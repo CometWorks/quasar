@@ -18,7 +18,7 @@ public sealed class HostOutputLogRotationTests : IDisposable
         .CreateTempSubdirectory("host-output-rotation-")
         .FullName;
 
-    public void Dispose() => Directory.Delete(_root, true);
+    public void Dispose() => TestDirectory.Delete(_root);
 
     [Fact]
     public async Task ALogAChildKeepsAppendingToStaysBounded()

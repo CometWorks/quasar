@@ -15,7 +15,7 @@ public sealed class SteamCmdStartInfoTests : IDisposable
         try
         {
             if (Directory.Exists(_root))
-                Directory.Delete(_root, recursive: true);
+                TestDirectory.Delete(_root);
         }
         catch
         {

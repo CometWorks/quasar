@@ -110,7 +110,7 @@ public sealed class SteamWorkshopCacheRepairerTests
         public void Dispose()
         {
             if (Directory.Exists(Root))
-                Directory.Delete(Root, recursive: true);
+                TestDirectory.Delete(Root);
         }
     }
 }

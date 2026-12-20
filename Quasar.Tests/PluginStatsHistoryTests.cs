@@ -25,7 +25,7 @@ public sealed class PluginStatsHistoryTests(ITestOutputHelper output) : IDisposa
     public void Dispose()
     {
         if (Directory.Exists(_root))
-            Directory.Delete(_root, true);
+            TestDirectory.Delete(_root);
     }
 
     [Fact]

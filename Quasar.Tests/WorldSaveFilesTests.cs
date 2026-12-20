@@ -164,5 +164,5 @@ public sealed class WorldSaveFilesTests : IDisposable
     private sealed class InlineProgress(Action<WorldImportProgress> report) : IProgress<WorldImportProgress>
     { public void Report(WorldImportProgress value) => report(value); }
 
-    public void Dispose() { if (Directory.Exists(_root)) Directory.Delete(_root, true); }
+    public void Dispose() { TestDirectory.Delete(_root); }
 }

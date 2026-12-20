@@ -80,5 +80,5 @@ public sealed class ClusterConversionSnapshotTests : IDisposable
         await Assert.ThrowsAsync<InvalidDataException>(() => service.ExtractConversionSnapshotAsync(backup, target, default));
     }
 
-    public void Dispose() { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    public void Dispose() { TestDirectory.Delete(root); }
 }

@@ -2882,6 +2882,6 @@ public sealed class ClusterDeploymentTests : IDisposable
     public void Dispose()
     {
         Environment.SetEnvironmentVariable(credential, null);
-        if (Directory.Exists(root)) Directory.Delete(root, true);
+        TestDirectory.Delete(root);
     }
 }

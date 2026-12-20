@@ -12,7 +12,7 @@ public sealed class HostTemporaryFolderTests : IDisposable
     public void Dispose()
     {
         if (Directory.Exists(root))
-            Directory.Delete(root, true);
+            TestDirectory.Delete(root);
     }
 
     [Fact]

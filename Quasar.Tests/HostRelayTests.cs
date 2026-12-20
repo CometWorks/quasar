@@ -19,7 +19,7 @@ public sealed class HostRelayTests : IDisposable
     public void Dispose()
     {
         if (Directory.Exists(_root))
-            Directory.Delete(_root, true);
+            TestDirectory.Delete(_root);
     }
 
     private (string Path, string Hash) CreateBundle(bool gateway = false)

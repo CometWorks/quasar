@@ -30,7 +30,7 @@ public sealed class HostGatewayControlHealthTests : IDisposable
     {
         Environment.SetEnvironmentVariable(_tokenVariable, null);
         if (Directory.Exists(_root))
-            Directory.Delete(_root, true);
+            TestDirectory.Delete(_root);
     }
 
     [Fact]

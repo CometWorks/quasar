@@ -18,7 +18,7 @@ public sealed class HostGatewayPreparationTests : IDisposable
 
     public void Dispose()
     {
-        if (Directory.Exists(_root)) Directory.Delete(_root, true);
+        TestDirectory.Delete(_root);
     }
 
     [Fact]

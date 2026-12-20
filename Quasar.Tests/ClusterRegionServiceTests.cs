@@ -57,7 +57,7 @@ public sealed class ClusterRegionServiceTests : IDisposable
     {
         Environment.SetEnvironmentVariable(_tokenVariable, null);
         if (Directory.Exists(_directory))
-            Directory.Delete(_directory, true);
+            TestDirectory.Delete(_directory);
     }
 
     private static GatewaySpec RelaySpec(Guid generation) =>

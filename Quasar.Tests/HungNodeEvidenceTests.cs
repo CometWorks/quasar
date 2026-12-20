@@ -112,5 +112,5 @@ public sealed class HungNodeEvidenceTests : IDisposable
         }
     }
 
-    public void Dispose() => Directory.Delete(root, true);
+    public void Dispose() => TestDirectory.Delete(root);
 }

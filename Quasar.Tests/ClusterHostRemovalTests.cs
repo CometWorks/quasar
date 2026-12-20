@@ -201,6 +201,6 @@ public sealed class ClusterHostRemovalTests : IDisposable
     public void Dispose()
     {
         clusters.Dispose();
-        Directory.Delete(root, true);
+        TestDirectory.Delete(root);
     }
 }

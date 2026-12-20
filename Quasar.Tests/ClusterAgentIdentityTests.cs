@@ -231,6 +231,6 @@ public sealed class ClusterAgentIdentityTests : IDisposable
     public void Dispose()
     {
         _metrics.Dispose();
-        if (Directory.Exists(_clusterDirectory)) Directory.Delete(_clusterDirectory, true);
+        TestDirectory.Delete(_clusterDirectory);
     }
 }

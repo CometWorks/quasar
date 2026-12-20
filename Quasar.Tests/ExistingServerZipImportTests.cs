@@ -222,5 +222,5 @@ public sealed class ExistingServerZipImportTests : IDisposable
     private sealed class CancelProgress(CancellationTokenSource cancellation) : IProgress<WorldImportProgress>
     { public void Report(WorldImportProgress value) => cancellation.Cancel(); }
 
-    public void Dispose() { if (Directory.Exists(_root)) Directory.Delete(_root, true); }
+    public void Dispose() { TestDirectory.Delete(_root); }
 }

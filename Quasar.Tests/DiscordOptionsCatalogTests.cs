@@ -18,7 +18,7 @@ public sealed class DiscordOptionsCatalogTests : IDisposable
         _path = Path.Combine(_root, "discord.json");
     }
 
-    public void Dispose() => Directory.Delete(_root, recursive: true);
+    public void Dispose() => TestDirectory.Delete(_root);
 
     [Fact]
     public async Task BotTokenIsProtectedAndFileIsOwnerOnly()

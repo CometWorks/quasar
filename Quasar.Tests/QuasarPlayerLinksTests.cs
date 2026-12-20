@@ -8,7 +8,7 @@ public sealed class QuasarPlayerLinksTests : IDisposable
 {
     private const string Pilot = "76561198000000001", Other = "76561198000000002";
     private readonly string path = Path.Combine(Path.GetTempPath(), "player-links-" + Guid.NewGuid().ToString("N"), "player-links.json");
-    public void Dispose() { if (Directory.Exists(Path.GetDirectoryName(path))) Directory.Delete(Path.GetDirectoryName(path)!, true); }
+    public void Dispose() => TestDirectory.Delete(Path.GetDirectoryName(path)!);
 
     [Fact]
     public async Task BrowserProofIsDurableUniqueAndDoesNotSilentlyReplaceAccounts()

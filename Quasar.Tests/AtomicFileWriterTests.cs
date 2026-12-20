@@ -11,7 +11,7 @@ public sealed class AtomicFileWriterTests : IDisposable
 
     public AtomicFileWriterTests() => Directory.CreateDirectory(_root);
 
-    public void Dispose() => Directory.Delete(_root, recursive: true);
+    public void Dispose() => TestDirectory.Delete(_root);
 
     [Fact]
     public async Task RewritePreservesExistingUnixMode()
