@@ -162,8 +162,8 @@ streams the archive with those files left out, without reading them and without 
 tar. If a file changed since the listing, the Host fails the capture. Quasar then reads the stored
 backup once: that pass gives `backup.json` its SHA-256 and size and checks every object against
 its name, so it replaces the verification read. An object that fails the check is deleted, and
-the next capture sends that file again. Online captures and Hosts from before this send the full
-archive as before. The stored format is the same either way.
+the next capture sends that file again. Online captures and Hosts from before this write the whole
+archive on the Host first, as before. The stored format is the same either way.
 
 Measured on the 42.4 GB Host archive of a copy of Octahedron's live world (2026-11-26, 497,745
 files), stored into an empty store on one laptop NVMe: the store took 17.5 GB instead of 23.2 GB
