@@ -55,6 +55,8 @@ internal static class QuasarPlayerDashboardOperations
                         TextSanitizer.CleanGameText(p.DisplayName), TextSanitizer.CleanGameText(p.PlatformDisplayName), p.ServiceName, p.FactionTag, p.PromoteLevel, p.IsAdmin, p.IsBanned, p.LastSeenUtc),
                     ServerDisplayName = name,
                     ServerDetail = client is null ? p.UniqueName : $"{p.UniqueName} · {System.Text.RegularExpressions.Regex.Replace(client.AdmissionState, "(?<=[a-z0-9])([A-Z])", m => " " + char.ToLowerInvariant(m.Value[0]))} · {client.Node} / {client.Partition}",
+                    CarrierUnit = client?.CarrierUnit,
+                    Character = client?.Character,
                     IsOnline = p.IsCluster ? client is not null : agent?.Snapshot?.Players.Any(x => x.SteamId == p.SteamId) == true,
                     ConnectionAvailable = available,
                     ModerationUnavailableReason = p.IsCluster ? cluster is null ? "This cluster is no longer configured." : ClusterPlayerSnapshot.ModerationUnavailableReason(snap)

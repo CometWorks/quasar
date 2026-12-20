@@ -53,12 +53,13 @@ Publication reports rotation eligibility and does not rotate a node. See
 - Clusters appear next to standalone servers on the Dashboard, in cards and list view. A cluster card shows the Server name, Cluster ID, Gateway URL, **Desired state**, Start/Stop and Save buttons, the console button and **Manage cluster**.
 - **Hosts** (nav group "Infrastructure & tools", `/hosts`, page title "Host machines") lists Host executors and their reachability. See [Cluster hosts](ClusterHosts.md).
 
-The cluster page is `/clusters/<Cluster ID>`. It opens on **Overview** and groups controls into six views. Start / Stop, **Save world** (while running), the console and the current operation result stay available across views.
+The cluster page is `/clusters/<Cluster ID>`. It opens on **Overview** and groups controls into views. Start / Stop, **Save world** (while running), the console and the current operation result stay available across views.
 
 | View | What it holds |
 | --- | --- |
 | Overview | Status, Capacity, Players, Crash recovery readiness and a live map of Gateway, game nodes, hot spares and World Authority. Service addresses and expandable world/configuration/runtime details, including the last failed Gateway output. |
 | Nodes | Slots, registered nodes and performance. The **Drain** action, plugin statistics and recent plugin logs. |
+| Units | Gateways with `units=v1` only. The lobby, unit counts and every unit with its owner, place, load, players and last save. See [Units](#units). |
 | Events | Cluster Registry event history, with sequence, time, actor and target. |
 | Maintenance | Deployed/latest versions, **Mod and plugin updates** (with an active deployment), **Configuration profile** (with an active deployment and configuration editing), release staging, pending updates, **Backups**, **Recovery**, **Convert to a standalone server**, **Advanced deployment tools**. |
 | Regions | Multi-region clusters only. Players, cross-region players, region moves per hour and reserved slots per region, each relay's process, Registry link and Steam listing, RTT and state of the links between host machines, alerts, relay **Start**, **Stop** and **Restart**, the firewall rules and **Change regions**. See [Regions](#regions). |
@@ -66,7 +67,7 @@ The cluster page is `/clusters/<Cluster ID>`. It opens on **Overview** and group
 
 Live and historical cluster players appear in the top-level [Players page](Monitoring.md#players), grouped under one server per cluster. Node moves do not create duplicate player entries. Kick, Ban and Unban apply to the cluster through the Gateway.
 
-A resume banner appears when there is no active deployment: **Resume guided setup** if a setup exists, otherwise **Set up a new cluster**. Views have bookmarkable fragments. `#cluster-nodes` opens Nodes; `#cluster-partitions` opens Partitions; `#cluster-events` opens Events; `#cluster-configuration` opens Maintenance, and so do older `#cluster-content` links; `#cluster-settings` opens Settings; `#cluster-regions` opens Regions.
+A resume banner appears when there is no active deployment: **Resume guided setup** if a setup exists, otherwise **Set up a new cluster**. Views have bookmarkable fragments. `#cluster-nodes` opens Nodes; `#cluster-partitions` opens Partitions; `#cluster-units` opens Units, and `?unit=ID#cluster-units` also opens that unit's details; `#cluster-events` opens Events; `#cluster-configuration` opens Maintenance, and so do older `#cluster-content` links; `#cluster-settings` opens Settings; `#cluster-regions` opens Regions.
 
 The map shows connected players, routed players per node, hosted partitions, simulation speed, RAM in GB and process CPU. Hot spares are marked. Nodes show their host name when the cluster has at least two configured hosts. Configured empty slots remain visible. Solid links show player routing; dashed links show partition synchronization. Internal node links show Registry lease status. Counts describe player routing and partition ownership, not transport socket counts, which the current Registry contract does not expose.
 
@@ -106,7 +107,7 @@ one verified owner. They go to the node that owns the entity; shared or moving
 entities are refused rather than sent to an arbitrary node. See
 [Entities](Monitoring.md#entities).
 
-Overview, Maintenance and Settings stay available while the Gateway admin connection is being checked or is unavailable. Recovery, backups and local settings use the same tabs online and offline. Nodes, Partitions and Events are grayed out until the authenticated capabilities endpoint responds, regardless of desired On/Off state. A selected live-only view falls back to Overview during an outage; reconnect restores its requested view and bookmark. Opened panels retain their state. The five-second poll checks availability again. Every action retains its permissions, confirmations and safety checks.
+Overview, Maintenance and Settings stay available while the Gateway admin connection is being checked or is unavailable. Recovery, backups and local settings use the same tabs online and offline. Nodes, Partitions, Units and Events are grayed out until the authenticated capabilities endpoint responds, regardless of desired On/Off state. A selected live-only view falls back to Overview during an outage; reconnect restores its requested view and bookmark. Opened panels retain their state. The five-second poll checks availability again. Every action retains its permissions, confirmations and safety checks.
 
 The **Crash recovery readiness** metric reports whether the Registry can reconstruct
 saved cluster state after a crash. Its status comes from the recovery-readiness
@@ -119,7 +120,7 @@ unavailable. Progress since the last save can be lost even when recovery is read
 
 ### Configure the lobby station
 
-Open **Cluster → Partitions → Lobby**. On a Gateway with `lobbyPartition=v1`, every lobby station gets its own new partition in lobby mode. The partitions table marks it with a **Lobby** badge.
+Open **Cluster → Partitions → Lobby**, or **Cluster → Units → Lobby** on a Gateway with `units=v1`. On a Gateway with `lobbyPartition=v1`, every lobby station gets its own new partition in lobby mode. The partitions table marks it with a **Lobby** badge, and so does the units table for the unit that holds the station. With `lobbyUnit=v1` the lobby panel names that unit and shows **Dedicated lobby unit**.
 
 1. Under **Station source**, choose **Existing grid** or **Upload grid blueprint**.
 2. For an existing grid, select **Choose grid…**. The dialog lists the cluster's loaded grids, like the **Entities** page filtered to grids. Search by name, ID or owner, filter stations or ships, then select a row and **Use this grid**. Ships are converted to stations automatically. Grids in offline partitions or on nodes that do not respond are not listed.
@@ -146,6 +147,31 @@ If the station has more than one working respawn block, put a line `[lobby-spawn
 On a Gateway advertising `lobbySpawn=v1`, the Lobby panel shows **Guest spawn** with the block in use and why it was chosen. It warns when several blocks are unmarked, several are marked, the marked block is damaged, off or unpowered, or there is no working block. When the station has several respawn blocks, the panel lists them with their state. The game node reports changes to Custom Data, power and blocks within about a second; select **Refresh lobby** to see them. Setting the lobby never fails because of the spawn point. `Quasar cluster lobby NAME` returns the same details as `spawn`.
 
 Use **Refresh lobby** to see the operation and owning node. **Partition offline** means the station is saved and waiting for an ordinary wake trigger. Refreshing the lobby does not wake it. CLI commands are `Quasar cluster lobby NAME` and `Quasar cluster lobby-set NAME request.json --idempotency-key KEY`.
+
+### Units
+
+A unit is a group of connected grids that one node simulates. Its ID is the lowest grid entity ID in the group. Gateways that advertise `units=v1` add a **Units** view to the cluster page (`#cluster-units`); older Gateways don't show it. **Partitions** stays as it is until the Gateway drops partitions.
+
+The view shows the lobby panel first, then the unit counts from the status poll: total, online, flipping, unloading, offline and pinned. Overview shows the unit total next to the partition total. The table lists each unit:
+
+| Column | What it shows |
+| --- | --- |
+| Unit | Unit ID, with a **Lobby** badge on the unit that holds the lobby station. |
+| State | **Online** (a node simulates it), **Flipping** (its owner is handing it to another node), **Unloading** (its owner was asked to park it) or **Offline** (parked; its last save is its state). |
+| Owner | The node that simulates it. While flipping, the node it goes to and that node's epoch follow the arrow. |
+| Epoch | The unit epoch of the current owner. |
+| Place (m) | Center X, Y, Z and radius, from the owner's report in the last 10 seconds, or the parked sphere of an offline unit. **Unknown** without either. |
+| Load | The owner's measured simulation cost, in µs/s below 1 ms/s, otherwise ms/s. |
+| Speed (m/s) | Speed, with **fast** for a fast mover. |
+| Players | Number of player characters riding it, and **aboard** when a player sits in it. Hover for the Steam IDs. |
+| Last save | Age of the newest save, the entities it holds and **parked** for the save of a parked unit. Hover for the time. |
+| Pin | The node the unit is pinned or summoned to. |
+
+**Node** and **State** filter the list; the Gateway applies them. **Find unit** takes a GPS marker or X Y Z in meters and names the unit whose sphere holds that point, or the nearest one and its distance. **Inspect** opens the unit's details: previous owner, next epoch, probing, pending decisions, unload request, respawn points, how old the place report is, the save stamp, node, size and SHA-256, and whether offline profiles were saved with it. Reading units never loads or wakes them. Viewers can read the view.
+
+On the [Players page](Monitoring.md#players), an online cluster player's server cell adds the unit the character rides as a link to that unit's details, or **on foot**. This needs a Gateway that tracks character units; others show nothing there.
+
+API: `GET /api/v1/clusters/{name}/units[?node=N][&state=Online|Flipping|Unloading|Offline]`, `GET /api/v1/clusters/{name}/units/{unit}` and `GET /api/v1/clusters/{name}/units/at?x=&y=&z=`. CLI: `Quasar cluster units NAME`, `Quasar cluster unit NAME ID` and `Quasar cluster unit-at NAME X Y Z`. A Gateway without `units=v1` answers `units_unsupported`.
 
 ### Offline partitions and compensation
 
@@ -595,7 +621,7 @@ Options: `--url` (or `QUASAR_URL`, or local discovery), `--token-env NAME` (defa
 
 | Area | Commands |
 | --- | --- |
-| Read | `list`, `health`, `status`, `lifecycle`, `plan`, `recovery-readiness`, `config`, `rotation`, `client-diagnostics NAME NODE`, `capabilities`, `fleet`, `nodes`, `world-authority`, `snapshots`, `partitions`, `clients`, `bans`, `events`, `chat-history`, `gateway-operations`, `operation NAME ID`, `diagnostics`, `handover-config`, `artifacts`, `artifact NAME ID` |
+| Read | `list`, `health`, `status`, `lifecycle`, `plan`, `recovery-readiness`, `config`, `rotation`, `client-diagnostics NAME NODE`, `capabilities`, `fleet`, `nodes`, `world-authority`, `snapshots`, `partitions`, `units`, `unit NAME ID`, `unit-at NAME X Y Z`, `clients`, `bans`, `events`, `chat-history`, `gateway-operations`, `operation NAME ID`, `diagnostics`, `handover-config`, `artifacts`, `artifact NAME ID` |
 | Lifecycle | `goal NAME on|off`, `gateway-restart`, `gateway-recover`, `recover NAME REQUEST.json`, `command NAME REQUEST.json`, `rotation-set NAME FILE`, `purge NAME` |
 | Packages | `package-release`, `package-stage NAME VERSION SHA256`, `package-selection`, `package-select NAME VERSION SHA256 EXPECTED_REVISION`, `dependency-candidate`, `dependencies`, `dependencies-stage NAME FILE`, `deployment-inputs` |
 | Deployment | `create FILE`, `deployment-prepare NAME FILE`, `release-update-prepare NAME`, `world-files NAME`, `world-files-prepare NAME FOLDER`, `regular-nodes-prepare NAME COUNT [HOST]`, `deployment`, `deployment-activate NAME FILE`, `update NAME FILE`, `update-status`, `update-abandon`, `roll NAME`, `roll-start NAME`, `roll-abort NAME REASON` |
@@ -646,6 +672,8 @@ collisions, limits and the required Magnetar version.
 
 - `Docs/ClusterOfflineCompensation.md`
 - `Quasar.Client/Clusters/ClusterPartitionsPanel.razor`
+- `Quasar.Client/Clusters/ClusterUnitsPanel.razor`
+- `Contracts/ClusterGateway.AdminContract/UnitContract.cs`
 - `Quasar.Client/Clusters/ClusterLobbyPanel.razor`
 - `Quasar.Client/Clusters/ClusterGridPickerDialog.razor`
 - `Contracts/ClusterGateway.AdminContract/LobbyContract.cs`

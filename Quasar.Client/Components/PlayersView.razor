@@ -92,7 +92,7 @@
                     </QuasarTableCell>
                     <QuasarTableCell Label="Server">
                         <p class="quasar-text quasar-type-body2">@context.ServerDisplayName</p>
-                        <span class="quasar-text quasar-type-caption">@context.ServerDetail</span>
+                        <span class="quasar-text quasar-type-caption" title="@(context.Character is { } body ? $"Character {body}" : null)">@context.ServerDetail@if (context.CarrierUnit == 0) {<text> · on foot</text>}else if (context.CarrierUnit is { } carrier) {<text> · </text><a href="@($"clusters/{Uri.EscapeDataString(context.Record.UniqueName)}?unit={carrier}#cluster-units")" data-carrier-unit="@carrier">unit @carrier</a>}</span>
                     </QuasarTableCell>
                     <QuasarTableCell Label="Steam ID">
                         <p class="quasar-text quasar-type-body2 mono">@context.Record.SteamId</p>

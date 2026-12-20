@@ -71,7 +71,7 @@ else
             </QuasarInlineNotice>
         }
         <nav class="quasar-console-tabs cluster-view-tabs" aria-label="Cluster views">
-            @foreach (var view in Views)
+            @foreach (var view in Views.Where(view => view.Key != "units" || SupportsUnits))
             {
                 <button type="button" disabled="@(!CanSelectView(view.Key))" aria-pressed="@(_view == view.Key ? "true" : "false")"
                         aria-controls="@($"cluster-{view.Key}")" aria-describedby="@(!CanSelectView(view.Key) ? "cluster-gateway-connection" : null)"
@@ -119,6 +119,15 @@ else
                 <ClusterPartitionsPanel UniqueName="@Cluster.UniqueName" CanManage="@Cluster.CanManage" CanMaintain="@Cluster.CanMaintain" @key="Cluster.UniqueName" />
             }
         </section>
+        @if (SupportsUnits)
+        {
+            <section id="cluster-units" aria-label="Cluster units" hidden="@(_view != "units")">
+                @if (_visited.Contains("units"))
+                {
+                    <ClusterUnitsPanel UniqueName="@Cluster.UniqueName" CanManage="@Cluster.CanManage" CanMaintain="@Cluster.CanMaintain" Counts="@_runtime?.Status?.Counts.Units" Unit="@_unit" @key="Cluster.UniqueName" />
+                }
+            </section>
+        }
         <section id="cluster-events" aria-label="Cluster events" hidden="@(_view != "events")">
             @if (_visited.Contains("events"))
             {
@@ -171,17 +180,23 @@ else
 
     private ClusterDashboard? Cluster { get; set; }
     private ClusterAdminPanel? _admin;
-    private static readonly (string Key, string Label)[] Views = [("overview", "Overview"), ("nodes", "Nodes"), ("partitions", "Partitions"), ("events", "Events"), ("regions", "Regions"), ("configuration", "Maintenance"), ("settings", "Settings")];
+    private static readonly (string Key, string Label)[] Views = [("overview", "Overview"), ("nodes", "Nodes"), ("partitions", "Partitions"), ("units", "Units"), ("events", "Events"), ("regions", "Regions"), ("configuration", "Maintenance"), ("settings", "Settings")];
     private string _requestedView = "overview";
     private string _view => CanSelectView(_requestedView) ? _requestedView : "overview";
     private bool? _gatewayAvailable;
     private readonly HashSet<string> _visited = ["overview"];
-    private bool CanSelectView(string view) => view is "overview" or "regions" or "configuration" or "settings" || _gatewayAvailable == true;
+    private bool CanSelectView(string view) => view is "overview" or "regions" or "configuration" or "settings"
+        || _gatewayAvailable == true && (view != "units" || SupportsUnits);
+    // units=v1 Gateways list units; the view stays hidden for older ones.
+    private bool SupportsUnits => _runtime?.Capabilities?.Features?.GetValueOrDefault("units") == "v1";
+    // A player's carrier unit links here as ?unit=ID#cluster-units.
+    private long? _unit;
     private void SelectView(string view)
     {
         if (!CanSelectView(view)) return;
         // Update selection immediately when navigating to a fragment on this page.
         _requestedView = view;
+        _unit = null; // The tab link drops a carrier unit's ?unit= query.
         _visited.Add(view);
         Navigation.NavigateTo($"clusters/{Uri.EscapeDataString(UniqueName)}#cluster-{view}");
     }
@@ -192,7 +207,11 @@ else
     }
     private void ReadView()
     {
-        string fragment = new Uri(Navigation.Uri).Fragment;
+        var uri = new Uri(Navigation.Uri);
+        string fragment = uri.Fragment;
+        _unit = uri.Query.TrimStart('?').Split('&').Select(pair => pair.Split('=', 2))
+            .Where(pair => pair is ["unit", _]).Select(pair => long.TryParse(pair[1], System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture, out long id) ? id : (long?)null).FirstOrDefault();
         // Mod and plugin update checks moved from the retired Mods & plugins view into Maintenance.
         if (fragment == "#cluster-content") fragment = "#cluster-configuration";
         _requestedView = Views.FirstOrDefault(view => fragment == "#cluster-" + view.Key).Key ?? "overview";

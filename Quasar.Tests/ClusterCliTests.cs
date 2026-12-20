@@ -137,6 +137,23 @@ public sealed class ClusterCliTests
     }
 
     [Theory]
+    [InlineData(new[] { "units" }, "/api/v1/clusters/demo/units")]
+    [InlineData(new[] { "unit", "1001" }, "/api/v1/clusters/demo/units/1001")]
+    [InlineData(new[] { "unit-at", "1500", "-20.5", "3e5" }, "/api/v1/clusters/demo/units/at?x=1500&y=-20.5&z=3e5")]
+    public async Task UnitQueriesReachTheUnitRoutes(string[] command, string expected)
+    {
+        var handler = new Handler((request, _) =>
+        {
+            Assert.Equal(expected, request.RequestUri!.PathAndQuery);
+            return Response(HttpStatusCode.OK, """{"protocolVersion":1,"data":[]}""");
+        });
+        string[] args = ["cluster", command[0], "demo", .. command[1..], "--url", "http://quasar.test"];
+        Assert.Equal(0, await ClusterCli.RunAsync(args, handler, new StringWriter(), new StringWriter()));
+        Assert.Equal(2, await ClusterCli.RunAsync(["cluster", "unit", "demo", "x", "--url", "http://quasar.test"], handler, new StringWriter(), new StringWriter()));
+        Assert.Equal(2, await ClusterCli.RunAsync(["cluster", "unit-at", "demo", "1", "2", "--url", "http://quasar.test"], handler, new StringWriter(), new StringWriter()));
+    }
+
+    [Theory]
     [InlineData(true, 0)]
     [InlineData(false, 8)]
     public async Task UpdateWaitRequiresMatchingWorkflow(bool matches, int expected)

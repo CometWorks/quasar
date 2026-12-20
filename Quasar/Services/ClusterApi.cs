@@ -149,6 +149,15 @@ internal static class ClusterApi
         MapRead("lobby", (c, d, t) => c.GetLobbyAsync(d, t));
         MapRead("lobby/site", (c, d, t) => c.GetLobbySiteAsync(d, t));
         MapRead("partitions", (c, d, t) => c.GetPartitionsAsync(d, t));
+        routes.MapGet("/{uniqueName}/units", (string uniqueName, string? node, Admin.UnitState? state,
+            HttpContext context, ClusterCatalog catalog, ClusterGatewayClient client, CancellationToken token) =>
+            Query(uniqueName, context, catalog, (c, t) => client.GetUnitsAsync(c, node, state, t), token));
+        routes.MapGet("/{uniqueName}/units/at", (string uniqueName, double x, double y, double z,
+            HttpContext context, ClusterCatalog catalog, ClusterGatewayClient client, CancellationToken token) =>
+            Query(uniqueName, context, catalog, (c, t) => client.GetUnitAtAsync(c, x, y, z, t), token));
+        routes.MapGet("/{uniqueName}/units/{unit:long}", (string uniqueName, long unit,
+            HttpContext context, ClusterCatalog catalog, ClusterGatewayClient client, CancellationToken token) =>
+            Query(uniqueName, context, catalog, (c, t) => client.GetUnitAsync(c, unit, t), token));
         MapRead("offline/partitions", (c, d, t) => c.GetOfflinePartitionsAsync(d, t));
         MapRead("offline/cache", (c, d, t) => c.GetOfflineCacheAsync(d, t));
         routes.MapGet("/{uniqueName}/offline/details", (string uniqueName, string node, ulong partition,

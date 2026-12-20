@@ -442,7 +442,7 @@ internal sealed class OfflineGatewayFixture : HttpMessageHandler
     internal ClusterGatewayClient Gateway { get; }
     internal ClusterCommandService Commands { get; }
     internal ClusterOperationStore Store { get; }
-    internal bool Supported = true, Empty, LobbySupported, LobbyMoveSupported, LobbyPartitionSupported;
+    internal bool Supported = true, Empty, LobbySupported, LobbyMoveSupported, LobbyPartitionSupported, UnitsSupported;
     internal LobbySpawn? LobbySpawn;
     internal string LobbyState = "assigned";
     internal AdminScope Scope = AdminScope.Manage;
@@ -477,11 +477,13 @@ internal sealed class OfflineGatewayFixture : HttpMessageHandler
         }
         var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(request.Uri.Query);
         ulong partition = ulong.TryParse(query.GetValueOrDefault("partition"), out var id) ? id : 17;
+        if (request.Uri.AbsolutePath.StartsWith("/admin/v1/units", StringComparison.Ordinal))
+            return UnitsResponse(request.Uri.AbsolutePath["/admin/v1/units".Length..].Trim('/'), query);
         object data = request.Uri.AbsolutePath switch
         {
-            "/admin/v1/capabilities" => new AdminCapabilities("registry", Scope, AdminProtocol.Operations, LobbyPartitionSupported ? new Dictionary<string, string> { ["lobbyAnchor"] = "v1", ["lobbyPartition"] = "v1" } : LobbyMoveSupported ? new Dictionary<string, string> { ["lobbyAnchor"] = "v1", ["lobbyMove"] = "v1" } : LobbySupported ? new Dictionary<string,string>() { ["lobbyAnchor"] = "v1" } : Supported ? new Dictionary<string, string> { ["offlinePartitions"] = "v1" } : new()),
+            "/admin/v1/capabilities" => new AdminCapabilities("registry", Scope, AdminProtocol.Operations, Features()),
             "/admin/v1/lobby/site" => new LobbySite(new(30000000, 0, -250), null),
-            "/admin/v1/lobby" when request.Method == "GET" => new LobbyStatus(1, new(321, 7, "Hall", new(1000000, 0, 0)), LobbyState == "assigned" ? "node-1" : null, LobbyState, Spawn: LobbySpawn),
+            "/admin/v1/lobby" when request.Method == "GET" => new LobbyStatus(1, new(321, 7, "Hall", new(1000000, 0, 0)) { Dedicated = UnitsSupported, Unit = UnitsSupported ? 1004 : 0 }, LobbyState == "assigned" ? "node-1" : null, LobbyState, Spawn: LobbySpawn),
             "/admin/v1/partitions" => Empty ? Array.Empty<PartitionSummary>() : new[]
             {
                 new PartitionSummary(7, "node-1", 1, 1, DateTimeOffset.UtcNow.AddMinutes(1), false, false, false, ProfileGroups: [Group(7)], RemoteUsers: [81], Lobby: LobbyPartitionSupported),
@@ -498,6 +500,44 @@ internal sealed class OfflineGatewayFixture : HttpMessageHandler
         var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new AdminEnvelope<object>(1, DateTimeOffset.UtcNow, data), options: Json) };
         response.Headers.Add("X-Cluster-Gateway-Protocol", "1"); return response;
     }
+    private Dictionary<string, string> Features()
+    {
+        var features = LobbyPartitionSupported ? new Dictionary<string, string> { ["lobbyAnchor"] = "v1", ["lobbyPartition"] = "v1" } : LobbyMoveSupported ? new Dictionary<string, string> { ["lobbyAnchor"] = "v1", ["lobbyMove"] = "v1" } : LobbySupported ? new Dictionary<string,string>() { ["lobbyAnchor"] = "v1" } : Supported ? new Dictionary<string, string> { ["offlinePartitions"] = "v1" } : new();
+        if (UnitsSupported) { features["units"] = "v1"; features["lobbyUnit"] = "v1"; }
+        return features;
+    }
+
+    // units=v1: an online unit with a player, a flip, a parked unit and the lobby unit.
+    internal static UnitSummary[] Units =>
+    [
+        new(1001, UnitState.Online, "node-1", 3, null, null, new(1500, -20, 300, 45), 850, 12.5, false, true, [76561198000000001],
+            new(41, DateTimeOffset.UtcNow.AddSeconds(-30), "node-1", 3, 7, false), null, false),
+        new(1002, UnitState.Flipping, "node-1", 5, "node-2", 6, new(90000, 0, 0, 120), 2400, 150, true, false, [],
+            new(40, DateTimeOffset.UtcNow.AddMinutes(-5), "node-1", 5, 2, false), "node-2", false),
+        new(1003, UnitState.Offline, null, 2, null, null, new(-4000, 0, 800, 30), null, null, false, false, [],
+            new(12, DateTimeOffset.UtcNow.AddHours(-3), "node-2", 2, 3, true), null, false),
+        new(1004, UnitState.Online, "node-2", 1, null, null, new(30000000, 0, -250, 80), 120, 0, false, false, [],
+            new(9, DateTimeOffset.UtcNow.AddMinutes(-1), "node-2", 1, 1, false), null, true),
+    ];
+
+    private HttpResponseMessage UnitsResponse(string tail, Dictionary<string, Microsoft.Extensions.Primitives.StringValues> query)
+    {
+        object? data = tail switch
+        {
+            "" => Units.Where(u => (!query.TryGetValue("node", out var node) || u.Owner == node || u.GrantTarget == node)
+                && (!query.TryGetValue("state", out var state) || u.State.ToString() == state)).ToArray(),
+            "at" => new UnitAtPosition(true, 1001, UnitState.Online, "node-1", -20, 45),
+            _ => Units.FirstOrDefault(u => u.Unit.ToString(System.Globalization.CultureInfo.InvariantCulture) == tail) is { } unit
+                ? new UnitDetails(unit, unit.Unit == 1002 ? "node-3" : null, unit.Epoch + 1, false, unit.Unit == 1002 ? 2 : 0, 0, 1,
+                    unit.Owner is null ? null : 1.5, new string('a', 64), 4096, unit.State == UnitState.Offline)
+                : null,
+        };
+        var response = data is null
+            ? new HttpResponseMessage(HttpStatusCode.NotFound) { Content = JsonContent.Create(new AdminErrorEnvelope(1, DateTimeOffset.UtcNow, new("unit_not_found", $"Unit {tail} has no owner row.")), options: Json) }
+            : new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new AdminEnvelope<object>(1, DateTimeOffset.UtcNow, data), options: Json) };
+        response.Headers.Add("X-Cluster-Gateway-Protocol", "1"); return response;
+    }
+
     private static OfflineGroupSummary Group(long group) => new(group, [group], "profiling", "Approximate", ["unknown mod logic"], 225000, 225000, []);
     internal static OfflineCompensationResult Result(long group) => new(group, 225000, 1125000, 225000, 3, true, "Approximate", null, -0.25,
         new Dictionary<string, decimal> { ["MyObjectBuilder_Component/SteelPlate"] = 109 }, new Dictionary<long, double> { [31] = 2.5 }, new Dictionary<long, double> { [32] = 2.25 },

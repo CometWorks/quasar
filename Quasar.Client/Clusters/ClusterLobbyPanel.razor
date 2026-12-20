@@ -15,9 +15,16 @@
     @if (_error != null) { <p class="quasar-notice quasar-notice-warning" role="alert">@_error</p> }
     @if (_status?.Anchor is { } station)
     {
-        <p>@station.Name · Grid @station.GridId · Partition @station.Partition · @(_status.State == "offline" ? "Partition offline" : _status.Owner ?? "Owner unavailable")</p>
+        @if (station.Unit > 0)
+        {
+            <p>@station.Name · Grid @station.GridId · Unit @station.Unit · @(_status.State == "offline" ? "Unit offline" : _status.Owner ?? "Owner unavailable")</p>
+        }
+        else
+        {
+            <p>@station.Name · Grid @station.GridId · Partition @station.Partition · @(_status.State == "offline" ? "Partition offline" : _status.Owner ?? "Owner unavailable")</p>
+        }
         <p>World position (m) · @station.Position.X, @station.Position.Y, @station.Position.Z</p>
-        @if (station.Dedicated) { <p>Dedicated lobby partition</p> }
+        @if (station.Dedicated) { <p>@(station.Unit > 0 ? "Dedicated lobby unit" : "Dedicated lobby partition")</p> }
         else if (CanCreatePartition) { <p>This station shares an ordinary partition. Set the lobby again to move it into a dedicated lobby partition.</p> }
         @if (_status.Spawn is { } spawn)
         {

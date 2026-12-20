@@ -46,13 +46,15 @@ public static class QuasarClusterOperations
     );
 
     /// <param name="AdmissionState">The Gateway's admission state of the connection, Admitted once in the game.</param>
+    /// <param name="CarrierUnit">units=v1: the unit the player's character rides, 0 on foot; null when the Gateway does not say.</param>
     public sealed record ClusterPlayer(
         string SteamId,
         string Name,
         string AdmissionState,
         bool? IsAdmin,
         string? Node,
-        DateTimeOffset ConnectedAt
+        DateTimeOffset ConnectedAt,
+        long? CarrierUnit = null
     );
 
     /// <param name="Error">Why the player list is unavailable or stale; Online is then empty.</param>
@@ -114,7 +116,7 @@ public static class QuasarClusterOperations
             Read with
             {
                 Description =
-                    "Lists a cluster's online players as the Players page shows them: Steam ID, name, admission state, admin flag, node and connect time. Collected from the Gateway every 5 seconds.",
+                    "Lists a cluster's online players as the Players page shows them: Steam ID, name, admission state, admin flag, node, connect time and the unit the character rides. Collected from the Gateway every 5 seconds.",
             }
         );
     }
@@ -159,7 +161,8 @@ public static class QuasarClusterOperations
                     client.AdmissionState,
                     client.IsAdmin,
                     client.Node,
-                    client.ConnectedAt
+                    client.ConnectedAt,
+                    client.CarrierUnit
                 ))
                 .OrderBy(player => player.Name, StringComparer.OrdinalIgnoreCase)
                 .ToList()

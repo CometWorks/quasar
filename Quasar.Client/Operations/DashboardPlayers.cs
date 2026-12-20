@@ -10,6 +10,10 @@ public sealed class KnownPlayerView
     public required BrowserPlayerRecord Record { get; init; }
     public required string ServerDisplayName { get; init; }
     public required string ServerDetail { get; init; }
+    /// <summary>units=v1: the unit the player's character rides, 0 on foot; null when the Gateway does not say.</summary>
+    public long? CarrierUnit { get; init; }
+    /// <summary>units=v1: the entity ID of the player's character.</summary>
+    public long? Character { get; init; }
     public required string[] ClusterActions { get; init; }
     public bool IsOnline { get; init; }
     public bool ConnectionAvailable { get; init; }

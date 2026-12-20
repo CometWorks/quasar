@@ -65,6 +65,56 @@ public sealed class ClusterGatewayClient
         ClusterDefinition cluster, CancellationToken token) => GetAsync<Admin.SnapshotSummary[]>(cluster, "snapshots", token);
     public Task<Admin.AdminEnvelope<Admin.PartitionSummary[]>> GetPartitionsAsync(
         ClusterDefinition cluster, CancellationToken token) => GetAsync<Admin.PartitionSummary[]>(cluster, "partitions", token);
+    /// <summary>units=v1: the unit owner rows, optionally only those a node owns or is granted, or in one state.</summary>
+    public async Task<Admin.AdminEnvelope<Admin.UnitSummary[]>> GetUnitsAsync(ClusterDefinition cluster, string? node,
+        Admin.UnitState? state, CancellationToken token)
+    {
+        if (node is { Length: > 200 })
+            throw new ClusterGatewayException(HttpStatusCode.BadRequest, "invalid_arguments", "A node name has at most 200 characters.");
+        if (state is { } s && !Enum.IsDefined(s))
+            throw new ClusterGatewayException(HttpStatusCode.BadRequest, "invalid_arguments", "Unknown unit state.");
+        await RequireUnitsAsync(cluster, token);
+        var query = new List<string>();
+        if (!string.IsNullOrWhiteSpace(node)) query.Add("node=" + Uri.EscapeDataString(node));
+        if (state is { } filter) query.Add("state=" + filter);
+        var envelope = await GetAsync<Admin.UnitSummary[]>(cluster, "units" + (query.Count == 0 ? "" : "?" + string.Join('&', query)), token);
+        return envelope.Data.Any(u => u.Players is null) ? throw ProtocolMismatch() : envelope;
+    }
+
+    public async Task<Admin.AdminEnvelope<Admin.UnitDetails>> GetUnitAsync(ClusterDefinition cluster, long unit, CancellationToken token)
+    {
+        if (unit == 0)
+            throw new ClusterGatewayException(HttpStatusCode.BadRequest, "invalid_arguments", "A unit ID is required.");
+        await RequireUnitsAsync(cluster, token);
+        var envelope = await GetAsync<Admin.UnitDetails>(cluster, "units/" + unit.ToString(CultureInfo.InvariantCulture), token);
+        return envelope.Data.Summary is null ? throw ProtocolMismatch() : envelope;
+    }
+
+    /// <summary>units=v1: the unit whose sphere holds a world position, else the nearest one.</summary>
+    public async Task<Admin.AdminEnvelope<Admin.UnitAtPosition>> GetUnitAtAsync(ClusterDefinition cluster, double x, double y, double z,
+        CancellationToken token)
+    {
+        if (!new[] { x, y, z }.All(v => double.IsFinite(v) && Math.Abs(v) <= MaxCoordinate))
+            throw new ClusterGatewayException(HttpStatusCode.BadRequest, "invalid_arguments",
+                "X, Y and Z must be finite numbers of magnitude at most 1e12 meters.");
+        await RequireUnitsAsync(cluster, token);
+        static string N(double v) => v.ToString("R", CultureInfo.InvariantCulture);
+        return await GetAsync<Admin.UnitAtPosition>(cluster, $"units/at?x={N(x)}&y={N(y)}&z={N(z)}", token);
+    }
+
+    /// <summary>The largest coordinate magnitude the Gateway accepts in a point lookup.</summary>
+    internal const double MaxCoordinate = 1e12;
+
+    internal async Task RequireUnitsAsync(ClusterDefinition cluster, CancellationToken token)
+    {
+        if (!SupportsUnits((await GetCapabilitiesAsync(cluster, token)).Data))
+            throw new ClusterGatewayException(HttpStatusCode.NotImplemented, "units_unsupported",
+                "This Gateway package does not list units. Update the cluster package to see them.");
+    }
+
+    internal static bool SupportsUnits(Admin.AdminCapabilities caps) =>
+        caps.Features?.TryGetValue("units", out var version) == true && version == "v1";
+
     public async Task<Admin.AdminEnvelope<Admin.LobbyStatus>> GetLobbyAsync(ClusterDefinition cluster, CancellationToken token)
     {
         await RequireLobbyAsync(cluster, token);

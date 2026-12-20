@@ -11,6 +11,9 @@ public sealed record ClusterPanelRequest(string UniqueName, string? Data = null)
 }
 
 public sealed record PartitionTarget(string Node, ulong Partition, double Hours = 0);
+/// <summary>units=v1 list filter: the units a node owns or is granted, and one state; null keeps all.</summary>
+public sealed record UnitFilter(string? Node = null, Admin.UnitState? State = null);
+public sealed record UnitPoint(double X, double Y, double Z);
 public sealed record LobbyBlueprintTarget(long ExpectedRevision, Admin.LobbyPosition? Position);
 public sealed record PanelOperation(string OperationId, string Kind, string State, PanelOperationError? Error);
 public sealed record PanelOperationError(string Code, string Message);
@@ -30,6 +33,9 @@ internal static class ClusterPanelSdk
 
     internal static bool SupportsLobbyPartition(Admin.AdminCapabilities capabilities) =>
         capabilities.Features?.TryGetValue("lobbyPartition", out var version) == true && version == "v1";
+
+    internal static bool SupportsUnits(Admin.AdminCapabilities capabilities) =>
+        capabilities.Features?.TryGetValue("units", out var version) == true && version == "v1";
 
     internal static bool SupportsOffline(Admin.AdminCapabilities capabilities) =>
         capabilities.Features?.TryGetValue("offlinePartitions", out var version) == true && version == "v1";
