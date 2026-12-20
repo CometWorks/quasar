@@ -615,9 +615,17 @@ internal sealed class HostCommandServer : IDisposable
         }
         if (context.Request.HttpMethod == "PUT" && path == HostContract.HostProtocol.SteamClientLibraryRoute)
         {
-            await WriteAsync(context, 200, await SteamClientLibrary.InstallAsync(
-                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-                context.Request.QueryString["sha256"] ?? "", context.Request.InputStream, cancellationToken), cancellationToken);
+            await WriteAsync(
+                context,
+                200,
+                await SteamClientLibrary.InstallAsync(
+                    _config.StateDirectory,
+                    context.Request.QueryString["sha256"] ?? "",
+                    context.Request.InputStream,
+                    cancellationToken
+                ),
+                cancellationToken
+            );
             return;
         }
         if (context.Request.HttpMethod == "GET"

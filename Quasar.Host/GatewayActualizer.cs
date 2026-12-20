@@ -540,8 +540,14 @@ internal sealed class GatewayActualizer : IDisposable
                     outputOffset = log.Length;
             process = new Process
             {
-                StartInfo = CreateStartInfo(spec, spawn, bundle.Root, executablePath,
-                    steamLoginToken: _role == GatewayProcessRole.Gateway),
+                StartInfo = CreateStartInfo(
+                    spec,
+                    spawn,
+                    bundle.Root,
+                    executablePath,
+                    steamLoginToken: _role == GatewayProcessRole.Gateway,
+                    stateDirectory: _stateDirectory
+                ),
             };
             string? diagnosticDirectory = _diagnostics.Configure(process.StartInfo, new()
             {
@@ -599,8 +605,14 @@ internal sealed class GatewayActualizer : IDisposable
         finally { process?.Dispose(); }
     }
 
-    internal static ProcessStartInfo CreateStartInfo(HostContract.GatewaySpec spec,
-        GatewaySpawnSpec spawn, string bundleRoot, string executablePath, bool steamLoginToken = false)
+    internal static ProcessStartInfo CreateStartInfo(
+        HostContract.GatewaySpec spec,
+        GatewaySpawnSpec spawn,
+        string bundleRoot,
+        string executablePath,
+        bool steamLoginToken = false,
+        string? stateDirectory = null
+    )
     {
         string Expand(string value) => value
             .Replace("{clusterId}", spec.ClusterId, StringComparison.Ordinal)
@@ -638,6 +650,9 @@ internal sealed class GatewayActualizer : IDisposable
         start.Environment["CLUSTER_START_RECOVERY"] = !spec.Recover ? "false" : spec.RecoveryUpdate ? "update" : "true";
         ExecutionBundle.ApplySecrets(start, spawn.SecretEnvironment);
         ApplySteamLoginToken(start, spec.ClusterId, steamLoginToken);
+        // The Gateway and the relays run a Steam frontend; the storage service ignores the extra path.
+        if (stateDirectory is not null)
+            SteamClientLibrary.AddToLibraryPath(start, stateDirectory);
         // Only the authenticated Host spec owns these values; bundle environment cannot override them.
         start.Environment.Remove("QUASAR_PLAYER_WHITELIST");
         start.Environment.Remove("QUASAR_PLAYER_ACCESS_REVISION");

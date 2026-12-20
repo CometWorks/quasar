@@ -2027,7 +2027,7 @@ internal static class DeploymentSelfTest
 
     private static void SteamClientLibraryInstallation()
     {
-        string home = Path.Combine(
+        string state = Path.Combine(
             Path.GetTempPath(),
             "host-steam-client-" + Guid.NewGuid().ToString("N")
         );
@@ -2036,24 +2036,24 @@ internal static class DeploymentSelfTest
             byte[] library = "steamclient"u8.ToArray();
             string hash = ExecutionBundle.Hash(library);
             var first = SteamClientLibrary
-                .InstallAsync(home, hash, new MemoryStream(library), default)
+                .InstallAsync(state, hash, new MemoryStream(library), default)
                 .GetAwaiter()
                 .GetResult();
             Assert(
                 first.Installed
-                    && first.Path == Path.Combine(home, ".steam/sdk64/steamclient.so")
+                    && first.Path == Path.Combine(state, "steamclient/steamclient.so")
                     && File.ReadAllBytes(first.Path).SequenceEqual(library),
-                "steamclient.so was not staged under ~/.steam/sdk64"
+                "steamclient.so was not staged in the Host state folder"
             );
             var replay = SteamClientLibrary
-                .InstallAsync(home, hash, new MemoryStream(library), default)
+                .InstallAsync(state, hash, new MemoryStream(library), default)
                 .GetAwaiter()
                 .GetResult();
             Assert(!replay.Installed, "identical steamclient.so was written again");
             AssertThrows(() =>
                 SteamClientLibrary
                     .InstallAsync(
-                        home,
+                        state,
                         ExecutionBundle.Hash("other"u8.ToArray()),
                         new MemoryStream(library),
                         default
@@ -2069,8 +2069,8 @@ internal static class DeploymentSelfTest
         }
         finally
         {
-            if (Directory.Exists(home))
-                Directory.Delete(home, true);
+            if (Directory.Exists(state))
+                Directory.Delete(state, true);
         }
     }
 
