@@ -428,7 +428,7 @@ without any node's environment. Before a Host reports a prepared deployment, it 
 the node's own check on it (SE-2872, `Quasar.Host/CanonicalConfigCheck.cs`): for each
 node with `CLUSTER_PLUGIN_CONFIGURATION`, it starts itself as `deployment canonical-check`
 with the environment `NodeActualizer.CreateStartInfo` gives that node, less the canonical
-file itself and the node's credentials. The child loads every config with the bundle's
+file variables, the process identity path, the Gateway registry and the node's credentials. The child loads every config with the bundle's
 PluginSdk and plugin DLLs through `ConfigStorage.LoadJson`, saves it with `SaveJson` and
 compares the result with `ManagedPluginConfiguration.Equivalent`. A plugin default read
 from the node's environment, like Performance 1.24.0's thread count from

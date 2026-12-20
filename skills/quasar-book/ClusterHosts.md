@@ -224,6 +224,7 @@ The Host also reports Gateway working-set RAM and total process CPU for the [clu
 | `Quasar.Host cluster detach --url URL --token-env ENV --cluster ID [--sha256 BUNDLE_SHA256]` | Stop supervising a deleted cluster: moves its attachment, Gateway specification and activation journal to `state/detached/`, keeps its data until the deleted cluster's [retention](Clusters.md#delete-or-forget-a-cluster) ends. Refused while any of its processes runs or its Gateway goal is On. `--sha256` is the active bundle manifest hash, from `bundleManifestSha256` in the `status` output; leave it out for an attachment without a bundle. Quasar runs it itself when you delete a cluster. |
 | `Quasar.Host deployment prepare --file FILE --sha256 SHA256 --directory DIR` | Verify and copy deployment inputs offline. |
 | `Quasar.Host deployment configure …`, `deployment export`, `deployment import` | Offline preparation and transfer of installations. |
+| `Quasar.Host deployment canonical-check` | Internal: a preparation runs it once per node with a managed plugin configuration, in that node's environment, to check the canonical config (SE-2872). |
 | `Quasar.Host --self-test` | Built-in test. |
 
 Both `run` and `run --once` exit with code 5 if another process holds the executor lock for that state directory. The running executor keeps control. The lock file may remain after the executor exits and can be reused at the next start.
