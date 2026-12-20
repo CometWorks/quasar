@@ -14,7 +14,7 @@ public sealed class ClusterContentStorageTests : IDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), "quasar-content-test-" + Guid.NewGuid().ToString("N"));
     public ClusterContentStorageTests() => Directory.CreateDirectory(root);
-    public void Dispose() => Directory.Delete(root, true);
+    public void Dispose() => TestDirectory.Delete(root);
 
     // SE-792: a prepared deployment lists its mods once per seed folder; they are links of one object.
     [Fact]

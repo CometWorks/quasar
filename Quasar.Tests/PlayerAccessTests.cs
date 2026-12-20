@@ -13,7 +13,7 @@ public sealed class PlayerAccessTests : IDisposable
 {
     private const string Steam = "76561198000000001";
     private readonly string directory = Path.Combine(Path.GetTempPath(), "player-access-" + Guid.NewGuid().ToString("N"));
-    public void Dispose() { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
+    public void Dispose() { TestDirectory.Delete(directory); }
 
     [Fact]
     public async Task LegacyWebsiteSettingsAreDiscardedWhilePolicyAndAuthorizationSurvive()

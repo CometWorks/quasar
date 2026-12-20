@@ -28,7 +28,7 @@ public sealed class HostSnapshotSpecialFileTests : IDisposable
     {
         Environment.SetEnvironmentVariable(_variable, null);
         if (Directory.Exists(_root))
-            Directory.Delete(_root, true);
+            TestDirectory.Delete(_root);
     }
 
     private (HostApp.DeploymentSnapshots Snapshots, string Hash, Socket Listener) Create()

@@ -32,7 +32,7 @@ public sealed class ClusterConfigLookupTests : IDisposable
     public void Dispose()
     {
         _catalog?.Dispose();
-        if (Directory.Exists(_root)) Directory.Delete(_root, true);
+        TestDirectory.Delete(_root);
     }
 
     /// <summary>What a node was asked, and how it answers: an error, or the values it found.</summary>

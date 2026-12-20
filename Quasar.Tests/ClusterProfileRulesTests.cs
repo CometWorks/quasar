@@ -58,5 +58,5 @@ public sealed class ClusterSuppliedPluginExportTests : IDisposable
         Assert.False(ClusterSetupService.ExportHasClusterSuppliedPlugins(Path.Combine(_root, "missing")));
     }
 
-    public void Dispose() { if (Directory.Exists(_root)) Directory.Delete(_root, true); }
+    public void Dispose() { TestDirectory.Delete(_root); }
 }

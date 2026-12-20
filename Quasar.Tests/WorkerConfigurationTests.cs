@@ -6,7 +6,7 @@ namespace Quasar.Tests;
 public sealed class WorkerConfigurationTests : IDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), "worker-config-" + Guid.NewGuid().ToString("N"));
-    public void Dispose() => Directory.Delete(root, true);
+    public void Dispose() => TestDirectory.Delete(root);
 
     private string Settings(string folder, int port)
     {

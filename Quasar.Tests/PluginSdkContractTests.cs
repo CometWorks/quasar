@@ -15,7 +15,7 @@ public sealed class PluginSdkContractTests : IDisposable
 
     public PluginSdkContractTests() => Directory.CreateDirectory(Path.Combine(_root, "cli"));
 
-    public void Dispose() => Directory.Delete(_root, true);
+    public void Dispose() => TestDirectory.Delete(_root);
 
     // A PluginSdk.dll stand-in, optionally declaring [assembly: AssemblyMetadata("PluginSdkContract", contract)].
     private string Sdk(string? contract, string name = "PluginSdk")

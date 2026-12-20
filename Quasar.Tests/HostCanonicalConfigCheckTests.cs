@@ -46,7 +46,7 @@ public sealed class HostCanonicalConfigCheckTests : IDisposable
 
     public void Dispose()
     {
-        if (Directory.Exists(_root)) Directory.Delete(_root, true);
+        TestDirectory.Delete(_root);
     }
 
     /// <summary>A prepared bundle with a Regular node and a World Authority, each holding this test assembly as the

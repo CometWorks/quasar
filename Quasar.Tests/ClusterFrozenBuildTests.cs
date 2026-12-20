@@ -13,7 +13,7 @@ public sealed class ClusterFrozenBuildTests : IDisposable
 
     public void Dispose()
     {
-        if (Directory.Exists(_root)) Directory.Delete(_root, true);
+        TestDirectory.Delete(_root);
     }
 
     private static void Plugin(string folder, string id, string dll, string commit = "c1", string type = "GitHubPlugin")

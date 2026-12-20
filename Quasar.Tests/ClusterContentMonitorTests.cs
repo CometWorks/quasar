@@ -426,6 +426,6 @@ public sealed class ClusterContentMonitorTests
                 return Task.FromResult<IReadOnlyList<QuasarPluginCatalogEntry>>(new[] { new QuasarPluginCatalogEntry
                     { PluginId = "plugin", SourceRepo = "CometWorks/plugin", SourceCommit = Commit } }.Concat(ExtraHubEntries).ToArray());
             }, Path, new QuasarUpdateOptions(), NullLogger<ClusterContentMonitor>.Instance, () => DevFolders, () => Companions);
-        public void Dispose() => Directory.Delete(_root, true);
+        public void Dispose() => TestDirectory.Delete(_root);
     }
 }

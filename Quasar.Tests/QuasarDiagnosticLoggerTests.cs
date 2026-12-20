@@ -313,5 +313,5 @@ public sealed class QuasarDiagnosticLoggerTests : IDisposable
         public override DateTimeOffset GetUtcNow() => _now;
         public void Advance() => _now = _now.AddMinutes(1);
     }
-    public void Dispose() { if (Directory.Exists(_root)) Directory.Delete(_root, true); }
+    public void Dispose() { TestDirectory.Delete(_root); }
 }

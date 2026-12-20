@@ -11,7 +11,7 @@ public sealed class LinuxLimitsTests : IDisposable
     public void Dispose()
     {
         if (Directory.Exists(proc))
-            Directory.Delete(proc, true);
+            TestDirectory.Delete(proc);
     }
 
     private static string Limits(string openFiles, string processes) =>

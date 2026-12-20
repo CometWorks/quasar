@@ -312,7 +312,7 @@ public sealed class ClusterCatalogTests : IDisposable
     public void Dispose()
     {
         if (Directory.Exists(_directory))
-            Directory.Delete(_directory, recursive: true);
+            TestDirectory.Delete(_directory);
     }
 
     [Fact]

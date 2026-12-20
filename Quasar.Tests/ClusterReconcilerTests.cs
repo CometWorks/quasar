@@ -1196,7 +1196,7 @@ public sealed class ClusterReconcilerTests : IDisposable
     public void Dispose()
     {
         Environment.SetEnvironmentVariable(_tokenVariable, null);
-        if (Directory.Exists(_directory)) Directory.Delete(_directory, recursive: true);
+        TestDirectory.Delete(_directory);
     }
 
     private ClusterCatalog CreateCatalog(DedicatedServerGoalState goal, bool observeOnly = false,

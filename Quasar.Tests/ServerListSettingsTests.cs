@@ -135,5 +135,5 @@ public sealed class ServerListSettingsTests : IDisposable
         Assert.DoesNotContain("private-admin", JsonSerializer.Serialize(drafts));
     }
 
-    public void Dispose() { if (Directory.Exists(_root)) Directory.Delete(_root, true); }
+    public void Dispose() { TestDirectory.Delete(_root); }
 }

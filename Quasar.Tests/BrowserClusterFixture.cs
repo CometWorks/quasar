@@ -28,6 +28,6 @@ internal sealed class BrowserClusterFixture : IDisposable
     public void Dispose()
     {
         Catalog.Dispose();
-        Directory.Delete(_root, recursive: true);
+        TestDirectory.Delete(_root);
     }
 }

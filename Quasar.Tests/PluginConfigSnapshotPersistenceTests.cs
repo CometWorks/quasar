@@ -102,6 +102,6 @@ public sealed class PluginConfigSnapshotPersistenceTests : IDisposable
     public void Dispose()
     {
         _metrics.Dispose();
-        if (Directory.Exists(_directory)) Directory.Delete(_directory, true);
+        TestDirectory.Delete(_directory);
     }
 }

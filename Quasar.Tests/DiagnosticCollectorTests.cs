@@ -428,5 +428,5 @@ public sealed class DiagnosticCollectorTests : IDisposable
         DiagnosticCollector.ExpectExit(Path.Combine(root, "missing"));
         DiagnosticCollector.Exited(Path.Combine(root, "missing"), 3, false);
     }
-    public void Dispose() { rsa.Dispose(); if (Directory.Exists(root)) Directory.Delete(root, true); }
+    public void Dispose() { rsa.Dispose(); TestDirectory.Delete(root); }
 }

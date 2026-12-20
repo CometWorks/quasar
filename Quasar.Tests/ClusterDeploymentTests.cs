@@ -21,6 +21,9 @@ public sealed class ClusterDeploymentTests : IDisposable
     private readonly string root = Path.Combine(Path.GetTempPath(), "cluster-activation-" + Guid.NewGuid());
     private readonly string credential = "ACTIVATION_TEST_" + Guid.NewGuid().ToString("N");
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    // The default lease lives in MagnetarPaths' Quasar folder, which other test classes point at their own
+    // temp roots while they run. Backups of this class keep their lease in this class's root instead.
+    private string Lease => Path.Combine(root, "cluster-backup.lock");
 
     [Fact]
     public async Task QueuedContentPersistsExactVersionsAndBlocksActivationWithoutChangingShutdownProof()
@@ -288,7 +291,7 @@ public sealed class ClusterDeploymentTests : IDisposable
         await File.WriteAllTextAsync(Path.Combine(directory, "backup.json"), JsonSerializer.Serialize(backup, Json));
         var cleanup = new SnapshotCleanupHandler();
         var service = new ClusterBackupService(catalog, new ClusterHostClient(new HttpClient(cleanup)),
-            new ClusterOperationStore(Path.Combine(root, "backup-operations")), null!, new WebServiceOptions { BackupDirectory = backupRoot }, null!, null!);
+            new ClusterOperationStore(Path.Combine(root, "backup-operations")), null!, new WebServiceOptions { BackupDirectory = backupRoot }, null!, null!) { BackupLeasePath = Lease };
         // One torn manifest must not hide the cluster's other backups from listing, scheduling and retention.
         string torn = Path.Combine(Path.GetDirectoryName(directory)!, Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(torn);
@@ -390,7 +393,7 @@ public sealed class ClusterDeploymentTests : IDisposable
             null!,
             gateway,
             restarts: schedule
-        );
+        ) { BackupLeasePath = Lease };
         await using var provider = services.AddSingleton(backups).BuildServiceProvider();
         var target = new RestartTargets(provider).Resolve("demo");
         var id = Guid.NewGuid();
@@ -451,7 +454,7 @@ public sealed class ClusterDeploymentTests : IDisposable
             new WebServiceOptions { BackupDirectory = Path.Combine(root, "backups") },
             null!,
             new ClusterGatewayClient(new HttpClient(new OnlineGatewayHandler(handler)))
-        );
+        ) { BackupLeasePath = Lease };
         await using var provider = new ServiceCollection()
             .AddLogging()
             .AddSingleton<IHostApplicationLifetime, StopLifetime>()
@@ -481,7 +484,7 @@ public sealed class ClusterDeploymentTests : IDisposable
         var backups = new ClusterBackupService(catalog, new ClusterHostClient(new HttpClient(handler)),
             new ClusterOperationStore(Path.Combine(root, "online-operations")), null!,
             new WebServiceOptions { BackupDirectory = Path.Combine(root, "online-backups") }, null!,
-            new ClusterGatewayClient(new HttpClient(gatewayHandler)));
+            new ClusterGatewayClient(new HttpClient(gatewayHandler))) { BackupLeasePath = Lease };
         var settings = new QuasarBackupSettings { Server = new() { Enabled = true }, OnlineClusterMiBPerSecond = 8 };
 
         await backups.CaptureDueAsync(settings, default);
@@ -517,7 +520,7 @@ public sealed class ClusterDeploymentTests : IDisposable
         var backups = new ClusterBackupService(catalog, new ClusterHostClient(new HttpClient(handler)),
             new ClusterOperationStore(Path.Combine(root, "after-update-operations")), null!,
             new WebServiceOptions { BackupDirectory = backupRoot }, null!,
-            new ClusterGatewayClient(new HttpClient(gatewayHandler)));
+            new ClusterGatewayClient(new HttpClient(gatewayHandler))) { BackupLeasePath = Lease };
         var settings = new QuasarBackupSettings { Server = new() { Enabled = true, Frequency = BackupFrequency.Hourly }, OnlineClusterMiBPerSecond = 8 };
         string manifest = Path.Combine(ClusterBackupService.Root(backupRoot, "demo"), Guid.NewGuid().ToString("N"), "backup.json");
         void UpdateBackup(DateTimeOffset at)
@@ -650,7 +653,7 @@ public sealed class ClusterDeploymentTests : IDisposable
         var backups = new ClusterBackupService(catalog, new ClusterHostClient(new HttpClient(handler)),
             new ClusterOperationStore(Path.Combine(root, "kept-copy-operations")), null!,
             new WebServiceOptions { BackupDirectory = Path.Combine(root, "kept-copy-backups") }, null!,
-            new ClusterGatewayClient(new HttpClient(new OnlineGatewayHandler(handler))));
+            new ClusterGatewayClient(new HttpClient(new OnlineGatewayHandler(handler)))) { BackupLeasePath = Lease };
         var result = await backups.CaptureAsync("demo", new ClusterBackupRequest(Guid.NewGuid(), AllowCrashConsistent: true, Online: true),
             "kept", "test", 1024, default);
         Assert.Equal(ClusterOperationState.Succeeded, result.State);
@@ -730,7 +733,7 @@ public sealed class ClusterDeploymentTests : IDisposable
         var backups = new ClusterBackupService(catalog, new ClusterHostClient(new HttpClient(handler)),
             new ClusterOperationStore(Path.Combine(root, "old-gateway-operations")), null!,
             new WebServiceOptions { BackupDirectory = Path.Combine(root, "old-gateway-backups") }, null!,
-            new ClusterGatewayClient(new HttpClient(gatewayHandler)));
+            new ClusterGatewayClient(new HttpClient(gatewayHandler))) { BackupLeasePath = Lease };
         var request = new ClusterBackupRequest(Guid.NewGuid(), AllowCrashConsistent: true, Online: true);
         await Assert.ThrowsAsync<InvalidOperationException>(() => backups.CaptureAsync("demo", request, "old", "test", 1024, default));
         await Assert.ThrowsAsync<InvalidOperationException>(() => backups.CaptureAsync("demo",
@@ -753,7 +756,7 @@ public sealed class ClusterDeploymentTests : IDisposable
         string backupRoot = Path.Combine(root, "purpose-backups");
         var backups = new ClusterBackupService(catalog, new ClusterHostClient(new HttpClient(handler)),
             new ClusterOperationStore(Path.Combine(root, "purpose-operations")), null!,
-            new WebServiceOptions { BackupDirectory = backupRoot }, null!, null!);
+            new WebServiceOptions { BackupDirectory = backupRoot }, null!, null!) { BackupLeasePath = Lease };
         string Hash(string text) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)));
         var start = DateTimeOffset.UtcNow.AddDays(-1);
         Guid Write(int hour, string? purpose, bool automatic = false)
@@ -797,7 +800,7 @@ public sealed class ClusterDeploymentTests : IDisposable
         await Service(catalog, handler).ActivateAsync("demo", Request(), "initial", "test", default);
         string backupRoot = Path.Combine(root, "sparse-backups-" + sparse + incremental);
         var backups = new ClusterBackupService(catalog, new ClusterHostClient(new HttpClient(handler)),
-            new ClusterOperationStore(Path.Combine(root, "sparse-operations-" + sparse + incremental)), null!, new WebServiceOptions { BackupDirectory = backupRoot }, null!, null!);
+            new ClusterOperationStore(Path.Combine(root, "sparse-operations-" + sparse + incremental)), null!, new WebServiceOptions { BackupDirectory = backupRoot }, null!, null!) { BackupLeasePath = Lease };
 
         async Task<ClusterBackup> Backup()
         {
@@ -858,7 +861,7 @@ public sealed class ClusterDeploymentTests : IDisposable
         var settings = new QuasarBackupSettings { Server = new() { Enabled = true, Frequency = BackupFrequency.Hourly, RetentionCount = 5 } };
         string backupRoot = Path.Combine(root, "store-backups");
         var backups = new ClusterBackupService(catalog, new ClusterHostClient(new HttpClient(handler)),
-            new ClusterOperationStore(Path.Combine(root, "store-operations")), null!, new WebServiceOptions { BackupDirectory = backupRoot }, null!, null!);
+            new ClusterOperationStore(Path.Combine(root, "store-operations")), null!, new WebServiceOptions { BackupDirectory = backupRoot }, null!, null!) { BackupLeasePath = Lease };
         string clusterRoot = ClusterBackupService.Root(backupRoot, "demo");
         string[] Objects() => Directory.Exists(Path.Combine(clusterRoot, ClusterBackupStore.Objects))
             ? Directory.GetFiles(Path.Combine(clusterRoot, ClusterBackupStore.Objects), "*", SearchOption.AllDirectories) : [];
@@ -930,7 +933,7 @@ public sealed class ClusterDeploymentTests : IDisposable
         var cluster = catalog.GetCluster("demo")!;
         string backupRoot = Path.Combine(root, "retention-backups");
         var backups = new ClusterBackupService(catalog, null!, new ClusterOperationStore(Path.Combine(root, "retention-operations")),
-            null!, new WebServiceOptions { BackupDirectory = backupRoot }, null!, null!);
+            null!, new WebServiceOptions { BackupDirectory = backupRoot }, null!, null!) { BackupLeasePath = Lease };
         string Hash(string text) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)));
         var start = DateTimeOffset.UtcNow.AddDays(-1);
         Guid Write(int hour, bool quiescent, bool automatic = true)
@@ -1154,7 +1157,7 @@ public sealed class ClusterDeploymentTests : IDisposable
             NullLogger<ClusterUpdateService>.Instance,
             // SE-783: it has no world to back up, so a capture would hold the update back
             new ClusterBackupService(catalog, client, operations, null!,
-                new WebServiceOptions { BackupDirectory = Path.Combine(root, "never-ran-backups") }, null!, null!)
+                new WebServiceOptions { BackupDirectory = Path.Combine(root, "never-ran-backups") }, null!, null!) { BackupLeasePath = Lease }
         );
         handler.Revision = "candidate";
 
@@ -1233,7 +1236,7 @@ public sealed class ClusterDeploymentTests : IDisposable
             new WebServiceOptions { BackupDirectory = Path.Combine(root, "queue-backups") },
             null!,
             null!
-        );
+        ) { BackupLeasePath = Lease };
         using var updates = new ClusterUpdateService(
             catalog,
             deployment,
@@ -1310,7 +1313,7 @@ public sealed class ClusterDeploymentTests : IDisposable
         using var updates = new ClusterUpdateService(catalog, deployment, gateway, client, operations,
             NullLogger<ClusterUpdateService>.Instance,
             new ClusterBackupService(catalog, client, operations, null!,
-                new WebServiceOptions { BackupDirectory = Path.Combine(root, "scheduled-backups") }, null!, null!));
+                new WebServiceOptions { BackupDirectory = Path.Combine(root, "scheduled-backups") }, null!, null!) { BackupLeasePath = Lease });
         var commands = new ClusterCommandService(catalog, operations, gateway, client);
         using var fixture = await ClusterDependencyTests.Fixture.CreateAsync();
         var installed = await fixture.Packages.Service.GetInstalledAsync(fixture.Packages.Request, default);
@@ -1490,7 +1493,7 @@ public sealed class ClusterDeploymentTests : IDisposable
                 new WebServiceOptions { BackupDirectory = Path.Combine(root, "migration-backups") },
                 null!,
                 null!
-            )
+            ) { BackupLeasePath = Lease }
         );
         handler.Revision = revision;
         // SE-2868: a mod or settings change is a routine deploy; the operator decides on the backup.
@@ -1582,7 +1585,7 @@ public sealed class ClusterDeploymentTests : IDisposable
             },
             null!,
             null!
-        );
+        ) { BackupLeasePath = Lease };
         var update = new ClusterUpdateService(
             catalog,
             deployment,
@@ -1705,7 +1708,7 @@ public sealed class ClusterDeploymentTests : IDisposable
             new ClusterGatewayClient(new HttpClient(new FailingGatewayHandler())), client, operations,
             NullLogger<ClusterUpdateService>.Instance,
             new ClusterBackupService(catalog, client, operations, null!,
-                new WebServiceOptions { BackupDirectory = Path.Combine(root, "inventory-backups") }, null!, null!));
+                new WebServiceOptions { BackupDirectory = Path.Combine(root, "inventory-backups") }, null!, null!) { BackupLeasePath = Lease });
         var id = Guid.NewGuid();
         await update.BeginAsync("demo", new(id, candidate), "begin", "test", default);
         for (int i = 0; i < 3; i++) await update.AdvanceAllAsync(default);
@@ -1876,7 +1879,7 @@ public sealed class ClusterDeploymentTests : IDisposable
         handler.StartGeneration = catalog.GetCluster("demo")!.Gateway!.StartGeneration!.Value;
         handler.Recovery = true;
         var backups = new ClusterBackupService(catalog, client, operations, null!,
-            new WebServiceOptions { BackupDirectory = Path.Combine(root, "dirty-update-backups") }, null!, null!);
+            new WebServiceOptions { BackupDirectory = Path.Combine(root, "dirty-update-backups") }, null!, null!) { BackupLeasePath = Lease };
         var gateway = new DirtyGatewayHandler(["partition:836", "node:local-node-0"]);
         var update = new ClusterUpdateService(catalog, new ClusterDeploymentService(catalog, client, operations),
             new ClusterGatewayClient(new HttpClient(gateway)), client, operations, NullLogger<ClusterUpdateService>.Instance, backups);
@@ -1976,7 +1979,7 @@ public sealed class ClusterDeploymentTests : IDisposable
         await new ClusterDeploymentService(catalog, client, operations).ActivateAsync("demo", Request(), "initial", "test", default);
         await catalog.SetGoalStateAsync("demo", DedicatedServerGoalState.On);
         var backups = new ClusterBackupService(catalog, client, operations, null!,
-            new WebServiceOptions { BackupDirectory = Path.Combine(root, "update-backups") }, null!, null!);
+            new WebServiceOptions { BackupDirectory = Path.Combine(root, "update-backups") }, null!, null!) { BackupLeasePath = Lease };
         var update = new ClusterUpdateService(catalog, new ClusterDeploymentService(catalog, client, operations),
             new ClusterGatewayClient(new HttpClient(new GatewayHandler())), client, operations, NullLogger<ClusterUpdateService>.Instance, backups);
         handler.Revision = "candidate";
@@ -2105,7 +2108,7 @@ public sealed class ClusterDeploymentTests : IDisposable
             new WebServiceOptions { BackupDirectory = Path.Combine(root, "revert-backups") },
             null!,
             null!
-        );
+        ) { BackupLeasePath = Lease };
         var gateway = new GatewayHandler();
         var update = new ClusterUpdateService(
             catalog,
@@ -2266,7 +2269,7 @@ public sealed class ClusterDeploymentTests : IDisposable
             new WebServiceOptions { BackupDirectory = Path.Combine(root, "half-backups") },
             null!,
             null!
-        );
+        ) { BackupLeasePath = Lease };
         var gateway = new GatewayHandler();
         var update = new ClusterUpdateService(
             catalog,
@@ -2410,7 +2413,7 @@ public sealed class ClusterDeploymentTests : IDisposable
         var update = new ClusterUpdateService(catalog, new ClusterDeploymentService(catalog, client, operations),
             new ClusterGatewayClient(new HttpClient(gateway)), client, operations, NullLogger<ClusterUpdateService>.Instance,
             new ClusterBackupService(catalog, client, operations, null!,
-                new WebServiceOptions { BackupDirectory = Path.Combine(root, "skipped-backups") }, null!, null!));
+                new WebServiceOptions { BackupDirectory = Path.Combine(root, "skipped-backups") }, null!, null!) { BackupLeasePath = Lease });
         handler.Revision = "candidate";
         var candidate = new ClusterDeploymentRequest("revision", "candidate", Request().Hosts.Select(h => h with {
             Activation = h.Activation with { ExpectedBundleManifestSha256 = h.Activation.BundleManifestSha256,
@@ -2882,6 +2885,6 @@ public sealed class ClusterDeploymentTests : IDisposable
     public void Dispose()
     {
         Environment.SetEnvironmentVariable(credential, null);
-        if (Directory.Exists(root)) Directory.Delete(root, true);
+        TestDirectory.Delete(root);
     }
 }

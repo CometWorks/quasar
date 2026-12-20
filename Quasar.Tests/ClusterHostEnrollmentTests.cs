@@ -27,7 +27,7 @@ public sealed class ClusterHostEnrollmentTests : IDisposable
         credentials = new(new EphemeralDataProtectionProvider(), Path.Combine(root, "credentials.json"));
         hosts = new(credentials, Path.Combine(root, "hosts"));
     }
-    public void Dispose() => Directory.Delete(root, true);
+    public void Dispose() => TestDirectory.Delete(root);
 
     private ClusterLocalHost LocalHost(string binary, string installRoot, ClusterHostCatalog? catalog = null,
         ClusterCredentialStore? store = null, bool preserve = true, ClusterHostTunnels? tunnels = null,

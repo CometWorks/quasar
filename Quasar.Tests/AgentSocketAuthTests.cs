@@ -53,7 +53,7 @@ public sealed class AgentSocketAuthTests : IDisposable
     public void Dispose()
     {
         _clusters.Dispose();
-        Directory.Delete(_root, true);
+        TestDirectory.Delete(_root);
     }
 
     private static AgentHello Standalone(string name, string agentId = "agent-a") =>

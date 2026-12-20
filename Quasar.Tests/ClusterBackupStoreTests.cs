@@ -11,7 +11,7 @@ public sealed class ClusterBackupStoreTests : IDisposable
     private readonly string root = Path.Combine(Path.GetTempPath(), "quasar-backup-store-" + Guid.NewGuid().ToString("N"));
 
     public ClusterBackupStoreTests() => Directory.CreateDirectory(root);
-    public void Dispose() { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    public void Dispose() { TestDirectory.Delete(root); }
 
     // A tar as the Host writes one: pax entries with the time of writing, the manifest last.
     internal static byte[] Tar(params (string Name, byte[] Data)[] files)

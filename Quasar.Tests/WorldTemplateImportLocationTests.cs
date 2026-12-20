@@ -6,7 +6,7 @@ namespace Quasar.Tests;
 public sealed class WorldTemplateImportLocationTests : IDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), "world-template-sources-" + Guid.NewGuid().ToString("N"));
-    public void Dispose() { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    public void Dispose() { TestDirectory.Delete(root); }
 
     [Fact]
     public void SameWorldInTwoDedicatedServerInstallsIsListedOnceFromTheFirstInstallRoot()
