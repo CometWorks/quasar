@@ -790,7 +790,7 @@ internal sealed class DeploymentSnapshots(
             );
         const int readOnlyCloseOnExec = 0x80000;
         var handle = new Microsoft.Win32.SafeHandles.SafeFileHandle(
-            OpenFile(path, readOnlyCloseOnExec),
+            Open(path, readOnlyCloseOnExec),
             ownsHandle: true
         );
         if (handle.IsInvalid)
@@ -805,9 +805,6 @@ internal sealed class DeploymentSnapshots(
         }
         return new FileStream(handle, FileAccess.Read);
     }
-
-    [System.Runtime.InteropServices.DllImport("libc", EntryPoint = "open", SetLastError = true)]
-    private static extern IntPtr OpenFile(string path, int flags);
 
     /// <summary>SE-2651: the archive's larger files in archive order, SHA-256 and size each, for a receiver that
     /// then asks only for the ones it lacks (<see cref="Quasar.ClusterDeployment.SparseArchive"/>).</summary>
