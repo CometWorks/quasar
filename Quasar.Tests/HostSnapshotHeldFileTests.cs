@@ -130,8 +130,11 @@ public sealed class HostSnapshotHeldFileTests : IDisposable
 
     // The online walk skips what retention deleted after it listed the runtime; it knows those by this exception.
     [Fact]
-    public void AFileThatVanishedStillReadsAsNotFound() =>
+    public void AFileThatVanishedStillReadsAsNotFound()
+    {
+        Directory.CreateDirectory(_root);
         Assert.Throws<FileNotFoundException>(() =>
             HostApp.DeploymentSnapshots.OpenHeld(Path.Combine(_root, "gone"))
         );
+    }
 }
