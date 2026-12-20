@@ -292,6 +292,7 @@ Quasar's shared catalog is MagnetarHub. To make a plugin selectable for everyone
 - **"Fix the invalid JSON values before applying."** A raw JSON field in the config editor does not parse.
 - **"Could not reach the server: ..."** The agent connection changed or dropped while applying; reopen the page and try again.
 - **Plugin settings changed in the editor have no effect.** Quasar reports success once it delivers the values. If the plugin rejects them, the agent writes "Failed applying plugin config to '...'" to the server's console output.
+- **Cluster staging fails with "Plugin configs fail the nodes' canonical config check".** A plugin computes a config default or schema differently on a node than in Quasar, often from the node's environment. The lines below the message name the nodes, the config type and the differing fields. The plugin needs a fix; see [Clusters](Clusters.md#plugin-settings).
 - **A dev folder plugin builds on a server but cluster staging fails.** Commit or remove local changes in the dev folder's repository and add a `RepoId` to its manifest.
 
 Agent/control traffic additionally requires explicit socket peer and Host restrictions and rejects any Origin header. Cluster node tokens bind Host, cluster, slot and node. Follow the [DIS-0042 save, Host update and cluster re-pin instructions](https://github.com/CometWorks/quasar/blob/main/Docs/SecurityUpgradeDIS0042.md) when upgrading older agents.
