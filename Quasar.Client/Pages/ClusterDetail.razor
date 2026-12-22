@@ -124,7 +124,7 @@ else
             <section id="cluster-units" aria-label="Cluster units" hidden="@(_view != "units")">
                 @if (_visited.Contains("units"))
                 {
-                    <ClusterUnitsPanel UniqueName="@Cluster.UniqueName" CanManage="@Cluster.CanManage" CanMaintain="@Cluster.CanMaintain" Counts="@_runtime?.Status?.Counts.Units" Unit="@_unit" @key="Cluster.UniqueName" />
+                    <ClusterUnitsPanel UniqueName="@Cluster.UniqueName" CanManage="@Cluster.CanManage" CanMaintain="@Cluster.CanMaintain" Counts="@_unitCounts" Unit="@_unit" @key="Cluster.UniqueName" />
                 }
             </section>
         }
@@ -187,8 +187,15 @@ else
     private readonly HashSet<string> _visited = ["overview"];
     private bool CanSelectView(string view) => view is "overview" or "regions" or "configuration" or "settings"
         || _gatewayAvailable == true && (view != "units" || SupportsUnits);
-    // units=v1 Gateways list units; the view stays hidden for older ones.
-    private bool SupportsUnits => _runtime?.Capabilities?.Features?.GetValueOrDefault("units") == "v1";
+    // units=v1 Gateways list units; the view stays hidden for older ones. The last answer of a Gateway is kept: a missed
+    // poll (Gateway restart, timeout) must not unmount the Units panel, which would drop its filters and selection.
+    private bool SupportsUnits { get; set; }
+    private CometWorks.ClusterGateway.AdminContract.V1.UnitCounts? _unitCounts;
+    private void RememberUnits(ClusterRuntime runtime)
+    {
+        if (runtime.Capabilities is { } capabilities) SupportsUnits = capabilities.Features?.GetValueOrDefault("units") == "v1";
+        if (runtime.Status is { } status) _unitCounts = status.Counts.Units;
+    }
     // A player's carrier unit links here as ?unit=ID#cluster-units.
     private long? _unit;
     private void SelectView(string view)
@@ -252,7 +259,7 @@ else
         if (_loadedName == UniqueName) return;
         await StopPollingAsync();
         _loadedName = UniqueName;
-        Cluster = null; _runtime = null; _error = null; _runtimeError = null;
+        Cluster = null; _runtime = null; _error = null; _runtimeError = null; SupportsUnits = false; _unitCounts = null;
         _gatewayAvailable = null; _visited.Clear(); ReadView();
         _selection = new();
         await RefreshAsync();
@@ -281,7 +288,7 @@ else
         try
         {
             var runtime = await Sdk.ReadClusterAsync<ClusterRuntime>("cluster.runtime", name, selection.Token);
-            if (Current()) { _runtime = runtime; _runtimeError = null; GatewayAvailabilityChanged(runtime.Capabilities is not null); }
+            if (Current()) { _runtime = runtime; _runtimeError = null; RememberUnits(runtime); GatewayAvailabilityChanged(runtime.Capabilities is not null); }
         }
         catch (OperationCanceledException) when (selection.IsCancellationRequested) { }
         catch (JSException error)

@@ -233,4 +233,42 @@ public sealed class ClusterDetailPageTests
         }
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
+
+    [Fact]
+    public async Task UnitsPanelSurvivesAMissedPollAndLeavesOnlyWhenTheGatewaySaysSo()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "cluster-units-sticky-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var handler = new Gateway { Available = true, Features = { ["units"] = "v1" } };
+            using var http = new HttpClient(handler);
+            var (context, _, navigation) = await SetupAsync(root, http);
+            await using var __ = context;
+            context.ComponentFactories.AddStub<ClusterUnitsPanel>();
+            navigation.NavigateTo("/clusters/test#cluster-units");
+            var page = context.Render<ClusterDetail>(p => p.Add(c => c.UniqueName, "test"));
+            page.WaitForAssertion(() => Assert.Equal("Units", page.Find("nav button[aria-pressed=true]").TextContent));
+            var mounted = page.FindComponent<Bunit.TestDoubles.Stub<ClusterUnitsPanel>>().Instance;
+            Task PollAsync() => page.InvokeAsync(() => page.FindComponent<AdminStub>().Instance.Changed.InvokeAsync());
+
+            // A Gateway that does not answer one poll keeps the panel mounted, so its filters and selection stay.
+            handler.Available = false;
+            await PollAsync();
+            page.WaitForAssertion(() => Assert.NotEqual("Units", page.Find("nav button[aria-pressed=true]").TextContent));
+            Assert.Same(mounted, page.FindComponent<Bunit.TestDoubles.Stub<ClusterUnitsPanel>>().Instance);
+            Assert.Contains(page.FindAll("nav button"), b => b.TextContent == "Units");
+
+            handler.Available = true;
+            await PollAsync();
+            page.WaitForAssertion(() => Assert.Equal("Units", page.Find("nav button[aria-pressed=true]").TextContent));
+            Assert.Same(mounted, page.FindComponent<Bunit.TestDoubles.Stub<ClusterUnitsPanel>>().Instance);
+
+            // A cluster rolled back to a package without units answers the poll without the feature: the view goes.
+            handler.Features.Remove("units");
+            await PollAsync();
+            page.WaitForAssertion(() => Assert.Empty(page.FindAll("#cluster-units")));
+            Assert.DoesNotContain(page.FindAll("nav button"), b => b.TextContent == "Units");
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
 }
