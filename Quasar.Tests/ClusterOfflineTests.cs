@@ -449,6 +449,9 @@ internal sealed class OfflineGatewayFixture : HttpMessageHandler
     internal int CacheEpoch = 4;
     internal string? MutationError;
     internal string? QueryError;
+    /// <summary>Further online units 2001.. of node-3, for a list as long as a live world's.</summary>
+    internal int ExtraUnits;
+    internal string? UnitAtError;
     internal Func<Request, Task>? Delay;
     internal string[] SavedOperations => Directory.GetFiles(Path.Combine(_root, "operations"), "*.json");
     internal Request[] Requests { get { lock (_requests) return _requests.ToArray(); } }
@@ -508,6 +511,9 @@ internal sealed class OfflineGatewayFixture : HttpMessageHandler
     }
 
     // units=v1: an online unit with a player, a flip, a parked unit and the lobby unit.
+    private UnitSummary[] AllUnits => [.. Units, .. Enumerable.Range(1, ExtraUnits).Select(i => new UnitSummary(2000 + i, UnitState.Online, "node-3", 1,
+        null, null, new(i * 1000, 0, 0, 25), 100 + i, 0, false, false, [], new(i, DateTimeOffset.UtcNow.AddMinutes(-2), "node-3", 1, 1, false), null, false))];
+
     internal static UnitSummary[] Units =>
     [
         new(1001, UnitState.Online, "node-1", 3, null, null, new(1500, -20, 300, 45), 850, 12.5, false, true, [76561198000000001],
@@ -524,15 +530,17 @@ internal sealed class OfflineGatewayFixture : HttpMessageHandler
     {
         object? data = tail switch
         {
-            "" => Units.Where(u => (!query.TryGetValue("node", out var node) || u.Owner == node || u.GrantTarget == node)
+            "" => AllUnits.Where(u => (!query.TryGetValue("node", out var node) || u.Owner == node || u.GrantTarget == node)
                 && (!query.TryGetValue("state", out var state) || u.State.ToString() == state)).ToArray(),
             "at" => new UnitAtPosition(true, 1001, UnitState.Online, "node-1", -20, 45),
-            _ => Units.FirstOrDefault(u => u.Unit.ToString(System.Globalization.CultureInfo.InvariantCulture) == tail) is { } unit
+            _ => AllUnits.FirstOrDefault(u => u.Unit.ToString(System.Globalization.CultureInfo.InvariantCulture) == tail) is { } unit
                 ? new UnitDetails(unit, unit.Unit == 1002 ? "node-3" : null, unit.Epoch + 1, false, unit.Unit == 1002 ? 2 : 0, 0, 1,
                     unit.Owner is null ? null : 1.5, new string('a', 64), 4096, unit.State == UnitState.Offline)
                 : null,
         };
-        var response = data is null
+        var response = tail == "at" && UnitAtError is not null
+            ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) { Content = JsonContent.Create(new AdminErrorEnvelope(1, DateTimeOffset.UtcNow, new(UnitAtError, "The point lookup failed.")), options: Json) }
+            : data is null
             ? new HttpResponseMessage(HttpStatusCode.NotFound) { Content = JsonContent.Create(new AdminErrorEnvelope(1, DateTimeOffset.UtcNow, new("unit_not_found", $"Unit {tail} has no owner row.")), options: Json) }
             : new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new AdminEnvelope<object>(1, DateTimeOffset.UtcNow, data), options: Json) };
         response.Headers.Add("X-Cluster-Gateway-Protocol", "1"); return response;

@@ -90,11 +90,13 @@ Pin it here once the branch is merged.
 ## Units contract 0.21.0
 
 The version follows the cluster package, which used 0.19.0 and 0.20.0 for changes Quasar does not mirror.
-`UnitContract.cs` matches `ClusterRegistry.AdminContract/UnitContract.cs` of the cluster branch `SE-2945-unit-contracts`
-at `c78417892adc409c4421e3fa5f6a369895fab77c` (SE-2945) byte for byte, SHA-256
+`UnitContract.cs` matches `ClusterRegistry.AdminContract/UnitContract.cs` of the cluster branch `SE-2946-delete-partitions`
+at `CometWorks/cluster@a945fe5d0e02961e952369325335e2921b3163b1` (the units-only release) byte for byte, SHA-256
 `c8bb2d7d9a823df0e0ef5372aaec4bfdb279726378482a2b47199ace7c98d471`. It defines `UnitState`, `UnitSummary`,
 `UnitDetails`, `UnitAtPosition` and `UnitCounts`. `AdminContract.cs` adds `GET /admin/v1/units`,
 `GET /admin/v1/units/at` and `GET /admin/v1/units/{unit}`, the trailing `ClientSummary.Character` and
 `ClientSummary.CarrierUnit`, `ClusterCounts.Units` and `OperatorNode.Units`. `LobbyContract.cs` adds `LobbyAnchor.Unit`. Quasar discovers
 support through `units=v1` and `lobbyUnit=v1`; older Gateways leave the new fields null or 0.
-Pin it here once the branch is merged.
+`AdminContract.cs` and `LobbyContract.cs` are not copies of that commit: they keep Quasar's own layout and the fields of
+older Gateways, and differ from it in comments and formatting. The wire shapes of the unit and lobby DTOs are the same.
+Move the pin to the merge commit once the branch is merged.

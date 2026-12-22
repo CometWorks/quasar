@@ -25,7 +25,7 @@
         }
         <p>World position (m) · @station.Position.X, @station.Position.Y, @station.Position.Z</p>
         @if (station.Dedicated) { <p>@(station.Unit > 0 ? "Dedicated lobby unit" : "Dedicated lobby partition")</p> }
-        else if (CanCreatePartition) { <p>This station shares an ordinary partition. Set the lobby again to move it into a dedicated lobby partition.</p> }
+        else if (CanCreatePartition) { <p>@(Units ? "This station is not in a dedicated lobby unit. Set the lobby again to move it into one." : "This station shares an ordinary partition. Set the lobby again to move it into a dedicated lobby partition.")</p> }
         @if (_status.Spawn is { } spawn)
         {
             <p data-lobby-spawn>Guest spawn · @(spawn.Block is { } chosen ? $"{BlockLabel(chosen)} · {SelectionText(spawn)}" : "No working respawn block")</p>
@@ -51,7 +51,7 @@
     {
         <fieldset class="quasar-stack" disabled="@(_busy || _status.PendingOperation != null || _operation?.State == "Running")">
             <legend>@(_status.Anchor == null ? "Configure lobby" : "Change lobby station")</legend>
-            <p>The cluster creates a new lobby partition for the station and moves it there.</p>
+            <p>@(Units ? "The cluster moves the station to the site, where it becomes the dedicated lobby unit." : "The cluster creates a new lobby partition for the station and moves it there.")</p>
             <label class="quasar-field">Station source
                 <select @bind="_source" @bind:after="SourceChanged">
                     <option value="grid">Existing grid</option>
@@ -87,11 +87,16 @@
             }
             else
             {
-                <p>Choose a position inside the world, more than 101 km from other partitions.</p>
+                <p>@(Units ? "Choose a position inside the world, more than 101 km from other units." : "Choose a position inside the world, more than 101 km from other partitions.")</p>
                 @PositionField
             }
-            <button class="quasar-button" type="button" disabled="@(!ValidInput)" @onclick="ApplyAsync">Create lobby partition</button>
+            <button class="quasar-button" type="button" disabled="@(!ValidInput)" @onclick="ApplyAsync">@(Units ? "Set lobby station" : "Create lobby partition")</button>
         </fieldset>
+    }
+    else if (_canEdit && _status != null && Units)
+    {
+        @* The older forms name a partition, which a units cluster does not have. *@
+        <p class="quasar-notice quasar-notice-warning" role="status" data-lobby-units-unsupported>This Gateway lists units but does not offer the lobby form without a partition (lobbyPartition=v1), so the lobby station cannot be set from here. Update the cluster package.</p>
     }
     else if (_canEdit && _status != null)
     {
@@ -140,6 +145,8 @@
     [Parameter] public bool CanManage { get; set; }
     [Parameter] public bool CanMove { get; set; }
     [Parameter] public bool CanCreatePartition { get; set; }
+    /// <summary>The Gateway has units=v1: the cluster has no partitions, and the form does not mention or ask for one.</summary>
+    [Parameter] public bool Units { get; set; }
     private InputFile? _fileInput;
     [Parameter] public Admin.PartitionSummary[] Partitions { get; set; } = [];
     [Parameter] public bool GatewayManage { get; set; }

@@ -128,6 +128,8 @@ Open **Cluster → Partitions → Lobby**, or **Cluster → Units → Lobby** on
 4. Leave **Choose a site automatically** on to let the cluster pick a clear site more than 101 km from every partition. The panel shows the site it would currently use. To choose the site yourself, clear the box and paste a GPS marker copied in game (for example `GPS:Lobby:20000000:0:-100:#FF75C9F1:`), or type X, Y and Z in metres separated by commas or spaces. The panel shows the coordinates it read.
 5. Select **Create lobby partition**.
 
+On a Gateway with `units=v1` the same form speaks of the lobby unit instead: the site is more than 101 km from other units and the button reads **Set lobby station**. No form asks for a partition there. A units Gateway without `lobbyPartition=v1` shows a notice instead of the form, because the older forms need a partition.
+
 Before moving an existing grid, detach other grids, unlock landing gear, empty seats and move characters at least 250 m away. The station keeps its grid ID and blocks. If a station was adopted in place before this change, the panel says it shares an ordinary partition. Set the lobby again to move it into a dedicated partition.
 
 The CLI equivalent is `Quasar cluster lobby-set NAME --grid REVISION GRID [POSITION] --idempotency-key KEY`. POSITION is a quoted GPS marker, such as `"GPS:Lobby:20000000:0:-100:#FF75C9F1:"`, or X Y Z in metres. Leave it out for an automatic site. `Quasar cluster lobby-site NAME` previews the automatic site.
@@ -167,7 +169,7 @@ The view shows the lobby panel first, then the unit counts from the status poll:
 | Last save | Age of the newest save, the entities it holds and **parked** for the save of a parked unit. Hover for the time. |
 | Pin | The node the unit is pinned or summoned to. |
 
-**Node** and **State** filter the list; the Gateway applies them. **Find unit** takes a GPS marker or X Y Z in meters and names the unit whose sphere holds that point, or the nearest one and its distance. **Inspect** opens the unit's details: previous owner, next epoch, probing, pending decisions, unload request, respawn points, how old the place report is, the save stamp, node, size and SHA-256, and whether offline profiles were saved with it. Reading units never loads or wakes them. Viewers can read the view.
+**Node** and **State** filter the list; the Gateway applies them. The table shows 50 units a page (25 to 250 with **Rows per page**). The filter text above it narrows the rows already read to those whose unit ID, owner, grant target, pin or a rider's Steam ID contains it. Opening a unit turns to its page. The rows are read on opening the view, on **Refresh units** and on a filter change, not on the 5 second status poll, which updates only the counts. **Find unit** takes a GPS marker or X Y Z in meters and names the unit whose sphere holds that point, or the nearest one and its distance. **Inspect** opens the unit's details: previous owner, next epoch, probing, pending decisions, unload request, respawn points, how old the place report is, the save stamp, node, size and SHA-256, and whether offline profiles were saved with it. Reading units never loads or wakes them. Viewers can read the view.
 
 On the [Players page](Monitoring.md#players), an online cluster player's server cell adds the unit the character rides as a link to that unit's details, or **on foot**. This needs a Gateway that tracks character units; others show nothing there.
 
@@ -673,6 +675,7 @@ collisions, limits and the required Magnetar version.
 - `Docs/ClusterOfflineCompensation.md`
 - `Quasar.Client/Clusters/ClusterPartitionsPanel.razor`
 - `Quasar.Client/Clusters/ClusterUnitsPanel.razor`
+- `Quasar.Client/Clusters/ClusterUnitRows.razor`
 - `Contracts/ClusterGateway.AdminContract/UnitContract.cs`
 - `Quasar.Client/Clusters/ClusterLobbyPanel.razor`
 - `Quasar.Client/Clusters/ClusterGridPickerDialog.razor`

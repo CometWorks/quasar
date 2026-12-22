@@ -105,9 +105,19 @@ public sealed class ClusterGatewayClient
     /// <summary>The largest coordinate magnitude the Gateway accepts in a point lookup.</summary>
     internal const double MaxCoordinate = 1e12;
 
+    /// <summary>How long a Gateway's "units=v1" answer stands in for a new capability read.</summary>
+    internal static readonly TimeSpan UnitsAnswerLifetime = TimeSpan.FromSeconds(5);
+    // Gateway address → Environment.TickCount64 until which it is known to list units. Only the yes is kept: a Gateway
+    // without units is asked each time, which costs the same one round trip and shows an updated package at once.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, long> _unitsUntil = new(StringComparer.Ordinal);
+
     internal async Task RequireUnitsAsync(ClusterDefinition cluster, CancellationToken token)
     {
-        if (!SupportsUnits((await GetCapabilitiesAsync(cluster, token)).Data))
+        string key = cluster.UniqueName + "\n" + cluster.GatewayUrl;
+        if (_unitsUntil.TryGetValue(key, out long until) && Environment.TickCount64 < until) return;
+        if (SupportsUnits((await GetCapabilitiesAsync(cluster, token)).Data))
+            _unitsUntil[key] = Environment.TickCount64 + (long)UnitsAnswerLifetime.TotalMilliseconds;
+        else
             throw new ClusterGatewayException(HttpStatusCode.NotImplemented, "units_unsupported",
                 "This Gateway package does not list units. Update the cluster package to see them.");
     }
