@@ -315,12 +315,27 @@ Preferences are per account and apply to the page, the bell and browser push on 
 | **Metric alert duration (seconds)** | 30 (5 to 3,600). A metric must stay past its threshold this long. |
 | **Metric alert cooldown (seconds)** | 300 (30 to 86,400). Minimum time between alerts for the same instance and metric. |
 | **Notify when an alerted metric recovers** | off |
+| **Workshop dependency updates** | off per standalone server, 15 seconds (15 to 86,400) |
 
 **Quasar UI plugin updates** includes bell, list and subscribed browser push reminders when an update to a plugin with a Magnetar companion affects an online server. Open **UI Plugins** to review the restart guidance and clear those notices for your account. Notices also clear when all affected servers are offline or all affected managed standalone servers have restarted since the update. Push is deduplicated per installed revision and subscription. See [UI plugins](UiPlugins.md#automatic-updates).
 
 Out-of-range values fail with "Check notification thresholds: ...".
 
 Metric alerts use telemetry no older than 30 seconds from running instances, including cluster nodes. Crash, health-restart and needs-an-admin alerts cover locally supervised servers only. A needs-an-admin alert ("<server>: Instance needs an admin") comes once per incident, when Quasar stops acting on its own: a server is still running 3 minutes after Quasar asked it to stop, or Quasar paused its health restarts. The same message is on the server card and in `quasar.log` as "Server <name> needs an admin: ...". Instance alerts are kept in memory for up to 24 hours, at most 100 per account, and are cleared when Quasar restarts or preferences are saved.
+
+### Workshop dependency updates
+
+On **Notifications**, enable **Workshop dependency updates** for each standalone
+server to watch. Set its **Check interval (seconds)** and click **Save
+preferences**. Quasar checks the items marked as dependencies in that server's
+assigned config profile, even while the server is stopped. Enable browser push
+on each browser where you want to receive the notices.
+
+The first successful lookup sets a baseline. Each later Workshop version can
+produce one push per subscribed browser, even when several watched servers use
+the dependency. Failed lookups keep the previous baseline. Observations and
+push history survive Quasar restarts. Notices remain visible for up to 24 hours.
+Quasar leaves the update and restart to you.
 
 ### Browser push notifications
 
@@ -536,7 +551,10 @@ collisions, limits and the required Magnetar version.
 - `Quasar/Models/KnownPlayerRecord.cs`
 - `Quasar.Client/Administration/BrandingPresets.cs`
 - `Quasar.Client/Administration/NotificationPreferences.cs`
+- `Quasar/Services/Plugins/QuasarServerOperations.cs`
 - `Quasar/Services/Updates/PushNotificationService.cs`
+- `Quasar/Services/Updates/WorkshopDependencyMonitor.cs`
+- `Quasar/Services/QuasarWorkshopModResolver.cs`
 - `Quasar/Services/HostedPanelService.cs`
 - `Quasar/Services/Updates/InstanceNotificationMonitor.cs`
 - `Quasar/Services/Discord/DiscordBotService.cs`
