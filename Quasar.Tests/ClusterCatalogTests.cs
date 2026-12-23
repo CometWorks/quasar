@@ -405,6 +405,36 @@ public sealed class ClusterCatalogTests : IDisposable
         Assert.Equal(running.Ports, started.Ports);
     }
 
+    // SE-3036: so does the relay, the main one beside the Gateway and a region's.
+    [Fact]
+    public async Task TheRelaysStartOnTheConfirmedBundleAfterAnOnlineRoll()
+    {
+        Directory.CreateDirectory(Path.Combine(_directory, "demo"));
+        File.WriteAllText(Path.Combine(_directory, "demo", "cluster.json"),
+            """{ "uniqueName": "demo", "gatewayUrl": "http://gateway.test" }""");
+        using var catalog = CreateCatalog();
+        GatewaySpec relay = new("demo", GatewayGoal.Off, "/first/bundle.json", new string('a', 64), "first", [27016],
+            "/runs/one/relay", StartGeneration: Guid.NewGuid());
+        ClusterActiveRevision WithRelay(ClusterActiveRevision active) => active with
+        {
+            Hosts = [.. active.Hosts.Select(host => host with { Deployment = host.Deployment with { Relay = relay } })],
+        };
+        await catalog.RecordActiveDeploymentAsync(catalog.GetCluster("demo")!, WithRelay(Bundle("first", 'a')), default);
+        await catalog.SetGoalStateAsync("demo", DedicatedServerGoalState.On);
+        GatewaySpec Relay() => catalog.GetCluster("demo")!.ActiveDeployment!.Hosts.Single().Deployment.Relay!;
+
+        // The Hosts answer the promotion with the spec of the live relay, still on the old bundle.
+        await catalog.RecordRollConfirmedAsync("demo", WithRelay(Bundle("second", 'b')), default);
+        await catalog.SetGoalStateAsync("demo", DedicatedServerGoalState.Off);
+        Assert.Equal("first", Relay().ConfigRevision);
+
+        await catalog.SetGoalStateAsync("demo", DedicatedServerGoalState.On);
+        Assert.Equal("second", Relay().ConfigRevision);
+        Assert.Equal("/second/bundle.json", Relay().BundleManifestPath);
+        Assert.Equal(new string('b', 64), Relay().BundleManifestSha256);
+        Assert.Equal(relay.Ports, Relay().Ports);
+    }
+
     [Fact]
     public async Task ANewGenerationAfterAGatewaySwapStartsOnTheActiveBundleAndEndsTheRoll()
     {
