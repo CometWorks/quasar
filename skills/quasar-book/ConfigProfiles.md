@@ -274,10 +274,12 @@ require server editing permission. An existing server must be inactive, have
 goal Off and have no backup, restore or import in progress.
 
 Choose **Server folder** on the Quasar machine or **Upload ZIP** from your
-browser, then **Read world**. Confirm that folder sources are stopped or completed
-snapshots. The ZIP may contain one world at its root or in an enclosing folder,
-excluding Backup. Enter a single folder name in **New save folder name**. The
-wizard shows progress and **Cancel transfer** while reading the source.
+browser, then **Read world**. On a Windows Quasar host, choose **Drives** in the
+folder browser's path row to switch drives. Confirm that folder sources are
+stopped or completed snapshots. The ZIP may contain one world at its root or in
+an enclosing folder, excluding Backup. Enter a single folder name in **New save
+folder name**. The wizard shows progress and **Cancel transfer** while reading
+the source.
 
 For an existing server, choose one of these configuration options.
 
@@ -386,6 +388,7 @@ Step 5 runs before the oxygen check, so the profile's **Enable Oxygen** decides 
 - `Quasar.Client/Components/WorldLibrary.razor`
 - `Quasar.Client/Components/WorldImportDialog.razor`
 - `Quasar.Client/Components/WorldImportForm.razor`
+- `Quasar/Services/Plugins/QuasarWorldDashboardOperations.cs`
 - `Quasar.Client/Pages/WorldTemplateFromServerDialog.razor`
 - `Quasar.Client/Configs/MergeWorldTemplateModsDialog.razor`
 - `Quasar.Client/Components/FleetChooseTemplate.razor`

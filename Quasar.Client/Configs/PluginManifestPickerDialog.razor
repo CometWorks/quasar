@@ -13,12 +13,12 @@
         <div class="quasar-stack">
             <div class="quasar-layout quasar-layout-row quasar-align-fields quasar-gap-1">
                 <QuasarTextField @bind-Value="_currentPath"
-                              Immediate="false"
+                              Immediate="true"
                               Label="Path"
                               Class="mono quasar-flex-grow-1"
                               OnKeyDown="HandlePathKeyDownAsync" />
                 <QuasarButton OnClick="Navigate">Go</QuasarButton>
-                <QuasarIconButton Label="Up" Icon="@QuasarIcons.ArrowUpward" OnClick="GoUp" />
+                <QuasarIconButton Label="Up" Icon="@QuasarIcons.ArrowUpward" OnClick="GoUp" Disabled="@(_breadcrumbs.Count < 2)" />
             </div>
 
             <QuasarCheckbox Value="_showHidden" ValueChanged="HandleShowHiddenChanged" Label="Show hidden entries" />
@@ -38,7 +38,7 @@
             <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-gap-0 folder-picker-breadcrumbs">
                 @foreach (var crumb in _breadcrumbs)
                 {
-                    var isCurrent = string.Equals(crumb.FullPath, _currentPath, StringComparison.OrdinalIgnoreCase);
+                    var isCurrent = crumb.FullPath == _directory?.Path;
                     <QuasarButton Variant="QuasarVariant.Text"
                                Disabled="@isCurrent"
                                Class="folder-picker-breadcrumb"
@@ -53,7 +53,7 @@
             {
                 <QuasarInlineNotice Severity="QuasarSeverity.Warning" Dense="true">@_error</QuasarInlineNotice>
             }
-            else if (_xmlFiles.Count == 0)
+            else if (_directory is { Path.Length: > 0 } && _xmlFiles.Count == 0)
             {
                 <QuasarInlineNotice Severity="QuasarSeverity.Info" Dense="true">
                     No XML manifests in this folder. Navigate into a folder that contains your plugin's manifest.
@@ -91,7 +91,7 @@
         <QuasarButton Variant="QuasarVariant.Text" OnClick="Cancel">Cancel</QuasarButton>
         <QuasarButton Variant="QuasarVariant.Filled"
                    Tone="QuasarTone.Primary"
-                   Disabled="@(string.IsNullOrWhiteSpace(_selectedXmlPath))"
+                   Disabled="@(!CanUseSelected)"
                    OnClick="UseSelected">
             Use this manifest
         </QuasarButton>
@@ -119,12 +119,16 @@
     private bool _showHidden;
 
     private ConfigDirectory? _directory;
+    private bool CanUseSelected => _directory?.Path == _currentPath && !string.IsNullOrWhiteSpace(_selectedXmlPath);
     private int _request;
-    protected override Task OnInitializedAsync() => NavigateTo(InitialPath ?? string.Empty);
+    protected override Task OnInitializedAsync() => NavigateTo(string.IsNullOrWhiteSpace(InitialPath) ? "~" : InitialPath);
 
     private async Task NavigateTo(string path)
     {
         var request = ++_request;
+        _selectedXmlPath = string.Empty;
+        _xmlFiles = [];
+        _directory = null;
         try
         {
             var directory = await new ConfigDashboard(JS).ReadAsync<ConfigDirectory>("directory", new { path, showHidden = _showHidden, xml = true });
@@ -134,17 +138,13 @@
             _breadcrumbs = directory.Breadcrumbs;
             _shortcuts = directory.Shortcuts;
             _xmlFiles = directory.XmlFiles;
-            _selectedXmlPath = string.Empty;
             _currentPath = directory.Path;
             _error = string.Empty;
         }
         catch (JSException error)
         {
             if (request != _request) return;
-            _directory = null;
             _entries = [];
-            _xmlFiles = [];
-            _selectedXmlPath = string.Empty;
             _error = error.Message;
         }
     }
@@ -159,7 +159,7 @@
 
     private void UseSelected()
     {
-        if (!string.IsNullOrWhiteSpace(_selectedXmlPath))
+        if (CanUseSelected)
             Dialog.Close(QuasarDialogResult.Ok(_selectedXmlPath));
     }
 }

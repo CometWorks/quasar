@@ -656,6 +656,7 @@ public class Program
         services.AddSingleton<AnnouncementService>();
         services.AddHostedService(provider => provider.GetRequiredService<AnnouncementService>());
         if (options.Headless) return;
+        services.AddSingleton<WorkshopDependencyMonitor>();
         services.AddSingleton<PushNotificationService>();
         services.AddScoped<BrowserPushState>();
         services.AddHostedService(provider => provider.GetRequiredService<PushNotificationService>());

@@ -19,7 +19,7 @@ public sealed class PushNotificationService(
     IDataProtectionProvider protection, QuasarUpdateService updates, ClusterReleaseMonitor releases,
     ClusterCatalog clusters, QuasarRoleMapper roles, ILogger<PushNotificationService> logger,
     ClusterContentMonitor content, AgentRegistry agents, DedicatedServerSupervisor supervisor, QuasarUiPluginHubCatalogService uiPlugins, AnnouncementService announcements, HostedPanelService? hosted = null,
-    IEnumerable<IQuasarNoticeSource>? noticeSources = null) : BackgroundService
+    IEnumerable<IQuasarNoticeSource>? noticeSources = null, WorkshopDependencyMonitor? workshop = null) : BackgroundService
 {
     internal const int MaxAnnouncementReceiptsPerBrowser = 4096;
     internal const int MaxReceiptKeysPerBrowser = 8192;
@@ -40,9 +40,9 @@ public sealed class PushNotificationService(
     internal PushNotificationService(IDataProtectionProvider protection, QuasarRoleMapper roles,
         AnnouncementService announcements, string path, Func<UpdateNotice, CancellationToken, Task> send,
         ILogger<PushNotificationService>? testLogger = null, Func<UpdateNotice[]>? otherNotices = null, HostedPanelService? hosted = null,
-        IEnumerable<IQuasarNoticeSource>? noticeSources = null)
+        IEnumerable<IQuasarNoticeSource>? noticeSources = null, WorkshopDependencyMonitor? workshop = null)
         : this(protection, null!, null!, null!, roles, testLogger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<PushNotificationService>.Instance,
-            null!, null!, null!, null!, announcements, hosted, noticeSources)
+            null!, null!, null!, null!, announcements, hosted, noticeSources, workshop)
     {
         _path = path;
         _sendOverride = send;
@@ -58,14 +58,18 @@ public sealed class PushNotificationService(
     {
         var identity = BrowserIdentity(user);
         await _gate.WaitAsync(token);
-        try { return Preferences(await LoadAsync(token), identity.Provider, identity.Subject) with { }; }
+        try
+        {
+            var options = Preferences(await LoadAsync(token), identity.Provider, identity.Subject);
+            return options with { WorkshopDependencies = options.WorkshopDependencies?.ToArray() };
+        }
         finally { _gate.Release(); }
     }
 
     public async Task SavePreferencesAsync(ClaimsPrincipal user, NotificationPreferences preferences, CancellationToken token = default)
     {
         var identity = BrowserIdentity(user);
-        var copy = preferences with { };
+        var copy = preferences with { WorkshopDependencies = preferences.WorkshopDependencies?.ToArray() };
         copy.Validate();
         await _gate.WaitAsync(token);
         try
@@ -73,13 +77,26 @@ public sealed class PushNotificationService(
             var state = await LoadAsync(token);
             var account = Account(state, identity.Provider, identity.Subject)
                 ?? new AccountPreferences(identity.Provider, identity.Subject, new());
+            var previous = account.Options.WorkshopDependencies;
+            var versions = account.WorkshopVersions;
+            if (copy.WorkshopDependencies is null || copy.WorkshopDependencies.SequenceEqual(previous ?? []))
+                copy.WorkshopDependencies = previous;
+            else
+            {
+                // Preserve timers for unchanged rows. Own each new watch so accounts never
+                // share a timer, even if the caller reuses a preference object.
+                var existing = (previous ?? []).ToHashSet();
+                copy.WorkshopDependencies = copy.WorkshopDependencies.Select(watch =>
+                    existing.TryGetValue(watch, out var unchanged) ? unchanged : watch with { }).ToArray();
+                if (workshop is not null) versions = workshop.Prune(versions, copy);
+            }
             var settings = (state.Preferences ?? []).Where(p => p.Provider != identity.Provider || p.Subject != identity.Subject)
-                .Append(account with { Options = copy }).ToArray();
+                .Append(account with { Options = copy, WorkshopVersions = versions }).ToArray();
             await SaveAsync(state with { Preferences = settings }, token);
             lock (_observationSync)
             {
                 _instances.Reset(identity.Provider, identity.Subject);
-                ObserveInstances();
+                if (supervisor is not null) ObserveInstances();
             }
         }
         finally { _gate.Release(); }
@@ -149,6 +166,7 @@ public sealed class PushNotificationService(
                 : [])
             .Concat(preferences.UiPluginUpdates && user.IsInRole(QuasarRoles.Admin)
                 ? UiPluginNotices(uiPlugins.GetEntries(), uiPlugins.GetInstallState, user, account?.ReviewedCompanionUpdates) : []))
+            .Concat(workshop?.GetNotices(account, DateTimeOffset.UtcNow) ?? [])
             .Concat(hosted?.BillingNotices(provider, subject) ?? [])
             .Concat(plugin), announcements);
     }
@@ -264,7 +282,10 @@ public sealed class PushNotificationService(
 
     private void OnUiPluginsChanged() => Changed?.Invoke();
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
+        Task.WhenAll(RunPushAsync(stoppingToken), RunWorkshopAsync(stoppingToken));
+
+    private async Task RunPushAsync(CancellationToken stoppingToken)
     {
         uiPlugins.Changed += OnUiPluginsChanged;
         if (hosted is not null) hosted.Changed += OnUiPluginsChanged;
@@ -301,6 +322,59 @@ public sealed class PushNotificationService(
         }
     }
 
+    private async Task RunWorkshopAsync(CancellationToken token)
+    {
+        if (workshop is null) return;
+        using var timer = new PeriodicTimer(WorkshopDependencyMonitor.PollInterval);
+        try
+        {
+            while (await timer.WaitForNextTickAsync(token))
+            {
+                try { await CheckWorkshopAsync(DateTimeOffset.UtcNow, token); }
+                catch (InvalidDataException) { } // Push state already reports its own load or storage error.
+                catch (Exception error) when (!token.IsCancellationRequested)
+                { logger.LogWarning("Workshop dependency notification check failed ({FailureType}).", error.GetType().Name); }
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+    }
+
+    internal async Task CheckWorkshopAsync(DateTimeOffset now, CancellationToken token)
+    {
+        if (workshop is null) return;
+        PushState snapshot;
+        await _gate.WaitAsync(token);
+        try { snapshot = await LoadAsync(token); }
+        finally { _gate.Release(); }
+
+        var polls = await workshop.PollAsync((snapshot.Preferences ?? []).Where(account =>
+            account.Options.WorkshopDependencies?.Any(watch => watch.Enabled) == true
+            && SubscriberPrincipal(account.Provider, account.Subject) is { } user && CanView(user)), now, token);
+        if (polls.Length == 0) return;
+
+        bool changed = false;
+        await _gate.WaitAsync(token);
+        try
+        {
+            var current = await LoadAsync(token);
+            var byAccount = polls.ToDictionary(poll => (poll.Account.Provider, poll.Account.Subject));
+            var preferences = (current.Preferences ?? []).Select(account =>
+            {
+                if (!byAccount.TryGetValue((account.Provider, account.Subject), out var poll)
+                    || !ReferenceEquals(account.Options.WorkshopDependencies, poll.Account.Options.WorkshopDependencies))
+                    return account;
+
+                var versions = WorkshopDependencyMonitor.Apply(account.WorkshopVersions, poll, now);
+                if (ReferenceEquals(versions, account.WorkshopVersions)) return account;
+                changed = true;
+                return account with { WorkshopVersions = versions };
+            }).ToArray();
+            if (changed) await SaveAsync(current with { Preferences = preferences }, token);
+        }
+        finally { _gate.Release(); }
+        if (changed) Changed?.Invoke();
+    }
+
     internal async Task SendPendingAsync(CancellationToken token)
     {
         await _sendGate.WaitAsync(token);
@@ -319,12 +393,7 @@ public sealed class PushNotificationService(
         foreach (var item in state.Subscriptions)
         {
             token.ThrowIfCancellationRequested();
-            var principal = item.Provider switch
-            {
-                QuasarAuthSchemes.Steam => roles.CreateSteamPrincipal(item.Subject),
-                QuasarAuthSchemes.TrustedNetwork => roles.CreateTrustedNetworkPrincipal(),
-                _ => null,
-            };
+            var principal = SubscriberPrincipal(item.Provider, item.Subject);
             if (principal is null) continue;
             // Billing notices remain targeted to the payer even if their panel role was removed.
             // They reveal no card/invoice data and lead to Nebula's separately authenticated account page.
@@ -332,7 +401,9 @@ public sealed class PushNotificationService(
                 : hosted?.BillingNotices(item.Provider, item.Subject) ?? [];
             var current = item;
             // Announcement IDs stay deduplicated across withdrawal, consent changes and restarts.
-            string[] retained = RetainedKeys(current, notices, companionKeys);
+            var workshopKeys = WorkshopDependencyMonitor.RecentNoticeKeys(Account(state, item.Provider, item.Subject), DateTimeOffset.UtcNow)
+                .ToHashSet(StringComparer.Ordinal);
+            string[] retained = RetainedKeys(current, notices, companionKeys, workshopKeys);
             if (!DeliveredKeys(current).SequenceEqual(retained))
                 current = await UpdateSubscriptionAsync(current, null, false, token, retained);
             if (current is null) continue;
@@ -380,6 +451,13 @@ public sealed class PushNotificationService(
         }
     }
 
+    private ClaimsPrincipal? SubscriberPrincipal(string provider, string subject) => provider switch
+    {
+        QuasarAuthSchemes.Steam => roles.CreateSteamPrincipal(subject),
+        QuasarAuthSchemes.TrustedNetwork => roles.CreateTrustedNetworkPrincipal(),
+        _ => null,
+    };
+
     internal static string CreatePayload(UpdateNotice notice)
     {
         var body = notice.Body;
@@ -400,10 +478,11 @@ public sealed class PushNotificationService(
     }
 
     internal static string[] RetainedKeys(StoredSubscription item, IEnumerable<UpdateNotice> notices,
-        Lazy<HashSet<string>>? companionKeys = null) =>
+        Lazy<HashSet<string>>? companionKeys = null, HashSet<string>? workshopKeys = null) =>
         DeliveredKeys(item).Where(key => key.StartsWith(AnnouncementService.KeyPrefix, StringComparison.Ordinal)
             || key.StartsWith(UpdateNotices.CompanionRestartKeyPrefix, StringComparison.Ordinal)
                 && companionKeys?.Value.Contains(key) == true
+            || workshopKeys?.Contains(key) == true
             || notices.Any(notice => notice.Key == key)).ToArray();
 
     internal static string[] DeliveredKeys(StoredSubscription item) => (item.DeliveredNoticeKeys ?? [])
@@ -631,7 +710,7 @@ public sealed class PushNotificationService(
     internal sealed record PushState(string PublicKey, string PrivateKey, List<StoredSubscription> Subscriptions,
         AccountPreferences[]? Preferences = null);
     internal sealed record AccountPreferences(string Provider, string Subject, NotificationPreferences Options,
-        string[]? ReviewedCompanionUpdates = null);
+        string[]? ReviewedCompanionUpdates = null, Dictionary<long, WorkshopDependencyMonitor.Version>? WorkshopVersions = null);
     internal sealed record StoredSubscription(string Provider, string Subject, string Endpoint, string P256dh, string Auth,
         string? LastNoticeKey, string[]? DeliveredNoticeKeys = null);
 }

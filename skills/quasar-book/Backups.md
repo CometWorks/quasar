@@ -93,7 +93,7 @@ After each automatic backup, Quasar deletes the oldest automatic backups of that
 
 The default folder is `<install root>/Backups/` (Linux default install root: `~/.local/share/Quasar`). To change it:
 
-- On **Backups**, under **Stored backups**, type a path in **Backup folder** (or use **Browse**), then press **Save folder**. **Use default** clears it. The change applies to new backup operations immediately.
+- On **Backups**, under **Stored backups**, type a path in **Backup folder** (or use **Browse**), then press **Save folder**. On a Windows Quasar host, **Drives** in the browser's path row lets you switch drives. **Use default** clears the setting. The change applies to new backup operations immediately.
 - Or set `Quasar:BackupDirectory` in `<install root>/appsettings.json` and restart Quasar.
 - Or set the `QUASAR_BACKUP_DIR` environment variable. It wins over the other two, and the page shows the folder read-only with "QUASAR_BACKUP_DIR is set to <path>, so this page cannot override it."
 
@@ -213,6 +213,8 @@ maintenance slot, so they cannot run together or race a server start.
 - `Quasar.Client/Administration/ServerRestoreDialog.razor`
 - `Quasar.Client/Administration/BackupUpload.cs`
 - `Quasar.Client/Administration/BackupRuleEditor.razor`
+- `Quasar.Client/Administration/BackupFolderPicker.razor`
+- `Quasar/Services/FileBrowserService.cs`
 - `Quasar/Services/Plugins/QuasarBackupDashboardOperations.cs`
 - `Quasar/Services/Plugins/QuasarBackupOperations.cs`
 - `Quasar/Services/ClusterBackupService.cs`

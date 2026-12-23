@@ -11,12 +11,12 @@
         <div class="quasar-stack">
             <div class="quasar-layout quasar-layout-row quasar-align-fields quasar-gap-1">
                 <QuasarTextField @bind-Value="_currentPath"
-                              Immediate="false"
+                              Immediate="true"
                               Label="Path"
                               Class="mono quasar-flex-grow-1"
                               OnKeyDown="HandlePathKeyDownAsync" />
                 <QuasarButton OnClick="Navigate">Go</QuasarButton>
-                <QuasarIconButton Label="Up" Icon="@QuasarIcons.ArrowUpward" OnClick="GoUp" />
+                <QuasarIconButton Label="Up" Icon="@QuasarIcons.ArrowUpward" OnClick="GoUp" Disabled="@(_breadcrumbs.Count < 2)" />
             </div>
 
             <QuasarCheckbox Value="_showHidden" ValueChanged="HandleShowHiddenChanged" Label="Show hidden folders" />
@@ -41,7 +41,7 @@
             <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-gap-0 folder-picker-breadcrumbs">
                 @foreach (var crumb in _breadcrumbs)
                 {
-                    var isCurrent = string.Equals(crumb.FullPath, _currentPath, StringComparison.OrdinalIgnoreCase);
+                    var isCurrent = crumb.FullPath == _directory?.Path;
                     <QuasarButton Variant="QuasarVariant.Text"
                                Disabled="@isCurrent"
                                Class="folder-picker-breadcrumb"
@@ -117,8 +117,9 @@
     private bool _showHidden;
     private bool CanUseCurrentFolder =>
         string.IsNullOrWhiteSpace(_error) &&
-        _directory?.Path == _currentPath &&
-        (!RequireWorldFolder || _directory?.IsWorld == true);
+        _directory is { Path.Length: > 0 } directory &&
+        directory.Path == _currentPath &&
+        (!RequireWorldFolder || directory.IsWorld);
 
     private List<FileBrowserEntry> FilteredEntries
     {
@@ -135,27 +136,28 @@
     [Parameter] public Func<string, bool, Task<ConfigDirectory>>? BrowseDirectory { get; set; }
     private ConfigDirectory? _directory;
     private int _request;
-    protected override Task OnInitializedAsync() => NavigateTo(InitialPath ?? string.Empty);
+    protected override Task OnInitializedAsync() => NavigateTo(string.IsNullOrWhiteSpace(InitialPath) ? "~" : InitialPath);
 
     private async Task NavigateTo(string path)
     {
         var request = ++_request;
+        var previousPath = _directory?.Path;
+        _directory = null;
         try
         {
             var directory = BrowseDirectory is not null ? await BrowseDirectory(path, _showHidden) : await new ConfigDashboard(JS).ReadAsync<ConfigDirectory>("directory", new { path, showHidden = _showHidden, xml = false });
             if (request != _request) return;
+            if (previousPath != directory.Path) _entrySearch = string.Empty;
             _directory = directory;
             _entries = directory.Directories;
             _breadcrumbs = directory.Breadcrumbs;
             _shortcuts = directory.Shortcuts.Concat(AdditionalShortcuts).DistinctBy(s => s.FullPath, StringComparer.OrdinalIgnoreCase).ToArray();
-            if (_currentPath != directory.Path) _entrySearch = string.Empty;
             _currentPath = directory.Path;
             _error = string.Empty;
         }
         catch (JSException error)
         {
             if (request != _request) return;
-            _directory = null;
             _entries = [];
             _error = error.Message;
         }
@@ -168,5 +170,9 @@
 
     private void Cancel() => Dialog.Cancel();
 
-    private void UseCurrent() => Dialog.Close(QuasarDialogResult.Ok(_currentPath));
+    private void UseCurrent()
+    {
+        if (CanUseCurrentFolder)
+            Dialog.Close(QuasarDialogResult.Ok(_currentPath));
+    }
 }

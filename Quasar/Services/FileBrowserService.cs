@@ -4,6 +4,12 @@ public sealed class FileBrowserService
 {
     public IReadOnlyList<FileBrowserEntry> ListDirectories(string path, bool showHidden = false)
     {
+        if (IsDriveList(path))
+            return Directory.GetLogicalDrives()
+                .OrderBy(drive => drive, StringComparer.OrdinalIgnoreCase)
+                .Select(drive => new FileBrowserEntry(drive.TrimEnd(Path.DirectorySeparatorChar), drive, false))
+                .ToArray();
+
         var resolved = ResolvePath(path);
         if (!Directory.Exists(resolved))
             throw new DirectoryNotFoundException($"Directory not found: {resolved}");
@@ -35,6 +41,9 @@ public sealed class FileBrowserService
 
     public IReadOnlyList<FileBrowserFileEntry> ListXmlFiles(string path, bool showHidden = false)
     {
+        if (IsDriveList(path))
+            return [];
+
         var resolved = ResolvePath(path);
         if (!Directory.Exists(resolved))
             throw new DirectoryNotFoundException($"Directory not found: {resolved}");
@@ -84,8 +93,16 @@ public sealed class FileBrowserService
 
     public static bool IsWorldFolder(string path)
     {
-        return File.Exists(Path.Combine(path, "Sandbox.sbc"));
+        return !IsDriveList(path) && File.Exists(Path.Combine(path, "Sandbox.sbc"));
     }
+
+    // On Windows an explicitly blank browse path is above the drive roots. An omitted path
+    // still opens the caller's default folder.
+    internal static bool IsDriveList(string? path) =>
+        OperatingSystem.IsWindows() && path is not null && string.IsNullOrWhiteSpace(path);
+
+    internal static string ResolveBrowsePath(string? path, string? defaultPath = null) =>
+        IsDriveList(path) ? string.Empty : ResolvePath(path ?? defaultPath ?? string.Empty);
 
     public static string ResolvePath(string path)
     {
@@ -101,6 +118,9 @@ public sealed class FileBrowserService
 
     public static IReadOnlyList<FileBrowserBreadcrumb> GetBreadcrumbs(string path)
     {
+        if (IsDriveList(path))
+            return [new FileBrowserBreadcrumb("Drives", string.Empty)];
+
         var resolved = ResolvePath(path);
         var crumbs = new List<FileBrowserBreadcrumb>();
         var current = new DirectoryInfo(resolved);
@@ -111,6 +131,9 @@ public sealed class FileBrowserService
                 current.FullName));
             current = current.Parent;
         }
+
+        if (OperatingSystem.IsWindows())
+            crumbs.Insert(0, new FileBrowserBreadcrumb("Drives", string.Empty));
 
         return crumbs;
     }

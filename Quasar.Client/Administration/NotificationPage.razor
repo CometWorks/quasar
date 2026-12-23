@@ -7,7 +7,7 @@
 <div class="quasar-stack">
     <DashboardPageHeading Section="Settings">
         <Title>Notifications</Title>
-        <Description>CometWorks announcements, Nebula billing requests and updates, Quasar and cluster updates, plus optional UI plugin updates and instance health alerts. Open a notice to review its details.</Description>
+        <Description>CometWorks announcements, Nebula billing, software updates, Workshop dependency updates and instance health alerts.</Description>
     </DashboardPageHeading>
     <p class="quasar-muted quasar-caption">CometWorks announcements appear while current data-handling consent is YES and diagnostic reports are enabled in Security. Browser push uses this browser's existing subscription.</p>
     @if (CurrentNotices.Length == 0)
@@ -86,6 +86,37 @@
                         </div>
                         <label class="quasar-check"><input type="checkbox" @bind="_preferences.Recoveries" />Notify when an alerted metric recovers</label>
                         <p class="quasar-muted quasar-caption">Metric alerts use fresh telemetry from running instances, including cluster nodes. Crash and health-restart alerts cover locally supervised instances. Recent instance alerts remain here for up to 24 hours (100 per account), until Quasar restarts or preferences are saved.</p>
+                        @if (_workshop is not null)
+                        {
+                            <h3>Workshop dependency updates</h3>
+                            @if (_workshop.Length == 0)
+                            {
+                                <p>No standalone servers are configured.</p>
+                            }
+                            else
+                            {
+                                <p>Enable checks for each standalone server you want to watch. Quasar uses the dependencies in its assigned config profile. The first check records their current versions.</p>
+                                <div class="quasar-detail-metrics quasar-alert-thresholds">
+                                    @foreach (var server in _workshop)
+                                    {
+                                        <div class="quasar-detail-metric" @key="server.ServerId">
+                                            <label class="quasar-check">
+                                                <input type="checkbox" @bind="server.Enabled" @bind:after="server.RestoreValidInterval" />
+                                                @server.DisplayName
+                                            </label>
+                                            <label class="quasar-field">
+                                                <span>Check interval (seconds)</span>
+                                                <input type="number" @bind="server.IntervalSeconds"
+                                                       min="@WorkshopDependencyPreference.MinIntervalSeconds"
+                                                       max="@WorkshopDependencyPreference.MaxIntervalSeconds"
+                                                       step="1" required disabled="@(!server.Enabled)"
+                                                       aria-label="@($"Check interval in seconds for {server.DisplayName}")" />
+                                            </label>
+                                        </div>
+                                    }
+                                </div>
+                            }
+                        }
                         <div><button class="quasar-button quasar-tone-primary quasar-button-fill" type="button" disabled="@_saving" @onclick="SavePreferencesAsync">Save preferences</button></div>
                     </div>
                 </fieldset></form>
@@ -105,6 +136,7 @@
 @code {
     private UpdateNotice[] CurrentNotices = [];
     private NotificationPreferences? _preferences;
+    private WorkshopRow[]? _workshop;
     private bool _canManage, _saving, _saved;
     private string? _settingsError;
     private readonly CancellationTokenSource _stop = new();
@@ -116,6 +148,10 @@
         {
             _canManage = await Sdk.AllowedAsync("CanManageSecurity", _stop.Token);
             _preferences = await Sdk.RequestAsync<NotificationPreferences>("notifications.preferences", token: _stop.Token);
+            var servers = await Sdk.RequestAsync<WorkshopDependencyServer[]>("servers.list", token: _stop.Token);
+            var watches = (_preferences.WorkshopDependencies ?? []).ToDictionary(watch => watch.ServerId, StringComparer.OrdinalIgnoreCase);
+            _workshop = servers.Where(server => server.Kind == "standalone")
+                .Select(server => new WorkshopRow(server, watches.GetValueOrDefault(server.UniqueName))).ToArray();
         }
         catch (JSException error) { _settingsError = error.Message; }
         await RefreshAsync();
@@ -148,7 +184,13 @@
         _saving = true; _saved = false; _settingsError = null;
         try
         {
-            await Sdk.RequestAsync<bool>("notifications.preferences.save", _preferences);
+            var preferences = _preferences with
+            {
+                WorkshopDependencies = _workshop?.Where(server => server.Enabled
+                    || server.IntervalSeconds != WorkshopDependencyPreference.DefaultIntervalSeconds)
+                    .Select(server => new WorkshopDependencyPreference(server.ServerId, server.Enabled, server.IntervalSeconds)).ToArray()
+            };
+            await Sdk.RequestAsync<bool>("notifications.preferences.save", preferences);
             _saved = true;
             await RefreshAsync();
         }
@@ -158,4 +200,19 @@
 
     private void Changed() => _ = InvokeAsync(StateHasChanged);
     public void Dispose() { Push.Changed -= Changed; _stop.Cancel(); _stop.Dispose(); }
+
+    private sealed class WorkshopRow(WorkshopDependencyServer server, WorkshopDependencyPreference? watch)
+    {
+        public string ServerId => server.UniqueName;
+        public string DisplayName => server.DisplayName.Equals(server.UniqueName, StringComparison.OrdinalIgnoreCase)
+            ? server.DisplayName : $"{server.DisplayName} ({server.UniqueName})";
+        public bool Enabled { get; set; } = watch?.Enabled ?? false;
+        public int IntervalSeconds { get; set; } = watch?.IntervalSeconds ?? WorkshopDependencyPreference.DefaultIntervalSeconds;
+
+        public void RestoreValidInterval()
+        {
+            if (!Enabled && IntervalSeconds is < WorkshopDependencyPreference.MinIntervalSeconds or > WorkshopDependencyPreference.MaxIntervalSeconds)
+                IntervalSeconds = watch?.IntervalSeconds ?? WorkshopDependencyPreference.DefaultIntervalSeconds;
+        }
+    }
 }

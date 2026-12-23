@@ -37,7 +37,17 @@ internal static class QuasarNotificationDashboardOperations
                 var delivery = caller.Services.GetRequiredService<PushNotificationService>();
                 if (!(await caller.Services.GetRequiredService<IAuthorizationService>().AuthorizeAsync(caller.User, QuasarPolicyNames.CanManageSecurity)).Succeeded)
                     preferences.UiPluginUpdates = (await delivery.GetPreferencesAsync(caller.User, token)).UiPluginUpdates;
-                try { await delivery.SavePreferencesAsync(caller.User, preferences, token); }
+                try
+                {
+                    if (preferences.WorkshopDependencies is { } watches)
+                    {
+                        preferences.Validate();
+                        var servers = caller.Services.GetRequiredService<DedicatedServerCatalog>().GetServers()
+                            .Select(server => server.UniqueName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                        preferences.WorkshopDependencies = watches.Where(watch => servers.Contains(watch.ServerId)).ToArray();
+                    }
+                    await delivery.SavePreferencesAsync(caller.User, preferences, token);
+                }
                 catch (InvalidDataException error) { throw new QuasarOperationException(400, error.Message); }
                 return true;
             }, write with { Description = "Saves the user's notification preferences." });

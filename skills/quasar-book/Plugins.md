@@ -113,7 +113,7 @@ A plugin hub is a list of plugin manifests: a GitHub repository and branch, or a
 ### Registering a hub
 
 1. Open **Configs** and expand **Developer** at the bottom of the profile editor.
-2. Under **Plugin hubs**, either type the **GitHub repository (owner/name)**, the **Branch** (default `main`) and an optional **Hub name**, then click **Add GitHub hub**; or click **Add local hub folder...** and pick the folder on the machine that runs Quasar.
+2. Under **Plugin hubs**, enter the **GitHub repository (owner/name)**, the **Branch** (default `main`) and an optional **Hub name**, then click **Add GitHub hub**. For a local hub, click **Add local hub folder...** and pick a folder on the Quasar machine. On Windows, click **Up** at a drive root to switch drives.
 3. Quasar reads the hub right away and reports "Hub added with N plugins.", or "Hub added, but it could not be read: ..." when it can't reach it.
 4. The hub's plugins appear in every profile's **Plugin catalog**, marked "Hub: {hub name}". Tick them like MagnetarHub plugins.
 
@@ -141,7 +141,7 @@ A dev folder registers a local plugin source checkout so it shows up in the plug
 ### Registering a dev folder
 
 1. Open **Configs** and expand **Developer** at the bottom of the profile editor.
-2. Click **Add dev folder...** and pick the plugin's manifest XML in the file browser. The browser shows the file system of the machine that runs Quasar.
+2. Click **Add dev folder...** and pick the plugin's manifest XML on the Quasar machine. Type a folder in **Path** and press **Enter** or click **Go** to open it. On Windows, click **Up** at a drive root or submit a blank **Path** to list drives.
 3. Quasar checks the file exists and is valid XML, then adds the folder. Errors: "Plugin manifest not found: {path}" or "Plugin manifest could not be parsed: {path} (...)".
 
 The dev folder is the folder Magnetar compiles from: the nearest folder, from the manifest's own up to its git repository root, that holds every `<SourceDirectories>` entry of the manifest. A manifest in a subfolder of its repository, such as linux-compat's `ServerPlugin/ServerPlugin.xml` with `Shared` and `ServerPlugin` sources, registers the repository root, and the **Manifest** column shows the path relative to it. Asset paths in the manifest are relative to the same folder.
@@ -338,7 +338,9 @@ collisions, limits and the required Magnetar version.
 - `Quasar/Models/DedicatedServerPathResolver.cs`
 - `Quasar.Client/Components/ServerPluginSettings.razor`
 - `Quasar.Client/Configs/ConfigEditor.razor`
+- `Quasar.Client/Configs/FolderPickerDialog.razor`
 - `Quasar.Client/Configs/PluginManifestPickerDialog.razor`
+- `Quasar/Services/FileBrowserService.cs`
 - `Quasar.Client/Components/SchemaConfigEditor.razor`
 - `Quasar/wwwroot/quasar-ui.css`
 - `Quasar.Client/Components/LivePluginLogs.razor`

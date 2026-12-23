@@ -11,7 +11,7 @@ namespace Quasar.Services.Plugins;
 internal static class QuasarConfigDashboardOperations
 {
     private sealed record TextInput(string Value);
-    private sealed record DirectoryInput(string Path, bool ShowHidden, bool Xml);
+    private sealed record DirectoryInput(string? Path, bool ShowHidden, bool Xml);
     private sealed record ModInput(IReadOnlyList<QuasarModSelection> Mods, bool SortLoadOrder = false, IReadOnlyList<long>? ExcludedDependencies = null);
     private sealed record IdsInput(IReadOnlyList<long> Ids);
     private sealed record DevInput(string FolderPath, string DataFile, bool DebugBuild = false);
@@ -145,7 +145,7 @@ internal static class QuasarConfigDashboardOperations
         Read<DirectoryInput, ConfigDirectory>("directory", "Lists directories on the worker for the configuration editor.", (c, input, _) =>
         {
             var browser = c.Services.GetRequiredService<FileBrowserService>();
-            var path = FileBrowserService.ResolvePath(input.Path);
+            var path = FileBrowserService.ResolveBrowsePath(input.Path);
             return Task.FromResult(new ConfigDirectory(path, FileBrowserService.IsWorldFolder(path), browser.GetShortcuts(),
                 FileBrowserService.GetBreadcrumbs(path), browser.ListDirectories(path, input.ShowHidden), input.Xml ? browser.ListXmlFiles(path, input.ShowHidden) : []));
         });

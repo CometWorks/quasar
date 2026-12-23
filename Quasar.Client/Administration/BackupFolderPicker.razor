@@ -24,7 +24,7 @@
     </ChildContent>
     <Actions>
         <QuasarButton Variant="QuasarVariant.Text" OnClick="@(() => Dialog.Cancel())">Cancel</QuasarButton>
-        <QuasarButton Variant="QuasarVariant.Text" Tone="QuasarTone.Primary" Disabled="@(_folder is null || _folder.Path != _path)" OnClick="@(() => Dialog.Close(QuasarDialogResult.Ok(_folder!.Path)))">Use this folder</QuasarButton>
+        <QuasarButton Variant="QuasarVariant.Text" Tone="QuasarTone.Primary" Disabled="@(_folder is not { Path.Length: > 0 } || _folder.Path != _path)" OnClick="@(() => Dialog.Close(QuasarDialogResult.Ok(_folder!.Path)))">Use this folder</QuasarButton>
     </Actions>
 </QuasarDialogFrame>
 @code {
@@ -35,9 +35,9 @@
     private int _generation;
     private BackupFolder? _folder;
     private string? _error;
-    protected override Task OnInitializedAsync() => NavigateAsync(InitialPath);
+    protected override Task OnInitializedAsync() => NavigateAsync(string.IsNullOrWhiteSpace(InitialPath) ? null : InitialPath);
     private Task HiddenAsync(bool value) { _hidden = value; return NavigateAsync(_path); }
-    private async Task NavigateAsync(string path)
+    private async Task NavigateAsync(string? path)
     {
         var generation = ++_generation;
         _folder = null;

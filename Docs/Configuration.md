@@ -995,6 +995,21 @@ diagnostic-report consent, it still polls CometWorks announcements and writes
 eligible notices to the existing service logs with durable per-ID deduplication.
 See [announcement delivery and retention](Announcements.md#headless-service-log-delivery).
 
+### Workshop dependency update alerts
+
+Under **Notifications > Notification preferences > Workshop dependency updates**, enable each
+standalone server you want to watch, set its **Check interval (seconds)** and click **Save preferences**.
+Checks are off by default. Each interval defaults to 15 seconds and accepts 15 to 86,400 seconds.
+Quasar checks Workshop metadata for dependencies in the server's assigned config profile, including
+while the server is stopped. Public items require no Steam Web API key. A key from an account that can
+see a restricted item can make its metadata available.
+
+The first successful lookup records a baseline silently. A later Workshop publish timestamp creates
+one notice for that dependency and version, even if several watched servers use it. Failed or older
+responses preserve the last successful observation. Quasar retains recent notices for up to 24 hours
+and sends them to enabled browsers on the normal push sweep. Observations and browser receipts
+survive Quasar restarts. Polling reads metadata and leaves any update or restart to the operator.
+
 ## Discord bot presence
 
 With **Your own bot** selected, use **Discord → Bot settings → Bot presence** to choose which servers

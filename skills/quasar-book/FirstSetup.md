@@ -147,6 +147,7 @@ Discovery shows the source checks and transfer stage. Import then shows four sta
 
 1. **Source type**: choose **Vanilla Dedicated Server** or **Torch**.
 2. **Location and transfer mode**:
+   - On a Windows Quasar host, **Up** at a drive root in the folder picker lists the available drives.
    - Vanilla: select the DS app-data folder that contains `SpaceEngineers-Dedicated.cfg`, or a folder up to two levels above it. If Quasar finds more than one config, it uses the first and warns "Import instances separately to choose another."
    - Torch: select the folder that contains `Torch.cfg` (its parent also works). Quasar looks for `SpaceEngineers-Dedicated.cfg` in that folder, in its `Instance` subfolder and in the `InstancePath` from `Torch.cfg`.
    - For **Upload ZIP**, include one server instance with its config and `Saves` folder. A Torch ZIP also needs `Torch.cfg` and the instance folder. Files can be at the ZIP root or inside an enclosing folder. The ZIP must contain exactly one `SpaceEngineers-Dedicated.cfg` for vanilla imports, or exactly one `Torch.cfg` for Torch imports.
@@ -220,6 +221,8 @@ With **Network** selected, the world's online mode is copied as is, including Of
 - `Quasar.Client/Components/FleetPreparation.razor`
 - `Quasar.Client/Components/WorldImportDialog.razor`
 - `Quasar.Client/Components/WorldImportForm.razor`
+- `Quasar.Client/Configs/FolderPickerDialog.razor`
+- `Quasar/Services/Plugins/QuasarWorldDashboardOperations.cs`
 - `Quasar/Services/WorldTemplateImportLocationService.cs`
 - `Quasar/Services/ManagedDedicatedServerRuntimeResolver.cs`
 - `Quasar.Client/Pages/NewServerDialog.razor`

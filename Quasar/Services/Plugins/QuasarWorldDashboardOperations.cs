@@ -74,8 +74,9 @@ public static class QuasarWorldDashboardOperations
         {
             var files = caller.Services.GetRequiredService<FileBrowserService>();
             var locations = caller.Services.GetRequiredService<WorldTemplateImportLocationService>();
-            var shortcuts = files.GetShortcuts().Concat(locations.GetContentShortcuts()).DistinctBy(s => s.FullPath).Select(s => new WorldFolder(s.Label, s.FullPath)).ToArray();
-            var path = FileBrowserService.ResolvePath(input.Path ?? locations.GetContentShortcuts().FirstOrDefault()?.FullPath ?? "");
+            var contentShortcuts = locations.GetContentShortcuts();
+            var shortcuts = files.GetShortcuts().Concat(contentShortcuts).DistinctBy(s => s.FullPath).Select(s => new WorldFolder(s.Label, s.FullPath)).ToArray();
+            var path = FileBrowserService.ResolveBrowsePath(input.Path, contentShortcuts.FirstOrDefault()?.FullPath);
             try
             {
                 return Task.FromResult(new WorldFolders(path, files.ListDirectories(path, input.Hidden).Select(f => new WorldFolder(f.Name, f.FullPath, f.IsWorldFolder)).ToArray(),
