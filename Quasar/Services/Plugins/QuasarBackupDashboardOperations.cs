@@ -70,9 +70,12 @@ internal static class QuasarBackupDashboardOperations
             (caller, input, _) =>
             {
                 var directory = caller.Services.GetRequiredService<QuasarBackupService>().BackupDirectory;
-                var path = WebServiceOptions.ResolveBackupDirectory(string.IsNullOrWhiteSpace(input.Path) ? directory : input.Path);
+                var path = FileBrowserService.IsDriveList(input.Path)
+                    ? string.Empty
+                    : WebServiceOptions.ResolveBackupDirectory(string.IsNullOrWhiteSpace(input.Path) ? directory : input.Path);
                 var browser = caller.Services.GetRequiredService<FileBrowserService>();
-                if (!Directory.Exists(path)) path = Directory.GetParent(path) is { Exists: true } parent ? parent.FullName : directory;
+                if (path.Length > 0 && !Directory.Exists(path))
+                    path = Directory.GetParent(path) is { Exists: true } parent ? parent.FullName : directory;
                 var shortcuts = browser.GetShortcuts().Select(s => new FolderItem(s.Label, s.FullPath))
                     .Append(new("Default backups", MagnetarPaths.GetQuasarBackupsDirectory())).Append(new("Quasar data", MagnetarPaths.GetQuasarDirectory()));
                 return Task.FromResult(new BackupFolder(path,
