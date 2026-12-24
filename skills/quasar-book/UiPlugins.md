@@ -38,6 +38,24 @@ extra `aria-*`; `Class`, `Style`, `role`, and `aria-atomic` stay component-owned
 that should not interrupt. The component renders its live region before the
 content, so a dynamically inserted notice can be announced.
 
+When a toast closes while it holds focus, whether the user or the page closed it, the
+host's `quasar-ui.js` returns focus to the control that was focused last outside a
+toast, without scrolling the page, even if nothing had focus when the toast got it. If
+that is not possible, focus goes to that control's nearest ancestor that can take it,
+and after that the same way to the controls focused before it, up to ten in all. This
+also works when a script takes focus from the toast and it is lost afterwards, for
+example when the toast action opens a dialog and the dialog closes. Once the user has
+moved focus elsewhere, closing the toast does not move it. Anything inside
+`aria-hidden="true"` is skipped. After a touch or pen press, and until the next key or
+mouse press, so are editable elements, labels, frames, custom elements without an open
+shadow root, elements whose open shadow root delegates focus, and other elements that
+had focus only through a closed shadow root, unless they have a `tabindex`. An Enter or
+Space key that is still held down when focus returns does nothing until it is pressed
+again, except inside a frame, where the page cannot see the keys. The rule follows the
+public `.quasar-toast` class, so plugin markup that uses the class gets it too, except
+inside a shadow root. The page cannot see focus go straight from one frame to another by
+keyboard or script; it then returns to the first frame.
+
 The page-parity slices add the native display controls `QuasarButton`,
 `QuasarIconButton`, `QuasarChip`, `QuasarTooltip`, `QuasarInlineNotice`,
 `QuasarProgress` and `QuasarOperationLoader`, and the native form controls
@@ -317,7 +335,7 @@ The QuasarHub installer always writes to `{install}/Plugins`. If you point `Quas
 
 ## Native UI kit for plugins
 
-The dashboard's native controls ship in `Quasar.Ui.Abstractions.dll`, so a browser plugin can use the same buttons, fields, tables, tabs and menus as the dashboard without MudBlazor, and the same notices from `Quasar.Ui.Components`. Controls are in `Quasar.Ui.Components`; shared vocabulary (`QuasarTone`, `QuasarVariant`, `QuasarSize`) is in `Quasar.Ui`. Text and number fields commit on change; set `Immediate` to commit while typing, after a short pause. Field validation is asynchronous and can return several messages; `QuasarForm` aggregates validity and dirty state. Date and time fields come in the `DateOnly`/`TimeOnly` types and the upstream `DateTime?`/`TimeSpan?` convenience types. Tables take in-memory `Items` or a `LoadData` callback; `QuasarDataGrid` adds totals, grouping, editing, row and column moves, windowing and saved views, and `QuasarCompareTable` shows records side by side. They scroll sideways on narrow screens and can stack rows into labelled cards instead. Styles come from the host's `quasar-ui.css`, and its `quasar-ui.js` adds keyboard handling for tabs, menus and tooltips, row clicks, cell navigation, column resizing and windowing. See the "Native controls" section of `Docs/QuasarPluginSystem.md`.
+The dashboard's native controls ship in `Quasar.Ui.Abstractions.dll`, so a browser plugin can use the same buttons, fields, tables, tabs and menus as the dashboard without MudBlazor, and the same notices from `Quasar.Ui.Components`. Controls are in `Quasar.Ui.Components`; shared vocabulary (`QuasarTone`, `QuasarVariant`, `QuasarSize`) is in `Quasar.Ui`. Text and number fields commit on change; set `Immediate` to commit while typing, after a short pause. Field validation is asynchronous and can return several messages; `QuasarForm` aggregates validity and dirty state. Date and time fields come in the `DateOnly`/`TimeOnly` types and the upstream `DateTime?`/`TimeSpan?` convenience types. Tables take in-memory `Items` or a `LoadData` callback; `QuasarDataGrid` adds totals, grouping, editing, row and column moves, windowing and saved views, and `QuasarCompareTable` shows records side by side. They scroll sideways on narrow screens and can stack rows into labelled cards instead. Styles come from the host's `quasar-ui.css`, and its `quasar-ui.js` adds keyboard handling for tabs, menus and tooltips, row clicks, cell navigation, column resizing, windowing and the return of focus when a toast closes. See the "Native controls" section of `Docs/QuasarPluginSystem.md`.
 
 ## Common problems
 

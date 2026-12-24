@@ -49,8 +49,10 @@
             <button type="button" class="quasar-button" @onclick="() => Toast(QuasarSeverity.Error)">Toast: Error</button>
         </div>
 
-        <div class="quasar-row">
+        <div class="quasar-row" tabindex="-1" data-testid="toast-focus-fallback">
             <button type="button" class="quasar-button" @onclick="ToastWithAction">Toast with action</button>
+            <button type="button" class="quasar-button" @onclick="() => ToastWithDialog(true)">Toast with dialog</button>
+            <button type="button" class="quasar-button" @onclick="() => ToastWithDialog(false)">Toast with modeless dialog</button>
             <button type="button" class="quasar-button" @onclick="ToastRequireInteraction">Toast: require interaction</button>
             <button type="button" class="quasar-button" @onclick="Toasts.Clear">Clear toasts</button>
         </div>
@@ -142,12 +144,26 @@
 
     private void ToastWithAction() => Toasts.Add("This toast has an action button.", QuasarSeverity.Info, options =>
     {
+        options.RequireInteraction = true;
         options.ActionText = "Acknowledge";
         options.OnAction = async () =>
         {
+            // The toast draws its button disabled while the action runs, so the browser check covers that state.
+            await Task.Delay(200);
+            if (_disposed)
+                return;
             _lastResult = "Toast action ran.";
             await InvokeAsync(StateHasChanged);
         };
+    });
+
+    private void ToastWithDialog(bool modal) => Toasts.Add("This toast opens a dialog.", QuasarSeverity.Info, options =>
+    {
+        options.RequireInteraction = true;
+        options.ActionText = "Open";
+        options.OnAction = async () => await RecordAsync(await Dialogs.ShowAsync<UiFixtureDialog>("Toast dialog",
+            new QuasarDialogParameters<UiFixtureDialog> { { dialog => dialog.Message, "The action of a toast opened this dialog." } },
+            new QuasarDialogOptions { Modal = modal }));
     });
 
     private void ToastRequireInteraction() => Toasts.Add("This toast stays until dismissed.", QuasarSeverity.Warning, options =>

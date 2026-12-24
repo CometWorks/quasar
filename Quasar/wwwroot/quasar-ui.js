@@ -617,7 +617,7 @@
                 await navigator.clipboard.writeText(text);
                 return true;
             }
-        } catch (error) { /* fall through to the fallback */ }
+        } catch { /* fall through to the fallback */ }
 
         let area = null;
         try {
@@ -630,7 +630,7 @@
             area.focus();
             area.select();
             return document.execCommand('copy');
-        } catch (error) {
+        } catch {
             return false;
         } finally {
             if (area && area.parentNode)
@@ -2357,7 +2357,9 @@ document.addEventListener("dragstart", event => {
         if (event.relatedTarget instanceof Node && host.contains(event.relatedTarget))
             return;
 
-        const active = host.querySelector('[data-quasar-cell-active]');
+        // A row can hold another table with an active cell of its own.
+        const active = Array.from(host.querySelectorAll('[data-quasar-cell-active]'))
+            .find((cell) => cell.closest('[data-quasar-cellnav]') === host);
         if (active && active.isConnected && visible(active))
             active.focus();
     });
@@ -2937,5 +2939,394 @@ document.addEventListener("dragstart", event => {
 
         row.dispatchEvent(new CustomEvent('quasarrowclick', { bubbles: true, composed: true }));
     });
+})();
+
+/* Toast focus restore: a toast can hold focus (its action or close button). When that toast is removed, the browser would
+   drop the user on the document body. Return focus to the control that was focused last outside a toast, to its nearest
+   ancestor that can take focus, or to a control focused before it, so closing a notification does not move the keyboard
+   user to the top of the page. That includes focus that a script took from the toast and lost again, for example with a
+   dialog that the action of the toast opened. Once the user leaves the toast, its removal does not move focus. */
+(() => {
+    // Taken from the prototypes, because a form field named like one of these members hides it on its form, and a form,
+    // image or frame with such a name hides it on the document.
+    const { closest, getRootNode, matches, querySelectorAll } = Element.prototype;
+    const getterOf = (type, name) => Object.getOwnPropertyDescriptor(type.prototype, name).get;
+    const parentElement = getterOf(Node, 'parentElement');
+    const isConnected = getterOf(Node, 'isConnected');
+    const isContentEditable = getterOf(HTMLElement, 'isContentEditable');
+    const localName = getterOf(Element, 'localName');
+    const shadowRoot = getterOf(Element, 'shadowRoot');
+    const activeElement = getterOf(Document, 'activeElement');
+    const body = getterOf(Document, 'body');
+    const popoverOpen = window.quasarUi.isPopoverOpen;
+
+    // Focusing one of these can open the on-screen keyboard. A frame gives focus back to the field used inside it, and a
+    // label hands focus to its field.
+    const opensKeyboard = 'iframe, label, textarea, input:not([type="button" i], [type="checkbox" i], [type="color" i],'
+        + ' [type="file" i], [type="image" i], [type="radio" i], [type="range" i], [type="reset" i], [type="submit" i])';
+
+    // The built-in elements that can have a shadow root, when they cannot take focus themselves.
+    const shadowHosts = ':is(article, aside, blockquote, div, footer, h1, h2, h3, h4, h5, h6, header, main, nav, p, section,'
+        + ' span):not([tabindex])';
+
+    // The controls focused last outside a toast, the newest first, each followed by its ancestors. They are noted while the
+    // control has focus: a removed one, such as the button of a deleted row, no longer knows where it was. An earlier
+    // control is used when the later ones are gone without a trace, as the hidden text area of a clipboard copy, or when
+    // neither they nor their ancestors can take focus. Weak references, so that removed parts of the page are not kept in
+    // memory.
+    let outside = [];
+    const outsideLimit = 10;
+
+    // The toast that has focus, or the dialog or control to which a script moved focus from a toast. Null when focus is
+    // anywhere else. It stays the same when focus gets lost and the user did not do that.
+    let holder = null;
+
+    // For such a dialog or control: a weak reference to the toast, and the controls noted at that time.
+    const origins = new WeakMap();
+
+    // True from a Tab key or a press until focus has moved.
+    let movedByUser = false;
+    let lastInputWasTouch = false;
+    const ignoredKeys = new Set();
+
+    // Runs only while there is a holder. It watches the whole document, because the toast can also go with an element around
+    // it, and each shadow root around a dialog, because the document does not see changes in there. The dialog can move to
+    // another shadow root and a noted control to another place, so the roots and the ancestors are read again.
+    const observer = new MutationObserver(() => {
+        watch();
+        const origin = origins.get(holder);
+        if (origin) {
+            origin.outside = origin.outside.map(readAgain);
+        } else {
+            outside = outside.map(readAgain);
+        }
+
+        followUp();
+    });
+
+    function hold(element) {
+        holder = isToast(element) || origins.has(element) ? element : null;
+        watch();
+    }
+
+    function watch() {
+        observer.disconnect();
+        for (let current = holder; current; current = hostOf(current)) {
+            observer.observe(getRootNode.call(current), { childList: true, subtree: true });
+        }
+    }
+
+    function isToast(element) {
+        return element !== null && matches.call(element, '.quasar-toast');
+    }
+
+    // The target is the element that the document sees. The control can be inside its shadow root.
+    function moveTo(target, control, byUser) {
+        const toast = closest.call(target, '.quasar-toast');
+        const dialog = around(control, 'dialog');
+        const next = toast ?? dialog ?? control;
+        if (next !== holder) {
+            const origin = isToast(holder) ? { toast: new WeakRef(holder), outside } : origins.get(holder);
+            if (toast) {
+                outside = (origin?.toast.deref() === toast ? origin.outside : outside).map(readAgain);
+            } else if (origin && !byUser) {
+                origins.set(next, origin);
+                dialog?.addEventListener('close', dialogClosed, true);
+            } else if (!dialog) {
+                origins.delete(control);
+            } else if (origins.has(dialog)) {
+                // A dialog keeps its origin until it closes. The user went to the page or to another toast and now comes
+                // back, so the controls used there go first.
+                const { toast: opener, outside: earlier } = origins.get(dialog);
+                const since = outside.filter((path) => !path.some((reference) => reference.deref() === dialog));
+                origins.set(dialog, { toast: opener, outside: [...since, ...earlier].slice(0, outsideLimit) });
+            }
+
+            hold(next);
+        }
+
+        remember(control);
+    }
+
+    // Focus is lost. What a script took from a toast goes back to it. A toast that is still there keeps its turn: its action
+    // button is disabled while the action runs. Once the toast is gone, focus returns to the page.
+    function followUp() {
+        if (holder === null || hasFocus()
+            || isConnected.call(holder) && matches.call(holder, 'dialog') && !isInClosedDialog(holder)) {
+            return;
+        }
+
+        const origin = origins.get(holder);
+        if (origin) {
+            origins.delete(holder);
+            outside = origin.outside;
+            hold(origin.toast.deref() ?? null);
+        }
+
+        if (holder === null || !isConnected.call(holder)) {
+            hold(null);
+            restore();
+        }
+    }
+
+    function hasFocus() {
+        const active = innerActive();
+        return active !== null && active !== body.call(document) && !isInClosedDialog(active);
+    }
+
+    // A control can stay the active element for a while after its dialog has closed. A dialog that is shown as a popover has
+    // no open attribute.
+    function isInClosedDialog(element) {
+        const dialog = around(element, 'dialog:not([open])');
+        return dialog !== null && !popoverOpen(dialog);
+    }
+
+    function innerActive() {
+        let active = activeElement.call(document);
+        while (active && shadowRoot.call(active)?.activeElement) {
+            active = shadowRoot.call(active).activeElement;
+        }
+
+        return active;
+    }
+
+    function remember(control) {
+        // A toast is no control to return to. One in a shadow root is not tracked, because the page cannot follow focus there.
+        if (around(control, '.quasar-toast')) {
+            return;
+        }
+
+        const earlier = outside.filter(([reference]) => {
+            const element = reference?.deref();
+            return element && element !== control && isConnected.call(element);
+        });
+        outside = [pathFrom(control), ...earlier].slice(0, outsideLimit);
+    }
+
+    function pathFrom(control) {
+        const path = [];
+        for (let element = control; element && element !== body.call(document); element = parentOf(element)) {
+            path.push(new WeakRef(element));
+        }
+
+        return path;
+    }
+
+    // A control that is still in the page can have moved.
+    function readAgain(path) {
+        const control = path[0]?.deref();
+        return control && isConnected.call(control) ? pathFrom(control) : path;
+    }
+
+    // Steps out of a shadow root to the element that hosts it.
+    function parentOf(element) {
+        return parentElement.call(element) ?? hostOf(element);
+    }
+
+    // Only a shadow root has a host. The document answers to that name too when it holds a form, image or frame called host.
+    function hostOf(element) {
+        const root = getRootNode.call(element);
+        return root instanceof ShadowRoot ? root.host : null;
+    }
+
+    // Like closest, but goes on from a shadow root to its host.
+    function around(element, selector) {
+        for (let current = element; current; current = hostOf(current)) {
+            const found = closest.call(current, selector);
+            if (found) {
+                return found;
+            }
+        }
+
+        return null;
+    }
+
+    document.addEventListener('focusin', (event) => {
+        if (event.target instanceof Element) {
+            const byUser = movedByUser;
+            movedByUser = false;
+            moveTo(event.target, event.composedPath()[0], byUser);
+        }
+    }, true);
+
+    document.addEventListener('focusout', (event) => {
+        if (!(event.target instanceof Element)) {
+            return;
+        }
+
+        // Moves inside one shadow root raise no event here, so the control is known only when focus leaves the root.
+        if (!closest.call(event.target, '.quasar-toast')) {
+            remember(event.composedPath()[0]);
+        }
+
+        // Focus that moves on to another element is handled by focusin. The same event comes when the window loses focus,
+        // and then the active element stays.
+        if (event.relatedTarget) {
+            return;
+        }
+
+        // An element that is removed did not lose focus to the user. The microtask runs after the removal is complete.
+        if (movedByUser) {
+            const target = event.target;
+            queueMicrotask(() => {
+                if (isConnected.call(target) && !hasFocus()) {
+                    hold(null);
+                }
+            });
+        }
+
+        // Focus can be on its way into a frame, which is the active element only after the event.
+        setTimeout(followUp);
+    }, true);
+
+    // Listens on the dialog, because the event does not leave a shadow root. It comes a moment after the dialog has closed,
+    // and by then the dialog can be open again.
+    function dialogClosed(event) {
+        const dialog = event.currentTarget;
+        followUp();
+        if (isInClosedDialog(dialog)) {
+            origins.delete(dialog);
+        }
+    }
+
+    // Focus that moves into a frame raises no focusin here: the window loses focus and the frame becomes the active element,
+    // in Firefox only after the event. When a dialog closes while a frame in it has focus, Chromium moves focus from the
+    // page back into that frame, although nobody can see it any more.
+    window.addEventListener('blur', () => setTimeout(() => {
+        const active = innerActive();
+        if (active instanceof HTMLIFrameElement && isInClosedDialog(active)) {
+            restore();
+        } else {
+            noteFrame();
+        }
+    }));
+
+    // The page does not see a press inside a frame, so a frame counts as the choice of the user. In a dialog the frame can
+    // have got focus as the dialog opened.
+    function noteFrame() {
+        const active = innerActive();
+        if (active instanceof HTMLIFrameElement) {
+            moveTo(activeElement.call(document), active, !around(active, 'dialog'));
+        }
+
+        return active instanceof HTMLIFrameElement;
+    }
+
+    // Focus that moves from one frame to another raises no event here. After a click the frame is still the active element
+    // and is noted now. The same move by keyboard or script stays unseen, and focus then returns to the first frame. No event
+    // tells that focus leaves a frame, or that the user leaves a toast that has lost focus already, because its button is
+    // disabled. If focus moves on to an element, focusin follows. The Tab key below can leave such a toast as well.
+    document.addEventListener('pointerdown', (event) => {
+        lastInputWasTouch = event.pointerType === 'touch' || event.pointerType === 'pen';
+        movedByUser = true;
+        useControl();
+        if (noteFrame() || !hasFocus()) {
+            hold(null);
+        }
+    }, true);
+
+    // What a click does to focus after this is the work of a script, if the click was on the toast or in the dialog.
+    window.addEventListener('click', (event) => {
+        if (event.isTrusted) {
+            movedByUser = !event.composedPath().includes(holder);
+        }
+    }, true);
+
+    // The user goes on with a control to which a script moved focus.
+    function useControl() {
+        if (holder !== null && !isToast(holder) && !matches.call(holder, 'dialog')) {
+            origins.delete(holder);
+            hold(null);
+        }
+    }
+
+    // Whoever uses the keyboard gets the text field back. The key that closed the toast can still be held, and its repeats
+    // must not press the control that gets focus back. On the window, so that no other handler gets them first. Events made
+    // by a script press nothing.
+    window.addEventListener('keydown', (event) => {
+        if (!event.isTrusted) {
+            return;
+        }
+
+        lastInputWasTouch = false;
+        movedByUser = event.key === 'Tab';
+        if (movedByUser && !hasFocus()) {
+            hold(null);
+        }
+
+        if (event.repeat) {
+            ignoreHeldKey(event);
+            return;
+        }
+
+        ignoredKeys.delete(event.key);
+        useControl();
+    }, true);
+
+    // A handler can remove the toast as the key goes down. The keypress of the same key comes after that.
+    window.addEventListener('keypress', ignoreHeldKey, true);
+
+    function ignoreHeldKey(event) {
+        if (event.isTrusted && ignoredKeys.has(event.key)) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+        }
+    }
+
+    // The browser refuses focus for a disabled, inert or hidden element, so the next one is tried. An element can also hand
+    // focus on, so what counts is that something has it.
+    function restore() {
+        for (const path of outside.map(readAgain)) {
+            for (const [index, reference] of path.entries()) {
+                const element = reference.deref();
+                if (!element || !isConnected.call(element)) {
+                    continue;
+                }
+
+                // A table with cell navigation hands focus on to its active cell and scrolls there. So the cell goes first,
+                // and when the cell must be skipped, the table is skipped too.
+                const cell = activeCellOf(element);
+                const target = cell ?? element;
+                if (around(target, '[aria-hidden="true"]') || lastInputWasTouch && canOpenKeyboard(target, index === 0)) {
+                    continue;
+                }
+
+                if (cell && takesFocus(cell) || takesFocus(element)) {
+                    // Until they are pressed again.
+                    ignoredKeys.add('Enter').add(' ');
+                    return;
+                }
+            }
+        }
+    }
+
+    // A row can hold another table with an active cell of its own.
+    function activeCellOf(element) {
+        return matches.call(element, '[data-quasar-cellnav]')
+            ? [...querySelectorAll.call(element, '[data-quasar-cell-active]')]
+                .find((cell) => closest.call(cell, '[data-quasar-cellnav]') === element)
+            : undefined;
+    }
+
+    function takesFocus(element) {
+        // A component can have a focus method of its own, and that one can fail.
+        try {
+            const focus = element instanceof HTMLFormElement ? HTMLElement.prototype.focus : element.focus;
+            focus?.call(element, { preventScroll: true });
+        } catch (error) {
+            window.reportError?.(error);
+        }
+
+        return hasFocus();
+    }
+
+    // A shadow host can give focus to a text field inside it. A closed shadow root cannot be seen from here, so a custom
+    // element without a visible one counts as well, and so does an element that had focus although it cannot take it itself.
+    function canOpenKeyboard(element, hadFocus) {
+        const root = shadowRoot.call(element);
+        return matches.call(element, opensKeyboard) || element instanceof HTMLElement && isContentEditable.call(element)
+            || (root ? root.delegatesFocus
+                : localName.call(element).includes('-') || hadFocus && matches.call(element, shadowHosts));
+    }
 })();
 })();
