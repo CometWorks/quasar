@@ -560,6 +560,8 @@ internal static class DeploymentSelfTest
                 return (path, ExecutionBundle.Hash(File.ReadAllBytes(path)));
             }
             var first = Bundle("first");
+            var relays = new GatewaySpecStore(state, "relays");
+            var storages = new GatewaySpecStore(state, "storages");
             var attachments = new AttachmentStore(state, []);
             var activation = new DeploymentActivation(
                 state,
@@ -567,7 +569,9 @@ internal static class DeploymentSelfTest
                 attachments,
                 new GatewaySpecStore(state),
                 new NodeActualizer(state, "host"),
-                new GatewayActualizer(state, "host")
+                new GatewayActualizer(state, "host"),
+                relays: relays,
+                storages: storages
             );
             var request = new HostContract.HostDeploymentActivation(
                 "cluster",
@@ -793,6 +797,24 @@ internal static class DeploymentSelfTest
 
             // SE-2097: a confirmed roll candidate becomes the active bundle without a stop, and the activation record
             // follows it, so the next full-stop activation fences against the promoted bundle.
+            var relaySpec = relays.Apply(
+                new(
+                    "cluster",
+                    HostContract.GatewayGoal.On,
+                    restored.Path,
+                    restored.Hash,
+                    "restored",
+                    [27016],
+                    Path.Combine(state, "relay")
+                )
+            );
+            var storageSpec = storages.Apply(
+                relaySpec with
+                {
+                    Ports = [27316],
+                    RunRoot = Path.Combine(state, "storage"),
+                }
+            );
             var promoted = Bundle("promoted");
             attachments.Apply(
                 attachments.GetAll().Single() with
@@ -825,6 +847,20 @@ internal static class DeploymentSelfTest
                 .GetAwaiter()
                 .GetResult();
             var attached = attachments.GetAll().Single();
+            Assert(
+                active.Relay == relaySpec && active.Storage == storageSpec,
+                "promotion lost the relay or storage spec"
+            );
+            var replay = activation
+                .PromoteCandidateAsync(promotion, gate, default)
+                .GetAwaiter()
+                .GetResult();
+            Assert(
+                replay.Relay == relaySpec && replay.Storage == storageSpec,
+                "a replayed promotion lost the relay or storage spec"
+            );
+            relays.Remove("cluster");
+            storages.Remove("cluster");
             Assert(
                 active.Revision == "promoted"
                     && active.BundleManifestSha256 == promoted.Hash

@@ -41,6 +41,16 @@ internal static class RollCandidates
 
         if (candidate.ClusterId != active.ClusterId || candidate.HostId != active.HostId)
             refusals.Add("the candidate belongs to another cluster or Host");
+        if (
+            !(active.RequiredHosts ?? [])
+                .Order(StringComparer.Ordinal)
+                .SequenceEqual((candidate.RequiredHosts ?? []).Order(StringComparer.Ordinal))
+        )
+            refusals.Add("the required Host inventory differs");
+        if (!SameService(active.Relay, candidate.Relay))
+            refusals.Add("the relay launch settings differ");
+        if (!SameService(active.Storage, candidate.Storage))
+            refusals.Add("the storage service launch settings differ");
         if (candidate.RuntimeRoot != active.RuntimeRoot)
             refusals.Add("the runtime root differs");
         try
@@ -76,7 +86,9 @@ internal static class RollCandidates
                 || path.StartsWith("Package/plugins/", StringComparison.Ordinal)
                 || path.StartsWith("Dependencies/payload/CommonPlugins/", StringComparison.Ordinal))
                 continue; // The plugins are compared as each node's Local copy below.
-            if (path.StartsWith("Package/", StringComparison.Ordinal))
+            if (path.StartsWith("Package/gateway-rs/", StringComparison.Ordinal))
+                refusals.Add($"relay or storage file {path} differs");
+            else if (path.StartsWith("Package/", StringComparison.Ordinal))
                 package = true;
             else if (path.StartsWith("Dependencies/payload/DedicatedServer/", StringComparison.Ordinal))
                 refusals.Add("the Dedicated Server differs");
@@ -248,6 +260,17 @@ internal static class RollCandidates
                 before(active.Environment.GetValueOrDefault(key)) != after(candidate.Environment.GetValueOrDefault(key)));
         return key is null ? null : "environment " + key;
     }
+
+    // A Registry swap leaves both of these processes running on the original launch spec.
+    private static bool SameService(GatewaySpawnSpec? a, GatewaySpawnSpec? b) =>
+        a is null || b is null
+            ? a == b
+            : a.Executable == b.Executable
+                && a.WorkingDirectory == b.WorkingDirectory
+                && a.Arguments.SequenceEqual(b.Arguments)
+                && (a.ReservedPorts ?? []).SequenceEqual(b.ReservedPorts ?? [])
+                && SameMap(a.Environment, b.Environment)
+                && SameMap(a.SecretEnvironment, b.SecretEnvironment);
 
     private static bool SameMap(Dictionary<string, string>? a, Dictionary<string, string>? b) =>
         (a ?? []).Count == (b ?? []).Count

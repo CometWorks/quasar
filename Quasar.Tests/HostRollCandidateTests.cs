@@ -119,6 +119,80 @@ public sealed class HostRollCandidateTests : IDisposable
     }
 
     [Fact]
+    public void ConfirmNeedsTheExactPairOnTheExpectedHost()
+    {
+        var attachment = new Quasar.Host.Contract.V1.HostAttachmentStatus(
+            "demo",
+            "gateway",
+            true,
+            "old",
+            "run",
+            "new"
+        );
+        void Check(string host, string current, string next) =>
+            Quasar.Services.ClusterRollService.RequireStaged(
+                new("executor", "us", [attachment]),
+                "demo",
+                host,
+                current,
+                next
+            );
+        Check("us", "old", "new");
+        Assert.Throws<InvalidOperationException>(() => Check("eu", "old", "new"));
+        Assert.Throws<InvalidOperationException>(() => Check("us", "other", "new"));
+        Assert.Throws<InvalidOperationException>(() => Check("us", "old", "other"));
+        attachment = attachment with { CandidateBundleManifestSha256 = null };
+        Assert.Throws<InvalidOperationException>(() => Check("us", "old", "new"));
+    }
+
+    [Theory]
+    [InlineData("gateway-rs")]
+    [InlineData("cluster-storage")]
+    [InlineData("libsteam_api.so")]
+    public void RegistrySwapCannotUpdateRunningServices(string file)
+    {
+        var candidate = Base() with { Revision = "rev-b" };
+        candidate.Installation["Package/gateway-rs/" + file] = "changed";
+        Assert.Contains(Classify(candidate).Refusals, reason => reason.Contains(file));
+    }
+
+    [Fact]
+    public void UnchangedServicesCanRollButTopologyChangesNeedAStop()
+    {
+        var a = Write("a", Base());
+        var b = Write(
+            "b",
+            Base() with
+            {
+                Revision = "rev-b",
+                Plugins = new(Base().Plugins) { ["Hangar"] = "new" },
+            }
+        );
+        HostApp.GatewaySpawnSpec Relay(int port) =>
+            new("relay", "run", ["--region", "us"], new(), null, [port]);
+        var active = a.Manifest with { Relay = Relay(27016) };
+        var next = b.Manifest with { Relay = Relay(27016) };
+        string[] Reasons(HostApp.BundleManifest manifest) =>
+            HostApp
+                .RollCandidates.Classify("host-a", "demo", active, a.Path, manifest, b.Path, "sha")
+                .Refusals;
+        Assert.Empty(Reasons(next));
+        Assert.Contains(
+            "the relay launch settings differ",
+            Reasons(next with { Relay = Relay(27017) })
+        );
+        Assert.Contains("the relay launch settings differ", Reasons(next with { Relay = null }));
+        Assert.Contains(
+            "the storage service launch settings differ",
+            Reasons(next with { Storage = Relay(27316) })
+        );
+        Assert.Contains(
+            "the required Host inventory differs",
+            Reasons(next with { RequiredHosts = ["host-a", "host-b"] })
+        );
+    }
+
+    [Fact]
     public void OnePluginBuildIsOneComponent()
     {
         var status = Classify(Base() with { Revision = "rev-b", Plugins = new(Base().Plugins) { ["Octahedron"] = "oct-2" },

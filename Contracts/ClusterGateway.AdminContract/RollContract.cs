@@ -58,4 +58,8 @@ public sealed record RollStatus(
     RollSlot[] Slots,
     bool Back = false,
     string? From = null
-);
+)
+{
+    /// <summary>Revision in a fresh poll from the parked WA. Null while missing, promoting or unknown.</summary>
+    public string? StandbyRevision { get; init; }
+}

@@ -176,7 +176,10 @@ internal sealed class DeploymentActivation(string stateDirectory, string hostId,
             var manifest = ExecutionBundle.ReadManifest(attachment.BundleManifestPath!, attachment.BundleManifestSha256!);
             var active = new HostContract.HostActiveDeployment(request.ClusterId, manifest.Revision,
                 attachment.BundleManifestSha256!, attachment,
-                gateways.GetAll().SingleOrDefault(spec => spec.ClusterId == request.ClusterId), manifest.RequiredHosts);
+                gateways.GetAll().SingleOrDefault(spec => spec.ClusterId == request.ClusterId), manifest.RequiredHosts,
+                relays?.GetAll().SingleOrDefault(spec => spec.ClusterId == request.ClusterId),
+                storages?.GetAll().SingleOrDefault(spec => spec.ClusterId == request.ClusterId)
+            );
             if (!promoted)
             {
                 attachments.Apply(attachment);
