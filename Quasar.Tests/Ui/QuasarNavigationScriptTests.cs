@@ -111,6 +111,16 @@ public sealed class QuasarNavigationScriptTests
     }
 
     [Fact]
+    // A form, image or frame hides the member of the document that has its name, so the script reads the members through page.
+    public async Task TheScriptReadsNoMemberOfTheDocumentDirectly()
+    {
+        var script = await QuasarSourceText.ReadCodeAsync("Quasar", "wwwroot", "quasar-ui.js");
+
+        Assert.Contains("const page = membersOf(HTMLDocument, document);", script, StringComparison.Ordinal);
+        Assert.DoesNotMatch(@"\bdocument\s*(\?\.|\.|\[)", script);
+    }
+
+    [Fact]
     // A removal guard: these blocks run only in a browser, where the headless checks drive them; this only proves they are
     // still in the file.
     public async Task TheScriptHoldsTheSubmenuContextMenuAndKeyMirroringBlocks()
@@ -130,16 +140,16 @@ public sealed class QuasarNavigationScriptTests
 
         // A menu's own items leave out a submenu's, and a click on the trigger of an open menu closes it instead of
         // opening it again.
-        Assert.Contains(".filter((item) => item.closest('[data-quasar-menu]') === menu);", script, StringComparison.Ordinal);
-        Assert.Contains("if (invoker && invoker.getAttribute('popovertarget') === menu.id && triggerPressed)", script, StringComparison.Ordinal);
+        Assert.Contains(".filter((item) => native(item).closest('[data-quasar-menu]') === menu);", script, StringComparison.Ordinal);
+        Assert.Contains("if (invoker && native(invoker).getAttribute('popovertarget') === native(menu).id && triggerPressed)", script, StringComparison.Ordinal);
         // A popover's trigger reports its state too, not only a menu's.
-        Assert.Contains("if (!isMenu && !menu.hasAttribute('data-quasar-popover'))", script, StringComparison.Ordinal);
+        Assert.Contains("if (!isMenu && !native(menu).hasAttribute('data-quasar-popover'))", script, StringComparison.Ordinal);
         // A menu and a context menu return focus when they close, and the menu-fit observer drops a removed menu.
         Assert.Contains("} else if (!popoverOpen(menu)) {", script, StringComparison.Ordinal);
-        Assert.Contains("const hadFocus = menu.dataset.quasarHadFocus === '1';", script, StringComparison.Ordinal);
-        Assert.Contains("if (trigger && (hadFocus || menu.contains(document.activeElement))) {", script, StringComparison.Ordinal);
-        Assert.Contains("} else if (!trigger && (hadFocus || menu.contains(document.activeElement))) {", script, StringComparison.Ordinal);
-        Assert.Contains("panel.dataset.quasarHadFocus = '1';", script, StringComparison.Ordinal);
+        Assert.Contains("const hadFocus = native(menu).dataset.quasarHadFocus === '1';", script, StringComparison.Ordinal);
+        Assert.Contains("if (trigger && (hadFocus || native(menu).contains(page.activeElement))) {", script, StringComparison.Ordinal);
+        Assert.Contains("} else if (!trigger && (hadFocus || native(menu).contains(page.activeElement))) {", script, StringComparison.Ordinal);
+        Assert.Contains("native(panel).dataset.quasarHadFocus = '1';", script, StringComparison.Ordinal);
         Assert.Contains("const contextReturnFocus = new WeakMap();", script, StringComparison.Ordinal);
         Assert.Contains("contextReturnFocus.set(menu,", script, StringComparison.Ordinal);
         Assert.Contains("contextReturnFocus.get(menu)", script, StringComparison.Ordinal);

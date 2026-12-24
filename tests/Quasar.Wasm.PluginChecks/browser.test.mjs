@@ -1883,6 +1883,183 @@ async function check(browser, prefix) {
         });
         assert.deepEqual(markupCases, []);
 
+        // A form field hides the member of its form that has the same name, such as closest, id or parentElement. A page can
+        // use a form as a menu or a popover, or put one inside a control, so here forms have a field for every such name.
+        const fieldNames = await page.evaluate(async () => {
+            const names = new Set();
+            for (let type = HTMLFormElement.prototype; type; type = Object.getPrototypeOf(type))
+                Object.getOwnPropertyNames(type).forEach(name => names.add(name));
+            const makeForm = (attributes, html, ...children) => {
+                const form = document.createElement("form");
+                Object.entries(attributes).forEach(([name, value]) => form.setAttribute(name, value));
+                form.innerHTML = html;
+                form.append(...children, ...Array.from(names, name => {
+                    const field = document.createElement("fieldset");
+                    field.name = name;
+                    // Not shown, so the pointer of the browser cannot rest on a field and make it the target of an event.
+                    field.hidden = true;
+                    // A script that takes the field for the parent of the form would climb without end and hang the page.
+                    field.closest = field.matches = () => { throw new Error("The script used the field " + name); };
+                    return field;
+                }));
+                return form;
+            };
+            const settle = () => new Promise(resolve => setTimeout(resolve, 60));
+            const isOpen = panel => Element.prototype.matches.call(panel, ":popover-open");
+            const focused = () => document.activeElement.textContent;
+            const send = (target, event) => EventTarget.prototype.dispatchEvent.call(target, event);
+            const items = "<button type='button' role='menuitem'>One</button><button type='button' role='menuitem'>Two</button>";
+
+            const area = document.body.appendChild(document.createElement("div"));
+            area.innerHTML = "<button>Outside</button>"
+                + "<button popovertarget='names-menu' data-quasar-popover-trigger>Menu</button>"
+                + "<button popovertarget='names-popover' data-quasar-popover-trigger>Popover</button>"
+                + "<div data-quasar-context='names-context'></div>"
+                + "<span class='quasar-tip'><span class='quasar-tip-text' id='names-form-tip'>More about the form</span></span>"
+                + "<details class='quasar-disclosure'><summary class='quasar-disclosure-summary'></summary></details>";
+            const [outside, menuTrigger, popoverTrigger] = area.children;
+            const submenu = makeForm({ popover: "", "data-quasar-menu": "" }, "<button type='button' role='menuitem'>Inner</button>");
+            const menu = makeForm({ id: "names-menu", popover: "", "data-quasar-menu": "" }, items, submenu);
+            const popover = makeForm({ id: "names-popover", popover: "", "data-quasar-popover": "" }, "<button type='button'>In popover</button>");
+            const itemForm = makeForm({ role: "menuitem", tabindex: "-1" }, "Item");
+            const context = makeForm({ id: "names-context", popover: "", "data-quasar-menu": "" }, "", itemForm);
+            const opener = makeForm({ tabindex: "0" }, "");
+            const summaryForm = makeForm({}, "<span>Text</span>");
+            const tipForm = makeForm({}, "<span class='quasar-tip'><button type='button' id='names-tipped'>Tipped</button>"
+                + "<span class='quasar-tip-text' id='names-tip'>More about it</span></span>");
+            const tippedForm = makeForm({ tabindex: "0" }, "");
+            const formAsTip = makeForm({ class: "quasar-tip" }, "<button type='button' id='names-in-tip'>Tipped</button>"
+                + "<span class='quasar-tip-text' id='names-own-tip'>More about it</span>");
+            const formAsGrid = makeForm({ "data-quasar-cellnav": "", tabindex: "0" },
+                "<table><tbody><tr><td tabindex='-1'>A1</td><td tabindex='-1'>A2</td></tr></tbody></table>");
+            area.append(menu, popover, context, tipForm, formAsTip, formAsGrid);
+            area.querySelector("[data-quasar-context]").append(opener);
+            area.querySelector("summary").append(summaryForm);
+            area.querySelector(".quasar-tip").prepend(tippedForm);
+
+            const result = {};
+            menuTrigger.focus();
+            menuTrigger.click();
+            await settle();
+            result.menuOpens = [isOpen(menu), focused(), menuTrigger.getAttribute("aria-expanded")];
+            send(document.activeElement, new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+            result.arrowDown = focused();
+            HTMLElement.prototype.showPopover.call(submenu);
+            await settle();
+            document.activeElement.click();
+            await settle();
+            result.itemChosen = [isOpen(submenu), isOpen(menu), focused()];
+            for (const [name, trigger, panel] of [["focusLeavesMenu", menuTrigger, menu], ["focusLeavesPopover", popoverTrigger, popover]]) {
+                trigger.click();
+                await settle();
+                const opened = [isOpen(panel), focused()];
+                outside.focus();
+                await settle();
+                result[name] = [...opened, isOpen(panel), focused()];
+            }
+
+            send(opener, new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+            await settle();
+            result.contextMenu = [isOpen(context), document.activeElement === itemForm];
+            HTMLElement.prototype.hidePopover.call(context);
+            await settle();
+            result.contextMenu.push(document.activeElement === opener);
+
+            result.toggles = 0;
+            area.addEventListener("quasardisclosuretoggle", () => { result.toggles++; });
+            area.querySelector("summary span").click();
+            send(summaryForm, new MouseEvent("click", { bubbles: true, cancelable: true }));
+            HTMLElement.prototype.focus.call(formAsGrid);
+            result.cells = ["ArrowDown", "ArrowRight"].map(key => {
+                send(document.activeElement, new KeyboardEvent("keydown", { key, bubbles: true }));
+                return focused();
+            });
+            result.descriptions = [area.querySelector("#names-tipped"), tippedForm, area.querySelector("#names-in-tip")]
+                .map(control => Element.prototype.getAttribute.call(control, "aria-describedby"));
+            const dialog = area.appendChild(document.createElement("dialog"));
+            const description = makeForm({ "data-quasar-dialog-description": "" }, "Description");
+            dialog.append(description);
+            window.quasarUi.dialogs.show(dialog, { modal: false }, { invokeMethodAsync: () => Promise.resolve() });
+            result.dialog = [dialog.open, document.getElementById(dialog.getAttribute("aria-describedby")) === description];
+            window.quasarUi.dialogs.close(dialog);
+            await settle();
+            area.remove();
+            return result;
+        });
+        assert.deepEqual(fieldNames, {
+            menuOpens: [true, "One", "true"],
+            arrowDown: "Two",
+            itemChosen: [false, false, "Menu"],
+            focusLeavesMenu: [true, "One", false, "Outside"],
+            focusLeavesPopover: [true, "In popover", false, "Outside"],
+            contextMenu: [true, true, true],
+            toggles: 2,
+            cells: ["A1", "A2"],
+            descriptions: ["names-tip", "names-form-tip", "names-own-tip"],
+            dialog: [true, true],
+        }, "A field must not hide a member of its form from the script");
+
+        // A form, image, frame, embed or object hides the member of the document that has its name, such as getElementById. The
+        // script has to load and work on a page that has an element for every such name.
+        const scriptSrc = await page.locator('script[src*="quasar-ui"]').first().getAttribute("src");
+        const documentPage = await page.context().newPage();
+        try {
+            const documentErrors = [];
+            documentPage.on("pageerror", error => documentErrors.push(error.message));
+            const [script, members] = await page.evaluate(async src => {
+                const names = new Set();
+                for (let type = HTMLDocument.prototype; type; type = Object.getPrototypeOf(type))
+                    Object.getOwnPropertyNames(type).forEach(name => names.add(name));
+                return [await (await fetch(src)).text(), [...names]];
+            }, scriptSrc);
+            const tags = ["form", "img", "iframe", "embed", "object"];
+            const elements = members.map((name, index) => {
+                const tag = tags[index % tags.length];
+                return "<" + tag + " name='" + name + "' hidden></" + tag + ">";
+            }).join("");
+            await documentPage.route("https://panel.invalid/document-names", route => route.fulfill({
+                contentType: "text/html",
+                body: "<!doctype html><body>" + elements
+                    + "<button id='outside'>Outside</button>"
+                    + "<button id='trigger' popovertarget='menu' data-quasar-popover-trigger>Menu</button>"
+                    + "<div id='menu' popover data-quasar-menu><button role='menuitem'>One</button><button role='menuitem'>Two</button></div>"
+                    + "<span class='quasar-tip'><button id='tipped'>Tipped</button><span class='quasar-tip-text' id='tip'>More</span></span>"
+                    + "<script>" + script + "</script></body>",
+            }));
+            await documentPage.goto("https://panel.invalid/document-names");
+            const documentNames = await documentPage.evaluate(async () => {
+                const byId = id => Document.prototype.getElementById.call(document, id);
+                const activeElement = Object.getOwnPropertyDescriptor(Document.prototype, "activeElement").get;
+                const focused = () => activeElement.call(document).textContent;
+                const settle = () => new Promise(resolve => setTimeout(resolve, 60));
+                const result = { hidden: typeof document.getElementById !== "function" && typeof document.addEventListener !== "function" };
+                byId("trigger").focus();
+                byId("trigger").click();
+                await settle();
+                result.menuOpens = [byId("menu").matches(":popover-open"), focused(), byId("trigger").getAttribute("aria-expanded")];
+                activeElement.call(document).dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+                result.arrowDown = focused();
+                byId("outside").focus();
+                await settle();
+                result.focusLeavesMenu = [byId("menu").matches(":popover-open"), focused()];
+                window.quasarUi.focus("tipped");
+                result.focusById = focused();
+                result.description = byId("tipped").getAttribute("aria-describedby");
+                return result;
+            });
+            assert.deepEqual(documentNames, {
+                hidden: true,
+                menuOpens: [true, "One", "true"],
+                arrowDown: "Two",
+                focusLeavesMenu: [false, "Outside"],
+                focusById: "Tipped",
+                description: "tip",
+            }, "A named element must not hide a member of the document from the script");
+            assert.deepEqual(documentErrors, []);
+        } finally {
+            await documentPage.close();
+        }
+
         // The dialog must size to its content by default, and FullWidth must
         // still respect MaxWidth instead of filling the viewport.
         const widths = await page.evaluate(() => {
