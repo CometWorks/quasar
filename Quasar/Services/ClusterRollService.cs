@@ -65,6 +65,34 @@ public sealed class ClusterRollService(ClusterCatalog catalog, ClusterGatewayCli
             throw new InvalidOperationException("The cluster's release cannot confirm or roll back a roll. Update it with a stop instead.");
     }
 
+    internal static void RequireStaged(
+        HostContract.HostStatus status,
+        string clusterId,
+        string hostId,
+        string active,
+        string candidate
+    )
+    {
+        var attached = status.Attachments.SingleOrDefault(a => a.ClusterId == clusterId);
+        if (
+            status.HostId != hostId
+            || attached is not { ActualizationConfigured: true }
+            || !string.Equals(
+                attached.BundleManifestSha256,
+                active,
+                StringComparison.OrdinalIgnoreCase
+            )
+            || !string.Equals(
+                attached.CandidateBundleManifestSha256,
+                candidate,
+                StringComparison.OrdinalIgnoreCase
+            )
+        )
+            throw new InvalidOperationException(
+                $"Host {hostId} has not verified the active and staged bundles. Check its attachment and Host version before confirming."
+            );
+    }
+
     private async Task<ClusterActiveRevision> ConfirmCoreAsync(ClusterDefinition cluster, string actor, CancellationToken token)
     {
         if (cluster.Roll is not { } roll || cluster.ActiveDeployment is not { } active)
@@ -76,7 +104,26 @@ public sealed class ClusterRollService(ClusterCatalog catalog, ClusterGatewayCli
                 $"The Gateway does not run {roll.Revision}: swap it onto the candidate first (gateway-swap).");
         var status = (await gateway.GetRollAsync(cluster, token)).Data;
         if (status.State != Admin.RollState.Confirmed || status.Candidate != roll.Revision)
+        {
+            // Once the Registry confirms, a retry must allow Hosts already promoted on the previous attempt.
+            foreach (var host in active.Hosts)
+            {
+                var target = cluster.Clone();
+                target.HostCommandUrl = host.CommandUrl;
+                target.HostCommandTokenEnvironmentVariable = host.TokenEnvironmentVariable;
+                var activation = roll
+                    .Candidate.Hosts.Single(h => h.HostId == host.HostId)
+                    .Activation;
+                RequireStaged(
+                    (await hosts.GetStatusAsync(target, token)).Data,
+                    cluster.UniqueName,
+                    host.HostId,
+                    host.Deployment.BundleManifestSha256,
+                    activation.BundleManifestSha256
+                );
+            }
             await MutateAsync(cluster, "roll/confirm", new { }, "quasar-roll-confirm-" + roll.Id.ToString("N"), token);
+        }
         var promoted = new List<ClusterHostRevision>();
         foreach (var host in active.Hosts)
         {

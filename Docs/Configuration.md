@@ -2594,12 +2594,13 @@ The Host starts the candidate in the same reconcile pass. Once the new process s
 the old spec. A live replacement still waiting for healthy nodes stays paused and Quasar reports the timeout. `GET .../gateway/swap` returns the Gateway's swap state with the last swap's `freezeMs`.
 
 SE-2097 ends a roll one of two ways, both with cluster manage and an `Idempotency-Key`, and both needing the Gateway
-feature `rollBack=v1`. `POST .../roll/confirm` (`./Quasar cluster roll-confirm NAME`) asks the Gateway to confirm the
+feature `rollBack=v1`. Before it asks the Gateway, Quasar checks that every Host still holds the active and the staged
+bundle by their hashes; a Host of an older version does not report the staged one and is refused. `POST .../roll/confirm` (`./Quasar cluster roll-confirm NAME`) asks the Gateway to confirm the
 Rolled candidate, which it refuses until the World Authority runs it (swap it onto the standby first), then has every
 Host promote the candidate to its active bundle (`PUT /host/v1/roll-promotions/{cluster}`; nothing restarts, and the
-Gateway keeps its own bundle) and records it as the active deployment, the staging it came from done. The Host still
-takes the running Gateway's spec on that old bundle, so the cluster can stop; the next start runs the Gateway on the
-confirmed bundle. `POST
+Gateway, the relays and the shared storage service keep their own bundle) and records it as the active deployment, the
+staging it came from done. The Host still takes their running specs on that old bundle, so the cluster can stop; the
+next start runs all of them on the confirmed bundle. `POST
 .../roll/rollback` with `{"reason"}` (`./Quasar cluster roll-rollback NAME REASON`) starts the round in reverse, which
 the Gateway refuses while the World Authority runs the candidate (swap it back first); once the Gateway reports it
 RolledBack, the same call drops the candidate from every Host and the roll record. A Host refuses to drop it while a

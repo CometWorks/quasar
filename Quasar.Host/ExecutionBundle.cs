@@ -244,11 +244,16 @@ internal sealed record ExecutionBundle(string Root, BundleManifest Manifest, IRe
             string marker = Path.Combine(target, ".quasar-seed.json");
             var identity = new { clusterId, destination };
             byte[] identityBytes = JsonSerializer.SerializeToUtf8Bytes(identity, Json);
+            // Seeding below makes the folder new and TakeBack puts the restored files into it. The rename first keeps
+            // them through a crash in between.
+            string restored = target + ".restored";
+            if (IsRestoredLeftover(runtime, target)) Directory.Move(target, restored);
             if (Directory.Exists(target))
             {
                 RefuseLinks(target);
                 if (!File.Exists(marker) || !File.ReadAllBytes(marker).SequenceEqual(identityBytes))
                     throw new InvalidDataException("Existing runtime data has no matching managed provenance: " + destination);
+                TakeBack(restored, target);
                 continue; // Mutable data belongs to the running world, never to a later deployment's seed.
             }
             string parent = Path.GetDirectoryName(target)!;
@@ -283,8 +288,29 @@ internal sealed record ExecutionBundle(string Root, BundleManifest Manifest, IRe
                 Directory.Move(staging, target);
             }
             finally { if (Directory.Exists(staging)) Directory.Delete(staging, true); }
+            TakeBack(restored, target);
         }
         LogStep(clusterId, "data seed", seeding);
+    }
+
+    /// <summary>SE-3067: a restore also brings back the save files (data/cluster) of slots the deployment no longer
+    /// has, such as a removed standby World Authority. When a later deployment adds such a slot again, its data folder
+    /// has these files but never held a world or a seed: the slot starts as a new one and keeps them.</summary>
+    internal static bool IsRestoredLeftover(string runtime, string data) =>
+        File.Exists(Path.Combine(runtime, ".quasar-restore.json"))
+        && Directory.Exists(Path.Combine(data, "cluster"))
+        && !File.Exists(Path.Combine(data, ".quasar-seed.json"))
+        && Directory.EnumerateDirectories(data).All(path => Path.GetFileName(path) == "cluster");
+
+    private static void TakeBack(string restored, string target)
+    {
+        if (!Directory.Exists(restored)) return;
+        foreach (string directory in Directory.EnumerateDirectories(restored))
+            Directory.Move(directory, Path.Combine(target, Path.GetFileName(directory)));
+        foreach (string file in Directory.EnumerateFiles(restored))
+            if (!File.Exists(Path.Combine(target, Path.GetFileName(file))))
+                File.Move(file, Path.Combine(target, Path.GetFileName(file)));
+        Directory.Delete(restored, true);
     }
 
     internal string? ConfigRoot { get; private init; }
