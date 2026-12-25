@@ -228,6 +228,32 @@ internal static class DeploymentSelfTest
                 File.ReadAllText(world) == "saved world",
                 "warm seed replay overwrote saved data"
             );
+            // SE-3067: a restore left only the save files of a slot that comes back; also after a crash between the
+            // rename and the seed.
+            string restoreMarker = Path.Combine(runtime, ".quasar-restore.json");
+            File.WriteAllText(restoreMarker, "{\"activated\":true}");
+            foreach (string left in new[] { "world", "world.restored" })
+            {
+                Directory.Delete(Path.Combine(runtime, "world"), true);
+                Directory.CreateDirectory(Path.Combine(runtime, left, "cluster/saves"));
+                File.WriteAllText(Path.Combine(runtime, left, "cluster/saves/unit.mps"), "unit");
+                File.WriteAllText(Path.Combine(runtime, left, "ImageGen.cfg"), "kept");
+                bundle.InitializeData("cluster");
+                Assert(
+                    File.Exists(world)
+                        && File.ReadAllText(world) != "saved world"
+                        && File.ReadAllText(Path.Combine(runtime, "world/cluster/saves/unit.mps")) == "unit"
+                        && File.ReadAllText(Path.Combine(runtime, "world/ImageGen.cfg")) == "kept"
+                        && !Directory.Exists(Path.Combine(runtime, "world.restored")),
+                    "a slot with restored save files was not seeded, or lost them"
+                );
+            }
+            File.Delete(Path.Combine(runtime, "world/.quasar-seed.json"));
+            Directory.CreateDirectory(Path.Combine(runtime, "world/Saves"));
+            AssertThrows(() => bundle.InitializeData("cluster")); // a world without provenance stays refused
+            Directory.Delete(Path.Combine(runtime, "world"), true);
+            File.Delete(restoreMarker);
+            bundle.InitializeData("cluster");
             // Emulate a crash after intent/attachment write, before the completed marker.
             string transaction = Directory
                 .GetFiles(Path.Combine(state, "deployments"), "*.json")
@@ -2017,6 +2043,17 @@ internal static class DeploymentSelfTest
             );
             File.WriteAllText(Path.Combine(saved, "SANDBOX_0_0_0_.sbs"), "sectors");
             AssertThrows(() => ProfileContentMigration.Apply(candidate, next.Path));
+
+            // SE-3067: only the save files a restore brought back for a slot that was gone: a new slot, not a refusal.
+            // A world without provenance is refused by Validate, which runs before the cluster stops.
+            Directory.Delete(data, true);
+            Directory.CreateDirectory(Path.Combine(data, "cluster/saves"));
+            AssertThrows(() => ProfileContentMigration.Validate(candidate, next.Path));
+            File.WriteAllText(Path.Combine(runtime, ".quasar-restore.json"), "{\"activated\":true}");
+            ProfileContentMigration.Apply(candidate, next.Path);
+            Assert(Directory.EnumerateFileSystemEntries(data).Count() == 1, "activation changed restored save files");
+            Directory.CreateDirectory(Path.Combine(data, "Saves/world-1"));
+            AssertThrows(() => ProfileContentMigration.Validate(candidate, next.Path));
         }
         finally
         {

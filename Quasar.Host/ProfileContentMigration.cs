@@ -31,6 +31,15 @@ internal static class ProfileContentMigration
             || profile.NodeModSeeds.Count != bundle.Manifest.Nodes.Length
             || bundle.Manifest.Nodes.Any(n => !profile.NodeModSeeds.ContainsKey(n.SlotKey)))
             throw new InvalidDataException("Pinned profile settings, mod list or node inventory is invalid.");
+        // Here, so the dry run refuses it while the cluster still runs, not after the stop
+        foreach (var node in bundle.Manifest.Nodes)
+        {
+            if (bundle.Manifest.RuntimeRoot is not { } runtime) break;
+            string data = Path.Combine(runtime, "nodes", ExecutionBundle.Hash(Encoding.UTF8.GetBytes(node.SlotKey))[..24], "data");
+            if (Directory.Exists(data) && !File.Exists(Path.Combine(data, ".quasar-seed.json"))
+                && !ExecutionBundle.IsRestoredLeftover(runtime, data))
+                throw new InvalidDataException("Existing node data lacks managed provenance: " + node.SlotKey);
+        }
         foreach (var (slot, seed) in profile.NodeModSeeds)
         {
             Relative(seed);
@@ -64,9 +73,8 @@ internal static class ProfileContentMigration
         {
             string slot = ExecutionBundle.Hash(Encoding.UTF8.GetBytes(node.SlotKey))[..24];
             string data = Path.Combine(runtime, "nodes", slot, "data");
-            if (!Directory.Exists(data)) continue;
-            if (!File.Exists(Path.Combine(data, ".quasar-seed.json")))
-                throw new InvalidDataException("Existing node data lacks managed provenance: " + node.SlotKey);
+            // A new slot, also one with only restored save files, gets the pinned seed on its first start.
+            if (!Directory.Exists(data) || ExecutionBundle.IsRestoredLeftover(runtime, data)) continue;
             PatchDirectory(Path.Combine(data, "premade-world"), desired);
             string worldId = node.Environment.TryGetValue("CLUSTER_WORLD_ID", out var id) ? id : "";
             if (worldId.Length == 0 || worldId != Path.GetFileName(worldId))
