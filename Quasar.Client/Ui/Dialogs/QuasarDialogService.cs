@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Components;
+using Microsoft.Extensions.Logging;
 using Quasar.Ui;
 
 namespace Quasar.Client.Ui.Dialogs;
@@ -35,9 +36,20 @@ namespace Quasar.Client.Ui.Dialogs;
 /// the entry immediately instead of leaving the caller waiting. The registration
 /// is disposed when the dialog finishes closing or the service is disposed.
 /// </para>
+/// <para>
+/// A page can ask for a dialog before the shell has mounted its host, because
+/// the two start separately. Such a dialog waits and opens when a host mounts.
+/// If none mounts within <see cref="HostWaitLimit"/>, the dialog completes as
+/// canceled and a warning is logged, so the caller does not wait forever.
+/// </para>
 /// </remarks>
-internal sealed class QuasarDialogService : IQuasarDialogService, IDisposable
+internal sealed class QuasarDialogService(TimeProvider? time = null, ILogger<QuasarDialogService>? logger = null)
+    : IQuasarDialogService, IDisposable
 {
+    /// <summary>How long a dialog waits for a host to mount.</summary>
+    internal static readonly TimeSpan HostWaitLimit = TimeSpan.FromSeconds(10);
+
+    private readonly TimeProvider _time = time ?? TimeProvider.System;
     private readonly Lock _sync = new();
     private readonly List<QuasarDialogEntry> _entries = [];
     private int _hostCount;
@@ -114,6 +126,8 @@ internal sealed class QuasarDialogService : IQuasarDialogService, IDisposable
             // check and here.
             ObjectDisposedException.ThrowIf(_disposed, this);
             _entries.Add(entry);
+            if (_hostCount == 0)
+                entry.Cancellation.StartHostWait(_time, HostWaitLimit, () => CancelWithoutHost(entry));
         }
 
         // Observe the token for the dialog's whole lifetime. Registration happens
@@ -338,6 +352,26 @@ internal sealed class QuasarDialogService : IQuasarDialogService, IDisposable
             entry.Cancellation.Dispose();
         }
         RaiseChanged();
+    }
+
+    /// <summary>
+    /// Completes a dialog as canceled when its wait for a host is over. Does
+    /// nothing when a host has mounted or the dialog is already gone.
+    /// </summary>
+    private void CancelWithoutHost(QuasarDialogEntry entry)
+    {
+        lock (_sync)
+        {
+            if (_hostCount > 0 || !_entries.Remove(entry))
+                return;
+        }
+
+        entry.Cancellation.Dispose();
+        entry.Reference.Complete(QuasarDialogResult.Cancel());
+        RaiseChanged();
+        logger?.LogWarning(
+            "Dialog {Dialog} was not shown and was canceled: no QuasarDialogHost was mounted within {Seconds} seconds.",
+            entry.ComponentType.Name, HostWaitLimit.TotalSeconds);
     }
 
     /// <summary>

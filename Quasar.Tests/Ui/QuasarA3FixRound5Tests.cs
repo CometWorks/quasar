@@ -270,19 +270,19 @@ public sealed class QuasarA3FixRound5Tests
     {
         var script = await QuasarSourceText.ReadCodeAsync("Quasar", "wwwroot", "quasar-ui.js");
 
-        const string Guard = "document.addEventListener('beforetoggle', (event) => { const panel = event.target; "
+        const string Guard = "page.addEventListener('beforetoggle', (event) => { const panel = event.target; "
             + "if (!(panel instanceof HTMLElement) "
-            + "|| !(panel.hasAttribute('data-quasar-menu') || panel.hasAttribute('data-quasar-popover'))) return; "
-            + "if (event.newState === 'closed') { if (panel.contains(document.activeElement)) panel.dataset.quasarHadFocus = '1'; return; } "
-            + "if (event.newState !== 'open') return; delete panel.dataset.quasarHadFocus; "
+            + "|| !(native(panel).hasAttribute('data-quasar-menu') || native(panel).hasAttribute('data-quasar-popover'))) return; "
+            + "if (event.newState === 'closed') { if (native(panel).contains(page.activeElement)) native(panel).dataset.quasarHadFocus = '1'; return; } "
+            + "if (event.newState !== 'open') return; delete native(panel).dataset.quasarHadFocus; "
             + "const trigger = triggerOf(panel); "
-            + "if (trigger && trigger.matches(':disabled, [aria-disabled=\"true\"]')) event.preventDefault(); }, true);";
+            + "if (trigger && native(trigger).matches(':disabled, [aria-disabled=\"true\"]')) event.preventDefault(); }, true);";
         var guard = script.IndexOf(Guard, StringComparison.Ordinal);
         Assert.True(guard >= 0, "the guard for a disabled trigger is missing");
         Assert.Equal(guard, script.LastIndexOf(Guard, StringComparison.Ordinal));
 
         // The measuring that runs before a menu shows is registered after it and does not start for an open that was refused.
-        const string Fit = "document.addEventListener('beforetoggle', (event) => { const menu = event.target; if (event.defaultPrevented || ";
+        const string Fit = "page.addEventListener('beforetoggle', (event) => { const menu = event.target; if (event.defaultPrevented || ";
         var fit = script.IndexOf(Fit, StringComparison.Ordinal);
         Assert.True(fit > guard, "the measuring has to be registered after the guard and skip a refused open");
     }
@@ -308,11 +308,12 @@ public sealed class QuasarA3FixRound5Tests
     {
         var script = await QuasarSourceText.ReadCodeAsync("Quasar", "wwwroot", "quasar-ui.js");
 
-        const string Skip = "const host = event.target.closest('[data-quasar-mirror-keys]'); const inner = event.target.closest(own); "
-            + "if (!host || (inner && host.contains(inner)) || getComputedStyle(host).direction !== 'rtl') return;";
+        const string Skip = "const host = native(event.target).closest('[data-quasar-mirror-keys]'); const inner = native(event.target).closest(own); "
+            + "if (!host || (inner && native(host).contains(inner)) || getComputedStyle(host).direction !== 'rtl') return;";
         var skip = script.IndexOf(Skip, StringComparison.Ordinal);
         Assert.True(skip >= 0, "only a field, menu or slide inside the tab bar may keep its own keys");
         Assert.Equal(skip, script.LastIndexOf(Skip, StringComparison.Ordinal));
+        Assert.DoesNotContain("native(event.target).closest(own) ||", script, StringComparison.Ordinal);
         Assert.DoesNotContain("event.target.closest(own) ||", script, StringComparison.Ordinal);
     }
 

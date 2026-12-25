@@ -34,10 +34,14 @@ public static class QuasarUiServiceCollectionExtensions
     /// The application must render <c>QuasarDialogHost</c> and
     /// <c>QuasarToastHost</c> once, normally in the shell layout. Without the
     /// hosts, the services still accept calls but nothing is displayed. A
-    /// shown dialog's result stays pending until a host renders or the
-    /// application is disposed; a toast is tracked but never seen.
+    /// dialog waits 10 seconds for a host and then completes as canceled, with
+    /// a warning in the log; a toast is tracked but never seen.
     /// </para>
     /// </remarks>
+    /// <exception cref="InvalidOperationException">
+    /// <c>MaxVisibleToasts</c> is below 1, or <c>Position</c> is not a
+    /// <see cref="QuasarToastPosition"/> value. Nothing is registered then.
+    /// </exception>
     /// <example>
     /// <code>
     /// builder.Services.AddQuasarUi(options =&gt;
@@ -57,6 +61,8 @@ public static class QuasarUiServiceCollectionExtensions
         configureToasts?.Invoke(toastOptions);
         if (toastOptions.MaxVisibleToasts < 1)
             throw new InvalidOperationException("MaxVisibleToasts must be at least 1.");
+        if (!Enum.IsDefined(toastOptions.Position))
+            throw new InvalidOperationException("Position must be one of the QuasarToastPosition values.");
 
         var registeredOptions = new QuasarToastHostOptions
         {

@@ -9,12 +9,17 @@ namespace Quasar.Ui;
 /// </remarks>
 public sealed class QuasarToastHostOptions
 {
-    /// <summary>Screen corner used by the toast host. Defaults to top-right.</summary>
+    /// <summary>
+    /// Screen corner used by the toast host. Defaults to top-right.
+    /// <c>AddQuasarUi</c> rejects a value that is not a
+    /// <see cref="QuasarToastPosition"/> member.
+    /// </summary>
     public QuasarToastPosition Position { get; set; } = QuasarToastPosition.TopRight;
 
     /// <summary>
     /// Maximum number of toasts kept at once. Defaults to five. Adding another
-    /// toast removes the oldest tracked toast.
+    /// toast removes the oldest one that does not require interaction, or the
+    /// oldest one when all of them do. <c>AddQuasarUi</c> rejects a value below 1.
     /// </summary>
     public int MaxVisibleToasts { get; set; } = 5;
 

@@ -1093,7 +1093,24 @@ Quasar 1.7.1 adds a native dialog and toast host with a public contract in
   cancellation token is observed for the dialog's lifetime: canceling before it
   opens returns a canceled result, and canceling while it is open closes it with
   a canceled result. Toasts support severity, duration, actions, icons, and
-  interaction-required mode.
+  interaction-required mode. When a toast closes while it holds focus, whether the user or
+  the page closed it, `quasar-ui.js` returns focus to the control that was focused last
+  outside a toast, without scrolling the page, even if nothing had focus when the toast
+  got it. If that is not possible, focus goes to that control's nearest ancestor that can
+  take it, and after that the same way to the controls focused before it, up to ten in
+  all. This also works when a script takes focus from the toast and it is lost afterwards,
+  for example when the toast action opens a dialog and the dialog closes. Once the user
+  has moved focus elsewhere, closing the toast does not move it. Anything inside
+  `aria-hidden="true"` is skipped. After a touch or pen press, and until the next key or
+  mouse press, editable elements, labels, frames, custom elements without an open shadow
+  root and elements whose open shadow root delegates focus are skipped as well, so the
+  on-screen keyboard does not open. The same goes for other elements that had focus only
+  through a closed shadow root, unless they have a `tabindex`. An Enter or Space key that
+  is still held down when focus returns does nothing until it is pressed again, except
+  inside a frame, where the page cannot see the keys. The rule follows the public
+  `.quasar-toast` class, so plugin markup that uses the class gets it too, except inside a
+  shadow root. The page cannot see focus go straight from one frame to another by keyboard
+  or script; it then returns to the first frame.
 - `ShowMessageBoxAsync(title, message, yesText, noText, cancelText, options)`
   returns `Task<bool?>`: `true` for Yes, `false` for No, and `null` for
   Cancel, the header close button, Escape, a backdrop click, navigation, or a
@@ -1106,10 +1123,13 @@ Quasar 1.7.1 adds a native dialog and toast host with a public contract in
   not a notification. A canceled token also closes a box that is already open.
   Use `ShowAsync<TComponent>` for rich content or more than three choices.
 - A cancellation closes the dialog only while it is still open. If a button was
-  already pressed, that choice wins. A message-box call made before a dialog
-  host is mounted is queued and completes when a host renders and closes the
-  box. If no host ever mounts, the task stays pending until the token is
-  canceled; cancellation completes it with `null`.
+  already pressed, that choice wins.
+- A dialog or message box asked for before a dialog host is mounted is queued and
+  opens when a host mounts. If no host mounts within 10 seconds, it completes as
+  canceled (`null` for a message box) and a warning is logged. Canceling the token
+  ends the wait earlier.
+- At most `MaxVisibleToasts` toasts are kept, five by default. A new toast removes the
+  oldest one that does not require interaction, or the oldest one when all of them do.
 - The host supplies focus trapping, focus return, Escape/backdrop policy, top-layer
   stacking, scroll locking, accessible roles, and the active palette. Opening
   and closing a modal preserves the dashboard's scroll position.
@@ -1275,8 +1295,9 @@ the new parameters and examples.
 - Styles are in the dashboard's `quasar-ui.css`; the controls add no scoped CSS
   or static assets. A plugin built against the DLL alone still receives the host
   stylesheet at runtime. `quasar-ui.js` adds keyboard refinements: tab keys that
-  do not scroll the page, arrow-key navigation and focus handling in menus, and
-  Escape to dismiss a tooltip. Without the script the controls still work.
+  do not scroll the page, arrow-key navigation and focus handling in menus,
+  Escape to dismiss a tooltip, and the return of focus when a toast closes.
+  Without the script the controls still work.
 - `QuasarMenu` positions itself against its trigger with CSS anchor positioning.
   A browser without it opens the menu centred in the viewport.
 

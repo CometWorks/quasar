@@ -36,6 +36,11 @@ namespace Quasar.Ui;
 /// token is used.
 /// </para>
 /// <para>
+/// A dialog asked for before a <c language="csharp">QuasarDialogHost</c> is
+/// mounted opens when a host mounts. If none mounts within 10 seconds, the
+/// dialog completes with a canceled result and a warning is logged.
+/// </para>
+/// <para>
 /// Quasar implements this interface. Adding members is a breaking change for
 /// third-party implementations but not for callers; plugins should consume the
 /// interface rather than implement it.
@@ -175,8 +180,8 @@ public interface IQuasarDialogService
     /// <para>
     /// A call made before a <c language="csharp">QuasarDialogHost</c> is mounted
     /// is queued and completes when a host renders and closes the box. If no host
-    /// ever mounts, the returned task stays pending until the token is canceled;
-    /// cancellation completes it with <c language="csharp">null</c>.
+    /// mounts within 10 seconds, or the token is canceled first, the returned task
+    /// completes with <c language="csharp">null</c>.
     /// </para>
     /// <para>
     /// This member is additive for callers. Custom implementations of this
