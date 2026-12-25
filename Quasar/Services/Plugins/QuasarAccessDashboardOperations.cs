@@ -32,7 +32,7 @@ internal static class QuasarAccessDashboardOperations
                 guild?.Name ?? (bot.GuildId == 0 ? "Not configured" : bot.GuildId.ToString()),
                 guild?.Roles?.Where(r => r.Id != guild.Id).OrderByDescending(r => r.Position).Select(r => new AccessRole(r.Id.ToString(), r.Name + " (" + r.Id + ")")).ToArray() ?? [],
                 scope.GetRequiredService<PlayerAccessService>().Targets().Where(t => InScope(caller, t.Key)).Select(t => new AccessTarget(t.Key, t.Name, worker.Status(t.Key))).ToArray(),
-                botService?.GetStatus().Problems ?? [], bot.TrackMembers));
+                botService?.GetStatus(caller.User.CanQueryCluster).Problems ?? [], bot.TrackMembers));
         }, read with { Description = "Returns the server access policies and enforcement status." });
         services.AddQuasarOperation<AccessEdit, bool>(PluginId, "access.settings.save", manage, async (caller, input, ct) =>
         {

@@ -28,6 +28,7 @@ public sealed class DiscordBotService : IHostedService, IDisposable
     private readonly DiscordSimSpeedAlertService _simSpeedAlertService;
     private readonly DiscordLogRelayService _logRelayService;
     private readonly DiscordAnalyticsExportService _analyticsExportService;
+    private readonly DiscordStatusEmbedService? _statusEmbeds;
     private readonly ILogger<DiscordBotService> _logger;
     private readonly CancellationTokenSource _shutdown = new();
 
@@ -75,7 +76,8 @@ public sealed class DiscordBotService : IHostedService, IDisposable
         DiscordSimSpeedAlertService simSpeedAlertService,
         DiscordLogRelayService logRelayService,
         DiscordAnalyticsExportService analyticsExportService,
-        ILogger<DiscordBotService> logger, DiscordClusterBridge clusters)
+        ILogger<DiscordBotService> logger, DiscordClusterBridge clusters,
+        DiscordStatusEmbedService? statusEmbeds = null)
     {
         _optionsCatalog = optionsCatalog;
         _clusters = clusters;
@@ -88,6 +90,7 @@ public sealed class DiscordBotService : IHostedService, IDisposable
         _simSpeedAlertService = simSpeedAlertService;
         _logRelayService = logRelayService;
         _analyticsExportService = analyticsExportService;
+        _statusEmbeds = statusEmbeds;
         _logger = logger;
     }
 
@@ -141,7 +144,8 @@ public sealed class DiscordBotService : IHostedService, IDisposable
         _botLifetime?.Dispose();
     }
 
-    public DiscordBotStatusSnapshot GetStatus()
+    /// <param name="seesCluster">Leaves out the problems of clusters the reader may not see. Null for all of them.</param>
+    public DiscordBotStatusSnapshot GetStatus(Func<string, bool>? seesCluster = null)
     {
         var options = _optionsCatalog.GetOptions();
         bool running;
@@ -174,10 +178,10 @@ public sealed class DiscordBotService : IHostedService, IDisposable
             IsRunning = running,
             Connected = connected,
             Problems = options.Enabled
-                ? CollectProblems(lastError, gatewayProblem, running, connected,
+                ? [.. CollectProblems(lastError, gatewayProblem, running, connected,
                     connected && options.GuildId != 0 && now - connectedSince >= GuildArrivalGrace && DiscordContext.GetGuild(options.GuildId) is null
                         ? options.GuildId : null,
-                    disconnectedSince, now, _refusedChannels, options.Mode)
+                    disconnectedSince, now, _refusedChannels, options.Mode), .. connected ? _statusEmbeds?.Problems(seesCluster) ?? [] : []]
                 : [],
         };
     }
@@ -421,6 +425,7 @@ public sealed class DiscordBotService : IHostedService, IDisposable
 
                 _clusters.Reset();
                 _clusterPolling = PollClustersAsync(messenger, botLifetime.Token);
+                _statusEmbeds?.Start(messenger, options, botLifetime.Token);
                 SetState("Running", string.Empty);
             }
             catch (Exception exception)
@@ -626,6 +631,9 @@ public sealed class DiscordBotService : IHostedService, IDisposable
 
         botLifetime?.Cancel();
         await _clusterPolling;
+        // Before the bot is disposed: a status embed being posted still has to be recorded.
+        if (_statusEmbeds is not null)
+            await _statusEmbeds.StopAsync();
         _clusters.Reset();
         _chatRelayService.Reset();
         _deathRelayService.Reset();

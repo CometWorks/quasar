@@ -24,7 +24,7 @@ internal static class QuasarNotificationDashboardOperations
                 var delivery = caller.Services.GetRequiredService<PushNotificationService>();
                 var notices = (await delivery.GetNoticesAsync(caller.User, token)).Where(delivery.IsCurrent).ToArray();
                 if ((await caller.Services.GetRequiredService<IAuthorizationService>().AuthorizeAsync(caller.User, QuasarPolicyNames.CanManageDiscord)).Succeeded
-                    && DiscordBotNotice(caller.Services.GetService<DiscordBotService>()?.GetStatus()) is { } discord)
+                    && DiscordBotNotice(caller.Services.GetService<DiscordBotService>()?.GetStatus(caller.User.CanQueryCluster)) is { } discord)
                     notices = PushNotificationService.BySeverity(notices.Append(discord));
                 return new(notices, caller.Services.GetRequiredService<QuasarUpdateService>().GetSnapshot().GitHubTokenExpired,
                     caller.Services.GetRequiredService<BrandingService>().Revision);

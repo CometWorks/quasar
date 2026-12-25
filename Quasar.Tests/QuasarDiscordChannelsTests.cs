@@ -1,5 +1,14 @@
+using System.Net;
 using System.Reflection;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Quasar.Plugin.Abstractions.Discord;
 using Quasar.Services.Discord;
 using Quasar.Services.Players;
 using SimpleDiscordNet;
@@ -11,6 +20,20 @@ namespace Quasar.Tests;
 public sealed class QuasarDiscordChannelsTests
 {
     private const ulong Guild = 100;
+
+    [Fact]
+    public async Task AnImplementationFromBeforeMessagesCouldBeChangedStillWorks()
+    {
+        IQuasarDiscordChannels channels = new OlderChannels();
+        Assert.Null(await channels.PostMessageAsync("1", new MessageBuilder(), default));
+        Assert.Equal(QuasarDiscordMessageResult.Unavailable, await channels.EditMessageAsync("1", "2", new MessageBuilder(), default));
+        Assert.Equal(QuasarDiscordMessageResult.Unavailable, await channels.DeleteMessageAsync("1", "2", default));
+    }
+
+    private sealed class OlderChannels : IQuasarDiscordChannels
+    {
+        public Task<bool> PostAsync(string channelId, string text, CancellationToken token) => Task.FromResult(true);
+    }
 
     [Fact]
     public async Task PostsOnlyToTheConfiguredGuildWithoutMentionsAndSplitsLongText()
@@ -36,6 +59,131 @@ public sealed class QuasarDiscordChannelsTests
         Assert.False(await QuasarDiscordChannels.PostAsync(discord, Guild, 7, "  ", default));
         Assert.Empty(discord.Sent);
         Assert.Equal(2000, QuasarTextSplitter.DiscordLength);
+    }
+
+    private static readonly MessageBuilder Hello = new MessageBuilder().WithContent("hi");
+
+    private static QuasarDiscordChannels Channels(FakeMessenger? discord, ulong guild = Guild) =>
+        new QuasarDiscordChannels(() => discord, () => guild, NullLogger<QuasarDiscordChannels>.Instance);
+
+    [Fact]
+    public async Task APluginPostsEditsAndDeletesOnlyInTheConfiguredGuild()
+    {
+        var discord = new FakeMessenger(Channel(7, Guild, 0), Channel(8, 200, 0));
+        var channels = Channels(discord);
+
+        Assert.Equal("55", await channels.PostMessageAsync("7", Hello, default));
+        Assert.Equal(QuasarDiscordMessageResult.Done, await channels.EditMessageAsync("7", "55", Hello, default));
+        Assert.Equal(QuasarDiscordMessageResult.Done, await channels.DeleteMessageAsync("7", "55", default));
+        string[] expected = ["post 7", "edit 7/55", "delete 7/55"];
+        Assert.Equal(expected, discord.Calls, StringComparer.Ordinal);
+
+        foreach (var (target, channel) in new[] { (channels, "8"), (channels, "404"), (channels, "0"), (channels, "x"),
+                     (Channels(discord, 0), "7"), (Channels(null), "7") })
+        {
+            Assert.Null(await target.PostMessageAsync(channel, Hello, default));
+            Assert.Equal(QuasarDiscordMessageResult.Unavailable, await target.EditMessageAsync(channel, "55", Hello, default));
+            Assert.Equal(QuasarDiscordMessageResult.Unavailable, await target.DeleteMessageAsync(channel, "55", default));
+        }
+        foreach (var messageId in new[] { "0", "", "x" })
+        {
+            Assert.Equal(QuasarDiscordMessageResult.Unavailable, await channels.EditMessageAsync("7", messageId, Hello, default));
+            Assert.Equal(QuasarDiscordMessageResult.Unavailable, await channels.DeleteMessageAsync("7", messageId, default));
+        }
+        Assert.Equal(expected, discord.Calls, StringComparer.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound, QuasarDiscordMessageResult.Gone)]
+    [InlineData(HttpStatusCode.Forbidden, QuasarDiscordMessageResult.Gone)]
+    [InlineData(HttpStatusCode.BadRequest, QuasarDiscordMessageResult.Unavailable)]
+    [InlineData(HttpStatusCode.ServiceUnavailable, QuasarDiscordMessageResult.Unavailable)]
+    public async Task ARefusalSaysWhetherTheMessageIsGone(HttpStatusCode status, QuasarDiscordMessageResult expected)
+    {
+        var channels = Channels(new(Channel(7, Guild, 0)) { Failure = new HttpRequestException("refused", null, status) });
+        Assert.Null(await channels.PostMessageAsync("7", Hello, default));
+        Assert.Equal(expected, await channels.EditMessageAsync("7", "55", Hello, default));
+        Assert.Equal(expected, await channels.DeleteMessageAsync("7", "55", default));
+    }
+
+    [Fact]
+    public async Task ATimeoutOrAStoppedBotIsNotAMissingMessageButACancelledCallThrows()
+    {
+        foreach (Exception failure in new Exception[] { new TaskCanceledException(), new ObjectDisposedException("bot"),
+                     new HttpRequestException("no connection"), new IOException("cut off"), new JsonException("not JSON") })
+        {
+            var channels = Channels(new(Channel(7, Guild, 0)) { Failure = failure });
+            Assert.Null(await channels.PostMessageAsync("7", Hello, default));
+            Assert.Equal(QuasarDiscordMessageResult.Unavailable, await channels.EditMessageAsync("7", "55", Hello, default));
+            Assert.Equal(QuasarDiscordMessageResult.Unavailable, await channels.DeleteMessageAsync("7", "55", default));
+        }
+        foreach (Exception failure in new Exception[] { new TaskCanceledException(), new ObjectDisposedException("bot"),
+                     new IOException("cut off"), new JsonException("not JSON") })
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Channels(new(Channel(7, Guild, 0)) { Failure = failure })
+                .EditMessageAsync("7", "55", Hello, new CancellationToken(true)));
+    }
+
+    [Fact]
+    public async Task AMistakeInThePluginsMessageReachesThePlugin()
+    {
+        var channels = Channels(new(Channel(7, Guild, 0)) { Failure = new InvalidOperationException("a layout with an embed") });
+        await Assert.ThrowsAsync<InvalidOperationException>(() => channels.PostMessageAsync("7", Hello, default));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => channels.EditMessageAsync("7", "55", Hello, default));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => channels.PostMessageAsync("7", null!, default));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => channels.EditMessageAsync("7", "55", null!, default));
+    }
+
+    [Fact]
+    public async Task PluginsResolveItBeforeTheBotRuns()
+    {
+        using var directory = new TempDirectory();
+        using var options = new DiscordOptionsCatalog(NullLogger<DiscordOptionsCatalog>.Instance,
+            new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider(), Path.Combine(directory.Path, "discord.json"));
+        await using var services = new ServiceCollection().AddLogging().AddSingleton(options)
+            .AddSingleton<IQuasarDiscordChannels, QuasarDiscordChannels>().BuildServiceProvider();
+        Assert.Null(await services.GetRequiredService<IQuasarDiscordChannels>().PostMessageAsync("7", Hello, default));
+    }
+
+    [Fact]
+    public async Task PostEditAndDeleteReachDiscordWithoutMentions()
+    {
+        List<(string Call, string Body)> calls = [];
+        var builder = WebApplication.CreateBuilder();
+        builder.Logging.ClearProviders();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        await using var api = builder.Build();
+        api.Map("/api/v10/channels/7/messages/{id?}", async (string? id, HttpRequest request) =>
+        {
+            using var reader = new StreamReader(request.Body);
+            calls.Add(($"{request.Method} {id}", await reader.ReadToEndAsync(request.HttpContext.RequestAborted)));
+            return request.Method == "DELETE" ? Results.NoContent()
+                : Results.Json(new { id = "55", channel_id = "7", content = "", author = new { id = "5", username = "bot" } });
+        });
+        await api.StartAsync(CancellationToken.None);
+        await using var bot = DiscordBotService.CreateBot(DiscordOptions.Normalize(new()
+        {
+            Mode = DiscordBotMode.Managed, ManagedUrl = api.Urls.First(), ManagedGuildId = Guild, ManagedCredential = "fixture", UseProxy = false,
+        }));
+        var discord = new DiscordMessenger(bot);
+        static MessageBuilder Message() => new MessageBuilder().WithEmbed(new EmbedBuilder().WithTitle("Leaderboard")).WithEveryoneMention();
+
+        Assert.Equal(55UL, await discord.CreateAsync(7, Message(), default));
+        await discord.EditAsync(7, 55, Message(), default);
+        // The documented way to drop the text, and what an edit does to the parts it leaves out.
+        await discord.EditAsync(7, 55, new MessageBuilder().WithContent(""), default);
+        await discord.DeleteAsync(7, 55, default);
+
+        Assert.Equal(["POST ", "PATCH 55", "PATCH 55", "DELETE 55"], calls.Select(call => call.Call), StringComparer.Ordinal);
+        Assert.All(calls.Take(2), call =>
+        {
+            var body = JsonNode.Parse(call.Body)!;
+            Assert.Equal("Leaderboard", body["embeds"]![0]!["title"]!.GetValue<string>());
+            Assert.Empty(body["allowed_mentions"]!["parse"]!.AsArray());
+        });
+        var textOnly = JsonNode.Parse(calls[2].Body)!.AsObject();
+        Assert.Equal("", textOnly["content"]!.GetValue<string>());
+        Assert.False(textOnly.ContainsKey("embeds"));
+        Assert.False(textOnly.ContainsKey("components"));
     }
 
     [Fact]
@@ -122,6 +270,27 @@ public sealed class QuasarDiscordChannelsTests
     {
         public List<MessageBuilder> Sent { get; } = [];
         public List<(ulong ChannelId, string Text)> Queued { get; } = [];
+        public List<string> Calls { get; } = [];
+        public Exception? Failure { get; init; }
+
+        internal override async Task<ulong> CreateAsync(ulong channelId, MessageBuilder message, CancellationToken token)
+        {
+            await RecordAsync($"post {channelId}");
+            return 55;
+        }
+
+        internal override Task EditAsync(ulong channelId, ulong messageId, MessageBuilder message, CancellationToken token) =>
+            RecordAsync($"edit {channelId}/{messageId}");
+
+        internal override Task DeleteAsync(ulong channelId, ulong messageId, CancellationToken token) =>
+            RecordAsync($"delete {channelId}/{messageId}");
+
+        private Task RecordAsync(string call)
+        {
+            if (Failure is not null) return Task.FromException(Failure);
+            Calls.Add(call);
+            return Task.CompletedTask;
+        }
 
         public override bool Queue(ulong channelId, string text)
         {

@@ -286,6 +286,46 @@
                                                   Label="Death emotes (comma-separated)" />
 
                                     <hr class="quasar-divider quasar-my-1" />
+                                    <h3 class="quasar-text quasar-type-subtitle1">Status embed</h3>
+                                    <span class="quasar-text quasar-type-caption">
+                                        One message that shows the current status and is edited in place instead of posted again. Quasar posts a new one if it is deleted, and removes it when you clear or change the channel.
+                                    </span>
+                                    <QuasarNumberField T="ulong?"
+                                                     Min="0"
+                                                     @bind-Value="serverOptions.StatusEmbed.ChannelId"
+                                                     Label="Status embed channel ID"
+                                                     Hint="Setting a channel turns the embed on. Give the bot View Channel, Send Messages and Embed Links there." />
+                                    <QuasarNumberField T="int"
+                                                     Min="@DiscordStatusEmbedOptions.MinRefreshSeconds.ToString()"
+                                                     Max="@DiscordStatusEmbedOptions.MaxRefreshSeconds.ToString()"
+                                                     @bind-Value="serverOptions.StatusEmbed.RefreshSeconds"
+                                                     Label="Refresh interval (seconds)"
+                                                     Hint="@($"From {DiscordStatusEmbedOptions.MinRefreshSeconds} to {DiscordStatusEmbedOptions.MaxRefreshSeconds} seconds.")" />
+                                    <QuasarTextField @bind-Value="serverOptions.StatusEmbed.Address"
+                                                  Label="Connection address"
+                                                  MaxLength="@DiscordStatusEmbedOptions.MaxAddressLength"
+                                                  Hint="For example play.example.org:27016. When empty, the embed uses the address from Listings if this server is published there." />
+                                    <fieldset class="quasar-fieldset quasar-stack quasar-gap-1">
+                                        <legend class="quasar-input-label">Shown while online</legend>
+                                        <QuasarCheckbox @bind-Value="serverOptions.StatusEmbed.ShowPlayerCount" Label="Player count" />
+                                        <QuasarCheckbox @bind-Value="serverOptions.StatusEmbed.ShowPlayerNames" Label="Player names" Hint="Everyone who can read the channel sees who is online." />
+                                        <QuasarCheckbox @bind-Value="serverOptions.StatusEmbed.ShowSimSpeed" Label="Sim speed" />
+                                        @if (!definition.IsCluster)
+                                        {
+                                            <QuasarCheckbox @bind-Value="serverOptions.StatusEmbed.ShowUptime" Label="Uptime" />
+                                        }
+                                        <QuasarCheckbox @bind-Value="serverOptions.StatusEmbed.ShowHealth" Label="Health" />
+                                        <QuasarCheckbox @bind-Value="serverOptions.StatusEmbed.ShowCpu" Label="CPU" />
+                                        <QuasarCheckbox @bind-Value="serverOptions.StatusEmbed.ShowMemory" Label="Memory" />
+                                        @if (!definition.IsCluster)
+                                        {
+                                            <QuasarCheckbox @bind-Value="serverOptions.StatusEmbed.ShowPcu" Label="PCU" />
+                                            <QuasarCheckbox @bind-Value="serverOptions.StatusEmbed.ShowGrids" Label="Grids" />
+                                            <QuasarCheckbox @bind-Value="serverOptions.StatusEmbed.ShowEntities" Label="Entities" />
+                                        }
+                                    </fieldset>
+
+                                    <hr class="quasar-divider quasar-my-1" />
                                     <h3 class="quasar-text quasar-type-subtitle1">SimSpeed rules</h3>
                                     <div class="quasar-grid">
                                         <div class="quasar-col-12 quasar-col-md-4">
