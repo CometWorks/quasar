@@ -12,6 +12,7 @@ public sealed class ClusterCommandService
     private readonly ClusterOperationStore _operations;
     private readonly ClusterGatewayClient _client;
     private readonly ClusterHostClient _host;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<PendingRestart, byte> _restarts = new();
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
         Converters = { new JsonStringEnumConverter(allowIntegerValues: false) },
@@ -86,6 +87,33 @@ public sealed class ClusterCommandService
             }, cancellationToken);
     }
 
+    // How long a restarted cluster may take to serve before it no longer counts as restarting.
+    private static readonly TimeSpan RestartStartLimit = TimeSpan.FromMinutes(15);
+
+    /// <summary>A restart by <see cref="StartAfterStopAsync"/>. Started is set once the goal is On again.</summary>
+    private sealed class PendingRestart(string uniqueName)
+    {
+        internal sealed record Start(DateTimeOffset GoalSetAt, DateTimeOffset At);
+
+        internal string UniqueName { get; } = uniqueName;
+        internal volatile Start? Started;
+    }
+
+    /// <summary>Whether <see cref="StartAfterStopAsync"/> is waiting for the cluster to stop, or has started it and it
+    /// has not served since. A later change of its goal or settings ends the restart.</summary>
+    internal bool IsRestarting(ClusterDefinition cluster) => _restarts.Keys.Any(restart =>
+        restart.UniqueName.Equals(cluster.UniqueName, StringComparison.OrdinalIgnoreCase)
+        && (restart.Started is not { } started || cluster.GoalState == DedicatedServerGoalState.On
+            && cluster.UpdatedAtUtc == started.GoalSetAt && DateTimeOffset.UtcNow - started.At < RestartStartLimit));
+
+    /// <summary>Ends the restarts that started the cluster, now that it serves.</summary>
+    internal void CompleteRestart(string uniqueName)
+    {
+        foreach (var restart in _restarts.Keys)
+            if (restart.Started is not null && restart.UniqueName.Equals(uniqueName, StringComparison.OrdinalIgnoreCase))
+                _restarts.TryRemove(restart, out _);
+    }
+
     /// <summary>The start half of a restart: once the goal Off has stopped the cluster cleanly, sets the goal On.
     /// Gives up after ten minutes, or when the cluster's settings change meanwhile.</summary>
     public async Task<ClusterOperation> StartAfterStopAsync(string uniqueName, string idempotencyKey, string actor,
@@ -95,15 +123,28 @@ public sealed class ClusterCommandService
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromMinutes(10));
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(2));
-        while (true)
+        CompleteRestart(uniqueName);
+        var restart = new PendingRestart(uniqueName);
+        _restarts.TryAdd(restart, 0);
+        try
         {
-            var current = _catalog.GetCluster(uniqueName);
-            if (current is null || current.GoalState != DedicatedServerGoalState.Off || current.UpdatedAtUtc != stopped.UpdatedAtUtc)
-                throw new InvalidOperationException("Cluster settings changed during restart; automatic start was cancelled.");
-            if (await CanStartAsync(current, timeout.Token)) break;
-            await timer.WaitForNextTickAsync(timeout.Token);
+            while (true)
+            {
+                var current = _catalog.GetCluster(uniqueName);
+                if (current is null || current.GoalState != DedicatedServerGoalState.Off || current.UpdatedAtUtc != stopped.UpdatedAtUtc)
+                    throw new InvalidOperationException("Cluster settings changed during restart; automatic start was cancelled.");
+                if (await CanStartAsync(current, timeout.Token)) break;
+                await timer.WaitForNextTickAsync(timeout.Token);
+            }
+            var start = await SetGoalAsync(uniqueName, new(DedicatedServerGoalState.On), idempotencyKey, actor, timeout.Token);
+            if (start.Error is null && _catalog.GetCluster(uniqueName) is { GoalState: DedicatedServerGoalState.On } running)
+                restart.Started = new(running.UpdatedAtUtc, DateTimeOffset.UtcNow);
+            return start;
         }
-        return await SetGoalAsync(uniqueName, new(DedicatedServerGoalState.On), idempotencyKey, actor, timeout.Token);
+        finally
+        {
+            if (restart.Started is null) _restarts.TryRemove(restart, out _);
+        }
     }
 
     public Task<ClusterOperation> SubmitAsync(string uniqueName, ClusterAdminCommand command,

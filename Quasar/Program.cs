@@ -361,6 +361,8 @@ public class Program
             builder.Services.AddSingleton<DiscordLogRelayService>();
             builder.Services.AddSingleton<Quasar.Plugin.Abstractions.Discord.IQuasarDiscordChannels, QuasarDiscordChannels>();
             builder.Services.AddSingleton<DiscordAnalyticsExportService>();
+            builder.Services.AddSingleton<DiscordStatusMessageStore>();
+            builder.Services.AddSingleton<DiscordStatusEmbedService>();
             builder.Services.AddSingleton<DiscordManagedConnection>();
             builder.Services.AddSingleton<DiscordBotService>();
             builder.Services.AddHostedService(serviceProvider => serviceProvider.GetRequiredService<DiscordBotService>());

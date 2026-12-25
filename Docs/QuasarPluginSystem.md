@@ -763,7 +763,8 @@ A plugin can also register DI services that core calls: `IQuasarChatCommand`
 (a `!name` game command and `/name` Discord command, see
 [QuasarBrowserSdk.md](QuasarBrowserSdk.md#chat-commands)) and
 `IQuasarNoticeSource` (web push notices). Core provides `IQuasarDiscordChannels`
-for posting to the guild's channels and `IQuasarServerQueries` for where
+for posting to the guild's channels and editing those posts (see
+[Discord channels](QuasarBrowserSdk.md#discord-channels)), and `IQuasarServerQueries` for where
 players, grids and nodes are.
 
 ## Discord commands and interactions
