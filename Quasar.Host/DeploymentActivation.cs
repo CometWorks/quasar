@@ -143,9 +143,9 @@ internal sealed class DeploymentActivation(string stateDirectory, string hostId,
     }
 
     /// <summary>SE-2097: promotes the staged roll candidate to the active bundle, without stopping anything: a live
-    /// process keeps the bundle it was launched from, a new one spawns from the bundle its plan names. The Gateway
-    /// spec stays as it is (a roll never carries the Gateway; the Host keeps taking it until the Gateway stops, and
-    /// Quasar starts the next one on the promoted bundle). The activation record follows, so the next full-stop
+    /// process keeps the bundle it was launched from, a new one spawns from the bundle its plan names. The specs of the
+    /// Gateway, the relay and the storage service stay as they are (a roll carries none of them; the Host keeps taking
+    /// them until the process stops, and the next one starts on the promoted bundle). The activation record follows, so the next full-stop
     /// activation fences against the promoted bundle.</summary>
     internal async Task<HostContract.HostActiveDeployment> PromoteCandidateAsync(HostContract.HostRollPromotion request,
         SemaphoreSlim gate, CancellationToken token)
@@ -176,7 +176,9 @@ internal sealed class DeploymentActivation(string stateDirectory, string hostId,
             var manifest = ExecutionBundle.ReadManifest(attachment.BundleManifestPath!, attachment.BundleManifestSha256!);
             var active = new HostContract.HostActiveDeployment(request.ClusterId, manifest.Revision,
                 attachment.BundleManifestSha256!, attachment,
-                gateways.GetAll().SingleOrDefault(spec => spec.ClusterId == request.ClusterId), manifest.RequiredHosts);
+                gateways.GetAll().SingleOrDefault(spec => spec.ClusterId == request.ClusterId), manifest.RequiredHosts,
+                manifest.Relay is null ? null : relays?.GetAll().SingleOrDefault(spec => spec.ClusterId == request.ClusterId),
+                manifest.Storage is null ? null : storages?.GetAll().SingleOrDefault(spec => spec.ClusterId == request.ClusterId));
             if (!promoted)
             {
                 attachments.Apply(attachment);

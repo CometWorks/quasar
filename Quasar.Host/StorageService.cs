@@ -22,11 +22,22 @@ internal static class StorageService
         HostContract.GatewaySpec? spec = storages.GetAll().FirstOrDefault(s => Same(s, clusterId));
         if (spec is null)
             return null;
-        HostContract.GatewayGoal goal =
-            gateways.GetAll().FirstOrDefault(g => Same(g, clusterId))?.Goal
-            ?? HostContract.GatewayGoal.Off;
+        HostContract.GatewaySpec? gateway = gateways
+            .GetAll()
+            .FirstOrDefault(g => Same(g, clusterId));
+        HostContract.GatewayGoal goal = gateway?.Goal ?? HostContract.GatewayGoal.Off;
         if (spec.Goal != goal)
+        {
+            // SE-3036: it starts from the Gateway's bundle, which a confirmed roll may have changed since the activation.
+            if (goal == HostContract.GatewayGoal.On)
+                spec = spec with
+                {
+                    BundleManifestPath = gateway!.BundleManifestPath,
+                    BundleManifestSha256 = gateway.BundleManifestSha256,
+                    ConfigRevision = gateway.ConfigRevision,
+                };
             spec = storages.Apply(spec with { Goal = goal, StopFence = null });
+        }
         HostContract.GatewayStatus status = await storage.ReconcileAsync(spec, token);
         // An Off goal stops only the process it names. The Host itself decides this stop, so it names the one it found.
         if (
