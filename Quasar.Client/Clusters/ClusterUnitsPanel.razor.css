@@ -1,0 +1,3 @@
+.unit-details { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1rem; margin: 0; }
+.unit-details dt { font-weight: 600; }
+.unit-details dd { margin: 0; overflow-wrap: anywhere; }

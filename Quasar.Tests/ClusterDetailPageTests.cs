@@ -33,13 +33,14 @@ public sealed class ClusterDetailPageTests
     private sealed class Gateway : HttpMessageHandler
     {
         internal bool Available;
+        internal Dictionary<string, string> Features = new();
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             var online = Available && request.RequestUri!.AbsolutePath == "/admin/v1/capabilities";
             var response = new HttpResponseMessage(online ? HttpStatusCode.OK : HttpStatusCode.ServiceUnavailable)
             {
                 Content = online ? JsonContent.Create(new Admin.AdminEnvelope<Admin.AdminCapabilities>(1, DateTimeOffset.UtcNow,
-                    new("gateway", Admin.AdminScope.Query, [], new Dictionary<string,string>()))) :
+                    new("gateway", Admin.AdminScope.Query, [], Features))) :
                     JsonContent.Create(new Admin.AdminErrorEnvelope(1, DateTimeOffset.UtcNow, new("not_ready","Fixture unavailable"))),
             };
             response.Headers.Add("X-Cluster-Gateway-Protocol", "1");
@@ -70,47 +71,10 @@ public sealed class ClusterDetailPageTests
         string root = Path.Combine(Path.GetTempPath(), "cluster-views-" + Guid.NewGuid().ToString("N"));
         try
         {
-            await using var context = new OperationsBrowserContext();
-            context.Services.AddQuasarUi();
-            context.JSInterop.Mode = JSRuntimeMode.Loose;
-            var auth = context.AddAuthorization();
-            auth.SetAuthorized("operator");
-            auth.SetPolicies("ClusterManage", "ClusterQuery");
-            var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> {
-                ["Quasar:ClusterCatalogPath"] = root }).Build();
-            var catalog = new ClusterCatalog(NullLogger<ClusterCatalog>.Instance, config);
-            var created = await catalog.CreateAsync(new("test", "Test cluster", "http://registry.test", ""), default);
-            string bundleHash = new('a', 64);
-            var gateway = new GatewaySpec("test", GatewayGoal.Off, "/bundle", bundleHash, "revision", [27032], "/run");
-            var attachment = new HostAttachmentSpec("test", "http://registry.test", "");
-            var host = new ClusterHostRevision("host", "http://host.test", "TEST_HOST_TOKEN", new("test", "revision", bundleHash, attachment, gateway));
-            await catalog.RecordActiveDeploymentAsync(created, new("revision", [host], DateTimeOffset.UtcNow), default);
-            context.Services.AddSingleton(catalog);
-            context.Services.AddSingleton(new QuasarRoleMapper(new(), null!));
-            context.Services.AddSingleton(new QuasarConfigProfileCatalog(NullLogger<QuasarConfigProfileCatalog>.Instance));
-            context.Services.AddSingleton(new ClusterOperationStore(Path.Combine(root, "operations")));
             var handler = new Gateway();
             using var http = new HttpClient(handler);
-            context.Services.AddSingleton(new ClusterHostClient(http));
-            context.Services.AddSingleton(new ClusterHostCatalog(null!, Path.Combine(root,"hosts")));
-            context.Services.AddSingleton(new ClusterReconciler(null!,null!,null!,null!,NullLogger<ClusterReconciler>.Instance));
-            context.Services.AddSingleton(new QuasarWorldTemplateCatalog(NullLogger<QuasarWorldTemplateCatalog>.Instance));
-            context.Services.AddSingleton(new ClusterGatewayClient(http));
-            context.Services.AddSingleton(new ClusterCommandService(null!, null!, null!, null!));
-            context.Services.AddSingleton(new ClusterUpdatePreparationService(null!, null!, null!, null!, null!, null!, null!, null!, null!, null!));
-            context.Services.AddSingleton(new ClusterReleaseMonitor(catalog, null!, new(), NullLogger<ClusterReleaseMonitor>.Instance));
-            context.Services.AddSingleton(new ClusterSetupService(null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!));
-            context.ComponentFactories.AddStub<BrowserClusterNotice>();
-            context.ComponentFactories.AddStub<ClusterConsoleButton>();
-            context.ComponentFactories.AddStub<ClusterDeleteButton>();
-            context.ComponentFactories.Add<ClusterAdminPanel, AdminStub>();
-            context.ComponentFactories.AddStub<ClusterDetailPanel>();
-            context.ComponentFactories.AddStub<ClusterFleetPanel>();
-            context.ComponentFactories.AddStub<ClusterPartitionsPanel>();
-            context.ComponentFactories.AddStub<ClusterContentPanel>();
-            context.ComponentFactories.AddStub<ClusterDeploymentPanel>();
-            var navigation = new FragmentNavigation();
-            context.Services.AddSingleton<NavigationManager>(navigation);
+            var (context, catalog, navigation) = await SetupAsync(root, http);
+            await using var _ = context;
             navigation.NavigateTo("/clusters/test" + fragment);
             var page = context.Render<ClusterDetail>(p => p.Add(c => c.UniqueName, "test"));
             Assert.Equal(initialView is "Maintenance" or "Settings" ? initialView : "Overview", page.Find("nav button[aria-pressed=true]").TextContent);
@@ -191,6 +155,119 @@ public sealed class ClusterDetailPageTests
             Assert.Same(partitions.Instance, page.FindComponent<Bunit.TestDoubles.Stub<ClusterPartitionsPanel>>().Instance);
             await page.InvokeAsync(() => navigation.BrowserNavigate("/clusters/test#cluster-nodes"));
             Assert.Equal("Nodes", page.Find("nav button[aria-pressed=true]").TextContent);
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
+    private static async Task<(OperationsBrowserContext, ClusterCatalog, FragmentNavigation)> SetupAsync(string root, HttpClient http)
+    {
+        var context = new OperationsBrowserContext();
+        context.Services.AddQuasarUi();
+        context.JSInterop.Mode = JSRuntimeMode.Loose;
+        var auth = context.AddAuthorization();
+        auth.SetAuthorized("operator");
+        auth.SetPolicies("ClusterManage", "ClusterQuery");
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> {
+            ["Quasar:ClusterCatalogPath"] = root }).Build();
+        var catalog = new ClusterCatalog(NullLogger<ClusterCatalog>.Instance, config);
+        var created = await catalog.CreateAsync(new("test", "Test cluster", "http://registry.test", ""), default);
+        string bundleHash = new('a', 64);
+        var gateway = new GatewaySpec("test", GatewayGoal.Off, "/bundle", bundleHash, "revision", [27032], "/run");
+        var attachment = new HostAttachmentSpec("test", "http://registry.test", "");
+        var host = new ClusterHostRevision("host", "http://host.test", "TEST_HOST_TOKEN", new("test", "revision", bundleHash, attachment, gateway));
+        await catalog.RecordActiveDeploymentAsync(created, new("revision", [host], DateTimeOffset.UtcNow), default);
+        context.Services.AddSingleton(catalog);
+        context.Services.AddSingleton(new QuasarRoleMapper(new(), null!));
+        context.Services.AddSingleton(new QuasarConfigProfileCatalog(NullLogger<QuasarConfigProfileCatalog>.Instance));
+        context.Services.AddSingleton(new ClusterOperationStore(Path.Combine(root, "operations")));
+        context.Services.AddSingleton(new ClusterHostClient(http));
+        context.Services.AddSingleton(new ClusterHostCatalog(null!, Path.Combine(root,"hosts")));
+        context.Services.AddSingleton(new ClusterReconciler(null!,null!,null!,null!,NullLogger<ClusterReconciler>.Instance));
+        context.Services.AddSingleton(new QuasarWorldTemplateCatalog(NullLogger<QuasarWorldTemplateCatalog>.Instance));
+        context.Services.AddSingleton(new ClusterGatewayClient(http));
+        context.Services.AddSingleton(new ClusterCommandService(null!, null!, null!, null!));
+        context.Services.AddSingleton(new ClusterUpdatePreparationService(null!, null!, null!, null!, null!, null!, null!, null!, null!, null!));
+        context.Services.AddSingleton(new ClusterReleaseMonitor(catalog, null!, new(), NullLogger<ClusterReleaseMonitor>.Instance));
+        context.Services.AddSingleton(new ClusterSetupService(null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!));
+        context.ComponentFactories.AddStub<BrowserClusterNotice>();
+        context.ComponentFactories.AddStub<ClusterConsoleButton>();
+        context.ComponentFactories.AddStub<ClusterDeleteButton>();
+        context.ComponentFactories.Add<ClusterAdminPanel, AdminStub>();
+        context.ComponentFactories.AddStub<ClusterDetailPanel>();
+        context.ComponentFactories.AddStub<ClusterFleetPanel>();
+        context.ComponentFactories.AddStub<ClusterPartitionsPanel>();
+        context.ComponentFactories.AddStub<ClusterContentPanel>();
+        context.ComponentFactories.AddStub<ClusterDeploymentPanel>();
+        var navigation = new FragmentNavigation();
+        context.Services.AddSingleton<NavigationManager>(navigation);
+        return (context, catalog, navigation);
+    }
+
+    [Fact]
+    public async Task UnitsViewAppearsOnlyForAUnitsGatewayAndOpensALinkedUnit()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "cluster-units-view-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var handler = new Gateway { Available = true };
+            using var http = new HttpClient(handler);
+            var (context, _, navigation) = await SetupAsync(root, http);
+            await using var __ = context;
+            context.ComponentFactories.AddStub<ClusterUnitsPanel>();
+            navigation.NavigateTo("/clusters/test?unit=1001#cluster-units");
+            var page = context.Render<ClusterDetail>(p => p.Add(c => c.UniqueName, "test"));
+            page.WaitForAssertion(() => Assert.False(page.FindAll("nav button").Single(b => b.TextContent == "Nodes").HasAttribute("disabled")));
+            Assert.DoesNotContain(page.FindAll("nav button"), b => b.TextContent == "Units");
+            Assert.Empty(page.FindAll("#cluster-units"));
+            Assert.Equal("Overview", page.Find("nav button[aria-pressed=true]").TextContent);
+
+            handler.Features["units"] = "v1";
+            await page.InvokeAsync(() => page.FindComponent<AdminStub>().Instance.Changed.InvokeAsync());
+            page.WaitForAssertion(() => Assert.Equal("Units", page.Find("nav button[aria-pressed=true]").TextContent));
+            Assert.False(page.Find("#cluster-units").HasAttribute("hidden"));
+            var units = page.FindComponent<Bunit.TestDoubles.Stub<ClusterUnitsPanel>>();
+            Assert.Equal(1001, units.Instance.Parameters.Get(p => p.Unit));
+            page.FindAll("nav button").Single(b => b.TextContent == "Partitions").Click();
+            Assert.True(page.Find("#cluster-units").HasAttribute("hidden"));
+            Assert.Null(page.FindComponent<Bunit.TestDoubles.Stub<ClusterUnitsPanel>>().Instance.Parameters.Get(p => p.Unit));
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
+    [Fact]
+    public async Task UnitsPanelSurvivesAMissedPollAndLeavesOnlyWhenTheGatewaySaysSo()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "cluster-units-sticky-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var handler = new Gateway { Available = true, Features = { ["units"] = "v1" } };
+            using var http = new HttpClient(handler);
+            var (context, _, navigation) = await SetupAsync(root, http);
+            await using var __ = context;
+            context.ComponentFactories.AddStub<ClusterUnitsPanel>();
+            navigation.NavigateTo("/clusters/test#cluster-units");
+            var page = context.Render<ClusterDetail>(p => p.Add(c => c.UniqueName, "test"));
+            page.WaitForAssertion(() => Assert.Equal("Units", page.Find("nav button[aria-pressed=true]").TextContent));
+            var mounted = page.FindComponent<Bunit.TestDoubles.Stub<ClusterUnitsPanel>>().Instance;
+            Task PollAsync() => page.InvokeAsync(() => page.FindComponent<AdminStub>().Instance.Changed.InvokeAsync());
+
+            // A Gateway that does not answer one poll keeps the panel mounted, so its filters and selection stay.
+            handler.Available = false;
+            await PollAsync();
+            page.WaitForAssertion(() => Assert.NotEqual("Units", page.Find("nav button[aria-pressed=true]").TextContent));
+            Assert.Same(mounted, page.FindComponent<Bunit.TestDoubles.Stub<ClusterUnitsPanel>>().Instance);
+            Assert.Contains(page.FindAll("nav button"), b => b.TextContent == "Units");
+
+            handler.Available = true;
+            await PollAsync();
+            page.WaitForAssertion(() => Assert.Equal("Units", page.Find("nav button[aria-pressed=true]").TextContent));
+            Assert.Same(mounted, page.FindComponent<Bunit.TestDoubles.Stub<ClusterUnitsPanel>>().Instance);
+
+            // A cluster rolled back to a package without units answers the poll without the feature: the view goes.
+            handler.Features.Remove("units");
+            await PollAsync();
+            page.WaitForAssertion(() => Assert.Empty(page.FindAll("#cluster-units")));
+            Assert.DoesNotContain(page.FindAll("nav button"), b => b.TextContent == "Units");
         }
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }

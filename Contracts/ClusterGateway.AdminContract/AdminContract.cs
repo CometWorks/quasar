@@ -25,6 +25,9 @@ public static class AdminProtocol
         "PUT /admin/v1/lobby",
         "GET /admin/v1/lobby/site",
         "GET /admin/v1/partitions",
+        "GET /admin/v1/units",
+        "GET /admin/v1/units/at",
+        "GET /admin/v1/units/{unit}",
         "GET /admin/v1/offline/partitions",
         "GET /admin/v1/offline/details",
         "GET /admin/v1/offline/cache",
@@ -207,7 +210,11 @@ public sealed record ClientSummary(
     string? Node,
     ulong? Partition,
     DateTimeOffset ConnectedAt,
-    DateTimeOffset LastClientActivity);
+    DateTimeOffset LastClientActivity,
+    // units=v1: the player's character (its body's entity id) and the unit it rides, 0 when alone; null when the
+    // Gateway has no character unit row for the player.
+    long? Character = null,
+    long? CarrierUnit = null);
 
 /// <summary>Kick with cooldown, or a punitive-free forced reconnect when <c>Reconnect</c>.</summary>
 public sealed record KickClientRequest(bool Reconnect = false);
@@ -311,7 +318,9 @@ public sealed record ClusterCounts(
     int VoxelJournals,
     int PendingDeletes,
     long WalRecords,
-    long WalBytes);
+    long WalBytes,
+    // units=v1: the unit owner rows; null from a Gateway before units=v1.
+    UnitCounts? Units = null);
 
 public sealed record WorldAuthorityStatus(string? Node, long Epoch, long Generation, DateTimeOffset LeaseExpires);
 
@@ -472,7 +481,9 @@ public sealed record OperatorNode(
     int Clients,
     OperatorNodeStop? Stop,
     string? Replaces,
-    string? ReplacedBy);
+    string? ReplacedBy,
+    // units=v1: the units the node simulates; null from a Gateway before units=v1.
+    int? Units = null);
 
 /// <summary>A stop request: kind remove|recycle|decrease|failed, who (admin actor + free-text requestedBy), why, and
 /// when the graceful drain is forced (<c>Deadline</c>; it moves out while partitions recover).</summary>

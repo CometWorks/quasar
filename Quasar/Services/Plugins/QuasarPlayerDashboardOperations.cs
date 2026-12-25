@@ -12,6 +12,12 @@ namespace Quasar.Services.Plugins;
 
 internal static class QuasarPlayerDashboardOperations
 {
+    /// <summary>Where a cluster client plays: its node, and its partition on a cluster that still has partitions (a
+    /// units=v1 Gateway reports partition 0 for everyone).</summary>
+    internal static string Placement(CometWorks.ClusterGateway.AdminContract.V1.ClientSummary client,
+        CometWorks.ClusterGateway.AdminContract.V1.AdminCapabilities? capabilities) =>
+        capabilities is not null && ClusterGatewayClient.SupportsUnits(capabilities) ? $"{client.Node}" : $"{client.Node} / {client.Partition}";
+
     internal sealed record CleanInput(string? Key);
     internal sealed record Retention(int Days);
     internal sealed record ClusterInput(string UniqueName, string SteamId, string Action, string? Level, string? Revision);
@@ -54,7 +60,9 @@ internal static class QuasarPlayerDashboardOperations
                     Record = new(p.PlayerKey, p.UniqueName, p.IsCluster, p.ServerName, p.SteamId.ToString(CultureInfo.InvariantCulture),
                         TextSanitizer.CleanGameText(p.DisplayName), TextSanitizer.CleanGameText(p.PlatformDisplayName), p.ServiceName, p.FactionTag, p.PromoteLevel, p.IsAdmin, p.IsBanned, p.LastSeenUtc),
                     ServerDisplayName = name,
-                    ServerDetail = client is null ? p.UniqueName : $"{p.UniqueName} · {System.Text.RegularExpressions.Regex.Replace(client.AdmissionState, "(?<=[a-z0-9])([A-Z])", m => " " + char.ToLowerInvariant(m.Value[0]))} · {client.Node} / {client.Partition}",
+                    ServerDetail = client is null ? p.UniqueName : $"{p.UniqueName} · {System.Text.RegularExpressions.Regex.Replace(client.AdmissionState, "(?<=[a-z0-9])([A-Z])", m => " " + char.ToLowerInvariant(m.Value[0]))} · {Placement(client, snap?.Capabilities)}",
+                    CarrierUnit = client?.CarrierUnit,
+                    Character = client?.Character,
                     IsOnline = p.IsCluster ? client is not null : agent?.Snapshot?.Players.Any(x => x.SteamId == p.SteamId) == true,
                     ConnectionAvailable = available,
                     ModerationUnavailableReason = p.IsCluster ? cluster is null ? "This cluster is no longer configured." : ClusterPlayerSnapshot.ModerationUnavailableReason(snap)

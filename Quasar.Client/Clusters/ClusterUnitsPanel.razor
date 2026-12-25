@@ -1,0 +1,299 @@
+@implements IDisposable
+@using System.Globalization
+@using Quasar.Client.Formatting
+@using Quasar.Shared.Lobby
+@using Admin = CometWorks.ClusterGateway.AdminContract.V1
+@inject DashboardSdk Sdk
+@inject ViewerTimeZone ViewerTime
+
+@if (_capabilities != null && ClusterPanelSdk.SupportsLobby(_capabilities))
+{
+    <ClusterLobbyPanel Units="true" UniqueName="@UniqueName" CanMaintain="@CanMaintain" CanManage="@CanManage" CanMove="@(_capabilities.Features?.GetValueOrDefault("lobbyMove") == "v1")" CanCreatePartition="@ClusterPanelSdk.SupportsLobbyPartition(_capabilities)" GatewayManage="@(_capabilities.Scope == Admin.AdminScope.Manage && ClusterPanelSdk.SupportsLobby(_capabilities, manage: true))" @key="UniqueName" />
+}
+
+<section class="quasar-panel quasar-card-content quasar-stack" aria-label="Units">
+    <div class="quasar-row quasar-between quasar-wrap-wrap">
+        <h2 class="quasar-text quasar-type-h6">Units</h2>
+        <button type="button" class="quasar-button" @onclick="RefreshAsync" disabled="@_loading">Refresh units</button>
+    </div>
+    <p>A unit is a group of connected grids that one node simulates. Its ID is the lowest grid entity ID in the group. Reading units does not load or wake them.</p>
+    @if (Counts is { } counts)
+    {
+        <p data-unit-counts>@counts.Total units · @counts.Online online · @counts.Flipping flipping · @counts.Unloading unloading · @counts.Offline offline · @counts.Pinned pinned</p>
+    }
+    <div class="quasar-row quasar-wrap-wrap quasar-align-end quasar-gap-2">
+        <label class="quasar-field"><span>Node</span>
+            <select value="@_node" @onchange="NodeChangedAsync" disabled="@_loading">
+                <option value="">All nodes</option>
+                @foreach (string node in _nodes.Order(StringComparer.Ordinal)) { <option value="@node">@node</option> }
+            </select>
+        </label>
+        <label class="quasar-field"><span>State</span>
+            <select value="@(_state?.ToString() ?? "")" @onchange="StateChangedAsync" disabled="@_loading">
+                <option value="">All states</option>
+                @foreach (var state in Enum.GetValues<Admin.UnitState>()) { <option value="@state">@state</option> }
+            </select>
+        </label>
+        <label class="quasar-field"><span>Find the unit at a position (GPS marker or X Y Z in meters)</span>
+            <input @bind="_point" @bind:event="oninput" @bind:after="PointChanged" placeholder="GPS:Name:1000:0:-250:" />
+        </label>
+        <button type="button" class="quasar-button" disabled="@(LobbyPositionText.Parse(_point) is null || _finding)" @onclick="FindAsync">Find unit</button>
+    </div>
+    @if (_findError is not null) { <p class="quasar-notice quasar-notice-warning" role="status" data-unit-at-error>@_findError</p> }
+    @if (_found is { } found)
+    {
+        <p role="status" data-unit-at>
+            @if (found.Unit is not { } at) { <span>No unit has a known place yet.</span> }
+            else
+            {
+                <span>@(found.Covered ? "Inside" : "Nearest:") unit @at · @found.State · @(found.Node ?? "no owner") · @(found.Covered ? $"{Meters(-(found.Distance ?? 0))} inside its edge" : $"{Meters(found.Distance ?? 0)} from its edge")</span>
+                <button type="button" class="quasar-button" @onclick="@(() => SelectAsync(at))">Inspect</button>
+            }
+        </p>
+    }
+    @if (_loading) { <QuasarOperationLoader Title="Reading units" Message="Reading unit owners, places and saves from the Cluster Registry." /> }
+    @if (_error is not null) { <p class="quasar-notice quasar-notice-warning" role="status">@_error</p> }
+    @if (_units is { } all)
+    {
+        <label class="quasar-field"><span>Filter the list (unit ID, node or Steam ID)</span>
+            <input type="search" data-unit-filter value="@_filter" @oninput="FilterChanged" />
+        </label>
+        @if (_shown.Length == 0) { <p>No units match.</p> }
+        else
+        {
+            <ClusterUnitRows Rows="_pageRows" Selected="_selected" OnSelect="SelectAsync" />
+            <QuasarTablePager Caption="Units" Page="_page" PageSize="_pageSize" TotalItems="_shown.Length" PageChanged="PageChanged"
+                              PageSizeOptions="PageSizes" PageSizeChanged="PageSizeChanged" />
+            @if (_shown.Length != all.Length) { <p class="quasar-muted" data-unit-filtered>@_shown.Length of @all.Length units match the filter.</p> }
+        }
+    }
+    <p class="quasar-muted">Load is the owner's measured simulation cost per second of game time. Owner and place come from the owner's last report within 10 seconds; an offline unit shows the place it was parked at.</p>
+    @if (_selected is { } selected)
+    {
+        <section class="quasar-stack" aria-label="Selected unit">
+            <div class="quasar-row quasar-between"><h3>Unit @selected</h3><button type="button" class="quasar-button" @onclick="CloseDetails">Close</button></div>
+            @if (_detailsLoading) { <QuasarOperationLoader Title="Reading unit" Message="Reading the unit's owner row from the Cluster Registry." /> }
+            @if (_detailsError is not null) { <p class="quasar-notice quasar-notice-warning" role="status">@_detailsError</p> }
+            @if (_details is { } details)
+            {
+                var summary = details.Summary;
+                <dl class="unit-details">
+                    <dt>State</dt><dd>@summary.State@(summary.Lobby ? " · lobby" : "")</dd>
+                    <dt>Owner</dt><dd>@(summary.Owner ?? "None") · epoch @summary.Epoch@(summary.GrantTarget is { } grant ? $" · handing over to {grant} at epoch {summary.GrantEpoch}" : "")</dd>
+                    <dt>Previous owner</dt><dd>@(details.Previous ?? "None")</dd>
+                    <dt>Next epoch</dt><dd>@details.NextEpoch</dd>
+                    <dt>Probing</dt><dd>@(details.Probing ? "Yes" : "No")</dd>
+                    <dt>Pending decisions</dt><dd>@details.PendingDecisions</dd>
+                    <dt>Unload request</dt><dd>@(details.Unload == 0 ? "None" : details.Unload.ToString(CultureInfo.InvariantCulture))</dd>
+                    <dt>Place (m)</dt><dd>@Place(summary.Place)@(details.PlaceAgeSeconds is { } age ? $" · reported {NumberText.Display(age, "0.0")} s ago" : "")</dd>
+                    <dt>Load</dt><dd>@Load(summary.LoadUs)</dd>
+                    <dt>Speed</dt><dd>@(summary.Speed is { } speed ? NumberText.Display(speed, "0.0") + " m/s" : "—")@(summary.Fast ? " · fast" : "")</dd>
+                    <dt>Players</dt><dd>@(summary.Aboard ? "A player is aboard" : "Nobody aboard")@(summary.Players.Length > 0 ? " · characters of " + string.Join(", ", summary.Players) : "")</dd>
+                    <dt>Respawn points</dt><dd>@details.RespawnPoints</dd>
+                    <dt>Pin</dt><dd>@(summary.Pin ?? "None")</dd>
+                    <dt>Last save</dt><dd>@if (summary.Save is { } save)
+                        {
+                            <span>@Save(save) · stamp @save.Stamp · by @save.Node at epoch @save.Epoch@(save.WrittenAt is { } written ? " · " + ViewerTime.Format(written) : "")@(details.SaveBytes is { } bytes ? $" · {NumberText.Display(bytes / 1024d, "0")} KiB" : "")</span>
+                            @if (details.SaveSha256 is { } sha) { <br /><span class="mono quasar-caption">SHA-256 @sha</span> }
+                        }
+                        else { <span>None</span> }</dd>
+                    <dt>Offline profiles</dt><dd>@(details.OfflineProfiles ? "Saved with the unit" : "None")</dd>
+                </dl>
+            }
+        </section>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public string UniqueName { get; set; } = "";
+    [Parameter] public bool CanMaintain { get; set; }
+    [Parameter] public bool CanManage { get; set; }
+    /// <summary>The unit counts of the latest status poll; null from a Gateway before units=v1.</summary>
+    [Parameter] public Admin.UnitCounts? Counts { get; set; }
+    /// <summary>A unit to open, for example from a player's carrier unit link.</summary>
+    [Parameter] public long? Unit { get; set; }
+    private static readonly int[] PageSizes = [25, 50, 100, 250];
+    private string? _clusterKey, _error, _findError, _detailsError, _node = "";
+    private string _filter = "";
+    // The rows matching the filter text, and the page of them on screen. The page array is replaced only when its rows
+    // change, so the status poll's new counts do not render the rows again.
+    private Admin.UnitSummary[] _shown = [], _pageRows = [];
+    private int _page = 1, _pageSize = 50;
+    private long? _requested;
+    private Admin.UnitState? _state;
+    private CancellationTokenSource? _read, _detailsRead, _findRead;
+    private bool _disposed, _loading, _detailsLoading, _finding;
+    private Admin.AdminCapabilities? _capabilities;
+    private Admin.UnitSummary[]? _units;
+    private readonly HashSet<string> _nodes = new(StringComparer.Ordinal);
+    private long? _selected;
+    private Admin.UnitDetails? _details;
+    private Admin.UnitAtPosition? _found;
+    private string _point = "";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_clusterKey != UniqueName)
+        {
+            _clusterKey = UniqueName;
+            _nodes.Clear(); _node = ""; _state = null; _requested = Unit; _filter = ""; _page = 1;
+            PointChanged();
+            CloseDetails();
+            await RefreshAsync();
+            if (Unit is { } first) await SelectAsync(first);
+        }
+        else if (Unit != _requested)
+        {
+            _requested = Unit;
+            if (Unit is { } unit) await SelectAsync(unit);
+        }
+    }
+
+    private async Task RefreshAsync()
+    {
+        _read?.Cancel(); _read?.Dispose();
+        var read = new CancellationTokenSource(); _read = read;
+        _error = null; _loading = true;
+        string cluster = UniqueName;
+        try
+        {
+            _capabilities = await Sdk.ReadClusterAsync<Admin.AdminCapabilities>("cluster.capabilities", cluster, read.Token);
+            if (!Current()) return;
+            var units = await Sdk.ReadClusterAsync<Admin.UnitSummary[]>("cluster.units", cluster, read.Token, new UnitFilter(_node is { Length: > 0 } n ? n : null, _state));
+            if (!Current()) return;
+            _units = units;
+            Slice();
+            foreach (var unit in units)
+            {
+                if (unit.Owner is { } owner) _nodes.Add(owner);
+                if (unit.GrantTarget is { } target) _nodes.Add(target);
+            }
+            if (_selected is { } selected && units.Any(u => u.Unit == selected)) await ReadDetailsAsync(selected);
+        }
+        catch (OperationCanceledException) when (read.IsCancellationRequested) { }
+        catch (JSException e) { if (Current()) { _units = null; Slice(); _error = e.Message; } }
+        finally { if (Current()) _loading = false; }
+        bool Current() => !_disposed && ReferenceEquals(_read, read) && !read.IsCancellationRequested;
+    }
+
+    private Task NodeChangedAsync(ChangeEventArgs args) { _node = args.Value?.ToString() ?? ""; return RefreshAsync(); }
+    private Task StateChangedAsync(ChangeEventArgs args)
+    {
+        _state = Enum.TryParse(args.Value?.ToString(), out Admin.UnitState state) ? state : null;
+        return RefreshAsync();
+    }
+
+    private void FilterChanged(ChangeEventArgs args) { _filter = args.Value?.ToString() ?? ""; _page = 1; Slice(); }
+    private void PageChanged(int page) { _page = page; Slice(); }
+    private void PageSizeChanged(int size) { _pageSize = size; _page = 1; Slice(); }
+
+    private void Slice()
+    {
+        string text = _filter.Trim();
+        var units = _units ?? [];
+        _shown = text.Length == 0 ? units : units.Where(unit => Matches(unit, text)).ToArray();
+        _page = Math.Clamp(_page, 1, Math.Max(1, (_shown.Length + _pageSize - 1) / _pageSize));
+        _pageRows = _shown.Skip((_page - 1) * _pageSize).Take(_pageSize).ToArray();
+    }
+
+    internal static bool Matches(Admin.UnitSummary unit, string text) =>
+        unit.Unit.ToString(CultureInfo.InvariantCulture).Contains(text, StringComparison.Ordinal)
+        || new[] { unit.Owner, unit.GrantTarget, unit.Pin }.Any(node => node?.Contains(text, StringComparison.OrdinalIgnoreCase) == true)
+        || unit.Players.Any(player => player.ToString(CultureInfo.InvariantCulture).Contains(text, StringComparison.Ordinal));
+
+    // The answer belongs to the position it was asked for: editing the text drops it and a lookup still on its way.
+    private void PointChanged()
+    {
+        _findRead?.Cancel(); _findRead?.Dispose(); _findRead = null;
+        _found = null; _findError = null; _finding = false;
+    }
+
+    private async Task FindAsync()
+    {
+        if (LobbyPositionText.Parse(_point) is not { } point) return;
+        _findRead?.Cancel(); _findRead?.Dispose();
+        var read = new CancellationTokenSource(); _findRead = read;
+        _finding = true; _findError = null; _found = null;
+        try
+        {
+            var found = await Sdk.ReadClusterAsync<Admin.UnitAtPosition>("cluster.units.at", UniqueName, read.Token, new UnitPoint(point.X, point.Y, point.Z));
+            if (Current()) _found = found;
+        }
+        catch (OperationCanceledException) when (read.IsCancellationRequested) { }
+        catch (JSException e) { if (Current()) _findError = e.Message; }
+        finally { if (Current()) _finding = false; }
+        // An answer a newer lookup, an edited position or another cluster replaced is dropped.
+        bool Current() => !_disposed && ReferenceEquals(_findRead, read) && !read.IsCancellationRequested;
+    }
+
+    private Task SelectAsync(long unit)
+    {
+        _selected = unit;
+        // Show the page holding the unit, when the list has it.
+        int index = Array.FindIndex(_shown, row => row.Unit == unit);
+        if (index >= 0 && index / _pageSize + 1 != _page) { _page = index / _pageSize + 1; Slice(); }
+        return ReadDetailsAsync(unit);
+    }
+
+    private async Task ReadDetailsAsync(long unit)
+    {
+        _detailsRead?.Cancel(); _detailsRead?.Dispose();
+        var read = new CancellationTokenSource(); _detailsRead = read;
+        _details = null; _detailsError = null; _detailsLoading = true;
+        try
+        {
+            var details = await Sdk.ReadClusterAsync<Admin.UnitDetails>("cluster.unit", UniqueName, read.Token, unit);
+            if (Current()) _details = details;
+        }
+        catch (OperationCanceledException) when (read.IsCancellationRequested) { }
+        catch (JSException e) { if (Current()) _detailsError = e.Message; }
+        finally { if (Current()) _detailsLoading = false; }
+        bool Current() => !_disposed && ReferenceEquals(_detailsRead, read) && !read.IsCancellationRequested && _selected == unit;
+    }
+
+    private void CloseDetails()
+    {
+        _detailsRead?.Cancel(); _detailsRead?.Dispose(); _detailsRead = null;
+        _selected = null; _details = null; _detailsError = null; _detailsLoading = false;
+    }
+
+    internal static string Place(Admin.UnitPlaceView? place) => place is null ? "Unknown"
+        : $"{NumberText.Display(place.X, "0")}, {NumberText.Display(place.Y, "0")}, {NumberText.Display(place.Z, "0")} · r {NumberText.Display(place.Radius, "0")}";
+
+    internal static string Load(double? us) => us switch
+    {
+        null => "—",
+        < 1000 => NumberText.Display(us.Value, "0") + " µs/s",
+        _ => NumberText.Display(us.Value / 1000, "0.0") + " ms/s",
+    };
+
+    private static string Meters(double meters) => Math.Abs(meters) < 1000
+        ? NumberText.Display(meters, "0") + " m" : NumberText.Display(meters / 1000, "0.0") + " km";
+
+    internal static string Players(Admin.UnitSummary row) =>
+        (row.Players.Length, row.Aboard) switch
+        {
+            (0, false) => "—",
+            (0, true) => "Aboard",
+            (var n, var aboard) => $"{n}{(aboard ? " · aboard" : "")}",
+        };
+
+    internal static string Save(Admin.UnitSaveStamp? save) => save is null ? "None"
+        : $"{(save.WrittenAt is { } written ? Age(DateTimeOffset.UtcNow - written) : "time unknown")} · {save.Entities} {(save.Entities == 1 ? "entity" : "entities")}{(save.Parked ? " · parked" : "")}";
+
+    internal static string Age(TimeSpan age) => age.TotalSeconds switch
+    {
+        < 0 => "just now",
+        < 60 => $"{(int)age.TotalSeconds} s ago",
+        < 3600 => $"{(int)age.TotalMinutes} min ago",
+        < 86400 => $"{(int)age.TotalHours} h ago",
+        _ => $"{(int)age.TotalDays} d ago",
+    };
+
+    public void Dispose()
+    {
+        _disposed = true; _read?.Cancel(); _read?.Dispose();
+        _detailsRead?.Cancel(); _detailsRead?.Dispose();
+        _findRead?.Cancel(); _findRead?.Dispose();
+    }
+}

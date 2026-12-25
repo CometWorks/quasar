@@ -129,6 +129,46 @@ public sealed class ClusterGatewayClientTests
         Assert.Equal(300, result.Data.WorldAuthority.Epoch);
     }
 
+    [Fact]
+    public async Task UnitCountsAndCarrierUnitsAreNullFromAGatewayBeforeUnits()
+    {
+        const string old = """{"protocolVersion":1,"capturedAt":"2026-09-01T00:00:00Z","data":{"clusterId":"demo","worldId":"world","phase":"Serving","startup":"Warm","shutdownStarted":null,"lastCleanShutdown":null,"executorSilent":false,"globalSpawnHalted":false,"degradedReasons":[],"counts":{"connectedClients":1,"nodes":2,"partitions":4,"saves":4,"handovers":0,"incompleteHandovers":0,"snapshots":1,"voxelBases":0,"voxelJournals":0,"pendingDeletes":0,"walRecords":3,"walBytes":123},"worldAuthority":{"node":"wa-1","epoch":300,"generation":2,"leaseExpires":"2026-09-01T00:01:00Z"},"nodes":[],"executors":[],"acceptingPlayers":true,"health":"Healthy","reasonCodes":[],"observedAt":"2026-09-01T00:00:00Z"}}""";
+        Assert.Null((await WireClient(old).GetStatusAsync(Definition(), default)).Data.Counts.Units);
+        string current = old.Replace("\"walBytes\":123", "\"walBytes\":123,\"units\":{\"total\":5,\"online\":3,\"flipping\":1,\"unloading\":0,\"offline\":1,\"pinned\":2}");
+        Assert.Equal(new UnitCounts(5, 3, 1, 0, 1, 2), (await WireClient(current).GetStatusAsync(Definition(), default)).Data.Counts.Units);
+
+        const string client = """{"clientId":7,"playerName":"P","identityId":70,"admissionState":"Admitted","isAdmin":false,"node":"node-1","partition":1,"connectedAt":"2026-09-01T00:00:00Z","lastClientActivity":"2026-09-01T00:00:00Z"}""";
+        var clients = (await WireClient("{\"protocolVersion\":1,\"capturedAt\":\"2026-09-01T00:00:00Z\",\"data\":[" + client + ","
+            + client.Replace("}", ",\"character\":9001,\"carrierUnit\":1001}") + "]}").GetClientsAsync(Definition(), default)).Data;
+        Assert.Equal((null, null), (clients[0].Character, clients[0].CarrierUnit));
+        Assert.Equal((9001L, 1001L), (clients[1].Character!.Value, clients[1].CarrierUnit!.Value));
+    }
+
+    [Fact]
+    public async Task UnitListParsesTheWireShapeAndRejectsAMissingPlayersArray()
+    {
+        const string unit = """{"unit":1001,"state":"Flipping","owner":"node-1","epoch":5,"grantTarget":"node-2","grantEpoch":6,"place":{"x":1,"y":2,"z":3,"radius":40},"loadUs":850.5,"speed":3.5,"fast":false,"aboard":true,"players":[76561198000000001],"save":{"stamp":41,"writtenAt":"2026-09-01T00:00:00Z","node":"node-1","epoch":5,"entities":7,"parked":false},"pin":null,"lobby":true}""";
+        var handler = new StubHandler(request => request.RequestUri!.AbsolutePath.EndsWith("/capabilities")
+            ? Response(HttpStatusCode.OK, new AdminEnvelope<AdminCapabilities>(1, DateTimeOffset.UtcNow, new("registry", AdminScope.Query, [], new Dictionary<string, string> { ["units"] = "v1" })))
+            : Raw("{\"protocolVersion\":1,\"capturedAt\":\"2026-09-01T00:00:00Z\",\"data\":[" + unit + "]}"));
+        var client = new ClusterGatewayClient(new HttpClient(handler));
+        var row = Assert.Single((await client.GetUnitsAsync(Definition(), "node 1", UnitState.Flipping, default)).Data);
+        Assert.Equal("http://gateway.test/admin/v1/units?node=node%201&state=Flipping", handler.RequestUri?.AbsoluteUri);
+        Assert.Equal((UnitState.Flipping, "node-2", 6L, true, 7), (row.State, row.GrantTarget, row.GrantEpoch!.Value, row.Lobby, row.Save!.Entities));
+
+        var broken = new ClusterGatewayClient(new HttpClient(new StubHandler(request => request.RequestUri!.AbsolutePath.EndsWith("/capabilities")
+            ? Response(HttpStatusCode.OK, new AdminEnvelope<AdminCapabilities>(1, DateTimeOffset.UtcNow, new("registry", AdminScope.Query, [], new Dictionary<string, string> { ["units"] = "v1" })))
+            : Raw("{\"protocolVersion\":1,\"capturedAt\":\"2026-09-01T00:00:00Z\",\"data\":[" + unit.Replace("\"players\":[76561198000000001],", "") + "]}"))));
+        Assert.Equal("protocol_mismatch", (await Assert.ThrowsAsync<ClusterGatewayException>(() => broken.GetUnitsAsync(Definition(), null, null, default))).Code);
+    }
+
+    private static HttpResponseMessage Raw(string json)
+    {
+        var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json) };
+        response.Headers.Add("X-Cluster-Gateway-Protocol", "1");
+        return response;
+    }
+
     [Theory]
     [InlineData("{}")]
     [InlineData("null")]

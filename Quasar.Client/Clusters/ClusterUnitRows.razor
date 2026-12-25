@@ -1,0 +1,44 @@
+@using Quasar.Client.Formatting
+@using Admin = CometWorks.ClusterGateway.AdminContract.V1
+@inject ViewerTimeZone ViewerTime
+
+@* One page of the Units table. It renders only when its rows or the selection change, not on every status poll. *@
+<div class="quasar-table-scroll" tabindex="0" role="region" aria-label="Units; scroll horizontally for more columns"><table class="quasar-server-table">
+    <caption>Unit owners, places and saves</caption>
+    <thead><tr><th scope="col">Unit</th><th scope="col">State</th><th scope="col">Owner</th><th scope="col">Epoch</th><th scope="col">Place (m)</th><th scope="col">Load</th><th scope="col">Speed (m/s)</th><th scope="col">Players</th><th scope="col">Last save</th><th scope="col">Pin</th><th scope="col">Details</th></tr></thead>
+    <tbody>
+    @foreach (var row in Rows)
+    {
+        <tr @key="row.Unit" id="@($"unit-{row.Unit}")" aria-current="@(Selected == row.Unit ? "true" : null)" class="@(Selected == row.Unit ? "is-selected" : null)">
+            <th scope="row" class="mono">@row.Unit @if (row.Lobby) { <QuasarChip Size="QuasarSize.Small">Lobby</QuasarChip> }</th>
+            <td>@row.State</td>
+            <td>@(row.Owner ?? "None")@if (row.GrantTarget is { } target) { <span> → @target (epoch @row.GrantEpoch)</span> }</td>
+            <td>@row.Epoch</td>
+            <td>@ClusterUnitsPanel.Place(row.Place)</td>
+            <td>@ClusterUnitsPanel.Load(row.LoadUs)</td>
+            <td>@(row.Speed is { } speed ? NumberText.Display(speed, "0.0") : "—")@if (row.Fast) { <span> · fast</span> }</td>
+            <td title="@(row.Players.Length == 0 ? null : "Steam IDs: " + string.Join(", ", row.Players))">@ClusterUnitsPanel.Players(row)</td>
+            <td title="@(row.Save?.WrittenAt is { } written ? ViewerTime.Format(written) : null)">@ClusterUnitsPanel.Save(row.Save)</td>
+            <td>@(row.Pin ?? "—")</td>
+            <td><button type="button" class="quasar-button" @onclick="@(() => OnSelect.InvokeAsync(row.Unit))" aria-label="@($"Inspect unit {row.Unit}")">Inspect</button></td>
+        </tr>
+    }
+    </tbody>
+</table></div>
+
+@code {
+    [Parameter, EditorRequired] public Admin.UnitSummary[] Rows { get; set; } = [];
+    [Parameter] public long? Selected { get; set; }
+    [Parameter] public EventCallback<long> OnSelect { get; set; }
+    private Admin.UnitSummary[]? _rendered;
+    private long? _renderedSelection;
+
+    protected override bool ShouldRender()
+    {
+        if (ReferenceEquals(_rendered, Rows) && _renderedSelection == Selected) return false;
+        _rendered = Rows; _renderedSelection = Selected;
+        return true;
+    }
+
+    protected override void OnInitialized() { _rendered = Rows; _renderedSelection = Selected; }
+}

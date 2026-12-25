@@ -525,6 +525,27 @@ public sealed class ClusterPlayerTests : IDisposable
     }
 
     [Fact]
+    public async Task ServerCellLinksTheUnitTheCharacterRides()
+    {
+        // SE-2945: units=v1 Gateways name the carrier unit; 0 is on foot, null (older Gateways) shows nothing.
+        using var handler = new Gateway();
+        handler.Clients = [Gateway.Player with { CarrierUnit = 1001, Character = 9001 }, Gateway.Player with { ClientId = 9, PlayerName = "Walker", CarrierUnit = 0 },
+            Gateway.Player with { ClientId = 11, PlayerName = "Older gateway" }];
+        await using var context = await PlayerContextAsync(handler);
+        var page = context.Render<Quasar.Client.Components.PlayersView>();
+        AngleSharp.Dom.IElement Detail(string player) => page.FindAll("tbody tr").Single(row => row.QuerySelector("td[data-label=Player]")?.TextContent.Contains(player) == true)
+            .QuerySelectorAll("td[data-label=Server] .quasar-type-caption").Single();
+
+        var rider = Detail("Cluster player");
+        Assert.EndsWith(" · node-a / 1 · unit 1001", rider.TextContent);
+        Assert.Equal("clusters/test?unit=1001#cluster-units", rider.QuerySelector("a[data-carrier-unit]")!.GetAttribute("href"));
+        Assert.Equal("Character 9001", rider.GetAttribute("title"));
+        Assert.EndsWith(" · node-a / 1 · on foot", Detail("Walker").TextContent);
+        Assert.EndsWith(" · node-a / 1", Detail("Older gateway").TextContent);
+        Assert.Null(Detail("Older gateway").QuerySelector("a"));
+    }
+
+    [Fact]
     public async Task AgentFailureIsShownInsteadOfOnlyReportingCommandSent()
     {
         using var handler = new Gateway();

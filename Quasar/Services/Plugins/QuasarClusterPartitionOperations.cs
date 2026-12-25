@@ -16,6 +16,17 @@ internal static partial class QuasarClusterDetailOperations
     private static void AddClusterPartitions(this IServiceCollection services)
     {
         RegisterRead(services, "cluster.partitions", "Lists partitions in the selected cluster.", Query, (g, c, _, t) => g.GetPartitionsAsync(c, t));
+        RegisterRead(services, "cluster.units", "Lists the units (connected grid groups) in the selected cluster, optionally of one node or state.", Query, (gateway, cluster, input, token) =>
+        {
+            var filter = JsonSerializer.Deserialize<UnitFilter>(input.Data ?? "null") ?? new();
+            return gateway.GetUnitsAsync(cluster, filter.Node, filter.State, token);
+        });
+        RegisterRead(services, "cluster.unit", "Returns one unit with its owner row's handover state.", Query, (g, c, input, t) => g.GetUnitAsync(c, input.Arguments<long>(), t));
+        RegisterRead(services, "cluster.units.at", "Returns the unit at a world position, or the nearest one.", Query, (gateway, cluster, input, token) =>
+        {
+            var point = input.Arguments<UnitPoint>();
+            return gateway.GetUnitAtAsync(cluster, point.X, point.Y, point.Z, token);
+        });
         RegisterRead(services, "cluster.capabilities", "Lists the selected gateway's supported operations.", Query, (g, c, _, t) => g.GetCapabilitiesAsync(c, t));
         RegisterRead(services, "cluster.offline.catalog", "Lists offline partitions known to the cluster gateway.", Query, (g, c, _, t) => g.GetOfflinePartitionsAsync(c, t));
         RegisterRead(services, "cluster.offline.cache", "Returns cached offline partition data.", Query, (g, c, _, t) => g.GetOfflineCacheAsync(c, t));

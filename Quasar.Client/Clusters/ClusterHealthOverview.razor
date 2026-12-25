@@ -10,6 +10,7 @@
     <div class="cluster-health-totals" aria-label="Cluster totals">
         <div><strong>@(Status?.Counts.ConnectedClients.ToString() ?? "—")</strong><span>connected players</span></div>
         <div><strong>@(Status?.Counts.Partitions.ToString() ?? "—")</strong><span>partitions</span></div>
+        @if (Status?.Counts.Units is { } units) { <div><strong>@units.Total</strong><span>units</span></div> }
         <div><strong>@(MemorySamples.Any() ? NumberText.Display(MemorySamples.Sum() / 1073741824d, "0.0") + " GB" : "—")</strong><span>reported RAM</span></div>
         <div><strong>@(CpuSamples.Any() ? NumberText.Display(CpuSamples.Sum(), "0") + "%" : "—")</strong><span>reported CPU @(CpuSamples.Any() ? $"· {NumberText.Display(CpuSamples.Sum() / 100d, "0.00")} cores" : "unavailable")</span></div>
     </div>

@@ -4,7 +4,8 @@
 @inject DashboardSdk Sdk
 @inject ViewerTimeZone ViewerTime
 
-@if (_capabilities != null && ClusterPanelSdk.SupportsLobby(_capabilities))
+@* With units=v1 the lobby sits under Units. *@
+@if (_capabilities != null && ClusterPanelSdk.SupportsLobby(_capabilities) && !ClusterPanelSdk.SupportsUnits(_capabilities))
 {
     <ClusterLobbyPanel UniqueName="@UniqueName" CanMaintain="@CanMaintain" CanManage="@CanManage" Partitions="@(_partitions ?? [])" CanMove="@(_capabilities.Features?.GetValueOrDefault("lobbyMove") == "v1")" CanCreatePartition="@ClusterPanelSdk.SupportsLobbyPartition(_capabilities)" GatewayManage="@(_capabilities.Scope == Admin.AdminScope.Manage && ClusterPanelSdk.SupportsLobby(_capabilities, manage: true))" @key="UniqueName" />
 }
