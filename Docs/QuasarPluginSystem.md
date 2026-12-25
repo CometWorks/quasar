@@ -1123,10 +1123,13 @@ Quasar 1.7.1 adds a native dialog and toast host with a public contract in
   not a notification. A canceled token also closes a box that is already open.
   Use `ShowAsync<TComponent>` for rich content or more than three choices.
 - A cancellation closes the dialog only while it is still open. If a button was
-  already pressed, that choice wins. A message-box call made before a dialog
-  host is mounted is queued and completes when a host renders and closes the
-  box. If no host ever mounts, the task stays pending until the token is
-  canceled; cancellation completes it with `null`.
+  already pressed, that choice wins.
+- A dialog or message box asked for before a dialog host is mounted is queued and
+  opens when a host mounts. If no host mounts within 10 seconds, it completes as
+  canceled (`null` for a message box) and a warning is logged. Canceling the token
+  ends the wait earlier.
+- At most `MaxVisibleToasts` toasts are kept, five by default. A new toast removes the
+  oldest one that does not require interaction, or the oldest one when all of them do.
 - The host supplies focus trapping, focus return, Escape/backdrop policy, top-layer
   stacking, scroll locking, accessible roles, and the active palette. Opening
   and closing a modal preserves the dashboard's scroll position.

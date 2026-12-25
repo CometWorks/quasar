@@ -1,4 +1,6 @@
 using Microsoft.AspNetCore.Components;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Time.Testing;
 using Quasar.Client.Ui.Dialogs;
 using Quasar.Ui;
 using Xunit;
@@ -436,6 +438,163 @@ public sealed class QuasarDialogServiceTests
 
         await Assert.ThrowsAsync<ArgumentNullException>(() =>
             service.ShowMessageBoxAsync("Question", null!));
+    }
+
+    [Fact]
+    public async Task ADialogAskedForBeforeTheHostMountsStaysOpenOnceItDoes()
+    {
+        var time = new FakeTimeProvider();
+        var logger = new WarningLogger();
+        using var service = new QuasarDialogService(time, logger);
+        var reference = await service.ShowAsync<TestDialog>("Early");
+
+        time.Advance(QuasarDialogService.HostWaitLimit - TimeSpan.FromMilliseconds(1));
+        service.HostMounted();
+        time.Advance(QuasarDialogService.HostWaitLimit);
+
+        Assert.Equal(reference.Id, Assert.Single(service.Entries).Id);
+        Assert.False(reference.Result.IsCompleted);
+        Assert.Empty(logger.Warnings);
+    }
+
+    [Fact]
+    public async Task ADialogWithoutAHostIsCanceledAfterTheWait()
+    {
+        var time = new FakeTimeProvider();
+        var logger = new WarningLogger();
+        using var service = new QuasarDialogService(time, logger);
+        var reference = await service.ShowAsync<TestDialog>("Never shown");
+        var box = service.ShowMessageBoxAsync("Question", "Choose");
+        var changes = 0;
+        service.Changed += () => changes++;
+
+        time.Advance(QuasarDialogService.HostWaitLimit - TimeSpan.FromMilliseconds(1));
+        Assert.Equal(2, service.Entries.Count);
+        Assert.False(reference.Result.IsCompleted);
+
+        time.Advance(TimeSpan.FromMilliseconds(1));
+        Assert.Empty(service.Entries);
+        Assert.True((await reference.Result.WaitAsync(TimeSpan.FromSeconds(2), TimeProvider.System)).Canceled);
+        Assert.Null(await box.WaitAsync(TimeSpan.FromSeconds(2), TimeProvider.System));
+        Assert.Equal(2, changes);
+        Assert.Equal(2, logger.Warnings.Count);
+        Assert.All(logger.Warnings, text => Assert.Contains("QuasarDialogHost", text, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task TheCallerHasItsAnswerBeforeTheWarningIsLogged()
+    {
+        var time = new FakeTimeProvider();
+        var logger = new WarningLogger();
+        using var service = new QuasarDialogService(time, logger);
+        var reference = await service.ShowAsync<TestDialog>();
+        var completedWhenLogged = false;
+        logger.Logged = () => completedWhenLogged = reference.Result.IsCompleted;
+
+        time.Advance(QuasarDialogService.HostWaitLimit);
+
+        Assert.Single(logger.Warnings);
+        Assert.True(completedWhenLogged);
+    }
+
+    [Fact]
+    public async Task ADialogAskedForAfterTheLastHostLeftIsCanceledAfterTheWait()
+    {
+        var time = new FakeTimeProvider();
+        using var service = new QuasarDialogService(time);
+        service.HostMounted();
+        service.HostUnmounted();
+        var reference = await service.ShowAsync<TestDialog>();
+
+        time.Advance(QuasarDialogService.HostWaitLimit);
+
+        Assert.Empty(service.Entries);
+        Assert.True((await reference.Result.WaitAsync(TimeSpan.FromSeconds(2), TimeProvider.System)).Canceled);
+    }
+
+    [Fact]
+    public async Task ADialogClosedDuringTheWaitKeepsItsResult()
+    {
+        var time = new FakeTimeProvider();
+        var logger = new WarningLogger();
+        using var service = new QuasarDialogService(time, logger);
+        var reference = await service.ShowAsync<TestDialog>();
+
+        reference.Close(QuasarDialogResult.Ok("closed"));
+        time.Advance(QuasarDialogService.HostWaitLimit);
+
+        Assert.Equal("closed", (await reference.Result.WaitAsync(TimeSpan.FromSeconds(2), TimeProvider.System)).Data);
+        Assert.Empty(logger.Warnings);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheHostWaitIsReleasedWithTheDialog(bool closeDialog)
+    {
+        var time = new TimerCountingProvider();
+        using var service = new QuasarDialogService(time);
+        var reference = await service.ShowAsync<TestDialog>();
+        Assert.Equal(1, time.ActiveTimers);
+
+        if (closeDialog)
+            reference.Cancel();
+        else
+            service.Dispose();
+
+        Assert.Equal(0, time.ActiveTimers);
+    }
+
+    private sealed class TimerCountingProvider : TimeProvider
+    {
+        public int ActiveTimers { get; private set; }
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            ActiveTimers++;
+            return new CountedTimer(this);
+        }
+
+        private sealed class CountedTimer(TimerCountingProvider owner) : ITimer
+        {
+            private bool _disposed;
+
+            public bool Change(TimeSpan dueTime, TimeSpan period) => !_disposed;
+
+            public void Dispose() => Release();
+
+            public ValueTask DisposeAsync()
+            {
+                Release();
+                return ValueTask.CompletedTask;
+            }
+
+            private void Release()
+            {
+                if (_disposed)
+                    return;
+                _disposed = true;
+                owner.ActiveTimers--;
+            }
+        }
+    }
+
+    private sealed class WarningLogger : ILogger<QuasarDialogService>
+    {
+        public List<string> Warnings { get; } = [];
+
+        public Action? Logged { get; set; }
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            Assert.Equal(LogLevel.Warning, logLevel);
+            Warnings.Add(formatter(state, exception));
+            Logged?.Invoke();
+        }
     }
 
     private sealed class TestDialog : IComponent

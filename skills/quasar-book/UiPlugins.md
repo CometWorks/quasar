@@ -102,9 +102,12 @@ same native host and returns `bool?`: `true` for Yes, `false` for No, and
 `null` for Cancel, the header close button, or dismissal. The header close
 button is always shown. Line breaks in the message are preserved. A cancellation
 closes the dialog only while it is still open; a button pressed before the
-cancellation wins. A call made before a host is mounted is queued and completes
-when a host renders and closes it; if no host ever mounts, the task stays pending
-until the token is canceled, which completes it with `null`.
+cancellation wins. A dialog or message box asked for before a dialog host is mounted
+is queued and opens when a host mounts. If none mounts within 10 seconds, it completes
+as canceled (`null` for a message box) and a warning is logged.
+
+At most five toasts are kept by default. A new toast removes the oldest one that does
+not require interaction, or the oldest one when all of them do.
 
 A modeless panel with `CloseOnNavigation = false` stays open while the admin
 moves between pages. A plugin can feed it live data from its worker half through

@@ -40,6 +40,30 @@ public sealed class QuasarToastServiceTests
     }
 
     [Fact]
+    public void AToastThatRequiresInteractionStaysWhileAnotherCanGo()
+    {
+        using var service = new QuasarToastService(new FakeTimeProvider(), new QuasarToastHostOptions { MaxVisibleToasts = 2 });
+        service.Add("Sticky", configure: options => options.RequireInteraction = true);
+        service.Add("One");
+        service.Add("Two");
+
+        Assert.Equal(["Sticky", "Two"], service.Snapshot.Select(toast => toast.Message), StringComparer.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ANewToastIsShownWhenEveryOtherRequiresInteraction(bool requireInteraction)
+    {
+        using var service = new QuasarToastService(new FakeTimeProvider(), new QuasarToastHostOptions { MaxVisibleToasts = 2 });
+        service.Add("Sticky one", configure: options => options.RequireInteraction = true);
+        service.Add("Sticky two", configure: options => options.RequireInteraction = true);
+        service.Add("New", configure: options => options.RequireInteraction = requireInteraction);
+
+        Assert.Equal(["Sticky two", "New"], service.Snapshot.Select(toast => toast.Message), StringComparer.Ordinal);
+    }
+
+    [Fact]
     public async Task TimerRemovesToastUnlessInteractionIsRequired()
     {
         var time = new FakeTimeProvider();

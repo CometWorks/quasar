@@ -79,12 +79,18 @@ internal sealed class QuasarToastService(TimeProvider time, QuasarToastHostOptio
         lock (_sync)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            _toasts.Add(toast);
 
             // Keep the public list bounded even when a burst of callers adds
-            // toasts faster than they can be read.
-            while (_toasts.Count > Math.Max(1, options.MaxVisibleToasts))
-                RemoveLocked(_toasts[0].Id);
+            // toasts faster than they can be read. A toast that requires
+            // interaction stays while another one can go. The new toast is
+            // added afterwards, so it is never the one that goes.
+            while (_toasts.Count >= Math.Max(1, options.MaxVisibleToasts))
+            {
+                var index = _toasts.FindIndex(candidate => !candidate.Options.RequireInteraction);
+                RemoveLocked(_toasts[Math.Max(0, index)].Id);
+            }
+
+            _toasts.Add(toast);
             ScheduleLocked(toast, toastSnapshot.Duration);
         }
 
