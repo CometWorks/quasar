@@ -24,6 +24,8 @@ public sealed class QuasarToastOptions
     /// Use this for errors and security notices that must not disappear before
     /// the user reads them. The close button remains available unless
     /// <see cref="Closable"/> is disabled.
+    /// A new toast can still remove the oldest one when the stack is full and
+    /// every toast in it requires interaction.
     /// </remarks>
     public bool RequireInteraction { get; set; }
 

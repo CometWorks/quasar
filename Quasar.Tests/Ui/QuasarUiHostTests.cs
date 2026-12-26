@@ -3,8 +3,10 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Time.Testing;
 using Microsoft.JSInterop;
 using Quasar.Client.Ui;
+using Quasar.Client.Ui.Dialogs;
 using Quasar.Components.Shared;
 using Quasar.Ui;
 using Xunit;
@@ -40,6 +42,36 @@ public sealed class QuasarUiHostTests
         var result = await reference.Result;
         Assert.False(result.Canceled);
         Assert.Equal("done", result.Data);
+    }
+
+    [Fact]
+    public async Task ADialogAskedForBeforeTheHostIsRenderedOpensWithIt()
+    {
+        await using var context = CreateContext();
+        var dialogs = context.Services.GetRequiredService<IQuasarDialogService>();
+        var reference = await dialogs.ShowAsync<HostTestDialog>("Early dialog");
+
+        using var cut = context.Render<QuasarDialogHost>();
+
+        await cut.WaitForAssertionAsync(() => Assert.Equal("Early dialog", cut.Find("dialog").GetAttribute("aria-label")));
+        Assert.False(reference.Result.IsCompleted);
+    }
+
+    [Fact]
+    public async Task ARegisteredDialogServiceUsesTheAppClockForItsHostWait()
+    {
+        var time = new FakeTimeProvider();
+        var services = new ServiceCollection();
+        services.AddSingleton<TimeProvider>(time);
+        services.AddLogging();
+        services.AddQuasarUi();
+        await using var provider = services.BuildServiceProvider();
+        await using var scope = provider.CreateAsyncScope();
+        var reference = await scope.ServiceProvider.GetRequiredService<IQuasarDialogService>().ShowAsync<HostTestDialog>();
+
+        time.Advance(QuasarDialogService.HostWaitLimit);
+
+        Assert.True((await reference.Result.WaitAsync(TimeSpan.FromSeconds(2), TimeProvider.System)).Canceled);
     }
 
     [Fact]

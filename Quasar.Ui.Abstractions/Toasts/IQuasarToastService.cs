@@ -55,7 +55,8 @@ public interface IQuasarToastService
     /// <returns>The toast identifier, usable with <see cref="Remove"/>.</returns>
     /// <remarks>
     /// Adding more toasts than <c language="csharp">QuasarToastHostOptions.MaxVisibleToasts</c>
-    /// removes the oldest tracked toast, including its timer.
+    /// removes the oldest toast that does not require interaction, including its
+    /// timer. When all of them require interaction, the oldest one is removed.
     /// </remarks>
     Guid Add(string message, QuasarSeverity severity = QuasarSeverity.Normal,
         Action<QuasarToastOptions>? configure = null);

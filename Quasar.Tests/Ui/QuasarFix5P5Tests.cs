@@ -20,7 +20,7 @@ public sealed class QuasarFix5P5Tests
         var script = await ScriptAsync();
         var razor = await File.ReadAllTextAsync(QuasarSourceText.RepositoryPath("Quasar.Ui.Abstractions", "Components", "Navigation", "QuasarDisclosure.razor"));
 
-        Assert.Contains("const summary = target.closest('summary.quasar-disclosure-summary');", script, StringComparison.Ordinal);
+        Assert.Contains("const summary = native(target).closest('summary.quasar-disclosure-summary');", script, StringComparison.Ordinal);
         Assert.Contains("if (!summary) return; const kind = summaryControlKind(target, summary);", script, StringComparison.Ordinal);
         Assert.Contains("summary.dispatchEvent(new CustomEvent('quasardisclosuretoggle', { bubbles: true }));", script, StringComparison.Ordinal);
         Assert.Contains("onquasardisclosuretoggle=", razor, StringComparison.Ordinal);

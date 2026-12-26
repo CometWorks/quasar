@@ -39,8 +39,8 @@ public sealed class QuasarDialogEntry
     internal QuasarDialogReference Reference { get; init; } = null!;
 
     /// <summary>
-    /// Owns the caller's cancellation registration so it can be released when
-    /// the dialog finishes closing.
+    /// Owns the caller's cancellation registration and the wait for a dialog
+    /// host, so both can be released when the dialog finishes closing.
     /// </summary>
     internal QuasarDialogCancellation Cancellation { get; } = new();
 

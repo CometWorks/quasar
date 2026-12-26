@@ -39,4 +39,18 @@ public sealed class QuasarUiRegistrationTests
 
         Assert.Contains("MaxVisibleToasts", error.Message, StringComparison.Ordinal);
     }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(6)]
+    public void InvalidPositionNamesTheOptionAndRegistersNothing(int position)
+    {
+        var services = new ServiceCollection();
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            services.AddQuasarUi(options => options.Position = (QuasarToastPosition)position));
+
+        Assert.Contains("Position", error.Message, StringComparison.Ordinal);
+        Assert.Empty(services);
+    }
 }

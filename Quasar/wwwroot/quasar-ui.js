@@ -40,6 +40,23 @@
     // to this script, shared by the control and popup blocks, so no page global can replace it.
     const contextReturnFocus = new WeakMap();
 
+    // The members of an element as the browser defines them. A form field hides the member of its form that has the same name,
+    // such as closest, id or parentElement: the script would get the field instead, so a call would fail and a loop that climbs
+    // to the parent would never end. Any element that the page can choose, such as the target of an event or a menu, can be a
+    // form. This is only for using a member: the element itself is what is compared, stored or passed on.
+    const membersOf = (type, object) => new Proxy(type.prototype, {
+        get: (members, name) => {
+            const value = Reflect.get(members, name, object);
+            return typeof value === 'function' ? value.bind(object) : value;
+        },
+        set: (members, name, value) => Reflect.set(members, name, value, object),
+    });
+    const native = (element) => element instanceof HTMLFormElement ? membersOf(HTMLFormElement, element) : element;
+
+    // The same for the document: a form, image, frame, embed or object hides the member of the document that has its name,
+    // such as getElementById or body.
+    const page = membersOf(HTMLDocument, document);
+
     // Per-element state. A WeakMap lets the element be garbage collected once
     // Blazor removes it; dispose() also deletes the entry eagerly.
     const states = new WeakMap();
@@ -65,7 +82,7 @@
      */
     function lockScroll() {
         if (scrollLocks++ === 0)
-            document.documentElement.classList.add("quasar-dialog-open");
+            page.documentElement.classList.add("quasar-dialog-open");
     }
 
     /**
@@ -74,7 +91,7 @@
      */
     function unlockScroll() {
         if (scrollLocks > 0 && --scrollLocks === 0)
-            document.documentElement.classList.remove("quasar-dialog-open");
+            page.documentElement.classList.remove("quasar-dialog-open");
     }
 
     /**
@@ -154,7 +171,7 @@
             startY = event.clientY;
             startLeft = rect.left;
             startTop = rect.top;
-            handle.setPointerCapture(event.pointerId);
+            native(handle).setPointerCapture(event.pointerId);
         };
 
         const pointermove = event => {
@@ -170,7 +187,7 @@
             // Releasing a capture that the browser already dropped throws; it
             // is harmless because the drag is over either way.
             try {
-                handle.releasePointerCapture(event.pointerId);
+                native(handle).releasePointerCapture(event.pointerId);
             } catch {
                 // The browser may already have released the capture.
             }
@@ -192,18 +209,18 @@
             moveTo(left, top);
         };
 
-        handle.addEventListener("pointerdown", pointerdown);
-        handle.addEventListener("pointermove", pointermove);
-        handle.addEventListener("pointerup", pointerup);
-        handle.addEventListener("pointercancel", pointerup);
-        handle.addEventListener("keydown", keydown);
+        native(handle).addEventListener("pointerdown", pointerdown);
+        native(handle).addEventListener("pointermove", pointermove);
+        native(handle).addEventListener("pointerup", pointerup);
+        native(handle).addEventListener("pointercancel", pointerup);
+        native(handle).addEventListener("keydown", keydown);
 
         return () => {
-            handle.removeEventListener("pointerdown", pointerdown);
-            handle.removeEventListener("pointermove", pointermove);
-            handle.removeEventListener("pointerup", pointerup);
-            handle.removeEventListener("pointercancel", pointerup);
-            handle.removeEventListener("keydown", keydown);
+            native(handle).removeEventListener("pointerdown", pointerdown);
+            native(handle).removeEventListener("pointermove", pointermove);
+            native(handle).removeEventListener("pointerup", pointerup);
+            native(handle).removeEventListener("pointercancel", pointerup);
+            native(handle).removeEventListener("keydown", keydown);
         };
     }
 
@@ -261,7 +278,7 @@
             startY = event.clientY;
             startWidth = rect.width;
             startHeight = rect.height;
-            handle.setPointerCapture(event.pointerId);
+            native(handle).setPointerCapture(event.pointerId);
         };
 
         const pointermove = event => {
@@ -275,7 +292,7 @@
                 return;
             pointerId = null;
             try {
-                handle.releasePointerCapture(event.pointerId);
+                native(handle).releasePointerCapture(event.pointerId);
             } catch {
                 // The browser may already have released the capture.
             }
@@ -297,18 +314,18 @@
             resizeTo(width, height);
         };
 
-        handle.addEventListener("pointerdown", pointerdown);
-        handle.addEventListener("pointermove", pointermove);
-        handle.addEventListener("pointerup", pointerup);
-        handle.addEventListener("pointercancel", pointerup);
-        handle.addEventListener("keydown", keydown);
+        native(handle).addEventListener("pointerdown", pointerdown);
+        native(handle).addEventListener("pointermove", pointermove);
+        native(handle).addEventListener("pointerup", pointerup);
+        native(handle).addEventListener("pointercancel", pointerup);
+        native(handle).addEventListener("keydown", keydown);
 
         return () => {
-            handle.removeEventListener("pointerdown", pointerdown);
-            handle.removeEventListener("pointermove", pointermove);
-            handle.removeEventListener("pointerup", pointerup);
-            handle.removeEventListener("pointercancel", pointerup);
-            handle.removeEventListener("keydown", keydown);
+            native(handle).removeEventListener("pointerdown", pointerdown);
+            native(handle).removeEventListener("pointermove", pointermove);
+            native(handle).removeEventListener("pointerup", pointerup);
+            native(handle).removeEventListener("pointercancel", pointerup);
+            native(handle).removeEventListener("keydown", keydown);
         };
     }
 
@@ -370,7 +387,7 @@
             return;
 
         const description = dialog.querySelector("[data-quasar-dialog-description]");
-        const hasText = description && description.textContent.trim().length > 0;
+        const hasText = description && native(description).textContent.trim().length > 0;
         const current = dialog.getAttribute("aria-describedby");
 
         if (!hasText) {
@@ -380,17 +397,17 @@
             return;
         }
 
-        if (!description.id || document.getElementById(description.id) !== description) {
+        if (!native(description).id || page.getElementById(native(description).id) !== description) {
             let id;
             do {
                 id = "quasar-dialog-description-" + (++nextDescriptionId);
-            } while (document.getElementById(id));
-            description.id = id;
+            } while (page.getElementById(id));
+            native(description).id = id;
         }
 
         if (!current || (state.descriptionId && current === state.descriptionId)) {
-            dialog.setAttribute("aria-describedby", description.id);
-            state.descriptionId = description.id;
+            dialog.setAttribute("aria-describedby", native(description).id);
+            state.descriptionId = native(description).id;
         }
     }
 
@@ -428,9 +445,9 @@
         // listener below. While focus is inside a row being edited
         // (data-quasar-editing), Escape ends that edit and must not also close
         // the dialog; the second Escape, with the mark gone, closes it.
-        const editingInFocus = () => document.activeElement instanceof Element
-            && dialog.contains(document.activeElement)
-            && document.activeElement.closest("[data-quasar-editing]") !== null;
+        const editingInFocus = () => page.activeElement instanceof Element
+            && dialog.contains(page.activeElement)
+            && native(page.activeElement).closest("[data-quasar-editing]") !== null;
 
         state.cancel = event => {
             if (editingInFocus()) {
@@ -537,7 +554,7 @@
     // false and no handler throws.
     window.quasarUi.isPopoverOpen = (element) => {
         try {
-            return element instanceof Element && element.matches(':popover-open');
+            return element instanceof Element && native(element).matches(':popover-open');
         } catch {
             return false;
         }
@@ -548,10 +565,10 @@
     // shadow the trigger for the disabled guard or the focus return. A panel without an id has no owner: an empty id
     // would build [aria-controls=""], which matches any element with an empty aria-controls.
     window.quasarUi.popoverOwner = (panel) => {
-        if (!panel || !panel.id)
+        if (!panel || !native(panel).id)
             return null;
 
-        const id = CSS.escape(panel.id);
+        const id = CSS.escape(native(panel).id);
 
         // A menu's own items and a ClosePopover control also carry popovertarget for the panel, but they only hide it.
         // The real opener is an outside candidate without popovertargetaction="hide"; the component's trigger carries
@@ -562,23 +579,23 @@
         let disabledReal = null;
         let disabledWithControls = null;
         let disabledOnly = null;
-        for (const candidate of document.querySelectorAll(`[popovertarget="${id}"]`)) {
-            if (panel.contains(candidate)
-                || candidate.getAttribute('popovertargetaction')?.toLowerCase() === 'hide')
+        for (const candidate of page.querySelectorAll(`[popovertarget="${id}"]`)) {
+            if (native(panel).contains(candidate)
+                || native(candidate).getAttribute('popovertargetaction')?.toLowerCase() === 'hide')
                 continue;
 
-            const disabled = candidate.matches(':disabled, [aria-disabled="true"]');
+            const disabled = native(candidate).matches(':disabled, [aria-disabled="true"]');
             if (!disabled) {
-                if (candidate.hasAttribute('data-quasar-popover-trigger'))
+                if (native(candidate).hasAttribute('data-quasar-popover-trigger'))
                     return candidate;
 
                 enabledOther ??= candidate;
                 continue;
             }
 
-            if (candidate.hasAttribute('data-quasar-popover-trigger'))
+            if (native(candidate).hasAttribute('data-quasar-popover-trigger'))
                 disabledReal ??= candidate;
-            else if (candidate.getAttribute('aria-controls') === panel.id)
+            else if (native(candidate).getAttribute('aria-controls') === native(panel).id)
                 disabledWithControls ??= candidate;
             else
                 disabledOnly ??= candidate;
@@ -591,10 +608,10 @@
 
         // A context menu's region is an aria-controls owner without popovertarget; it is checked before a bare disabled
         // popovertarget decoy so the region (and the context-focus map) wins. Hide and disabled controls are skipped.
-        for (const candidate of document.querySelectorAll(`[aria-controls="${id}"]`)) {
-            if (panel.contains(candidate)
-                || candidate.getAttribute('popovertargetaction')?.toLowerCase() === 'hide'
-                || candidate.matches(':disabled, [aria-disabled="true"]'))
+        for (const candidate of page.querySelectorAll(`[aria-controls="${id}"]`)) {
+            if (native(panel).contains(candidate)
+                || native(candidate).getAttribute('popovertargetaction')?.toLowerCase() === 'hide'
+                || native(candidate).matches(':disabled, [aria-disabled="true"]'))
                 continue;
 
             return candidate;
@@ -617,20 +634,20 @@
                 await navigator.clipboard.writeText(text);
                 return true;
             }
-        } catch (error) { /* fall through to the fallback */ }
+        } catch { /* fall through to the fallback */ }
 
         let area = null;
         try {
-            area = document.createElement('textarea');
+            area = page.createElement('textarea');
             area.value = text;
             area.setAttribute('readonly', '');
             area.style.position = 'fixed';
             area.style.opacity = '0';
-            document.body.appendChild(area);
+            page.body.appendChild(area);
             area.focus();
             area.select();
-            return document.execCommand('copy');
-        } catch (error) {
+            return page.execCommand('copy');
+        } catch {
             return false;
         } finally {
             if (area && area.parentNode)
@@ -643,18 +660,18 @@
     // field gets the caret at the end. Used by QuasarForm's summary and the clear
     // button of an input field.
     window.quasarUi.focus = (id) => {
-        let element = document.getElementById(id);
+        let element = page.getElementById(id);
         if (!element)
             return;
 
-        if (!element.matches('input, button, select, textarea, a[href], [tabindex]')) {
-            const inner = element.querySelector('input:checked:not(:disabled)')
-                || element.querySelector('input:not(:disabled), button:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])');
+        if (!native(element).matches('input, button, select, textarea, a[href], [tabindex]')) {
+            const inner = native(element).querySelector('input:checked:not(:disabled)')
+                || native(element).querySelector('input:not(:disabled), button:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])');
             if (inner instanceof HTMLElement)
                 element = inner;
         }
 
-        element.focus();
+        native(element).focus();
         if (element instanceof HTMLInputElement && element.type === 'text') {
             const end = element.value.length;
             element.setSelectionRange(end, end);
@@ -665,7 +682,7 @@
     // still holds text the user typed and did not commit. The element stays, so
     // focus and selection are kept; a field holding nothing typed is not touched.
     window.quasarUi.resetInputValue = (id, value) => {
-        const element = document.getElementById(id);
+        const element = page.getElementById(id);
         if (!(element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement))
             return;
 
@@ -677,7 +694,7 @@
     // Sets the mixed state of a checkbox. A native checkbox only shows it through
     // this script property. Used by the indeterminate checkbox.
     window.quasarUi.setIndeterminate = (id, indeterminate) => {
-        const box = document.getElementById(id);
+        const box = page.getElementById(id);
         if (box instanceof HTMLInputElement)
             box.indeterminate = !!indeterminate;
     };
@@ -697,19 +714,19 @@
         // region or to a page control that merely describes the panel; it is not a trigger and must not be one.
         const triggerOf = (panel) => {
             const owner = window.quasarUi.popoverOwner(panel);
-            return owner && owner.getAttribute('popovertarget') === panel.id
-                && owner.getAttribute('popovertargetaction')?.toLowerCase() !== 'hide' ? owner : null;
+            return owner && native(owner).getAttribute('popovertarget') === native(panel).id
+                && native(owner).getAttribute('popovertargetaction')?.toLowerCase() !== 'hide' ? owner : null;
         };
         // A pointer press on a trigger is a click in progress. Focus moving to the trigger then is not the user tabbing
         // away, so the focusout close leaves the click to toggle the panel.
         let triggerPressed = false;
-        document.addEventListener('pointerdown', (event) => {
-            triggerPressed = event.target instanceof Element && event.target.closest('[popovertarget]') !== null;
+        page.addEventListener('pointerdown', (event) => {
+            triggerPressed = event.target instanceof Element && native(event.target).closest('[popovertarget]') !== null;
         }, true);
         const releaseTrigger = () => { triggerPressed = false; };
-        document.addEventListener('pointerup', releaseTrigger, true);
-        document.addEventListener('pointercancel', releaseTrigger, true);
-        document.addEventListener('keydown', releaseTrigger, true);
+        page.addEventListener('pointerup', releaseTrigger, true);
+        page.addEventListener('pointercancel', releaseTrigger, true);
+        page.addEventListener('keydown', releaseTrigger, true);
         window.addEventListener('blur', releaseTrigger);
         // Alt, Ctrl and Meta with an arrow, Home or End are the browser's (history, page top and bottom) or the screen
         // reader's: the controls below leave them alone, and so does the script.
@@ -717,10 +734,10 @@
 
         // Items of this menu only: a submenu keeps its own items.
         const menuItems = (menu) =>
-            Array.from(menu.querySelectorAll('[role="menuitem"]:not(:disabled)'))
-                .filter((item) => item.closest('[data-quasar-menu]') === menu);
+            Array.from(native(menu).querySelectorAll('[role="menuitem"]:not(:disabled)'))
+                .filter((item) => native(item).closest('[data-quasar-menu]') === menu);
 
-        document.addEventListener('keydown', (event) => {
+        page.addEventListener('keydown', (event) => {
             const target = event.target;
             if (!(target instanceof Element))
                 return;
@@ -739,25 +756,25 @@
 
             // Tabs: Blazor moves the selection and focus. This only stops the
             // browser from also scrolling the page for the same keys.
-            const tablist = target.closest('.quasar-tablist');
+            const tablist = native(target).closest('.quasar-tablist');
             const upDown = event.key === 'ArrowUp' || event.key === 'ArrowDown';
-            if (tabKeys.has(event.key) && tablist && plainKey(event) && (!upDown || tablist.getAttribute('aria-orientation') === 'vertical')) {
+            if (tabKeys.has(event.key) && tablist && plainKey(event) && (!upDown || native(tablist).getAttribute('aria-orientation') === 'vertical')) {
                 event.preventDefault();
                 return;
             }
 
-            const menu = target.closest('[data-quasar-menu]');
+            const menu = native(target).closest('[data-quasar-menu]');
             // A text field, a text area, a select or editable text inside the menu keeps its own keys (caret, line start and end,
             // the options of a select); only the menu's items take the menu's keys.
             const inField = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement
-                || target instanceof HTMLSelectElement || target.isContentEditable;
+                || target instanceof HTMLSelectElement || native(target).isContentEditable;
             if (menu && menuKeys.has(event.key) && plainKey(event) && !inField) {
                 const items = menuItems(menu);
                 if (items.length === 0)
                     return;
 
                 event.preventDefault();
-                const current = items.indexOf(document.activeElement);
+                const current = items.indexOf(page.activeElement);
                 let next;
                 if (event.key === 'Home')
                     next = 0;
@@ -768,15 +785,15 @@
                 else
                     // From a focus that is not an item (current is -1), ArrowUp goes to the last item.
                     next = current < 0 ? items.length - 1 : (current - 1 + items.length) % items.length;
-                items[next].focus();
+                native(items[next]).focus();
                 return;
             }
 
             // Escape dismisses a shown tooltip until the pointer or focus leaves.
             if (event.key === 'Escape') {
-                document
+                page
                     .querySelectorAll('.quasar-tip:hover, .quasar-tip:focus-within')
-                    .forEach((tooltip) => tooltip.classList.add('is-dismissed'));
+                    .forEach((tooltip) => native(tooltip).classList.add('is-dismissed'));
             }
         });
 
@@ -785,19 +802,19 @@
         // (in QuasarTabs) is what skips a key the bar does not act on, without drawing the tabs again.
 
         // Capturing, because pointerleave does not bubble.
-        document.addEventListener('pointerleave', (event) => {
-            if (event.target instanceof Element && event.target.classList.contains('quasar-tip'))
-                event.target.classList.remove('is-dismissed');
+        page.addEventListener('pointerleave', (event) => {
+            if (event.target instanceof Element && native(event.target).classList.contains('quasar-tip'))
+                native(event.target).classList.remove('is-dismissed');
         }, true);
 
-        document.addEventListener('focusout', (event) => {
+        page.addEventListener('focusout', (event) => {
             const target = event.target;
             if (!(target instanceof Element))
                 return;
 
-            const tooltip = target.closest('.quasar-tip.is-dismissed');
-            if (tooltip && !(event.relatedTarget instanceof Node && tooltip.contains(event.relatedTarget)))
-                tooltip.classList.remove('is-dismissed');
+            const tooltip = native(target).closest('.quasar-tip.is-dismissed');
+            if (tooltip && !(event.relatedTarget instanceof Node && native(tooltip).contains(event.relatedTarget)))
+                native(tooltip).classList.remove('is-dismissed');
 
             // A menu closes when focus moves to something outside it. A null
             // target means a click on a non-focusable part of the menu itself.
@@ -807,9 +824,9 @@
             if (!(next instanceof Node))
                 return;
 
-            for (let menu = target.closest('[data-quasar-menu], [data-quasar-popover]'); menu;
-                menu = menu.parentElement ? menu.parentElement.closest('[data-quasar-menu], [data-quasar-popover]') : null) {
-                if (menu.contains(next))
+            for (let menu = native(target).closest('[data-quasar-menu], [data-quasar-popover]'); menu;
+                menu = native(native(menu).parentElement)?.closest('[data-quasar-menu], [data-quasar-popover]')) {
+                if (native(menu).contains(next))
                     break;
 
                 if (!popoverOpen(menu))
@@ -818,68 +835,68 @@
                 // A click on the button that owns the panel must toggle it. Hiding it
                 // here would let the same click open it again. A keyboard Tab to the
                 // same trigger is not a click and still closes the panel.
-                const invoker = next instanceof Element ? next.closest('[popovertarget]') : null;
-                if (invoker && invoker.getAttribute('popovertarget') === menu.id && triggerPressed)
+                const invoker = next instanceof Element ? native(next).closest('[popovertarget]') : null;
+                if (invoker && native(invoker).getAttribute('popovertarget') === native(menu).id && triggerPressed)
                     return;
 
-                menu.hidePopover();
+                native(menu).hidePopover();
             }
         });
 
 
         // The toggle event does not bubble, so listen while it is captured.
-        document.addEventListener('toggle', (event) => {
+        page.addEventListener('toggle', (event) => {
             const menu = event.target;
             if (!(menu instanceof HTMLElement))
                 return;
 
             // (A QuasarDisclosure's own toggle is handled in installDisclosureToggle.)
-            const isMenu = menu.hasAttribute('data-quasar-menu');
-            if (!isMenu && !menu.hasAttribute('data-quasar-popover'))
+            const isMenu = native(menu).hasAttribute('data-quasar-menu');
+            if (!isMenu && !native(menu).hasAttribute('data-quasar-popover'))
                 return;
 
             const open = event.newState === 'open';
-            const hadFocus = menu.dataset.quasarHadFocus === '1';
+            const hadFocus = native(menu).dataset.quasarHadFocus === '1';
             if (!open) {
-                delete menu.dataset.quasarHoverOpen;
-                delete menu.dataset.quasarHadFocus;
+                delete native(menu).dataset.quasarHoverOpen;
+                delete native(menu).dataset.quasarHadFocus;
             }
             // A real trigger names the panel in popovertarget. An aria-controls alone can also belong to a context
             // menu's region, which is not a trigger and cannot take focus; it must not take the focus-return path.
             const trigger = triggerOf(menu);
             if (trigger)
-                trigger.setAttribute('aria-expanded', open ? 'true' : 'false');
+                native(trigger).setAttribute('aria-expanded', open ? 'true' : 'false');
 
             if (open) {
                 // A menu focuses its first item; a popover its first control.
                 const first = isMenu
                     ? menuItems(menu)[0]
-                    : menu.querySelector('input:not(:disabled), button:not(:disabled), select:not(:disabled), textarea:not(:disabled), [href], [tabindex]:not([tabindex="-1"])');
-                if (first && !menu.dataset.quasarHoverOpen)
-                    first.focus();
+                    : native(menu).querySelector('input:not(:disabled), button:not(:disabled), select:not(:disabled), textarea:not(:disabled), [href], [tabindex]:not([tabindex="-1"])');
+                if (first && !native(menu).dataset.quasarHoverOpen)
+                    native(first).focus();
             } else if (!popoverOpen(menu)) {
                 // The map holds the opener only while the menu is really closed. A close queued by hiding a menu that
                 // is shown again at a new place (a second right click) must not drop it.
                 const returnFocus = contextReturnFocus.get(menu);
                 contextReturnFocus.delete(menu);
-                if (trigger && (hadFocus || menu.contains(document.activeElement))) {
+                if (trigger && (hadFocus || native(menu).contains(page.activeElement))) {
                     // Light dismiss and Escape return focus to the trigger of a menu or a popover. A trigger disabled
                     // while the panel was open cannot take focus; try its nearest usable ancestor, otherwise let the
                     // browser place focus.
-                    if (trigger.matches(':disabled, [aria-disabled="true"]')) {
-                        const fallback = trigger.parentElement?.closest(
+                    if (native(trigger).matches(':disabled, [aria-disabled="true"]')) {
+                        const fallback = native(native(trigger).parentElement)?.closest(
                             '[tabindex]:not(:disabled):not([aria-disabled="true"]):not([inert]), '
                             + 'a[href]:not([aria-disabled="true"]):not([inert]), '
                             + 'button:not(:disabled):not([aria-disabled="true"]), '
                             + 'input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [contenteditable="true"]');
-                        fallback?.focus();
+                        native(fallback)?.focus();
                     } else {
-                        trigger.focus();
+                        native(trigger).focus();
                     }
-                } else if (!trigger && (hadFocus || menu.contains(document.activeElement))) {
+                } else if (!trigger && (hadFocus || native(menu).contains(page.activeElement))) {
                     // A context menu has no trigger button: return focus to the element that was focused when it opened.
-                    if (returnFocus && returnFocus.isConnected)
-                        returnFocus.focus();
+                    if (returnFocus && native(returnFocus).isConnected)
+                        native(returnFocus).focus();
                 }
             }
         }, true);
@@ -888,26 +905,26 @@
         // component's own Open, a click that got through. The browser refuses only a click on a disabled button; a call to
         // showPopover() ignores the trigger. The event can be cancelled only for an open, and it runs before the other
         // beforetoggle listeners of this file, which then skip the open that was refused.
-        document.addEventListener('beforetoggle', (event) => {
+        page.addEventListener('beforetoggle', (event) => {
             const panel = event.target;
             if (!(panel instanceof HTMLElement)
-                || !(panel.hasAttribute('data-quasar-menu') || panel.hasAttribute('data-quasar-popover')))
+                || !(native(panel).hasAttribute('data-quasar-menu') || native(panel).hasAttribute('data-quasar-popover')))
                 return;
 
             // Firefox can move focus out of a popover before the toggle event, so note whether the panel held focus while
             // it is still open: the close handler uses this to return focus even after the browser moved it.
             if (event.newState === 'closed') {
-                if (panel.contains(document.activeElement))
-                    panel.dataset.quasarHadFocus = '1';
+                if (native(panel).contains(page.activeElement))
+                    native(panel).dataset.quasarHadFocus = '1';
                 return;
             }
 
             if (event.newState !== 'open')
                 return;
 
-            delete panel.dataset.quasarHadFocus;
+            delete native(panel).dataset.quasarHadFocus;
             const trigger = triggerOf(panel);
-            if (trigger && trigger.matches(':disabled, [aria-disabled="true"]'))
+            if (trigger && native(trigger).matches(':disabled, [aria-disabled="true"]'))
                 event.preventDefault();
         }, true);
     })();
@@ -971,8 +988,8 @@
 
 // Native drag and drop: Firefox only starts a drag when it carries data. Rows marked
 // with data-quasar-drag handle the drop in Blazor, so an empty payload is enough.
-document.addEventListener("dragstart", event => {
-    if (event.target instanceof Element && event.target.closest("[data-quasar-drag]"))
+page.addEventListener("dragstart", event => {
+    if (event.target instanceof Element && native(event.target).closest("[data-quasar-drag]"))
         event.dataTransfer?.setData("text/plain", "");
 });
 
@@ -1000,53 +1017,53 @@ document.addEventListener("dragstart", event => {
     const described = new WeakMap();
 
     const setAttr = (element, name, value) => {
-        if (element.getAttribute(name) !== value)
-            element.setAttribute(name, value);
+        if (native(element).getAttribute(name) !== value)
+            native(element).setAttribute(name, value);
     };
 
     const removeAttr = (element, name) => {
-        if (element.hasAttribute(name))
-            element.removeAttribute(name);
+        if (native(element).hasAttribute(name))
+            native(element).removeAttribute(name);
     };
 
-    const tipTextOf = (tip) => tip.querySelector(':scope > .quasar-tip-text');
+    const tipTextOf = (tip) => native(tip).querySelector(':scope > .quasar-tip-text');
 
     // The name a control already carries, from its aria-label, its labelledby targets, or its content.
     const nameOf = (control) => {
-        const label = (control.getAttribute('aria-label') || '').trim();
+        const label = (native(control).getAttribute('aria-label') || '').trim();
         if (label)
             return label;
 
-        const ids = (control.getAttribute('aria-labelledby') || '').split(/\s+/).filter((part) => part);
+        const ids = (native(control).getAttribute('aria-labelledby') || '').split(/\s+/).filter((part) => part);
         if (ids.length > 0) {
-            const text = ids.map((id) => (document.getElementById(id)?.textContent || '').trim())
+            const text = ids.map((id) => (native(page.getElementById(id))?.textContent || '').trim())
                 .filter((part) => part)
                 .join(' ');
             if (text)
                 return text;
         }
 
-        return (control.textContent || '').trim();
+        return (native(control).textContent || '').trim();
     };
 
     // True when the wrapper has a name of its own, not counting the tooltip text or the label this script wrote.
     const hasOwnName = (tip, text) => {
-        if (!tip.hasAttribute(named) && (tip.getAttribute('aria-label') || '').trim())
+        if (!native(tip).hasAttribute(named) && (native(tip).getAttribute('aria-label') || '').trim())
             return true;
 
-        const ids = (tip.getAttribute('aria-labelledby') || '').split(/\s+/).filter((part) => part);
+        const ids = (native(tip).getAttribute('aria-labelledby') || '').split(/\s+/).filter((part) => part);
         for (const id of ids) {
-            const reference = document.getElementById(id);
-            if (reference && reference !== text && (reference.textContent || '').trim())
+            const reference = page.getElementById(id);
+            if (reference && reference !== text && (native(reference).textContent || '').trim())
                 return true;
         }
 
-        for (const child of tip.children) {
-            if (child === text || child.getAttribute('aria-hidden') === 'true')
+        for (const child of native(tip).children) {
+            if (child === text || native(child).getAttribute('aria-hidden') === 'true')
                 continue;
-            if ((child.textContent || '').trim())
+            if ((native(child).textContent || '').trim())
                 return true;
-            if (child.querySelector('img[alt]:not([alt=""])'))
+            if (native(child).querySelector('img[alt]:not([alt=""])'))
                 return true;
         }
 
@@ -1057,11 +1074,11 @@ document.addEventListener("dragstart", event => {
     // text as the name instead, and drop the description so the same words are not read twice.
     const nameTheButton = (tip) => {
         const text = tipTextOf(tip);
-        const label = text ? (text.textContent || '').trim() : '';
+        const label = text ? (native(text).textContent || '').trim() : '';
         if (!label || hasOwnName(tip, text)) {
             clearName(tip);
-            if (text && text.id)
-                setAttr(tip, 'aria-describedby', text.id);
+            if (text && native(text).id)
+                setAttr(tip, 'aria-describedby', native(text).id);
             return;
         }
 
@@ -1071,7 +1088,7 @@ document.addEventListener("dragstart", event => {
     };
 
     const clearName = (tip) => {
-        if (!tip.hasAttribute(named))
+        if (!native(tip).hasAttribute(named))
             return;
 
         removeAttr(tip, 'aria-label');
@@ -1081,9 +1098,9 @@ document.addEventListener("dragstart", event => {
     const describe = (tip, control) => {
         const before = described.get(tip);
         const text = tipTextOf(tip);
-        const id = text && text.id ? text.id : null;
+        const id = text && native(text).id ? native(text).id : null;
         if (before && (before.control !== control || before.id !== id)) {
-            const ids = (before.control.getAttribute('aria-describedby') || '').split(/\s+/).filter((part) => part && part !== before.id);
+            const ids = (native(before.control).getAttribute('aria-describedby') || '').split(/\s+/).filter((part) => part && part !== before.id);
             if (ids.length > 0)
                 setAttr(before.control, 'aria-describedby', ids.join(' '));
             else
@@ -1095,12 +1112,12 @@ document.addEventListener("dragstart", event => {
             return;
 
         // A tooltip that only repeats the control's name adds nothing as a description; leave it as the visual tip.
-        const label = (text.textContent || '').trim();
+        const label = (native(text).textContent || '').trim();
         const name = nameOf(control);
         if (label && name && label.localeCompare(name, undefined, { sensitivity: 'accent' }) === 0)
             return;
 
-        const ids = (control.getAttribute('aria-describedby') || '').split(/\s+/).filter((part) => part);
+        const ids = (native(control).getAttribute('aria-describedby') || '').split(/\s+/).filter((part) => part);
         if (!ids.includes(id)) {
             ids.push(id);
             setAttr(control, 'aria-describedby', ids.join(' '));
@@ -1109,12 +1126,12 @@ document.addEventListener("dragstart", event => {
         described.set(tip, { control, id });
     };
 
-    const canFocus = (element) => !element.closest('.quasar-tip-text, [hidden], [inert]')
-        && (typeof element.checkVisibility !== 'function' || element.checkVisibility());
+    const canFocus = (element) => !native(element).closest('.quasar-tip-text, [hidden], [inert]')
+        && (typeof native(element).checkVisibility !== 'function' || native(element).checkVisibility());
 
     // The first wrapped element that can really take focus, or null.
     const firstFocusable = (tip) => {
-        for (const candidate of tip.querySelectorAll(focusable)) {
+        for (const candidate of native(tip).querySelectorAll(focusable)) {
             if (canFocus(candidate))
                 return candidate;
         }
@@ -1123,21 +1140,21 @@ document.addEventListener("dragstart", event => {
     };
 
     // What the user sees: Visible="false" (is-off) keeps it closed; Visible="true" (is-open) or a click opens it.
-    const isShown = (tip) => !tip.classList.contains('is-off')
-        && (tip.classList.contains('is-open') || tip.hasAttribute(open));
+    const isShown = (tip) => !native(tip).classList.contains('is-off')
+        && (native(tip).classList.contains('is-open') || native(tip).hasAttribute(open));
 
     // A wrapped control with a popup of its own (a menu trigger, a button with Expanded) owns aria-expanded: the tooltip leaves
     // it alone and only writes the state on controls it marked as its own.
     const ownMark = 'data-quasar-tip-expanded';
-    const ownsExpanded = (control) => control.hasAttribute('aria-haspopup')
-        || (control.hasAttribute('aria-expanded') && !control.hasAttribute(ownMark));
+    const ownsExpanded = (control) => native(control).hasAttribute('aria-haspopup')
+        || (native(control).hasAttribute('aria-expanded') && !native(control).hasAttribute(ownMark));
 
     const sync = (tip) => {
         const control = controls.get(tip);
         if (!control)
             return;
 
-        if (control !== tip && !control.hasAttribute(ownMark) && ownsExpanded(control))
+        if (control !== tip && !native(control).hasAttribute(ownMark) && ownsExpanded(control))
             return;
 
         if (control !== tip)
@@ -1151,32 +1168,32 @@ document.addEventListener("dragstart", event => {
     // wrapped control can take focus (it is disabled or hidden, or became so), the wrapper is the button again.
     const adopt = (tip) => {
         // A tip without text controls nothing, so nothing announces it as expandable.
-        if (!tip.querySelector(':scope > .quasar-tip-text')) {
+        if (!native(tip).querySelector(':scope > .quasar-tip-text')) {
             release(tip);
             return null;
         }
 
         const control = firstFocusable(tip);
         const previous = controls.get(tip);
-        if (previous && previous !== tip && previous !== control && previous.hasAttribute(ownMark)) {
+        if (previous && previous !== tip && previous !== control && native(previous).hasAttribute(ownMark)) {
             removeAttr(previous, 'aria-expanded');
             removeAttr(previous, ownMark);
         }
 
         if (control) {
-            if (tip.hasAttribute('role') || tip.hasAttribute('tabindex'))
+            if (native(tip).hasAttribute('role') || native(tip).hasAttribute('tabindex'))
                 setAttr(tip, stripped, '');
 
             removeAttr(tip, 'tabindex');
             removeAttr(tip, 'role');
             removeAttr(tip, 'aria-expanded');
-        } else if (tip.hasAttribute(stripped)) {
+        } else if (native(tip).hasAttribute(stripped)) {
             removeAttr(tip, stripped);
             setAttr(tip, 'tabindex', '0');
             setAttr(tip, 'role', 'button');
         }
 
-        const carrier = control ?? (tip.hasAttribute('role') ? tip : null);
+        const carrier = control ?? (native(tip).hasAttribute('role') ? tip : null);
         if (carrier === tip)
             nameTheButton(tip);
         else
@@ -1190,7 +1207,7 @@ document.addEventListener("dragstart", event => {
     // The tip stopped being a click tip: the script's attributes and state go.
     function release(tip) {
         const control = controls.get(tip);
-        if (control && control !== tip && control.hasAttribute(ownMark)) {
+        if (control && control !== tip && native(control).hasAttribute(ownMark)) {
             removeAttr(control, 'aria-expanded');
             removeAttr(control, ownMark);
         }
@@ -1198,8 +1215,8 @@ document.addEventListener("dragstart", event => {
         describe(tip, null);
         clearName(tip);
         const text = tipTextOf(tip);
-        if (text && text.id)
-            setAttr(tip, 'aria-describedby', text.id);
+        if (text && native(text).id)
+            setAttr(tip, 'aria-describedby', native(text).id);
         controls.delete(tip);
         opened.delete(tip);
         removeAttr(tip, open);
@@ -1221,11 +1238,11 @@ document.addEventListener("dragstart", event => {
             sync(tip);
     };
 
-    const toggle = (tip) => setOpen(tip, !tip.hasAttribute(open));
+    const toggle = (tip) => setOpen(tip, !native(tip).hasAttribute(open));
 
     // A click tip is adopted; any other tip only describes its wrapped control (none when it has no text).
     const refresh = (tip) => {
-        if (tip.matches(tipSelector))
+        if (native(tip).matches(tipSelector))
             adopt(tip);
         else {
             clearName(tip);
@@ -1235,15 +1252,15 @@ document.addEventListener("dragstart", event => {
 
     // The tips an added node is, holds or sits inside.
     const collect = (node, found) => {
-        if (node.matches(anyTip))
+        if (native(node).matches(anyTip))
             found.add(node);
 
         // A node with no element children holds no tip below it.
-        if (node.firstElementChild !== null)
-            for (const tip of node.querySelectorAll(anyTip))
+        if (native(node).firstElementChild !== null)
+            for (const tip of native(node).querySelectorAll(anyTip))
                 found.add(tip);
 
-        const host = node.parentElement ? node.parentElement.closest(anyTip) : null;
+        const host = native(native(node).parentElement)?.closest(anyTip);
         if (host)
             found.add(host);
     };
@@ -1251,7 +1268,7 @@ document.addEventListener("dragstart", event => {
     // A click tip removed from the document gives up its place in the click state, so a detached subtree is not kept.
     const pruneOpened = () => {
         for (const tip of Array.from(opened)) {
-            if (!tip.isConnected)
+            if (!native(tip).isConnected)
                 opened.delete(tip);
         }
     };
@@ -1264,21 +1281,21 @@ document.addEventListener("dragstart", event => {
     const refreshWithin = (node) => {
         if (!(node instanceof Element))
             return;
-        if (node.matches(anyTip))
+        if (native(node).matches(anyTip))
             refresh(node);
         else
-            for (const tip of node.querySelectorAll(anyTip))
+            for (const tip of native(node).querySelectorAll(anyTip))
                 refresh(tip);
     };
 
     const startAdopting = () => {
-        for (const tip of document.querySelectorAll(anyTip))
+        for (const tip of page.querySelectorAll(anyTip))
             refresh(tip);
 
         // A tip inside a closed disclosure, tab or popover is hidden when it is first seen; opening the ancestor
         // must let it adopt the control and describe it then, not only on the next Blazor render.
-        document.addEventListener('toggle', event => refreshWithin(event.target), true);
-        document.addEventListener('beforetoggle', event => refreshWithin(event.target), true);
+        page.addEventListener('toggle', event => refreshWithin(event.target), true);
+        page.addEventListener('beforetoggle', event => refreshWithin(event.target), true);
 
         new MutationObserver((mutations) => {
             const found = new Set();
@@ -1291,7 +1308,7 @@ document.addEventListener("dragstart", event => {
 
                     // A removed child (the focusable control, or its replacement) means the host tip must look again:
                     // the wrapper may have to become the button, or stop being it.
-                    const host = mutation.target instanceof Element ? mutation.target.closest(anyTip) : null;
+                    const host = mutation.target instanceof Element ? native(mutation.target).closest(anyTip) : null;
                     if (host)
                         found.add(host);
                     continue;
@@ -1302,19 +1319,19 @@ document.addEventListener("dragstart", event => {
                     continue;
 
                 // A tip that stops being a click tip gives back what the click script set, then describes as any tip does.
-                if (mutation.attributeName === 'data-quasar-tip-click' && target.classList.contains('quasar-tip')) {
-                    if (!target.hasAttribute('data-quasar-tip-click'))
+                if (mutation.attributeName === 'data-quasar-tip-click' && native(target).classList.contains('quasar-tip')) {
+                    if (!native(target).hasAttribute('data-quasar-tip-click'))
                         release(target);
                     found.add(target);
                     continue;
                 }
 
-                const tip = target.closest(anyTip);
+                const tip = native(target).closest(anyTip);
                 if (tip)
                     found.add(tip);
                 else if (['hidden', 'inert', 'open', 'class', 'style'].includes(mutation.attributeName)
-                    && target.querySelector(anyTip) !== null) {
-                    for (const inside of target.querySelectorAll(anyTip))
+                    && native(target).querySelector(anyTip) !== null) {
+                    for (const inside of native(target).querySelectorAll(anyTip))
                         found.add(inside);
                 }
             }
@@ -1322,10 +1339,10 @@ document.addEventListener("dragstart", event => {
             pruneOpened();
 
             for (const tip of found) {
-                if (tip.isConnected && tip.matches(anyTip))
+                if (native(tip).isConnected && native(tip).matches(anyTip))
                     refresh(tip);
             }
-        }).observe(document.body, {
+        }).observe(page.body, {
             childList: true,
             subtree: true,
             attributes: true,
@@ -1335,29 +1352,29 @@ document.addEventListener("dragstart", event => {
         });
     };
 
-    if (document.readyState === 'loading')
-        document.addEventListener('DOMContentLoaded', startAdopting);
+    if (page.readyState === 'loading')
+        page.addEventListener('DOMContentLoaded', startAdopting);
     else
         startAdopting();
 
     // A click inside the tooltip text itself leaves it as it is, so the text can be read and selected.
-    document.addEventListener('click', (event) => {
+    page.addEventListener('click', (event) => {
         if (!(event.target instanceof Element))
             return;
 
-        const tip = event.target.closest('.quasar-tip[data-quasar-tip-click]');
-        if (!tip || event.target.closest('.quasar-tip-text'))
+        const tip = native(event.target).closest('.quasar-tip[data-quasar-tip-click]');
+        if (!tip || native(event.target).closest('.quasar-tip-text'))
             return;
 
         toggle(tip);
     });
 
     // When the wrapper is the tab stop, Enter and Space on it do what a click does. (A wrapped button clicks by itself.)
-    document.addEventListener('keydown', (event) => {
+    page.addEventListener('keydown', (event) => {
         if ((event.key !== 'Enter' && event.key !== ' ') || event.defaultPrevented)
             return;
 
-        const tip = event.target instanceof Element ? event.target.closest('.quasar-tip[data-quasar-tip-click]') : null;
+        const tip = event.target instanceof Element ? native(event.target).closest('.quasar-tip[data-quasar-tip-click]') : null;
         if (tip && event.target === tip) {
             event.preventDefault();
             toggle(tip);
@@ -1365,11 +1382,11 @@ document.addEventListener("dragstart", event => {
     });
 
     // A press anywhere else closes the tips that a click opened.
-    document.addEventListener('pointerdown', (event) => {
+    page.addEventListener('pointerdown', (event) => {
         for (const tip of opened) {
-            if (!tip.isConnected) {
+            if (!native(tip).isConnected) {
                 opened.delete(tip);
-            } else if (!(event.target instanceof Node) || !tip.contains(event.target)) {
+            } else if (!(event.target instanceof Node) || !native(tip).contains(event.target)) {
                 setOpen(tip, false);
             }
         }
@@ -1377,7 +1394,7 @@ document.addEventListener("dragstart", event => {
 
     // Escape closes every tooltip that a click opened and keeps an enclosing dialog open for that press.
     // (A tooltip pinned open with Visible="true" is not touched.)
-    document.addEventListener('keydown', (event) => {
+    page.addEventListener('keydown', (event) => {
         if (event.key !== 'Escape' || opened.size === 0)
             return;
 
@@ -1385,18 +1402,18 @@ document.addEventListener("dragstart", event => {
         // dialog elsewhere is left to that popup. A press on the page itself (focus on the body, which is where a mouse click
         // on a button leaves it in some browsers) dismisses the tips a click opened.
         const target = event.target instanceof Node ? event.target : null;
-        const onPage = target === document.body || target === document.documentElement;
+        const onPage = target === page.body || target === page.documentElement;
         let closed = false;
         for (const tip of Array.from(opened)) {
-            if (!tip.isConnected) {
+            if (!native(tip).isConnected) {
                 opened.delete(tip);
                 continue;
             }
 
-            if (!onPage && (!target || !tip.contains(target)))
+            if (!onPage && (!target || !native(tip).contains(target)))
                 continue;
 
-            if (tip.hasAttribute(open))
+            if (native(tip).hasAttribute(open))
                 closed = true;
 
             setOpen(tip, false);
@@ -1424,16 +1441,16 @@ document.addEventListener("dragstart", event => {
 
     // Items of this menu only: a submenu keeps its own items.
     const popoverItems = (menu) =>
-        Array.from(menu.querySelectorAll('[role="menuitem"]:not(:disabled)'))
-            .filter((item) => item.closest('[data-quasar-menu]') === menu);
+        Array.from(native(menu).querySelectorAll('[role="menuitem"]:not(:disabled)'))
+            .filter((item) => native(item).closest('[data-quasar-menu]') === menu);
 
     // The text a user sees and types against: an icon drawn from a font ligature is not part of it.
     const visibleText = (node) => {
         let text = '';
-        for (const child of node.childNodes) {
-            if (child.nodeType === Node.TEXT_NODE)
+        for (const child of native(node).childNodes) {
+            if (native(child).nodeType === Node.TEXT_NODE)
                 text += child.textContent;
-            else if (child.nodeType === Node.ELEMENT_NODE && !child.matches('.quasar-icon, [aria-hidden="true"]'))
+            else if (native(child).nodeType === Node.ELEMENT_NODE && !native(child).matches('.quasar-icon, [aria-hidden="true"]'))
                 text += visibleText(child);
         }
 
@@ -1461,23 +1478,23 @@ document.addEventListener("dragstart", event => {
         }
 
         observers.set(id, reference);
-        const panel = document.getElementById(id);
+        const panel = page.getElementById(id);
         return panel instanceof HTMLElement && window.quasarUi.isPopoverOpen(panel);
     };
 
     // Opens or closes a popover from code (Open="true" / Open="false"). Answers whether it is open afterwards, so the
     // component can tell the page when the browser refused: null when there is no such popover.
     window.quasarUi.setPopoverOpen = (id, open) => {
-        const panel = document.getElementById(id);
+        const panel = page.getElementById(id);
         if (!(panel instanceof HTMLElement))
             return null;
 
         try {
-            const isOpen = panel.matches(':popover-open');
+            const isOpen = native(panel).matches(':popover-open');
             if (open && !isOpen)
-                panel.showPopover();
+                native(panel).showPopover();
             else if (!open && isOpen)
-                panel.hidePopover();
+                native(panel).hidePopover();
         } catch {
             // A popover that is not connected cannot be shown, and one whose trigger is disabled is refused by the beforetoggle
             // listener in installControlBehaviour: the answer below says so.
@@ -1488,19 +1505,19 @@ document.addEventListener("dragstart", event => {
 
     // Items of a lazy menu arrive after it opened, so the first one gets focus here.
     window.quasarUi.menuFocusFirst = (id) => {
-        const menu = document.getElementById(id);
-        if (!(menu instanceof HTMLElement) || !window.quasarUi.isPopoverOpen(menu) || menu.dataset.quasarHoverOpen)
+        const menu = page.getElementById(id);
+        if (!(menu instanceof HTMLElement) || !window.quasarUi.isPopoverOpen(menu) || native(menu).dataset.quasarHoverOpen)
             return;
 
         itemTexts.delete(menu);
         const first = popoverItems(menu)[0];
         if (first)
-            first.focus();
+            native(first).focus();
     };
 
     // The toggle event does not bubble, so listen while it is captured. This is a second listener beside the one
     // that already sets aria-expanded and moves focus; it only reports and tidies up.
-    document.addEventListener('toggle', (event) => {
+    page.addEventListener('toggle', (event) => {
         const panel = event.target;
         if (!(panel instanceof HTMLElement))
             return;
@@ -1511,22 +1528,22 @@ document.addEventListener("dragstart", event => {
         // The menu/popover focus return is handled by the first toggle listener (installControlBehaviour), which now
         // covers menus as well as popovers; there is no lazy-only special case here.
 
-        const reference = observers.get(panel.id);
+        const reference = observers.get(native(panel).id);
         if (reference)
             reference.invokeMethodAsync('OnToggled', open).catch(() => { /* the component is gone */ });
     }, true);
 
     // Type-ahead in menus: typing letters moves focus to the next enabled item whose text starts with them.
     // Typing the same letter again steps through the items that start with it. The typed text resets after half a second.
-    document.addEventListener('keydown', (event) => {
+    page.addEventListener('keydown', (event) => {
         if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || typeof event.key !== 'string' || event.key.length !== 1)
             return;
 
         const target = event.target;
-        if (!(target instanceof Element) || target.closest('input, textarea, select, [contenteditable="true"]'))
+        if (!(target instanceof Element) || native(target).closest('input, textarea, select, [contenteditable="true"]'))
             return;
 
-        const menu = target.closest('[data-quasar-menu]');
+        const menu = native(target).closest('[data-quasar-menu]');
         if (!menu)
             return;
 
@@ -1554,7 +1571,7 @@ document.addEventListener("dragstart", event => {
         const cycling = buffer.length > 1 && [...buffer].every((letter) => letter === buffer[0]);
         const needle = cycling ? buffer[0] : buffer;
         const texts = textsOf(menu, list, fresh);
-        const current = list.indexOf(document.activeElement);
+        const current = list.indexOf(page.activeElement);
         const begin = cycling || buffer.length === 1 ? current + 1 : Math.max(current, 0);
 
         // A space typed while text is being typed belongs to the text, found or not, and never activates the item.
@@ -1567,19 +1584,19 @@ document.addEventListener("dragstart", event => {
             const index = (begin + step) % list.length;
             if (texts[index].startsWith(needle)) {
                 event.preventDefault();
-                list[index].focus();
+                native(list[index]).focus();
                 return;
             }
         }
     });
 
     // A button also activates when the space key is released; while text is being typed that must not happen.
-    document.addEventListener('keyup', (event) => {
+    page.addEventListener('keyup', (event) => {
         if (event.key !== ' ' || !spaceTyped)
             return;
 
         spaceTyped = false;
-        if (event.target instanceof Element && event.target.closest('[data-quasar-menu]'))
+        if (event.target instanceof Element && native(event.target).closest('[data-quasar-menu]'))
             event.preventDefault();
     });
 })();
@@ -1600,16 +1617,16 @@ document.addEventListener("dragstart", event => {
     let frame = 0;
 
     const triggerOf = (menu, state) => {
-        if (state.trigger && state.trigger.isConnected)
+        if (state.trigger && native(state.trigger).isConnected)
             return state.trigger;
 
         // The trigger is outside the menu: a context menu's own items name the menu in popovertarget (to close it), and a menu
         // is never fitted against its own item.
-        const id = menu.id;
+        const id = native(menu).id;
         let trigger = null;
         if (id) {
-            for (const candidate of document.querySelectorAll(`[popovertarget="${CSS.escape(id)}"]`)) {
-                if (candidate instanceof HTMLElement && !menu.contains(candidate)) {
+            for (const candidate of page.querySelectorAll(`[popovertarget="${CSS.escape(id)}"]`)) {
+                if (candidate instanceof HTMLElement && !native(menu).contains(candidate)) {
                     trigger = candidate;
                     break;
                 }
@@ -1624,12 +1641,12 @@ document.addEventListener("dragstart", event => {
         const trigger = triggerOf(menu, state);
         if (!trigger || centred()) {
             state.value = null;
-            menu.style.removeProperty(property);
+            native(menu).style.removeProperty(property);
             return;
         }
 
-        const box = trigger.getBoundingClientRect();
-        const height = document.documentElement.clientHeight;
+        const box = native(trigger).getBoundingClientRect();
+        const height = page.documentElement.clientHeight;
 
         // The cap is on the menu's height; its margin, and its padding and border when the box is content-sized, come on top.
         // They are taken off, so the capped menu really fits on the larger side and the browser can flip it there.
@@ -1642,8 +1659,8 @@ document.addEventListener("dragstart", event => {
         const space = Math.max(box.top, height - box.bottom) - margins - chrome - gap;
         const value = `${Math.max(smallest, Math.floor(space))}px`;
         state.value = value;
-        if (menu.style.getPropertyValue(property) !== value)
-            menu.style.setProperty(property, value);
+        if (native(menu).style.getPropertyValue(property) !== value)
+            native(menu).style.setProperty(property, value);
     };
 
     let listening = false;
@@ -1652,7 +1669,7 @@ document.addEventListener("dragstart", event => {
     const each = (action) => {
         for (const ref of Array.from(open)) {
             const menu = ref.deref();
-            if (!menu || !menu.isConnected || !window.quasarUi.isPopoverOpen(menu)) {
+            if (!menu || !native(menu).isConnected || !window.quasarUi.isPopoverOpen(menu)) {
                 open.delete(ref);
                 if (menu) {
                     // A removed or closed menu must not stay strongly held by its observer (nor its cached trigger).
@@ -1685,7 +1702,7 @@ document.addEventListener("dragstart", event => {
         if (target instanceof Node) {
             for (const ref of open) {
                 const menu = ref.deref();
-                if (menu && menu.contains(target))
+                if (menu && native(menu).contains(target))
                     return;
             }
         }
@@ -1706,9 +1723,9 @@ document.addEventListener("dragstart", event => {
     }
 
     // Measured just before the menu shows, so it is placed with its final height; measured again on every open.
-    document.addEventListener('beforetoggle', (event) => {
+    page.addEventListener('beforetoggle', (event) => {
         const menu = event.target;
-        if (event.defaultPrevented || !(menu instanceof HTMLElement) || !menu.hasAttribute('data-quasar-menu') || menu.classList.contains('quasar-submenu'))
+        if (event.defaultPrevented || !(menu instanceof HTMLElement) || !native(menu).hasAttribute('data-quasar-menu') || native(menu).classList.contains('quasar-submenu'))
             return;
 
         if (event.newState === 'open') {
@@ -1723,8 +1740,8 @@ document.addEventListener("dragstart", event => {
                 // menu out of a module-level observer's strong roots. Blazor writes the whole style attribute when a menu's
                 // own style changes (a new MaxHeight or placement while it is open), which drops the fit; it is put back.
                 state.observer = new MutationObserver(() => {
-                    if (state.value && menu.style.getPropertyValue(property) !== state.value)
-                        menu.style.setProperty(property, state.value);
+                    if (state.value && native(menu).style.getPropertyValue(property) !== state.value)
+                        native(menu).style.setProperty(property, state.value);
                 });
                 state.observer.observe(menu, { attributes: true, attributeFilter: ['style'] });
             }
@@ -1757,7 +1774,7 @@ document.addEventListener("dragstart", event => {
 
     // Submenus: the right arrow, a click or a mouse hover opens one; the left
     // arrow closes it and returns to the item that owns it.
-    document.addEventListener('keydown', (event) => {
+    page.addEventListener('keydown', (event) => {
         const target = event.target;
         if (!(target instanceof Element) || event.ctrlKey || event.metaKey || event.altKey)
             return;
@@ -1771,60 +1788,60 @@ document.addEventListener("dragstart", event => {
         const openKey = rtl ? 'ArrowLeft' : 'ArrowRight';
         const closeKey = rtl ? 'ArrowRight' : 'ArrowLeft';
 
-        if (event.key === openKey && target.matches('[data-quasar-submenu]')) {
+        if (event.key === openKey && native(target).matches('[data-quasar-submenu]')) {
             event.preventDefault();
-            const panel = document.getElementById(target.getAttribute('aria-controls') || '');
-            if (target.getAttribute('aria-expanded') !== 'true' || !panel || !popoverOpen(panel)) {
-                target.click();
+            const panel = page.getElementById(native(target).getAttribute('aria-controls') || '');
+            if (native(target).getAttribute('aria-expanded') !== 'true' || !panel || !popoverOpen(panel)) {
+                native(target).click();
                 return;
             }
 
             // Already open (a mouse hover opened it, or focus came back to its item): the key moves into it, as a click
             // on the item does, and a hover-opened submenu stays open once the keyboard is in it.
-            delete panel.dataset.quasarHoverOpen;
-            const first = panel.querySelector('[role="menuitem"]:not(:disabled)');
+            delete native(panel).dataset.quasarHoverOpen;
+            const first = native(panel).querySelector('[role="menuitem"]:not(:disabled)');
             if (first)
-                first.focus();
+                native(first).focus();
             return;
         }
 
         // In a text field the arrow keys move the caret (a submenu holds arbitrary content, a field among it).
-        if (event.key === closeKey && !target.closest('input, textarea, select, [contenteditable="true"]')) {
-            const menu = target.closest('[data-quasar-menu]');
-            const parent = menu && menu.parentElement ? menu.parentElement.closest('[data-quasar-menu]') : null;
+        if (event.key === closeKey && !native(target).closest('input, textarea, select, [contenteditable="true"]')) {
+            const menu = native(target).closest('[data-quasar-menu]');
+            const parent = menu ? native(native(menu).parentElement)?.closest('[data-quasar-menu]') : null;
             if (menu && parent) {
                 event.preventDefault();
                 try {
-                    menu.hidePopover();
+                    native(menu).hidePopover();
                 } catch {
                     // A menu that is not a popover, or one that has left the page, has nothing to close.
                 }
 
                 const owner = window.quasarUi.popoverOwner(menu);
-                if (owner instanceof HTMLElement && owner.getAttribute('popovertarget') === menu.id)
-                    owner.focus();
+                if (owner instanceof HTMLElement && native(owner).getAttribute('popovertarget') === native(menu).id)
+                    native(owner).focus();
             }
         }
     });
 
-    document.addEventListener('pointerover', (event) => {
+    page.addEventListener('pointerover', (event) => {
         if (event.pointerType !== 'mouse' || !(event.target instanceof Element))
             return;
 
-        const row = event.target.closest('[role="menuitem"]');
+        const row = native(event.target).closest('[role="menuitem"]');
         if (!row)
             return;
 
         // Resting on another item of the same menu closes the submenus that hovering opened.
-        const menu = row.closest('[data-quasar-menu]');
+        const menu = native(row).closest('[data-quasar-menu]');
         if (menu) {
-            menu.querySelectorAll('[data-quasar-submenu]').forEach((other) => {
-                const panel = other !== row ? document.getElementById(other.getAttribute('aria-controls') || '') : null;
-                if (!panel || !panel.dataset.quasarHoverOpen || !popoverOpen(panel))
+            native(menu).querySelectorAll('[data-quasar-submenu]').forEach((other) => {
+                const panel = other !== row ? page.getElementById(native(other).getAttribute('aria-controls') || '') : null;
+                if (!panel || !native(panel).dataset.quasarHoverOpen || !popoverOpen(panel))
                     return;
 
                 try {
-                    panel.hidePopover();
+                    native(panel).hidePopover();
                 } catch {
                     // A menu that is not a popover, or one that has left the page, has nothing to close.
                 }
@@ -1832,34 +1849,34 @@ document.addEventListener("dragstart", event => {
         }
 
         // A disabled submenu item does not open its submenu by hovering either.
-        if (!hasPopovers || !row.matches('[data-quasar-submenu]') || row.matches(':disabled, [aria-disabled="true"]'))
+        if (!hasPopovers || !native(row).matches('[data-quasar-submenu]') || native(row).matches(':disabled, [aria-disabled="true"]'))
             return;
 
-        const panel = document.getElementById(row.getAttribute('aria-controls') || '');
+        const panel = page.getElementById(native(row).getAttribute('aria-controls') || '');
         if (!panel || popoverOpen(panel))
             return;
 
-        panel.dataset.quasarHoverOpen = '1';
+        native(panel).dataset.quasarHoverOpen = '1';
         try {
-            panel.showPopover();
+            native(panel).showPopover();
         } catch {
             // A menu that is not a popover, or one that has left the page, cannot be opened.
-            delete panel.dataset.quasarHoverOpen;
+            delete native(panel).dataset.quasarHoverOpen;
         }
     });
 
     // A click on a submenu item that hovering has already opened keeps it open and moves into it.
-    document.addEventListener('click', (event) => {
-        const item = event.target instanceof Element ? event.target.closest('[data-quasar-submenu]') : null;
-        const panel = item ? document.getElementById(item.getAttribute('aria-controls') || '') : null;
-        if (!panel || !panel.dataset.quasarHoverOpen || !popoverOpen(panel))
+    page.addEventListener('click', (event) => {
+        const item = event.target instanceof Element ? native(event.target).closest('[data-quasar-submenu]') : null;
+        const panel = item ? page.getElementById(native(item).getAttribute('aria-controls') || '') : null;
+        if (!panel || !native(panel).dataset.quasarHoverOpen || !popoverOpen(panel))
             return;
 
         event.preventDefault();
-        delete panel.dataset.quasarHoverOpen;
-        const first = panel.querySelector('[role="menuitem"]:not(:disabled)');
+        delete native(panel).dataset.quasarHoverOpen;
+        const first = native(panel).querySelector('[role="menuitem"]:not(:disabled)');
         if (first)
-            first.focus();
+            native(first).focus();
     }, true);
 
     // Context menus: a right click, the menu key or Shift+F10 inside the region
@@ -1873,21 +1890,21 @@ document.addEventListener("dragstart", event => {
     // Drops the menu that is waiting for the button release, if there is one.
     let cancelPendingMenu = null;
     for (const name of ['pointerdown', 'pointerup', 'pointercancel'])
-        document.addEventListener(name, (event) => { pointerIsDown = event.type === 'pointerdown'; }, true);
+        page.addEventListener(name, (event) => { pointerIsDown = event.type === 'pointerdown'; }, true);
     // A release can be lost (the window lost focus during the press), and a keyboard-origin context menu (the menu key,
     // Shift+F10) would then wait for a release that never comes. A key press or a lost focus means no press is in progress,
     // and a menu still waiting for the release is dropped, so an unrelated later release does not open it.
-    document.addEventListener('keydown', () => { pointerIsDown = false; cancelPendingMenu?.(); }, true);
+    page.addEventListener('keydown', () => { pointerIsDown = false; cancelPendingMenu?.(); }, true);
     window.addEventListener('blur', () => { pointerIsDown = false; cancelPendingMenu?.(); });
 
-    document.addEventListener('contextmenu', (event) => {
+    page.addEventListener('contextmenu', (event) => {
         const target = event.target;
-        const region = target instanceof Element ? target.closest('[data-quasar-context]') : null;
-        if (!region || target.closest('input, textarea, select, [contenteditable="true"]'))
+        const region = target instanceof Element ? native(target).closest('[data-quasar-context]') : null;
+        if (!region || native(target).closest('input, textarea, select, [contenteditable="true"]'))
             return;
 
         // Without popovers there is no menu to show: the browser's own menu stays.
-        const menu = hasPopovers ? document.getElementById(region.getAttribute('data-quasar-context')) : null;
+        const menu = hasPopovers ? page.getElementById(native(region).getAttribute('data-quasar-context')) : null;
         if (!(menu instanceof HTMLElement))
             return;
 
@@ -1895,14 +1912,14 @@ document.addEventListener("dragstart", event => {
         let x = event.clientX;
         let y = event.clientY;
         if (!x && !y) {
-            const box = target.getBoundingClientRect();
+            const box = native(target).getBoundingClientRect();
             x = box.left + 8;
             y = box.bottom;
         }
 
         const place = (left, top) => {
-            menu.style.setProperty('--quasar-x', `${Math.max(4, left)}px`);
-            menu.style.setProperty('--quasar-y', `${Math.max(4, top)}px`);
+            native(menu).style.setProperty('--quasar-x', `${Math.max(4, left)}px`);
+            native(menu).style.setProperty('--quasar-y', `${Math.max(4, top)}px`);
         };
         const open = () => {
             place(x, y);
@@ -1912,36 +1929,36 @@ document.addEventListener("dragstart", event => {
             // nearest focusable ancestor) is the opener; the element focused before the click is only the fallback.
             if (!wasOpen) {
                 const focusable = target instanceof Element
-                    ? target.closest('button:not(:disabled), a[href], [tabindex], summary, audio[controls], video[controls], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [contenteditable="true"]')
+                    ? native(target).closest('button:not(:disabled), a[href], [tabindex], summary, audio[controls], video[controls], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [contenteditable="true"]')
                     : null;
                 const opener = focusable instanceof HTMLElement
                     ? focusable
-                    : document.activeElement instanceof HTMLElement
-                        && document.activeElement !== document.body
-                        && !menu.contains(document.activeElement)
-                        ? document.activeElement
+                    : page.activeElement instanceof HTMLElement
+                        && page.activeElement !== page.body
+                        && !native(menu).contains(page.activeElement)
+                        ? page.activeElement
                         : null;
-                contextReturnFocus.set(menu, opener && !menu.contains(opener) ? opener : null);
+                contextReturnFocus.set(menu, opener && !native(menu).contains(opener) ? opener : null);
             }
             try {
                 if (wasOpen)
-                    menu.hidePopover();
-                menu.showPopover();
+                    native(menu).hidePopover();
+                native(menu).showPopover();
             } catch {
                 // A menu that is not a popover, or one removed before the deferred open ran, cannot be shown.
                 return;
             }
 
             // Keep the menu inside the window.
-            const box = menu.getBoundingClientRect();
+            const box = native(menu).getBoundingClientRect();
             place(x + Math.min(0, window.innerWidth - box.right - 4), y + Math.min(0, window.innerHeight - box.bottom - 4));
         };
 
         cancelPendingMenu?.();
         if (pointerIsDown) {
             const stopWaiting = () => {
-                document.removeEventListener('pointerup', afterPress, true);
-                document.removeEventListener('pointercancel', afterPress, true);
+                page.removeEventListener('pointerup', afterPress, true);
+                page.removeEventListener('pointercancel', afterPress, true);
                 cancelPendingMenu = null;
             };
             const afterPress = () => {
@@ -1949,52 +1966,52 @@ document.addEventListener("dragstart", event => {
                 setTimeout(open, 0);
             };
             cancelPendingMenu = stopWaiting;
-            document.addEventListener('pointerup', afterPress, true);
-            document.addEventListener('pointercancel', afterPress, true);
+            page.addEventListener('pointerup', afterPress, true);
+            page.addEventListener('pointercancel', afterPress, true);
         } else {
             open();
         }
     });
 
     // Choosing an item closes the whole chain of menus it sits in, not only the innermost one.
-    document.addEventListener('click', (event) => {
+    page.addEventListener('click', (event) => {
         const item = event.target instanceof Element
-            ? event.target.closest('[role="menuitem"]:not([data-quasar-submenu])')
+            ? native(event.target).closest('[role="menuitem"]:not([data-quasar-submenu])')
             : null;
         if (!item)
             return;
 
-        for (let menu = item.closest('[data-quasar-menu]'); menu; menu = menu.parentElement?.closest('[data-quasar-menu]')) {
+        for (let menu = native(item).closest('[data-quasar-menu]'); menu; menu = native(native(menu).parentElement)?.closest('[data-quasar-menu]')) {
             if (popoverOpen(menu))
-                menu.hidePopover();
+                native(menu).hidePopover();
         }
     });
 
     // Touch tooltips: a long press shows the tooltip for a few seconds.
     let showTimer = 0;
     let hideTimer = 0;
-    document.addEventListener('pointerdown', (event) => {
-        document.querySelectorAll('.quasar-tip.is-touch-open').forEach((tip) => {
-            if (!(event.target instanceof Node) || !tip.contains(event.target))
-                tip.classList.remove('is-touch-open');
+    page.addEventListener('pointerdown', (event) => {
+        page.querySelectorAll('.quasar-tip.is-touch-open').forEach((tip) => {
+            if (!(event.target instanceof Node) || !native(tip).contains(event.target))
+                native(tip).classList.remove('is-touch-open');
         });
 
         clearTimeout(showTimer);
         if (event.pointerType !== 'touch' || !(event.target instanceof Element))
             return;
 
-        const tip = event.target.closest('.quasar-tip');
+        const tip = native(event.target).closest('.quasar-tip');
         if (!tip)
             return;
 
         showTimer = setTimeout(() => {
-            tip.classList.add('is-touch-open');
+            native(tip).classList.add('is-touch-open');
             clearTimeout(hideTimer);
-            hideTimer = setTimeout(() => tip.classList.remove('is-touch-open'), 3000);
+            hideTimer = setTimeout(() => native(tip).classList.remove('is-touch-open'), 3000);
         }, 450);
     });
     ['pointerup', 'pointercancel'].forEach((name) =>
-        document.addEventListener(name, () => clearTimeout(showTimer)));
+        page.addEventListener(name, () => clearTimeout(showTimer)));
 })();
 
 // Right-to-left keyboard: a control that moves with the left and right arrow keys marks its key root with
@@ -2005,7 +2022,7 @@ document.addEventListener("dragstart", event => {
     const swapped = { ArrowLeft: 'ArrowRight', ArrowRight: 'ArrowLeft' };
     const own = 'input:not([type="radio"]):not([type="checkbox"]):not([type="button"]), textarea, select, [contenteditable="true"], [data-quasar-menu], [popover], .quasar-carousel-slide, .quasar-tree-label';
 
-    document.addEventListener('keydown', (event) => {
+    page.addEventListener('keydown', (event) => {
         // Only a real key press is swapped. The copy sent below is not trusted, so it is not swapped again.
         if (!event.isTrusted || !(event.key in swapped) || !(event.target instanceof Element))
             return;
@@ -2016,9 +2033,9 @@ document.addEventListener("dragstart", event => {
 
         // Only a field, menu or slide inside the control keeps its own keys. One around the control (a tab bar in a
         // popover or a menu) does not: the control's keys are still swapped.
-        const host = event.target.closest('[data-quasar-mirror-keys]');
-        const inner = event.target.closest(own);
-        if (!host || (inner && host.contains(inner)) || getComputedStyle(host).direction !== 'rtl')
+        const host = native(event.target).closest('[data-quasar-mirror-keys]');
+        const inner = native(event.target).closest(own);
+        if (!host || (inner && native(host).contains(inner)) || getComputedStyle(host).direction !== 'rtl')
             return;
 
         event.stopImmediatePropagation();
@@ -2037,7 +2054,7 @@ document.addEventListener("dragstart", event => {
         // The copy already says "towards the next item on screen". Script listeners that turn the arrow keys round for a
         // right-to-left page themselves (cell movement, column resizing) read this mark and do not turn them again.
         copy.quasarMirrored = true;
-        event.target.dispatchEvent(copy);
+        native(event.target).dispatchEvent(copy);
     }, true);
 })();
 
@@ -2053,10 +2070,10 @@ document.addEventListener("dragstart", event => {
         // 'native' when a native control holds the target, 'custom' when only a custom control does, otherwise null.
         const summaryControlKind = (target, summary) => {
             let kind = null;
-            for (let node = target; node && node !== summary; node = node.parentElement) {
-                if (node.matches(nativeControls))
+            for (let node = target; node && node !== summary; node = native(node).parentElement) {
+                if (native(node).matches(nativeControls))
                     return 'native';
-                if (node.matches(customControls) || (node.hasAttribute('tabindex') && node.tabIndex >= 0))
+                if (native(node).matches(customControls) || (native(node).hasAttribute('tabindex') && native(node).tabIndex >= 0))
                     kind = 'custom';
             }
             return kind;
@@ -2068,15 +2085,15 @@ document.addEventListener("dragstart", event => {
             const selection = window.getSelection();
             return !!selection && !selection.isCollapsed && summary.contains(selection.anchorNode) && summary.contains(selection.focusNode);
         };
-        document.addEventListener('mousedown', (event) => {
-            const summary = event.target instanceof Element ? event.target.closest('summary.quasar-disclosure-summary') : null;
+        page.addEventListener('mousedown', (event) => {
+            const summary = event.target instanceof Element ? native(event.target).closest('summary.quasar-disclosure-summary') : null;
             selectedAtPress = !!summary && summarySelected(summary);
         }, true);
-        document.addEventListener('click', (event) => {
+        page.addEventListener('click', (event) => {
             const target = event.target;
             if (!(target instanceof Element))
                 return;
-            const summary = target.closest('summary.quasar-disclosure-summary');
+            const summary = native(target).closest('summary.quasar-disclosure-summary');
             if (!summary)
                 return;
             const kind = summaryControlKind(target, summary);
@@ -2095,7 +2112,7 @@ document.addEventListener("dragstart", event => {
         });
 
     // The browser can open or close a details element itself (find in page opens the one holding the match).
-    document.addEventListener('toggle', (event) => {
+    page.addEventListener('toggle', (event) => {
         const details = event.target;
         if (!(details instanceof HTMLDetailsElement) || !details.classList.contains('quasar-disclosure'))
             return;
@@ -2114,11 +2131,11 @@ document.addEventListener("dragstart", event => {
     // Saves text as a file. The link is clicked from a blob URL and released at once.
     window.quasarUi.downloadText = (name, text, type) => {
         const url = URL.createObjectURL(new Blob([text], { type }));
-        const link = document.createElement('a');
+        const link = page.createElement('a');
         link.href = url;
         link.download = name;
         link.hidden = true;
-        document.body.append(link);
+        page.body.append(link);
         link.click();
         link.remove();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -2129,7 +2146,7 @@ document.addEventListener("dragstart", event => {
     // The host's own page, served from the root, keeps the key as it is. A page without that script uses the same rule here.
     const panelKey = (key) => typeof window.panelStorageKey === 'function'
         ? window.panelStorageKey(key)
-        : (new URL(document.baseURI).pathname === '/' ? key : document.baseURI + key);
+        : (new URL(page.baseURI).pathname === '/' ? key : page.baseURI + key);
 
     // Browser storage can be missing or blocked, so every call guards itself.
     window.quasarUi.readLocal = (key) => {
@@ -2169,7 +2186,7 @@ document.addEventListener("dragstart", event => {
         if (visible === 0)
             return;
 
-        table.querySelectorAll("[data-quasar-span]").forEach((cell) => {
+        table.querySelectorAll("td[data-quasar-span], th[data-quasar-span]").forEach((cell) => {
             if (cell.closest("table") === table && cell.colSpan !== visible)
                 cell.colSpan = visible;
         });
@@ -2190,7 +2207,7 @@ document.addEventListener("dragstart", event => {
 
         spansFrame = requestAnimationFrame(() => {
             spansFrame = 0;
-            document.querySelectorAll("table.quasar-table").forEach(syncSpans);
+            page.querySelectorAll("table.quasar-table").forEach(syncSpans);
         });
     }, { passive: true });
 })();
@@ -2278,19 +2295,19 @@ document.addEventListener("dragstart", event => {
 
     const isRtl = (element) => getComputedStyle(element).direction === 'rtl';
 
-    document.addEventListener('pointerdown', (event) => {
-        const handle = event.target instanceof Element ? event.target.closest('.quasar-table-resize') : null;
-        const heading = handle ? handle.closest('th') : null;
+    page.addEventListener('pointerdown', (event) => {
+        const handle = event.target instanceof Element ? native(event.target).closest('.quasar-table-resize') : null;
+        const heading = handle ? native(handle).closest('th') : null;
         if (!handle || !heading || event.button !== 0)
             return;
 
         freeze(heading);
         drag = { heading, handle, pointer: event.pointerId, startX: event.clientX, startWidth: heading.getBoundingClientRect().width, flip: isRtl(heading) ? -1 : 1 };
-        handle.setPointerCapture(event.pointerId);
+        native(handle).setPointerCapture(event.pointerId);
         event.preventDefault();
     });
 
-    document.addEventListener('pointermove', (event) => {
+    page.addEventListener('pointermove', (event) => {
         if (drag && event.pointerId === drag.pointer)
             setWidth(drag.heading, drag.startWidth + (event.clientX - drag.startX) * drag.flip);
     });
@@ -2299,12 +2316,12 @@ document.addEventListener("dragstart", event => {
         if (drag && event.pointerId === drag.pointer)
             drag = null;
     };
-    document.addEventListener('pointerup', finish);
-    document.addEventListener('pointercancel', finish);
+    page.addEventListener('pointerup', finish);
+    page.addEventListener('pointercancel', finish);
 
-    document.addEventListener('keydown', (event) => {
-        const handle = event.target instanceof Element ? event.target.closest('.quasar-table-resize') : null;
-        const heading = handle ? handle.closest('th') : null;
+    page.addEventListener('keydown', (event) => {
+        const handle = event.target instanceof Element ? native(event.target).closest('.quasar-table-resize') : null;
+        const heading = handle ? native(handle).closest('th') : null;
         if (!heading || event.altKey || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight'))
             return;
 
@@ -2317,9 +2334,9 @@ document.addEventListener("dragstart", event => {
 })();
 
 (function installCellNavigation() {
-    const visible = (element) => !element.hidden && element.getClientRects().length > 0;
-    const rowsOf = (host) => Array.from(host.querySelectorAll('tr')).filter((row) => visible(row) && !row.classList.contains('quasar-window-spacer'));
-    const cellsOf = (row) => Array.from(row.children).filter((cell) =>
+    const visible = (element) => !native(element).hidden && native(element).getClientRects().length > 0;
+    const rowsOf = (host) => Array.from(native(host).querySelectorAll('tr')).filter((row) => visible(row) && !row.classList.contains('quasar-window-spacer'));
+    const cellsOf = (row) => Array.from(native(row).children).filter((cell) =>
         (cell.tagName === 'TD' || cell.tagName === 'TH') && visible(cell) && !cell.classList.contains('quasar-window-spacer'));
     const isRtl = (element) => getComputedStyle(element).direction === 'rtl';
     const inner = 'button, a[href], input:not([type="hidden"]), select, textarea, [tabindex]:not([tabindex="-1"])';
@@ -2328,38 +2345,40 @@ document.addEventListener("dragstart", event => {
     const escapeClosesPopup = (target, cell) => {
         let popover = null;
         try {
-            popover = target.closest(':popover-open');
+            popover = native(target).closest(':popover-open');
         } catch { /* a browser without :popover-open has no popover to close */ }
 
-        const tip = target.closest('.quasar-tip[data-quasar-tip-open]');
+        const tip = native(target).closest('.quasar-tip[data-quasar-tip-open]');
         return (popover !== null && cell.contains(popover)) || (tip !== null && cell.contains(tip));
     };
 
     const focusCell = (host, cell) => {
-        host.querySelectorAll('[data-quasar-cell-active]').forEach((previous) => {
-            previous.removeAttribute('data-quasar-cell-active');
-            previous.tabIndex = -1;
+        native(host).querySelectorAll('[data-quasar-cell-active]').forEach((previous) => {
+            native(previous).removeAttribute('data-quasar-cell-active');
+            native(previous).tabIndex = -1;
         });
-        cell.tabIndex = 0;
-        cell.setAttribute('data-quasar-cell-active', '');
-        cell.focus();
+        native(cell).tabIndex = 0;
+        native(cell).setAttribute('data-quasar-cell-active', '');
+        native(cell).focus();
     };
 
     // The wrapper and the active cell are both tab stops, so tabbing back into the table from before it would land on the
     // wrapper and the next arrow key would start from the first cell. The wrapper hands focus to the cell that was active
     // instead, which keeps the reader's place. Focus that comes from inside the table (Shift+Tab out of the cell) is not
     // sent back, so the table can still be left backwards.
-    document.addEventListener('focusin', (event) => {
+    page.addEventListener('focusin', (event) => {
         const host = event.target;
-        if (!(host instanceof Element) || !host.matches('[data-quasar-cellnav]'))
+        if (!(host instanceof Element) || !native(host).matches('[data-quasar-cellnav]'))
             return;
 
-        if (event.relatedTarget instanceof Node && host.contains(event.relatedTarget))
+        if (event.relatedTarget instanceof Node && native(host).contains(event.relatedTarget))
             return;
 
-        const active = host.querySelector('[data-quasar-cell-active]');
-        if (active && active.isConnected && visible(active))
-            active.focus();
+        // A row can hold another table with an active cell of its own.
+        const active = Array.from(native(host).querySelectorAll('[data-quasar-cell-active]'))
+            .find((cell) => native(cell).closest('[data-quasar-cellnav]') === host);
+        if (active && native(active).isConnected && visible(active))
+            native(active).focus();
     });
 
     // A windowed table draws only the rows (or record columns) in view, so a key can name an item that is not in the page
@@ -2367,7 +2386,7 @@ document.addEventListener("dragstart", event => {
     // keys then scroll the item into view, wait for the table to draw it (a server table may have to fetch it first), and
     // focus the cell there. Items that are already drawn are reached the ordinary way.
     const windowOf = (host) => {
-        const table = host.querySelector('table[data-quasar-win-count]');
+        const table = native(host).querySelector('table[data-quasar-win-count]');
         if (!table)
             return null;
 
@@ -2376,8 +2395,8 @@ document.addEventListener("dragstart", event => {
     };
 
     const itemIndex = (win, element) => win.axis === 'y'
-        ? Number(element.getAttribute('data-quasar-win-index'))
-        : Number(element.getAttribute('aria-colindex')) - 2;
+        ? Number(native(element).getAttribute('data-quasar-win-index'))
+        : Number(native(element).getAttribute('aria-colindex')) - 2;
 
     // Indexes of the items drawn with their data (a placeholder is a row still being fetched).
     const drawnItems = (win) => Array.from(win.table.querySelectorAll(win.axis === 'y'
@@ -2395,17 +2414,17 @@ document.addEventListener("dragstart", event => {
     const reachItem = async (host, win, cell, targetIndex, columnIndex) => {
         const token = {};
         pendingReach.set(host, token);
-        const scroller = host.querySelector('.quasar-table-viewport') ?? host;
+        const scroller = native(host).querySelector('.quasar-table-viewport') ?? host;
         const row = cell.parentElement;
-        const startFocus = document.activeElement;
+        const startFocus = page.activeElement;
         const rtl = isRtl(scroller);
         const deadline = performance.now() + 5000;
 
-        while (host.isConnected && performance.now() < deadline) {
+        while (native(host).isConnected && performance.now() < deadline) {
             if (pendingReach.get(host) !== token)
                 return;
 
-            if (document.activeElement !== startFocus && document.activeElement !== document.body)
+            if (page.activeElement !== startFocus && page.activeElement !== page.body)
                 return;
 
             let found;
@@ -2416,12 +2435,12 @@ document.addEventListener("dragstart", event => {
                     found = list[Math.min(Math.max(columnIndex, 0), list.length - 1)] ?? null;
                 }
             } else {
-                found = row.querySelector('[aria-colindex="' + CSS.escape(String(targetIndex + 2)) + '"]');
+                found = native(row).querySelector('[aria-colindex="' + CSS.escape(String(targetIndex + 2)) + '"]');
             }
 
             if (found) {
                 focusCell(host, found);
-                found.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+                native(found).scrollIntoView({ block: 'nearest', inline: 'nearest' });
                 return;
             }
 
@@ -2444,12 +2463,12 @@ document.addEventListener("dragstart", event => {
 
                 if (delta !== 0) {
                     // At most a few screens at a time, so the table gets to draw on the way and the estimate is corrected.
-                    const view = win.axis === 'y' ? scroller.clientHeight : scroller.clientWidth;
+                    const view = win.axis === 'y' ? native(scroller).clientHeight : native(scroller).clientWidth;
                     delta = Math.sign(delta) * Math.min(Math.abs(delta), Math.max(view, size) * 20);
                     if (win.axis === 'y')
-                        scroller.scrollTop += delta;
+                        native(scroller).scrollTop += delta;
                     else
-                        scroller.scrollLeft += delta * (rtl ? -1 : 1);
+                        native(scroller).scrollLeft += delta * (rtl ? -1 : 1);
                 }
             }
 
@@ -2472,7 +2491,7 @@ document.addEventListener("dragstart", event => {
     // or last item wherever the table is scrolled. NaN for anything else, which then moves the ordinary way.
     const placeOf = (win, rows, row, cell, cells) => {
         const own = win.axis === 'y' ? row : cell;
-        if (own.hasAttribute(win.axis === 'y' ? 'data-quasar-win-index' : 'aria-colindex'))
+        if (native(own).hasAttribute(win.axis === 'y' ? 'data-quasar-win-index' : 'aria-colindex'))
             return itemIndex(win, own);
 
         const list = win.axis === 'y' ? rows : cells;
@@ -2545,12 +2564,12 @@ document.addEventListener("dragstart", event => {
         return true;
     };
 
-    document.addEventListener('keydown', (event) => {
+    page.addEventListener('keydown', (event) => {
         const target = event.target;
         if (!(target instanceof Element) || event.altKey || event.metaKey)
             return;
 
-        const host = target.closest('[data-quasar-cellnav]');
+        const host = native(target).closest('[data-quasar-cellnav]');
         if (!host)
             return;
 
@@ -2567,8 +2586,8 @@ document.addEventListener("dragstart", event => {
             return;
         }
 
-        const cell = target.closest('td, th');
-        if (!cell || !host.contains(cell))
+        const cell = native(target).closest('td, th');
+        if (!cell || !native(host).contains(cell))
             return;
 
         // Inside a cell, Escape goes back to the cell; the keys of the control stay with the control. Escape that the control
@@ -2615,7 +2634,7 @@ document.addEventListener("dragstart", event => {
                 const control = cell.querySelector(inner);
                 if (control instanceof HTMLElement) {
                     event.preventDefault();
-                    control.focus();
+                    native(control).focus();
                 }
 
                 return;
@@ -2633,14 +2652,14 @@ document.addEventListener("dragstart", event => {
     // A click on a cell, or on text or a picture inside it, makes it the active one, so the keys continue from where the
     // pointer was. A click on a control inside the cell is left alone. Only a control inside the cell counts: the table
     // wrapper and the active cell can take focus too, and a click inside them is still a click on the cell.
-    document.addEventListener('click', (event) => {
+    page.addEventListener('click', (event) => {
         const target = event.target;
-        const host = target instanceof Element ? target.closest('[data-quasar-cellnav]') : null;
-        const cell = host && target instanceof Element ? target.closest('td, th') : null;
-        if (!host || !cell || !host.contains(cell) || cell.classList.contains('quasar-window-spacer'))
+        const host = target instanceof Element ? native(target).closest('[data-quasar-cellnav]') : null;
+        const cell = host && target instanceof Element ? native(target).closest('td, th') : null;
+        if (!host || !cell || !native(host).contains(cell) || cell.classList.contains('quasar-window-spacer'))
             return;
 
-        const control = target === cell ? null : target.closest(inner);
+        const control = target === cell ? null : native(target).closest(inner);
         if (control && control !== cell && cell.contains(control))
             return;
 
@@ -2652,15 +2671,15 @@ document.addEventListener("dragstart", event => {
     window.quasarUi = window.quasarUi || {};
     const watchers = new Map();
 
-    const sizeOf = (element, axis) => axis === 'x' ? element.clientWidth : element.clientHeight;
-    const offsetOf = (element, axis) => axis === 'x' ? Math.abs(element.scrollLeft) : element.scrollTop;
+    const sizeOf = (element, axis) => axis === 'x' ? native(element).clientWidth : native(element).clientHeight;
+    const offsetOf = (element, axis) => axis === 'x' ? Math.abs(native(element).scrollLeft) : native(element).scrollTop;
 
     const detach = (id) => {
         const watcher = watchers.get(id);
         if (!watcher)
             return;
 
-        watcher.element.removeEventListener('scroll', watcher.onScroll);
+        native(watcher.element).removeEventListener('scroll', watcher.onScroll);
         watcher.observer.disconnect();
         watcher.mutations.disconnect();
         if (watcher.frame)
@@ -2674,7 +2693,7 @@ document.addEventListener("dragstart", event => {
     window.quasarUi.windows = {
         attach(id, axis, reference) {
             detach(id);
-            const element = document.getElementById(id);
+            const element = page.getElementById(id);
             if (!element)
                 return;
 
@@ -2686,9 +2705,9 @@ document.addEventListener("dragstart", event => {
             // runs before the next paint, so nothing visibly jumps.
             const reaches = (rect, edge) => (horizontal ? rect.right : rect.bottom) > edge + 1;
             const neighbour = (item, step) => {
-                for (let other = step > 0 ? item.nextElementSibling : item.previousElementSibling; other;
-                    other = step > 0 ? other.nextElementSibling : other.previousElementSibling) {
-                    if (other.hasAttribute('data-quasar-win-index'))
+                for (let other = step > 0 ? native(item).nextElementSibling : native(item).previousElementSibling; other;
+                    other = step > 0 ? native(other).nextElementSibling : native(other).previousElementSibling) {
+                    if (native(other).hasAttribute('data-quasar-win-index'))
                         return other;
                 }
 
@@ -2702,20 +2721,20 @@ document.addEventListener("dragstart", event => {
                 }
 
                 watcher.anchorItem = item;
-                watcher.anchor = { index: item.getAttribute('data-quasar-win-index'), offset };
+                watcher.anchor = { index: native(item).getAttribute('data-quasar-win-index'), offset };
             };
             const capture = () => {
-                const box = element.getBoundingClientRect();
+                const box = native(element).getBoundingClientRect();
                 const edge = horizontal ? box.left : box.top;
 
                 // Start from the item that was first in view at the last scroll and move to its neighbours, so a scroll looks
                 // at a few items instead of every drawn one. Items that are not siblings fall back to a full scan.
                 let item = watcher.anchorItem;
-                if (item && item.isConnected && element.contains(item) && item.hasAttribute('data-quasar-win-index')) {
-                    let rect = item.getBoundingClientRect();
+                if (item && native(item).isConnected && native(element).contains(item) && native(item).hasAttribute('data-quasar-win-index')) {
+                    let rect = native(item).getBoundingClientRect();
                     if (reaches(rect, edge)) {
                         for (let before = neighbour(item, -1); before; before = neighbour(item, -1)) {
-                            const beforeRect = before.getBoundingClientRect();
+                            const beforeRect = native(before).getBoundingClientRect();
                             if (!reaches(beforeRect, edge))
                                 break;
                             item = before;
@@ -2728,7 +2747,7 @@ document.addEventListener("dragstart", event => {
 
                     for (let after = neighbour(item, 1); after; after = neighbour(item, 1)) {
                         item = after;
-                        rect = item.getBoundingClientRect();
+                        rect = native(item).getBoundingClientRect();
                         if (reaches(rect, edge)) {
                             setAnchor(item, rect, edge);
                             return;
@@ -2736,8 +2755,8 @@ document.addEventListener("dragstart", event => {
                     }
                 }
 
-                for (const candidate of element.querySelectorAll('[data-quasar-win-index]')) {
-                    const rect = candidate.getBoundingClientRect();
+                for (const candidate of native(element).querySelectorAll('[data-quasar-win-index]')) {
+                    const rect = native(candidate).getBoundingClientRect();
                     if (reaches(rect, edge)) {
                         setAnchor(candidate, rect, edge);
                         return;
@@ -2755,20 +2774,20 @@ document.addEventListener("dragstart", event => {
 
                 // The index was read from the page, where cell markup could also have written the attribute: escaped, so an
                 // odd value cannot make the selector throw and stop the scroll anchoring.
-                const item = element.querySelector('[data-quasar-win-index="' + CSS.escape(String(anchor.index)) + '"]');
+                const item = native(element).querySelector('[data-quasar-win-index="' + CSS.escape(String(anchor.index)) + '"]');
                 if (!item)
                     return;
 
-                const box = element.getBoundingClientRect();
-                const rect = item.getBoundingClientRect();
+                const box = native(element).getBoundingClientRect();
+                const rect = native(item).getBoundingClientRect();
                 const delta = ((horizontal ? rect.left : rect.top) - (horizontal ? box.left : box.top)) - anchor.offset;
                 if (Math.abs(delta) < 1)
                     return;
 
                 if (horizontal)
-                    element.scrollLeft += delta * (getComputedStyle(element).direction === 'rtl' ? -1 : 1);
+                    native(element).scrollLeft += delta * (getComputedStyle(element).direction === 'rtl' ? -1 : 1);
                 else
-                    element.scrollTop += delta;
+                    native(element).scrollTop += delta;
             };
 
             // One report in flight at a time, so a fast scroll on a slow connection does not queue up round trips.
@@ -2803,7 +2822,7 @@ document.addEventListener("dragstart", event => {
             watcher.observer.observe(element);
             watcher.mutations = new MutationObserver(restore);
             watcher.mutations.observe(element, { childList: true, subtree: true });
-            element.addEventListener('scroll', watcher.onScroll, { passive: true });
+            native(element).addEventListener('scroll', watcher.onScroll, { passive: true });
             watchers.set(id, watcher);
             capture();
             report();
@@ -2818,7 +2837,7 @@ document.addEventListener("dragstart", event => {
         // reports every drawn item again, for a table that dropped its sizes (a new estimate, or a list that shrank). A caller
         // that says nothing (a list box) gets every item and leaves the cache alone.
         measure(id, axis, changedOnly) {
-            const element = document.getElementById(id);
+            const element = page.getElementById(id);
             const watcher = watchers.get(id);
             if (!element || sizeOf(element, axis) === 0) {
                 // A hidden container measures nothing. Drop the remembered sizes when this is a table window, so the next
@@ -2834,9 +2853,9 @@ document.addEventListener("dragstart", event => {
                 watcher.sizes.clear();
 
             const result = [];
-            element.querySelectorAll('[data-quasar-win-index]:not(.quasar-table-placeholder)').forEach((item) => {
-                const rect = item.getBoundingClientRect();
-                const index = Number(item.getAttribute('data-quasar-win-index'));
+            native(element).querySelectorAll('[data-quasar-win-index]:not(.quasar-table-placeholder)').forEach((item) => {
+                const rect = native(item).getBoundingClientRect();
+                const index = Number(native(item).getAttribute('data-quasar-win-index'));
                 const size = axis === 'x' ? rect.width : rect.height;
 
                 if (tracksSizes) {
@@ -2863,15 +2882,15 @@ document.addEventListener("dragstart", event => {
 (function installColumnMoveKeys() {
     const arrows = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
 
-    document.addEventListener('keydown', (event) => {
+    page.addEventListener('keydown', (event) => {
         if (!event.altKey || !arrows.has(event.key) || !(event.target instanceof Element))
             return;
 
-        const heading = event.target.closest('[data-quasar-move-keys]');
+        const heading = native(event.target).closest('[data-quasar-move-keys]');
         if (!heading)
             return;
 
-        if (event.target.closest('input, select, textarea')) {
+        if (native(event.target).closest('input, select, textarea')) {
             event.stopPropagation();
             return;
         }
@@ -2885,7 +2904,7 @@ document.addEventListener("dragstart", event => {
                 : (event.key === 'ArrowLeft') === !rtl ? 'left' : 'right';
         // It bubbles to the document, where the component's event handler is delegated to; the heading acts on the arrows of
         // its own axis only.
-        heading.dispatchEvent(new CustomEvent('quasarmovecolumn' + name, { bubbles: true }));
+        native(heading).dispatchEvent(new CustomEvent('quasarmovecolumn' + name, { bubbles: true }));
     }, true);
 })();
 
@@ -2911,19 +2930,19 @@ document.addEventListener("dragstart", event => {
         '[data-quasar-no-row-click]',
     ].join(',');
 
-    document.addEventListener('click', (event) => {
+    page.addEventListener('click', (event) => {
         const target = event.target instanceof Element ? event.target : null;
         if (!target) {
             return;
         }
 
-        const row = target.closest('tr[data-quasar-row-click]');
+        const row = native(target).closest('tr[data-quasar-row-click]');
         if (!row) {
             return;
         }
 
         // An interactive element between the target and the row means the click was meant for that element.
-        const hit = target.closest(interactive);
+        const hit = native(target).closest(interactive);
         if (hit && row.contains(hit)) {
             return;
         }
@@ -2937,5 +2956,397 @@ document.addEventListener("dragstart", event => {
 
         row.dispatchEvent(new CustomEvent('quasarrowclick', { bubbles: true, composed: true }));
     });
+})();
+
+/* Toast focus restore: a toast can hold focus (its action or close button). When that toast is removed, the browser would
+   drop the user on the document body. Return focus to the control that was focused last outside a toast, to its nearest
+   ancestor that can take focus, or to a control focused before it, so closing a notification does not move the keyboard
+   user to the top of the page. That includes focus that a script took from the toast and lost again, for example with a
+   dialog that the action of the toast opened. Once the user leaves the toast, its removal does not move focus. */
+(() => {
+    // Taken from the prototypes, because a form field named like one of these members hides it on its form, and a form,
+    // image or frame with such a name hides it on the document.
+    const { closest, getRootNode, matches, querySelectorAll } = Element.prototype;
+    const getterOf = (type, name) => Object.getOwnPropertyDescriptor(type.prototype, name).get;
+    const parentElement = getterOf(Node, 'parentElement');
+    const isConnected = getterOf(Node, 'isConnected');
+    const isContentEditable = getterOf(HTMLElement, 'isContentEditable');
+    const localName = getterOf(Element, 'localName');
+    const shadowRoot = getterOf(Element, 'shadowRoot');
+    const activeElement = getterOf(Document, 'activeElement');
+    const body = getterOf(Document, 'body');
+    const popoverOpen = window.quasarUi.isPopoverOpen;
+
+    // Focusing one of these can open the on-screen keyboard. A frame gives focus back to the field used inside it, and a
+    // label hands focus to its field.
+    const opensKeyboard = 'iframe, label, textarea, input:not([type="button" i], [type="checkbox" i], [type="color" i],'
+        + ' [type="file" i], [type="image" i], [type="radio" i], [type="range" i], [type="reset" i], [type="submit" i])';
+
+    // The built-in elements that can have a shadow root, when they cannot take focus themselves.
+    const shadowHosts = ':is(article, aside, blockquote, div, footer, h1, h2, h3, h4, h5, h6, header, main, nav, p, section,'
+        + ' span):not([tabindex])';
+
+    // The controls focused last outside a toast, the newest first, each followed by its ancestors. They are noted while the
+    // control has focus: a removed one, such as the button of a deleted row, no longer knows where it was. An earlier
+    // control is used when the later ones are gone without a trace, as the hidden text area of a clipboard copy, or when
+    // neither they nor their ancestors can take focus. Weak references, so that removed parts of the page are not kept in
+    // memory.
+    let outside = [];
+    const outsideLimit = 10;
+
+    // The toast that has focus, or the dialog or control to which a script moved focus from a toast. Null when focus is
+    // anywhere else. It stays the same when focus gets lost and the user did not do that.
+    let holder = null;
+
+    // For such a dialog or control: a weak reference to the toast, and the controls noted at that time.
+    const origins = new WeakMap();
+
+    // True from a Tab key or a press until focus has moved.
+    let movedByUser = false;
+    let lastInputWasTouch = false;
+    const ignoredKeys = new Set();
+
+    // Runs only while there is a holder. It watches the whole document, because the toast can also go with an element around
+    // it, and each shadow root around a dialog, because the document does not see changes in there. The dialog can move to
+    // another shadow root and a noted control to another place, so the roots and the ancestors are read again.
+    const observer = new MutationObserver(() => {
+        watch();
+        const origin = origins.get(holder);
+        if (origin) {
+            origin.outside = origin.outside.map(readAgain);
+        } else {
+            outside = outside.map(readAgain);
+        }
+
+        followUp();
+    });
+
+    function hold(element) {
+        holder = isToast(element) || origins.has(element) ? element : null;
+        watch();
+    }
+
+    function watch() {
+        observer.disconnect();
+        for (let current = holder; current; current = hostOf(current)) {
+            observer.observe(getRootNode.call(current), { childList: true, subtree: true });
+        }
+    }
+
+    function isToast(element) {
+        return element !== null && matches.call(element, '.quasar-toast');
+    }
+
+    // The target is the element that the document sees. The control can be inside its shadow root.
+    function moveTo(target, control, byUser) {
+        const toast = closest.call(target, '.quasar-toast');
+        const dialog = around(control, 'dialog');
+        const next = toast ?? dialog ?? control;
+        if (next !== holder) {
+            const origin = isToast(holder) ? { toast: new WeakRef(holder), outside } : origins.get(holder);
+            if (toast) {
+                outside = (origin?.toast.deref() === toast ? origin.outside : outside).map(readAgain);
+            } else if (origin && !byUser) {
+                origins.set(next, origin);
+                dialog?.addEventListener('close', dialogClosed, true);
+            } else if (!dialog) {
+                origins.delete(control);
+            } else if (origins.has(dialog)) {
+                // A dialog keeps its origin until it closes. The user went to the page or to another toast and now comes
+                // back, so the controls used there go first.
+                const { toast: opener, outside: earlier } = origins.get(dialog);
+                const since = outside.filter((path) => !path.some((reference) => reference.deref() === dialog));
+                origins.set(dialog, { toast: opener, outside: [...since, ...earlier].slice(0, outsideLimit) });
+            }
+
+            hold(next);
+        }
+
+        remember(control);
+    }
+
+    // Focus is lost. What a script took from a toast goes back to it. A toast that is still there keeps its turn: its action
+    // button is disabled while the action runs. Once the toast is gone, focus returns to the page.
+    function followUp() {
+        if (holder === null || hasFocus()
+            || isConnected.call(holder) && matches.call(holder, 'dialog') && !isInClosedDialog(holder)) {
+            return;
+        }
+
+        const origin = origins.get(holder);
+        if (origin) {
+            origins.delete(holder);
+            outside = origin.outside;
+            hold(origin.toast.deref() ?? null);
+        }
+
+        if (holder === null || !isConnected.call(holder)) {
+            hold(null);
+            restore();
+        }
+    }
+
+    function hasFocus() {
+        const active = innerActive();
+        return active !== null && active !== body.call(document) && !isInClosedDialog(active);
+    }
+
+    // A control can stay the active element for a while after its dialog has closed. A dialog that is shown as a popover has
+    // no open attribute.
+    function isInClosedDialog(element) {
+        const dialog = around(element, 'dialog:not([open])');
+        return dialog !== null && !popoverOpen(dialog);
+    }
+
+    function innerActive() {
+        let active = activeElement.call(document);
+        while (active && shadowRoot.call(active)?.activeElement) {
+            active = shadowRoot.call(active).activeElement;
+        }
+
+        return active;
+    }
+
+    function remember(control) {
+        // A toast is no control to return to. One in a shadow root is not tracked, because the page cannot follow focus there.
+        if (around(control, '.quasar-toast')) {
+            return;
+        }
+
+        const earlier = outside.filter(([reference]) => {
+            const element = reference?.deref();
+            return element && element !== control && isConnected.call(element);
+        });
+        outside = [pathFrom(control), ...earlier].slice(0, outsideLimit);
+    }
+
+    function pathFrom(control) {
+        const path = [];
+        for (let element = control; element && element !== body.call(document); element = parentOf(element)) {
+            path.push(new WeakRef(element));
+        }
+
+        return path;
+    }
+
+    // A control that is still in the page can have moved.
+    function readAgain(path) {
+        const control = path[0]?.deref();
+        return control && isConnected.call(control) ? pathFrom(control) : path;
+    }
+
+    // Steps out of a shadow root to the element that hosts it.
+    function parentOf(element) {
+        return parentElement.call(element) ?? hostOf(element);
+    }
+
+    // Only a shadow root has a host. The document answers to that name too when it holds a form, image or frame called host.
+    function hostOf(element) {
+        const root = getRootNode.call(element);
+        return root instanceof ShadowRoot ? root.host : null;
+    }
+
+    // Like closest, but goes on from a shadow root to its host.
+    function around(element, selector) {
+        for (let current = element; current; current = hostOf(current)) {
+            const found = closest.call(current, selector);
+            if (found) {
+                return found;
+            }
+        }
+
+        return null;
+    }
+
+    page.addEventListener('focusin', (event) => {
+        if (event.target instanceof Element) {
+            const byUser = movedByUser;
+            movedByUser = false;
+            moveTo(event.target, event.composedPath()[0], byUser);
+        }
+    }, true);
+
+    page.addEventListener('focusout', (event) => {
+        if (!(event.target instanceof Element)) {
+            return;
+        }
+
+        // Moves inside one shadow root raise no event here, so the control is known only when focus leaves the root.
+        if (!closest.call(event.target, '.quasar-toast')) {
+            remember(event.composedPath()[0]);
+        }
+
+        // Focus that moves on to another element is handled by focusin. The same event comes when the window loses focus,
+        // and then the active element stays.
+        if (event.relatedTarget) {
+            return;
+        }
+
+        // An element that is removed did not lose focus to the user. The microtask runs after the removal is complete.
+        if (movedByUser) {
+            const target = event.target;
+            queueMicrotask(() => {
+                if (isConnected.call(target) && !hasFocus()) {
+                    hold(null);
+                }
+            });
+        }
+
+        // Focus can be on its way into a frame, which is the active element only after the event.
+        setTimeout(followUp);
+    }, true);
+
+    // Listens on the dialog, because the event does not leave a shadow root. It comes a moment after the dialog has closed,
+    // and by then the dialog can be open again.
+    function dialogClosed(event) {
+        const dialog = event.currentTarget;
+        followUp();
+        if (isInClosedDialog(dialog)) {
+            origins.delete(dialog);
+        }
+    }
+
+    // Focus that moves into a frame raises no focusin here: the window loses focus and the frame becomes the active element,
+    // in Firefox only after the event. When a dialog closes while a frame in it has focus, Chromium moves focus from the
+    // page back into that frame, although nobody can see it any more.
+    window.addEventListener('blur', () => setTimeout(() => {
+        const active = innerActive();
+        if (active instanceof HTMLIFrameElement && isInClosedDialog(active)) {
+            restore();
+        } else {
+            noteFrame();
+        }
+    }));
+
+    // The page does not see a press inside a frame, so a frame counts as the choice of the user. In a dialog the frame can
+    // have got focus as the dialog opened.
+    function noteFrame() {
+        const active = innerActive();
+        if (active instanceof HTMLIFrameElement) {
+            moveTo(activeElement.call(document), active, !around(active, 'dialog'));
+        }
+
+        return active instanceof HTMLIFrameElement;
+    }
+
+    // Focus that moves from one frame to another raises no event here. After a click the frame is still the active element
+    // and is noted now. The same move by keyboard or script stays unseen, and focus then returns to the first frame. No event
+    // tells that focus leaves a frame, or that the user leaves a toast that has lost focus already, because its button is
+    // disabled. If focus moves on to an element, focusin follows. The Tab key below can leave such a toast as well.
+    page.addEventListener('pointerdown', (event) => {
+        lastInputWasTouch = event.pointerType === 'touch' || event.pointerType === 'pen';
+        movedByUser = true;
+        useControl();
+        if (noteFrame() || !hasFocus()) {
+            hold(null);
+        }
+    }, true);
+
+    // What a click does to focus after this is the work of a script, if the click was on the toast or in the dialog.
+    window.addEventListener('click', (event) => {
+        if (event.isTrusted) {
+            movedByUser = !event.composedPath().includes(holder);
+        }
+    }, true);
+
+    // The user goes on with a control to which a script moved focus.
+    function useControl() {
+        if (holder !== null && !isToast(holder) && !matches.call(holder, 'dialog')) {
+            origins.delete(holder);
+            hold(null);
+        }
+    }
+
+    // Whoever uses the keyboard gets the text field back. The key that closed the toast can still be held, and its repeats
+    // must not press the control that gets focus back. On the window, so that no other handler gets them first. Events made
+    // by a script press nothing.
+    window.addEventListener('keydown', (event) => {
+        if (!event.isTrusted) {
+            return;
+        }
+
+        lastInputWasTouch = false;
+        movedByUser = event.key === 'Tab';
+        if (movedByUser && !hasFocus()) {
+            hold(null);
+        }
+
+        if (event.repeat) {
+            ignoreHeldKey(event);
+            return;
+        }
+
+        ignoredKeys.delete(event.key);
+        useControl();
+    }, true);
+
+    // A handler can remove the toast as the key goes down. The keypress of the same key comes after that.
+    window.addEventListener('keypress', ignoreHeldKey, true);
+
+    function ignoreHeldKey(event) {
+        if (event.isTrusted && ignoredKeys.has(event.key)) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+        }
+    }
+
+    // The browser refuses focus for a disabled, inert or hidden element, so the next one is tried. An element can also hand
+    // focus on, so what counts is that something has it.
+    function restore() {
+        for (const path of outside.map(readAgain)) {
+            for (const [index, reference] of path.entries()) {
+                const element = reference.deref();
+                if (!element || !isConnected.call(element)) {
+                    continue;
+                }
+
+                // A table with cell navigation hands focus on to its active cell and scrolls there. So the cell goes first,
+                // and when the cell must be skipped, the table is skipped too.
+                const cell = activeCellOf(element);
+                const target = cell ?? element;
+                if (around(target, '[aria-hidden="true"]') || lastInputWasTouch && canOpenKeyboard(target, index === 0)) {
+                    continue;
+                }
+
+                if (cell && takesFocus(cell) || takesFocus(element)) {
+                    // Until they are pressed again.
+                    ignoredKeys.add('Enter').add(' ');
+                    return;
+                }
+            }
+        }
+    }
+
+    // A row can hold another table with an active cell of its own.
+    function activeCellOf(element) {
+        return matches.call(element, '[data-quasar-cellnav]')
+            ? [...querySelectorAll.call(element, '[data-quasar-cell-active]')]
+                .find((cell) => closest.call(cell, '[data-quasar-cellnav]') === element)
+            : undefined;
+    }
+
+    function takesFocus(element) {
+        // A component can have a focus method of its own, and that one can fail.
+        try {
+            const focus = element instanceof HTMLFormElement ? HTMLElement.prototype.focus : element.focus;
+            focus?.call(element, { preventScroll: true });
+        } catch (error) {
+            // Not every browser has it, and then an element with this name would be found instead.
+            if (typeof window.reportError === 'function') {
+                window.reportError(error);
+            }
+        }
+
+        return hasFocus();
+    }
+
+    // A shadow host can give focus to a text field inside it. A closed shadow root cannot be seen from here, so a custom
+    // element without a visible one counts as well, and so does an element that had focus although it cannot take it itself.
+    function canOpenKeyboard(element, hadFocus) {
+        const root = shadowRoot.call(element);
+        return matches.call(element, opensKeyboard) || element instanceof HTMLElement && isContentEditable.call(element)
+            || (root ? root.delegatesFocus
+                : localName.call(element).includes('-') || hadFocus && matches.call(element, shadowHosts));
+    }
 })();
 })();

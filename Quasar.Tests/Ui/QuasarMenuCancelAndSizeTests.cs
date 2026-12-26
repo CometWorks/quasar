@@ -181,7 +181,7 @@ public sealed class QuasarMenuCancelAndSizeTests
         Assert.Contains("max-height: min(var(--quasar-menu-own-max-height, var(--quasar-menu-max-height, 360px)), 60vh, var(--quasar-menu-fit-height, 100vh));", css, StringComparison.Ordinal);
         Assert.Contains("addEventListener('beforetoggle'", script, StringComparison.Ordinal);
         Assert.Contains("'--quasar-menu-fit-height'", script, StringComparison.Ordinal);
-        Assert.Contains("document.documentElement.clientHeight", script, StringComparison.Ordinal);
+        Assert.Contains("page.documentElement.clientHeight", script, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -248,7 +248,7 @@ public sealed class QuasarMenuCancelAndSizeTests
         Assert.True(start >= 0);
         var end = script.IndexOf("(function ", start + 1, StringComparison.Ordinal);
         var block = end < 0 ? script[start..] : script[start..end];
-        Assert.Contains("element.checkVisibility()", block, StringComparison.Ordinal);
+        Assert.Contains("native(element).checkVisibility()", block, StringComparison.Ordinal);
         Assert.Contains("removeAttr(tip, 'tabindex');", block, StringComparison.Ordinal);
         Assert.Contains("setAttr(tip, 'role', 'button');", block, StringComparison.Ordinal);
     }
