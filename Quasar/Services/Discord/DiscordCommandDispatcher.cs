@@ -416,7 +416,7 @@ public sealed class DiscordCommandDispatcher
     private static string NormalizeDiscordContent(string text) =>
         string.Join(' ', (text ?? string.Empty).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
-    private static string FormatDuration(TimeSpan duration)
+    internal static string FormatDuration(TimeSpan duration)
     {
         duration = duration < TimeSpan.Zero ? TimeSpan.Zero : duration;
 

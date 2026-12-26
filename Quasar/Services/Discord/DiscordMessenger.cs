@@ -86,6 +86,17 @@ public class DiscordMessenger(DiscordBot? bot)
     protected virtual Task PostAsync(ulong channelId, MessageBuilder message, CancellationToken token) =>
         Bot.SendMessageAsync(channelId, message, token);
 
+    /// <summary>Posts a message Quasar edits later, and returns its ID.</summary>
+    internal virtual async Task<ulong> CreateAsync(ulong channelId, MessageBuilder message, CancellationToken token) =>
+        (await Bot.SendMessageAsync(channelId, message.WithNoMentions(), token))?.Id
+            ?? throw new HttpRequestException("Discord returned no message for the post.");
+
+    internal virtual Task EditAsync(ulong channelId, ulong messageId, MessageBuilder message, CancellationToken token) =>
+        Bot.EditMessageAsync(channelId, messageId, message.WithNoMentions(), token);
+
+    internal virtual Task DeleteAsync(ulong channelId, ulong messageId, CancellationToken token) =>
+        Bot.DeleteMessageAsync(channelId, messageId, token);
+
     /// <summary>A plain message that resolves no mentions.</summary>
     public static MessageBuilder Text(string text) => new MessageBuilder().WithContent(text).WithNoMentions();
 

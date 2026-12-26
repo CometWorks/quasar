@@ -27,6 +27,7 @@ Files and folders in the data directory:
 | `rbac.json` | Role mappings, see [Access control](AccessControl.md#the-rbacjson-file) |
 | `data-handling-consent.json` | Data-sharing decision, see [Diagnostics](Diagnostics.md) |
 | `discord.json` | Discord bot settings, see [Monitoring](Monitoring.md) |
+| `discord-status-messages.json` | IDs of the status embed messages Quasar edits, see [Monitoring](Monitoring.md#status-embed) |
 | `steam-workshop.json`, `github-updates.json` | Stored Workshop and GitHub credentials (encrypted) |
 | `branding.json`, `Branding/` | Appearance settings and uploaded logos |
 | `backup-settings.json`, `Backups/` | Backup settings and stored backups, see [Backups](Backups.md) |

@@ -5,9 +5,11 @@ using Magnetar.Protocol.Model;
 using Magnetar.Protocol.Transport;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
+using Quasar.Models;
 using Quasar.Services;
 using Quasar.Services.Analytics;
 using Quasar.Services.Discord;
+using Quasar.Services.Restart;
 using Quasar.Services.PluginSdk;
 using Xunit;
 using Admin = CometWorks.ClusterGateway.AdminContract.V1;
@@ -205,6 +207,148 @@ public sealed class DiscordClusterBridgeTests
         finally { catalog.Dispose(); if (Directory.Exists(directory)) Directory.Delete(directory, true); }
     }
 
+    [Theory]
+    [InlineData(true, 7UL, 1)]
+    [InlineData(false, 7UL, 0)]
+    [InlineData(true, null, 0)]
+    public async Task AStatusEmbedThatShowsNamesIsEnoughToFetchTheClients(bool names, ulong? channel, int expected)
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "discord-cluster-embed-" + Guid.NewGuid().ToString("N"));
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>(StringComparer.Ordinal)
+            { ["Quasar:ClusterCatalogPath"] = directory }).Build();
+        var catalog = new ClusterCatalog(NullLogger<ClusterCatalog>.Instance, configuration);
+        try
+        {
+            await catalog.CreateAsync(new("cluster-a", "Cluster", "http://gateway.test", ""), default);
+            using var handler = new GatewayHandler(Status(Node("a", 8, "host-1")),
+                [new(123, "artur", 42, "Admitted", false, "a", 1, Now, Now)]);
+            using var clients = new HandlerHttp(handler);
+            using var http = clients.CreateClient();
+            var bridge = new DiscordClusterBridge(catalog, new ClusterGatewayClient(http), null!,
+                new AgentRegistry(null!, null!, null!, null!), null!, NullLogger<DiscordClusterBridge>.Instance);
+            Assert.Null(bridge.Observe("cluster-a")!.Status);
+            await bridge.PollAsync(null!, new DiscordOptions { Servers = [new()
+            {
+                UniqueName = "cluster-a", IsCluster = true, EnablePlayerNotifications = false, EnableServerNotifications = false,
+                EnableChatRelay = false, StatusEmbed = new() { ChannelId = channel, ShowPlayerNames = names },
+            }] }, default);
+            var observed = bridge.Observe("cluster-a")!;
+            Assert.Equal(Admin.ClusterPhase.Serving, observed.Status!.Phase);
+            Assert.Equal(expected, observed.Clients.Length);
+            Assert.Null(bridge.Observe("gone"));
+        }
+        finally { catalog.Dispose(); TestDirectory.Delete(directory); }
+    }
+
+    [Fact]
+    public async Task AFailedClientListLeavesTheStatusForTheEmbed()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "discord-cluster-clients-" + Guid.NewGuid().ToString("N"));
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>(StringComparer.Ordinal)
+            { ["Quasar:ClusterCatalogPath"] = directory }).Build();
+        var catalog = new ClusterCatalog(NullLogger<ClusterCatalog>.Instance, configuration);
+        try
+        {
+            await catalog.CreateAsync(new("cluster-a", "Cluster", "http://gateway.test", ""), default);
+            using var handler = new GatewayHandler(Status(Node("a", 8, "host-1")), []) { FailClients = true };
+            using var clients = new HandlerHttp(handler);
+            using var http = clients.CreateClient();
+            var bridge = new DiscordClusterBridge(catalog, new ClusterGatewayClient(http), null!,
+                new AgentRegistry(null!, null!, null!, null!), null!, NullLogger<DiscordClusterBridge>.Instance);
+            var options = new DiscordOptions { Servers = [new()
+            {
+                UniqueName = "cluster-a", IsCluster = true, EnablePlayerNotifications = false, EnableServerNotifications = false,
+                EnableChatRelay = false, StatusEmbed = new() { ChannelId = 7, ShowPlayerNames = true },
+            }] };
+            await bridge.PollAsync(null!, options, default);
+            Assert.Equal(Admin.ClusterPhase.Serving, bridge.Observe("cluster-a")!.Status!.Phase);
+            // Nothing but the embed asked for the names, so nothing else notices.
+            Assert.True(Assert.Single(bridge.PresenceServers()).Online);
+            // The notifications need the clients. The embed goes on without them.
+            options.Servers[0].EnablePlayerNotifications = true;
+            await bridge.PollAsync(null!, options, default);
+            Assert.False(Assert.Single(bridge.PresenceServers()).Online);
+            Assert.Equal(Admin.ClusterPhase.Serving, bridge.Observe("cluster-a")!.Status!.Phase);
+            handler.FailStatus = true;
+            await bridge.PollAsync(null!, options, default);
+            Assert.Null(bridge.Observe("cluster-a")!.Status);
+        }
+        finally { catalog.Dispose(); TestDirectory.Delete(directory); }
+    }
+
+    [Fact]
+    public async Task EveryKindOfClusterRestartIsObservedAsOne()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "discord-cluster-restart-" + Guid.NewGuid().ToString("N"));
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>(StringComparer.Ordinal)
+            { ["Quasar:ClusterCatalogPath"] = Path.Combine(directory, "clusters") }).Build();
+        var catalog = new ClusterCatalog(NullLogger<ClusterCatalog>.Instance, configuration);
+        try
+        {
+            var cluster = await catalog.CreateAsync(new("cluster-a", "Cluster", "http://gateway.test", ""), default);
+            using var handler = new GatewayHandler(Status());
+            using var clients = new HandlerHttp(handler);
+            using var http = clients.CreateClient();
+            var gateway = new ClusterGatewayClient(http);
+            var commands = new ClusterCommandService(catalog, new ClusterOperationStore(Path.Combine(directory, "operations")), gateway, null!);
+            var schedules = new RestartScheduleStore(Path.Combine(directory, "schedule.json"));
+            var bridge = new DiscordClusterBridge(catalog, gateway, commands, new AgentRegistry(null!, null!, null!, null!), null!,
+                NullLogger<DiscordClusterBridge>.Instance, schedules: schedules);
+            bool Restarting() => bridge.Observe("cluster-a")!.Transition == DiscordClusterTransition.Restarting;
+            Assert.False(Restarting());
+
+            // The Restart button: this cluster can't start, so the start half keeps waiting.
+            using var cancel = new CancellationTokenSource();
+            var start = commands.StartAfterStopAsync("cluster-a", "key", "admin", cancel.Token);
+            Assert.True(Restarting());
+            await cancel.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => start.WaitAsync(TimeSpan.FromSeconds(30), CancellationToken.None));
+            Assert.False(Restarting());
+
+            await catalog.SetGoalStateAsync("cluster-a", DedicatedServerGoalState.On, CancellationToken.None);
+            foreach (var phase in Enum.GetValues<RestartRunPhase>())
+            {
+                schedules.Update(RestartTargetKind.Cluster, "cluster-a", entry => entry.Run = new() { Phase = phase, BackAtUtc = DateTimeOffset.UtcNow });
+                Assert.Equal(phase != RestartRunPhase.Countdown, Restarting());
+            }
+            schedules.Update(RestartTargetKind.Cluster, "cluster-a", entry => entry.Run = null);
+            Assert.False(Restarting());
+
+            foreach (var phase in Enum.GetValues<ClusterUpdatePhase>())
+            {
+                cluster.Update = new(Guid.NewGuid(), null!, null!, false, phase, Now, Now, GoalBefore: DedicatedServerGoalState.On);
+                Assert.Equal(phase != ClusterUpdatePhase.Complete, DiscordClusterBridge.IsRestarting(cluster, null, Now));
+                cluster.Update = cluster.Update with { GoalBefore = DedicatedServerGoalState.Off };
+                Assert.False(DiscordClusterBridge.IsRestarting(cluster, null, Now));
+            }
+
+            // A stuck update ends the label, also for the scheduled restart that waits for it. A later phase starts the time again.
+            var run = new RestartRun { Phase = RestartRunPhase.Waiting, BackAtUtc = Now };
+            cluster.Update = cluster.Update! with { Phase = ClusterUpdatePhase.Activating, StartedAt = Now.AddHours(-4), GoalBefore = DedicatedServerGoalState.On };
+            Assert.False(DiscordClusterBridge.IsRestarting(cluster, null, Now));
+            Assert.False(DiscordClusterBridge.IsRestarting(cluster, run, Now));
+            cluster.Update = cluster.Update with { PhaseStartedAt = Now.AddHours(-2) };
+            Assert.True(DiscordClusterBridge.IsRestarting(cluster, null, Now));
+            cluster.Update = cluster.Update with { Phase = ClusterUpdatePhase.Complete, PhaseStartedAt = Now.AddHours(-4) };
+            Assert.True(DiscordClusterBridge.IsRestarting(cluster, run, Now));
+
+            // Someone who stops the cluster during its start ends the restart. Before that it is off anyway.
+            run.Phase = RestartRunPhase.Starting;
+            cluster.GoalState = DedicatedServerGoalState.On;
+            Assert.True(DiscordClusterBridge.IsRestarting(cluster, run, Now));
+            cluster.GoalState = DedicatedServerGoalState.Off;
+            Assert.False(DiscordClusterBridge.IsRestarting(cluster, run, Now));
+            run.Phase = RestartRunPhase.Waiting;
+
+            // A scheduled restart that can't start again ends it long after the time it promised, unless its update still runs.
+            Assert.True(DiscordClusterBridge.IsRestarting(cluster, run, Now.AddHours(2)));
+            Assert.False(DiscordClusterBridge.IsRestarting(cluster, run, Now.AddHours(4)));
+            cluster.Update = cluster.Update with { Phase = ClusterUpdatePhase.Starting, PhaseStartedAt = Now.AddHours(3), GoalBefore = DedicatedServerGoalState.Off };
+            Assert.True(DiscordClusterBridge.IsRestarting(cluster, run, Now.AddHours(4)));
+        }
+        finally { catalog.Dispose(); TestDirectory.Delete(directory); }
+    }
+
     private static Admin.NodeStatus Node(string name, long epoch, string host) => new(name, name, epoch,
         Admin.NodeRole.Regular, Admin.NodeState.Active, "endpoint", null, Now, Now.AddMinutes(1), 0, 0, host, true);
     private static AgentRuntimeState Agent(string node, long epoch, string host) => new()
@@ -216,14 +360,25 @@ public sealed class DiscordClusterBridgeTests
     private static Admin.ClusterStatus Status(params Admin.NodeStatus[] nodes) => new("cluster-a", "world",
         Admin.ClusterPhase.Serving, default, null, null, false, false, [], new(0, nodes.Length, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
         new(null, 0, 0, Now), nodes, [], true, Admin.AdminHealth.Healthy, [], Now);
-    private sealed class GatewayHandler(Admin.ClusterStatus status) : HttpMessageHandler
+    private sealed class GatewayHandler(Admin.ClusterStatus status, Admin.ClientSummary[]? clients = null) : HttpMessageHandler
     {
+        public bool FailClients { get; init; }
+        public bool FailStatus { get; set; }
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            Assert.EndsWith("/status", request.RequestUri!.AbsolutePath);
-            var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(
-                new Admin.AdminEnvelope<Admin.ClusterStatus>(Admin.AdminProtocol.Version, Now, status),
-                new JsonSerializerOptions(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } })) };
+            if (request.RequestUri!.AbsolutePath.EndsWith("/clients", StringComparison.Ordinal) ? FailClients : FailStatus)
+                throw new HttpRequestException("no connection");
+            var json = new JsonSerializerOptions(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
+            string body;
+            if (clients is not null && request.RequestUri!.AbsolutePath.EndsWith("/clients", StringComparison.Ordinal))
+                body = JsonSerializer.Serialize(new Admin.AdminEnvelope<Admin.ClientSummary[]>(Admin.AdminProtocol.Version, Now, clients), json);
+            else
+            {
+                Assert.EndsWith("/status", request.RequestUri!.AbsolutePath, StringComparison.Ordinal);
+                body = JsonSerializer.Serialize(new Admin.AdminEnvelope<Admin.ClusterStatus>(Admin.AdminProtocol.Version, Now, status), json);
+            }
+            var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) };
             response.Headers.Add("X-Cluster-Gateway-Protocol", Admin.AdminProtocol.Version.ToString());
             return Task.FromResult(response);
         }

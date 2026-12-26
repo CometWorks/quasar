@@ -5,6 +5,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.DependencyInjection;
+using Quasar.Services.Discord;
 using Quasar.Services.Restart;
 using Quasar.Services.Plugins;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -2519,6 +2520,80 @@ public sealed class ClusterDeploymentTests : IDisposable
         Assert.Contains(nameof(NodeFailureCauseIsTheOutermostAndInnermostException), summary);
         Assert.Equal("System.Exception: plain", Quasar.Diagnostics.DiagnosticCollector.Summarize("System.Exception: plain"));
         Assert.EndsWith("…", Quasar.Diagnostics.DiagnosticCollector.Summarize(new string('x', 900)));
+    }
+
+    [Fact]
+    public async Task AStoppedClusterThatIsTurnedOnIsStartingUntilItServes()
+    {
+        using var catalog = Catalog();
+        using var handler = new Handler(credential);
+        using var hostHttp = new HandlerHttp(handler);
+        using var host = hostHttp.CreateClient();
+        using var gatewayHandler = new GatewayHandler { Ready = true };
+        using var gatewayHttp = new HandlerHttp(gatewayHandler);
+        using var gateway = gatewayHttp.CreateClient();
+        await new ClusterDeploymentService(catalog, new(host), new(Path.Combine(root, "start-operations")))
+            .ActivateAsync("demo", Request(), "initial", "test", default);
+        var bridge = new DiscordClusterBridge(catalog, new(gateway), null!,
+            new AgentRegistry(null!, null!, null!, null!), null!, NullLogger<DiscordClusterBridge>.Instance);
+        var options = new DiscordOptions { Servers = [new()
+        {
+            UniqueName = "demo", IsCluster = true, EnablePlayerNotifications = false, EnableServerNotifications = false, EnableChatRelay = false,
+        }] };
+        string Transition() => bridge.Observe("demo")!.Transition.ToString();
+
+        await bridge.PollAsync(null!, options, default);
+        Assert.Equal("None", Transition());
+        await catalog.SetGoalStateAsync("demo", DedicatedServerGoalState.On);
+        Assert.Equal("Starting", Transition());
+        await bridge.PollAsync(null!, options, default);
+        Assert.Equal(ClusterPhase.Serving, bridge.Observe("demo")!.Status!.Phase);
+        Assert.Equal("None", Transition());
+    }
+
+    [Fact]
+    public async Task ARestartLastsUntilTheClusterServesOrItsGoalChanges()
+    {
+        using var catalog = Catalog();
+        using var handler = new Handler(credential);
+        using var hostHttp = new HandlerHttp(handler);
+        using var host = hostHttp.CreateClient();
+        using var gatewayHandler = new GatewayHandler();
+        using var gatewayHttp = new HandlerHttp(gatewayHandler);
+        using var gateway = gatewayHttp.CreateClient();
+        var operations = new ClusterOperationStore(Path.Combine(root, "restart-operations"));
+        var client = new ClusterHostClient(host);
+        await new ClusterDeploymentService(catalog, client, operations).ActivateAsync("demo", Request(), "initial", "test", default);
+        handler.GatewayStopped = true;
+        var commands = new ClusterCommandService(catalog, operations, new(gateway), client);
+        bool Restarting() => commands.IsRestarting(catalog.GetCluster("demo")!);
+        async Task RestartAsync(string key)
+        {
+            var start = await commands.StartAfterStopAsync("demo", key, "test");
+            Assert.Null(start.Error);
+        }
+
+        Assert.False(Restarting());
+        await RestartAsync("first");
+        Assert.Equal(DedicatedServerGoalState.On, catalog.GetCluster("demo")!.GoalState);
+        Assert.True(Restarting());
+        commands.CompleteRestart("another");
+        Assert.True(Restarting());
+        commands.CompleteRestart("demo");
+        Assert.False(Restarting());
+
+        // Another caller that waited for the same stop gives up without ending the restart.
+        await catalog.SetGoalStateAsync("demo", DedicatedServerGoalState.Off);
+        using var cancel = new CancellationTokenSource();
+        var first = commands.StartAfterStopAsync("demo", "second", "test", cancel.Token);
+        var other = commands.StartAfterStopAsync("demo", "third", "test", CancellationToken.None);
+        Assert.True(Restarting());
+        await cancel.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first.WaitAsync(TimeSpan.FromSeconds(30), TimeProvider.System, CancellationToken.None));
+        Assert.True(Restarting());
+        await catalog.SetGoalStateAsync("demo", DedicatedServerGoalState.On, CancellationToken.None);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => other.WaitAsync(TimeSpan.FromSeconds(30), TimeProvider.System, CancellationToken.None));
+        Assert.False(Restarting());
     }
 
     [Fact]

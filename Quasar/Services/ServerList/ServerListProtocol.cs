@@ -53,18 +53,7 @@ public static class ServerListProtocol
         DateTimeOffset now)
     {
         if (!IsFresh(status.ObservedAt, now)) return UnknownCluster(entry);
-        // Admission belongs to the deployed Gateway, not a node's session or a staged profile.
-        int? maxPlayers = null;
-        if (cluster.ActiveDeployment is { } active
-            && (status.DeploymentRevision is null || status.DeploymentRevision == active.Revision))
-        {
-            using var specification = ClusterOverview.Specification(cluster);
-            if (specification?.RootElement is { ValueKind: JsonValueKind.Object } root
-                && root.TryGetProperty("memberLimit", out var limit)
-                && limit.ValueKind == JsonValueKind.Number
-                && limit.TryGetInt32(out var value) && value >= 2)
-                maxPlayers = value;
-        }
+        var maxPlayers = MemberLimit(cluster, status);
 
         var observedAt = status.ObservedAt;
         var speeds = new List<float>();
@@ -91,6 +80,21 @@ public static class ServerListProtocol
             new("CometWorks", nodes.Count(n => n.Online == true), nodes.Length, nodes,
                 status.Phase.ToString(), status.Health.ToString(), NonNegative(status.Counts.Partitions),
                 NonNegative(status.Counts.Handovers)));
+    }
+
+    /// <summary>The cluster's player limit, or null when the running deployment's is not known.</summary>
+    internal static int? MemberLimit(ClusterDefinition cluster, Admin.ClusterStatus status)
+    {
+        // Admission belongs to the deployed Gateway, not a node's session or a staged profile.
+        if (cluster.ActiveDeployment is not { } active
+            || status.DeploymentRevision is not null && status.DeploymentRevision != active.Revision)
+            return null;
+        using var specification = ClusterOverview.Specification(cluster);
+        return specification?.RootElement is { ValueKind: JsonValueKind.Object } root
+            && root.TryGetProperty("memberLimit", out var limit)
+            && limit.ValueKind == JsonValueKind.Number
+            && limit.TryGetInt32(out var value) && value >= 2
+                ? value : null;
     }
 
     internal static bool IsFresh(DateTimeOffset observed, DateTimeOffset now) => observed <= now

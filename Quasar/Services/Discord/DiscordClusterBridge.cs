@@ -7,13 +7,25 @@ using Admin = CometWorks.ClusterGateway.AdminContract.V1;
 
 namespace Quasar.Services.Discord;
 
+internal enum DiscordClusterTransition { None, Starting, Restarting }
+
+/// <param name="Status">Null when the Gateway has not answered lately.</param>
+/// <param name="Clients">Empty unless a setting needs their names.</param>
+/// <param name="Transition">What Quasar is doing with a cluster that does not serve.</param>
+internal sealed record DiscordClusterObservation(ClusterDefinition Cluster, Admin.ClusterStatus? Status,
+    Admin.ClientSummary[] Clients, DiscordClusterTransition Transition);
+
 /// <summary>Discord's cluster boundary: Registry identity, Gateway lifecycle and fenced SDK chat via Agent.</summary>
 public sealed class DiscordClusterBridge(
     ClusterCatalog catalog, ClusterGatewayClient gateway, ClusterCommandService commands,
     AgentRegistry registry, DiscordChatRelayService chat,
-    ILogger<DiscordClusterBridge> logger, Restart.ClusterRestartUpdates? restartUpdates = null)
+    ILogger<DiscordClusterBridge> logger, Restart.ClusterRestartUpdates? restartUpdates = null,
+    Restart.RestartScheduleStore? schedules = null)
 {
     private readonly ConcurrentDictionary<string, Observation> _observations = new(StringComparer.OrdinalIgnoreCase);
+    // For the status embeds, which go on when only the client list or the chat fails.
+    private readonly ConcurrentDictionary<string, Observation> _embedObservations = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _lastStopped = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, ChatCursor> _chatCursors = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, DateTimeOffset> _errors = new(StringComparer.OrdinalIgnoreCase);
     private DateTimeOffset _started = DateTimeOffset.UtcNow;
@@ -38,9 +50,48 @@ public sealed class DiscordClusterBridge(
         }
     }
 
+    // Clusters are polled one after another, so one that does not answer holds up the others for its whole timeout.
+    private static readonly TimeSpan EmbedStatusLimit = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan StartLimit = TimeSpan.FromMinutes(15);
+
+    /// <summary>A cluster for its status embed. Null once the cluster is gone.</summary>
+    internal DiscordClusterObservation? Observe(string uniqueName)
+    {
+        if (catalog.GetCluster(uniqueName) is not { } cluster) return null;
+        var now = DateTimeOffset.UtcNow;
+        var transition = TransitionOf(cluster, now);
+        var observation = _embedObservations.GetValueOrDefault(uniqueName);
+        return observation is not null && now - observation.At <= EmbedStatusLimit
+            ? new(cluster, observation.Status, observation.Clients, transition) : new(cluster, null, [], transition);
+    }
+
+    private DiscordClusterTransition TransitionOf(ClusterDefinition cluster, DateTimeOffset now)
+    {
+        if (commands?.IsRestarting(cluster) == true
+            || IsRestarting(cluster, schedules?.Get(RestartTargetKind.Cluster, cluster.UniqueName)?.Run, now))
+            return DiscordClusterTransition.Restarting;
+        return cluster.GoalState == DedicatedServerGoalState.On && _lastStopped.TryGetValue(cluster.UniqueName, out var stopped)
+            && now - stopped < StartLimit ? DiscordClusterTransition.Starting : DiscordClusterTransition.None;
+    }
+
+    /// <summary>Whether Quasar stopped the cluster to start it again: a scheduled restart past its countdown, or an
+    /// update of a cluster that was on. One that got stuck needs an admin, so it promises players nothing: an update past
+    /// the longest phase there is, or a scheduled restart that long after the time it promised.</summary>
+    internal static bool IsRestarting(ClusterDefinition cluster, RestartRun? run, DateTimeOffset now)
+    {
+        var scheduled = run is { Phase: not RestartRunPhase.Countdown };
+        return cluster.Update is { Phase: not ClusterUpdatePhase.Complete } update
+            ? (scheduled || update.GoalBefore == DedicatedServerGoalState.On)
+                && now - (update.PhaseStartedAt ?? update.StartedAt) <= ClusterUpdateService.RevertingTimeout
+            // The start turns the cluster on first, so one that is off by then was stopped by someone.
+            : scheduled && !(run!.Phase == RestartRunPhase.Starting && cluster.GoalState == DedicatedServerGoalState.Off)
+                && now - run.BackAtUtc <= ClusterUpdateService.RevertingTimeout;
+    }
+
     public void Reset()
     {
         _observations.Clear();
+        _embedObservations.Clear();
         _chatCursors.Clear();
         _errors.Clear();
         _started = DateTimeOffset.UtcNow;
@@ -71,11 +122,14 @@ public sealed class DiscordClusterBridge(
                 EnableChatRelay = false, EnablePlayerNotifications = false, EnableServerNotifications = false }));
         foreach (var settings in targets.DistinctBy(s => s.TargetKey, StringComparer.OrdinalIgnoreCase))
         {
+            Observation? forEmbed = null;
             try
             {
                 var cluster = RequireCluster(settings);
                 if (cluster.GoalState == DedicatedServerGoalState.Off && cluster.IsProvenStopped())
                 {
+                    _lastStopped[settings.UniqueName] = DateTimeOffset.UtcNow;
+                    _embedObservations.TryRemove(settings.UniqueName, out _);
                     if (_observations.TryRemove(settings.UniqueName, out var stopped) && stopped.Status.Phase != Admin.ClusterPhase.Down
                         && settings.EnableServerNotifications)
                         Queue(discord, settings.StatusChannelId ?? settings.ChatRelayChannelId,
@@ -83,11 +137,16 @@ public sealed class DiscordClusterBridge(
                     continue;
                 }
                 var status = (await gateway.GetStatusAsync(cluster, token)).Data;
-                var clients = settings.EnablePlayerNotifications || settings.EnableChatRelay
-                    ? (await gateway.GetClientsAsync(cluster, token)).Data : Array.Empty<Admin.ClientSummary>();
+                forEmbed = new(DateTimeOffset.UtcNow, status, []);
+                if (status.Phase is Admin.ClusterPhase.Serving or Admin.ClusterPhase.Degraded)
+                {
+                    commands?.CompleteRestart(settings.UniqueName);
+                    _lastStopped.TryRemove(settings.UniqueName, out _);
+                }
+                var clients = await GetClientsAsync(cluster, settings, token);
                 _observations.TryGetValue(settings.UniqueName, out var previous);
                 var current = new Observation(DateTimeOffset.UtcNow, status, clients);
-                _observations[settings.UniqueName] = current;
+                _observations[settings.UniqueName] = _embedObservations[settings.UniqueName] = forEmbed = current;
                 if (previous != null)
                     foreach (var text in StatusMessages(settings, NameOf(cluster), previous.Status, previous.Clients, previous.At,
                         status, clients, current.At))
@@ -118,13 +177,37 @@ public sealed class DiscordClusterBridge(
             catch (Exception error)
             {
                 _observations.TryRemove(settings.UniqueName, out _);
-                if (!_errors.TryGetValue(settings.UniqueName, out var last) || DateTimeOffset.UtcNow - last > TimeSpan.FromMinutes(1))
-                {
-                    _errors[settings.UniqueName] = DateTimeOffset.UtcNow;
-                    logger.LogWarning(error, "Discord cluster observation failed for {Cluster}", settings.UniqueName);
-                }
+                if (forEmbed is null) _embedObservations.TryRemove(settings.UniqueName, out _);
+                else _embedObservations[settings.UniqueName] = forEmbed;
+                LogFailure(settings.UniqueName, error);
             }
         }
+    }
+
+    /// <summary>The clients, or none when no Discord feature of the cluster needs them.</summary>
+    private async Task<Admin.ClientSummary[]> GetClientsAsync(ClusterDefinition cluster, DiscordServerOptions settings,
+        CancellationToken token)
+    {
+        if (settings.EnablePlayerNotifications || settings.EnableChatRelay)
+            return (await gateway.GetClientsAsync(cluster, token)).Data;
+        if (settings.StatusEmbed is not { ChannelId: not null, ShowPlayerNames: true }) return [];
+        // Only the status embed names them, so a failure leaves out the names and nothing else.
+        try
+        {
+            return (await gateway.GetClientsAsync(cluster, token)).Data;
+        }
+        catch (Exception error) when (!token.IsCancellationRequested)
+        {
+            LogFailure(cluster.UniqueName, error);
+            return [];
+        }
+    }
+
+    private void LogFailure(string uniqueName, Exception error)
+    {
+        if (_errors.TryGetValue(uniqueName, out var last) && DateTimeOffset.UtcNow - last <= TimeSpan.FromMinutes(1)) return;
+        _errors[uniqueName] = DateTimeOffset.UtcNow;
+        logger.LogWarning(error, "Discord cluster observation failed for {Cluster}", uniqueName);
     }
 
     public async Task SendCommandAsync(DiscordServerOptions settings, ServerCommandType type, string text = "",

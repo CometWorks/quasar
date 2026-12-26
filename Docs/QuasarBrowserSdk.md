@@ -242,6 +242,65 @@ messages. Mentions are never resolved, so a model-written `@everyone` or role
 mention pings nobody. It returns false when the bot isn't connected, the text
 is empty, or the channel isn't in the guild.
 
+`PostMessageAsync` posts one `MessageBuilder` message, such as an embed, and returns
+its ID. `EditMessageAsync` and `DeleteMessageAsync` change that message later. Use them
+for a message that stays current, such as a leaderboard:
+
+```csharp
+using Quasar.Plugin.Abstractions.Discord;
+using SimpleDiscordNet;
+
+var message = new MessageBuilder().WithEmbed(new EmbedBuilder()
+    .WithTitle("Leaderboard")
+    .WithDescription(text)
+    .WithTimestamp(DateTimeOffset.UtcNow));
+
+var result = savedId is null
+    ? QuasarDiscordMessageResult.Gone
+    : await discord.EditMessageAsync(channelId, savedId, message, token);
+if (result == QuasarDiscordMessageResult.Gone)
+{
+    var deleted = savedId is null
+        ? QuasarDiscordMessageResult.Gone
+        : await discord.DeleteMessageAsync(channelId, savedId, token);
+    if (deleted != QuasarDiscordMessageResult.Unavailable
+        && await discord.PostMessageAsync(channelId, message, token) is { } newId)
+        await SaveIdAsync(newId);
+}
+```
+
+- Save the ID on disk, so your plugin edits the same message after a Quasar restart.
+- `Gone` means the bot can't change that message: someone deleted it, another bot posted
+  it, or the bot lost its access to the channel. The CometWorks bot can also answer `Gone`
+  for a message of its own. The message may still be there, so delete the old one first,
+  as above, then post a new one. If the deletion returns `Unavailable` or posting returns
+  null, keep the old ID and try again later.
+- `Unavailable` means nothing is known to have changed: the bot isn't connected, an ID
+  isn't valid, the channel isn't in the guild, or Discord didn't answer or refused the
+  request for another reason than those of `Gone`. Keep the ID and try again later. Posting
+  a new message here leaves two.
+- A failed post returns null. If Discord did not answer, the message may have been posted
+  all the same, and posting again leaves two.
+- An edit replaces the text, embeds and components your builder has. A part it doesn't have
+  stays as it was, so give every edit the same parts. To drop an embed or buttons, delete
+  the message and post a new one. Empty text removes the text. Files you add replace the
+  old files. Polls and replies can't be changed.
+- A message Discord finds invalid, such as one that is too long, gives `Unavailable` every
+  time. Quasar's log says why.
+- `DeleteMessageAsync` deletes any message the bot may delete, including other people's
+  where it can manage messages. Pass only IDs that `PostMessageAsync` returned.
+- Don't use `WithForumPost`. It isn't supported, and Quasar can't check for it.
+- Use a regular channel instead of a thread for a message that stays current.
+- Mentions are never resolved: the calls turn them off on your builder. Escape game and player text
+  yourself, because Discord still applies markdown and links.
+- A builder with parts that can't go in one message, such as an embed and a layout, throws
+  `InvalidOperationException`.
+- If you cancel the token during a post, the message can appear without its ID reaching
+  you. Pass a token that lasts until the call returns.
+- Edit no more often than you need. Your calls count toward the
+  [limits](Configuration.md#discord-message-limits) of the bot Quasar uses for its own
+  messages.
+
 ### Player operations
 
 Core registers two player agent operations under `quasar.core`, with the

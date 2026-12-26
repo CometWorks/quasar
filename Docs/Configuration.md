@@ -853,6 +853,67 @@ server's stable unique name in the `server` option. Enabled UI plugins can
 contribute [Discord commands and interactions](QuasarPluginSystem.md#discord-commands-and-interactions)
 through the same bot.
 
+## Discord status embed
+
+Quasar can keep one message per standalone server or cluster that shows its current
+status, and edit that message in place instead of posting new ones. Set **Status embed
+channel ID** under **Status embed** in the server's Discord settings to turn it on.
+
+The card shows, from top to bottom: the name, the state (online, starting, restarting,
+stopping, offline, crashed, down or unknown, and "online, degraded" for a cluster) with
+uptime and health, the player count with the names below it, sim speed, the connection
+address, and the server load in small text. The color on the card's edge follows the state,
+and is orange for an online server in poor health while health is shown. Each live reading
+has its own checkbox and shows only while the server is online. Player names, CPU, memory,
+PCU, grids and entities are off by default.
+
+The settings are in `statusEmbed` of the server's entry in `discord.json`:
+
+```json
+"statusEmbed": {
+  "channelId": 123456789012345678,
+  "refreshSeconds": 60,
+  "address": "play.example.org:27016",
+  "showPlayerCount": true,
+  "showPlayerNames": false,
+  "showSimSpeed": true,
+  "showUptime": true,
+  "showHealth": true,
+  "showCpu": false,
+  "showMemory": false,
+  "showPcu": false,
+  "showGrids": false,
+  "showEntities": false
+}
+```
+
+- `refreshSeconds` can be 15 to 3600.
+- An empty `address` uses the address of the server's enabled entry under **Listings**,
+  when listings are on. Without either, the card has no address.
+- Clusters show no uptime, PCU, grids or entities.
+- Quasar saves the message IDs in `discord-status-messages.json` in its data directory,
+  so it edits the same messages after a restart. Config backups leave this file out.
+- While Quasar can't open that file, it posts and edits nothing, tries again every 15 seconds and shows the
+  problem on the Discord page. If the file's contents are damaged, it posts new messages. Delete the old ones
+  by hand.
+- A message that someone deletes is posted again on the next refresh. After three reposts
+  without a successful edit in between, Quasar stops and shows a problem.
+- Clearing the channel deletes the message, and so does deleting the server or cluster.
+  Changing the channel moves the message once Quasar finds the new channel.
+- A server's card leaves out health when health monitoring is off for that server.
+- If you stop a server while it restarts and start it again, the card shows that start
+  as the restart for up to an hour after the restart was requested.
+- While Quasar or the bot is stopped, the message stays as it was. **Updated** at the
+  bottom shows how old it is.
+- If Discord does not confirm a new message, for example because its answer comes too late,
+  Quasar posts it again on the next refresh. Each such post can leave an extra copy in the
+  channel, which you delete by hand. After three in a row, Quasar shows a problem and tries
+  once an hour.
+- When Quasar can't update the message, the reason shows under **Discord → Bot settings**.
+  If Discord does not let the bot delete an old message, Quasar logs its ID and channel so
+  you can delete it by hand.
+- Use a regular channel instead of a thread.
+
 ## Discord clusters and multiple Hosts
 
 The Discord page lists each cluster once, alongside standalone servers. Configure

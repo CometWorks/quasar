@@ -183,6 +183,8 @@ public sealed class DiscordServerOptions
 
     public bool RelayNonCommandMessages { get; set; }
 
+    public DiscordStatusEmbedOptions StatusEmbed { get; set; } = new();
+
     [JsonIgnore]
     public bool HasCommandBinding => CommandChannelId.HasValue && !string.IsNullOrWhiteSpace(CommandPrefix);
 
@@ -222,6 +224,7 @@ public sealed class DiscordServerOptions
             SimSpeedSustainedCooldownSeconds = SimSpeedSustainedCooldownSeconds,
             DeathMessageEmotes = DeathMessageEmotes,
             RelayNonCommandMessages = RelayNonCommandMessages,
+            StatusEmbed = DiscordStatusEmbedOptions.Normalize(StatusEmbed),
         };
     }
 
@@ -271,6 +274,7 @@ public sealed class DiscordServerOptions
                 ? "💀,⚔️,🔥,💥,☠️"
                 : options.DeathMessageEmotes.Trim(),
             RelayNonCommandMessages = options.RelayNonCommandMessages,
+            StatusEmbed = DiscordStatusEmbedOptions.Normalize(options.StatusEmbed),
         };
     }
 
@@ -293,6 +297,62 @@ public sealed class DiscordServerOptions
             value = fallback;
 
         return Math.Clamp(value, minimum, maximum);
+    }
+}
+
+/// <summary>One message per server or cluster that Quasar keeps editing with its current status.</summary>
+public sealed class DiscordStatusEmbedOptions
+{
+    public const int DefaultRefreshSeconds = 60;
+    public const int MinRefreshSeconds = 15;
+    public const int MaxRefreshSeconds = 3600;
+    public const int MaxAddressLength = 200;
+
+    /// <summary>Where the message is kept. Without a channel there is no embed.</summary>
+    public ulong? ChannelId { get; set; }
+
+    public int RefreshSeconds { get; set; } = DefaultRefreshSeconds;
+
+    /// <summary>The address players connect to. Empty uses the server's published listing, if it has one.</summary>
+    public string Address { get; set; } = string.Empty;
+
+    public bool ShowPlayerCount { get; set; } = true;
+
+    public bool ShowPlayerNames { get; set; }
+
+    public bool ShowSimSpeed { get; set; } = true;
+
+    public bool ShowUptime { get; set; } = true;
+
+    public bool ShowHealth { get; set; } = true;
+
+    public bool ShowCpu { get; set; }
+
+    public bool ShowMemory { get; set; }
+
+    public bool ShowPcu { get; set; }
+
+    public bool ShowGrids { get; set; }
+
+    public bool ShowEntities { get; set; }
+
+    public static DiscordStatusEmbedOptions Normalize(DiscordStatusEmbedOptions? value)
+    {
+        value ??= new();
+        // The embed shows the address as code, which backticks could end.
+        var address = new string((value.Address ?? string.Empty).Where(c => !char.IsControl(c) && c != '`').ToArray()).Trim();
+        if (address.Length > MaxAddressLength)
+            address = address[..(char.IsHighSurrogate(address[MaxAddressLength - 1]) ? MaxAddressLength - 1 : MaxAddressLength)];
+        return new()
+        {
+            ChannelId = value.ChannelId is > 0 ? value.ChannelId : null,
+            RefreshSeconds = value.RefreshSeconds <= 0 ? DefaultRefreshSeconds
+                : Math.Clamp(value.RefreshSeconds, MinRefreshSeconds, MaxRefreshSeconds),
+            Address = address,
+            ShowPlayerCount = value.ShowPlayerCount, ShowPlayerNames = value.ShowPlayerNames, ShowSimSpeed = value.ShowSimSpeed,
+            ShowUptime = value.ShowUptime, ShowHealth = value.ShowHealth, ShowCpu = value.ShowCpu, ShowMemory = value.ShowMemory,
+            ShowPcu = value.ShowPcu, ShowGrids = value.ShowGrids, ShowEntities = value.ShowEntities,
+        };
     }
 }
 

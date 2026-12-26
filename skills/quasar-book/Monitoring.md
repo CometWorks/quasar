@@ -398,6 +398,7 @@ Expand a server or cluster under **Per-server bindings**, fill in channel IDs (r
 | **Death messages channel ID** | empty | Player death messages |
 | **SimSpeed alert channel ID** | empty | SimSpeed alerts. Uses the analytics channel when empty. |
 | **Status channel ID** | empty | Player join/leave and server lifecycle messages. Uses the chat relay channel when empty. |
+| **Status embed channel ID** | empty | One message that Quasar keeps editing with the current status. See [Status embed](#status-embed). |
 | **Enable player connection notifications** | on | "**Name** connected to the server!" and disconnected messages |
 | **Enable server lifecycle notifications** | on | "Server is going to Restart!", "Server Started!", "Server Closed!" |
 | **Enable chat relay** | on | |
@@ -406,6 +407,29 @@ Expand a server or cluster under **Per-server bindings**, fill in channel IDs (r
 
 A feature only runs when its channel ID is set. **Death message templates** at the bottom of the page edits the death message texts, stored in `<data dir>/death-messages.json`.
 
+### Status embed
+
+The status embed is one message per server or cluster that always shows its current state. Quasar edits it in place, so the channel does not fill up. Set **Status embed channel ID** to turn it on.
+
+| Field | Default | Purpose |
+| --- | --- | --- |
+| **Status embed channel ID** | empty | Where the message is kept. Clearing it deletes the message. Changing it moves the message once Quasar finds the new channel. |
+| **Refresh interval (seconds)** | 60 | How often Quasar edits the message, from 15 to 3600 seconds |
+| **Connection address** | empty | The address players join. When empty, Quasar uses the server's enabled entry under **Listings**, if there is one and listings are on. |
+| **Player count**, **Sim speed**, **Uptime**, **Health** | on | Shown while the server is online |
+| **Player names**, **CPU**, **Memory**, **PCU**, **Grids**, **Entities** | off | Shown while the server is online. Everyone who can read the channel sees the player names. |
+
+The color on the card's edge follows the state: green online, orange for a degraded cluster or for poor health while **Health** is on, yellow starting or stopping, blue restarting, red crashed or down, grey offline or unknown. **Down** means Quasar could not start the server or reached its restart limit.
+
+- Clusters show no uptime, PCU, grids or entities.
+- If someone deletes the message, Quasar posts a new one on the next refresh. After three reposts without a successful edit in between, it stops and shows a problem.
+- A server's card leaves out health when health monitoring is off for that server.
+- The message stays when Quasar or the bot stops. **Updated** at the bottom shows how old it is.
+- Quasar saves the message IDs in `discord-status-messages.json` in the data directory and edits the same messages after a restart.
+- While Quasar can't open that file, it posts and edits nothing, tries again every 15 seconds and shows the problem on the Discord page. If the file's contents are damaged, it posts new messages. Delete the old ones by hand.
+- If Discord does not confirm a new message, for example because its answer comes too late, Quasar posts it again on the next refresh. Each such post can leave an extra copy in the channel. Delete the ones that no longer change. After three in a row, Quasar shows a problem and tries once an hour.
+- If the message does not appear, look for the reason under **Bot settings**. Give the bot View Channel, Send Messages and Embed Links in the channel. Use a regular channel instead of a thread.
+
 ### Text commands
 
 Type the prefix and a command in the command channel, for example `;;status`. The prefix alone shows help.
@@ -413,7 +437,7 @@ Type the prefix and a command in the command channel, for example `;;status`. Th
 | Command | Who can use it | Effect |
 | --- | --- | --- |
 | `help` | anyone in the channel | Lists the commands |
-| `status` | anyone | Status embed: goal, state, agent, health, players, SimSpeed, process CPU, memory, PCU, grids, entities, uptime |
+| `status` | anyone | Replies with the goal, state, agent, health, players, SimSpeed, process CPU, memory, PCU, grids, entities, uptime |
 | `chat <text>` | anyone | Sends the text to game chat |
 | `save` | Discord Administrator | Saves the world |
 | `start`, `stop`, `restart` | Discord Administrator | Same as the UI buttons. `start` and `stop` set the saved goal state, and `start` also retries a Crashed or Faulted server. |
@@ -569,6 +593,9 @@ collisions, limits and the required Magnetar version.
 - `Quasar/Services/Discord/DiscordChatRelayService.cs`
 - `Quasar/Services/Discord/DiscordSimSpeedAlertService.cs`
 - `Quasar/Services/Discord/DiscordStatusRelayService.cs`
+- `Quasar/Services/Discord/DiscordStatusEmbed.cs`
+- `Quasar/Services/Discord/DiscordStatusEmbedService.cs`
+- `Quasar/Services/Discord/DiscordStatusMessageStore.cs`
 - `Quasar/Services/Discord/DiscordLogRelayService.cs`
 - `Quasar/Services/Discord/DiscordAnalyticsExportService.cs`
 - `Quasar/Services/QuasarLoggingConfigurator.cs`

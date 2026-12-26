@@ -26,7 +26,7 @@ internal static class QuasarDiscordDashboardOperations
             var canLink = (await authorization.AuthorizeAsync(caller.User, null, QuasarPolicyNames.CanManageSecurity)).Succeeded
                 && (steamId is null || scope.GetRequiredService<QuasarPlayerLinks>().FindBySteamId(steamId) is null);
             var editor = (await authorization.AuthorizeAsync(caller.User, null, QuasarPolicyNames.CanManageDiscord)).Succeeded;
-            var status = scope.GetRequiredService<DiscordBotService>().GetStatus();
+            var status = scope.GetRequiredService<DiscordBotService>().GetStatus(caller.User.CanQueryCluster);
             var options = scope.GetRequiredService<DiscordOptionsCatalog>().GetOptions();
             options.BotToken = "";
             options.ManagedCredential = "";

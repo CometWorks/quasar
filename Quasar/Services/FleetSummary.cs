@@ -86,7 +86,7 @@ internal sealed record FleetSummary(int ConfiguredServers, int RunningServers, i
         agent is { IsConnected: true } && now - agent.LastSnapshotReceivedUtc < TimeSpan.FromSeconds(15)
             ? agent.Snapshot : null;
 
-    private static IEnumerable<(Admin.NodeStatus Node, AgentSnapshot Snapshot)> ReportingClusterNodes(
+    internal static IEnumerable<(Admin.NodeStatus Node, AgentSnapshot Snapshot)> ReportingClusterNodes(
         Admin.ClusterStatus status, IReadOnlyList<AgentRuntimeState> agents, DateTimeOffset now)
     {
         foreach (var node in status.Nodes.Where(n => n.LeaseFresh && n.State != Admin.NodeState.Dead)
