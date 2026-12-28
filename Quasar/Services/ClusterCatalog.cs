@@ -319,10 +319,29 @@ public sealed class ClusterCatalog : IDisposable
     /// still names the old bundle, and one a Gateway swap moved names the roll's candidate; a new generation on the
     /// candidate installed it as the deployment while the Hosts still launch every node from the active bundle, and
     /// every node was refused. A roll that was not confirmed ends with its generation: the new one runs the active
-    /// deployment, on every node and the Gateway.</summary>
+    /// deployment, on every node and the Gateway. A confirmed roll leaves the relays on the old bundle too (SE-3036).</summary>
     internal static void StartNewGeneration(ClusterDefinition cluster, Guid? generation, bool recover, bool recoveryUpdate)
     {
         Quasar.Host.Contract.V1.GatewaySpec gateway = cluster.Gateway!;
+        if (cluster.ActiveDeployment is { } deployed
+            && deployed.Hosts.Any(host => host.Deployment.Relay is { } relay && relay.ConfigRevision != deployed.Revision))
+            cluster.ActiveDeployment = deployed with
+            {
+                Hosts = [.. deployed.Hosts.Select(host => host.Deployment is { Relay: { } relay, Attachment.BundleManifestPath: { } bundle }
+                    ? host with
+                    {
+                        Deployment = host.Deployment with
+                        {
+                            Relay = relay with
+                            {
+                                BundleManifestPath = bundle,
+                                BundleManifestSha256 = host.Deployment.BundleManifestSha256,
+                                ConfigRevision = deployed.Revision,
+                            },
+                        },
+                    }
+                    : host)],
+            };
         if (cluster.ActiveDeployment is { } active && gateway.ConfigRevision != active.Revision
             && active.Hosts.SingleOrDefault(host => host.Deployment.Gateway is not null)?.Deployment is
                 { Attachment.BundleManifestPath: { } path } deployment)

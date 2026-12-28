@@ -28,4 +28,16 @@ public sealed class HostConfirmedGatewayTests
         Assert.False(HostApp.HostCommandServer.ManagedGatewaySpec(Promoted, running, Spec('a') with { StartGeneration = null }));
         Assert.False(HostApp.HostCommandServer.ManagedGatewaySpec(Promoted, running, Spec('b') with { StartGeneration = Guid.Empty }));
     }
+
+    // SE-3036: the relay too, but no swap ever puts it on a candidate.
+    [Fact]
+    public void TheLiveRelaysOwnBundleStaysAdmissible()
+    {
+        GatewaySpec running = Spec('a') with { Goal = GatewayGoal.On, StopFence = null };
+        Assert.True(HostApp.HostCommandServer.ManagedRelaySpec(Promoted, running, Spec('a')));
+        Assert.True(HostApp.HostCommandServer.ManagedRelaySpec(Promoted, running, Spec('b')));
+        Assert.False(HostApp.HostCommandServer.ManagedRelaySpec(Promoted with { CandidateBundleManifestSha256 = new string('c', 64) },
+            running, Spec('c')));
+        Assert.False(HostApp.HostCommandServer.ManagedRelaySpec(Promoted, running, Spec('b') with { StartGeneration = null }));
+    }
 }

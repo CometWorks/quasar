@@ -41,6 +41,16 @@ internal static class RollCandidates
 
         if (candidate.ClusterId != active.ClusterId || candidate.HostId != active.HostId)
             refusals.Add("the candidate belongs to another cluster or Host");
+        if (
+            !(active.RequiredHosts ?? [])
+                .Order(StringComparer.Ordinal)
+                .SequenceEqual((candidate.RequiredHosts ?? []).Order(StringComparer.Ordinal))
+        )
+            refusals.Add("the required Host inventory differs");
+        if (!SameService(active.Relay, candidate.Relay))
+            refusals.Add("the relay launch settings differ");
+        if (!SameService(active.Storage, candidate.Storage))
+            refusals.Add("the storage service launch settings differ");
         if (candidate.RuntimeRoot != active.RuntimeRoot)
             refusals.Add("the runtime root differs");
         try
@@ -248,6 +258,18 @@ internal static class RollCandidates
                 before(active.Environment.GetValueOrDefault(key)) != after(candidate.Environment.GetValueOrDefault(key)));
         return key is null ? null : "environment " + key;
     }
+
+    // A roll leaves both of these processes running on their old bundle and launch settings until the next start
+    // (SE-3036); a new build of them alone is fine then, as the Gateway swap checks their protocol version.
+    private static bool SameService(GatewaySpawnSpec? a, GatewaySpawnSpec? b) =>
+        a is null || b is null
+            ? a == b
+            : a.Executable == b.Executable
+                && a.WorkingDirectory == b.WorkingDirectory
+                && a.Arguments.SequenceEqual(b.Arguments)
+                && (a.ReservedPorts ?? []).SequenceEqual(b.ReservedPorts ?? [])
+                && SameMap(a.Environment, b.Environment)
+                && SameMap(a.SecretEnvironment, b.SecretEnvironment);
 
     private static bool SameMap(Dictionary<string, string>? a, Dictionary<string, string>? b) =>
         (a ?? []).Count == (b ?? []).Count

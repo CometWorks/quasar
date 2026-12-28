@@ -122,7 +122,9 @@ public sealed record HostAttachmentStatus(
     string GatewayUrl,
     bool ActualizationConfigured,
     string? BundleManifestSha256,
-    string? RunRoot);
+    string? RunRoot,
+    string? CandidateBundleManifestSha256 = null
+);
 
 public sealed record HostAttachmentSpec(
     string ClusterId,
