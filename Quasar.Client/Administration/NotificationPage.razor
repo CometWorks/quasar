@@ -59,7 +59,7 @@
                         @if (_canManage) { <label class="quasar-check"><input type="checkbox" @bind="_preferences.UiPluginUpdates" />Quasar UI plugin updates</label> }
                         <label class="quasar-check"><input type="checkbox" @bind="_preferences.Crashes" />Instance crashes and failures (including automatic crash recovery)</label>
                         <label class="quasar-check"><input type="checkbox" @bind="_preferences.HealthRestarts" />Restarts caused by health checks or agent attach failures</label>
-                        <label class="quasar-check"><input type="checkbox" @bind="_preferences.NeedsAttention" />Servers that need an admin: a stop that isn't finishing, or health restarts paused after repeated failures</label>
+                        <label class="quasar-check"><input type="checkbox" @bind="_preferences.NeedsAttention" />Servers and clusters that need an admin: a stop that isn't finishing, health restarts paused after repeated failures, or region alerts of a cluster</label>
                         <div class="quasar-detail-metrics quasar-alert-thresholds">
                             <div class="quasar-detail-metric">
                                 <label class="quasar-check"><input type="checkbox" @bind="_preferences.LowSimSpeed" />Low simulation speed</label>

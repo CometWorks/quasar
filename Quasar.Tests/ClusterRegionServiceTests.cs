@@ -40,6 +40,7 @@ public sealed class ClusterRegionServiceTests : IDisposable
     private string? _regionsJson;
     private Admin.ClusterPhase _phase = Admin.ClusterPhase.Serving;
     private bool _usCut; // the region host does not answer
+    private volatile bool _registryDown;
 
     public ClusterRegionServiceTests()
     {
@@ -281,6 +282,8 @@ public sealed class ClusterRegionServiceTests : IDisposable
     private HttpResponseMessage Registry(HttpRequestMessage request)
     {
         string path = request.RequestUri!.AbsolutePath;
+        if (_registryDown)
+            throw new HttpRequestException("The Gateway does not answer.");
         if (path.EndsWith("/regions") && _regionsJson is not null)
             return Envelope(
                 JsonDocument.Parse(_regionsJson).RootElement,
@@ -571,6 +574,154 @@ public sealed class ClusterRegionServiceTests : IDisposable
         // So does a link without samples: a Gateway that restarted, or a relay that is down.
         Assert.False(await High(null));
         Assert.False(await High(450));
+    }
+
+    /// <summary>SE-3300: with no view open, the monitor alone raises and clears the alert, and an open view adds no
+    /// second one.</summary>
+    [Fact]
+    public async Task TheMonitorRaisesAndClearsTheRttAlertWithNoViewOpen()
+    {
+        var log = new AlertLog();
+        var service = new ClusterRegionService(
+            new ClusterHostClient(new HttpClient(new Handler(Host))),
+            new ClusterGatewayClient(new HttpClient(new Handler(Registry))),
+            log,
+            _directory
+        )
+        {
+            RttAlertAfter = TimeSpan.FromMilliseconds(200),
+        };
+        var cluster = Cluster(DedicatedServerGoalState.On);
+        await service.EnsureRelaysAsync(cluster, true, CancellationToken.None);
+        using var catalog = Catalog(cluster);
+        var notifications = new Quasar.Services.Updates.InstanceNotificationMonitor();
+        var options = new Quasar.Services.Updates.NotificationPreferences { Recoveries = true };
+        var viewer = new System.Security.Claims.ClaimsPrincipal(
+            new System.Security.Claims.ClaimsIdentity(
+                [
+                    new(
+                        System.Security.Claims.ClaimTypes.Role,
+                        Quasar.Services.Auth.QuasarRoles.Admin
+                    ),
+                ],
+                "test"
+            )
+        );
+        string[] Notices(int seconds)
+        {
+            var at = DateTimeOffset.UtcNow.AddSeconds(seconds);
+            notifications.Observe(
+                "Steam",
+                "admin",
+                options,
+                [],
+                [],
+                [cluster],
+                at,
+                service.Incidents()
+            );
+            return notifications
+                .GetNotices("Steam", "admin", viewer, at)
+                .Select(n => n.Title)
+                .ToArray();
+        }
+        async Task Until(Func<bool> done)
+        {
+            for (int i = 0; i < 200 && !done(); i++)
+                await Task.Delay(25);
+            Assert.True(done());
+        }
+        bool High() => service.Incidents().Any(i => i.Alert.Code == "rtt_high");
+
+        _p99 = 110;
+        using var monitor = new ClusterRegionMonitor(
+            catalog,
+            service,
+            NullLogger<ClusterRegionMonitor>.Instance
+        )
+        {
+            Interval = TimeSpan.FromMilliseconds(50),
+        };
+        await monitor.StartAsync(CancellationToken.None);
+        await Task.Delay(400);
+        Assert.Empty(service.Incidents());
+
+        _p99 = 450;
+        await Until(High);
+        Assert.Empty(Notices(0)); // stands for less than the alert duration
+        Assert.Equal("demo: Region alert", Assert.Single(Notices(31)));
+
+        // Another value, an open view and a Gateway that does not answer leave it the same alert.
+        _p99 = 470;
+        await service.GetViewAsync(cluster, CancellationToken.None);
+        await Until(() =>
+            service
+                .Incidents()
+                .Single(i => i.Alert.Code == "rtt_high")
+                .Alert.Message.Contains("470")
+        );
+        _registryDown = true;
+        await Task.Delay(200);
+        Assert.True(High());
+        _registryDown = false;
+        Assert.Single(Notices(32));
+        Assert.Single(log.Lines, l => l.Contains("rtt_high"));
+
+        _p99 = 110;
+        await Until(() => !High());
+        Assert.Equal(["demo: Region alert is over", "demo: Region alert"], Notices(33));
+
+        // Back within the cooldown: logged, but not sent again.
+        _p99 = 450;
+        await Until(High);
+        Assert.Equal(2, Notices(70).Length);
+        Assert.Equal(2, log.Lines.Count(l => l.Contains("rtt_high")));
+        await monitor.StopAsync(CancellationToken.None);
+
+        // A stopped and a deleted cluster have no alerts.
+        await service.ObserveAsync([Cluster(DedicatedServerGoalState.Off)], CancellationToken.None);
+        Assert.Empty(service.Incidents());
+    }
+
+    [Fact]
+    public async Task AGapInTheObservationsRestartsTheRttClock()
+    {
+        var service = new ClusterRegionService(
+            new ClusterHostClient(new HttpClient(new Handler(Host))),
+            new ClusterGatewayClient(new HttpClient(new Handler(Registry))),
+            null,
+            _directory
+        )
+        {
+            RttAlertAfter = TimeSpan.FromMilliseconds(200),
+            RttObservationGap = TimeSpan.FromMilliseconds(100),
+        };
+        var cluster = Cluster(DedicatedServerGoalState.On);
+        _p99 = 450;
+        for (int i = 0; i < 2; i++)
+        {
+            var view = await service.GetViewAsync(cluster, CancellationToken.None);
+            Assert.DoesNotContain(view.Alerts, a => a.Code == "rtt_high");
+            await Task.Delay(300);
+        }
+    }
+
+    private sealed class AlertLog : Microsoft.Extensions.Logging.ILogger<ClusterRegionService>
+    {
+        public System.Collections.Concurrent.ConcurrentQueue<string> Lines { get; } = new();
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel level) => true;
+
+        public void Log<TState>(
+            Microsoft.Extensions.Logging.LogLevel level,
+            Microsoft.Extensions.Logging.EventId id,
+            TState state,
+            Exception? error,
+            Func<TState, Exception?, string> format
+        ) => Lines.Enqueue(format(state, error));
     }
 
     [Fact]

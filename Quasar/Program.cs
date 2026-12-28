@@ -336,6 +336,7 @@ public class Program
             builder.Services.AddHostedService(provider => provider.GetRequiredService<ClusterUpdateService>());
             builder.Services.AddSingleton<ClusterFleetService>();
             builder.Services.AddSingleton<ClusterRegionService>();
+            builder.Services.AddHostedService<ClusterRegionMonitor>();
             builder.Services.AddSingleton<ClusterReconciler>();
             builder.Services.AddHostedService(serviceProvider => serviceProvider.GetRequiredService<ClusterReconciler>());
             builder.Services.AddSingleton<DedicatedServerSupervisor>();

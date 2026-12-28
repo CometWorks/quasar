@@ -20,16 +20,26 @@ public sealed class ClusterRegionService(
 )
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-    private readonly ConcurrentDictionary<string, DateTimeOffset> _rttOver = new(
-        StringComparer.Ordinal
-    );
-    private readonly ConcurrentDictionary<string, string> _raised = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<
+        string,
+        (DateTimeOffset Since, DateTimeOffset Seen)
+    > _rttOver = new(StringComparer.Ordinal);
+
+    /// <summary>The standing alerts of every cluster by cluster, code and subject, whoever evaluated them last: the
+    /// background monitor or an open Regions view.</summary>
+    private readonly Dictionary<
+        (string Cluster, string Code, string Subject),
+        ClusterRegionIncident
+    > _raised = [];
     private readonly object _holdSync = new();
     private string HoldDirectory =>
         Path.Combine(stateDirectory ?? MagnetarPaths.GetQuasarDirectory(), "ClusterRelays");
 
     /// <summary>How long the link RTT p99 must stay above twice the configured RTT before Quasar raises an alert.</summary>
     internal TimeSpan RttAlertAfter { get; init; } = TimeSpan.FromMinutes(5);
+
+    /// <summary>Observations further apart than this restart the <see cref="RttAlertAfter"/> clock.</summary>
+    internal TimeSpan RttObservationGap { get; init; } = TimeSpan.FromMinutes(3);
 
     /// <summary>How long the view waits for a Host's status. A region host behind a cut link does not answer at all, and
     /// the view must still show the Registry's link-loss window while it counts down.</summary>
@@ -356,26 +366,11 @@ public sealed class ClusterRegionService(
         }
         var (report, error) = await reportTask;
         var alerts = plan is null ? [] : Alerts(cluster, plan, relays, report);
-        foreach (var alert in alerts)
-            if (
-                _raised.TryAdd(
-                    cluster.UniqueName + "|" + alert.Code + "|" + alert.Message,
-                    alert.Severity
-                )
-            )
-                logger?.LogWarning(
-                    "Cluster {Cluster} region alert {Code}: {Message}",
-                    cluster.UniqueName,
-                    alert.Code,
-                    alert.Message
-                );
-        foreach (
-            var key in _raised.Keys.Where(k =>
-                k.StartsWith(cluster.UniqueName + "|", StringComparison.Ordinal)
-                && !alerts.Any(a => k == cluster.UniqueName + "|" + a.Code + "|" + a.Message)
-            )
-        )
-            _raised.TryRemove(key, out _);
+        Track(
+            cluster.UniqueName,
+            alerts,
+            plan is not null && report is null && cluster.GoalState == DedicatedServerGoalState.On
+        );
         string[] firewall =
             plan is null || specification is null
                 ? []
@@ -392,6 +387,85 @@ public sealed class ClusterRegionService(
             gatewayHost,
             firewall
         );
+    }
+
+    /// <summary>The standing region alerts of all clusters, for the notifications.</summary>
+    internal ClusterRegionIncident[] Incidents()
+    {
+        lock (_raised)
+            return [.. _raised.Values];
+    }
+
+    /// <summary>Evaluates the region alerts of every cluster, with no view open (SE-3300).</summary>
+    internal async Task ObserveAsync(
+        IReadOnlyCollection<ClusterDefinition> clusters,
+        CancellationToken token
+    )
+    {
+        lock (_raised)
+            foreach (
+                var key in _raised
+                    .Keys.Where(k => clusters.All(c => c.UniqueName != k.Cluster))
+                    .ToArray()
+            )
+                _raised.Remove(key);
+        await Task.WhenAll(
+            clusters.Select(async cluster =>
+            {
+                try
+                {
+                    // A stopped cluster has no region alerts, and its Hosts need not be asked.
+                    if (
+                        cluster.GoalState == DedicatedServerGoalState.On
+                        && Plan(cluster) is not null
+                    )
+                        await GetViewAsync(cluster, token);
+                    else
+                        Track(cluster.UniqueName, [], false);
+                }
+                catch (Exception error) when (!token.IsCancellationRequested)
+                {
+                    logger?.LogDebug(
+                        error,
+                        "Could not evaluate the region alerts of cluster {Cluster}",
+                        cluster.UniqueName
+                    );
+                }
+            })
+        );
+    }
+
+    /// <summary>Logs each alert once when it appears. Without an answer from the Registry nothing changes: the alerts of
+    /// its report are unknown, not over, and a relay is down until the Gateway runs at every start.</summary>
+    private void Track(string cluster, ClusterRegionAlert[] alerts, bool reportMissing)
+    {
+        if (reportMissing)
+            return;
+        lock (_raised)
+        {
+            foreach (var alert in alerts)
+            {
+                var key = (cluster, alert.Code, alert.Subject);
+                bool known = _raised.TryGetValue(key, out var standing);
+                _raised[key] = new(cluster, alert, known ? standing!.Since : DateTimeOffset.UtcNow);
+                if (!known)
+                    logger?.LogWarning(
+                        "Cluster {Cluster} region alert {Code}: {Message}",
+                        cluster,
+                        alert.Code,
+                        alert.Message
+                    );
+            }
+            foreach (
+                var key in _raised
+                    .Keys.Where(k =>
+                        k.Cluster == cluster
+                        && !alerts.Any(a => a.Code == k.Code && a.Subject == k.Subject)
+                    )
+                    .ToArray()
+            )
+                _raised.Remove(key);
+        }
     }
 
     private async Task<(ClusterRegionReport? Report, string? Error)> ReportAsync(
@@ -494,7 +568,8 @@ public sealed class ClusterRegionService(
                     "relay_down",
                     $"The {ClusterRegions.DisplayName(plan, relay.Region)} relay on {relay.HostId} is {relay.Process}"
                         + (relay.Failure is null ? "" : $" ({relay.Failure.TrimEnd('.')})")
-                        + ": players cannot join through it."
+                        + ": players cannot join through it.",
+                    relay.HostId
                 )
             );
         if (report is null)
@@ -509,7 +584,8 @@ public sealed class ClusterRegionService(
                         "link_loss",
                         $"Link {pair} is down. The region host keeps its partitions"
                             + (link.HoldSecondsLeft is { } left ? $" for {left} s more" : "")
-                            + "; balancing is paused and crossing players are frozen."
+                            + "; balancing is paused and crossing players are frozen.",
+                        pair
                     )
                 );
             else if (link.State == "lost")
@@ -517,20 +593,29 @@ public sealed class ClusterRegionService(
                     new(
                         "error",
                         "link_loss_expired",
-                        $"Link {pair} stayed down past the hold window: the main host took the region host's partitions over from their last saves."
+                        $"Link {pair} stayed down past the hold window: the main host took the region host's partitions over from their last saves.",
+                        pair
                     )
                 );
             string key = cluster.UniqueName + "|" + pair;
             int floor = plan.Link?.RttMs ?? 0;
             if (floor > 0 && link.RttP99Ms is { } p99 && p99 > 2 * floor)
             {
-                var since = _rttOver.GetOrAdd(key, now);
+                // A high value before a gap in the observations says nothing about the time between.
+                var since = _rttOver
+                    .AddOrUpdate(
+                        key,
+                        (now, now),
+                        (_, over) => (now - over.Seen > RttObservationGap ? now : over.Since, now)
+                    )
+                    .Since;
                 if (now - since >= RttAlertAfter)
                     alerts.Add(
                         new(
                             "warning",
                             "rtt_high",
-                            $"Link {pair}: RTT p99 {p99:0} ms has been over twice the configured {floor} ms for {(now - since).TotalMinutes:0} minutes."
+                            $"Link {pair}: RTT p99 {p99:0} ms has been over twice the configured {floor} ms for {(now - since).TotalMinutes:0} minutes.",
+                            pair
                         )
                     );
             }
@@ -550,7 +635,8 @@ public sealed class ClusterRegionService(
                     new(
                         "warning",
                         "relay_steam",
-                        $"The {ClusterRegions.DisplayName(plan, region.Name)} relay on {relay.Host} is not logged on to Steam: the region has no server list entry."
+                        $"The {ClusterRegions.DisplayName(plan, region.Name)} relay on {relay.Host} is not logged on to Steam: the region has no server list entry.",
+                        relay.Host
                     )
                 );
             if (relay.Ipc == "held")
@@ -559,7 +645,8 @@ public sealed class ClusterRegionService(
                         "warning",
                         "relay_held",
                         $"The {ClusterRegions.DisplayName(plan, region.Name)} relay on {relay.Host} lost the Registry and holds its players"
-                            + (relay.HoldSecondsLeft is { } left ? $" for {left} s more." : ".")
+                            + (relay.HoldSecondsLeft is { } left ? $" for {left} s more." : "."),
+                        relay.Host
                     )
                 );
             else if (relay.Ipc == "lost" && !(on && held.Contains(relay.Host)))
@@ -567,7 +654,8 @@ public sealed class ClusterRegionService(
                     new(
                         "error",
                         "relay_lost",
-                        $"The {ClusterRegions.DisplayName(plan, region.Name)} relay on {relay.Host} is not connected to the Registry."
+                        $"The {ClusterRegions.DisplayName(plan, region.Name)} relay on {relay.Host} is not connected to the Registry.",
+                        relay.Host
                     )
                 );
         }
@@ -636,4 +724,39 @@ public sealed class ClusterRelayConfirmationException(int clients, string messag
     : InvalidOperationException(message)
 {
     public int Clients { get; } = clients;
+}
+
+/// <summary>A region alert that stands, since when.</summary>
+internal sealed record ClusterRegionIncident(
+    string Cluster,
+    ClusterRegionAlert Alert,
+    DateTimeOffset Since
+);
+
+/// <summary>SE-3300: evaluates the region alerts whether or not someone has the Regions view open.</summary>
+internal sealed class ClusterRegionMonitor(
+    ClusterCatalog catalog,
+    ClusterRegionService regions,
+    ILogger<ClusterRegionMonitor> logger
+) : BackgroundService
+{
+    internal TimeSpan Interval { get; init; } = TimeSpan.FromSeconds(30);
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        try
+        {
+            using var timer = new PeriodicTimer(Interval);
+            do try
+            {
+                await regions.ObserveAsync(catalog.GetClusters(), stoppingToken);
+            }
+            catch (Exception error) when (!stoppingToken.IsCancellationRequested)
+            {
+                logger.LogWarning(error, "Could not evaluate the region alerts.");
+            }
+            while (await timer.WaitForNextTickAsync(stoppingToken));
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
+    }
 }
