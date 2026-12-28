@@ -80,7 +80,14 @@ public sealed record ClusterRelayView(
     bool SteamEntry = true
 );
 
-public sealed record ClusterRegionAlert(string Severity, string Code, string Message);
+/// <summary><paramref name="Subject"/> is the host or link the alert is about: the message's numbers change while the
+/// alert stands, the code and the subject don't.</summary>
+public sealed record ClusterRegionAlert(
+    string Severity,
+    string Code,
+    string Message,
+    [property: System.Text.Json.Serialization.JsonIgnore] string Subject = ""
+);
 
 /// <summary>The Registry's <c>GET /regions</c> answer (MultiRegion.md §13). <paramref name="BalancingPaused"/>: why the
 /// balancer is paused, null while it runs. <paramref name="LinkLoss"/>: the Registry's link-loss window per region host

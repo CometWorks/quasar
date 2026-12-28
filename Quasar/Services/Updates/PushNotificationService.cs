@@ -19,7 +19,7 @@ public sealed class PushNotificationService(
     IDataProtectionProvider protection, QuasarUpdateService updates, ClusterReleaseMonitor releases,
     ClusterCatalog clusters, QuasarRoleMapper roles, ILogger<PushNotificationService> logger,
     ClusterContentMonitor content, AgentRegistry agents, DedicatedServerSupervisor supervisor, QuasarUiPluginHubCatalogService uiPlugins, AnnouncementService announcements, HostedPanelService? hosted = null,
-    IEnumerable<IQuasarNoticeSource>? noticeSources = null, WorkshopDependencyMonitor? workshop = null) : BackgroundService
+    IEnumerable<IQuasarNoticeSource>? noticeSources = null, WorkshopDependencyMonitor? workshop = null, ClusterRegionService? regions = null) : BackgroundService
 {
     internal const int MaxAnnouncementReceiptsPerBrowser = 4096;
     internal const int MaxReceiptKeysPerBrowser = 8192;
@@ -228,9 +228,10 @@ public sealed class PushNotificationService(
             var runtime = supervisor.GetSnapshots();
             var observations = agents.GetAgents();
             var definitions = clusters.GetClusters();
+            var incidents = regions?.Incidents() ?? [];
             var now = DateTimeOffset.UtcNow;
             foreach (var account in settings)
-                changed |= _instances.Observe(account.Provider, account.Subject, account.Options, runtime, observations, definitions, now);
+                changed |= _instances.Observe(account.Provider, account.Subject, account.Options, runtime, observations, definitions, now, incidents);
         }
         if (changed) Changed?.Invoke();
     }

@@ -176,6 +176,8 @@ The home region's relay runs on the Gateway machine, inside the Gateway or, with
 
 **Stop** and **Restart** on a region relay disconnect the players connected through it. When players are connected, Quasar asks for confirmation and names their number; a different number at the time of the action asks again. A stopped relay stays stopped until **Start** or the next cluster stop and start. **Start** and **Restart** need the cluster's goal On and are refused while it stops or a deployment or restore is being activated.
 
+Quasar checks the alerts below every 30 seconds, also with the view closed. Each one is logged once when it appears and sent as a [notification](Monitoring.md#notification-preferences) to accounts with **Servers and clusters that need an admin** on.
+
 Alerts in the view:
 
 | Alert | Meaning |

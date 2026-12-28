@@ -26,7 +26,8 @@ internal sealed class InstanceNotificationMonitor
 
     internal bool Observe(string provider, string subject, NotificationPreferences options,
         IReadOnlyList<DedicatedServerRuntimeSnapshot> servers, IReadOnlyList<AgentRuntimeState> agents,
-        IReadOnlyList<ClusterDefinition> clusters, DateTimeOffset now)
+        IReadOnlyList<ClusterDefinition> clusters, DateTimeOffset now,
+        IReadOnlyList<ClusterRegionIncident>? regionAlerts = null)
     {
         lock (_sync)
         {
@@ -130,8 +131,33 @@ internal sealed class InstanceNotificationMonitor
                     Add(rule, name, title, body + $" Sustained for at least {options.SustainedSeconds} seconds.", url, cluster);
                 }
             }
+
+            // SE-3300: a cluster's standing region alerts, with the same duration, cooldown and recovery as the metrics.
+            foreach (var incident in options.NeedsAttention ? regionAlerts ?? [] : [])
+            {
+                var key = $"region:{incident.Cluster}:{incident.Alert.Code}:{incident.Alert.Subject}";
+                seenRules.Add(key);
+                if (!account.Rules.TryGetValue(key, out var state)) account.Rules[key] = state = new();
+                state.Region = incident;
+                if (state.Notified || now - incident.Since < TimeSpan.FromSeconds(options.SustainedSeconds)
+                    || now - state.LastAlert < TimeSpan.FromSeconds(options.CooldownSeconds)) continue;
+                state.LastAlert = now;
+                state.Notified = true;
+                Add("region-alert", incident.Cluster, "Region alert", incident.Alert.Message, RegionUrl(incident), incident.Cluster);
+            }
+            foreach (var (key, state) in account.Rules.Where(r => r.Value.Region is not null && !seenRules.Contains(r.Key)))
+            {
+                if (state.Notified && options.NeedsAttention && options.Recoveries)
+                    Add("region-alert-recovered", state.Region!.Cluster, "Region alert is over", state.Region.Alert.Message,
+                        RegionUrl(state.Region), state.Region.Cluster);
+                state.Notified = false;
+                // Kept through the cooldown, so an alert that comes and goes doesn't notify each time.
+                if (now - state.LastAlert < TimeSpan.FromSeconds(options.CooldownSeconds)) seenRules.Add(key);
+            }
             foreach (var key in account.Rules.Keys.Except(seenRules).ToArray()) account.Rules.Remove(key);
             return changed;
+
+            static string RegionUrl(ClusterRegionIncident incident) => "/clusters/" + Uri.EscapeDataString(incident.Cluster);
 
             void Add(string kind, string name, string title, string body, string url, string? cluster = null)
             {
@@ -157,5 +183,6 @@ internal sealed class InstanceNotificationMonitor
         public DateTimeOffset? Since { get; set; }
         public DateTimeOffset LastAlert { get; set; }
         public bool Notified { get; set; }
+        public ClusterRegionIncident? Region { get; set; }
     }
 }
