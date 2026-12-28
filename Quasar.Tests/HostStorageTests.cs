@@ -23,7 +23,11 @@ public sealed class HostStorageTests : IDisposable
             TestDirectory.Delete(_root);
     }
 
-    private (string Path, string Hash) CreateBundle(string name, bool storage = true)
+    private (string Path, string Hash) CreateBundle(
+        string name,
+        bool storage = true,
+        bool relay = false
+    )
     {
         string bundle = Path.Combine(_root, name);
         Directory.CreateDirectory(bundle);
@@ -53,6 +57,9 @@ public sealed class HostStorageTests : IDisposable
             },
             Storage: storage
                 ? new HostApp.GatewaySpawnSpec("sleep", "", ["60"], [], ReservedPorts: [28199])
+                : null,
+            Relay: relay
+                ? new HostApp.GatewaySpawnSpec("sleep", "", ["60"], [], ReservedPorts: [27016])
                 : null
         );
         string path = Path.Combine(bundle, "bundle.json");
@@ -70,7 +77,9 @@ public sealed class HostStorageTests : IDisposable
         HostApp.DeploymentActivation Activation,
         HostApp.GatewaySpecStore Gateways,
         HostApp.GatewaySpecStore Storages,
-        HostApp.GatewayActualizer Storage
+        HostApp.GatewayActualizer Storage,
+        HostApp.AttachmentStore Attachments,
+        HostApp.GatewaySpecStore Relays
     );
 
     private Host CreateHost(string name, bool runsStorage = true)
@@ -83,17 +92,21 @@ public sealed class HostStorageTests : IDisposable
             "eu1",
             role: HostApp.GatewayProcessRole.Storage
         );
+        var attachments = new HostApp.AttachmentStore(state, []);
+        var relays = new HostApp.GatewaySpecStore(state, "relays");
         var activation = new HostApp.DeploymentActivation(
             state,
             "eu1",
-            new HostApp.AttachmentStore(state, []),
+            attachments,
             gateways,
             new HostApp.NodeActualizer(state, "eu1"),
             new HostApp.GatewayActualizer(state, "eu1"),
+            relays,
+            new HostApp.GatewayActualizer(state, "eu1", role: HostApp.GatewayProcessRole.Relay),
             storages: runsStorage ? storages : null,
             storage: runsStorage ? storage : null
         );
-        return new(activation, gateways, storages, storage);
+        return new(activation, gateways, storages, storage, attachments, relays);
     }
 
     [Fact]
@@ -211,6 +224,80 @@ public sealed class HostStorageTests : IDisposable
         host.Storage.EnsureStopped("cluster");
         Assert.False(Alive(again.ProcessId!.Value));
         Assert.Equal(GatewayGoal.Off, Assert.Single(host.Storages.GetAll()).Goal);
+    }
+
+    // SE-3036: a confirmed roll lost both, so Quasar neither stopped nor started the relays after it.
+    [Fact]
+    public async Task AConfirmedRollKeepsTheRelayAndTheStorageServiceAndMovesThemAtTheNextStart()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+        var (path, hash) = CreateBundle("first", relay: true);
+        var (nextPath, nextHash) = CreateBundle("second", relay: true);
+        Host host = CreateHost("state");
+        var active = host.Activation.Apply(
+            new("cluster", null, path, hash, "http://10.8.0.1:28016", "EXECUTOR_TOKEN")
+        );
+        Task<GatewayStatus?> Follow() =>
+            HostApp.StorageService.FollowGatewayAsync(
+                "cluster",
+                host.Gateways,
+                host.Storages,
+                host.Storage,
+                CancellationToken.None
+            );
+        host.Gateways.Apply(active.Gateway! with { Goal = GatewayGoal.On });
+        host.Relays.Apply(active.Relay! with { Goal = GatewayGoal.On });
+        GatewayStatus running = await UntilAsync(
+            Follow,
+            s => s.Observed == GatewayObservedState.Running
+        );
+
+        host.Attachments.Apply(
+            host.Attachments.GetAll().Single() with
+            {
+                CandidateBundleManifestPath = nextPath,
+                CandidateBundleManifestSha256 = nextHash,
+            }
+        );
+        using var gate = new SemaphoreSlim(1, 1);
+        var promotion = new HostRollPromotion("cluster", hash, nextHash);
+        // The second call is the retry of a confirm whose first answer was lost.
+        foreach (int _ in new[] { 1, 2 })
+        {
+            var confirmed = await host.Activation.PromoteCandidateAsync(
+                promotion,
+                gate,
+                CancellationToken.None
+            );
+            Assert.Equal(nextHash, confirmed.BundleManifestSha256);
+            // The live processes run on from the bundle they were started from.
+            Assert.Equal(hash, confirmed.Relay?.BundleManifestSha256);
+            Assert.Equal(hash, confirmed.Storage?.BundleManifestSha256);
+        }
+        Assert.Equal(running.ProcessId, (await Follow())!.ProcessId);
+
+        host.Gateways.Apply(active.Gateway! with { Goal = GatewayGoal.Off });
+        Assert.Equal(GatewayObservedState.Missing, (await Follow())!.Observed);
+        host.Gateways.Apply(
+            active.Gateway! with
+            {
+                Goal = GatewayGoal.On,
+                BundleManifestPath = nextPath,
+                BundleManifestSha256 = nextHash,
+                ConfigRevision = "revision-second",
+            }
+        );
+        GatewayStatus started = await UntilAsync(
+            Follow,
+            s => s.Observed == GatewayObservedState.Running
+        );
+        Assert.Equal(GatewayObservedState.Running, started.Observed);
+        Assert.Equal(nextHash, started.BundleManifestSha256);
+        Assert.Equal("revision-second", started.ConfigRevision);
+
+        host.Gateways.Apply(active.Gateway! with { Goal = GatewayGoal.Off });
+        Assert.Equal(GatewayObservedState.Missing, (await Follow())!.Observed);
     }
 
     [Fact]

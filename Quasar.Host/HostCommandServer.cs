@@ -559,6 +559,12 @@ internal sealed class HostCommandServer : IDisposable
             || spec.BundleManifestSha256 == attachment.CandidateBundleManifestSha256
             || spec.BundleManifestSha256 == current?.BundleManifestSha256);
 
+    /// <summary>A relay runs the active bundle, or the bundle it already runs (<paramref name="current"/>), which a
+    /// confirmed roll replaced under it (SE-3036). It never runs a roll candidate: no swap moves a relay.</summary>
+    internal static bool ManagedRelaySpec(HostContract.HostAttachmentSpec attachment, HostContract.GatewaySpec current,
+        HostContract.GatewaySpec spec) =>
+        ManagedGatewaySpec(attachment with { CandidateBundleManifestSha256 = null }, current, spec);
+
     private async Task HandleAsync(HttpListenerContext context, CancellationToken cancellationToken)
     {
         string path = context.Request.Url?.AbsolutePath.TrimEnd('/') ?? string.Empty;
@@ -1009,10 +1015,11 @@ internal sealed class HostCommandServer : IDisposable
                 throw new ArgumentException("Route cluster ID does not match the relay spec body");
             if (spec.PlayerAccess is not null || spec.Recover || spec.RecoveryUpdate)
                 throw new ArgumentException("A region relay takes no player access intent and no recovery start.");
-            // Like the Gateway: only the active managed bundle, and only a relay its activation recorded.
-            if (!_deployments.IsManaged(clusterId) || spec.StartGeneration is null || spec.StartGeneration == Guid.Empty
-                || _attachments.GetAll().SingleOrDefault(item => item.ClusterId == clusterId)?.BundleManifestSha256 != spec.BundleManifestSha256
-                || !_relays.GetAll().Any(item => item.ClusterId.Equals(clusterId, StringComparison.OrdinalIgnoreCase)))
+            // Like the Gateway: only the managed deployment's bundle, and only a relay its activation recorded.
+            if (!_deployments.IsManaged(clusterId)
+                || _attachments.GetAll().SingleOrDefault(item => item.ClusterId == clusterId) is not { } attachment
+                || _relays.GetAll().FirstOrDefault(item => item.ClusterId.Equals(clusterId, StringComparison.OrdinalIgnoreCase)) is not { } relay
+                || !ManagedRelaySpec(attachment, relay, spec))
                 throw new InvalidOperationException("A region relay must use the active managed deployment, which must have one, and a nonempty start generation.");
             _relayActualizer.RefuseOffOverLiveProcess(GatewaySpecStore.Validate(spec));
             spec = _relays.Apply(spec);
@@ -1065,7 +1072,10 @@ internal sealed class HostCommandServer : IDisposable
     private static HostContract.HostAttachmentStatus ToStatus(HostContract.HostAttachmentSpec attachment) =>
         new(attachment.ClusterId, attachment.GatewayUrl,
             !string.IsNullOrWhiteSpace(attachment.BundleManifestPath),
-            attachment.BundleManifestSha256, attachment.RunRoot);
+            attachment.BundleManifestSha256,
+            attachment.RunRoot,
+            attachment.CandidateBundleManifestSha256
+        );
 
     private static async Task<T> ReadJsonAsync<T>(HttpListenerRequest request,
         CancellationToken cancellationToken)
