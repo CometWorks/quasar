@@ -87,4 +87,4 @@ as it is in the cluster's `AdminContract.cs`, for Quasar's `wa-swap` command. Qu
 `rollBack=v1`.
 Pin it here once the branch is merged.
 
-RollContract.cs includes the optional parked standby revision from the cluster branch `se-3067-online-roll`.
+RollContract.cs includes the optional parked standby revision of the cluster's `main`.
