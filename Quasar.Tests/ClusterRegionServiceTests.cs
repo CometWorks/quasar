@@ -35,7 +35,7 @@ public sealed class ClusterRegionServiceTests : IDisposable
     private readonly List<string> _order = [];
     private int _clients = 3;
     private string _linkState = "up";
-    private double _p99 = 230;
+    private double? _p99 = 230;
     private bool _steam = true;
     private string? _regionsJson;
     private Admin.ClusterPhase _phase = Admin.ClusterPhase.Serving;
@@ -529,6 +529,50 @@ public sealed class ClusterRegionServiceTests : IDisposable
         );
     }
 
+    /// <summary>SE-2273: a link configured at 100 ms, the round trip between Europe and the US.</summary>
+    [Fact]
+    public async Task TheRttAlertFiresOverTwiceTheConfiguredRttAndClearsAgain()
+    {
+        var service = new ClusterRegionService(
+            new ClusterHostClient(new HttpClient(new Handler(Host))),
+            new ClusterGatewayClient(new HttpClient(new Handler(Registry))),
+            null,
+            _directory
+        )
+        {
+            RttAlertAfter = TimeSpan.FromMilliseconds(200),
+        };
+        var cluster = Cluster(DedicatedServerGoalState.On);
+        async Task<bool> High(double? p99)
+        {
+            _p99 = p99;
+            var view = await service.GetViewAsync(cluster, CancellationToken.None);
+            Assert.Equal(p99, view.Registry!.Links.Single().RttP99Ms);
+            return view.Alerts.Any(a => a.Code == "rtt_high");
+        }
+        // Healthy, and at the threshold, for longer than the window.
+        foreach (double p99 in new[] { 100.0, 130, 200 })
+        {
+            Assert.False(await High(p99));
+            await Task.Delay(250);
+            Assert.False(await High(p99));
+        }
+
+        Assert.False(await High(201));
+        await Task.Delay(250);
+        Assert.True(await High(201));
+
+        // Back to normal clears it, and the next excess waits for the whole window again.
+        Assert.False(await High(110));
+        Assert.False(await High(450));
+        await Task.Delay(250);
+        Assert.True(await High(450));
+
+        // So does a link without samples: a Gateway that restarted, or a relay that is down.
+        Assert.False(await High(null));
+        Assert.False(await High(450));
+    }
+
     [Fact]
     public async Task TheReconcilerStartsRelaysAfterTheGatewayAndStopsThemBeforeIt()
     {
@@ -594,7 +638,10 @@ public sealed class ClusterRegionServiceTests : IDisposable
             NullLogger<ClusterCatalog>.Instance,
             new ConfigurationBuilder()
                 .AddInMemoryCollection(
-                    new Dictionary<string, string?> { ["Quasar:ClusterCatalogPath"] = catalogDirectory }
+                    new Dictionary<string, string?>
+                    {
+                        ["Quasar:ClusterCatalogPath"] = catalogDirectory,
+                    }
                 )
                 .Build()
         );
@@ -610,12 +657,22 @@ public sealed class ClusterRegionServiceTests : IDisposable
         var gateway = new ClusterGatewayClient(new HttpClient(new Handler(Registry)));
         var operations = new ClusterOperationStore(Path.Combine(_directory, "operations"));
         var regions = new ClusterRegionService(hosts, gateway, null, _directory);
-        var reconciler = new ClusterReconciler(catalog, gateway, hosts, operations,
-            NullLogger<ClusterReconciler>.Instance, regions);
+        var reconciler = new ClusterReconciler(
+            catalog,
+            gateway,
+            hosts,
+            operations,
+            NullLogger<ClusterReconciler>.Instance,
+            regions
+        );
         await reconciler.ReconcileAllAsync(CancellationToken.None);
         Assert.Equal(["relay On"], _order);
 
-        await catalog.SetGoalStateAsync("demo", DedicatedServerGoalState.Off, CancellationToken.None);
+        await catalog.SetGoalStateAsync(
+            "demo",
+            DedicatedServerGoalState.Off,
+            CancellationToken.None
+        );
         _phase = Admin.ClusterPhase.Down;
         _usCut = true;
         await reconciler.ReconcileAllAsync(CancellationToken.None);
@@ -630,7 +687,10 @@ public sealed class ClusterRegionServiceTests : IDisposable
         _usCut = false;
         await reconciler.ReconcileAllAsync(CancellationToken.None);
         status = reconciler.GetStatus("demo");
-        Assert.True(status.State == ClusterReconcileState.Converged, $"{status.State}: {status.ErrorCode} {status.Message}");
+        Assert.True(
+            status.State == ClusterReconcileState.Converged,
+            $"{status.State}: {status.ErrorCode} {status.Message}"
+        );
         Assert.Equal(["relay On", "relay Off", "gateway Off"], _order);
         Assert.True(catalog.GetCluster("demo")!.IsProvenStopped());
     }
@@ -646,13 +706,22 @@ public sealed class ClusterRegionServiceTests : IDisposable
         var regions = new ClusterRegionService(
             new ClusterHostClient(new HttpClient(new Handler(Host))),
             new ClusterGatewayClient(new HttpClient(new Handler(Registry))),
-            null, _directory, catalog, new ClusterOperationStore(Path.Combine(_directory, "operations")));
+            null,
+            _directory,
+            catalog,
+            new ClusterOperationStore(Path.Combine(_directory, "operations"))
+        );
         _clients = 0;
         var snapshot = catalog.GetCluster("demo")!; // what the API read before the Stop
 
-        await catalog.SetGoalStateAsync("demo", DedicatedServerGoalState.Off, CancellationToken.None);
+        await catalog.SetGoalStateAsync(
+            "demo",
+            DedicatedServerGoalState.Off,
+            CancellationToken.None
+        );
         var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            regions.RunActionAsync(snapshot, new("us1", verb, 0), CancellationToken.None));
+            regions.RunActionAsync(snapshot, new("us1", verb, 0), CancellationToken.None)
+        );
 
         Assert.Contains("Start the cluster first", refused.Message);
         Assert.Empty(_relayApplies);
