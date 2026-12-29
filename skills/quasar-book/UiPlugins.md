@@ -163,9 +163,10 @@ Recommended entries sort near the top and show a **Recommended** badge. Hidden e
 Catalog descriptions wrap across the full column instead of being cut off. Use
 **Show full description** for the longer text, plugin GUID, repository link and
 full pinned commit hash. That button is available for every catalog entry. Rows
-keep status, author and version compact to leave room for the description. The
-dialog wraps text to its width and collapses the source XML's indentation and
-line breaks into spaces.
+keep status, author and version compact to leave room for the description. In
+the dialog, single line breaks join into flowing text, blank lines separate
+paragraphs, and lines starting with `- ` become bullets. HTML and inline
+Markdown appear as literal text.
 
 ### Status column
 

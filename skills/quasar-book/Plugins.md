@@ -37,6 +37,10 @@ Plugins belong to a config profile, not to a single server. Every server assigne
 
 Quasar writes the plugin list into the server's Magnetar files each time it prepares a server start. A running server picks up plugin changes at its next start or restart.
 
+Use **Show full description** in the catalog to read the plugin's description.
+The dialog joins single line breaks, separates paragraphs at blank lines, and
+shows lines starting with `- ` as bullets.
+
 Editing needs the `CanEditConfigs` permission. Viewers see a read-only summary of the profile, including its plugins. See [Access control](AccessControl.md).
 
 ### Default plugins
@@ -338,6 +342,7 @@ collisions, limits and the required Magnetar version.
 - `Quasar/Models/DedicatedServerPathResolver.cs`
 - `Quasar.Client/Components/ServerPluginSettings.razor`
 - `Quasar.Client/Configs/ConfigEditor.razor`
+- `Quasar.Client/UiPlugins/PluginCatalogDescriptionDialog.razor`
 - `Quasar.Client/Configs/FolderPickerDialog.razor`
 - `Quasar.Client/Configs/PluginManifestPickerDialog.razor`
 - `Quasar/Services/FileBrowserService.cs`

@@ -233,8 +233,9 @@ Rows keep status, author and version compact, leaving the remaining width for
 the description. The plugin GUID, repository link and full pinned commit appear
 in **Show full description** instead of below the name and version. That action
 is available for every catalog entry, even when its long description is empty.
-The full-description dialog displays plain text with normal word wrapping;
-line breaks and indentation used to format the source XML collapse into spaces.
+The full-description dialog joins single line breaks with spaces and uses blank
+lines to separate paragraphs. Lines starting with `- ` become bullet items.
+HTML and inline Markdown appear as literal text.
 
 Installed UI plugin source packages live under:
 
