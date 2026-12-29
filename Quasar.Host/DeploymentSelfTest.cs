@@ -2018,6 +2018,15 @@ internal static class DeploymentSelfTest
                     "profile update lost world state or missed settings"
                 );
             }
+            // A World Authority's checkpoint with more than 64 MiB of script data takes the new settings too.
+            string large = Path.Combine(data, "Saves/world-1/Sandbox.sbc");
+            File.WriteAllText(large, Checkpoint("111", "3000").Replace("preserved", new string('x', 65 * 1024 * 1024)));
+            ProfileContentMigration.Apply(candidate, next.Path);
+            Assert(
+                new FileInfo(large).Length > 65 * 1024 * 1024
+                    && File.ReadAllText(large).Contains("<SyncDistance>5000</SyncDistance>"),
+                "profile update refused or cut a large checkpoint"
+            );
             var legacyBundle = ExecutionBundle.Load(legacy.Path, legacy.Hash);
             AssertThrows(() => ProfileContentMigration.Validate(legacyBundle, legacy.Path));
             AssertThrows(() => ProfileContentMigration.Apply(legacyBundle, legacy.Path));
