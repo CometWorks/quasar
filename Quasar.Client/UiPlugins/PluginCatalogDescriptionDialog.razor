@@ -1,4 +1,5 @@
 @namespace Quasar.Components.Pages
+@using System.Text
 <QuasarDialogFrame ShowClose="true">
     <TitleContent>
         <div class="quasar-layout quasar-gap-0">
@@ -6,7 +7,24 @@
         </div>
     </TitleContent>
     <ChildContent>
-        <p class="quasar-text quasar-type-body2" style="white-space: normal; overflow-wrap: anywhere;">@Description</p>
+        <div class="quasar-text quasar-type-body2 plugin-catalog-description">
+            @foreach (var (isList, items) in GetDescriptionBlocks(Description))
+            {
+                if (isList)
+                {
+                    <ul>
+                        @foreach (var item in items)
+                        {
+                            <li>@item</li>
+                        }
+                    </ul>
+                }
+                else
+                {
+                    <p>@items[0]</p>
+                }
+            }
+        </div>
         @if (!string.IsNullOrWhiteSpace(PluginId) || !string.IsNullOrWhiteSpace(RepoId) || !string.IsNullOrWhiteSpace(Commit))
         {
             <dl class="plugin-catalog-description-details">
@@ -64,6 +82,57 @@
 
     [Parameter]
     public string Commit { get; set; } = string.Empty;
+
+    private static IEnumerable<(bool IsList, List<string> Items)> GetDescriptionBlocks(string? description)
+    {
+        using var reader = new StringReader(description ?? string.Empty);
+        var items = new List<string>();
+        var text = new StringBuilder();
+        var isList = false;
+
+        while (true)
+        {
+            var line = reader.ReadLine()?.Trim();
+            if (string.IsNullOrEmpty(line))
+            {
+                if (text.Length > 0)
+                {
+                    items.Add(text.ToString());
+                    yield return (isList, items);
+                    items = [];
+                    text.Clear();
+                    isList = false;
+                }
+
+                if (line is null)
+                    yield break;
+
+                continue;
+            }
+
+            if (line.Length > 1 && line[0] == '-' && char.IsWhiteSpace(line[1]))
+            {
+                if (text.Length > 0)
+                {
+                    items.Add(text.ToString());
+                    text.Clear();
+                }
+
+                if (!isList && items.Count > 0)
+                {
+                    yield return (false, items);
+                    items = [];
+                }
+
+                isList = true;
+                line = line[1..].TrimStart();
+            }
+
+            if (text.Length > 0)
+                text.Append(' ');
+            text.Append(line);
+        }
+    }
 
     private void Close() => Dialog.Close();
 }
