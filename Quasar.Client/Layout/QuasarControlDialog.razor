@@ -6,13 +6,13 @@
     <ChildContent>
         @if (_pendingAction is null)
         {
-            <div class="quasar-layout quasar-gap-2">
-                <QuasarButton
-                           StartIcon="@QuasarIcons.RestartAlt"
-                           Tone="QuasarTone.Warning"
-                           Disabled="@(!IsRestartAvailable)"
-                           OnClick="@(() => Select(QuasarControlAction.RestartQuasar))"
-                           Class="quasar-control-action">
+            <div class="quasar-layout quasar-gap-2 quasar-control-actions">
+                <QuasarButton FullWidth="true"
+                              StartIcon="@QuasarIcons.RestartAlt"
+                              Tone="QuasarTone.Warning"
+                              Disabled="@(!IsRestartAvailable)"
+                              OnClick="@(() => Select(QuasarControlAction.RestartQuasar))"
+                              Class="quasar-control-action">
                     <span>
                         <span class="quasar-control-action-title">Restart Quasar</span>
                         <span class="quasar-control-action-body">Servers continue to run while the web UI restarts.</span>
@@ -25,22 +25,22 @@
                     </span>
                 }
 
-                <QuasarButton
-                           StartIcon="@QuasarIcons.PowerSettingsNew"
-                           Tone="QuasarTone.Error"
-                           OnClick="@(() => Select(QuasarControlAction.ShutdownQuasar))"
-                           Class="quasar-control-action">
+                <QuasarButton FullWidth="true"
+                              StartIcon="@QuasarIcons.PowerSettingsNew"
+                              Tone="QuasarTone.Error"
+                              OnClick="@(() => Select(QuasarControlAction.ShutdownQuasar))"
+                              Class="quasar-control-action">
                     <span>
                         <span class="quasar-control-action-title">Shutdown Quasar</span>
                         <span class="quasar-control-action-body">Stop Quasar; servers continue without supervision.</span>
                     </span>
                 </QuasarButton>
 
-                <QuasarButton
-                           StartIcon="@QuasarIcons.StopCircle"
-                           Tone="QuasarTone.Error"
-                           OnClick="@(() => Select(QuasarControlAction.ShutdownAllServers))"
-                           Class="quasar-control-action">
+                <QuasarButton FullWidth="true"
+                              StartIcon="@QuasarIcons.StopCircle"
+                              Tone="QuasarTone.Error"
+                              OnClick="@(() => Select(QuasarControlAction.ShutdownAllServers))"
+                              Class="quasar-control-action">
                     <span>
                         <span class="quasar-control-action-title">Save and stop all servers</span>
                         <span class="quasar-control-action-body">Save and stop standalone servers and managed clusters. Quasar stays online and shows progress.</span>

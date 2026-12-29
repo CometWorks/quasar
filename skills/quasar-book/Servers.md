@@ -392,8 +392,9 @@ Both warnings stay on the server while it runs, until a priority applies: on the
 
 ## Save and stop the managed fleet
 
-The admin power dialog's **Save and stop all servers** includes standalone
-servers and managed clusters. Their goals are set to Off. Quasar stays online
+The **Quasar power** dialog presents three full-width buttons with centered labels
+and descriptions. **Save and stop all servers** includes standalone servers and
+managed clusters. Their goals are set to Off. Quasar stays online
 with a shutdown loader, elapsed time, progress messages and a stopped count.
 Cluster completion requires the normal final saves, drain and verified Gateway
 stop. An error remains visible until closed; other stop requests still proceed.
@@ -508,6 +509,7 @@ collisions, limits and the required Magnetar version.
 - `Quasar/Services/ClusterReconciler.cs`
 - `Quasar.Ui.Abstractions/Components/Feedback/QuasarOperationLoader.razor`
 - `Quasar.Client/Layout/QuasarControlDialog.razor`
+- `Quasar.Client/Layout/QuasarControlDialog.razor.css`
 - `Quasar.Agent/SupervisedLifecycle.cs`
 - `Shared/Updates/QuasarServiceInstallation.cs`
 - `Docs/QuasarUpdates.md`
