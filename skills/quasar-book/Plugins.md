@@ -61,7 +61,7 @@ Each server has its own Magnetar app-data folder, by default `{Quasar install di
 
 | File | Content |
 | --- | --- |
-| `Sources/sources.xml` | The Magnetar Hub hub source, every registered plugin hub (`LocalHub` or `RemoteHub`), per-plugin `RemotePlugin` entries pointing at Magnetar Hub manifests, every registered dev folder as a `LocalPlugin`, and the profile's Workshop mods |
+| `Sources/sources.xml` | The Magnetar Hub source, every registered plugin hub (`LocalHub` or `RemoteHub`), per-plugin `RemotePlugin` entries pointing at Magnetar Hub manifests, every registered dev folder as a `LocalPlugin`, and the profile's Workshop mods |
 | `Profiles/Current.xml` | Profile named after the config profile: selected hub plugins of any hub under `GitHub`, selected dev folders under `DevFolder`, and Quasar.Agent, UI plugin companions and selected [prebuilt plugins](#prebuilt-plugins) under `Local` |
 | `Local/` | `Quasar.Agent.dll`, `Magnetar.Protocol.dll`, `0Harmony.dll`, built companions of enabled UI plugins, and a `{id}/` folder per selected prebuilt plugin |
 
