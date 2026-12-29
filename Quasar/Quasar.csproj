@@ -20,7 +20,7 @@
     <PackageReference Include="AngleSharp" Version="1.5.0" />
     <ProjectReference Include="..\Contracts\ClusterGateway.AdminContract\ClusterGateway.AdminContract.csproj" />
     <PackageReference Include="CometWorks.Diagnostics" Version="0.1.0" />
-    <PackageReference Include="Lib.Harmony" Version="2.4.2" PrivateAssets="all" ExcludeAssets="all" GeneratePathProperty="true" />
+    <PackageReference Include="Lib.Harmony" Version="3.0.0-rc.11" PrivateAssets="all" ExcludeAssets="all" GeneratePathProperty="true" />
     <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.0" />
     <Compile Include="../Quasar.Bootstrap/UpdateCli.cs" Link="Updates/UpdateCli.cs" />
     <Compile Include="../Quasar.Bootstrap/SingleFileAssemblies.cs" Link="Updates/SingleFileAssemblies.cs" />
@@ -57,7 +57,7 @@
     <_QuasarAgentProject>$(MSBuildThisFileDirectory)..\Quasar.Agent\Quasar.Agent.csproj</_QuasarAgentProject>
     <_QuasarAgentOutputDir>$(MSBuildThisFileDirectory)..\Quasar.Agent\bin\$(Configuration)\netstandard2.0\</_QuasarAgentOutputDir>
     <_HarmonyPackageId>lib.harmony</_HarmonyPackageId>
-    <_HarmonyPackageVersion>2.4.2</_HarmonyPackageVersion>
+    <_HarmonyPackageVersion>3.0.0-rc.11</_HarmonyPackageVersion>
   </PropertyGroup>
 
   <!-- Records the commits whose Agent source equals this build's: the last first-parent commit that changed an Agent
