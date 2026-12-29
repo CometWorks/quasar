@@ -19,7 +19,7 @@ minimum Quasar release before publication. Starting with Quasar 1.7.0, Razor
 pages and outlets require a declared browser assembly. The service-side
 companion channel continues independently of browser views.
 
-For clustered servers, owned companion plugins of UI plugins installed from QuasarHub
+For clustered servers, owned companion plugins of UI plugins installed from Quasar Hub
 are part of the common pinned plugin set (see below). Joining the cluster config
 revision is planned work, and so is the rule that UI extension code uses the cluster
 management boundary for shared edits rather than writing to one node Agent; see [Cluster Plugins](ClusterPlugins.md) for the Magnetar PluginSdk
@@ -50,7 +50,7 @@ are tracked for the worker lifetime, so navigating away does not clear them.
   - Owns auth, layout, routing, appearance tokens, and the agent WebSocket.
   - Exposes `Quasar.Plugin.Abstractions`.
 - `quasar-hub`
-  - Holds reviewed XML manifests, similar to MagnetarHub.
+  - Holds reviewed XML manifests, similar to Magnetar Hub.
   - Manifests point to the individual plugin repositories and pinned commits.
   - It does not host plugin source code.
 - `quasar-plugin-template`
@@ -117,7 +117,7 @@ fresh process without that plugin.
 ## Package Manifest
 
 Each plugin repository should contain a `quasar-plugin.json` manifest. Quasar
-uses this after resolving a plugin from `quasar-hub`.
+uses this after resolving a plugin from Quasar Hub.
 
 Example:
 
@@ -148,7 +148,7 @@ Example:
 ```
 
 The 1.7.0 release line introduces the browser plugin contract. A plugin that
-requires this contract sets its QuasarHub minimum to `>=1.7.0`.
+requires this contract sets its Quasar Hub minimum to `>=1.7.0`.
 
 An enabled plugin that contributes Razor UI must set `browserAssembly` to a separate Razor component DLL in
 its build output. Its worker adapter continues to declare named contributions
@@ -179,22 +179,22 @@ builds that Magnetar companion project during UI plugin install and deploys it
 automatically to managed servers while the UI plugin is enabled. `entryAssembly`
 is optional; when omitted, Quasar derives `{project file name}.dll`.
 
-The `quasar-hub` XML manifest remains the public catalog entry. The package
+The Quasar Hub XML manifest remains the public catalog entry. The package
 manifest is the plugin repository's runtime/build descriptor.
 
 ## Hub Discovery and Management
 
 Quasar discovers reviewed UI plugin packages from
 `https://github.com/CometWorks/quasar-hub` on the `main` branch. The hub follows
-the MagnetarHub pattern: XML files under `Plugins/` point at individual plugin
+the Magnetar Hub pattern: XML files under `Plugins/` point at individual plugin
 repositories and pinned commits. Quasar only shows entries whose `PluginKind` is
 `QuasarUiPlugin`.
 
-The `/settings/ui-plugins` page now manages the QuasarHub catalog:
+The `/settings/ui-plugins` page now manages the Quasar Hub catalog:
 
 - refreshes and caches the catalog in
   `{Quasar install directory}/Caches/ui-plugin-hub-catalog.json`
-- checks QuasarHub on Quasar startup and every 15 minutes so installed package
+- checks Quasar Hub on Quasar startup and every 15 minutes so installed package
   update availability stays current
 - automatically installs or updates reviewed hub entries that opt into
   `ImplicitLoading`; disabled installed plugins stay disabled across implicit
@@ -214,7 +214,7 @@ The `/settings/ui-plugins` page now manages the QuasarHub catalog:
   the Quasar-managed host; if Quasar cannot resolve a valid DS64 directory, the
   companion project's own `DS64` fallback remains in effect
 - removes local plugin packages and records an opt-out from implicit reinstall
-- links back to the plugin repository and QuasarHub
+- links back to the plugin repository and Quasar Hub
 
 For admins who enable **Quasar UI plugin updates** on **Notifications**, a
 successful revision update with a companion declared in the package or catalog can
@@ -262,7 +262,7 @@ The installer passes the running worker's physical
 `Quasar.Plugin.Abstractions.dll` to adapter builds as
 `QuasarPluginAbstractionsAssembly`. Release packaging keeps that DLL beside the
 single-file worker so Bootstrap-managed installs can build UI plugins from
-QuasarHub without needing a NuGet package.
+Quasar Hub without needing a NuGet package.
 The ASP.NET Core runtime is enough to run Quasar, but not enough to compile
 source-built UI plugins. Quasar checks for a compatible .NET 10 SDK on `PATH`
 first. If one is present, Quasar uses it and never downloads a private copy. If
@@ -292,12 +292,12 @@ the generated Magnetar `Current.xml` profile. Shared loader/protocol files such
 as `Magnetar.Protocol.dll`, `Quasar.Agent.dll`, `0Harmony.dll`, and
 `PluginSdk.dll` are not copied from companion output; Quasar deploys its own
 agent/protocol files.
-Guided cluster setup pins each companion to its UI plugin's QuasarHub repository
+Guided cluster setup pins each companion to its UI plugin's Quasar Hub repository
 at the installed commit, both recorded in the package's
 `quasar-ui-plugin-install.json` at install. The companion goes through Magnetar
 `-prepareManaged` in a bundle folder of its own, with copies of
 `Magnetar.Protocol.dll` and `0Harmony.dll`, and runs on every cluster node. A
-companion of a UI plugin not installed from QuasarHub has no such record, so
+companion of a UI plugin not installed from Quasar Hub has no such record, so
 setup leaves it out of the cluster and names it.
 At startup, Quasar resolves plugin dependencies from the plugin's shadow-copied
 build output and records contribution enumeration failures as plugin load errors
@@ -326,7 +326,7 @@ Removing a hub plugin records its catalog ID in `ui-plugins.state.json`, so an
 `ImplicitLoading` entry is not downloaded again. A later manual install clears
 that opt-out.
 
-QuasarHub descriptors can set `<ImplicitLoading>true</ImplicitLoading>` for
+Quasar Hub descriptors can set `<ImplicitLoading>true</ImplicitLoading>` for
 reviewed plugins that should be present by default. Quasar installs or updates
 those entries during hub refresh, except in safe mode. A first implicit install
 is enabled for the next restart; if an already-installed plugin was explicitly
@@ -472,7 +472,7 @@ row's paths menu; hover reveals full values and file or directory metadata, whil
 copy buttons still copy the full value. The page also shows declared stylesheet
 paths, nav contributions, extension contributions, and startup load errors. It
 can create or clear the safe-boot marker, disable a loaded package for the next
-restart, and manage QuasarHub-installed packages.
+restart, and manage packages installed from Quasar Hub.
 
 Configuration/environment knobs:
 
@@ -878,7 +878,7 @@ plugin's static asset root under a deterministic path:
 
 The Entity Viewer can keep its JavaScript/Three.js-heavy surface in its own
 repository and serve it from that plugin path. Quasar core no longer copies
-viewer assets into `Quasar/wwwroot`; the QuasarHub installer downloads the pinned
+viewer assets into `Quasar/wwwroot`; the Quasar Hub installer downloads the pinned
 viewer repository archive, builds the adapter project, and loads the package from
 the Quasar install directory.
 
@@ -998,7 +998,7 @@ connected managed server. Companion plugins handle only their own operation
 names and own the typed request/response DTOs for those operations.
 
 UI-plugin-owned companions are local plugins from Quasar's perspective, not
-MagnetarHub selections. Enabling a UI plugin enables its owned companion for all
+Magnetar Hub selections. Enabling a UI plugin enables its owned companion for all
 managed servers prepared after the next Quasar restart. Disabling the UI plugin
 removes that companion from subsequently generated Magnetar profiles, although
 old copied DLLs can remain inert in the server's `Local` folder.
@@ -1037,7 +1037,7 @@ Quasar no longer ships MudBlazor. Its package, theme, dialog, popover and snackb
 providers, CSS and JavaScript have been removed from the dashboard. A UI plugin that
 references MudBlazor, uses `<Mud*>` components, `ISnackbar` or `IDialogService`, or
 relies on `.mud-*` classes no longer loads or renders correctly. Plugins in the
-QuasarHub catalog were checked before the cutover. Plugins installed from outside the
+Quasar Hub catalog were checked before the cutover. Plugins installed from outside the
 catalog must move to the native component library described below.
 
 | MudBlazor | Native replacement in `Quasar.Ui.Abstractions` |
@@ -1078,7 +1078,7 @@ Quasar 1.7.1 adds a native dialog and toast host with a public contract in
 `Quasar.Client` or MudBlazor:
 
 - The browser plugin project references `Quasar.Ui.Abstractions.dll` with the
-  worker's published DLL. QuasarHub passes it as
+  worker's published DLL. Quasar Hub passes it as
   `-p:QuasarUiAbstractionsAssembly=<worker>/Quasar.Ui.Abstractions.dll`; a source
   checkout can use a project reference instead. The assembly is a Razor class
   library. A raw DLL reference does not import static web assets or implicit
@@ -1352,7 +1352,7 @@ Customization is a documented contract, not a fixed look:
   component cannot set it before the dialog opens; a plugin that renders its own
   native `<dialog>` and calls the JS helper can. The built-in message box uses
   the hook for its message body.
-- The contract is additive-only within a major host version. QuasarHub builds a
+- The contract is additive-only within a major host version. Quasar Hub builds a
   plugin against the exact DLL from the running worker, so a hub-installed
   plugin matches the host that built it. A plugin installed manually can still
   be built against a different contract; the loader does not inspect its
@@ -1366,7 +1366,7 @@ path and do not need the `Quasar.Ui.Abstractions` reference.
 Quasar UI plugins are not sandboxed. They can execute arbitrary .NET code inside
 the Quasar process. Therefore:
 
-- load only reviewed plugins from `quasar-hub` by default
+- load only reviewed plugins from Quasar Hub by default
 - pin plugin commits
 - record package hashes after build/download
 - show requested nav, endpoint, static asset, and patch contributions before

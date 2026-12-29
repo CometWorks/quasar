@@ -239,8 +239,8 @@ public sealed class ClusterContentMonitor : BackgroundService
     // hub commit is no update for this cluster: name the override instead. A prebuilt plugin has
     // no hub entry to observe. Both are choices, not failed checks, so they go into the note and
     // leave the restart result alone (SE-2820).
-    // A UI-plugin companion is on no Magnetar hub: staging pins it to the UI plugin installed in Quasar,
-    // so it follows that plugin's QuasarHub updates and the cluster check has nothing to compare.
+    // A UI-plugin companion is on no Magnetar Hub: staging pins it to the UI plugin installed in Quasar,
+    // so it follows that plugin's Quasar Hub updates and the cluster check has nothing to compare.
     internal static ClusterContentItem ObservePlugin(ClusterPluginPin pin, QuasarPluginCatalogEntry? entry,
         ClusterContentItem? prior, string? error, DateTimeOffset now, string? devFolder = null, bool companion = false)
     {

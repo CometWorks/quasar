@@ -162,7 +162,7 @@ else
         <div class="quasar-layout quasar-gap-3">
             <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-justify-spacebetween quasar-gap-3">
                 <div class="quasar-layout quasar-gap-1">
-                    <h2 class="quasar-text quasar-type-h6">QuasarHub Catalog</h2>
+                    <h2 class="quasar-text quasar-type-h6">Quasar Hub Catalog</h2>
                     <p class="quasar-text quasar-type-body2 quasar-text-secondary">
                         Discover, install, update, and remove reviewed Quasar UI plugins from CometWorks/quasar-hub.
                     </p>
@@ -232,7 +232,7 @@ else
             @if (HubEntries.Count == 0)
             {
                 <QuasarInlineNotice Severity="QuasarSeverity.Info">
-                    QuasarHub catalog empty. Refresh to download QuasarHub.
+                    Quasar Hub catalog empty. Refresh to download Quasar Hub.
                 </QuasarInlineNotice>
             }
             else
@@ -325,7 +325,7 @@ else
                     </RowTemplate>
                     <EmptyContent>
                         <QuasarInlineNotice Severity="QuasarSeverity.Info" Class="quasar-ma-4">
-                            No QuasarHub entries match current search.
+                            No Quasar Hub entries match current search.
                         </QuasarInlineNotice>
                     </EmptyContent>
                 </QuasarTable>
@@ -760,7 +760,7 @@ else
         try
         {
             await ChangeAsync("refresh");
-            Toasts.Add("QuasarHub catalog refreshed.", QuasarSeverity.Success);
+            Toasts.Add("Quasar Hub catalog refreshed.", QuasarSeverity.Success);
         }
         catch (Exception exception)
         {
@@ -1004,19 +1004,19 @@ else
     private string GetHubInstallDisabledReason(QuasarUiPluginHubEntry entry)
     {
         if (HubOperationInProgress)
-            return "Another QuasarHub operation is running.";
+            return "Another Quasar Hub operation is running.";
 
         if (DotNetSdkInstallerBusy)
             return "The managed .NET SDK is being installed.";
 
         if (_hubRefreshing)
-            return "QuasarHub catalog refresh is running.";
+            return "Quasar Hub catalog refresh is running.";
 
         if (string.IsNullOrWhiteSpace(entry.RepoId))
-            return "QuasarHub entry has no repository.";
+            return "Quasar Hub entry has no repository.";
 
         if (string.IsNullOrWhiteSpace(entry.Commit))
-            return "QuasarHub entry has no pinned commit.";
+            return "Quasar Hub entry has no pinned commit.";
 
         return string.Empty;
     }

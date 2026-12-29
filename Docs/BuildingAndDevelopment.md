@@ -57,7 +57,7 @@ file-manager launch. These fixtures never open a real installer or install servi
   Shared transport, discovery, and Magnetar bridge contracts currently used by
   Quasar, Quasar.Agent, and companion plugins.
 - Quasar UI plugins
-  Optional UI extensions are discovered through QuasarHub and installed into the
+  Optional UI extensions are discovered through Quasar Hub and installed into the
   Quasar install directory at runtime. Entity Viewer now lives in the external
   `CometWorks/viewer` repository and is installed as a Quasar UI plugin instead
   of being staged from this repository during the core Quasar build.
@@ -143,7 +143,7 @@ checksum. No neighboring Gateway checkout or private contract package is needed.
   Quasar folder, such as the cluster backup lease, gets a path under the test's
   own root instead.
 - Building `Quasar/Quasar.csproj` no longer requires the Entity Viewer source tree
-  or its npm packages. The viewer plugin is installed from QuasarHub, where the
+  or its npm packages. The viewer plugin is installed from Quasar Hub, where the
   catalog pins a commit in `https://github.com/CometWorks/viewer`. The plugin
   installer downloads that commit's GitHub archive, builds the adapter project
   against the running Quasar worker's `Quasar.Plugin.Abstractions.dll` and the
@@ -160,7 +160,7 @@ checksum. No neighboring Gateway checkout or private contract package is needed.
   generated profile beside `Quasar.Agent.dll`. Viewer scene data is requested
   through `IQuasarCompanionChannel` from the viewer's Magnetar companion plugin;
   Quasar core does not carry viewer scene DTOs or a viewer-specific HTTP API.
-  Runtime-only packaged installs can run Quasar. When a QuasarHub source-built
+  Runtime-only packaged installs can run Quasar. When a Quasar Hub source-built
   UI plugin is installed or updated, Quasar first uses a matching .NET SDK on
   `PATH`, then a previously downloaded private SDK. If neither is available, the
   admin can approve an on-demand download of the pinned SDK into Quasar's
@@ -240,7 +240,7 @@ See the admin handbook, `skills/quasar-book/Plugins.md`.
 A dev folder builds one plugin from a checkout. To serve several plugins, or to share
 unpublished plugins between Quasar installs, register a
 [plugin hub](Configuration.md#plugin-hubs) instead: a folder or repository of manifests
-that pin a `RepoId` and `Commit` each, like MagnetarHub. A plugin that exists only as a
+that pin a `RepoId` and `Commit` each, like Magnetar Hub. A plugin that exists only as a
 built DLL is a [prebuilt plugin](Configuration.md#prebuilt-plugins).
 
 ## Managed runtime selection

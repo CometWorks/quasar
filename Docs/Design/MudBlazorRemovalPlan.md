@@ -208,7 +208,7 @@ components migrate, keeping every assertion as strong as before.
 
 ### External UI plugins
 
-Pinned commits for all five QuasarHub catalog entries (Advanced PB Limiter,
+Pinned commits for all five Quasar Hub catalog entries (Advanced PB Limiter,
 Assistant, Entity Viewer, King of the Hill, Sens Essentials) have no MudBlazor
 package reference and no Mud markup in their plugin projects. Plugins installed
 from outside the catalog may still depend on MudBlazor. Removing the package
@@ -566,7 +566,7 @@ The slices follow the workflow inventory in the assessment:
 
 This is a single cutover with no compatibility code.
 
-1. **Before you start:** recheck every QuasarHub catalog entry at its current
+1. **Before you start:** recheck every Quasar Hub catalog entry at its current
    pinned commit for MudBlazor package references, `<Mud*>` markup and
    `ISnackbar`/`IDialogService`. Clean any plugin that has picked up Mud and
    bump its pin first. Also check the same entries for the old

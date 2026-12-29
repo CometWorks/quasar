@@ -7,13 +7,13 @@ This page covers the plugins that run inside each managed Dedicated Server (DS):
 | | Magnetar server plugins (this page) | Quasar UI plugins |
 | --- | --- | --- |
 | Runs in | Each DS process, loaded by Magnetar | The Quasar process |
-| Catalog | MagnetarHub, https://github.com/CometWorks/magnetar-hub, plus the plugin hubs you register | QuasarHub, https://github.com/CometWorks/quasar-hub |
+| Catalog | Magnetar Hub, https://github.com/CometWorks/magnetar-hub, plus the plugin hubs you register | Quasar Hub, https://github.com/CometWorks/quasar-hub |
 | Where you pick them | **Configs** page, per config profile | **UI Plugins** page, for the whole Quasar install |
 | API | Magnetar PluginSdk | `Quasar.Plugin.Abstractions` |
 
 ## Where the catalog comes from
 
-Quasar downloads the `main` branch of MagnetarHub (`CometWorks/magnetar-hub`) as a zip archive from GitHub and reads every `.xml` file under `Plugins/`. Each file with an `<Id>` becomes one catalog entry. Registered [plugin hubs](#plugin-hubs) add their plugins to the same catalog. Quasar reads `Id`, `FriendlyName`, `Author`, `Description`, `Tooltip`, `Runtimes`, `RepoId`, `Commit` and `Hidden` from the manifest.
+Quasar downloads the `main` branch of Magnetar Hub (`CometWorks/magnetar-hub`) as a zip archive from GitHub and reads every `.xml` file under `Plugins/`. Each file with an `<Id>` becomes one catalog entry. Registered [plugin hubs](#plugin-hubs) add their plugins to the same catalog. Quasar reads `Id`, `FriendlyName`, `Author`, `Description`, `Tooltip`, `Runtimes`, `RepoId`, `Commit` and `Hidden` from the manifest.
 
 When Quasar refreshes the catalog:
 
@@ -41,7 +41,7 @@ Editing needs the `CanEditConfigs` permission. Viewers see a read-only summary o
 
 ### Default plugins
 
-Every config profile Quasar creates selects the MagnetarHub server plugins **Bugfixes** and **Performance** with their default settings: **Create profile** on the Configs page and in the server editor, the profile the setup guide or a world template creates from a world, and the profile an existing-server import creates. Guided cluster setup adds the same two to the cluster's copy of its profile (see [Clusters](Clusters.md#bugfixes-and-performance-by-default)).
+Every config profile Quasar creates selects the Magnetar Hub server plugins **Bugfixes** and **Performance** with their default settings: **Create profile** on the Configs page and in the server editor, the profile the setup guide or a world template creates from a world, and the profile an existing-server import creates. Guided cluster setup adds the same two to the cluster's copy of its profile (see [Clusters](Clusters.md#bugfixes-and-performance-by-default)).
 
 To turn one off, remove it from **Plugins to load** and click **Save profile**. Quasar records in `profile.json` (`offeredDefaultPlugins`) that it offered them and never adds them to that profile again. Clones and converted profiles keep their source's plugins. Quasar does not add the defaults to existing profiles, so a new server that uses an existing profile runs that profile's plugins.
 
@@ -61,7 +61,7 @@ Each server has its own Magnetar app-data folder, by default `{Quasar install di
 
 | File | Content |
 | --- | --- |
-| `Sources/sources.xml` | The MagnetarHub hub source, every registered plugin hub (`LocalHub` or `RemoteHub`), per-plugin `RemotePlugin` entries pointing at MagnetarHub manifests, every registered dev folder as a `LocalPlugin`, and the profile's Workshop mods |
+| `Sources/sources.xml` | The Magnetar Hub source, every registered plugin hub (`LocalHub` or `RemoteHub`), per-plugin `RemotePlugin` entries pointing at Magnetar Hub manifests, every registered dev folder as a `LocalPlugin`, and the profile's Workshop mods |
 | `Profiles/Current.xml` | Profile named after the config profile: selected hub plugins of any hub under `GitHub`, selected dev folders under `DevFolder`, and Quasar.Agent, UI plugin companions and selected [prebuilt plugins](#prebuilt-plugins) under `Local` |
 | `Local/` | `Quasar.Agent.dll`, `Magnetar.Protocol.dll`, `0Harmony.dll`, built companions of enabled UI plugins, and a `{id}/` folder per selected prebuilt plugin |
 
@@ -69,7 +69,7 @@ Quasar uses one GitHub token for its own hub reads and passes the same token to 
 
 ## Plugin versions and updates
 
-For a standalone server, Quasar does not pin plugin versions. The generated files point Magnetar at the MagnetarHub manifests on the `main` branch and at each registered hub's branch or folder, and Quasar has no per-plugin update button for standalone servers. A plugin update in a hub reaches a server through Magnetar when the server starts.
+For a standalone server, Quasar does not pin plugin versions. The generated files point Magnetar at the Magnetar Hub manifests on the `main` branch and at each registered hub's branch or folder, and Quasar has no per-plugin update button for standalone servers. A plugin update in a hub reaches a server through Magnetar when the server starts.
 
 Clusters work differently. Staging a cluster profile freezes the exact plugin builds and source commits, Quasar watches each plugin's hub for new commits, and you queue and apply plugin updates from **Maintenance** on the cluster page. See [Clusters](Clusters.md#mods-and-content-updates).
 
@@ -108,27 +108,27 @@ Plugin logs and chat can contain player or server information, so think before s
 
 ## Plugin hubs
 
-A plugin hub is a list of plugin manifests: a GitHub repository and branch, or a local folder. MagnetarHub is always used. Register another hub to select plugins that aren't in MagnetarHub, such as a private plugin, a world's own plugin or an unpublished fork, on regular servers and clusters.
+A plugin hub is a list of plugin manifests: a GitHub repository and branch, or a local folder. Magnetar Hub is always used. Register another hub to select plugins that aren't in Magnetar Hub, such as a private plugin, a world's own plugin or an unpublished fork, on regular servers and clusters.
 
 ### Registering a hub
 
 1. Open **Configs** and expand **Developer** at the bottom of the profile editor.
 2. Under **Plugin hubs**, enter the **GitHub repository (owner/name)**, the **Branch** (default `main`) and an optional **Hub name**, then click **Add GitHub hub**. For a local hub, click **Add local hub folder...** and pick a folder on the Quasar machine. On Windows, click **Up** at a drive root to switch drives.
 3. Quasar reads the hub right away and reports "Hub added with N plugins.", or "Hub added, but it could not be read: ..." when it can't reach it.
-4. The hub's plugins appear in every profile's **Plugin catalog**, marked "Hub: {hub name}". Tick them like MagnetarHub plugins.
+4. The hub's plugins appear in every profile's **Plugin catalog**, marked "Hub: {hub name}". Tick them like Magnetar Hub plugins.
 
 Rules and errors:
 
-- Each manifest needs an `<Id>`, plus `RepoId` and `Commit`, like a MagnetarHub manifest. Quasar and Magnetar read every `.xml` manifest in the hub, in subfolders too.
+- Each manifest needs an `<Id>`, plus `RepoId` and `Commit`, like a Magnetar Hub manifest. Quasar and Magnetar read every `.xml` manifest in the hub, in subfolders too.
 - A private repository needs a GitHub token with read access, saved on the **Updates** page or set in `QUASAR_GITHUB_TOKEN`. Without one, the download fails with "Repository or branch not found. A private repository needs a GitHub token with read access in Updates.". See [Updates](Updates.md).
-- A repository can be registered once, whatever the branch: "This repository is already a registered hub. Magnetar reads one branch per repository." MagnetarHub itself can't be added, and hub names must be unique.
+- A repository can be registered once, whatever the branch: "This repository is already a registered hub. Magnetar reads one branch per repository." Magnetar Hub itself can't be added, and hub names must be unique.
 - A local hub folder must be an absolute path that exists.
 
 Hubs are global to the Quasar install and stored in `{Quasar install directory}/plugin-hubs.json`. Every server's `sources.xml` lists every hub, but Magnetar loads only the plugins its profile selects. Adding and removing hubs needs `CanEditConfigs`.
 
 ### Two hubs with the same plugin id
 
-Magnetar would load the plugin from whichever hub it reads first, so Quasar refuses to choose. The catalog entry shows "Listed by more than one hub: MagnetarHub, {hub}", it can't be selected, and a server whose profile already selects it fails to start with "More than one plugin hub lists {id} ({hubs}). Remove the plugin from all but one hub, or remove a hub, then try again." The same applies to the compatibility plugins Magnetar loads by itself, such as `linux-compat`, even though no profile selects them. A dev folder with the same id is not a conflict; it overrides the hub plugin.
+Magnetar would load the plugin from whichever hub it reads first, so Quasar refuses to choose. The catalog entry shows "Listed by more than one hub: Magnetar Hub, {hub}", it can't be selected, and a server whose profile already selects it fails to start with "More than one plugin hub lists {id} ({hubs}). Remove the plugin from all but one hub, or remove a hub, then try again." The same applies to the compatibility plugins Magnetar loads by itself, such as `linux-compat`, even though no profile selects them. A dev folder with the same id is not a conflict; it overrides the hub plugin.
 
 ### Removing a hub
 
@@ -277,7 +277,7 @@ Quasar integrates with plugins through Magnetar's PluginSdk. The code under `Qua
 
 ## Registering a new plugin
 
-Quasar's shared catalog is MagnetarHub. To make a plugin selectable for everyone, open a pull request to https://github.com/CometWorks/magnetar-hub that adds an XML manifest under `Plugins/`. After it is merged, Quasar sees it at the next catalog refresh, or immediately after **Refresh catalog**. Until then you can test the plugin locally through a dev folder, or serve it from your own [plugin hub](#plugin-hubs).
+Quasar's shared catalog is Magnetar Hub. To make a plugin selectable for everyone, open a pull request to https://github.com/CometWorks/magnetar-hub that adds an XML manifest under `Plugins/`. After it is merged, Quasar sees it at the next catalog refresh, or immediately after **Refresh catalog**. Until then you can test the plugin locally through a dev folder, or serve it from your own [plugin hub](#plugin-hubs).
 
 ## Common problems
 

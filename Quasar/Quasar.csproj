@@ -151,7 +151,7 @@
 
   <Target Name="StageQuasarPluginAbstractionsForPublish" AfterTargets="Publish">
     <!-- Both contract DLLs and the UI contract XML documentation must sit
-         beside the worker so QuasarHub can pass their exact paths to plugin
+         beside the worker so Quasar Hub can pass their exact paths to plugin
          builds. The XML file is what supplies IntelliSense and the API
          examples. The single-file publish checks below fail the build instead
          of shipping an install that cannot build plugins. -->

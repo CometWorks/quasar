@@ -39,7 +39,7 @@ until the new service passes health checks. No receipt is needed.
 | Updater service | Complete platform package | Nobody automatically | The installer, with both services stopped |
 | Magnetar | Latest full GitHub release of `CometWorks/magnetar` | Quasar: startup, every hour, **Check Magnetar**, each managed server start | Quasar |
 | Dedicated Server | Steam app `298740` through SteamCMD | Quasar: startup (install only), each managed server start, **Check Dedicated Server** | Quasar |
-| Quasar UI plugins | QuasarHub catalog | Quasar, every 15 minutes | Quasar (opt-in), see [UI plugins](UiPlugins.md) |
+| Quasar UI plugins | Quasar Hub catalog | Quasar, every 15 minutes | Quasar (opt-in), see [UI plugins](UiPlugins.md) |
 | Cluster packages and Hosts | GitHub releases / Quasar | See [Cluster hosts](ClusterHosts.md) and [Clusters](Clusters.md) | |
 
 The Quasar release checks need Linux or Windows. On other platforms the Updates page shows "Automatic updates are not supported on this platform."
@@ -208,7 +208,7 @@ Quasar works without a token, but GitHub rate-limits unauthenticated API calls p
 
 Token precedence for Quasar and its updater is `QUASAR_GITHUB_TOKEN`, then the saved token, then `GITHUB_TOKEN`. The page then says "Quasar uses the GitHub token from the <variable> environment variable". A token in `QUASAR_GITHUB_TOKEN` wins over one saved on the page, so change the variable instead, while a saved token wins over `GITHUB_TOKEN`. Prefer the saved token, which both services read. To use an environment variable on Linux, add `EnvironmentFile=%h/.config/quasar-github-token.env` under `[Service]` in both user units (a system unit needs an absolute path the account can read), protect the file with `chmod 600` and restart both services. Windows virtual accounts don't see a user's `setx` variables, so set the variable in both services' environments.
 
-Quasar encrypts the saved token with its Data Protection keyring (`<install root>/DataProtection-Keys/`) and stores it in `<install root>/github-updates.json` (owner-only permissions on Linux). **Clear** is available only when a saved token exists. It removes that token; environment tokens still apply. The updater, the Magnetar release check and the cluster release check use the same token. Quasar also passes it to every managed Magnetar start in the `PULSAR_GITHUB_TOKEN` environment variable for plugin downloads, and uses it to read [plugin hubs](Plugins.md#plugin-hubs) other than MagnetarHub, so a private hub repository needs a token that can read it.
+Quasar encrypts the saved token with its Data Protection keyring (`<install root>/DataProtection-Keys/`) and stores it in `<install root>/github-updates.json` (owner-only permissions on Linux). **Clear** is available only when a saved token exists. It removes that token; environment tokens still apply. The updater, the Magnetar release check and the cluster release check use the same token. Quasar also passes it to every managed Magnetar start in the `PULSAR_GITHUB_TOKEN` environment variable for plugin downloads, and uses it to read [plugin hubs](Plugins.md#plugin-hubs) other than Magnetar Hub, so a private hub repository needs a token that can read it.
 
 The token chip shows `not set`, `set`, `expires <date>`, `expires soon`, `expired` or `rejected`. Quasar warns 14 days before expiry, using the expiry date GitHub reports. The warnings are:
 

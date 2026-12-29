@@ -56,7 +56,7 @@ exported configuration schema still matches. A single changed session setting us
 the same path as a complete session-settings and mod/plugin change.
 
 A plugin from a registered [plugin hub](Configuration.md#plugin-hubs) is exported like a
-MagnetarHub plugin: Magnetar compiles it from its manifest's `RepoId` at the manifest's
+Magnetar Hub plugin: Magnetar compiles it from its manifest's `RepoId` at the manifest's
 `Commit` and the snapshot pins that commit. A private repository needs the GitHub token
 from **Updates** to have read access. Setup and staging stop before running Magnetar
 when no hub, dev folder or prebuilt plugin entry lists a selected plugin, or when two hubs,
@@ -89,7 +89,7 @@ selects; staging names every dev-built plugin in its progress and log. Content u
 monitoring notes a plugin that a registered dev folder overrides as "Dev override"
 and offers no hub commit as its update; a new dev folder commit reaches the cluster only
 when the profile is staged again. It also notes an owned companion of a UI plugin, which
-no Magnetar hub lists: staging pins it to the UI plugin installed in Quasar. These notes,
+no Magnetar Hub lists: staging pins it to the UI plugin installed in Quasar. These notes,
 like the prebuilt plugin note, are information, so the daily restart still reports "No updates found." when nothing
 else changed. See [local development plugins](BuildingAndDevelopment.md#local-development-plugins).
 
@@ -142,7 +142,7 @@ Consume the complete verified cluster release as built: node and WA plugins, the
 bundled libraries and metadata, Gateway executable, world-conversion tool, CLI and
 documentation. Load the packaged plugins through Magnetar's existing `Local` mechanism,
 as cluster v1.0.3 already does in `Cli/magnetar_config.py`. Do not publish or resolve the
-cluster node/WA plugins through MagnetarHub, rebuild them during deployment, or mix
+cluster node/WA plugins through Magnetar Hub, rebuild them during deployment, or mix
 artifacts from different cluster releases.
 
 The launcher automatically selects the packaged `ClusterNode` plugin (`cluster-node`)

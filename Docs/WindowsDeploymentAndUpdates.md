@@ -228,7 +228,7 @@ healthy; it does not rewrite its own service binaries during an application upda
 ## Install
 
 Packaged Quasar and its updater are self-contained. Installation requires an
-elevated PowerShell; source installation requires the **.NET 10 SDK**. QuasarHub UI plugin install/update
+elevated PowerShell; source installation requires the **.NET 10 SDK**. Quasar Hub UI plugin install/update
 compiles source with `dotnet build` and requires the **.NET 10 SDK**. Quasar
 prefers a compatible SDK already on `PATH`, then a previously downloaded private
 SDK. If neither exists, the UI asks whether to download the pinned SDK into

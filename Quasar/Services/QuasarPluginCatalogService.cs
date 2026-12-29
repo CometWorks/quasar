@@ -72,11 +72,11 @@ public sealed class QuasarPluginCatalogService
 
     public string LastError { get; private set; } = string.Empty;
 
-    /// <summary>The operator's extra hubs, without MagnetarHub.</summary>
+    /// <summary>The operator's extra hubs, without Magnetar Hub.</summary>
     public IReadOnlyList<QuasarPluginHub> GetRegisteredHubs() => _registeredHubs();
 
     // Update observations must use hub manifests, never a local dev-folder override.
-    // MagnetarHub comes first, then the registered hubs in their order. An id that more
+    // Magnetar Hub comes first, then the registered hubs in their order. An id that more
     // than one hub lists keeps the first hub's entry and names every hub in ConflictingHubs.
     public IReadOnlyList<QuasarPluginCatalogEntry> GetHubEntries()
     {
@@ -213,7 +213,7 @@ public sealed class QuasarPluginCatalogService
 
     private async Task<HubState> RefreshRemoteHubAsync(QuasarPluginHub hub, HubState? old, CancellationToken cancellationToken)
     {
-        // MagnetarHub is public and always downloads anonymously. Another hub may be a private
+        // Magnetar Hub is public and always downloads anonymously. Another hub may be a private
         // repository, so it goes through the API with the GitHub token when one is set.
         var token = IsDefaultHub(hub) ? null : _gitHubToken()?.Trim();
         var url = string.IsNullOrEmpty(token)
@@ -248,7 +248,7 @@ public sealed class QuasarPluginCatalogService
             {
                 foreach (var entry in archive.Entries)
                 {
-                    // MagnetarHub keeps its manifests in Plugins/ and a sample at the top. Magnetar
+                    // Magnetar Hub keeps its manifests in Plugins/ and a sample at the top. Magnetar
                     // reads every manifest of any other hub.
                     if (IsDefaultHub(hub) && !entry.FullName.Contains("/Plugins/", StringComparison.OrdinalIgnoreCase))
                         continue;

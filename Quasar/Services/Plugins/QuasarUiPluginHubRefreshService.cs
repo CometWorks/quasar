@@ -47,7 +47,7 @@ public sealed class QuasarUiPluginHubRefreshService : BackgroundService
         }
         catch (Exception exception)
         {
-            _logger.LogWarning(exception, "Scheduled QuasarHub refresh failed; keeping cached catalog.");
+            _logger.LogWarning(exception, "Scheduled Quasar Hub refresh failed; keeping cached catalog.");
         }
     }
 }

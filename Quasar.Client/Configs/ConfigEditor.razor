@@ -1016,7 +1016,7 @@ else
 
                         <h3 class="quasar-text quasar-type-subtitle2 quasar-mt-6 quasar-mb-2">Plugin hubs</h3>
                         <p class="quasar-text quasar-type-body2 quasar-mb-3">
-                            MagnetarHub is always used. Register another hub, a GitHub repository and branch or a local folder of plugin manifests,
+                            Magnetar Hub is always used. Register another hub, a GitHub repository and branch or a local folder of plugin manifests,
                             to select its plugins in config profiles, on regular servers and clusters alike. A private repository needs a GitHub token
                             with read access in Updates. Every plugin id must be listed by one hub only; Quasar won't start a server with a plugin
                             that two hubs list. A dev folder with the same id overrides the hub's plugin.
@@ -1178,7 +1178,7 @@ else
     private string _newHubName = string.Empty;
     private bool _hubSaving;
 
-    // Where a catalog plugin comes from, when that's not plainly MagnetarHub.
+    // Where a catalog plugin comes from, when that's not plainly Magnetar Hub.
     private RenderFragment HubCaption(QuasarPluginCatalogEntry entry) => @<text>
         @if (entry.ConflictingHubs.Count > 1)
         {

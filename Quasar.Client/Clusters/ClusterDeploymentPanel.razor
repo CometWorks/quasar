@@ -45,7 +45,7 @@
             {
                 var missingDefaults = selectedProfile.MissingDefaults;
                 <QuasarInlineNotice Severity="QuasarSeverity.Info" Variant="QuasarInlineNoticeVariant.Text">
-                    Quasar enables @string.Join(" and ", missingDefaults) on new clusters, and profile @selectedProfile.Name doesn't have @(missingDefaults.Length == 1 ? "it" : "them"). Adding saves the profile with the MagnetarHub @(missingDefaults.Length == 1 ? "plugin" : "plugins") and default settings; stage the profile changes afterwards to deploy @(missingDefaults.Length == 1 ? "it" : "them"). Other servers and clusters that use this profile get @(missingDefaults.Length == 1 ? "it" : "them") at their next restart or profile update.
+                    Quasar enables @string.Join(" and ", missingDefaults) on new clusters, and profile @selectedProfile.Name doesn't have @(missingDefaults.Length == 1 ? "it" : "them"). Adding saves the profile with the Magnetar Hub @(missingDefaults.Length == 1 ? "plugin" : "plugins") and default settings; stage the profile changes afterwards to deploy @(missingDefaults.Length == 1 ? "it" : "them"). Other servers and clusters that use this profile get @(missingDefaults.Length == 1 ? "it" : "them") at their next restart or profile update.
                 </QuasarInlineNotice>
                 <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-gap-1">
                     <QuasarButton Tone="QuasarTone.Primary" Disabled="@_busy" OnClick="@(() => OfferDefaultPluginsAsync(true))">Add to profile</QuasarButton>

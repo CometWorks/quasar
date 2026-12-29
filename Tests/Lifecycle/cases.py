@@ -14,7 +14,7 @@ Expectations, besides saved:
   attempts   restartAttempts, the crash counter
   goal       goalState in server.json (Off 0, On 1)
   replies    text each of which some reply to the probe's chat commands contains
-  essentials_src  the case needs an Essentials newer than MagnetarHub's (run.py --essentials-src)
+  essentials_src  the case needs an Essentials newer than Magnetar Hub's (run.py --essentials-src)
 """
 
 from dataclasses import dataclass, field

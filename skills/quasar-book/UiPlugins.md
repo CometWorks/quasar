@@ -1,10 +1,10 @@
 # Quasar UI plugins
 
-Quasar UI plugins add pages, navigation links and panels to the Quasar web interface itself. This page covers QuasarHub, the **UI Plugins** page, installing, enabling, updating and removing UI plugins, the .NET 10 SDK they need, safe boot, headless mode, and the companion channel that connects a UI plugin to a plugin inside the game server. For plugins that run inside the Dedicated Server, see [Magnetar server plugins](Plugins.md).
+Quasar UI plugins add pages, navigation links and panels to the Quasar web interface itself. This page covers Quasar Hub, the **UI Plugins** page, installing, enabling, updating and removing UI plugins, the .NET 10 SDK they need, safe boot, headless mode, and the companion channel that connects a UI plugin to a plugin inside the game server. For plugins that run inside the Dedicated Server, see [Magnetar server plugins](Plugins.md).
 
 ## What a UI plugin is
 
-A UI plugin is a .NET assembly that Quasar loads at startup. It runs with the same rights as Quasar and is not sandboxed. Install only plugins you trust; QuasarHub lists reviewed plugins pinned to a commit.
+A UI plugin is a .NET assembly that Quasar loads at startup. It runs with the same rights as Quasar and is not sandboxed. Install only plugins you trust; Quasar Hub lists reviewed plugins pinned to a commit.
 
 A UI plugin can:
 
@@ -26,7 +26,7 @@ UI plugins are loaded once per worker start. Install, update, enable, disable an
 
 Browser plugins can opt in to Quasar's native dialog and toast hosts through the
 worker's `Quasar.Ui.Abstractions.dll`. The plugin browser project references that
-DLL (QuasarHub passes `QuasarUiAbstractionsAssembly`), injects
+DLL (Quasar Hub passes `QuasarUiAbstractionsAssembly`), injects
 `IQuasarDialogService` or `IQuasarToastService`, and gets focus-managed native
 dialogs, accessible toasts, and the active palette without a MudBlazor or
 `Quasar.Client` reference. The same assembly provides the `QuasarInlineNotice`
@@ -142,21 +142,21 @@ Open **UI Plugins** in the **Infrastructure & tools** section of the navigation 
 The page has:
 
 - Header chips: **Dynamic plugins enabled** or **Safe boot active**, and the .NET SDK state (**.NET 10 SDK global**, **.NET 10 SDK managed** or **.NET SDK on demand**).
-- **Restart Quasar**: beside **Refresh Hub** in the QuasarHub Catalog header. It stays grayed out until an installed, removed, enabled or disabled plugin, or a safe-boot marker change, needs a worker restart. A hub update being available alone does not enable it. It also needs a verified native restart capability for this Quasar process (1.4.1 and later) or the legacy Bootstrap launcher, and remains disabled during plugin operations or SDK installation. Pending changes survive leaving the page and clear when the worker restarts.
+- **Restart Quasar**: beside **Refresh Hub** in the Quasar Hub Catalog header. It stays grayed out until an installed, removed, enabled or disabled plugin, or a safe-boot marker change, needs a worker restart. A hub update being available alone does not enable it. It also needs a verified native restart capability for this Quasar process (1.4.1 and later) or the legacy Bootstrap launcher, and remains disabled during plugin operations or SDK installation. Pending changes survive leaving the page and clear when the worker restarts.
 - The enabled **Restart Quasar** button gently pulses to draw attention to pending plugin changes, including a newly installed plugin. Browsers set to reduced motion show a steady highlight instead. The cue stops while the button is disabled or a restart is in progress.
 - Counters for **Loaded** plugins, **Load errors**, **Extensions** and **Nav items**.
 - **Safe boot**: create or clear the safe boot marker file.
-- **QuasarHub Catalog**: browse, install, update, enable, disable and remove plugins, and the automatic update checkbox.
+- **Quasar Hub Catalog**: browse, install, update, enable, disable and remove plugins, and the automatic update checkbox.
 - **Load errors**: one entry per plugin that failed to load at startup.
 - **Loaded plugins**: name, id, version, entry assembly, static assets and stylesheets of each loaded plugin. The paths menu shows the package folder, the shadow cache folder and file details. **Disable** turns a plugin off for the next restart.
 - **Plugin endpoint authorization**: collapsed by default. Edit operation rules, shared policy role grants and the roles of plugins' AI agents here.
 - **Plugin nav items**, **Extension contributions** and **Razor assemblies**: what each loaded plugin contributes.
 
-## QuasarHub
+## Quasar Hub
 
-QuasarHub is https://github.com/CometWorks/quasar-hub. Quasar downloads the `main` branch as a zip archive and reads every `.xml` file under `Plugins/` whose `<PluginKind>` is `QuasarUiPlugin`. Each file needs an `<Id>`, which is the catalog id. Quasar also reads `RepoId`, `Commit`, `FriendlyName`, `Author`, `Tooltip`, `Description`, `ProjectPath`, `PackageManifest`, `QuasarVersion`, `Hidden`, `Recommended` and `ImplicitLoading`.
+Quasar Hub is https://github.com/CometWorks/quasar-hub. Quasar downloads the `main` branch as a zip archive and reads every `.xml` file under `Plugins/` whose `<PluginKind>` is `QuasarUiPlugin`. Each file needs an `<Id>`, which is the catalog id. Quasar also reads `RepoId`, `Commit`, `FriendlyName`, `Author`, `Tooltip`, `Description`, `ProjectPath`, `PackageManifest`, `QuasarVersion`, `Hidden`, `Recommended` and `ImplicitLoading`.
 
-Quasar refreshes QuasarHub when the worker starts and every 15 minutes, and when you click **Refresh Hub**. The catalog is cached in `{Quasar install directory}/Caches/ui-plugin-hub-catalog.json`. If a refresh fails, Quasar keeps the cached catalog, shows **Refresh failed** and the error text.
+Quasar refreshes Quasar Hub when the worker starts and every 15 minutes, and when you click **Refresh Hub**. The catalog is cached in `{Quasar install directory}/Caches/ui-plugin-hub-catalog.json`. If a refresh fails, Quasar keeps the cached catalog, shows **Refresh failed** and the error text.
 
 Recommended entries sort near the top and show a **Recommended** badge. Hidden entries sort last.
 
@@ -189,7 +189,7 @@ installation in its own four-stage bar. Restart feedback shows
 a progress bar for completed stages, the current status and elapsed time, and
 continues working while Quasar is offline.
 
-1. On **UI Plugins**, find the plugin in **QuasarHub Catalog**.
+1. On **UI Plugins**, find the plugin in **Quasar Hub Catalog**.
 2. Click **Install** (or **Update**, or **Reinstall** when the installed commit already matches).
 3. If no .NET 10 SDK is available, answer the SDK prompt (see [.NET 10 SDK](#net-10-sdk)).
 4. Wait for "{name} installed. Restart Quasar to load it."
@@ -206,7 +206,7 @@ What the install does:
 
 Build configuration is `Release`, unless `QUASAR_UI_PLUGIN_BUILD_CONFIGURATION` or `Quasar:Plugins:BuildConfiguration` says otherwise (`Debug` in a development environment). Installs, plugin builds and Quasar self-updates share one maintenance lock, so only one runs at a time.
 
-The **Install** button is disabled with a tooltip when another QuasarHub operation, an SDK download or a hub refresh is running, or when the hub entry has no repository or no pinned commit.
+The **Install** button is disabled with a tooltip when another Quasar Hub operation, an SDK download or a hub refresh is running, or when the hub entry has no repository or no pinned commit.
 
 ## Enabling, disabling and removing
 
@@ -272,7 +272,7 @@ To recover from a plugin that keeps Quasar from starting: create the marker file
 
 ## Headless mode
 
-In headless mode (`Quasar serve --headless`, `Quasar:Headless=true` or `QUASAR_HEADLESS=true`) Quasar has no web UI, so it loads no UI plugin assemblies and has no **UI Plugins** page. It does not refresh QuasarHub, so no implicit installs or automatic updates happen. Quasar still reads the manifests of enabled installed plugins, so their companion plugins keep being deployed to servers. See [Configuration](Configuration.md).
+In headless mode (`Quasar serve --headless`, `Quasar:Headless=true` or `QUASAR_HEADLESS=true`) Quasar has no web UI, so it loads no UI plugin assemblies and has no **UI Plugins** page. It does not refresh Quasar Hub, so no implicit installs or automatic updates happen. Quasar still reads the manifests of enabled installed plugins, so their companion plugins keep being deployed to servers. See [Configuration](Configuration.md).
 
 ## Companion plugins
 
@@ -285,7 +285,7 @@ When a server starts, Quasar copies the built companions of every enabled UI plu
 
 Because the package list is fixed at worker start, a newly installed UI plugin's companion reaches servers after a Quasar restart and then a server start.
 
-For clusters, guided setup includes owned companions only of UI plugins installed from QuasarHub and pins them to the installed commit. Setup leaves out companions of other UI plugins and names them. Staging pins them again to the commit installed at that time. Cluster content checks and daily restarts don't update companions, because no Magnetar hub lists them: update the UI plugin, then stage the profile. See [Clusters](Clusters.md).
+For clusters, guided setup includes owned companions only of UI plugins installed from Quasar Hub and pins them to the installed commit. Setup leaves out companions of other UI plugins and names them. Staging pins them again to the commit installed at that time. Cluster content checks and daily restarts don't update companions, because no Magnetar Hub lists them: update the UI plugin, then stage the profile. See [Clusters](Clusters.md).
 
 ### Companion data channel
 
@@ -314,7 +314,7 @@ A navigation item's policy only hides the link. Each plugin's pages and endpoint
 | `{install}/Plugins/{catalog id}/` | Installed UI plugin packages |
 | `{install}/ui-plugins.state.json` | Enabled/disabled state, removed implicit plugins |
 | `{install}/ui-plugins.safe-mode` | Safe boot marker |
-| `{install}/Caches/ui-plugin-hub-catalog.json` | QuasarHub catalog cache |
+| `{install}/Caches/ui-plugin-hub-catalog.json` | Quasar Hub catalog cache |
 | `{install}/Caches/ui-plugin-installer/` | Download and build staging |
 | `{install}/Caches/ui-plugins/{plugin id}/{hash}/` | Shadow copy Quasar actually loads |
 | `{install}/ManagedRuntime/Tools/DotNetSdk/10.0.111/` | Private .NET SDK |
@@ -323,7 +323,7 @@ A navigation item's policy only hides the link. Each plugin's pages and endpoint
 
 Quasar loads a plugin from a shadow copy, so rebuilding files in the package folder does not affect the running worker. A package folder is either a folder with `quasar-plugin.json`, or a direct child of a scanned folder.
 
-The QuasarHub installer always writes to `{install}/Plugins`. If you point `Quasar:Plugins:Directory` or the environment variables somewhere else, include `{install}/Plugins` in the list or hub-installed plugins are not loaded.
+The Quasar Hub installer always writes to `{install}/Plugins`. If you point `Quasar:Plugins:Directory` or the environment variables somewhere else, include `{install}/Plugins` in the list or hub-installed plugins are not loaded.
 
 ## Documented plans versus the current code
 

@@ -238,7 +238,7 @@ On Debian 13, the prompt also includes the Microsoft package feed bootstrap
 commands needed before installing the .NET packages.
 
 Packaged installs need only the runtime to run Quasar. The installer does not
-proactively add an SDK for QuasarHub plugins. When an administrator first
+proactively add an SDK for Quasar Hub plugins. When an administrator first
 installs a source-built UI plugin, Quasar uses a compatible .NET 10 SDK already
 on `PATH`. If none is available, the UI offers to download the pinned SDK into
 Quasar's managed data directory, lets the administrator install it manually
