@@ -191,9 +191,11 @@ internal static class ProfileContentMigration
 
     private static XDocument Read(string path)
     {
-        if (new FileInfo(path).Length > 64 * 1024 * 1024) throw new InvalidDataException("World checkpoint exceeds 64 MiB.");
+        // A World Authority's checkpoint holds the script data of the whole world, 67 MB on a live cluster.
+        const long limit = 1024L * 1024 * 1024;
+        if (new FileInfo(path).Length > limit) throw new InvalidDataException("World checkpoint exceeds 1 GiB.");
         using var reader = XmlReader.Create(path, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit,
-            XmlResolver = null, MaxCharactersInDocument = 64 * 1024 * 1024 });
+            XmlResolver = null, MaxCharactersInDocument = limit });
         return XDocument.Load(reader);
     }
 
