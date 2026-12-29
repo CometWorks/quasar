@@ -50,7 +50,7 @@ No automatic `fresh` or wipe is permitted. An accepted request is not convergenc
 
 Consume the entire verified release, including Local node/WA plugins, Gateway,
 world tool, CLI and docs. Do not rebuild those plugins at deployment or fetch them
-from MagnetarHub. External DS, Magnetar, Direct Transport, compatibility/common
+from Magnetar Hub. External DS, Magnetar, Direct Transport, compatibility/common
 plugins and native assets are frozen separately and bound into the same revision.
 All regular/WA/spare/replacement nodes receive identical common plugins/config;
 only centrally prescribed infrastructure differs by role. No legacy variable aliases.

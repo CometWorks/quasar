@@ -221,7 +221,7 @@ World configuration edits during preparation use a disposable copy, preserving t
 pinned source world and its receipt across retries.
 
 Magnetar's exporter always includes `direct-transport`. Guided setup resolves its
-commit-pinned MagnetarHub entry, even when the selected standalone profile or the
+commit-pinned Magnetar Hub entry, even when the selected standalone profile or the
 global developer-folder catalog also contains a `direct-transport` checkout. Quasar
 leaves that developer source out of the disposable preparation configuration so it
 cannot shadow the hub entry. The resulting compiled Direct Transport bundle is then

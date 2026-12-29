@@ -642,7 +642,7 @@ public sealed class QuasarPluginCatalogEntry
 
 /// <summary>
 /// An extra plugin hub registered by the operator: a GitHub repository and branch, or a
-/// local folder of plugin manifests. MagnetarHub is always used and is not registered.
+/// local folder of plugin manifests. Magnetar Hub is always used and is not registered.
 /// </summary>
 public sealed class QuasarPluginHub
 {

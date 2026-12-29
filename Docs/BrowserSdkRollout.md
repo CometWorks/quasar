@@ -11,7 +11,7 @@ remain independent of Nebula.
 - Quasar base version **1.6.0** is the first release with the browser SDK v1
   contract. Releases in that series used a fourth build component.
 - Entity Viewer **0.1.13** requires **Quasar >=1.6.0**, with
-  `browserSdkVersion: 1`. Publish its exact source pin through `quasar-hub` only
+  `browserSdkVersion: 1`. Publish its exact source pin through Quasar Hub only
   after the Quasar release and canary acceptance. Keep implicit installation off.
 - The viewer includes upstream security fix `4eb0fd0`. Asset sessions originate
   from authorized companion scene/history data, never a browser mod list.
@@ -96,7 +96,7 @@ Verify downloadable Linux/Windows archives, checksum file, exact release identit
 and existing 1.4.1 migration asset retention. The existing container workflow also
 updates `latest`; account for installations that follow that tag.
 
-Then publish/merge the exact viewer source and the `quasar-hub` catalog pin with
+Then publish/merge the exact viewer source and the Quasar Hub catalog pin with
 minimum `>=1.6.0`. The candidate pin must exist in the public source repository
 before the catalog is merged. Keep `ImplicitLoading=false`. Upgrade the first
 small group, observe the same checks, then expand. Record failures before changing

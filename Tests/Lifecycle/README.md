@@ -46,7 +46,7 @@ Tests/Lifecycle/run.py --magnetar-src <magnetar checkout> --install <Magnetar in
 ```
 
 `--essentials-src <Essentials working copy>` compiles Essentials from there as a
-dev folder instead of MagnetarHub's; `q-reload` and `q-fixshipmodid` need it and
+dev folder instead of Magnetar Hub's; `q-reload` and `q-fixshipmodid` need it and
 are skipped without it. `q-chatpage-save` types a line into the Chat page, so it
 needs the browser too.
 

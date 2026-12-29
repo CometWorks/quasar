@@ -78,9 +78,9 @@ public sealed class PluginHubTests : IDisposable
         Assert.Equal("Custom.xml", entries["custom"].ManifestFile);
         Assert.Equal("Local", entries["octahedron"].HubName);
         Assert.Equal("Worlds/Octahedron.xml", entries["octahedron"].ManifestFile);
-        // MagnetarHub is read first and keeps the entry, but the conflict is reported, not resolved.
+        // Magnetar Hub is read first and keeps the entry, but the conflict is reported, not resolved.
         Assert.Equal("CometWorks/essentials", entries["essentials"].SourceRepo);
-        Assert.Equal(["MagnetarHub", "Local"], entries["essentials"].ConflictingHubs);
+        Assert.Equal(["Magnetar Hub", "Local"], entries["essentials"].ConflictingHubs);
         Assert.Empty(entries["custom"].ConflictingHubs);
         Assert.Equal(string.Empty, catalog.LastError);
 
@@ -180,7 +180,7 @@ public sealed class PluginHubTests : IDisposable
             registry.AddAsync(new() { Repo = "not a repo" })
         );
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            registry.AddAsync(new() { Repo = "Other/hub", Name = "MagnetarHub" })
+            registry.AddAsync(new() { Repo = "Other/hub", Name = "Magnetar Hub" })
         );
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             registry.AddAsync(new() { Folder = "relative/hub" })
@@ -246,7 +246,7 @@ public sealed class PluginHubTests : IDisposable
                 .Elements("RemoteHub")
                 .Select(hub => hub.Element("Repo")!.Value)
         );
-        // Only MagnetarHub plugins keep their per-manifest source; a registered hub is always a source.
+        // Only Magnetar Hub plugins keep their per-manifest source; a registered hub is always a source.
         Assert.Equal(
             ["Plugins/Essentials.xml"],
             sources
@@ -283,7 +283,7 @@ public sealed class PluginHubTests : IDisposable
                 new QuasarConfigProfile { Plugins = [new() { PluginId = "essentials" }] }
             )
         );
-        Assert.Contains("essentials (MagnetarHub, Forks)", conflict.Message);
+        Assert.Contains("essentials (Magnetar Hub, Forks)", conflict.Message);
 
         var prepared = await PrepareAsync(
             preparer,
@@ -304,7 +304,7 @@ public sealed class PluginHubTests : IDisposable
         var conflict = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             PrepareAsync(preparer, new QuasarConfigProfile())
         );
-        Assert.Contains("linux-compat (MagnetarHub, Forks)", conflict.Message);
+        Assert.Contains("linux-compat (Magnetar Hub, Forks)", conflict.Message);
     }
 
     [Fact]

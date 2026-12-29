@@ -13,7 +13,7 @@ internal static class ConfigCatalogRules
     // the first 2027 Quasar release.
     public const string LegacyDotNetCompatPluginId = "se-dotnet-compat";
     public const string LegacyLinuxCompatPluginId = "se-linux-compat";
-    public const string DefaultHubName = "MagnetarHub";
+    public const string DefaultHubName = "Magnetar Hub";
     public const string DefaultHubRepo = "CometWorks/magnetar-hub";
     public const string DefaultHubBranch = "main";
 

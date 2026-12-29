@@ -245,7 +245,7 @@
             if (!string.IsNullOrWhiteSpace(_profile) && pending.Count == 0)
                 return "The selected profile already has them, or they were turned off in it before. Quasar leaves its plugin selection as it is.";
             return "Adds " + (pending.Count == 0 ? "Bugfixes and Performance" : string.Join(" and ", pending))
-                + " from MagnetarHub with their default settings to the cluster's own copy of the profile. The selected profile stays unchanged. You can turn either off later in the cluster's profile.";
+                + " from Magnetar Hub with their default settings to the cluster's own copy of the profile. The selected profile stays unchanged. You can turn either off later in the cluster's profile.";
         }
     }
     private async Task SetDefaultPluginsAsync(bool enabled)

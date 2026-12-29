@@ -105,7 +105,7 @@ temporary and will be removed in the first Quasar release of 2027.
 The same detection decides how the core compatibility plugins reach Magnetar.
 Magnetar force-loads `dotnet-compat` (plus `linux-compat` on Linux) by id from
 any configured source; they never appear in the profile. For 2.3.3.0 and later
-Quasar always writes the MagnetarHub `RemoteHub` source into the server's
+Quasar always writes the Magnetar Hub `RemoteHub` source into the server's
 `sources.xml`, the same as a standalone Magnetar, because Pulsar keys per-file
 `RemotePlugin` sources by repository and two hub manifests would collapse into
 one. Older builds ask for the `se-` prefixed ids and still get per-file sources
@@ -135,15 +135,15 @@ authorize description edits.
 
 ## Plugin hubs
 
-MagnetarHub (`CometWorks/magnetar-hub`, `main`) is always a plugin source. Operators can
+Magnetar Hub (`CometWorks/magnetar-hub`, `main`) is always a plugin source. Operators can
 register more hubs in **Configs → Developer → Plugin hubs**: a GitHub repository and
 branch, or a local folder of plugin manifests. Their plugins appear in the plugin catalog
-of every config profile, marked with the hub's name, and are selected like MagnetarHub
+of every config profile, marked with the hub's name, and are selected like Magnetar Hub
 plugins. The list is stored in `plugin-hubs.json` in the Quasar directory and is part of
 the configuration backup.
 
 - Quasar reads every `.xml` manifest with a `PluginData` root in a registered hub, at any
-  depth, the same way Magnetar does. MagnetarHub is still read from `Plugins/` only.
+  depth, the same way Magnetar does. Magnetar Hub is still read from `Plugins/` only.
 - A GitHub hub is downloaded anonymously, unless a GitHub token is saved in **Updates**.
   With a token, Quasar uses the GitHub API so a private repository works, and Magnetar
   gets the same token in `PULSAR_GITHUB_TOKEN`. Magnetar reads one branch per
@@ -332,7 +332,7 @@ saved Online Mode.
 
 A config profile Quasar creates for single servers selects the default server
 plugins Bugfixes (`bugfixes`) and Performance (`454B0F55-C727-4DAB-B1A9-5AE6050A0932`)
-from MagnetarHub, with their default settings and the hub's current commit. That
+from Magnetar Hub, with their default settings and the hub's current commit. That
 covers **Create profile** on the Configs page, **Create profile** in the server
 editor, the profile the setup guide and the world template dialogs create from a
 world, and the profile an existing-server import creates. They use the same list
@@ -1958,7 +1958,7 @@ the hub's current commit). Reading needs view access, changing needs config edit
 
 Guided setup (`POST /api/v1/clusters/setup`, `"defaultPlugins"` defaults to `true`)
 adds the default server plugins Bugfixes (`bugfixes`) and Performance
-(`454B0F55-C727-4DAB-B1A9-5AE6050A0932`) from MagnetarHub, with their default
+(`454B0F55-C727-4DAB-B1A9-5AE6050A0932`) from Magnetar Hub, with their default
 settings, to the cluster's copy of the profile. The list lives in
 `Quasar/Services/QuasarDefaultPlugins.cs`. A profile records the defaults it was
 offered in `offeredDefaultPlugins` and is never offered them again, so a removed
@@ -2128,12 +2128,12 @@ Repeated manual/API checks share a sweep and are limited to one per minute.
   Quasar restores its Workshop entry when a profile is saved or reloaded from disk.
 - **Plugins:** Quasar reads exact `<Commit>` values from verified dependency metadata only
   after binding that snapshot and preparation to the active deployment revision. It retains
-  those pins independently of candidate selection and compares them to MagnetarHub's
+  those pins independently of candidate selection and compares them to Magnetar Hub's
   declared source commits. Repository changes or missing provenance show an explicit warning.
   The hub manifest file's Git SHA, description and displayed version are not plugin versions.
   Commit comparison links show source changes. Packaged cluster role plugins remain covered
   by cluster package updates, not the common-plugin monitor. The Quasar Agent and UI-plugin
-  companions are pinned to Quasar's and QuasarHub's sources, which this check does not look
+  companions are pinned to Quasar's and Quasar Hub's sources, which this check does not look
   up, so they show an unavailable plugin manifest.
 - **Failures:** partial Workshop/hub failures retain last successful observations and display
   errors with their observation times. They do not mark content current. A selected candidate

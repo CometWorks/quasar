@@ -110,7 +110,7 @@ public sealed class QuasarPluginHubCatalog
                 );
             if (IsSameKey(hub.Repo, QuasarPluginCatalogService.DefaultHubRepo))
                 throw new InvalidOperationException(
-                    "MagnetarHub is always used; it doesn't need to be added."
+                    "Magnetar Hub is always used; it doesn't need to be added."
                 );
             if (hub.Branch.Any(char.IsWhiteSpace))
                 throw new InvalidOperationException("The branch name can't contain spaces.");

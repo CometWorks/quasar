@@ -4,7 +4,7 @@ namespace Quasar.Services;
 
 /// <summary>
 /// Server plugins Quasar enables by default, with their default settings and the latest hub commit:
-/// Bugfixes and Performance, both on MagnetarHub. Guided cluster setup adds them to the chosen profile.
+/// Bugfixes and Performance, both on Magnetar Hub. Guided cluster setup adds them to the chosen profile.
 /// A profile records each default it was offered in <see cref="QuasarConfigProfile.OfferedDefaultPlugins"/>,
 /// whether the operator took it or not, so a removed or declined default never comes back.
 /// </summary>

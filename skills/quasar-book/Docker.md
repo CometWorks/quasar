@@ -7,7 +7,7 @@ How to run Quasar from the official container image with Docker Compose: the ima
 - Name: `ghcr.io/cometworks/quasar`. Platform: `linux/amd64` only. There is no ARM or Windows image.
 - Tags: `latest`, `<version>` (for example `1.1.0.31`) and `v<version>`. Quasar publishes them for full releases built from `main`. Pull-request and manual draft releases get no image.
 - Contents: the complete `quasar-linux-x64.tar.gz` package from the matching GitHub release, checked against its `SHA256SUMS` and extracted to `/opt/quasar`, on top of `mcr.microsoft.com/dotnet/sdk:10.0`. The image adds `ca-certificates`, `curl`, `procps` and the 32-bit libraries `lib32gcc-s1` and `lib32stdc++6`.
-- The base is the .NET 10 SDK, so QuasarHub UI plugin builds use that SDK and never ask to download Quasar's private SDK.
+- The base is the .NET 10 SDK, so Quasar Hub UI plugin builds use that SDK and never ask to download Quasar's private SDK.
 - The entry point is the Quasar application, `/opt/quasar/Quasar`, with no arguments. The image installs no services, so the updater in the package doesn't run and Quasar can't restart itself.
 - The local Host executor is off in a container (the image sets `DOTNET_RUNNING_IN_CONTAINER=true`), so clusters need an enrolled Linux host machine. See [Cluster hosts](ClusterHosts.md#the-local-host).
 - The Dockerfile has no `USER` line, so Quasar runs as root inside the container.

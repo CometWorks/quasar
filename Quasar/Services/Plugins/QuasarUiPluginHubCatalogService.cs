@@ -20,7 +20,7 @@ public sealed class QuasarUiPluginHubCatalogService
     private const string UiAbstractionsAssemblyFileName = "Quasar.Ui.Abstractions.dll";
     private const string MagnetarProtocolAssemblyFileName = "Magnetar.Protocol.dll";
     private const string CompanionOutputRelativeDirectory = ".quasar/companions";
-    public const string DefaultHubName = "QuasarHub";
+    public const string DefaultHubName = "Quasar Hub";
     public const string DefaultHubRepo = "CometWorks/quasar-hub";
     public const string DefaultHubBranch = "main";
 
@@ -201,7 +201,7 @@ public sealed class QuasarUiPluginHubCatalogService
                 }
                 catch (Exception exception)
                 {
-                    _logger.LogDebug(exception, "Failed to parse QuasarHub entry {EntryName}", entry.FullName);
+                    _logger.LogDebug(exception, "Failed to parse Quasar Hub entry {EntryName}", entry.FullName);
                 }
             }
 
@@ -220,13 +220,13 @@ public sealed class QuasarUiPluginHubCatalogService
             await SaveCacheAsync(normalized, cancellationToken);
             await InstallOrUpdateImplicitPluginsAsync(normalized, cancellationToken);
             Changed?.Invoke();
-            _logger.LogInformation("Downloaded QuasarHub catalog with {Count} entries.", normalized.Count);
+            _logger.LogInformation("Downloaded Quasar Hub catalog with {Count} entries.", normalized.Count);
         }
         catch (Exception exception)
         {
             LastError = exception.Message;
             Changed?.Invoke();
-            _logger.LogWarning(exception, "Failed to refresh QuasarHub catalog.");
+            _logger.LogWarning(exception, "Failed to refresh Quasar Hub catalog.");
             throw;
         }
     }
@@ -318,10 +318,10 @@ public sealed class QuasarUiPluginHubCatalogService
             throw new InvalidOperationException(sdkStatus.Message);
 
         if (string.IsNullOrWhiteSpace(entry.RepoId))
-            throw new InvalidOperationException("QuasarHub entry has no repository.");
+            throw new InvalidOperationException("Quasar Hub entry has no repository.");
 
         if (string.IsNullOrWhiteSpace(entry.Commit))
-            throw new InvalidOperationException("QuasarHub entry has no pinned commit.");
+            throw new InvalidOperationException("Quasar Hub entry has no pinned commit.");
 
         var packageManifest = string.IsNullOrWhiteSpace(entry.PackageManifest)
             ? QuasarPluginPackageManifestReader.ManifestFileName
@@ -433,7 +433,7 @@ public sealed class QuasarUiPluginHubCatalogService
                 if (string.IsNullOrWhiteSpace(entry.RepoId) || string.IsNullOrWhiteSpace(entry.Commit))
                 {
                     _logger.LogWarning(
-                        "Scheduled Quasar UI plugin {Plugin} cannot be installed because its QuasarHub entry has no repository or commit.",
+                        "Scheduled Quasar UI plugin {Plugin} cannot be installed because its Quasar Hub entry has no repository or commit.",
                         GetEntryLogName(entry));
                     continue;
                 }
@@ -444,7 +444,7 @@ public sealed class QuasarUiPluginHubCatalogService
                     await InstallOrUpdateCoreAsync(entry, cancellationToken, enableAfterInstall);
                     if (autoUpdate) AutomaticRestartPending = true;
                     _logger.LogInformation(
-                        "Scheduled Quasar UI plugin {Plugin} installed or updated from QuasarHub.",
+                        "Scheduled Quasar UI plugin {Plugin} installed or updated from Quasar Hub.",
                         GetEntryLogName(entry));
                 }
                 catch (Exception exception) when (exception is not OperationCanceledException)
@@ -729,7 +729,7 @@ public sealed class QuasarUiPluginHubCatalogService
         }
         catch (Exception exception)
         {
-            _logger.LogDebug(exception, "Failed to load QuasarHub catalog cache.");
+            _logger.LogDebug(exception, "Failed to load Quasar Hub catalog cache.");
             return [];
         }
     }

@@ -683,7 +683,7 @@ public sealed class ClusterSetupService(ClusterCatalog catalog, ClusterHostCatal
         if (excluded.Count != 0)
         {
             string names = string.Join(", ", excluded);
-            logger?.LogWarning("Cluster {Cluster} setup leaves out local plugins without provenance metadata: {Plugins}. Cluster nodes run only plugins with a pinned source; a UI-plugin companion has one only when its plugin was installed from QuasarHub.", request.UniqueName, names);
+            logger?.LogWarning("Cluster {Cluster} setup leaves out local plugins without provenance metadata: {Plugins}. Cluster nodes run only plugins with a pinned source; a UI-plugin companion has one only when its plugin was installed from Quasar Hub.", request.UniqueName, names);
             await StageAsync(request, 4, "Preparing identical plugins and canonical configuration (left out, no provenance metadata: " + names + ")", null, token);
         }
     }
@@ -704,7 +704,7 @@ public sealed class ClusterSetupService(ClusterCatalog catalog, ClusterHostCatal
         var selectedProfile = JsonSerializer.Deserialize<QuasarConfigProfile>(JsonSerializer.Serialize(profile, Json), Json)!;
         // The cluster package ships Direct Transport, Concealment and its role plugins; a profile copy of them would
         // make preparation fail ("extra plugins cannot replace required infrastructure"). Magnetar's managed exporter
-        // adds direct-transport itself from its pinned MagnetarHub entry, never a developer checkout.
+        // adds direct-transport itself from its pinned Magnetar Hub entry, never a developer checkout.
         selectedProfile.Plugins.RemoveAll(p => QuasarClusterProfileRules.IsProvidedPlugin(p.PluginId));
         // The ordinary runtime preparer edits world configuration. Keep those edits out of the pinned seed.
         string preparationWorld = Path.Combine(work, "preparation/world");
@@ -860,10 +860,10 @@ public sealed class ClusterSetupService(ClusterCatalog catalog, ClusterHostCatal
         foreach (var item in current.Root!.Element("Local")!.Elements().Where(e => e.Value == "Quasar.Agent.dll")) item.Value = "quasar-agent";
         current.Save(Path.Combine(config, "Profiles/Current.xml"));
     }
-    // A UI-plugin companion is pinned to its plugin's QuasarHub repository at the installed commit, the
+    // A UI-plugin companion is pinned to its plugin's Quasar Hub repository at the installed commit, the
     // source Quasar built it from. Like the Agent it moves into its own bundle folder, with the shared
     // Magnetar.Protocol and Harmony assemblies the runtime preparer deploys only once into Local/.
-    // Companions of UI plugins without a QuasarHub install record (dev folders) are left as they are,
+    // Companions of UI plugins without a Quasar Hub install record (dev folders) are left as they are,
     // so ExcludeLocalPluginsWithoutProvenance names them.
     internal static void PrepareCompanionMetadata(string config, IEnumerable<UiPluginCompanion> companions)
     {
@@ -898,7 +898,7 @@ public sealed class ClusterSetupService(ClusterCatalog catalog, ClusterHostCatal
     }
     // Managed preparation accepts a local binary only with GitHubPlugin provenance metadata next to it
     // (<name>.xml or <name>.dll.xml), and Magnetar fails the whole preparation on the first one without.
-    // What is still without metadata here, a UI-plugin companion not installed from QuasarHub, is left
+    // What is still without metadata here, a UI-plugin companion not installed from Quasar Hub, is left
     // out of the cluster profile and named to the operator.
     internal static IReadOnlyList<string> ExcludeLocalPluginsWithoutProvenance(string config)
     {

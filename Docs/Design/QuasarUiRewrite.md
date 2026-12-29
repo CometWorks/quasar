@@ -229,14 +229,14 @@ remains before release:
 
 | Area | Work remaining |
 | --- | --- |
-| External plugins | Recheck every QuasarHub catalog entry at its pinned commit for MudBlazor references and the old `Quasar.Components.Shared` icon names, and bump any pin that needs it, before releasing. |
+| External plugins | Recheck every Quasar Hub catalog entry at its pinned commit for MudBlazor references and the old `Quasar.Components.Shared` icon names, and bump any pin that needs it, before releasing. |
 | Consolidation | The page skeleton (`QuasarPage`, `QuasarSection`), shared feature components and feature-folder moves from the plan are not done. Pages keep their existing markup on the native controls. |
 | Acceptance | Keyboard, focus, contrast and responsive checks across all workflows, screenshots at 390, 1440 and 1920 px in both modes, then an explicitly requested real Quasar, server, Agent and plugin smoketest. |
 
 The viewer and template changes have separate pull requests:
 [viewer #2](https://github.com/CometWorks/viewer/pull/2) and
 [UI plugin template #2](https://github.com/CometWorks/quasar-plugin-template/pull/2).
-Both are merged. [QuasarHub #1](https://github.com/CometWorks/quasar-hub/pull/1)
+Both are merged. [Quasar Hub #1](https://github.com/CometWorks/quasar-hub/pull/1)
 is also merged, pinning viewer `868271714a4e4d978ed619d035144efc9011fad4`.
 Updating Quasar alone does not update installed viewer plugins: update Entity
 Viewer through the UI plugin catalog, then restart Quasar. No separate viewer

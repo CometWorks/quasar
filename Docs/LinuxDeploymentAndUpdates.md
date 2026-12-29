@@ -256,7 +256,7 @@ first adds Microsoft's Debian 13 package feed with
 selected .NET package.
 
 Packaged installs can run Quasar with only the runtime. `install.sh` does not
-proactively install an SDK for QuasarHub. When an administrator installs or
+proactively install an SDK for Quasar Hub. When an administrator installs or
 updates a source-built UI plugin, Quasar first uses a compatible .NET 10 SDK on
 `PATH`, then a previously downloaded private SDK. If neither exists, the UI asks
 whether to download the pinned SDK into

@@ -40,7 +40,7 @@ The dialog refuses to run from an incomplete extraction: `Extract the complete W
 - Windows x64.
 - An elevated PowerShell (Run as Administrator) for `install.ps1`, `uninstall.ps1` and the `Quasar.exe update` commands. The guided installer asks for elevation itself.
 - No .NET installation for the packaged programs. `install.ps1` does not check for one. A source checkout needs the .NET 10 SDK, because the script runs `dotnet publish`.
-- A .NET 10 SDK only if an administrator installs a source-built QuasarHub UI plugin. Quasar then uses a .NET 10 SDK on `PATH`, or asks whether to download a pinned private SDK into the data folder's `ManagedRuntime\Tools\DotNetSdk\`. You can also install the SDK with WinGet instead. See [UI plugins](UiPlugins.md).
+- A .NET 10 SDK only if an administrator installs a source-built Quasar Hub UI plugin. Quasar then uses a .NET 10 SDK on `PATH`, or asks whether to download a pinned private SDK into the data folder's `ManagedRuntime\Tools\DotNetSdk\`. You can also install the SDK with WinGet instead. See [UI plugins](UiPlugins.md).
 - No service account password. The services use virtual accounts.
 - Git is not required.
 
