@@ -2132,6 +2132,51 @@ internal static class DeploymentSelfTest
                     && File.ReadAllText(large).Contains("<SyncDistance>5000</SyncDistance>"),
                 "profile update refused or cut a large checkpoint"
             );
+            // SE-3323: what Apply would refuse, the dry run refuses while the cluster still runs.
+            void Refused(string what, Action breakIt, Action repair)
+            {
+                breakIt();
+                string? message = null;
+                try { ProfileContentMigration.Preview(candidate.Manifest); }
+                catch (Exception error) when (error is InvalidDataException) { message = error.Message; }
+                Assert(message is not null, "the dry run accepted " + what);
+                bool applied = false;
+                try { ProfileContentMigration.Apply(candidate, next.Path); applied = true; }
+                catch (Exception error) when (error is InvalidDataException or System.Xml.XmlException) { }
+                Assert(!applied, "the activation accepted " + what);
+                repair();
+                ProfileContentMigration.Preview(candidate.Manifest);
+            }
+            string good = Checkpoint("222", "5000");
+            Refused("a checkpoint over 1 GiB",
+                () => { using var file = new FileStream(large, FileMode.Open); file.SetLength((1L << 30) + 1); },
+                () => File.WriteAllText(large, good));
+            Refused("a cut checkpoint", () => File.WriteAllText(large, good[..^9]), () => File.WriteAllText(large, good));
+            string other = Path.Combine(Path.GetDirectoryName(large)!, "SANDBOX_0_0_0_.sbs");
+            Refused("a world without a checkpoint",
+                () => File.Move(large, other), () => File.Move(other, large));
+            string mark = Path.Combine(data, "Mods/.quasar-profile-mods");
+            string marked = File.ReadAllText(mark);
+            Refused("mods of unknown origin", () => File.Delete(mark), () => File.WriteAllText(mark, marked));
+            if (!OperatingSystem.IsWindows())
+                Refused("a link", () => File.CreateSymbolicLink(other, large), () => File.Delete(other));
+            // A node that saves replaces its checkpoint at any time.
+            using (var stop = new CancellationTokenSource())
+            {
+                var saving = Task.Run(() =>
+                {
+                    while (!stop.IsCancellationRequested)
+                    {
+                        File.Move(large, large + ".old");
+                        File.WriteAllText(large + ".new", good);
+                        File.Move(large + ".new", large);
+                        File.Delete(large + ".old");
+                        Thread.Sleep(5);
+                    }
+                });
+                try { for (int i = 0; i < 100; i++) ProfileContentMigration.Preview(candidate.Manifest); }
+                finally { stop.Cancel(); saving.Wait(); }
+            }
             var legacyBundle = ExecutionBundle.Load(legacy.Path, legacy.Hash);
             AssertThrows(() => ProfileContentMigration.Validate(legacyBundle, legacy.Path));
             AssertThrows(() => ProfileContentMigration.Apply(legacyBundle, legacy.Path));
