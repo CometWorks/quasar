@@ -173,6 +173,12 @@ public sealed partial class ClusterHostClient
         SendAsync<HostContract.HostActiveDeployment>(cluster, HttpMethod.Put,
             HostContract.HostProtocol.RoutePrefix + "/roll-promotions/" + Uri.EscapeDataString(request.ClusterId), request, token);
 
+    public Task<HostContract.HostEnvelope<HostContract.HostUnitConversion>> PrepareUnitConversionAsync(
+        ClusterDefinition cluster, HostContract.HostDeploymentActivation request, CancellationToken token) =>
+        SendAsync<HostContract.HostUnitConversion>(cluster, HttpMethod.Post,
+            HostContract.HostProtocol.RoutePrefix + "/unit-conversions/" + Uri.EscapeDataString(request.ClusterId), request, token,
+            longRunning: true);
+
     public Task<HostContract.HostEnvelope<HostContract.HostActiveDeployment>> ActivateDeploymentAsync(
         ClusterDefinition cluster, HostContract.HostDeploymentActivation request, CancellationToken cancellationToken) =>
         SendAsync<HostContract.HostActiveDeployment>(cluster, HttpMethod.Put,

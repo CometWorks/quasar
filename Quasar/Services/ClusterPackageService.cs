@@ -269,6 +269,22 @@ public sealed class ClusterPackageService
         finally { _gate.Release(); }
     }
 
+    /// <summary>Whether a selected release runs world units only; null when its installed package cannot be read.</summary>
+    internal async Task<bool?> RunsUnitsOnlyAsync(Quasar.Models.ClusterPackageSelection? selection, CancellationToken token)
+    {
+        if (selection is null) return null;
+        try
+        {
+            var installed = await GetInstalledAsync(new(selection.Version, selection.Sha256), token);
+            return Quasar.ClusterDeployment.UnitsRelease.Is(installed.PackagePath);
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException
+            or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            return null;
+        }
+    }
+
     private async Task<ClusterPackageInstallation> ReadInstallationAsync(ClusterPackageRequest request, CancellationToken token)
     {
         ValidateVersion(request.Version);

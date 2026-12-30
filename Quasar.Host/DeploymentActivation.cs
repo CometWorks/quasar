@@ -16,6 +16,7 @@ internal sealed class DeploymentActivation(string stateDirectory, string hostId,
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
         { Converters = { new JsonStringEnumConverter() } };
     private string DirectoryPath => Path.Combine(stateDirectory, "deployments");
+    internal UnitConversion Units { get; init; } = new(stateDirectory);
     private sealed record Transaction(HostContract.HostDeploymentActivation Request, HostContract.HostActiveDeployment Deployment, bool Applied);
 
     /// <summary>SE-2648: the World Authority's mod Storage of a stopped cluster, packed into <paramref name="destination"/>;
@@ -120,9 +121,24 @@ internal sealed class DeploymentActivation(string stateDirectory, string hostId,
         var active = previous?.Request == request ? previous.Deployment
             : new HostContract.HostActiveDeployment(request.ClusterId, bundle.Manifest.Revision,
                 request.BundleManifestSha256, attachment, gatewaySpec, bundle.Manifest.RequiredHosts, relaySpec, storageSpec);
-        if (preview) return active;
+        if (preview)
+        {
+            if (!UnitConversion.Expected(bundle.Manifest, installedManifest)) return active;
+            if (online) UnitConversion.Preflight(bundle.Manifest);
+            return active with { UnitConversion = true };
+        }
+        // Refused before anything is written; converted below, before the other migrations.
+        Action? convert = Units.CheckActivation(request.ClusterId, bundle, request.BundleManifestSha256, installedManifest);
         var transaction = new Transaction(request, active, false);
         Write(path, transaction); // Intent precedes both writes; restart replays it before any process can start.
+        try { convert?.Invoke(); }
+        catch
+        {
+            // The registry is as it was and nothing else has changed: without this the interrupted activation
+            // would refuse the update's revert.
+            if (previous is { Applied: true }) Write(path, previous); else File.Delete(path);
+            throw;
+        }
         long started = Stopwatch.GetTimestamp();
         ProfileContentMigration.Apply(bundle, request.BundleManifestPath);
         ExecutionBundle.LogStep(request.ClusterId, "activation: profile content", started);
@@ -140,6 +156,33 @@ internal sealed class DeploymentActivation(string stateDirectory, string hostId,
         Write(path, transaction with { Applied = true });
         PausedClusters.Resume(request.ClusterId);
         return active;
+    }
+
+    /// <summary>The read-only part of the world's conversion to units, for the activation <paramref name="request"/>
+    /// names. Runs outside the execution gate: it takes minutes and changes nothing of the cluster.</summary>
+    internal async Task<HostContract.HostUnitConversion> PrepareUnitConversionAsync(
+        HostContract.HostDeploymentActivation request, CancellationToken token)
+    {
+        void RequireStopped()
+        {
+            if (gateways.GetAll().Any(spec => spec.ClusterId == request.ClusterId && spec.Goal != HostContract.GatewayGoal.Off))
+                throw new InvalidOperationException("The Gateway goal must be Off before the world is converted.");
+            nodes.EnsureStopped(request.ClusterId);
+            gateway.EnsureStopped(request.ClusterId);
+        }
+        RequireStopped();
+        var installed = attachments.GetAll().SingleOrDefault(a => a.ClusterId == request.ClusterId);
+        if (installed?.BundleManifestSha256 != request.ExpectedBundleManifestSha256)
+            throw new InvalidOperationException("Active deployment changed; refresh before converting the world.");
+        var bundle = ExecutionBundle.Load(request.BundleManifestPath, request.BundleManifestSha256);
+        if (bundle.Manifest.ClusterId != request.ClusterId || bundle.Manifest.HostId != hostId)
+            throw new InvalidDataException("Execution bundle belongs to a different cluster/host.");
+        var installedManifest = installed?.BundleManifestPath is { } path
+            ? ExecutionBundle.ReadManifest(path, installed.BundleManifestSha256!) : null;
+        var result = await Units.PrepareAsync(request.ClusterId, bundle, request.BundleManifestSha256, installedManifest,
+            Path.GetDirectoryName(installed?.BundleManifestPath), token);
+        RequireStopped();
+        return result;
     }
 
     /// <summary>SE-2097: promotes the staged roll candidate to the active bundle, without stopping anything: a live
@@ -332,6 +375,7 @@ internal sealed class DeploymentActivation(string stateDirectory, string hostId,
             Quasar.ClusterDeployment.ClusterStagingSweep.DeleteTree(workspace);
             removed.Add(workspace);
         }
+        Units.Delete(clusterId);
         string snapshots = Path.Combine(stateDirectory, "snapshots", ExecutionBundle.Hash(Encoding.UTF8.GetBytes(clusterId)));
         if (Directory.Exists(snapshots)) Quasar.ClusterDeployment.ClusterStagingSweep.DeleteTree(snapshots);
         string detached = Path.Combine(stateDirectory, "detached");

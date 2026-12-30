@@ -104,7 +104,10 @@ public sealed record HostStatus(
     bool SteamLoginToken = false,
     // SE-2873: this Host can plan a stopped snapshot instead of writing it (HostSnapshotRequest.Incremental) and
     // stream it from the runtime as sparse frames, reading only the files the backup store lacks.
-    bool IncrementalSnapshots = false);
+    bool IncrementalSnapshots = false,
+    // This Host converts a partition world into world units when a units-only cluster release is activated
+    // (POST unit-conversions/{clusterId} before the activation).
+    bool UnitConversion = false);
 
 /// <summary>Why a node slot's last launch on this Host failed. <c>Cause</c> is the exception the node reported, when it
 /// reported one; <c>LogPath</c> is the node's own log on this Host. Null when there is none.</summary>
@@ -209,7 +212,13 @@ public sealed record HostActiveDeployment(string ClusterId, string Revision, str
     // SE-2198: the region relay this Host runs for the deployment (goal Off at activation), when the bundle has one.
     GatewaySpec? Relay = null,
     // SE-2296: the shared storage service this Host runs for the deployment, when the bundle has one.
-    GatewaySpec? Storage = null);
+    GatewaySpec? Storage = null,
+    // Preview only: activating this bundle converts the world into world units first.
+    bool UnitConversion = false);
+
+/// <summary>The answer of POST unit-conversions/{clusterId}. <paramref name="Required"/>: the world still holds
+/// partitions and the conversion is prepared; the activation of the same request applies it.</summary>
+public sealed record HostUnitConversion(string ClusterId, bool Required, string? Summary);
 
 public sealed record HostDeploymentPreparation(string ClusterId, string InstallationDirectory,
     string InputsSha256, string SpecificationJson, string SpecificationSha256, string WorldDirectory,

@@ -51,6 +51,8 @@ internal static class RollCandidates
             refusals.Add("the relay launch settings differ");
         if (!SameService(active.Storage, candidate.Storage))
             refusals.Add("the storage service launch settings differ");
+        if (UnitConversion.UnitsBundle(active) != UnitConversion.UnitsBundle(candidate))
+            refusals.Add("only one of the two cluster releases runs world units only: the world is converted by the full-stop update");
         if (candidate.RuntimeRoot != active.RuntimeRoot)
             refusals.Add("the runtime root differs");
         try

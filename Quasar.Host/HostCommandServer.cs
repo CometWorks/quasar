@@ -510,7 +510,9 @@ internal sealed class HostCommandServer : IDisposable
                 // SE-2631: exporting an installed seed only reads an immutable directory.
                 || context.Request.HttpMethod == "GET" && context.Request.Url?.AbsolutePath.EndsWith("/archive", StringComparison.Ordinal) == true
                 || context.Request.HttpMethod == "POST" &&
-                context.Request.Url?.AbsolutePath.StartsWith(HostContract.HostProtocol.RoutePrefix + "/deployment-preparations/", StringComparison.Ordinal) == true;
+                context.Request.Url?.AbsolutePath.StartsWith(HostContract.HostProtocol.RoutePrefix + "/deployment-preparations/", StringComparison.Ordinal) == true
+                // Preparing a unit conversion takes minutes and only reads a stopped cluster's world.
+                || context.Request.Url?.AbsolutePath.StartsWith(HostContract.HostProtocol.RoutePrefix + "/unit-conversions/", StringComparison.Ordinal) == true;
             bool diagnostics = context.Request.Url?.AbsolutePath.StartsWith(HostContract.HostProtocol.RoutePrefix + "/diagnostics/", StringComparison.Ordinal) == true;
             bool collecting = context.Request.Url?.AbsolutePath.StartsWith(HostContract.HostProtocol.RoutePrefix + "/deployment-references/", StringComparison.Ordinal) == true
                 || context.Request.Url?.AbsolutePath.StartsWith(HostContract.HostProtocol.RoutePrefix + "/deleted-clusters/", StringComparison.Ordinal) == true;
@@ -530,6 +532,10 @@ internal sealed class HostCommandServer : IDisposable
             or JsonException or IOException or UnauthorizedAccessException)
         {
             await WriteErrorAsync(context, 400, "invalid_host_command", exception.Message, cancellationToken);
+        }
+        catch (UnitConversionRefusedException exception)
+        {
+            await WriteErrorAsync(context, 409, "unit_conversion_refused", exception.Message, cancellationToken);
         }
         catch (InvalidOperationException exception)
         {
@@ -643,7 +649,8 @@ internal sealed class HostCommandServer : IDisposable
                 GatewayStopFencing: true, SteamClientLibrary: true, StartedAt: Program.StartedAt,
                 Warnings: HostShutdown.Warnings(_config.HostId), ClusterDetach: true,
                 NodeFailures: NodeActualizer.ReadFailures(_config.StateDirectory), PlayerAccessFencing: true,
-                Relays: _relays.GetStatuses(), Storages: _storages.GetStatuses(), SparseSnapshots: true, SteamLoginToken: true, IncrementalSnapshots: true), cancellationToken);
+                Relays: _relays.GetStatuses(), Storages: _storages.GetStatuses(), SparseSnapshots: true, SteamLoginToken: true, IncrementalSnapshots: true,
+                UnitConversion: true), cancellationToken);
             return;
         }
 
@@ -954,6 +961,15 @@ internal sealed class HostCommandServer : IDisposable
                 throw new ArgumentException("Route cluster ID does not match the roll candidate.");
             await WriteAsync(context, 200, await _deployments.StageCandidateAsync(request,
                 preview: context.Request.HttpMethod == "POST", _executionGate, cancellationToken), cancellationToken);
+            return;
+        }
+        string unitPrefix = HostContract.HostProtocol.RoutePrefix + "/unit-conversions/";
+        if (context.Request.HttpMethod == "POST" && path.StartsWith(unitPrefix, StringComparison.Ordinal))
+        {
+            var request = await ReadJsonAsync<HostContract.HostDeploymentActivation>(context.Request, cancellationToken);
+            if (Uri.UnescapeDataString(path[unitPrefix.Length..]) != request.ClusterId)
+                throw new ArgumentException("Route cluster ID does not match the unit conversion.");
+            await WriteAsync(context, 200, await _deployments.PrepareUnitConversionAsync(request, cancellationToken), cancellationToken);
             return;
         }
         string prefix = HostContract.HostProtocol.RoutePrefix + "/deployments/";

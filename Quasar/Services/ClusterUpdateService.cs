@@ -110,6 +110,87 @@ public sealed class ClusterUpdateService(ClusterCatalog catalog, ClusterDeployme
             Quasar.ClusterDeployment.ClusterDeploymentFiles.RequireRecoveryUpdate(package.PackagePath);
         };
 
+    // Whether the running and the candidate release run world units only; null when unknown.
+    internal Func<ClusterDefinition, ClusterDeploymentRequest, CancellationToken, Task<(bool? Active, bool? Candidate)>>
+        UnitsReleasesAsync
+    {
+        get => _unitsReleases ??= async (cluster, candidate, token) =>
+        {
+            if (packages is null) return (null, null);
+            var selected = cluster.Preparation is { } preparation
+                && ClusterDependencyService.DeploymentRevision(preparation) == candidate.Revision ? cluster.PackageSelection
+                : cluster.PreviousDeployment?.Revision == candidate.Revision ? cluster.PreviousDeployment.Provenance?.PackageSelection
+                : null;
+            return (await packages.RunsUnitsOnlyAsync(cluster.ActiveDeployment?.Provenance?.PackageSelection, token),
+                await packages.RunsUnitsOnlyAsync(selected, token));
+        };
+        set => _unitsReleases = value;
+    }
+    private Func<ClusterDefinition, ClusterDeploymentRequest, CancellationToken, Task<(bool? Active, bool? Candidate)>>? _unitsReleases;
+
+    private static ClusterDefinition GatewayHost(ClusterDefinition cluster, out string hostId)
+    {
+        var host = cluster.ActiveDeployment!.Hosts.Single(h => h.Deployment.Gateway is not null);
+        var target = cluster.Clone();
+        target.HostCommandUrl = host.CommandUrl;
+        target.HostCommandTokenEnvironmentVariable = host.TokenEnvironmentVariable;
+        hostId = host.HostId;
+        return target;
+    }
+
+    // Everything about a world conversion that can be refused while the old cluster still runs.
+    private async Task RequireWorldConversionAsync(ClusterDefinition cluster, ClusterDeploymentRequest candidate,
+        ClusterUpdateRequest request, bool dirty, CancellationToken token)
+    {
+        var (active, units) = await UnitsReleasesAsync(cluster, candidate, token);
+        if (active == true && units == false)
+            throw new InvalidOperationException("The selected cluster release predates world units and cannot read this cluster's converted world. "
+                + "To go back to it, stop the cluster and restore a backup taken before the conversion with that backup's "
+                + "dependencies (Quasar cluster restore ... --dependencies backup).");
+        // A first deployment that never ran has no world.
+        if (units != true || active == true || cluster.Gateway is null) return;
+        var gateway = GatewayHost(cluster, out string hostId);
+        var status = (await hosts.GetStatusAsync(gateway, token)).Data;
+        if (!status.UnitConversion)
+            throw new InvalidOperationException($"This cluster release converts the world to units, which the Quasar Host on {hostId} "
+                + "cannot do. Update that Quasar Host, then apply the update again.");
+        if (active != false) return; // Unknown: the Host looks at the world itself.
+        if (request.SkipBackup || backups is null)
+            throw new InvalidOperationException("This update converts the world to units, which an older release cannot read. It requires a backup.");
+        if (dirty)
+            throw new InvalidOperationException("The world is converted to units only after a clean shutdown. Recover the cluster on its "
+                + "current release, stop it cleanly, then update.");
+        if (cluster.GoalState == DedicatedServerGoalState.On && candidate.Hosts.Length > 1)
+            throw new InvalidOperationException("This update converts the world to units, and the Gateway host must be able to read every "
+                + "host's saves. Quasar cannot check that while a cluster on several hosts runs: stop the cluster, then apply the update. "
+                + "The stopped cluster is checked before anything changes.");
+    }
+
+    // The read-only half of the conversion, on the Gateway host; the activation of the same request applies it.
+    private async Task<(ClusterDefinition Cluster, ClusterUpdate Workflow, string? Refusal)> PrepareWorldConversionAsync(
+        ClusterDefinition cluster, ClusterUpdate workflow, CancellationToken token)
+    {
+        if (cluster.ActiveDeployment is null || cluster.Gateway is null) return (cluster, workflow, null);
+        var gateway = GatewayHost(cluster, out string hostId);
+        if (!(await hosts.GetStatusAsync(gateway, token)).Data.UnitConversion) return (cluster, workflow, null);
+        var activation = workflow.Deployment.Hosts.Single(h => h.HostId == hostId).Activation;
+        var (active, units) = await UnitsReleasesAsync(cluster, workflow.Deployment, token);
+        if (units == true && active != true)
+        {
+            workflow = workflow with { WorldConversion = "Converting the world to units. This can take several minutes.",
+                LastError = null, UpdatedAt = DateTimeOffset.UtcNow };
+            cluster = await catalog.RecordUpdateAsync(cluster, workflow, token);
+        }
+        var result = (await hosts.PrepareUnitConversionAsync(gateway, activation, token)).Data;
+        if (result.Required && workflow.Backup is null)
+            return (cluster, workflow, "The world has to be converted to units, and this update took no backup to return to.");
+        string? summary = result.Required ? result.Summary : null;
+        if (workflow.WorldConversion == summary) return (cluster, workflow, null);
+        // Recorded before the activation: one that is interrupted and resumed still reports the outcome.
+        workflow = workflow with { WorldConversion = summary, UpdatedAt = DateTimeOffset.UtcNow };
+        return (await catalog.RecordUpdateAsync(cluster, workflow, token), workflow, null);
+    }
+
     private async Task<ClusterUpdate> BeginCoreAsync(ClusterDefinition cluster, ClusterUpdateRequest request, string actor,
         CancellationToken token, ClusterDefinition? beforeRestart = null)
     {
@@ -156,6 +237,7 @@ public sealed class ClusterUpdateService(ClusterCatalog catalog, ClusterDeployme
                     + (accepted.Length == 0 ? "nothing" : string.Join(", ", accepted)) + ". Review it and try again.");
             await RequireRecoveryUpdateAsync(cluster, candidate, token);
         }
+        await RequireWorldConversionAsync(beforeRestart ?? cluster, candidate, request, dirty, token);
         await TimedAsync(cluster, "begin: online dry run", () =>
             deployments.ActivateCoreAsync(cluster, candidate, token, dryRun: true, preflight: true, update: true));
         var workflow = new ClusterUpdate(request.Id, candidate, cluster.ActiveDeployment, request.Rollback,
@@ -317,6 +399,10 @@ public sealed class ClusterUpdateService(ClusterCatalog catalog, ClusterDeployme
                             // A first deployment that never ran has no world to back up yet.
                             bool backUp = !workflow.SkipBackup && backups is not null
                                 && (dirtyShutdown || cluster.IsProvenStopped(requireRun: true));
+                            // A conversion always has a backup to return to, also of a cluster activated but not run since.
+                            if (!backUp && !workflow.SkipBackup && backups is not null && cluster.IsProvenStopped()
+                                && await UnitsReleasesAsync(cluster, workflow.Deployment, token) is (false, true))
+                                backUp = true;
                             if (backUp)
                                 await TimedAsync(cluster, "backup", () => backups!.CaptureCoreAsync(cluster,
                                     new(workflow.Id, AllowCrashConsistent: dirtyShutdown), token, updateId: workflow.Id));
@@ -327,6 +413,19 @@ public sealed class ClusterUpdateService(ClusterCatalog catalog, ClusterDeployme
                                 Backup = backUp ? workflow.Id : null }, token);
                             break;
                         case ClusterUpdatePhase.Activating:
+                            // Before the first Host switches: a world that cannot be converted leaves everything as it was.
+                            if (cluster.PendingDeploymentHash is null)
+                            {
+                                long preparing = Stopwatch.GetTimestamp();
+                                var prepared = await PrepareWorldConversionAsync(cluster, workflow, token);
+                                (cluster, workflow) = (prepared.Cluster, prepared.Workflow);
+                                LogStep(cluster, "world conversion check", preparing);
+                                if (prepared.Refusal is { } refusal)
+                                {
+                                    await GiveUpBeforeActivationAsync(cluster, workflow, refusal);
+                                    return true;
+                                }
+                            }
                             await TimedAsync(cluster, "activation", () => deployments.ActivateCoreAsync(cluster, workflow.Deployment, token,
                                 update: true, dirtyShutdown: workflow.DirtyShutdown is not null));
                             cluster = catalog.GetCluster(cluster.UniqueName)!; // Activation changed lifecycle identity.
@@ -360,6 +459,19 @@ public sealed class ClusterUpdateService(ClusterCatalog catalog, ClusterDeployme
                     }
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+                catch (ClusterHostException error) when (error.Code == "unit_conversion_refused"
+                    && workflow.Phase == ClusterUpdatePhase.Activating)
+                {
+                    // Retrying cannot help, and the cluster is down while we do.
+                    cluster = catalog.GetCluster(cluster.UniqueName)!;
+                    if (cluster.Update?.Id != workflow.Id || cluster.Update.Phase != ClusterUpdatePhase.Activating) return true;
+                    if (cluster.PendingDeploymentHash is null)
+                        await GiveUpBeforeActivationAsync(cluster, cluster.Update with { WorldConversion = null },
+                            "The world could not be converted to units. " + error.Message);
+                    else if (!await TimedOutAsync(cluster, cluster.Update, error.Message, TimeSpan.Zero))
+                        await catalog.RecordUpdateAsync(cluster, cluster.Update with { LastError = error.Message,
+                            UpdatedAt = DateTimeOffset.UtcNow }, token);
+                }
                 catch (ClusterGatewayException error) when (workflow.Phase == ClusterUpdatePhase.Starting && error.IsConnectivityFailure)
                 {
                     return await OverdueAsync(cluster, workflow, StartingDeadline, "the updated Gateway to reconnect and serve");
@@ -444,12 +556,17 @@ public sealed class ClusterUpdateService(ClusterCatalog catalog, ClusterDeployme
                 );
                 return true;
             }
+            await GiveUpBeforeActivationAsync(cluster, workflow, reason);
+            return true;
+        }
+
+        async Task GiveUpBeforeActivationAsync(ClusterDefinition cluster, ClusterUpdate workflow, string reason)
+        {
             string? blocked = workflow.GoalBefore != DedicatedServerGoalState.On ? "it was stopped before the update"
                 : await StartBlockedAsync(cluster);
             await AbandonCoreAsync(cluster, workflow, reason + " Nothing was activated; the cluster stays on its current deployment"
                 + (blocked is null ? " and its goal is On again." : $" and stays stopped: {blocked}."), token,
                 blocked is null ? DedicatedServerGoalState.On : null);
-            return true;
         }
 
         // Stop the failed deployment, restore the pre-update backup with fresh credentials, then start the

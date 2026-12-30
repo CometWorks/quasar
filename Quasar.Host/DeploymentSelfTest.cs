@@ -13,6 +13,7 @@ internal static class DeploymentSelfTest
         LocalWorldModsRequired();
         ProfileContentUpdate();
         WorldFilesUpdate();
+        WorldUnitConversion();
         ModStorageSeeding();
         RegionHostModStorage();
         StandbyWorldAuthority();
@@ -1297,6 +1298,110 @@ internal static class DeploymentSelfTest
     }
 
     // #1313: a staged world seed revision updates the preserved worlds' Storage files at activation, and only those.
+    // The activation of a units release converts a partition registry with the packaged tools (faked here).
+    private static void WorldUnitConversion()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "host-units-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            string state = Path.Combine(root, "state"), runtime = Path.Combine(root, "runtime");
+            string registry = Path.Combine(runtime, "gateway/registry/registry.db");
+            string save = Path.Combine(runtime, "nodes/a/data/1.mps");
+            void Put(string file, string content)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+                File.WriteAllText(file, content);
+            }
+            (string Path, string Hash) Bundle(string revision, bool units)
+            {
+                string artifacts = Path.Combine(root, "artifacts", revision);
+                Put(Path.Combine(artifacts, "Package/cli/managed_deployment.py"), units ? "\"--convert-units\"" : "");
+                Put(Path.Combine(artifacts, "Package/registry/ClusterRegistry.dll"), "");
+                Put(Path.Combine(artifacts, "Package/tools/MagnetarWorld/MagnetarWorld.dll"), "");
+                Directory.CreateDirectory(Path.Combine(artifacts, "Dependencies/payload/DedicatedServer/DedicatedServer64"));
+                var manifest = new BundleManifest(1, revision, [], [],
+                    new GatewaySpawnSpec("gateway", "{runRoot}", [], [], ReservedPorts: [29416]), artifacts,
+                    RuntimeRoot: runtime, ClusterId: "cluster", HostId: "host",
+                    StorageFormats: new() { ["world"] = "test-v1", ["registry"] = "test-v1", ["plugins"] = "test-v1" });
+                string path = Path.Combine(root, "configurations", revision, "bundle.json");
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.WriteAllBytes(path, JsonSerializer.SerializeToUtf8Bytes(manifest, JsonSerializerOptions.Web));
+                return (path, ExecutionBundle.Hash(File.ReadAllBytes(path)));
+            }
+            string applyResult = "fails";
+            int applies = 0;
+            DeploymentActivation Host() => new(state, "host", new AttachmentStore(state, []), new GatewaySpecStore(state),
+                new NodeActualizer(state, "host"), new GatewayActualizer(state, "host"))
+            {
+                Units = new(state)
+                {
+                    RunTool = (run, _) =>
+                    {
+                        if (run.Arguments[0] == "to-units")
+                            Put(Path.Combine(run.Arguments[2], "result.json"), "{\"problems\":[],\"counts\":{\"units\":1,\"grids\":1}}");
+                        else if (run.Arguments[1] == "plan")
+                            Put(run.Arguments[3], JsonSerializer.Serialize(new { converted = File.ReadAllText(registry) == "units",
+                                saves = new[] { new { id = "1", locations = new[] { save } } }, problems = Array.Empty<string>() }));
+                        else
+                        {
+                            applies++;
+                            File.WriteAllText(registry, applyResult == "works" ? "units" : "torn");
+                            if (applyResult == "fails") return Task.FromResult((1, "no"));
+                        }
+                        return Task.FromResult((0, ""));
+                    },
+                },
+            };
+            HostContract.HostDeploymentActivation Request(string? expected, (string Path, string Hash) bundle) =>
+                new("cluster", expected, bundle.Path, bundle.Hash, "http://127.0.0.1:29416", "EXECUTOR_TOKEN");
+            void Refused(Action action)
+            {
+                try { action(); }
+                catch (UnitConversionRefusedException) { return; }
+                throw new InvalidOperationException("an activation that cannot convert the world was not refused");
+            }
+
+            var old = Bundle("old", false);
+            var units = Bundle("units", true);
+            var revert = Bundle("revert", false);
+            Host().Apply(Request(null, old));
+            Put(registry, "partitions");
+            Put(save, "grid");
+            Assert(Host().Apply(Request(old.Hash, units), preview: true, online: true).UnitConversion, "the dry run hides the conversion");
+            Refused(() => Host().Apply(Request(old.Hash, units))); // not prepared
+
+            Assert(Host().PrepareUnitConversionAsync(Request(old.Hash, units), default).GetAwaiter().GetResult().Required,
+                "a partition world needs no conversion");
+            Refused(() => Host().Apply(Request(old.Hash, units)));
+            Assert(File.ReadAllText(registry) == "partitions", "a failed conversion left its registry behind");
+            Host().Apply(Request(old.Hash, revert)); // The update's revert is not held up by the failed activation.
+
+            // The Host dies inside the conversion: the record of the intent and a torn registry are left.
+            Host().PrepareUnitConversionAsync(Request(revert.Hash, units), default).GetAwaiter().GetResult();
+            string transaction = Directory.GetFiles(Path.Combine(state, "deployments"), "*.json").Single();
+            string conversions = Directory.GetDirectories(Path.Combine(state, "unit-conversions")).Single();
+            Put(Path.Combine(conversions, "registry-before/registry.db"), "partitions");
+            Put(Path.Combine(conversions, "applying"), "\"" + units.Hash + "\"");
+            File.Delete(registry); // Even while it was putting the copy back.
+            applyResult = "works";
+            applies = 0;
+            var active = Host().Apply(Request(revert.Hash, units));
+            Assert(applies == 1 && File.ReadAllText(registry) == "units", "an interrupted conversion was not started over");
+            Assert(File.ReadAllText(Path.Combine(conversions, "registry-before/registry.db")) == "partitions"
+                && !File.Exists(Path.Combine(conversions, "applying")), "the conversion kept no copy of the registry");
+
+            // The Host dies after the conversion, before the activation is done: the replay does not convert again.
+            var unfinished = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(transaction))!;
+            unfinished["applied"] = false;
+            File.WriteAllText(transaction, unfinished.ToJsonString());
+            Host().Recover();
+            Assert(applies == 1 && System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(transaction))!["applied"]!.GetValue<bool>(),
+                "a converted world held up the replayed activation");
+            Assert(active.Revision == "units", "wrong active revision");
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
     private static void WorldFilesUpdate()
     {
         string root = Path.Combine(
