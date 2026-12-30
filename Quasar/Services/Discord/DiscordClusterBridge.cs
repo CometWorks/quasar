@@ -164,8 +164,7 @@ public sealed class DiscordClusterBridge(
                         // The history contract has no private recipient/faction metadata. Never treat it as public.
                         if (message.Channel != 0) continue;
                         if (IsPresenceAnnouncement(message, clients)) continue;
-                        var author = clients.FirstOrDefault(p => p.ClientId == message.Author)?.PlayerName ?? message.Author.ToString();
-                        chat.EnqueueClusterGlobal(discord, settings, author, message.Text, token);
+                        chat.EnqueueClusterGlobal(discord, settings, AuthorOf(message, clients), message.Text, token);
                     }
                     var authority = GetAgents(settings).SingleOrDefault(a => a.ClusterNodeId == status.WorldAuthority.Node
                         && a.ClusterEpoch == status.WorldAuthority.Epoch);
@@ -304,6 +303,11 @@ public sealed class DiscordClusterBridge(
         (message.Text.EndsWith(" joined the cluster", StringComparison.Ordinal)
             || message.Text.EndsWith(" left the cluster", StringComparison.Ordinal))
         && clients.All(p => p.ClientId != message.Author);
+
+    /// <summary>The name Discord shows for the author of a global chat message.</summary>
+    internal static string AuthorOf(Admin.ChatMessage message, Admin.ClientSummary[] clients) =>
+        message.Author == ClusterServerSender.Id ? ClusterServerSender.Name
+            : clients.FirstOrDefault(p => p.ClientId == message.Author)?.PlayerName ?? message.Author.ToString();
 
     /// <summary>The name Discord shows for a cluster target, or its unique name once the cluster is gone.</summary>
     internal string NameOf(DiscordServerOptions settings) =>

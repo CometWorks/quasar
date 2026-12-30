@@ -2141,16 +2141,22 @@ public sealed class QuasarCoreOperationTests : IDisposable
             new(1, at, 7, 0, "first"),
             new(2, at, 7, 0, "second"),
             new(3, at, 99, 0, "third"),
+            new(4, at, 18374686479671623681, 0, "restart"),
         ];
         var chat = Assert.IsType<QuasarChatOperations.ChatResult>(
             (
-                await CallAsync(Editor(), "chat.messages", new { uniqueName = "test", limit = 2 })
+                await CallAsync(Editor(), "chat.messages", new { uniqueName = "test", limit = 3 })
             ).Value
         );
         Assert.True(chat.IsCluster);
         Assert.Equal(
-            new[] { ("Cluster player", "second"), ("99", "third") },
-            chat.Messages.Select(line => (line.Author, line.Text))
+            new[]
+            {
+                ("Cluster player", "7", "second"),
+                ("99", "99", "third"),
+                ("Server", null, "restart"),
+            },
+            chat.Messages.Select(line => (line.Author, line.SteamId, line.Text))
         );
         var commands = await CallAsync(Editor(), "chat.commands", new { uniqueName = "test" });
         Assert.Equal(404, commands.StatusCode);

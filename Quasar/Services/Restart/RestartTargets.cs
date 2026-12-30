@@ -71,10 +71,6 @@ internal sealed class RestartTargets(IServiceProvider services) : IRestartTarget
     private sealed class ClusterTarget(IServiceProvider services, string uniqueName)
         : IRestartTarget
     {
-        // The Direct Transport server id every node has: the World Authority sends the text as the server's
-        // message, which the chat spam check skips (as deploy-octahedron's warnings do).
-        internal const ulong ServerSender = 0xFF00000000000001;
-
         // Operations that mean an update, a restore or a recovery is under way.
         private static readonly string[] BusyKinds =
         [
@@ -171,9 +167,14 @@ internal sealed class RestartTargets(IServiceProvider services) : IRestartTarget
 
         public async Task SendChatAsync(string text, CancellationToken token)
         {
+            // The World Authority sends the text as the server's message, which the chat spam check skips
+            // (as deploy-octahedron's warnings do).
             var operation = await Commands.SubmitAsync(
                 uniqueName,
-                ClusterAdminCommand.Create("chat", new Admin.ChatSendRequest(text, ServerSender)),
+                ClusterAdminCommand.Create(
+                    "chat",
+                    new Admin.ChatSendRequest(text, ClusterServerSender.Id)
+                ),
                 "restart-chat-" + Guid.NewGuid().ToString("N"),
                 Actor,
                 token

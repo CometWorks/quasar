@@ -195,11 +195,14 @@ public static partial class QuasarChatOperations
         return messages
             .Select(message => new ChatLine(
                 message.At,
-                names.TryGetValue(message.Author, out var author)
-                && !string.IsNullOrWhiteSpace(author)
-                    ? TextSanitizer.CleanGameText(author)
+                message.Author == ClusterServerSender.Id ? ClusterServerSender.Name
+                    : names.TryGetValue(message.Author, out var author)
+                    && !string.IsNullOrWhiteSpace(author)
+                        ? TextSanitizer.CleanGameText(author)
                     : message.Author.ToString(CultureInfo.InvariantCulture),
-                message.Author.ToString(CultureInfo.InvariantCulture),
+                message.Author == ClusterServerSender.Id
+                    ? null
+                    : message.Author.ToString(CultureInfo.InvariantCulture),
                 "Global",
                 TextSanitizer.CleanGameText(message.Text, keepLineBreaks: true)
             ))
