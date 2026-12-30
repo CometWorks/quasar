@@ -86,7 +86,9 @@ internal sealed class DeploymentActivation(string stateDirectory, string hostId,
         if (bundle.Manifest.ClusterId != request.ClusterId || bundle.Manifest.HostId != hostId
             || bundle.Manifest.RuntimeRoot is not { } runtime || !Path.IsPathFullyQualified(runtime))
             throw new InvalidDataException("Execution bundle belongs to a different cluster/host or lacks a runtime root.");
-        if (preview) ProfileContentMigration.Preview(bundle.Manifest);
+        // Only before the stop. A restore, a revert, a recovery and a deletion preview too, with everything down, and
+        // must get out of a world that this refuses.
+        if (preview && online) ProfileContentMigration.Preview(bundle.Manifest);
         ExecutionBundle.RequireCompatibleStorage(bundle.Manifest.StorageFormats, bundle.Manifest.StorageFormats);
         var installed = attachments.GetAll().SingleOrDefault(a => a.ClusterId == request.ClusterId);
         var installedManifest = installed?.BundleManifestPath is { } installedPath

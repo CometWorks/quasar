@@ -100,15 +100,17 @@ internal static class ProfileContentMigration
         return true;
     }
 
-    /// <summary>What <see cref="Apply"/> would refuse in the existing runtime (SE-3323). Only the dry run calls this,
-    /// while the nodes run and save, so files may come and go. After the stop Apply looks for itself.</summary>
+    /// <summary>What <see cref="Apply"/> would refuse in the existing runtime (SE-3323). Only the dry run before
+    /// the stop calls this, while the nodes run and save, so files may come and go. After the stop Apply looks for itself.</summary>
     internal static void Preview(BundleManifest manifest)
     {
         if (manifest.ProfileContent is null || manifest.RuntimeRoot is not { } runtime || !Directory.Exists(runtime)) return;
         ExecutionBundle.RefuseLinks(runtime);
         var all = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0 };
         if (new DirectoryInfo(runtime).EnumerateFileSystemInfos("*", all)
-            .FirstOrDefault(entry => (entry.Attributes & FileAttributes.ReparsePoint) != 0) is { } link)
+            // The attributes of a file that has gone since are -1, every flag set.
+            .FirstOrDefault(entry => entry.Attributes is var a && a != (FileAttributes)(-1)
+                && (a & FileAttributes.ReparsePoint) != 0) is { } link)
             throw new InvalidDataException("Links are not allowed in a cluster runtime: " + link.FullName);
         foreach (string world in Worlds(manifest, runtime))
             for (int attempt = 1; ; attempt++)

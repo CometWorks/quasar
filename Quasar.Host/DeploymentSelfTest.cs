@@ -2065,6 +2065,9 @@ internal static class DeploymentSelfTest
                     [],
                     [node],
                     RuntimeRoot: runtime,
+                    ClusterId: "cluster",
+                    HostId: "host",
+                    StorageFormats: new() { ["world"] = "test-v1", ["registry"] = "test-v1", ["plugins"] = "test-v1" },
                     ConfigFiles:
                     [
                         new(
@@ -2133,19 +2136,26 @@ internal static class DeploymentSelfTest
                 "profile update refused or cut a large checkpoint"
             );
             // SE-3323: what Apply would refuse, the dry run refuses while the cluster still runs.
+            string state = Path.Combine(root, "state");
+            var activation = new DeploymentActivation(state, "host", new AttachmentStore(state, []), new GatewaySpecStore(state),
+                new NodeActualizer(state, "host"), new GatewayActualizer(state, "host"));
+            void DryRun(bool online) => activation.Apply(
+                new("cluster", null, next.Path, next.Hash, "http://127.0.0.1:29416", "EXECUTOR_TOKEN"), preview: true, online: online);
             void Refused(string what, Action breakIt, Action repair)
             {
                 breakIt();
                 string? message = null;
-                try { ProfileContentMigration.Preview(candidate.Manifest); }
+                try { DryRun(online: true); }
                 catch (Exception error) when (error is InvalidDataException) { message = error.Message; }
                 Assert(message is not null, "the dry run accepted " + what);
+                // After the stop a restore, a recovery and a deletion ask the same way. They must not be held up.
+                DryRun(online: false);
                 bool applied = false;
                 try { ProfileContentMigration.Apply(candidate, next.Path); applied = true; }
                 catch (Exception error) when (error is InvalidDataException or System.Xml.XmlException) { }
                 Assert(!applied, "the activation accepted " + what);
                 repair();
-                ProfileContentMigration.Preview(candidate.Manifest);
+                DryRun(online: true);
             }
             string good = Checkpoint("222", "5000");
             Refused("a checkpoint over 1 GiB",
@@ -2174,8 +2184,18 @@ internal static class DeploymentSelfTest
                         Thread.Sleep(5);
                     }
                 });
+                // A file that is gone when the scan looks at it is no link.
+                var passing = Task.Run(() =>
+                {
+                    string temporary = Path.Combine(data, "passing.tmp");
+                    while (!stop.IsCancellationRequested)
+                    {
+                        File.WriteAllText(temporary, "");
+                        File.Delete(temporary);
+                    }
+                });
                 try { for (int i = 0; i < 100; i++) ProfileContentMigration.Preview(candidate.Manifest); }
-                finally { stop.Cancel(); saving.Wait(); }
+                finally { stop.Cancel(); Task.WaitAll(saving, passing); }
             }
             var legacyBundle = ExecutionBundle.Load(legacy.Path, legacy.Hash);
             AssertThrows(() => ProfileContentMigration.Validate(legacyBundle, legacy.Path));
