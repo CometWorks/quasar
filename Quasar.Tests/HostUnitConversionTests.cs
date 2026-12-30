@@ -119,7 +119,7 @@ public sealed class HostUnitConversionTests : IDisposable
         Assert.Equal("World converted to units: 3 units, 4 grids; dropped by design: 2 FloatingObject.", result.Summary);
         Assert.Equal(["plan", "dry-run", "to-units"], _calls);
         Assert.Equal("partitions", File.ReadAllText(Registry));
-        Assert.EndsWith(Path.Combine("seed", "world-authority", "Mods"), _environments[0]["MAGNETAR_WORLD_MODS"]);
+        Assert.EndsWith("seed/world-authority/Mods", _environments[0]["MAGNETAR_WORLD_MODS"].Replace('\\', '/'));
 
         // A Host that restarted between the two steps reads the same record.
         var apply = Conversion().CheckActivation("cluster", Candidate(), Bundle, OldRelease());
