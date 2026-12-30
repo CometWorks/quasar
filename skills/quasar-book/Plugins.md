@@ -39,7 +39,8 @@ Quasar writes the plugin list into the server's Magnetar files each time it prep
 
 Use **Show full description** in the catalog to read the plugin's description.
 The dialog joins single line breaks, separates paragraphs at blank lines, and
-shows lines starting with `- ` as bullets.
+shows lines starting with `- ` as bullets. `http://` and `https://` addresses are
+links that open in a new tab.
 
 Editing needs the `CanEditConfigs` permission. Viewers see a read-only summary of the profile, including its plugins. See [Access control](AccessControl.md).
 

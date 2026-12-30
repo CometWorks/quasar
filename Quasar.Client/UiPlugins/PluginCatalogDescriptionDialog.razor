@@ -1,5 +1,6 @@
 @namespace Quasar.Components.Pages
 @using System.Text
+@using System.Text.RegularExpressions
 <QuasarDialogFrame ShowClose="true">
     <TitleContent>
         <div class="quasar-layout quasar-gap-0">
@@ -15,13 +16,13 @@
                     <ul>
                         @foreach (var item in items)
                         {
-                            <li>@item</li>
+                            <li>@RenderText(item)</li>
                         }
                     </ul>
                 }
                 else
                 {
-                    <p>@items[0]</p>
+                    <p>@RenderText(items[0])</p>
                 }
             }
         </div>
@@ -131,6 +132,52 @@
             if (text.Length > 0)
                 text.Append(' ');
             text.Append(line);
+        }
+    }
+
+    // Catalog text is untrusted: only http(s) URLs become links, everything else is rendered escaped.
+    private static RenderFragment RenderText(string text) => @<text>@foreach (var (value, isUrl) in SplitUrls(text))
+    {
+        if (isUrl)
+        {
+            <a href="@value" target="_blank" rel="noopener noreferrer">@value</a>
+        }
+        else
+        {
+            @value
+        }
+    }</text>;
+
+    private static IEnumerable<(string Value, bool IsUrl)> SplitUrls(string text)
+    {
+        var position = 0;
+        foreach (Match match in Regex.Matches(text, @"\bhttps?://[^\s<>""`\[\]]+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+        {
+            var url = TrimUrl(match.Value);
+            if (!Uri.TryCreate(url, UriKind.Absolute, out _))
+                continue;
+
+            if (match.Index > position)
+                yield return (text[position..match.Index], false);
+            yield return (url, true);
+            position = match.Index + url.Length;
+        }
+
+        if (position < text.Length)
+            yield return (text[position..], false);
+    }
+
+    // Punctuation after a URL belongs to the sentence, except a parenthesis opened inside the URL.
+    private static string TrimUrl(string url)
+    {
+        while (true)
+        {
+            var trimmed = url.TrimEnd('.', ',', ';', ':', '!', '?', '\'', '*');
+            if (trimmed.EndsWith(')') && trimmed.Count(c => c == ')') > trimmed.Count(c => c == '('))
+                trimmed = trimmed[..^1];
+            if (trimmed.Length == url.Length)
+                return url;
+            url = trimmed;
         }
     }
 
