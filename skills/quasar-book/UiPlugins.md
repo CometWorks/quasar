@@ -165,8 +165,9 @@ Catalog descriptions wrap across the full column instead of being cut off. Use
 full pinned commit hash. That button is available for every catalog entry. Rows
 keep status, author and version compact to leave room for the description. In
 the dialog, single line breaks join into flowing text, blank lines separate
-paragraphs, and lines starting with `- ` become bullets. HTML and inline
-Markdown appear as literal text.
+paragraphs, and lines starting with `- ` become bullets. `http://` and
+`https://` addresses are links that open in a new tab. HTML and inline Markdown
+appear as literal text.
 
 ### Status column
 
