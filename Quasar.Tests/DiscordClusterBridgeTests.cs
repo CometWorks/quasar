@@ -98,6 +98,17 @@ public sealed class DiscordClusterBridgeTests
     }
 
     [Fact]
+    public void TheClustersOwnChatIsNamedServer()
+    {
+        var player = new Admin.ClientSummary(123, "Player", 42, "Admitted", false, "a", 1, Now, Now);
+        string Author(ulong id) => DiscordClusterBridge.AuthorOf(new(1, Now, id, 0, "hello"), [player]);
+        // The id a scheduled restart's warnings have.
+        Assert.Equal("Server", Author(18374686479671623681));
+        Assert.Equal("Player", Author(123));
+        Assert.Equal("999", Author(999));
+    }
+
+    [Fact]
     public void AConnectWaitsForThePlayersNameAndUsesTheClustersDisplayName()
     {
         var nameless = new Admin.ClientSummary(76561190000000001, null, null, "Admitted", false, "a", 1, Now, Now);

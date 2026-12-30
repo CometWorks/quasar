@@ -462,7 +462,7 @@ Use the server's unique name, not its display name. Clusters are `cluster:<name>
 
 - Game global chat goes to the chat relay channel, whispers to the admin whisper channel, faction chat to that faction's channel from `/faction-channel`. Faction chat without a bound channel is dropped.
 - Quasar posts whispers and faction chat only into channels that deny View Channel to @everyone and allow it only to administrator roles and the bot. Otherwise it logs "Refused to relay private ... chat to Discord channel ...; channel is not admin-only." and drops the message.
-- Server and system messages are not relayed, except broadcasts sent from the Quasar UI, which appear as **Server**.
+- Server and system messages are not relayed, except broadcasts sent from the Quasar UI and, on a cluster, scheduled restart warnings. Both appear as **Server**.
 - Any non-bot user's message in the chat relay channel goes into the game. Only Discord administrators can post into a faction channel; their messages reach every online member of the faction privately.
 - Quasar does not echo Discord messages back to Discord (2-minute suppression window) and relays each game message once.
 
