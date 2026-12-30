@@ -136,6 +136,7 @@ the SE-2631 inventory change last compared with the code on branch `se-2631-regi
 | `inv`, `cInv`, `uInv` | The hosts of the active deployment, of the update's candidate, and of the deployment the update started from (equal to `inv` once it is done) | | `ActiveDeployment.Hosts`, `ClusterUpdate.Deployment.Hosts`, `ClusterUpdate.Previous.Hosts` |
 | `gwInv` | The hosts the Gateway host's active bundle names: the slots the Gateway plans and admits | | the deployment specification's `hosts` |
 | `toDetach` | Hosts that left, still to be detached by the update's last step (memory) | | `DetachLeftHostsAsync(LeftHosts(...))` |
+| `fmt` | The Registry's format on the Gateway host: 1 partitions, 2 world units. A first start creates it in its release's format | cluster GhostGrids.md "Converting a world" | `gateway/registry/registry.db` |
 | `hRev[h] = 0` | The cluster is not attached on that host (`Attached`) | | no `HostActiveDeployment`; `DeploymentActivation.Detach` |
 | `killedLive`, `launchedPending`, `stoppedRunning`, `activatedUnclean`, `cleanIdle` | History for the properties | | |
 
@@ -164,6 +165,7 @@ the SE-2631 inventory change last compared with the code on branch `se-2631-regi
 | `OpStart`, `OpStop`, `OpRecover`, `OpRecoverGateway` | The operator. The daily restart uses `OpStop`, optionally a stopped `UpdBegin` through `ActCommit`, then `OpStart`. Starting its own activated revision resumes `Starting` for the Serving check and rollback protection | `ClusterCommandService.SetGoalAsync`, `CanStartFromHostState`, `RecoverClusterAsync`, `StopFencedAsync`, `RecoverGatewayAsync`, `ClusterUpdateService.StartScheduledAsync`, `RestartTargets.ClusterTarget` |
 | `RelayStartCheck`, `RelayStartApply` | Operator relay start or restart: the API reads a snapshot, then the action takes the lifecycle gate and checks goal On, no pending shutdown and no pending activation | `ClusterApi.RunRelayAction`, `ClusterRegionService.RunActionAsync` |
 | `UpdBegin`, `UpdStopped`, `UpdActivate`, `HostActivate`, `ActAbort`, `ActCommit`, `UpdStart`, `UpdDone` | The update workflow with the activation on every Host. An explicit manual restart with a queued deployment follows this same workflow from goal On. The dry run and the first activation pass also need the Gateway's Host to show the evidence's stop (SE-2370) | `ClusterUpdateService.BeginCoreAsync`, `AdvanceAllAsync`, `ActivateCoreAsync`, `HostShowsProvenStop`, `DeploymentActivation.Apply`, `RecordActiveDeploymentAsync`, `NotServingAsync` |
+| `HostConvert`, `UnitsRefuse` | An update to a release that runs world units only (`UnitsUpdate`): the Gateway host converts the cleanly stopped registry before it switches its Gateway spec. The read-only half may refuse before any Host switched; the update is then abandoned and goal On starts a new generation. The checks made before the goal goes Off (old Host, skipped backup, dirty shutdown, running multi-host cluster, downgrade) and the revert from the backup are not modeled | `UnitConversion.PrepareAsync`, `CheckActivation`, `DeploymentActivation.Apply`, `ClusterUpdateService.PrepareWorldConversionAsync` |
 | `UpdBegin` (`Candidates`) | SE-2631: the staged candidate may add `rg` (enrolled, reachable, not attached; bundle installed but not attached) or remove it (the running Gateway shows it drained) | `ClusterHostInventoryService.StageAsync`, `ValidateAsync`, `RequireDrainedAsync` |
 | `HostActivate`, `ActCommit` with an inventory change | The dry run and the activation go to the candidate's hosts; a removed host only has to show nothing of the cluster running (`FixLeftStopped`) and keeps its old bundle attached, stopped. The commit makes the candidate's hosts the active inventory. `ActivateCoreAsync` allows the change only with `update` | `ActivateCoreAsync`, `RequireLeftHostsStoppedAsync`, `RecordActiveDeploymentAsync` |
 | `DetachLeft` | At Complete (`UpdDone`, or `ActCommit` of a stopped cluster's update) each host that left is detached. The Host refuses unless its specs are Off and nothing of the cluster runs there; a refusal or a lost answer is only logged | `DetachLeftHostsAsync`, Host `DELETE` cluster, `DeploymentActivation.Detach` |
@@ -236,6 +238,8 @@ the next thing to add.
 | --- | --- | --- |
 | `Region` | both | `TRUE`: a region host with a node and a relay (the SE-2198 branch) |
 | `Standby` | both | `TRUE`: the deployment has a standby World Authority slot |
+| `UnitsUpdate` | | `TRUE`: revisions from 2 on run world units only and cannot read partitions, revision 1 the opposite |
+| `FixUnits` | `TRUE` | `FALSE`: before Quasar converted the world itself. The units release's Gateway runs on partitions (`ReadableRegistry`) and never serves |
 | `FixSwapAdopt` | `TRUE` | `FALSE`: before the fix of [SE-2420](https://tasks.cometworks.se/tasks/SE-2420). Every configuration sets it `TRUE`. A pass that finds a live Gateway of this generation on another bundle than the catalog names, admitted by the Registry, records that bundle (`RcAdoptSwap`). Under goal Off the catalog's spec is put back on a Host that holds a swap's target spec over the catalog's Gateway (`RcRestoreSpec`). A swapped bundle that the Registry no longer admits falls back to the active one (`RcFallback`). `StartLimit` does not put the old spec back over a live target |
 | `FixSwapStart` | `TRUE` | `FALSE`: before the fix of [SE-2421](https://tasks.cometworks.se/tasks/SE-2421), a new start generation kept the bundle in the Gateway spec. With the fix it starts from the active deployment's bundle (`ClusterCatalog.StartNewGeneration`); a prior generation that still runs on the swapped bundle does not match the new spec and is stopped like any other (`PriorMatch`). Every configuration sets it `TRUE` |
 | `Join` | `FALSE` | `TRUE`: `rg` starts outside the inventory, not attached, and an update may add it ([SE-2631](https://tasks.cometworks.se/tasks/SE-2631), branch `se-2631-region-hosts`). Needs `Region` |
@@ -261,6 +265,7 @@ the next thing to add.
 | S12 | `AdmittedInInventory` | A node the Registry admitted runs on a host of the active inventory: a host joins only through a committed activation (SE-2631) |
 | S13 | `DetachedIdle` | A host without the cluster attached, never added or detached after it left, runs nothing of it and wants no relay (SE-2631) |
 | S14 | `StartingResumesOn` | A scheduled start that resumes the Serving check runs it with the same On goal as an update of a running cluster. |
+| S15 | `ReadableRegistry` | The running Gateway's release reads the registry's format: a units release never starts on partitions, an older one never on units |
 | L1 | `OnConverges` | Goal On reaches Serving |
 | L2 | `OffConverges` | Goal Off reaches a stopped Gateway with evidence |
 | L3 | `UpdateEnds` | An update ends |
@@ -291,6 +296,12 @@ about 3 minutes together there (80 s on msi with 8 workers on 2026-12-06). The r
 the manual runs, from 2026-12-10 on sdx1-3 (the same kind of VM, shared with other test work, so
 their times are high), 2 workers and 5 GB heap each. The `Fixed.cfg` row includes scheduled
 starts and was measured again on 2026-12-13 with 8 workers and an 8 GB heap.
+
+The unit conversion runs, 2026-12-30, on a 16-core Linux desktop with 4 workers and a 4 GB heap:
+`UnitsMain.cfg` (CI, `Main.cfg` with `UnitsUpdate`, two updates, 11 invariants and
+`ReadableRegistry`) passes with 27,540,206 states generated (10,353,628 distinct) in 84 s;
+`UnitsLive.cfg` (CI, liveness) passes with 228,192 (104,485) in 9 s; `UnitsUnconverted.cfg` (CI,
+`FixUnits = FALSE`) violates `ReadableRegistry` as expected (380,512, 150,481) in 2 s.
 
 | Configuration | Variant | Bounds | Checks | Result | States (generated, distinct) | Time |
 | --- | --- | --- | --- | --- | --- | --- |

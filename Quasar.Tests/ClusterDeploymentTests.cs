@@ -2401,6 +2401,114 @@ public sealed class ClusterDeploymentTests : IDisposable
         );
     }
 
+    // The cluster runs a release with partitions and the update's release runs units only.
+    private async Task<(ClusterUpdateService Update, Handler Handler, ClusterDeploymentRequest Candidate)> UnitsUpdate(
+        ClusterCatalog catalog, bool hostConverts = true, (bool?, bool?)? releases = null, bool severalHosts = false)
+    {
+        var handler = new Handler(credential) { UnitConversion = hostConverts };
+        if (!severalHosts) handler.RequiredHosts = ["one"];
+        var operations = new ClusterOperationStore(Path.Combine(root, "units-operations"));
+        var client = new ClusterHostClient(new HttpClient(handler));
+        var deployments = new ClusterDeploymentService(catalog, client, operations);
+        ClusterDeploymentRequest Hosts(ClusterDeploymentRequest all) => severalHosts ? all : all with { Hosts = [all.Hosts[0]] };
+        await deployments.ActivateAsync("demo", Hosts(Request()), "initial", "test", default);
+        await catalog.SetGoalStateAsync("demo", DedicatedServerGoalState.On);
+        var backups = new ClusterBackupService(catalog, client, operations, null!,
+            new WebServiceOptions { BackupDirectory = Path.Combine(root, "units-backups") }, null!, null!)
+        { BackupLeasePath = Lease };
+        var update = new ClusterUpdateService(catalog, deployments, new ClusterGatewayClient(new HttpClient(new GatewayHandler())),
+            client, operations, NullLogger<ClusterUpdateService>.Instance, backups)
+        { UnitsReleasesAsync = (_, _, _) => Task.FromResult(releases ?? (false, true)) };
+        handler.Revision = "candidate";
+        return (update, handler, Hosts(Next("revision", "candidate", 'a', 'b')));
+    }
+
+    private async Task StopAndAdvanceToActivation(ClusterCatalog catalog, ClusterUpdateService update, Handler handler)
+    {
+        var stopped = catalog.GetCluster("demo")!;
+        var fence = new GatewayStopFence(123, DateTimeOffset.UtcNow);
+        await catalog.RecordShutdownProofAsync(stopped, new(stopped.GetLifecycleId(), DateTimeOffset.UtcNow, fence), default);
+        var gateway = stopped.Gateway!;
+        handler.GatewayView = new("demo", GatewayGoal.Off, GatewayObservedState.Missing, gateway.BundleManifestSha256,
+            gateway.ConfigRevision, gateway.Ports, gateway.RunRoot, null, null, null, fence, gateway.StartGeneration);
+        await update.AdvanceAllAsync(default);
+        await update.AdvanceAllAsync(default);
+    }
+
+    [Fact]
+    public async Task UpdateToAUnitsReleaseConvertsTheWorldBeforeAnyHostSwitches()
+    {
+        using var catalog = Catalog();
+        var (update, handler, candidate) = await UnitsUpdate(catalog);
+        await update.BeginAsync("demo", new(Guid.NewGuid(), candidate), "begin", "test", default);
+        int applied = handler.Applied.Count;
+
+        await StopAndAdvanceToActivation(catalog, update, handler);
+
+        var cluster = catalog.GetCluster("demo")!;
+        Assert.Equal(["one"], handler.Conversions);
+        Assert.Equal(applied + 1, handler.Applied.Count);
+        Assert.NotNull(cluster.Update!.Backup);
+        Assert.Equal("World converted to units: 3 units, 4 grids.", cluster.Update.WorldConversion);
+    }
+
+    [Fact]
+    public async Task ARefusedWorldConversionKeepsTheClusterOnItsRelease()
+    {
+        using var catalog = Catalog();
+        var (update, handler, candidate) = await UnitsUpdate(catalog);
+        handler.ConversionRefusal = "The new deployment lacks mods the world uses.";
+        await update.BeginAsync("demo", new(Guid.NewGuid(), candidate), "begin", "test", default);
+        int applied = handler.Applied.Count;
+
+        await StopAndAdvanceToActivation(catalog, update, handler);
+
+        var cluster = catalog.GetCluster("demo")!;
+        Assert.Equal(applied, handler.Applied.Count);
+        Assert.Equal("revision", cluster.ActiveDeployment!.Revision);
+        Assert.Equal(DedicatedServerGoalState.On, cluster.GoalState);
+        Assert.Contains("lacks mods the world uses", cluster.Update!.LastError);
+        Assert.Contains("Nothing was activated", cluster.Update.LastError);
+    }
+
+    [Fact]
+    public async Task AConversionThatFailsDuringTheActivationRevertsAtOnce()
+    {
+        using var catalog = Catalog();
+        var (update, handler, candidate) = await UnitsUpdate(catalog);
+        await update.BeginAsync("demo", new(Guid.NewGuid(), candidate), "begin", "test", default);
+        handler.FailConversion = true;
+
+        await StopAndAdvanceToActivation(catalog, update, handler);
+
+        var cluster = catalog.GetCluster("demo")!;
+        // Recorded before the activation, so an interrupted one still reports it.
+        Assert.Equal("World converted to units: 3 units, 4 grids.", cluster.Update!.WorldConversion);
+        Assert.Equal(ClusterUpdatePhase.Reverting, cluster.Update!.Phase);
+        Assert.NotNull(cluster.Update.Backup);
+        Assert.Contains("apply failed", cluster.Update.Failure);
+    }
+
+    [Theory]
+    [InlineData("old-host", "Update that Quasar Host")]
+    [InlineData("skip-backup", "requires a backup")]
+    [InlineData("downgrade", "predates world units")]
+    [InlineData("several-hosts", "stop the cluster, then apply the update")]
+    public async Task AUnitsUpdateThatCannotSucceedIsRefusedBeforeTheClusterStops(string fault, string expected)
+    {
+        using var catalog = Catalog();
+        var (update, handler, candidate) = await UnitsUpdate(catalog, hostConverts: fault != "old-host",
+            releases: fault == "downgrade" ? (true, false) : null, severalHosts: fault == "several-hosts");
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => update.BeginAsync("demo",
+            new(Guid.NewGuid(), candidate, SkipBackup: fault == "skip-backup"), "begin", "test", default));
+
+        Assert.Contains(expected, error.Message);
+        Assert.Equal(DedicatedServerGoalState.On, catalog.GetCluster("demo")!.GoalState);
+        Assert.Null(catalog.GetCluster("demo")!.Update);
+        Assert.Empty(handler.Conversions);
+    }
+
     [Fact]
     public async Task NodesFailingAtStartupSayWhyAndEndTheUpdateEarly()
     {
@@ -2756,6 +2864,10 @@ public sealed class ClusterDeploymentTests : IDisposable
     private sealed class Handler(string credential) : HttpMessageHandler
     {
         internal bool FailSecond;
+        internal bool UnitConversion; // the Hosts can convert a world to units
+        internal string? ConversionRefusal;
+        internal bool FailConversion; // the conversion itself fails, inside the activation
+        internal readonly List<string> Conversions = [];
         internal bool Recovery, RefuseRecovery, RefusePreview;
         internal int GatewayStops;
         private readonly DateTimeOffset launched = DateTimeOffset.UtcNow;
@@ -2827,7 +2939,20 @@ public sealed class ClusterDeploymentTests : IDisposable
                 missing.Headers.Add(HostProtocol.HeaderName, "1");
                 return missing;
             }
-            if (request.RequestUri.AbsolutePath.Contains("/conversion-inputs/"))
+            if (request.RequestUri.AbsolutePath.Contains("/unit-conversions/")
+                || FailConversion && request.Method == HttpMethod.Put && request.RequestUri.AbsolutePath.Contains("/deployments/"))
+            {
+                if (request.Method == HttpMethod.Post) Conversions.Add(host);
+                if ((request.Method == HttpMethod.Put ? "apply failed" : ConversionRefusal) is { } refusal)
+                {
+                    var refused = new HttpResponseMessage(HttpStatusCode.Conflict)
+                        { Content = JsonContent.Create(new HostErrorEnvelope(1, DateTimeOffset.UtcNow, new("unit_conversion_refused", refusal))) };
+                    refused.Headers.Add(HostProtocol.HeaderName, "1");
+                    return refused;
+                }
+                data = new HostUnitConversion("demo", true, "World converted to units: 3 units, 4 grids.");
+            }
+            else if (request.RequestUri.AbsolutePath.Contains("/conversion-inputs/"))
                 data = new HostConversionPaths(host, "/installation", "/configuration", "/run");
             else if (request.RequestUri.AbsolutePath.Contains("/deployment-preparations/"))
             {
@@ -2915,7 +3040,7 @@ public sealed class ClusterDeploymentTests : IDisposable
                     spec.StopFence, spec.StartGeneration);
             }
             else if (request.Method == HttpMethod.Get && GatewayView is not null)
-                data = new HostStatus(host, host, [], host == "one" ? [GatewayView] : [], true);
+                data = new HostStatus(host, host, [], host == "one" ? [GatewayView] : [], true, UnitConversion: UnitConversion);
             else if (request.Method == HttpMethod.Get && Recovery)
                 data = new HostStatus(host, host, [], [new("demo", GatewayGoal.On, GatewayObservedState.Running,
                     active[host], Revision, [29416], "/runs/one/gateway", 123, launched, null, StartGeneration: StartGeneration)], true);
@@ -2923,7 +3048,8 @@ public sealed class ClusterDeploymentTests : IDisposable
                 ? [new("demo", "http://gateway.test", true, hash, "/runs/" + host)] : [],
                 GatewayStopped && host == "one" ? [new("demo", GatewayGoal.Off, GatewayObservedState.Missing, active[host], Revision,
                     [29416], "/runs/one/gateway", null, null, null, StartGeneration: StartGeneration)] : null, GatewayStopped, NodeFailures: NodeFailures,
-                SparseSnapshots: SparseSnapshots, IncrementalSnapshots: IncrementalSnapshots);
+                SparseSnapshots: SparseSnapshots, IncrementalSnapshots: IncrementalSnapshots,
+                UnitConversion: UnitConversion);
             else
             {
                 if (StrayHost == host && request.Method == HttpMethod.Post)

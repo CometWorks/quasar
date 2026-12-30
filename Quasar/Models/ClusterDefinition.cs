@@ -175,4 +175,6 @@ public sealed record ClusterUpdate(Guid Id, Quasar.Services.ClusterDeploymentReq
     Quasar.Services.ClusterRestoreRequest? Revert = null,
     // An update despite a recorded dirty shutdown: the Dirty list the operator accepted, and whether
     // its fenced stop of the Gateway has happened.
-    string[]? DirtyShutdown = null, bool FencedStop = false, bool SkipBackup = false);
+    string[]? DirtyShutdown = null, bool FencedStop = false, bool SkipBackup = false,
+    // The world's one-time conversion to units: what the update is doing about it, or what it did.
+    string? WorldConversion = null);

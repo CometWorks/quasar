@@ -407,6 +407,23 @@ Maintenance shows **Stage N of M** while it stages releases, transfers files, ba
 
 During an update, the fleet and cluster overview show **Updating** even while the Gateway is offline. Maintenance follows the update automatically and displays its outcome. Live tabs and lifecycle controls become available again as their prerequisites are met. An update that cannot proceed shows the reason in Maintenance.
 
+### World conversion to world units
+
+Cluster releases from 0.4 store the world as units instead of partitions and cannot run a partition world. The managed update from an older release converts the world itself; there is nothing to run by hand. It needs Quasar.Host from the same Quasar release on the Gateway machine.
+
+What happens during such an update:
+
+1. Before anything stops, Quasar checks that the Gateway Host can convert. The update cannot skip its backup.
+2. The cluster stops cleanly and is backed up.
+3. **Converting the world to units** shows in Maintenance. The Gateway Host reads the registry and every partition save with the new release's own tools and does a trial run first. Nothing of the world changes yet. This takes seconds to several minutes.
+4. The Host copies the registry, converts it and activates the new release. The cluster starts, and Maintenance shows how many units and grids were converted and which objects were dropped. Loose floating objects far from every unit, meteors and missiles are dropped by design.
+
+If the conversion cannot be done without loss, nothing changes: the update is abandoned with the reason, and the cluster starts again on its old release. A Quasar or Host restart during the update is safe; the update carries on.
+
+To go back afterwards, stop the cluster and restore the backup the update took **with the backup's dependencies**: `Quasar cluster restore <Cluster ID> <backup ID> --dependencies backup --idempotency-key <key> --wait`. The restore in Maintenance uses the current dependencies and cannot do this. An older release cannot read a converted world, so **rollback** and a restore of that backup onto the new release are refused. A failed start after the conversion reverts this way by itself.
+
+A cluster on several host machines must be stopped before this update, and the Gateway machine must be able to read every partition save. Saves kept on other machines are not copied there; the update then refuses, and the world has to be converted by hand (see the cluster release's documentation).
+
 ### Queue a deployment for restart
 
 In **Maintenance → Pending update**, choose **Queue for next restart** beside **Apply pending update**. The cluster keeps running. The queue survives a Quasar restart and applies once on the next scheduled restart or full cluster **Restart** from the dashboard, API or Discord. Restarting only the Gateway, crash recovery and a separate **Stop** and **Start** leave it queued.
@@ -623,6 +640,10 @@ The stagings behind the Settings panel are `POST /api/v1/clusters/{name}/config-
 - **Start stays gray.** Quasar has not verified a stable stopped state. Check the cluster overview status code (see the table above), make sure every Host executor is connected on the Hosts page, and finish any pending update or restore.
 - **"Cannot reach the Cluster Registry at …"** The Gateway is not running or its admin port is not reachable from Quasar. While the cluster is stopped this is expected.
 - **"Cluster Registry credential environment variable '…' is not set."** For a registered cluster, set that variable on the Quasar service and restart Quasar.
+- **"… converts the world to units, which the Quasar Host on <host> cannot do."** Update that Quasar.Host, then apply the update again. See [World conversion to world units](#world-conversion-to-world-units).
+- **"… partition saves hold blocks or items of mods that the new deployment does not include"** The world uses a mod the staged profile no longer has. Add the mod to the profile, stage again and apply.
+- **"This cluster release runs world units only, and the world has not been converted."** The deployment was activated outside a managed update. Apply it with **Apply pending update**.
+- **"Converting the world needs about … MiB free"** Free disk space on the Gateway machine.
 - **"Queued mod/plugin updates must be staged before applying."** Stage the queued content or remove the queue.
 - **"This stopped cluster has no clean shutdown proof."** Use **Recover stopped cluster after an unclean shutdown** before updating. If every stop ends dirty and only the prepared update can fix that, use [Update despite the recorded dirty shutdown](#update-despite-the-recorded-dirty-shutdown).
 - **"This cluster release cannot start an update after a dirty shutdown."** The selected cluster release has no `managedRecoveryUpdate` capability. Recover the stopped cluster, or select a newer release.
@@ -666,6 +687,7 @@ collisions, limits and the required Magnetar version.
 - `Quasar.Host.Contract/HostContract.cs`
 - `Quasar.Host/GatewayActualizer.cs`
 - `Quasar.Host/HostCredentials.cs`
+- `Quasar.Host/UnitConversion.cs`
 - `Quasar/Services/ClusterHostClient.cs`
 - `Quasar/Services/SteamLoginTokenStore.cs`
 - `Quasar/Services/Plugins/QuasarClusterSettingsOperations.cs`

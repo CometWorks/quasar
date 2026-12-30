@@ -14,7 +14,8 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
     ClusterDeploymentService deployments, WebServiceOptions options, QuasarBackupSettingsService settings, ClusterGatewayClient gateway,
     ILogger<ClusterBackupService>? logger = null, ClusterDependencyService? dependencies = null,
     ClusterCredentialStore? credentials = null, QuasarConfigProfileCatalog? profiles = null,
-    IHostApplicationLifetime? lifetime = null, Restart.ScheduledRestartService? restarts = null)
+    IHostApplicationLifetime? lifetime = null, Restart.ScheduledRestartService? restarts = null,
+    ClusterPackageService? packages = null)
 {
     // A failed scheduled capture is tried again this long after its failure. One a Quasar stop interrupted
     // is tried again as soon as Quasar is back.
@@ -715,6 +716,12 @@ public sealed class ClusterBackupService(ClusterCatalog catalog, ClusterHostClie
             // current one, the way an update would run the same data.
             if (cluster.PackageSelection is null || cluster.DependencyManifestSha256 is null)
                 throw new InvalidOperationException("The cluster has no package and dependency freeze selected; restore with the backup's dependencies instead.");
+            // A release that runs world units only cannot start a backup taken before the world was converted.
+            if (packages is not null && await packages.RunsUnitsOnlyAsync(cluster.PackageSelection, token) == true
+                && await packages.RunsUnitsOnlyAsync(provenance.PackageSelection, token) == false)
+                throw new InvalidOperationException("This backup holds a world from before world units, which the selected cluster release "
+                    + "cannot read. Restore it with the backup's dependencies (Quasar cluster restore ... --dependencies backup), "
+                    + "then apply the newer release as a managed update.");
             var inputs = await dependencies.GetDeploymentInputsAsync(cluster, token);
             byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(inputs, Json);
             inputsSha256 = Quasar.ClusterDeployment.ClusterDeploymentFiles.Hash(bytes);

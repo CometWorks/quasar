@@ -180,6 +180,34 @@ On copies of five octahedron-test backups of 2026-11-11 (two online, three stopp
 tar), the store took 5.6 GB: the first backup added 4.9 GB of objects, each later one up to
 0.25 GB (none for a stop with nothing changed) plus a 22 MB skeleton.
 
+## World conversion to units
+
+Cluster releases from 0.4 run world units only (registry format 2) and refuse a partition
+registry. A release is recognised by `--convert-units` in its `cli/managed_deployment.py`.
+The managed full-stop update from an older release converts the world with the new release's
+own tools (cluster `Docs/GhostGrids.md`, "Converting a world"):
+
+| Step | Where | Changes the world |
+| --- | --- | --- |
+| Refuse a downgrade, an older Host, `skipBackup`, a dirty shutdown, a running multi-host cluster | Quasar, before the goal goes Off | No |
+| Pre-update backup (also of a cluster activated but not run since) | Quasar | No |
+| `--convert-units plan`, `MagnetarWorld to-units --dry-run`, then `to-units` | Gateway Host, `POST /host/v1/unit-conversions/{clusterId}`, outside the execution gate | No |
+| Copy the registry, `--convert-units apply` | Gateway Host, inside the activation transaction, before the new Gateway spec is written | `registry.db` |
+
+`to-units` gets the game assemblies of the new installation and every mod folder the Host has
+(`MAGNETAR_WORLD_MODS`: the candidate's and the installed World Authority seeds and each node's
+data). Problems, or saves with unnamed subtypes (blocks of a mod that is missing), refuse the
+conversion (`unit_conversion_refused`); the update is then abandoned on the old release. A failed
+`apply` restores the copied registry, and so does the activation replayed after a Host restart
+in the middle of `apply`, which then converts again. A replay after `apply` finished finds the
+registry converted and skips the step.
+
+The Host keeps the registry from before the conversion in
+`<state>/unit-conversions/<hash>/registry-before` until the next conversion or the cluster's
+deletion. The way back is the update's backup restored with its own dependencies; the automatic
+revert of a failed start does exactly that. A release without the converter never takes this
+path. Catalogued partition saves stay on disk (the cluster's `--convert-units cleanup` is not run).
+
 ## Combined updates and transfer
 
 Staging a release with queued content builds one candidate using the selected release,

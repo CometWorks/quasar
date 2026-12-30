@@ -115,7 +115,7 @@ internal static partial class QuasarClusterDetailOperations
         {
             ClusterUpdatePhase.Stopping when cluster.IsProvenStopped() || update.FencedStop => (3, "Checking the stopped deployment and any required backup"),
             ClusterUpdatePhase.Stopping => (2, "Waiting for the cluster to stop"),
-            ClusterUpdatePhase.Activating => (4, "Activating the deployment on the hosts"),
+            ClusterUpdatePhase.Activating => (4, update.WorldConversion ?? "Activating the deployment on the hosts"),
             ClusterUpdatePhase.Starting => (5, "Waiting for the updated cluster to serve"),
             ClusterUpdatePhase.Complete when update.LastError is null => (total, ClusterUpdateService.StaysStopped(update)
                 ? "Update complete. The deployment was activated and the cluster was left stopped."
@@ -129,6 +129,9 @@ internal static partial class QuasarClusterDetailOperations
                 : cluster.GoalState == DedicatedServerGoalState.On ? (3, "Waiting for the restored cluster to serve")
                 : (2, "Restoring the previous deployment and world");
         }
+        if (update is { WorldConversion: { } converted, LastError: null }
+            && update.Phase is ClusterUpdatePhase.Starting or ClusterUpdatePhase.Complete)
+            activity += " " + converted;
         return new(update.Id, update.Phase.ToString(), update.Backup is not null,
             update.LastError, stage, total, activity);
     }

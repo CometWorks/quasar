@@ -36,3 +36,6 @@ RegionFixedLarge.cfg         QuasarCluster.tla pass                             
 RegionFixedLiveLarge.cfg     QuasarCluster.tla pass                               manual
 SwapFixedLarge.cfg           QuasarCluster.tla pass                               manual
 RegionSwapFixedLive.cfg      QuasarCluster.tla pass                               manual
+UnitsMain.cfg                      QuasarCluster.tla pass                               ci
+UnitsLive.cfg                      QuasarCluster.tla pass                               ci
+UnitsUnconverted.cfg               QuasarCluster.tla violates:ReadableRegistry          ci

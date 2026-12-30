@@ -25,6 +25,8 @@ CONSTANTS
     MaxTimeouts,        \* shutdown operations the Gateway fails at its deadline
     MaxManual,          \* Host actions outside Quasar: stop-clusters, gateway apply On
     MaxSwaps,           \* Gateway swaps onto the candidate bundle and back (SE-2104)
+    UnitsUpdate,        \* revisions from 2 on run world units only and cannot read partitions
+    FixUnits,           \* the Gateway host converts the registry before the Gateway switches
     FixSwapAdopt,       \* SE-2420: the reconciler records a swap that Quasar did not see end
     FixSwapStart,       \* SE-2421: a new start generation starts from the active bundle
     FixStandbyGiveUp,   \* SE-2422: a parked standby ends when no Gateway answers it
@@ -93,6 +95,8 @@ VARIABLES
     uInv,               \* Quasar, durable: the hosts before the update (Update.Previous); = inv once done
     gwInv,              \* the hosts the Gateway host's active bundle names (the Gateway's spec)
     toDetach,           \* Quasar, memory: hosts DetachLeftHostsAsync still has to detach
+    \* the Registry's format on the Gateway host
+    fmt,                \* 1 = partitions, 2 = world units
     \* history, never read by an action
     killedLive,         \* the reconciler stopped a Gateway whose cluster was not Down
     launchedPending,    \* something was launched under goal Off or a pending shutdown
@@ -109,11 +113,13 @@ hst == <<hUp, hRev, hGoal, hGen, hFence, hRecover, hBoot, relGoal, hSpec, hCand>
 prc == <<gwPid, nextPid, gwRev, gopLive, relUp, nUp, nRev, sbUp, gsw>>
 reg == <<rPhase, rMarker, rGen, rRev, gop, nSt, rGw>>
 hist == <<killedLive, launchedPending, stoppedRunning, activatedUnclean, cleanIdle>>
-mem == <<inv, cInv, uInv, gwInv, toDetach>>
+mem == <<inv, cInv, uInv, gwInv, toDetach, fmt>>
 vars == <<cat, jrn, qm, hst, prc, reg, cut, hist, cnt, mem>>
 
 Hosts == IF Region THEN {"gw", "rg"} ELSE {"gw"}
 InitInv == IF Join THEN {"gw"} ELSE Hosts
+\* The release of revision r runs world units only (UnitsRelease.Is)
+Units(r) == UnitsUpdate /\ r >= 2
 \* The cluster is attached on a host: it has an active bundle there (0 = none, detached)
 Attached(h) == hRev[h] # 0
 Reach(h) == h = "gw" \/ ~cut
@@ -182,7 +188,7 @@ Init ==
     /\ op = "none" /\ opKey = 0 /\ opAck = FALSE /\ opLid = 0
     /\ qUp = TRUE /\ gate = "free" /\ relIntent = FALSE /\ sw = "none" /\ swTo = 0
     /\ hUp = [h \in Hosts |-> TRUE] /\ hRev = [h \in Hosts |-> IF h \in InitInv THEN 1 ELSE 0]
-    /\ inv = InitInv /\ cInv = InitInv /\ uInv = InitInv /\ gwInv = InitInv /\ toDetach = {}
+    /\ inv = InitInv /\ cInv = InitInv /\ uInv = InitInv /\ gwInv = InitInv /\ toDetach = {} /\ fmt = 1
     /\ hGoal = "Off" /\ hGen = 1 /\ hFence = 0 /\ hRecover = FALSE /\ hBoot = FALSE
     /\ relGoal = "Off" /\ hSpec = 1 /\ hCand = 0
     /\ sbUp = FALSE /\ gsw = 0 /\ rGw = 0
@@ -227,7 +233,8 @@ HostSpawnGateway ==
     /\ UNCHANGED <<cat, jrn, qm, hst, relUp, nUp, nRev, cut, cnt,
                    killedLive, launchedPending, stoppedRunning, activatedUnclean>>
     /\ UNCHANGED <<gRev, sw, swTo, hSpec, hCand, sbUp, gsw>>
-    /\ UNCHANGED mem
+    /\ fmt' = IF rPhase = "None" THEN (IF Units(hSpec) THEN 2 ELSE 1) ELSE fmt
+    /\ UNCHANGED <<inv, cInv, uInv, gwInv, toDetach>>
 
 \* The relay of a spec with goal On is started and respawned like a Gateway (SE-2198 branch).
 HostSpawnRelay ==
@@ -711,7 +718,7 @@ UpdBegin ==
     /\ Idle /\ Left("updates") /\ Use("updates")
     /\ \E c \in Candidates : cInv' = c
     /\ uInv' = inv
-    /\ UNCHANGED <<inv, gwInv, toDetach>>
+    /\ UNCHANGED <<inv, gwInv, toDetach, fmt>>
     /\ upd' = "Stopping" /\ updBefore' = goal
     /\ IF goal = "On" THEN goal' = "Off" /\ GoalLife ELSE UNCHANGED <<goal, lid, proof, act, kept>>
     /\ UNCHANGED <<gen, recover, actGen, active, pending, nextGen, jrn, qm, hst, prc, reg,
@@ -760,7 +767,8 @@ HostActivate(h) ==
     /\ qUp /\ gate = "activating" /\ h \in cInv
     /\ hUp[h] /\ Reach(h) /\ hRev[h] # pending /\ HostStopped(h)
     /\ gwInv' = IF h = "gw" THEN cInv ELSE gwInv
-    /\ UNCHANGED <<inv, cInv, uInv, toDetach>>
+    /\ FixUnits /\ h = "gw" /\ Units(pending) /\ rPhase # "None" => fmt = 2
+    /\ UNCHANGED <<inv, cInv, uInv, toDetach, fmt>>
     /\ hRev' = [hRev EXCEPT ![h] = pending]
     /\ IF h = "gw"
        THEN /\ hGoal' = "Off" /\ hGen' = nextGen /\ nextGen' = nextGen + 1
@@ -773,6 +781,33 @@ HostActivate(h) ==
                    jrn, qm, hUp, hBoot, prc, reg, cut, cnt,
                    killedLive, launchedPending, stoppedRunning, cleanIdle>>
     /\ UNCHANGED <<gRev, sw, swTo, sbUp, gsw, rGw>>
+
+\* UnitConversion.Apply, inside the Gateway host's activation transaction: the converter takes
+\* only a cleanly stopped registry, and runs before the new Gateway spec is written. A Host
+\* restart between the two replays the activation, which finds the registry converted.
+HostConvert ==
+    /\ FixUnits /\ qUp /\ gate = "activating" /\ "gw" \in cInv /\ Units(pending) /\ fmt = 1
+    /\ rPhase # "None" /\ CleanDown
+    /\ hUp["gw"] /\ hRev["gw"] # pending /\ HostStopped("gw")
+    /\ fmt' = 2
+    /\ UNCHANGED <<inv, cInv, uInv, gwInv, toDetach>>
+    /\ UNCHANGED <<cat, jrn, qm, hst, prc, reg, cut, hist, cnt>>
+
+\* The read-only half (PrepareUnitConversionAsync) refuses, for example over a mod the new
+\* deployment lacks, before any Host switched: the update is abandoned on the old release. No
+\* shutdown is pending by then: the dry run that ends Stopping refuses one (ActivateCoreAsync).
+UnitsRefuse ==
+    /\ FixUnits /\ qUp /\ gate = "free" /\ upd = "Activating" /\ goal = "Off" /\ pending = 0 /\ fmt = 1
+    /\ ~PendingShutdown
+    /\ Units(active + 1) /\ rPhase # "None"
+    /\ upd' = "none"
+    \* RecordUpdateAsync restores goal On with a new start generation (StartNewGeneration)
+    /\ IF updBefore = "On"
+       THEN goal' = "On" /\ gen' = nextGen /\ nextGen' = nextGen + 1 /\ recover' = FALSE /\ GoalLife
+       ELSE UNCHANGED <<goal, gen, recover, nextGen, lid, proof, act, kept>>
+    /\ UNCHANGED <<actGen, active, pending, updBefore, gRev, jrn, qm, hst, prc, reg, cut, hist,
+                   cnt>>
+    /\ UNCHANGED mem
 
 \* An activation pass ends early: a Host did not answer or refused. The pending hash stays.
 ActAbort ==
@@ -790,7 +825,7 @@ ActCommit ==
     \* SE-2631: a stopped cluster's update completes here and detaches the hosts that left
     /\ IF updBefore = "On" THEN UNCHANGED <<uInv, toDetach>>
        ELSE toDetach' = uInv \ cInv /\ uInv' = cInv
-    /\ UNCHANGED <<cInv, gwInv>>
+    /\ UNCHANGED <<cInv, gwInv, fmt>>
     /\ active' = pending /\ pending' = 0 /\ gen' = hGen /\ actGen' = hGen /\ recover' = FALSE
     /\ gRev' = pending
     /\ lid' = lid + 1 /\ proof' = NoProof /\ act' = IF Proven THEN lid + 1 ELSE 0
@@ -816,7 +851,7 @@ UpdDone ==
     /\ qUp /\ gate = "free" /\ upd = "Starting" /\ goal = "On"
     /\ Serving /\ rRev = active /\ \A h \in inv : hUp[h] /\ Reach(h) /\ hRev[h] = active
     /\ toDetach' = uInv \ inv /\ uInv' = inv
-    /\ UNCHANGED <<inv, cInv, gwInv>>
+    /\ UNCHANGED <<inv, cInv, gwInv, fmt>>
     /\ upd' = "none"
     /\ UNCHANGED <<goal, gen, recover, lid, proof, act, actGen, active, pending, updBefore, kept,
                    nextGen,
@@ -836,7 +871,7 @@ DetachLeft(h) ==
        ELSE UNCHANGED hRev
     /\ UNCHANGED <<cat, jrn, qm, hUp, hGoal, hGen, hFence, hRecover, hBoot, relGoal, hSpec, hCand,
                    prc, reg, cut, hist, cnt>>
-    /\ UNCHANGED <<inv, cInv, uInv, gwInv>>
+    /\ UNCHANGED <<inv, cInv, uInv, gwInv, fmt>>
 
 -----------------------------------------------------------------------------
 \* Failures and actions outside the gates
@@ -846,7 +881,7 @@ DetachLeft(h) ==
 QuasarCrash ==
     /\ qUp /\ Left("qcrash") /\ Use("qcrash")
     /\ qUp' = FALSE /\ gate' = "free" /\ relIntent' = FALSE /\ sw' = "none"
-    /\ toDetach' = {} /\ UNCHANGED <<inv, cInv, uInv, gwInv>>
+    /\ toDetach' = {} /\ UNCHANGED <<inv, cInv, uInv, gwInv, fmt>>
     /\ UNCHANGED <<cat, jrn, hst, prc, reg, cut, hist>>
     /\ UNCHANGED <<swTo>>
 
@@ -1087,7 +1122,7 @@ SystemCore ==
     \/ RcApplyOn \/ RcAdopt \/ RcWarmStop \/ RcDownUnderOn \/ RcRelayOn \/ RcRelayOff
     \/ RcJournalShutdown \/ OpDeliver \/ RcOpPoll \/ RcRecordProof \/ FencedStop
     \/ RcCompleteStop \/ RcRebind \/ RcHaltRespawn \/ RelayStartApply
-    \/ UpdStopped \/ UpdActivate \/ Activate \/ ActCommit \/ UpdStart \/ UpdDone \/ DetachLefts
+    \/ UpdStopped \/ UpdActivate \/ HostConvert \/ Activate \/ ActCommit \/ UpdStart \/ UpdDone \/ DetachLefts
     \/ HostStarts \/ Heal
     \/ SwapAsk \/ GwSwapExit \/ SwapRecord \/ SwapGiveUp
     \/ RcAdoptSwap \/ RcRestoreSpec \/ RcFallback
@@ -1097,7 +1132,7 @@ System == SystemCore \/ QuasarStart
 Environment ==
     \/ OpStart \/ OpStop \/ OpRecover \/ OpRecoverGateway \/ RelayStartCheck \/ UpdBegin
     \/ NodeCrashes \/ GwShutdownTimeout \/ Kill \/ OpDeliverLost \/ FencedStopLost \/ RcOpExpire
-    \/ ActAbort \/ QuasarCrash \/ HostCrashes \/ Cut \/ ManualStopClusters \/ ManualHostOn
+    \/ ActAbort \/ UnitsRefuse \/ QuasarCrash \/ HostCrashes \/ Cut \/ ManualStopClusters \/ ManualHostOn
     \/ Swap \/ GwSwapFail \/ SwapLoses
 
 Next == System \/ Environment
@@ -1114,7 +1149,7 @@ FairSpec ==
     /\ WF_vars(RcRelayOn) /\ WF_vars(RcRelayOff) /\ WF_vars(RcJournalShutdown) /\ WF_vars(OpDeliver)
     /\ WF_vars(RcOpPoll) /\ WF_vars(RcRecordProof) /\ WF_vars(FencedStop) /\ WF_vars(RcCompleteStop)
     /\ WF_vars(RcRebind) /\ WF_vars(RcHaltRespawn) /\ WF_vars(RelayStartApply)
-    /\ WF_vars(UpdStopped) /\ WF_vars(UpdActivate) /\ WF_vars(Activate) /\ WF_vars(ActCommit)
+    /\ WF_vars(UpdStopped) /\ WF_vars(UpdActivate) /\ WF_vars(HostConvert) /\ WF_vars(Activate) /\ WF_vars(ActCommit)
     /\ WF_vars(UpdStart) /\ WF_vars(UpdDone) /\ WF_vars(DetachLefts)
     /\ WF_vars(QuasarStart) /\ WF_vars(HostStarts) /\ WF_vars(Heal)
     /\ WF_vars(SwapAsk) /\ WF_vars(GwSwapExit) /\ WF_vars(SwapRecord) /\ WF_vars(SwapGiveUp)
@@ -1135,7 +1170,7 @@ NodeStates == {"None", "Active", "Closed", "Empty", "Dead"}
 TypeOK ==
     /\ goal \in {"On", "Off"} /\ gen \in Nat /\ recover \in BOOLEAN /\ lid \in Nat
     /\ proof \in [lid : Nat, pid : Nat] /\ act \in Nat /\ actGen \in Nat /\ active \in Nat
-    /\ pending \in Nat /\ upd \in {"none", "Stopping", "Activating", "Starting"}
+    /\ fmt \in {1, 2} /\ pending \in Nat /\ upd \in {"none", "Stopping", "Activating", "Starting"}
     /\ gRev \in Nat /\ sw \in {"none", "applied", "asked"} /\ swTo \in Nat
     /\ hSpec \in Nat /\ hCand \in Nat /\ sbUp \in BOOLEAN /\ gsw \in Nat /\ rGw \in Nat
     /\ updBefore \in {"On", "Off"} /\ kept \in [gen : Nat, rev : Nat, pid : Nat] /\ nextGen \in Nat
@@ -1202,6 +1237,10 @@ NoStalledActivation == ~(Stalled /\ gate = "free" /\ qUp)
 \* Otherwise the Registry refuses every node of that generation (SE-2421).
 DeploymentOnHostBundle ==
     gwPid # 0 /\ rPhase \in {"Boot", "Serving"} => rRev = hRev["gw"]
+
+\* The Gateway's release reads the registry it runs on: a units release refuses partitions (it
+\* exits with code 3 and the update never serves), and an older one would show an empty world.
+ReadableRegistry == gwPid # 0 => (fmt = 2) = Units(gwRev)
 
 \* S11 (SE-2631). A process or a relay wanted On of the cluster is only on a host of the active
 \* inventory, or of the inventory the update in flight started from (a removed host until that
