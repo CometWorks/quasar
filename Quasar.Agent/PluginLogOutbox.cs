@@ -163,7 +163,7 @@ namespace Quasar.Agent
                    fileName.EndsWith(".log", StringComparison.OrdinalIgnoreCase);
         }
 
-        private static string FormatForMagnetarInfoLog(string line)
+        internal static string FormatForMagnetarInfoLog(string line)
         {
             var trimmed = line.TrimStart();
             if (trimmed.Length == 0 ||
@@ -221,7 +221,8 @@ namespace Quasar.Agent
             DateTimeOffset timestamp;
             if (token.Type == JTokenType.Date)
             {
-                var value = token.Value<object>();
+                // token.Value<object>() returns the JValue itself, not the date in it
+                var value = ((JValue)token).Value;
                 if (value is DateTimeOffset offset)
                 {
                     timestamp = offset;
@@ -246,8 +247,9 @@ namespace Quasar.Agent
                 return string.Empty;
             }
 
+            // Local time without an offset, as in the lines Magnetar writes itself
             return timestamp
-                .ToUniversalTime()
+                .ToLocalTime()
                 .ToString("yyyy-MM-dd HH:mm:ss.ffffff", CultureInfo.InvariantCulture);
         }
 
