@@ -80,15 +80,31 @@ Clusters work differently. Staging a cluster profile freezes the exact plugin bu
 
 ## Plugin configuration
 
-The **Plugins** page (navigation **Plugins**, title "Plugin configuration") edits live settings of plugins that expose a configuration to Quasar.
+The **Plugins** page (navigation **Plugins**, title "Plugin configuration") edits the settings of plugins that expose a configuration to Quasar, on running and [stopped](#editing-a-stopped-server) servers.
 
-1. Pick the server in **Server**. Connected standalone servers that report at least one configurable plugin are listed, and each deployed cluster once, as "<name> (cluster)". With none, the page shows "No connected server or deployed cluster is exposing editable plugin configuration."
+1. Pick the server in **Server**. Connected standalone servers that report at least one configurable plugin are listed, other standalone servers as "<name> (stopped)" or "<name> (not connected)", and each deployed cluster once, as "<name> (cluster)". With none, the page shows "No server or deployed cluster is exposing editable plugin configuration."
 2. Expand a plugin. Quasar renders an editor from the plugin's own schema (tabs, sections, fields, lists, dictionaries), with padding below each expansion header, padded sections, and space between fields and tab content. Values that have no dedicated field type are edited as raw JSON text.
 3. Click the apply button to save your edits together. For example, you can change a Block Limits rule's numeric **Limit** and add block types to its **BlockList** before applying. **Reset defaults** fills in the plugin's default values; you still have to apply them.
 
 Some text fields and text lists have a search box below them, such as "Search and add to BlockList". The plugin marked them with PluginSdk's `[Lookup]`. Type a few letters and the running server lists matching values, such as block definitions from the game and its loaded mods. The search shows the first 50 matches. Click a match to add it to the list, or to set the field. Values already in the field show as added. You can still type a value by hand. For a cluster, a connected node answers the search, so the cluster must be running; with no node connected the box says so. "Search unavailable: ..." means the server could not answer, for example because its Magnetar predates config lookups or the plugin has not registered the source yet.
 
-Quasar sends the new values to the server through the agent and the plugin applies them on the game thread. The success message ("Applied configuration to ...") means Quasar delivered the values to the server.
+Quasar sends the new values to the server through the agent and the plugin applies them on the game thread. The success message ("Applied configuration to ...") means the plugin accepted them. If it refused, the message names the reason and the server console has the details. A busy server, or one still loading its world, can take longer than Quasar waits (20 seconds). Then the message says "The server has not confirmed the settings yet"; the server still applies them when it gets to them.
+
+### Editing a stopped server
+
+A standalone server that has run before can be edited while it is stopped, also after a crash. Pick it in **Server**. Quasar shows the settings of its last run and when it recorded them. **Save for next start** keeps the options you changed, and Quasar applies them right after the next start. A server that never ran shows "Start this server once to edit its plugin settings while it is stopped."
+
+- The page lists the changed options of each plugin until they are applied. **Discard changes** drops them. Setting an option back to its old value removes it from the list too.
+- Only options you changed are applied. All others keep the value the server has at that time. A list, dictionary or group of fields counts as one option.
+- If someone changed the same option on the server meanwhile, your edit wins. The page then shows the replaced value to users who may edit configuration.
+- The plugin gets the settings after the world has loaded. If a setting is only read while the server starts, restart once more.
+- An option the plugin no longer has, or has with another type, is skipped and named on the page. If the plugin refuses the settings, they stay saved and the next start tries again. If the plugin does not load, they wait.
+- If the connection broke before the server could confirm, and the option has changed on the server since, Quasar keeps the server's value and says so.
+- If someone else saved the same plugin after you opened it, your save is refused: "These settings changed since you opened them." Click **Reload and drop my changes** and edit again.
+- The search boxes need a running server; you can type values by hand. Configurations the plugin keeps private, and command aliases, are not listed here. Aliases belong to the [config profile](ConfigProfiles.md#command-aliases).
+- Restoring a **server** backup discards saved changes, a world restore keeps them. Conversion to a cluster is refused until they are applied or discarded. Deleting the server deletes them.
+
+The saved changes are in `{Quasar install directory}/PluginConfigSnapshots/Edits/`, readable by the Quasar user only on Linux. Quasar backups do not contain them.
 
 Who may see and edit configuration:
 
@@ -98,7 +114,7 @@ Who may see and edit configuration:
 
 ### Configuration snapshots
 
-Each time a standalone server's agent reports its plugin configuration, Quasar stores the last known copy in `{Quasar install directory}/PluginConfigSnapshots/`, one JSON file per server, named by a hash of the server name. On Linux the folder and files are readable by the Quasar user only. Quasar uses these snapshots when converting a standalone server into a cluster; they are not live state and stay after the server stops. See [Clusters](Clusters.md).
+Each time a standalone server's agent reports its plugin configuration, Quasar stores the last known copy in `{Quasar install directory}/PluginConfigSnapshots/`, one JSON file per server, named by a hash of the server name. On Linux the folder and files are readable by the Quasar user only. Quasar uses these snapshots when converting a standalone server into a cluster; and for [editing a stopped server](#editing-a-stopped-server). They are not live state and stay after the server stops. Deleting the server in Quasar deletes its snapshot. While a server starts, or when a selected plugin fails to load, Quasar keeps what it recorded about the missing plugins. See [Clusters](Clusters.md).
 
 ## Plugin logs
 
@@ -107,7 +123,7 @@ The **Plugin logs** section on the **Plugins** page shows structured log lines t
 - Quasar keeps the newest 10,000 entries per server in memory. They are gone after a Quasar restart.
 - While Quasar is unreachable, the agent buffers up to 10,000 lines and sends them after it reconnects.
 - The agent also writes these lines into the server's Magnetar log (`info_*.log` in the server's Magnetar folder, `info.current` points at the active file), with the time in the server machine's local time zone like the rest of that log.
-- Lines from Magnetar itself are not shown in this panel.
+- Lines from Magnetar itself are not shown in this panel. The [Logs page](Monitoring.md#logs) has them.
 
 Plugin logs and chat can contain player or server information, so think before sharing screenshots.
 
@@ -292,11 +308,12 @@ Quasar's shared catalog is Magnetar Hub. To make a plugin selectable for everyon
 - **A server fails to start with "More than one plugin hub lists ..."** Two hubs list the same plugin id. Remove the manifest from one hub, or remove one hub.
 - **A hub shows an error in the hub list.** GitHub is unreachable, the repository or branch is wrong, the repository is private and the token can't read it, or the local folder is missing. Its cached plugins stay selectable.
 - **"Dev folder already registered."** The same folder and manifest file are already in the list.
-- **The Plugins page lists no servers.** The server is stopped, its agent is not connected, or none of its plugins exposes a configuration.
+- **A server on the Plugins page shows no plugins.** "Start this server once ..." means Quasar has no recorded configuration, because the server has not run since it was added or none of its plugins exposes one. "The server is running but has not connected to Quasar yet" goes away once its agent connects.
+- **Settings saved for a stopped server were not applied.** The notice on the **Plugins** page gives the reason. "Waiting for the plugin to load" means the plugin is missing in this run; check the server's Magnetar log.
 - **"Search unavailable: This server's Magnetar does not support config lookups yet."** Update Magnetar on the server. **"No node of this cluster is connected."** Start the cluster; its settings can still be typed by hand. **"... has no lookup handler for '...'"** means the plugin has not registered that source, often because the world is still loading.
 - **"Fix the invalid JSON values before applying."** A raw JSON field in the config editor does not parse.
 - **"Could not reach the server: ..."** The agent connection changed or dropped while applying; reopen the page and try again.
-- **Plugin settings changed in the editor have no effect.** Quasar reports success once it delivers the values. If the plugin rejects them, the agent writes "Failed applying plugin config to '...'" to the server's console output.
+- **Plugin settings changed in the editor have no effect.** Some plugins read a setting only while the server starts; restart the server. If the plugin refuses the values, the page says so and the agent writes "Failed applying plugin config to '...'" to the server's console output. Servers started by a Quasar without this check report success once the values are delivered, until their next restart.
 - **Cluster staging fails with "Plugin configs fail the nodes' canonical config check".** A plugin computes a config default or schema differently on a node than in Quasar, often from the node's environment. The lines below the message name the nodes, the config type and the differing fields. The plugin needs a fix; see [Clusters](Clusters.md#plugin-settings).
 - **A dev folder plugin builds on a server but cluster staging fails.** Commit or remove local changes in the dev folder's repository and add a `RepoId` to its manifest.
 

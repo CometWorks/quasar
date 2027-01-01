@@ -39,6 +39,7 @@ public static class QuasarCoreOperations
         services.AddQuasarLivePluginDashboardOperations();
         services.AddQuasarWorldDashboardOperations();
         services.AddQuasarFleetConsoleOperations();
+        services.AddQuasarLogOperations();
         services.AddQuasarFleetDashboardOperations();
         services.AddQuasarServerImportOperations();
         services.AddQuasarServerOperations();

@@ -318,7 +318,7 @@ stateDiagram-v2
 | --- | --- | --- |
 | `Unknown` | Monitoring disabled, or transitional (starting/restarting), or `goal Off` and stopped. | None. |
 | `Healthy` | Agent telemetry snapshot received, heartbeat fresh, simulation progress above threshold, uptime under warn threshold. | None. |
-| `Warning` | Agent startup logs remain active within the hard limit, waiting for the first telemetry snapshot, an established agent disconnected (or reconnected without a snapshot yet) for no longer than `AgentHeartbeatTimeoutSeconds` since its last telemetry (`LastAgentTelemetryUtc`), uptime past the warn threshold, or `goal Off` but process still running. | Surfaced in UI/Discord only. |
+| `Warning` | Agent startup logs remain active within the hard limit, waiting for the first telemetry snapshot, an established agent disconnected (or reconnected without a snapshot yet) for no longer than `AgentHeartbeatTimeoutSeconds` since its last telemetry (`LastAgentTelemetryAwake`), uptime past the warn threshold, or `goal Off` but process still running. | Surfaced in UI/Discord only. |
 | `Unhealthy` | Agent startup log inactivity or hard limit expired, an established agent without telemetry for longer than `AgentHeartbeatTimeoutSeconds`, heartbeat stale beyond `AgentHeartbeatTimeoutSeconds`, simulation-frame progress stalled, uptime past recycle threshold, or process not running while `goal On`. | Auto-restart if `AutoRestartOnUnhealthy`, up to the health-restart cap. |
 
 The simulation-frame check mirrors the dedicated server's own watcher:
@@ -328,6 +328,18 @@ instead of counting as a stall (`EvaluateSimulationProgress`).
 Collecting the first simulation-progress baseline is `Unknown`, not `Warning`;
 the card can show the state, but it does not raise a dashboard warning
 notification.
+
+These timeouts count only time the host was awake (`AwakeClock`), so a healthy
+server isn't restarted when the PC wakes from sleep (DIS-0277): heartbeat age,
+time without telemetry, the simulation-frame window, both agent startup limits,
+`OrphanWatchSeconds` and `StopAttentionDelay`. A server that really hung is
+found once the timeout has passed in time awake. `AwakeClock` reads
+`QueryUnbiasedInterruptTime` on Windows and `Stopwatch` (`CLOCK_MONOTONIC`) on
+Linux. On Windows with .NET 10, `Stopwatch` and `Environment.TickCount64` keep
+counting during sleep. The frame window is the shorter of the time between the
+agent's two captures (wall clock) and the time awake between receiving them, so
+it needs nothing new from the agent. Process uptime (the warn and recycle
+thresholds, `MaximumUptime`) and `DailyRestartTimeLocal` stay on the wall clock.
 
 ---
 

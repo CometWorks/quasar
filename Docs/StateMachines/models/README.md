@@ -17,6 +17,7 @@ by hand.
 | [QuasarCapture](QuasarCapture/README.md) | The incremental capture of a stopped cluster on a Host: the capture cache, the stream of what the backup store lacks and the store's seal (SE-2873) |
 | [QuasarCluster](QuasarCluster/README.md) | Quasar and a managed cluster: reconciler, Host executor, shutdown journal, clean-Down evidence, activation and update, a region host that can be unreachable and can join or leave through an update (SE-2631) |
 | [RollPromotion](RollPromotion/README.md) | Confirming an online roll on every Host: the relay and storage specs survive the promotion, a Host that lost its candidate stops the confirm, retries finish it (SE-3036) |
+| [PluginConfigEdits](PluginConfigEdits/README.md) | Plugin settings saved while a server is stopped: applied once after the next start, never over a later change, never lost without a report (DIS-0110) |
 
 
 ## Running

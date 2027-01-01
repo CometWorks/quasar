@@ -35,7 +35,7 @@ For a term, setting, environment variable or file name, see [Index.md](Index.md)
 
 ## Watching servers
 
-- [Monitoring](Monitoring.md): the dashboard, Analytics, Players, Chat, Entities, notifications, the Discord bot, appearance.
+- [Monitoring](Monitoring.md): the dashboard, Analytics, Players, Chat, Entities, Logs, notifications, the Discord bot, appearance.
 - [Diagnostics](Diagnostics.md): error report consent, what is collected and uploaded, hung cluster node evidence, the public server listing and CometWorks announcements.
 
 ## Clusters

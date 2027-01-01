@@ -105,7 +105,9 @@ The checks only warn; a small setup may work with less. A limit Quasar can't rea
 
 ### Server logs in the UI
 
-**Console** on a server card opens the log viewer with **Server log** and **Magnetar info log** tabs, a **Log file** selector, **Errors** (finds error lines with context), **Refresh** and a download button. It is read-only. Details are in [Servers](Servers.md#the-server-console). Quasar keeps the newest 5 `SpaceEngineersDedicated*.log` files per server by default (**Space Engineers DS logs to keep**, 1 to 1000) and deletes older ones at each start and stop. It does not delete Magnetar `info*.log` files.
+**Console** on a server card opens the log viewer with **Server log** and **Magnetar info log** tabs, a **Log file** selector, a search over the whole file (text or regex), **Go to time**, **Errors** (finds error lines with context), **Refresh** and a download button. It is read-only. Details are in [Servers](Servers.md#the-server-console). Quasar keeps the newest 5 `SpaceEngineersDedicated*.log` files per server by default (**Space Engineers DS logs to keep**, 1 to 1000) and deletes older ones at each start and stop. It does not delete Magnetar `info*.log` files.
+
+**Logs** in the navigation shows the logs of all servers and clusters in one list, with filters, older entries and a download. See [Monitoring](Monitoring.md#logs).
 
 For a crashed or faulted server, the Dashboard card shows the latest error line from these logs. Click it to jump there. See [Monitoring](Monitoring.md#latest-error-line).
 
@@ -144,7 +146,7 @@ If Quasar itself stays down, a server that had connected keeps running and its a
 - **Crashes, restarts, and ends Faulted with "Process exited with code N. Restart attempt limit (3) reached."**: the server crashes within a minute of each start. Read the DS log and the Magnetar info log of the last run. Quasar does not retry a Faulted server; click **Start** after fixing the cause, or **Clear error status**.
 - **"Start failed: process exited with code N before the world was ready"**: the DS gave up loading the world and exited on its own. Quasar treats it like a crash: it restarts within the restart budget, then ends **Faulted** with "... Restart attempt limit (3) reached.", or **Crashed** when **Restart on crash** is off. The card shows the error line from the DS log, usually right above "Session can not start" in it. "Unable to download mods" means a Workshop mod of the world couldn't be downloaded; without Steam (DirectTransport, for example) turn on **Disable implicit Magnetar mod load** so Magnetar doesn't add its MagnetarMod companion to the world. Fix the cause, then click **Start**.
 - **High process priority shows a warning and does nothing on Linux**: install or reinstall `/usr/local/bin/quasar-renice`. See [Servers](Servers.md#process-priority-and-cpu-affinity).
-- **Restarts with cause "Health policy"**: health went Unhealthy (stale heartbeat, low simulation frame rate, agent disconnected). The health summary on the card says which. See [Servers](Servers.md#health-checks-and-the-watchdog).
+- **Restarts with cause "Health policy"**: health went Unhealthy (stale heartbeat, low simulation frame rate, agent disconnected). The health summary on the card says which. If it happens right after the PC wakes from sleep, update Quasar: older versions counted the time asleep as silence (DIS-0277). See [Servers](Servers.md#health-checks-and-the-watchdog).
 - **Restarts every 8 hours**: **Maximum uptime** defaults to `08:00`. See [Servers](Servers.md#crash-detection-and-automatic-restart).
 - **Server stops by itself and stays stopped**: someone used `!stop` or `!quit` in game, or a Discord `stop`. Both set the goal Off.
 
@@ -322,6 +324,8 @@ Each server's agent connects to the Quasar that launched it, because that Quasar
 - `Quasar/Services/Auth/PublicAccessSecurity.cs`
 - `Quasar/Models/DedicatedServerDefinition.cs`
 - `Quasar.Client/Pages/ServerConsoleDialog.razor`
+- `Quasar.Client/Components/LogFileView.razor`
+- `Quasar.Client/Components/LogsView.razor`
 - `Quasar.Client/Components/FleetServerEditor.razor`
 - `Quasar/Services/Plugins/QuasarFleetDashboardOperations.cs`
 - `Quasar/Components/App.razor`

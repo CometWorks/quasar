@@ -76,6 +76,7 @@ to choose self-hosted access or Nebula hosting. Completed setup is remembered.
 | [CometWorks announcements](Docs/Announcements.md) | Consent-gated operational notices in the existing bell, page, browser push and headless service logs; delivery and withdrawal limits. |
 | [Building & Development](Docs/BuildingAndDevelopment.md) | Project layout, build setup, managed-runtime selection, and developer utilities. |
 | [UI Rewrite Design Study](Docs/Design/QuasarUiRewrite.md) | Migration progress, MudBlazor removal estimate, feature/theme compatibility, and interactive visual samples. |
+| [Plugin Configuration While Stopped](Docs/Design/PluginConfigWhileStopped.md) | Editing a stopped server's plugin settings: what is built, schema sources, applying edits at the next start, and the remaining tickets. |
 | [Phase 4 Integration](Docs/Phase4IntegrationPlan.md) | Cluster release integration, verified package staging, upstream requirements, and acceptance plan. |
 | [Cluster Integration Verification](Docs/ClusterIntegrationVerification.md) | Implementation checks, review package provenance and remaining live acceptance gates. |
 | [Guided Cluster Setup](Docs/ClusterGuidedSetupPlan.md) | Machine enrollment, local/SSH/command installation, automatic provisioning and release prerequisites. |

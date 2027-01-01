@@ -1,14 +1,16 @@
 @using Microsoft.JSInterop
 @using Quasar.Client.Fleet
 @using Quasar.Client.Clusters
+@using Quasar.Services
 @implements IDisposable
 @inject DashboardSdk Sdk
+@inject ViewerTimeZone ViewerTime
 
 @if (Target is null)
 {
 <DashboardPageHeading Section="Operations">
     <Title>Plugin configuration</Title>
-    <Description>Live configuration for plugins that expose a Quasar config provider. A cluster is configured once for all its nodes.</Description>
+    <Description>Configuration of plugins that expose a Quasar config provider. Settings of a stopped server apply at its next start. A cluster is configured once for all its nodes.</Description>
 </DashboardPageHeading>
 }
 else { <h2 class="quasar-text quasar-type-h5 quasar-mb-2">Plugin settings</h2> }
@@ -18,17 +20,18 @@ else { <h2 class="quasar-text quasar-type-h5 quasar-mb-2">Plugin settings</h2> }
 {
     @if (_error is null) { <QuasarProgress Label="Loading plugins" Indeterminate="true" /> }
 }
-else if (_state.Agents.Length == 0 && _state.Clusters.Length == 0)
+else if (_state.Agents.Length == 0 && _state.Stopped.Length == 0 && _state.Clusters.Length == 0)
 {
     <QuasarInlineNotice Severity="QuasarSeverity.Info">
-        @(Target is null ? "No connected server or deployed cluster is exposing editable plugin configuration."
+        @(Target is null ? "No server or deployed cluster is exposing editable plugin configuration."
             : Target.IsCluster ? "The cluster has no editable plugin settings yet."
-            : "Plugin settings appear here while the server is running, for plugins that have any.")
+            : "Plugin settings appear here after the server has run once, for plugins that have any.")
     </QuasarInlineNotice>
 }
 else
 {
     var selectedAgent = SelectedAgent;
+    var selectedStopped = SelectedStopped;
     var selectedCluster = SelectedCluster;
 
     @if (Target is null)
@@ -43,6 +46,10 @@ else
         {
             <QuasarSelectItem T="string" Value="@AgentKey(agent)">@agent.Name</QuasarSelectItem>
         }
+        @foreach (var server in _state.Stopped)
+        {
+            <QuasarSelectItem T="string" Value="@StoppedKey(server)">@server.Name (@(server.Active ? "not connected" : "stopped"))</QuasarSelectItem>
+        }
         @foreach (var cluster in _state.Clusters)
         {
             <QuasarSelectItem T="string" Value="@ClusterKey(cluster)">@cluster.Name (cluster)</QuasarSelectItem>
@@ -55,6 +62,7 @@ else
         <section class="quasar-panel server-card quasar-mb-4 quasar-pa-4">
             <h2 class="quasar-text quasar-type-h6">@selectedAgent.Name</h2>
             <span class="quasar-text quasar-type-caption quasar-text-secondary quasar-d-block quasar-mb-3">@selectedAgent.HostName</span>
+            <PluginConfigEditNotices Edits="EditsOf(selectedAgent.UniqueName)" Live="true" CanEdit="_state.CanEdit" Discarded="RefreshAsync" />
             <div class="quasar-disclosures quasar-mb-2">
                 @foreach (var plugin in selectedAgent.Plugins)
                 {
@@ -70,6 +78,50 @@ else
                             {
                                 <LivePluginEditor @key="(selectedAgent.Id, selectedAgent.ConnectionId, plugin.Id)"
                                     Selection="@(new(selectedAgent.Id, selectedAgent.ConnectionId, plugin.Id))" DisplayName="@plugin.Name" Revision="_state.ConfigRevision" />
+                            }
+                            else
+                            {
+                                <p class="quasar-muted">Configuration values require editor access because they may contain credentials.</p>
+                            }
+                        }
+                    </QuasarDisclosure>
+                }
+            </div>
+        </section>
+    }
+    else if (selectedStopped is not null)
+    {
+        <section class="quasar-panel server-card quasar-mb-4 quasar-pa-4">
+            <h2 class="quasar-text quasar-type-h6">@selectedStopped.Name</h2>
+            @if (selectedStopped.Active)
+            {
+                <p class="quasar-muted">The server is running but has not connected to Quasar yet. Its settings can be edited once it is connected.</p>
+            }
+            else if (selectedStopped.Plugins.Length == 0)
+            {
+                <p class="quasar-muted">Stopped. Start this server once to edit its plugin settings while it is stopped.</p>
+            }
+            else
+            {
+                <p class="quasar-muted">
+                    Stopped. These are the settings of its last run@(selectedStopped.CapturedAtUtc is { } captured ? $", as of {ViewerTime.Format(captured)}" : "").
+                    Changes are applied right after the next start.
+                </p>
+            }
+            <PluginConfigEditNotices Edits="EditsOf(selectedStopped.UniqueName)" Live="selectedStopped.Active" CanEdit="_state.CanEdit" Discarded="HandleDiscardedAsync" />
+            <div class="quasar-disclosures quasar-mb-2">
+                @foreach (var plugin in selectedStopped.Active ? [] : selectedStopped.Plugins)
+                {
+                    var pluginId = plugin.Id;
+                    <QuasarDisclosure @key="pluginId" Summary="@plugin.Name"
+                                      Open="@(_expandedConfigPluginId == pluginId)"
+                                      OpenChanged="expanded => HandleConfigPanelToggled(pluginId, expanded)">
+                        @if (_expandedConfigPluginId == pluginId)
+                        {
+                            @if (_state.CanEdit)
+                            {
+                                <StoppedPluginEditor @key="(selectedStopped.UniqueName, plugin.Id)"
+                                    Selection="@(new(selectedStopped.UniqueName, plugin.Id))" DisplayName="@plugin.Name" />
                             }
                             else
                             {
@@ -139,14 +191,28 @@ else
     private LivePlugins? _state;
     private string? _selected, _expandedConfigPluginId, _error;
 
-    private static string AgentKey(ConfigAgent agent) => "agent:" + agent.Id;
+    // One key for a server's live and stopped entry, so it stays selected when it starts or stops.
+    private static string AgentKey(ConfigAgent agent) => agent.UniqueName.Length == 0 ? "agent:" + agent.Id : "server:" + agent.UniqueName;
+    private static string StoppedKey(StoppedConfigServer server) => "server:" + server.UniqueName;
     private static string ClusterKey(ConfigCluster cluster) => "cluster:" + cluster.UniqueName;
-    private string? SelectedKey => _state is null ? null
-        : _state.Agents.Select(AgentKey).Concat(_state.Clusters.Select(ClusterKey))
-            .FirstOrDefault(key => string.Equals(key, _selected, StringComparison.OrdinalIgnoreCase))
-          ?? _state.Agents.Select(AgentKey).Concat(_state.Clusters.Select(ClusterKey)).FirstOrDefault();
+    private IEnumerable<string> Keys => _state is null ? []
+        : _state.Agents.Select(AgentKey).Concat(_state.Stopped.Where(s => s.Plugins.Length > 0).Select(StoppedKey))
+            .Concat(_state.Clusters.Select(ClusterKey)).Concat(_state.Stopped.Where(s => s.Plugins.Length == 0).Select(StoppedKey));
+    private string? SelectedKey => Keys.FirstOrDefault(key => string.Equals(key, _selected, StringComparison.OrdinalIgnoreCase)) ?? Keys.FirstOrDefault();
+    // Also changes when a stopped server starts, which closes its editor.
+    private object? Selection => (SelectedKey, SelectedAgent?.ConnectionId, SelectedStopped?.Active);
     private ConfigAgent? SelectedAgent => _state?.Agents.FirstOrDefault(a => AgentKey(a) == SelectedKey);
+    private StoppedConfigServer? SelectedStopped => _state?.Stopped.FirstOrDefault(s => StoppedKey(s) == SelectedKey);
     private ConfigCluster? SelectedCluster => _state?.Clusters.FirstOrDefault(c => ClusterKey(c) == SelectedKey);
+    private PluginConfigEditStatus[] EditsOf(string server) =>
+        _state?.Edits.Where(e => string.Equals(e.Server, server, StringComparison.OrdinalIgnoreCase)).ToArray() ?? [];
+
+    // The open editor shows the discarded values; closing it makes the next one load the stored ones.
+    private async Task HandleDiscardedAsync(string pluginId)
+    {
+        if (_expandedConfigPluginId == pluginId) _expandedConfigPluginId = null;
+        await RefreshAsync();
+    }
 
     protected override async Task OnInitializedAsync()
     {
@@ -173,14 +239,15 @@ else
     {
         try
         {
-            var previous = (SelectedKey, SelectedAgent?.ConnectionId);
+            var previous = Selection;
             var state = await Sdk.RequestAsync<LivePlugins>("liveplugins.list", token: _stop.Token);
             _state = Target is not { } target ? state : state with
             {
-                Agents = target.IsCluster ? [] : state.Agents.Where(agent => target.Is(ControlModes.Server, agent.UniqueName)).ToArray(),
-                Clusters = target.IsCluster ? state.Clusters.Where(cluster => target.Is(ControlModes.Cluster, cluster.UniqueName)).ToArray() : [],
+                Agents = state.Agents.Where(agent => target.Is(ControlModes.Server, agent.UniqueName)).ToArray(),
+                Stopped = state.Stopped.Where(server => target.Is(ControlModes.Server, server.UniqueName)).ToArray(),
+                Clusters = state.Clusters.Where(cluster => target.Is(ControlModes.Cluster, cluster.UniqueName)).ToArray(),
             };
-            if (previous != (SelectedKey, SelectedAgent?.ConnectionId)) _expandedConfigPluginId = null;
+            if (!Equals(previous, Selection)) _expandedConfigPluginId = null;
             _error = null;
         }
         catch (JSException error) { _state = null; _error = error.Message; }

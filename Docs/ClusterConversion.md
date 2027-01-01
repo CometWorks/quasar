@@ -44,6 +44,8 @@ Password/group restrictions, bans, reserved slots and non-public online modes ar
 currently refused because the managed release generator cannot carry them through.
 Non-SDK configuration providers are also refused. Resolve these limitations explicitly
 before migration; Quasar does not silently discard access restrictions or config.
+For the same reason conversion waits until plugin settings saved while the server was stopped
+have been applied by a start or discarded.
 Plugins' arbitrary private files and global stores are retained in backups and need
 plugin-specific migration if used. The converter may reject worlds outside its
 supported layout, for example movable grids without a static anchor.

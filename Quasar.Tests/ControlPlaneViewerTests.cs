@@ -479,6 +479,7 @@ public sealed class ControlPlaneViewerTests : IDisposable
         context.Services.AddSingleton(new QuasarConfigProfileCatalog(NullLogger<QuasarConfigProfileCatalog>.Instance));
         context.Services.AddSingleton(configs);
         context.Services.AddSingleton(new PluginLogStream());
+        context.Services.AddSingleton(new DedicatedServerSupervisor(Registered<DedicatedServerCatalog>(context), registry, null!, null!, null!, new(), null!, NullLogger<DedicatedServerSupervisor>.Instance));
         Quasar.Services.Plugins.QuasarLivePluginDashboardOperations.AddQuasarLivePluginDashboardOperations(context.Services);
         context.Services.AddSingleton(sp => new Quasar.Client.DashboardSdk(new FleetDashboardTestTransport(sp)));
         context.ComponentFactories.AddStub<Quasar.Client.Components.LivePluginLogs>();
@@ -507,6 +508,99 @@ public sealed class ControlPlaneViewerTests : IDisposable
         Assert.DoesNotContain("secret-", page.Markup);
         Assert.Empty(page.FindAll("pre"));
         Assert.DoesNotContain("secret-", System.Text.Json.JsonSerializer.Serialize(inventory));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StoppedServerKeepsItsPluginSettingsEditable(bool editor)
+    {
+        await using var context = Context(editor: editor);
+        var registry = Registered<AgentRegistry>(context);
+        var servers = Registered<DedicatedServerCatalog>(context);
+        await servers.UpsertAsync(new() { UniqueName = "server", DisplayName = "My server", WorldSaveName = "World" });
+        await servers.UpsertAsync(new() { UniqueName = "fresh", DisplayName = "Fresh", WorldSaveName = "World" });
+        var configs = new PluginConfigService(registry, NullLogger<PluginConfigService>.Instance);
+        registry.UpsertHello(new() { AgentId = "agent", UniqueName = "server" }, "connection", (_, _) => Task.CompletedTask);
+        configs.IngestSnapshot(new() { AgentId = "agent", Plugins = [new() { PluginId = "plugin", DisplayName = "Example plugin",
+            ConfigJson = """{"schema":{"properties":[{"name":"Token","type":"string"}]},"values":{"token":"secret-old"}}""" }] }, "connection");
+        registry.MarkDisconnected("connection");
+        configs.SavePending("server", "plugin", configs.GetStoppedConfig("server", "plugin").Revision, new() { ["token"] = "secret-new" }, "admin");
+        context.Services.AddSingleton(new ClusterCatalog(NullLogger<ClusterCatalog>.Instance, new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Quasar:ClusterCatalogPath"] = Path.Combine(_root, "clusters") }).Build()));
+        context.Services.AddSingleton(new QuasarConfigProfileCatalog(NullLogger<QuasarConfigProfileCatalog>.Instance));
+        context.Services.AddSingleton(configs);
+        context.Services.AddSingleton(new PluginLogStream());
+        context.Services.AddSingleton(new DedicatedServerSupervisor(servers, registry, null!, null!, null!, new(), null!, NullLogger<DedicatedServerSupervisor>.Instance));
+        Quasar.Services.Plugins.QuasarLivePluginDashboardOperations.AddQuasarLivePluginDashboardOperations(context.Services);
+        context.Services.AddSingleton(sp => new Quasar.Client.DashboardSdk(new FleetDashboardTestTransport(sp)));
+        context.ComponentFactories.AddStub<Quasar.Client.Components.LivePluginLogs>();
+        context.ComponentFactories.AddStub<Quasar.Client.Components.StoppedPluginEditor>();
+
+        var page = context.Render<Quasar.Client.Components.ServerPluginSettings>();
+        Assert.Contains("These are the settings of its last run", page.Markup);
+        Assert.Contains("changes are saved for the next start", page.Markup);
+        Assert.Equal(editor, page.Markup.Contains("Changed: token"));
+        Assert.Equal(editor, page.Markup.Contains("Discard changes"));
+        await page.InvokeAsync(() => page.FindComponent<Quasar.Ui.Components.QuasarDisclosure>().Instance.OpenChanged.InvokeAsync(true));
+        Assert.Equal(editor ? 1 : 0, page.FindComponents<Stub<Quasar.Client.Components.StoppedPluginEditor>>().Count);
+        Assert.DoesNotContain("secret-", page.Markup);
+
+        var sdk = context.Services.GetRequiredService<Quasar.Client.DashboardSdk>();
+        var inventory = await sdk.RequestAsync<Quasar.Client.Fleet.LivePlugins>("liveplugins.list");
+        Assert.Equal(["fresh", "server"], inventory.Stopped.Select(s => s.UniqueName).Order());
+        Assert.Empty(inventory.Stopped.Single(s => s.UniqueName == "fresh").Plugins);
+        Assert.DoesNotContain("secret-", System.Text.Json.JsonSerializer.Serialize(inventory));
+        var selection = new Quasar.Client.Fleet.StoppedPluginSelection("server", "plugin");
+        if (!editor)
+        {
+            await Assert.ThrowsAsync<Microsoft.JSInterop.JSException>(() => sdk.RequestAsync<bool>("liveplugins.stopped.discard", selection));
+            Assert.Single(configs.GetEdits("server").Pending);
+            return;
+        }
+        await page.FindAll("button").Single(b => b.TextContent.Trim() == "Discard changes").ClickAsync();
+        Assert.Empty(configs.GetEdits("server").Pending);
+        Assert.DoesNotContain("saved for the next start", page.Markup);
+    }
+
+    [Fact]
+    public async Task StoppedEditorSavesForTheNextStartAndReloadsAfterAConflict()
+    {
+        await using var context = Context(editor: true, browser: true);
+        var registry = Registered<AgentRegistry>(context);
+        var servers = Registered<DedicatedServerCatalog>(context);
+        await servers.UpsertAsync(new() { UniqueName = "server", WorldSaveName = "World" });
+        var configs = new PluginConfigService(registry, NullLogger<PluginConfigService>.Instance);
+        registry.UpsertHello(new() { AgentId = "agent", UniqueName = "server" }, "connection", (_, _) => Task.CompletedTask);
+        configs.IngestSnapshot(new() { AgentId = "agent", Plugins = [new() { PluginId = "plugin", DisplayName = "Example",
+            ConfigJson = """{"schema":{"properties":[{"name":"Motd","type":"string"}]},"defaults":{},"values":{"motd":"old"}}""" }] }, "connection");
+        registry.MarkDisconnected("connection");
+        context.Services.AddSingleton(configs);
+        context.Services.AddSingleton(new DedicatedServerSupervisor(servers, registry, null!, null!, null!, new(), null!, NullLogger<DedicatedServerSupervisor>.Instance));
+        string? Motd() => configs.GetEdits("server").Pending.SingleOrDefault()?.Options["motd"].Value!.GetValue<string>();
+
+        var page = context.Render<Quasar.Client.Components.StoppedPluginEditor>(p => p
+            .Add(x => x.Selection, new("server", "plugin")).Add(x => x.DisplayName, "Example"));
+        async Task TypeAndSave(string value)
+        {
+            await page.InvokeAsync(() => page.FindComponent<Quasar.Ui.Components.QuasarTextField>().Instance.ValueChanged.InvokeAsync(value));
+            await page.FindAll("button").Single(b => b.TextContent.Trim() == "Save for next start").ClickAsync();
+        }
+        await page.WaitForAssertionAsync(() => Assert.Contains("Save for next start", page.Markup));
+        await TypeAndSave("first");
+        Assert.Equal("first", Motd());
+        // Its own save moved the revision, so the next one is accepted too.
+        await TypeAndSave("second");
+        Assert.Equal("second", Motd());
+
+        configs.SavePending("server", "plugin", configs.GetStoppedConfig("server", "plugin").Revision, new() { ["motd"] = "other admin" }, "other");
+        await TypeAndSave("third");
+        Assert.Equal("other admin", Motd());
+        await page.FindAll("button").Single(b => b.TextContent.Trim() == "Reload and drop my changes").ClickAsync();
+        Assert.DoesNotContain("Unsaved changes", page.Markup);
+        Assert.Equal("other admin", page.FindComponent<Quasar.Ui.Components.QuasarTextField>().Instance.Value);
+        await TypeAndSave("old");
+        Assert.Null(Motd());
     }
 
     [Fact]

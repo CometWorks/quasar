@@ -212,7 +212,9 @@ install paths and the most recent managed-runtime check time.
 Quasar application release checks use the Quasar release checker interval
 (15 minutes by default) and the page's **Check Quasar** button. Managed Magnetar
 checks run during startup readiness and then every hour while Quasar is running;
-the page's **Check Magnetar** button runs the same check immediately. Managed DS
+the page's **Check Magnetar** button runs the same check immediately. A new Magnetar
+is prepared beside the install and swapped in once no server runs from it; until
+then the Updates page says which servers it waits for. Managed DS
 checks run during startup readiness; **Check Dedicated Server** runs SteamCMD
 `app_update 298740 validate` immediately so an operator does not need to wait
 for a restart to verify or refresh the DS install.

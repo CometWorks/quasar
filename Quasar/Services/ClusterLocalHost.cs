@@ -22,6 +22,7 @@ public sealed class ClusterLocalHost : IHostedService, IDisposable
 {
     internal const string HostId = "local";
     internal const string StopUnitVariable = "QUASAR_HOST_STOP_UNIT"; // Quasar.Host's HostShutdown.StopUnitVariable
+    internal static string DefaultDirectory => Path.Combine(MagnetarPaths.GetQuasarDirectory(), "LocalHost");
     private const int FirstCommandPort = 18401;
     private readonly ClusterHostCatalog hosts;
     private readonly ClusterCredentialStore credentials;
@@ -43,7 +44,7 @@ public sealed class ClusterLocalHost : IHostedService, IDisposable
 
     public ClusterLocalHost(ClusterHostCatalog hosts, ClusterCredentialStore credentials, ClusterHostInstaller installer,
         ClusterHostTunnels tunnels, WebServiceOptions options, ILogger<ClusterLocalHost> logger, DedicatedServerSupervisor supervisor)
-        : this(hosts, credentials, installer, tunnels, options, logger, Path.Combine(MagnetarPaths.GetQuasarDirectory(), "LocalHost"),
+        : this(hosts, credentials, installer, tunnels, options, logger, DefaultDirectory,
             OperatingSystem.IsLinux() && RuntimeInformation.ProcessArchitecture == Architecture.X64
             && Environment.GetEnvironmentVariable("DOTNET_RUNNING_IN_CONTAINER") != "true", supervisor) { }
 

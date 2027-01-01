@@ -93,6 +93,8 @@ public sealed class QuasarBackupService
 
     public string BackupDirectory => _options.BackupDirectory;
 
+    private readonly PluginSdk.PluginConfigService? _pluginConfigs;
+
     public QuasarBackupService(
         ILogger<QuasarBackupService> logger,
         WebServiceOptions options,
@@ -101,8 +103,10 @@ public sealed class QuasarBackupService
         DedicatedServerCatalog servers,
         DedicatedServerSupervisor supervisor,
         ServerRestoreCoordinator restoreCoordinator,
-        QuasarPluginHubCatalog? pluginHubs = null)
+        QuasarPluginHubCatalog? pluginHubs = null,
+        PluginSdk.PluginConfigService? pluginConfigs = null)
     {
+        _pluginConfigs = pluginConfigs;
         _logger = logger;
         _options = options;
         _knownPlayers = knownPlayers;
@@ -734,6 +738,8 @@ public sealed class QuasarBackupService
             var restored = RestoreServerEntries(archive, definition, cancellationToken);
             if (world is not null)
                 restored += RestoreWorldEntries(world, definition, includeWorldConfig, cancellationToken);
+            // They were made against the plugin files this restore replaced.
+            _pluginConfigs?.DiscardAll(definition.UniqueName);
             ServerRestoreMarker.Clear(definition.UniqueName);
             var outcome = world is null ? "Kept the current world." :
                 stored is null ? "Restored the included world." : $"Restored the world from {choice.WorldBackupName}.";

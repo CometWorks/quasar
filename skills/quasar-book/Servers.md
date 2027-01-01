@@ -34,7 +34,7 @@ Each server has a stable **Server ID** (internally `UniqueName`). It is also the
 | `ManagedRuntime/Tools/SteamCMD/` | Managed SteamCMD. |
 | `ManagedRuntime/Tools/SteamCmdHome/` | Private `HOME` for SteamCMD on Linux. |
 | `ManagedRuntime/Tools/SpaceEngineersDedicatedServer/` | Managed DS install (shared by all servers). |
-| `ManagedRuntime/Tools/Magnetar/` | Managed Magnetar install (shared by all servers). |
+| `ManagedRuntime/Tools/Magnetar/` | Managed Magnetar install (shared by all servers). A downloaded update waits in `Magnetar.next/` beside it until no server runs, see [Magnetar updates](Updates.md#magnetar-updates). |
 
 The server editor's **Paths** section can override the DS app-data path, Magnetar app-data path, saves path and rendered DS config path. Blank means the managed default above. Relative values resolve from `<quasar-root>`. Absolute values stay where they are when the Quasar root moves. **Use managed defaults** clears the overrides in the editor only; it does not copy or delete files.
 
@@ -240,6 +240,8 @@ What makes a server `Unhealthy`:
 - A connected agent's heartbeat is older than the heartbeat timeout.
 - The simulation rate over the window is below the minimum. A save in progress resets the window instead of counting as a stall.
 
+These timeouts and the simulation window count only time the host is awake. When the PC wakes from sleep, a healthy server keeps running. A server that hung is still caught, after the normal timeout. Older versions counted the sleep and often restarted healthy servers right after the PC woke, with "Quasar.Agent heartbeat stale ..." or a "Simulation frame progress score ..." over a window of hours (DIS-0277). Uptime settings (**Warn after uptime**, **Maximum uptime**) still include time asleep.
+
 What happens then, with **Auto-restart when unhealthy** on and the goal On:
 
 - During `Starting`, Quasar kills the process, waits the retry delay and launches again ("Quasar.Agent attach timed out (1/3). Retrying in 5s."). After the last attempt the server becomes `Faulted`.
@@ -259,7 +261,19 @@ When Quasar's bundled Quasar.Agent differs from the one deployed in a running se
 - **Server log**: the DS `SpaceEngineersDedicated*.log` files from the DS app-data folder.
 - **Magnetar info log**: Magnetar's `info_*.log` files from the Magnetar app-data folder. Plugin log lines captured by Quasar.Agent are also written here.
 
-Each tab has a file selector (**Most recent** or an older file), **Errors** (searches the log for error lines), **Refresh** and a download button. Refresh and auto-refresh work only for **Most recent**.
+Each tab has a file selector (**Most recent** or an older file), **Errors**, **Refresh** and a download button. Refresh and auto-refresh work only for **Most recent**. The viewer shows 500 numbered lines at a time and loads more as you scroll. Copied text leaves the line numbers out.
+
+Both tabs search the whole selected file, not only the lines on screen:
+
+- **Search the whole log** finds text anywhere in a line, also in the middle of a word, and goes to the nearest match. Press Enter or Shift+Enter, or use the arrows, for the next or previous matching line. **Aa** matches case.
+- **.\*** treats the search as a .NET regex, for example `Thread:\s+77 .*SeMcp`. Lookarounds, backreferences and atomic groups aren't supported, so that no pattern can keep Quasar busy.
+- **Only matches** lists the matching lines alone. Click one to open it in the full log.
+- **Go to time** goes to the first line at or after a time, read as written in the log: `15:33`, `15:33:27`, `2027-01-01` or `2027-01-01 15:33`. A time without a date means the last time the log passed it.
+- **Errors** shows the newest 10 error lines of the file, each with up to 50 lines after it, and highlights the newest. Click a line to open it in the full log, or **Errors** again to go back.
+
+The count shows `5000+` when more than 5,000 lines match; the newest 5,000 are then listed. A search that takes over 20 seconds stops with a message.
+
+While you look at a match, a time or older lines, new lines don't move the view. **Jump to latest** follows the log again. Ctrl+F goes to the search box, and Escape there clears the search before a second Escape closes the console.
 
 Server-console full log downloads use Quasar browser SDK v1. The
 `quasar.core/logs.server.read` and `logs.magnetar.read` operations require
@@ -267,6 +281,8 @@ Server-console full log downloads use Quasar browser SDK v1. The
 URLs. Download selection remains restricted to the chosen server's log files;
 missing files report an error. Streams stop on cancellation, logout or expiry.
 
+
+To read the logs of several servers together, filter them or go back to a point in time, use the [Logs page](Monitoring.md#logs).
 
 The console is read-only. To talk to players, use the **Chat** page or the chat box in a server's expanded live data on the Dashboard (see [Monitoring](Monitoring.md)).
 
@@ -488,6 +504,9 @@ collisions, limits and the required Magnetar version.
 - `Quasar.Client/Components/FleetServerEditor.razor`
 - `Quasar.Client/Pages/ServerDeleteDialog.razor`
 - `Quasar.Client/Pages/ServerConsoleDialog.razor`
+- `Quasar.Client/Components/LogFileView.razor`
+- `Quasar.Client/Fleet/LogMatcher.cs`
+- `Quasar/Services/ConsoleLogReader.cs`
 - `Quasar.Client/Configs/ConfigEditor.razor`
 - `Quasar.Client/Administration/UpdatesPage.razor`
 - `Quasar.Client/Components/AnalyticsView.razor`

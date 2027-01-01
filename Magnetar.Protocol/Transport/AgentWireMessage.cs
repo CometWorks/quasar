@@ -25,6 +25,8 @@ public class AgentWireMessage
 
     public PluginConfigUpdateRequest? PluginConfigUpdateRequest { get; set; }
 
+    public PluginConfigUpdateResult? PluginConfigUpdateResult { get; set; }
+
     public PluginLogBatch? PluginLogs { get; set; }
 
     public PlayerRequest? PlayerRequest { get; set; }

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import {join} from "node:path";
+import {checkConsole} from "./console.test.mjs";
 
 export async function checkFleet(browser, base) {
     const context = await browser.newContext({ignoreHTTPSErrors: true});
@@ -45,7 +46,28 @@ export async function checkFleet(browser, base) {
         await page.getByRole("heading", {name: "Recent chat", exact: true}).waitFor();
         await page.getByRole("button", {name: "Show console output"}).click();
         await page.getByRole("region", {name: "Server log output"}).getByText("Fixture server log entry").waitFor();
+        await checkConsole(page);
         await page.keyboard.press("Escape");
+        // The Logs page shows the same file, follows it, and filters and downloads the selection.
+        const logs = await context.newPage();
+        await logs.goto(base + "logs");
+        const entries = logs.getByRole("region", {name: "Log entries"});
+        await entries.getByText("Fixture server log entry").waitFor();
+        await logs.getByLabel("Server or cluster").selectOption({label: "Europa fleet fixture"});
+        await logs.getByRole("combobox", {name: "Log", exact: true}).selectOption({label: "Server log"});
+        await entries.getByText("Fixture server log entry").waitFor();
+        assert.equal(await logs.getByRole("combobox", {name: "File", exact: true}).locator("option").count(), 2);
+        const [download] = await Promise.all([logs.waitForEvent("download"), logs.getByRole("button", {name: "Download", exact: true}).click()]);
+        assert.match(download.suggestedFilename(), /^quasar-logs-Europa-fleet-fixture-.*\.txt$/);
+        await logs.getByLabel("Contains").fill("no such text");
+        await logs.getByLabel("Contains").press("Enter");
+        await logs.getByText("No log entries match this selection.").waitFor();
+        for (const width of [390, 1440]) {
+            await logs.setViewportSize({width, height: 900});
+            const overflow = await logs.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+            assert.ok(overflow <= 1, "logs overflows by " + overflow + "px at " + width + "px");
+        }
+        await logs.close();
         await page.getByRole("button", {name: "More actions for Europa fleet fixture"}).click();
         await page.getByRole("button", {name: "Edit server", exact:true}).click();
         const editor = page.getByRole("dialog");
@@ -102,7 +124,7 @@ export async function checkFleet(browser, base) {
         // loading state and no request or script reports an error.
         const routes = [
             "", "access", "analytics", "settings/appearance", "audit", "backup", "chat", "clusters/new",
-            "configs", "discord", "settings/display", "entities", "hosts", "hosts/enroll", "notifications",
+            "configs", "discord", "settings/display", "entities", "hosts", "hosts/enroll", "logs", "notifications",
             "players", "plugins", "analytics/plugin-history", "setup", "settings/security",
             "server-settings", "server-mods", "server-plugins", "server-world", "settings/mode", "settings/server-list", "settings/ui-plugins", "settings/updates", "world-templates", "worlds"
         ];

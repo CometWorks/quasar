@@ -1,4 +1,5 @@
 using Quasar.Models;
+using Quasar.Services;
 using Xunit;
 
 namespace Quasar.Tests;
@@ -107,7 +108,7 @@ public sealed class ServerRestartLifecycleTests
     public Task WithoutAnAgentTheStartWaitsOnlyForTheWindow() => RunningServer.Run(async server =>
     {
         server.Definition.WorldSaveName = string.Empty;
-        server.Set("OrphanWatchUntilUtc", DateTimeOffset.UtcNow.AddSeconds(-1));
+        server.Set("OrphanWatchUntilAwake", AwakeClock.Now - TimeSpan.FromSeconds(1));
 
         await server.ReconcileAsync();
 

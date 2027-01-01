@@ -103,6 +103,8 @@ public sealed class ClusterConversionService(ClusterCatalog clusters, DedicatedS
         if (snapshot?.Plugins.Any(p => string.IsNullOrWhiteSpace(p.ConfigType)
             || (p.AdditionalConfigurations ?? []).Any(c => string.IsNullOrWhiteSpace(c.ConfigType))) == true)
             warnings.Add("A plugin configuration has no unambiguous SDK type. Custom providers or conflicting live configuration copies require review before automatic transfer.");
+        if (pluginConfigs.GetEdits(name).Pending.Length != 0)
+            warnings.Add("Plugin settings saved while the server was stopped are still pending. Start the server once to apply them, or discard them on the Plugins page.");
         return new(Hash(new { server, profile, snapshot }), profile.Name,
             profile.Plugins.Select(p => p.DisplayName + " (" + p.PluginId + ", " + p.SelectedVersion + ")").ToArray(),
             snapshot?.CapturedAtUtc, snapshot?.Plugins.Length ?? 0, warnings.ToArray());
