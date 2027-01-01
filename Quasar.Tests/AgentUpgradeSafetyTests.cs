@@ -55,6 +55,7 @@ public sealed class AgentUpgradeSafetyTests
             adoptedProcess = (Process)type.GetProperty("Process")!.GetValue(adopted)!;
             Assert.True((bool)type.GetProperty("AwaitingAdoptedAgent")!.GetValue(adopted)!);
             type.GetProperty("AgentWatchSinceUtc")!.SetValue(adopted, DateTimeOffset.UtcNow.AddHours(-1));
+            type.GetProperty("AgentWatchSinceAwake")!.SetValue(adopted, AwakeClock.Now - TimeSpan.FromHours(1));
             await ((Task)Invoke("ReconcileAsync", CancellationToken.None)!).WaitAsync(TimeSpan.FromSeconds(5));
             Assert.False(child.HasExited);
             var result = Assert.Single(supervisor.GetSnapshots());
