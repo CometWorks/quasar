@@ -27,6 +27,7 @@ public sealed class ClusterConversionTests : IDisposable
     private readonly QuasarConfigProfileCatalog profiles;
     private readonly ServerRestoreCoordinator reservations = new();
     private readonly ClusterConversionService service;
+    private readonly PluginConfigService configs;
     private readonly ClusterSetupService setup;
     private readonly ClusterCredentialStore credentials;
     private readonly ClusterHostCatalog machines;
@@ -45,7 +46,7 @@ public sealed class ClusterConversionTests : IDisposable
         var options = new WebServiceOptions { BackupDirectory = Path.Combine(root, "backups") };
         var supervisor = new DedicatedServerSupervisor(servers, null!, null!, null!, null!, options,
             reservations, NullLogger<DedicatedServerSupervisor>.Instance);
-        var configs = new PluginConfigService(null!, NullLogger<PluginConfigService>.Instance, Path.Combine(root, "configs"));
+        configs = new PluginConfigService(new AgentRegistry(null!, null!, null!, null!), NullLogger<PluginConfigService>.Instance, Path.Combine(root, "configs"));
         credentials = new(new EphemeralDataProtectionProvider(), Path.Combine(root, "credentials.json"));
         machines = new(credentials, Path.Combine(root, "hosts"));
         setup = new(clusters, machines, null!, credentials, null!, null!, null!, null!, null!, profiles, null!,
@@ -63,6 +64,21 @@ public sealed class ClusterConversionTests : IDisposable
     private ServerToClusterRequest Request() => new(Guid.NewGuid(), "source", service.ReviewServer("source").SourceRevision,
         "1.208", "host", 27016, "JOIN", "TOKENS", ["127.0.0.0/8"],
         [new("host", "http://127.0.0.1:29500", "HOST_TOKEN", "EXECUTOR_TOKEN", "127.0.0.1")]);
+
+    [Fact]
+    public async Task PendingPluginSettingsBlockConversionUntilTheyAreDiscarded()
+    {
+        await Source();
+        string directory = Path.Combine(root, "configs");
+        Directory.CreateDirectory(directory);
+        string name = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes("SOURCE"))) + ".json";
+        File.WriteAllText(Path.Combine(directory, name), JsonSerializer.Serialize(new LastKnownPluginConfigSnapshot("source", "agent", DateTimeOffset.UtcNow,
+            [new() { PluginId = "plugin", ConfigType = "Example.Settings", ConfigJson = """{"schema":{"properties":[{"name":"Rate","type":"int"}]},"values":{"rate":1}}""" }])));
+        configs.SavePending("source", "plugin", configs.GetStoppedConfig("source", "plugin").Revision, new() { ["rate"] = 2 }, "admin");
+        Assert.Contains(service.ReviewServer("source").Warnings, w => w.Contains("still pending"));
+        configs.Discard("source", "plugin");
+        Assert.DoesNotContain(service.ReviewServer("source").Warnings, w => w.Contains("still pending"));
+    }
 
     [Fact]
     public async Task AutomaticConversionStopsSourceAndAcceptsAnUnpreparedExistingCluster()

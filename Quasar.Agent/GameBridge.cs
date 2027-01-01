@@ -82,6 +82,7 @@ namespace Quasar.Agent
         private DateTime _lastSnapshotUtc = DateTime.MinValue;
         private readonly string _clusterProcessIdentity = Guid.NewGuid().ToString("N");
         private AgentHello _latestHello;
+        private readonly PluginConfigUpdates _pluginConfigUpdates = new PluginConfigUpdates();
         private AgentSnapshot _latestSnapshot;
         private readonly MetricsBacklog _metricsBacklog = new MetricsBacklog();
         private volatile bool _quasarRequestedStop;
@@ -418,7 +419,13 @@ namespace Quasar.Agent
         /// </summary>
         public PluginConfigSnapshot GetPluginConfigs()
         {
-            var snapshot = new PluginConfigSnapshot { AgentId = GetHello().AgentId };
+            var snapshot = new PluginConfigSnapshot
+            {
+                AgentId = GetHello().AgentId,
+                RunId = _pluginConfigUpdates.RunId,
+                // Read before the plugins: Magnetar loads the world after every plugin's Init.
+                Complete = MySession.Static != null,
+            };
 
             foreach (var provider in EnumerateConfigProviders())
             {
@@ -448,6 +455,7 @@ namespace Quasar.Agent
                     DisplayName = displayName,
                     ConfigType = provider.ConfigType,
                     ConfigJson = json,
+                    ReadOnly = provider.ReadOnly,
                     AdditionalConfigurations = additional,
                 });
             }
@@ -456,16 +464,27 @@ namespace Quasar.Agent
         }
 
         /// <summary>
-        /// Applies a values document to the plugin identified by
-        /// <paramref name="pluginId"/>. The apply is marshalled onto the game
-        /// thread because it mutates live config state observed by game logic.
+        /// Applies a values document to the plugin the request names, once per request ID. The apply is
+        /// marshalled onto the game thread because it mutates live config state observed by game logic.
         /// </summary>
-        public Task ApplyPluginConfigAsync(string pluginId, string valuesJson)
+        public Task<PluginConfigUpdateResult> ApplyPluginConfigAsync(PluginConfigUpdateRequest request)
         {
             if (_options.ClusterMode)
                 throw new InvalidOperationException("Cluster plugin configuration must be activated for the whole cluster.");
-            if (string.IsNullOrWhiteSpace(pluginId))
-                return Task.CompletedTask;
+            return _pluginConfigUpdates.Apply(request, StartPluginConfigUpdate);
+        }
+
+        private static Task<PluginConfigUpdateResult> StartPluginConfigUpdate(PluginConfigUpdateRequest request)
+        {
+            var pluginId = request.PluginId;
+
+            PluginConfigUpdateResult Result(string error) => new PluginConfigUpdateResult
+            {
+                RequestId = request.RequestId,
+                PluginId = pluginId,
+                Success = error == null,
+                Message = error ?? string.Empty,
+            };
 
             ConfigProviderAdapter provider = null;
             foreach (var candidate in EnumerateConfigProviders())
@@ -480,22 +499,27 @@ namespace Quasar.Agent
             if (provider == null)
             {
                 Console.Error.WriteLine($"[Quasar.Agent] No plugin config provider matched id '{pluginId}'.");
-                return Task.CompletedTask;
+                return Task.FromResult(Result("The plugin is not loaded or has no configuration."));
             }
 
-            var completion = new TaskCompletionSource<bool>();
+            if (provider.ReadOnly)
+                return Task.FromResult(Result(ConfigProviderAdapter.ReadOnlyMessage));
+
+            var completion = new TaskCompletionSource<PluginConfigUpdateResult>(TaskCreationOptions.RunContinuationsAsynchronously);
 
             void Apply()
             {
                 try
                 {
-                    provider.ApplyConfigJson(valuesJson ?? string.Empty);
-                    completion.TrySetResult(true);
+                    provider.ApplyConfigJson(request.ValuesJson ?? string.Empty);
+                    completion.TrySetResult(Result(null));
                 }
                 catch (Exception exception)
                 {
-                    Console.Error.WriteLine($"[Quasar.Agent] Failed applying plugin config to '{pluginId}': {exception.Message}");
-                    completion.TrySetResult(false);
+                    var cause = exception.GetBaseException();
+                    Console.Error.WriteLine($"[Quasar.Agent] Failed applying plugin config to '{pluginId}': {cause.Message}");
+                    // The text of a plugin's exception can quote a value, so only its type leaves the server.
+                    completion.TrySetResult(Result($"The plugin rejected the values ({cause.GetType().Name}). The server console has the details."));
                 }
             }
 
@@ -686,6 +710,9 @@ namespace Quasar.Agent
 
             public string PluginId { get; }
             public string DisplayName { get; }
+            public bool ReadOnly => _explicitProvider == null && !_hasPublicConfig;
+            public const string ReadOnlyMessage =
+                "SDK-tracked configuration is read-only here. Edit its plugin-owned settings directly, or prepare cluster configuration.";
             // Explicit providers may serialize a different envelope; never infer an SDK type.
             public string ConfigType => _explicitProvider == null && _canConvert ? _sdkConfig.GetType().FullName : string.Empty;
 
@@ -758,7 +785,7 @@ namespace Quasar.Agent
                 }
 
                 if (!_hasPublicConfig)
-                    throw new InvalidOperationException("SDK-tracked configuration is read-only here. Edit its plugin-owned settings directly, or prepare cluster configuration.");
+                    throw new InvalidOperationException(ReadOnlyMessage);
 
                 var updated = (PluginConfig)LoadJsonMethod
                     .MakeGenericMethod(_sdkConfig.GetType())

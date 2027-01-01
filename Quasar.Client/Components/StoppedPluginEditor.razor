@@ -1,0 +1,73 @@
+@using Microsoft.JSInterop
+@using Quasar.Client.Fleet
+@implements IDisposable
+@inject IJSRuntime JS
+
+@* Edits the last known configuration of a plugin on a stopped server. Saving keeps the changed options for the next start. *@
+@if (_error is not null)
+{
+    <QuasarInlineNotice Severity="QuasarSeverity.Warning" Variant="QuasarInlineNoticeVariant.Text">@_error</QuasarInlineNotice>
+    <QuasarButton OnClick="ReloadAsync">Reload</QuasarButton>
+}
+else if (_config is null) { <QuasarProgress Label="Loading plugin configuration" Indeterminate="true" /> }
+else
+{
+    @if (_saveFailed)
+    {
+        <QuasarButton OnClick="ReloadAsync">Reload and drop my changes</QuasarButton>
+    }
+    <SchemaConfigEditor @key="_editor" PluginId="@Selection.PluginId" DisplayName="@DisplayName" ConfigJson="@_config" SaveValues="SaveAsync"
+        ApplyLabel="Save for next start" SuccessMessage="@($"Saved. {DisplayName} gets these settings when the server starts.")" />
+}
+
+@code {
+    [Parameter, EditorRequired] public StoppedPluginSelection Selection { get; set; } = null!;
+    [Parameter, EditorRequired] public string DisplayName { get; set; } = "";
+    private readonly CancellationTokenSource _stop = new();
+    private string? _config, _error;
+    private string _revision = "";
+    private bool _saveFailed;
+    private object _editor = new();
+
+    // Loaded once, not on every poll: a save names the revision its values were based on.
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    // A new editor, because one with unsaved changes ignores a new configuration.
+    private async Task ReloadAsync()
+    {
+        await LoadAsync();
+        _editor = new();
+        _saveFailed = false;
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            var loaded = await JS.InvokeAsync<StoppedPluginConfig>("quasarSdk.readJson", _stop.Token, "quasar.core", "liveplugins.stopped.schema", Selection);
+            (_revision, _config, _error) = (loaded.Revision, loaded.Config.GetRawText(), null);
+        }
+        catch (JSException error) { (_config, _error) = (null, error.Message); }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
+    }
+
+    private async Task SaveAsync(string values)
+    {
+        try
+        {
+            await JS.InvokeAsync<bool>("quasarSdk.uploadJson", _stop.Token, "quasar.core", "liveplugins.stopped.save",
+                new StoppedPluginSave(Selection.UniqueName, Selection.PluginId, _revision), values);
+        }
+        catch (JSException)
+        {
+            _saveFailed = true;
+            StateHasChanged();
+            throw; // The editor shows the reason and keeps the changes.
+        }
+        _saveFailed = false;
+        await LoadAsync();
+        StateHasChanged();
+    }
+
+    public void Dispose() { _stop.Cancel(); _stop.Dispose(); }
+}
