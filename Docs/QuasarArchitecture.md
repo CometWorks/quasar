@@ -1007,7 +1007,10 @@ As of this document:
   Magnetar `info_*.log`, or a selected older file. It auto-refreshes every 5
   seconds only while the most recent tail view is active, using append-only
   reads from the last loaded file offset instead of re-reading the full log on
-  each refresh. Selecting an older file disables refresh for that tab. Server
+  each refresh. Selecting an older file disables refresh for that tab. Quasar
+  searches the whole file (`ConsoleLogReader`) and returns line numbers; the
+  browser loads 500-line windows around them and marks the text with the same
+  `LogMatcher`. Regexes run on .NET's non-backtracking engine. Server
   settings include DS log retention, defaulting to 5 newest
   `SpaceEngineersDedicated*.log` files, with oldest files pruned on start and
   stop.

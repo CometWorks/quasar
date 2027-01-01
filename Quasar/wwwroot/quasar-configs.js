@@ -112,6 +112,16 @@ window.quasarConfigs = window.quasarConfigs || {
         const clampedRatio = Math.max(0, Math.min(1, typeof ratio === "number" ? ratio : 0));
         element.scrollTop = Math.round(maxScrollTop * clampedRatio);
     },
+    // Centres a line of a log viewer, or the first one after it when the view leaves that line out.
+    scrollToLogLine(id, line) {
+        const element = document.getElementById(id);
+        const row = element && Array.from(element.querySelectorAll("[data-line]")).find(row => Number(row.dataset.line) >= line);
+        if (!row) {
+            return;
+        }
+        const margin = Math.max(0, (element.clientHeight - row.offsetHeight) / 2);
+        element.scrollTop += row.getBoundingClientRect().top - element.getBoundingClientRect().top - margin;
+    },
     isScrolledNearBottom(id, threshold) {
         const element = document.getElementById(id);
         if (!element) {
@@ -140,6 +150,9 @@ window.quasarConfigs = window.quasarConfigs || {
             existing.threshold = options?.threshold ?? options?.Threshold ?? existing.threshold;
             existing.canLoadOlder = !!(options?.canLoadOlder ?? options?.CanLoadOlder);
             existing.canLoadNewer = !!(options?.canLoadNewer ?? options?.CanLoadNewer);
+            existing.searchId = options?.searchId;
+            existing.opensLines = !!options?.opensLines;
+            existing.nearBottom = undefined;
             return;
         }
 
@@ -154,6 +167,9 @@ window.quasarConfigs = window.quasarConfigs || {
             threshold: options?.threshold ?? options?.Threshold ?? 96,
             canLoadOlder: !!(options?.canLoadOlder ?? options?.CanLoadOlder),
             canLoadNewer: !!(options?.canLoadNewer ?? options?.CanLoadNewer),
+            searchId: options?.searchId,
+            opensLines: !!options?.opensLines,
+            nearBottom: undefined,
             busy: false
         };
 
@@ -211,37 +227,60 @@ window.quasarConfigs = window.quasarConfigs || {
 
             const nearTop = current.scrollTop <= state.threshold;
             const nearBottom = current.scrollHeight - current.scrollTop - current.clientHeight <= state.threshold;
+            if (nearBottom !== state.nearBottom) {
+                state.nearBottom = nearBottom;
+                state.dotNetRef.invokeMethodAsync("ReportNearBottom", nearBottom).catch(() => {});
+            }
 
             if (nearTop && state.canLoadOlder) {
-                requestWindow("RequestServerLogWindowShiftAsync", -1);
+                requestWindow("RequestWindowShiftAsync", -1);
             } else if (nearBottom && state.canLoadNewer) {
-                requestWindow("RequestServerLogWindowShiftAsync", 1);
+                requestWindow("RequestWindowShiftAsync", 1);
             }
         };
 
         state.handleKeyDown = (event) => {
             const useCtrlShortcut = event.ctrlKey && !event.altKey && !event.metaKey;
             const useAltShortcut = event.altKey && !event.ctrlKey && !event.metaKey;
+            const search = state.searchId && document.getElementById(state.searchId);
+            if (search && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "f") {
+                event.preventDefault();
+                search.focus();
+                search.select();
+                return;
+            }
             if (!useCtrlShortcut && !useAltShortcut) {
                 return;
             }
+            // Home and End move the caret while typing.
+            const typing = event.target?.matches?.("input, textarea") ?? false;
 
             if (event.key === "PageUp" && state.canLoadOlder) {
                 event.preventDefault();
-                requestWindow("RequestServerLogWindowShiftAsync", -1);
+                requestWindow("RequestWindowShiftAsync", -1);
             } else if (event.key === "PageDown" && state.canLoadNewer) {
                 event.preventDefault();
-                requestWindow("RequestServerLogWindowShiftAsync", 1);
-            } else if (event.key === "Home") {
+                requestWindow("RequestWindowShiftAsync", 1);
+            } else if (event.key === "Home" && !typing) {
                 event.preventDefault();
-                requestWindow("RequestServerLogWindowJumpAsync", -1);
-            } else if (event.key === "End") {
+                requestWindow("RequestWindowJumpAsync", -1);
+            } else if (event.key === "End" && !typing) {
                 event.preventDefault();
-                requestWindow("RequestServerLogWindowJumpAsync", 1);
+                requestWindow("RequestWindowJumpAsync", 1);
             }
         };
 
-        state.handleClick = () => element.focus({ preventScroll: true });
+        state.handleClick = (event) => {
+            if (event.target.closest("button")) {
+                return;
+            }
+            element.focus({ preventScroll: true });
+            // A click opens a listed line in the full log; dragging selects its text instead.
+            const row = state.opensLines && event.target.closest("[data-line]");
+            if (row && window.getSelection()?.isCollapsed !== false) {
+                state.dotNetRef.invokeMethodAsync("OpenLogLineAsync", Number(row.dataset.line)).catch(() => {});
+            }
+        };
 
         element.addEventListener("scroll", state.handleScroll, { passive: true });
         element.addEventListener("click", state.handleClick);
