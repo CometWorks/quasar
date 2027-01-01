@@ -136,7 +136,7 @@ public sealed class AgentRegistry
         }
         state.ConnectionId = connectionId;
         state.IsConnected = true;
-        state.LastSeenUtc = DateTimeOffset.UtcNow;
+        state.MarkSeen();
         state.Hello = hello;
         state.Sender = sender;
     }
@@ -165,9 +165,10 @@ public sealed class AgentRegistry
                 || (hello.ClusterEpoch > 0 && snapshot.ClusterEpoch != hello.ClusterEpoch)
                 || (state.Snapshot?.ClusterEpoch is > 0 && snapshot.ClusterEpoch != state.Snapshot.ClusterEpoch)))
                 return;
-            state.LastSeenUtc = DateTimeOffset.UtcNow;
+            state.MarkSeen();
             state.Snapshot = snapshot;
             state.LastSnapshotReceivedUtc = DateTimeOffset.UtcNow;
+            state.LastSnapshotReceivedAwake = state.LastSeenAwake;
             latestSnapshot = state.Snapshot;
             telemetryKey = state.TelemetryKey;
             analyticsKey = state.AnalyticsKey;
@@ -210,7 +211,7 @@ public sealed class AgentRegistry
                          state.IsConnected &&
                          string.Equals(state.ConnectionId, connectionId, StringComparison.OrdinalIgnoreCase)))
             {
-                state.LastSeenUtc = DateTimeOffset.UtcNow;
+                state.MarkSeen();
             }
         }
     }
@@ -226,7 +227,7 @@ public sealed class AgentRegistry
             if (!_agents.TryGetValue(result.AgentId, out var state) || !state.IsConnected || state.ConnectionId != connectionId
                 || !_pendingCommands.TryGetValue(result.CommandId, out var expected) || expected.AgentId != result.AgentId)
                 return;
-            state.LastSeenUtc = DateTimeOffset.UtcNow;
+            state.MarkSeen();
             clusterCommand = state.IsCluster;
             state.CommandResults.Insert(0, result);
             if (state.CommandResults.Count > 20)
@@ -262,7 +263,7 @@ public sealed class AgentRegistry
                          string.Equals(state.ConnectionId, connectionId, StringComparison.OrdinalIgnoreCase)))
             {
                 state.IsConnected = false;
-                state.LastSeenUtc = DateTimeOffset.UtcNow;
+                state.MarkSeen();
                 state.Sender = null;
                 disconnectedAgentIds.Add(state.AgentId);
                 changed = true;
@@ -530,6 +531,11 @@ public sealed class AgentRuntimeState
 
     public DateTimeOffset LastSnapshotReceivedUtc { get; set; }
 
+    // The same two moments on the AwakeClock, for health checks that must not count host sleep.
+    internal TimeSpan LastSeenAwake { get; set; }
+
+    internal TimeSpan LastSnapshotReceivedAwake { get; set; }
+
     public AgentHello? Hello { get; set; }
 
     public AgentSnapshot? Snapshot { get; set; }
@@ -570,6 +576,12 @@ public sealed class AgentRuntimeState
 
     public string WorldDisplayName => Snapshot?.WorldName ?? Hello?.WorldName ?? "Unknown world";
 
+    internal void MarkSeen()
+    {
+        LastSeenUtc = DateTimeOffset.UtcNow;
+        LastSeenAwake = AwakeClock.Now;
+    }
+
     public AgentRuntimeState Clone()
     {
         return new AgentRuntimeState
@@ -579,6 +591,8 @@ public sealed class AgentRuntimeState
             IsConnected = IsConnected,
             LastSeenUtc = LastSeenUtc,
             LastSnapshotReceivedUtc = LastSnapshotReceivedUtc,
+            LastSeenAwake = LastSeenAwake,
+            LastSnapshotReceivedAwake = LastSnapshotReceivedAwake,
             Hello = Hello,
             Snapshot = Snapshot,
             CommandResults = new List<ServerCommandResult>(CommandResults),

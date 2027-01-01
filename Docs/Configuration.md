@@ -588,7 +588,9 @@ Each server has two agent-startup limits under **Edit server -> Runtime**:
 
 Log files last written before the startup/adoption watch began do not count as
 progress. Reaching either limit makes the server unhealthy and follows the
-existing agent-attach retry and automatic-recovery policy.
+existing agent-attach retry and automatic-recovery policy. Time the host spent
+asleep counts toward neither limit, nor toward the heartbeat timeout and the
+simulation frame window.
 
 Legacy server definitions that still contain the former default
 `AgentStartupGraceSeconds = 180` and do not contain the hard-limit field are
