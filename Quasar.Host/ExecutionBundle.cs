@@ -319,7 +319,7 @@ internal sealed record ExecutionBundle(string Root, BundleManifest Manifest, IRe
         if (Path.IsPathRooted(path) || path.Contains('\\') || path.Split('/').Any(part => part is "" or "." or ".."))
             throw new InvalidDataException("Execution path escapes its root.");
     }
-    private static void RefuseLinks(string path)
+    internal static void RefuseLinks(string path)
     {
         for (string? current = path; current is not null; current = Path.GetDirectoryName(current))
             if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)

@@ -35,7 +35,7 @@ internal static class ProfileContentMigration
         foreach (var node in bundle.Manifest.Nodes)
         {
             if (bundle.Manifest.RuntimeRoot is not { } runtime) break;
-            string data = Path.Combine(runtime, "nodes", ExecutionBundle.Hash(Encoding.UTF8.GetBytes(node.SlotKey))[..24], "data");
+            string data = DataOf(node, runtime);
             if (Directory.Exists(data) && !File.Exists(Path.Combine(data, ".quasar-seed.json"))
                 && !ExecutionBundle.IsRestoredLeftover(runtime, data))
                 throw new InvalidDataException("Existing node data lacks managed provenance: " + node.SlotKey);
@@ -66,20 +66,13 @@ internal static class ProfileContentMigration
         ExecutionBundle.RefuseTree(runtime);
         string config = Path.GetDirectoryName(Path.GetFullPath(manifestPath))!;
         var desired = Read(Path.Combine(config, Relative(profile.SettingsSeed)));
-        string world = Path.Combine(runtime, "world");
-        PatchDirectory(world, desired);
+        foreach (string world in Worlds(bundle.Manifest, runtime)) PatchDirectory(world, desired);
         var pins = (bundle.Manifest.ConfigFiles ?? []).ToDictionary(f => f.Path, f => f.Sha256, StringComparer.Ordinal);
         foreach (var node in bundle.Manifest.Nodes)
         {
-            string slot = ExecutionBundle.Hash(Encoding.UTF8.GetBytes(node.SlotKey))[..24];
-            string data = Path.Combine(runtime, "nodes", slot, "data");
+            string data = DataOf(node, runtime);
             // A new slot, also one with only restored save files, gets the pinned seed on its first start.
             if (!Directory.Exists(data) || ExecutionBundle.IsRestoredLeftover(runtime, data)) continue;
-            PatchDirectory(Path.Combine(data, "premade-world"), desired);
-            string worldId = node.Environment.TryGetValue("CLUSTER_WORLD_ID", out var id) ? id : "";
-            if (worldId.Length == 0 || worldId != Path.GetFileName(worldId))
-                throw new InvalidDataException("Node world identity is invalid.");
-            PatchDirectory(Path.Combine(data, "Saves", worldId), desired);
             ApplyMods(Path.Combine(data, "Mods"), config, profile.NodeModSeeds[node.SlotKey],
                 profile.ModIds, pins, bundle.Manifest.Revision);
         }
@@ -107,14 +100,94 @@ internal static class ProfileContentMigration
         return true;
     }
 
-    private static void PatchDirectory(string directory, XDocument desired)
+    /// <summary>What <see cref="Apply"/> would refuse in the existing runtime (SE-3323). Only the dry run before
+    /// the stop calls this, while the nodes run and save, so files may come and go. After the stop Apply looks for itself.</summary>
+    internal static void Preview(BundleManifest manifest)
     {
-        if (!Directory.Exists(directory)) return;
+        if (manifest.ProfileContent is null || manifest.RuntimeRoot is not { } runtime || !Directory.Exists(runtime)) return;
+        ExecutionBundle.RefuseLinks(runtime);
+        var all = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0 };
+        if (new DirectoryInfo(runtime).EnumerateFileSystemInfos("*", all)
+            // The attributes of a file that has gone since are -1, every flag set.
+            .FirstOrDefault(entry => entry.Attributes is var a && a != (FileAttributes)(-1)
+                && (a & FileAttributes.ReparsePoint) != 0) is { } link)
+            throw new InvalidDataException("Links are not allowed in a cluster runtime: " + link.FullName);
+        foreach (string world in Worlds(manifest, runtime))
+            for (int attempt = 1; ; attempt++)
+            {
+                try { ValidateDirectory(world); break; }
+                // A save replaces the file; a second look finds the new one.
+                catch (Exception error) when (attempt < 5 && (error is IOException or InvalidDataException))
+                {
+                    Thread.Sleep(200);
+                }
+            }
+        foreach (var node in manifest.Nodes)
+        {
+            string mods = Path.Combine(DataOf(node, runtime), "Mods");
+            if (Directory.Exists(mods)) RefuseForeignMods(mods);
+        }
+    }
+
+    private static string DataOf(NodeSpawnSpec node, string runtime) => Path.Combine(runtime, "nodes",
+        ExecutionBundle.Hash(Encoding.UTF8.GetBytes(node.SlotKey))[..24], "data");
+
+    /// <summary>The world folders a profile update patches: the cluster's and two of every node that has data.</summary>
+    private static List<string> Worlds(BundleManifest manifest, string runtime)
+    {
+        var worlds = new List<string> { Path.Combine(runtime, "world") };
+        foreach (var node in manifest.Nodes)
+        {
+            string data = DataOf(node, runtime);
+            if (!Directory.Exists(data) || ExecutionBundle.IsRestoredLeftover(runtime, data)) continue;
+            string worldId = node.Environment.TryGetValue("CLUSTER_WORLD_ID", out var id) ? id : "";
+            if (worldId.Length == 0 || worldId != Path.GetFileName(worldId))
+                throw new InvalidDataException("Node world identity is invalid.");
+            worlds.Add(Path.Combine(data, "premade-world"));
+            worlds.Add(Path.Combine(data, "Saves", worldId));
+        }
+        return worlds;
+    }
+
+    private static bool HasCheckpoint(string directory)
+    {
+        if (!Directory.Exists(directory)) return false;
         // A node that stopped before its first save has only the mod Storage seeded for its first start (#1349).
-        if (Directory.EnumerateFileSystemEntries(directory).All(entry => Path.GetFileName(entry) == "Storage")) return;
+        if (Directory.EnumerateFileSystemEntries(directory).All(entry => Path.GetFileName(entry) == "Storage")) return false;
         if (!File.Exists(Path.Combine(directory, "Sandbox.sbc")))
             throw new InvalidDataException("Existing managed world has no checkpoint: " + directory);
-        foreach (string name in new[] { "Sandbox.sbc", "Sandbox_config.sbc" })
+        return true;
+    }
+
+    private static void ValidateDirectory(string directory)
+    {
+        if (!HasCheckpoint(directory)) return;
+        foreach (string name in Checkpoints)
+        {
+            string path = Path.Combine(directory, name);
+            if (!File.Exists(path)) continue;
+            // Read to the end without building the document, a World Authority's can be large.
+            using var reader = Open(path);
+            try { while (reader.Read()) { } }
+            catch (XmlException error)
+            {
+                throw new InvalidDataException("World checkpoint is not readable: " + path + ": " + error.Message, error);
+            }
+        }
+    }
+
+    private static void RefuseForeignMods(string mods)
+    {
+        if (!File.Exists(Path.Combine(mods, ".quasar-profile-mods")) && Directory.EnumerateFileSystemEntries(mods).Any())
+            throw new InvalidDataException("Existing mod files have no managed provenance: " + mods);
+    }
+
+    private static readonly string[] Checkpoints = ["Sandbox.sbc", "Sandbox_config.sbc"];
+
+    private static void PatchDirectory(string directory, XDocument desired)
+    {
+        if (!HasCheckpoint(directory)) return;
+        foreach (string name in Checkpoints)
         {
             string path = Path.Combine(directory, name);
             if (!File.Exists(path)) continue;
@@ -151,8 +224,7 @@ internal static class ProfileContentMigration
         if (Directory.Exists(target))
         {
             ExecutionBundle.RefuseTree(target);
-            if (!File.Exists(marker) && Directory.EnumerateFileSystemEntries(target).Any())
-                throw new InvalidDataException("Existing mod files have no managed provenance: " + target);
+            RefuseForeignMods(target);
         }
         string staging = target + ".staging";
         if (Directory.Exists(staging)) { ExecutionBundle.RefuseTree(staging); Directory.Delete(staging, true); }
@@ -191,12 +263,17 @@ internal static class ProfileContentMigration
 
     private static XDocument Read(string path)
     {
+        using var reader = Open(path);
+        return XDocument.Load(reader);
+    }
+
+    private static XmlReader Open(string path)
+    {
         // A World Authority's checkpoint holds the script data of the whole world, 67 MB on a live cluster.
         const long limit = 1024L * 1024 * 1024;
-        if (new FileInfo(path).Length > limit) throw new InvalidDataException("World checkpoint exceeds 1 GiB.");
-        using var reader = XmlReader.Create(path, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit,
+        if (new FileInfo(path).Length > limit) throw new InvalidDataException("World checkpoint exceeds 1 GiB: " + path);
+        return XmlReader.Create(path, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit,
             XmlResolver = null, MaxCharactersInDocument = limit });
-        return XDocument.Load(reader);
     }
 
     private static void Write(string path, XDocument document)
