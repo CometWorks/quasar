@@ -234,6 +234,9 @@ If .NET 10 is missing, the Linux installer detects the available package manager
 run to install the required .NET 10 SDK/runtime, includes the conditional
 `/usr/local/bin/dotnet` PATH-link command, and asks before running anything.
 Declining the prompt exits before files or services are changed.
+When the package manager has no .NET 10 package, the installer says so and offers to
+download a private .NET 10 runtime for Quasar; `--managed-runtime` selects that
+directly. See [.NET 10](LinuxDeploymentAndUpdates.md#net-10).
 On Debian 13, the prompt also includes the Microsoft package feed bootstrap
 commands needed before installing the .NET packages.
 

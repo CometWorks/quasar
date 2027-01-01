@@ -196,10 +196,12 @@ See [Servers](Servers.md#steam-workshop-mods).
 
 ## .NET 10 missing
 
-On Linux, `install.sh` checks for the .NET 10 runtime and the ASP.NET Core runtime and offers to install them with the system package manager:
+On Linux, `install.sh` checks for the .NET 10 runtime and the ASP.NET Core runtime and offers to install them with the system package manager. A failed install ends with a block that starts with `ERROR: QUASAR INSTALLATION FAILED` and lists everything that is missing and how to get it:
 
-- `.NET 10 ASP.NET Core runtime is required before installing Quasar.` followed by `No supported package manager found. ...`: install the runtime by hand first. See [Install on Linux](InstallLinux.md#prerequisites).
-- `.NET 10 ASP.NET Core runtime is still missing after installation attempt.`: the package install did not provide it. The script prints the runtimes it found.
+- `<package manager> has no .NET 10 package here`, often with the version it has instead, such as 11: another major version doesn't work. Install the packages the message names, or rerun `install.sh` with `--managed-runtime` to download a [private .NET 10 runtime](InstallLinux.md#private-net-10-runtime) for Quasar.
+- `<package manager> did not provide .NET 10 ASP.NET Core runtime (found: ...)`: the package commands ran but .NET 10 is still missing. The same two ways out apply.
+- `No supported package manager was found.`: install the runtime by hand, or use `--managed-runtime`.
+- A server start that says `You must install or update .NET to run this application.`: .NET 10 was removed after the install. Install it again, or rerun `install.sh` with `--managed-runtime`, then restart Quasar.
 
 On Windows the packaged programs need no .NET installation, and `install.ps1` does not check for one. See [Install on Windows](InstallWindows.md#prerequisites).
 

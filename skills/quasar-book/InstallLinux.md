@@ -29,7 +29,7 @@ For a new install it shows the plan and asks for polkit approval:
 - Application and data: `~/.local/share/Quasar` (the package is copied there).
 - Execution account: your desktop user.
 - Scope: system services (`quasar.service` and `quasar-updater.service` in `/etc/systemd/system`).
-- It runs `install.sh --system --user <you> --install-dependencies --yes --start`, so CA certificates, SteamCMD's 32-bit libraries, polkit and the .NET 10 runtime are installed through the package manager when missing.
+- It runs `install.sh --system --user <you> --install-dependencies --yes --start`, so CA certificates, SteamCMD's 32-bit libraries, polkit, ICU and the .NET 10 runtime are installed through the package manager when missing. If the distribution has no .NET 10 package, it downloads a [private .NET 10 runtime](#private-net-10-runtime) instead. When the install fails, the error dialog shows the reason from the end of the log.
 
 If `~/.local/share/Quasar` (or the package folder) already holds an installation, the guided installer reads its `service-installation.json` and keeps its path, account, service name and user or system scope. Reading it needs `python3`. Automatic browser opening also needs `python3`; a new installation still succeeds without it and shows manual access guidance. An installation that runs as another account needs the manual install.
 
@@ -39,10 +39,11 @@ On success it waits up to 90 seconds for Quasar to answer its health check, then
 
 - Linux x64 with systemd (`systemctl`) for the service install. A foreground run does not need systemd.
 - glibc 2.38 or newer, for example Debian 13 or Ubuntu 24.04. The native libraries LinuxCompat loads into the Dedicated Server need it. On Ubuntu 22.04 (glibc 2.35, .NET 10 from the `ppa:dotnet/backports` PPA) Quasar installs and downloads everything, but every server start aborts at `Havok: Physics.Init` with exit code 134, and Magnetar's crash report says `GLIBC_2.38' not found (required by .../LinuxCompat-*/Bin/libHavok.so)`. Debian 12 has glibc 2.36.
-- The .NET 10 ASP.NET Core runtime. `install.sh` checks for both `Microsoft.NETCore.App 10.x` and `Microsoft.AspNetCore.App 10.x` in `dotnet --list-runtimes` before it copies any file. Magnetar runs on it, and its packages bring ICU, which `Quasar` needs too. A source checkout needs the .NET 10 SDK instead, because the script runs `dotnet publish`.
+- The .NET 10 ASP.NET Core runtime. `install.sh` checks for both `Microsoft.NETCore.App 10.x` and `Microsoft.AspNetCore.App 10.x` in `dotnet --list-runtimes` before it copies any file. Magnetar runs on it. A release package can use a [private copy](#private-net-10-runtime) instead. The distribution's .NET packages bring ICU. A source checkout needs the .NET 10 SDK instead, because the script runs `dotnet publish`.
+- ICU (`libicu` on Fedora, `icu` on Arch, `libicu<number>` on Debian and Ubuntu). `Quasar` doesn't start without it. The private .NET runtime does not include it.
 - `ca-certificates`. Quasar downloads SteamCMD, Magnetar and plugins over HTTPS, and SteamCMD needs them to log in to Steam. Minimal Ubuntu installs can lack them.
 - 32-bit libraries for SteamCMD, which Quasar uses to download and update the Dedicated Server. `linux32/steamcmd` is a 32-bit program and needs the 32-bit loader `/lib/ld-linux.so.2`. On Debian and Ubuntu install `lib32gcc-s1`. It brings `libc6-i386` with the loader, so the i386 architecture doesn't have to be enabled. On a host with i386 enabled, `libc6:i386` works too. Without them only SteamCMD fails: a Dedicated Server supplied with `QUASAR_DS_INSTALL_DIR` still works, but Quasar can't download or update one. See [Servers](Servers.md#managed-downloads-steamcmd-dedicated-server-magnetar).
-- polkit, for a system service install. The system updater controls the main unit through a polkit rule; without `/etc/polkit-1/rules.d` the install stops with `System updater control needs polkit. Install polkit, then rerun repair-supervision.`
+- polkit, for a system service install. The system updater controls the main unit through a polkit rule; without `/etc/polkit-1/rules.d` the install stops before it changes anything.
 - A .NET 10 SDK only if an administrator installs a source-built Quasar Hub UI plugin. Quasar then uses a .NET 10 SDK on `PATH`, or asks whether to download a pinned private SDK into `<install-dir>/ManagedRuntime/Tools/DotNetSdk/`. The private SDK needs no `sudo` and does not change `PATH`. See [UI plugins](UiPlugins.md).
 - Git is not required.
 
@@ -52,19 +53,32 @@ On Debian and Ubuntu, before the first start:
 sudo apt update && sudo apt install ca-certificates lib32gcc-s1
 ```
 
-Checked on minimal Debian 13 and Ubuntu 24.04 installs, up to a server that reaches `Game ready`. On a host without ICU, `./Quasar serve` stops with `Couldn't find a valid ICU package installed on the system`; the .NET runtime packages bring it.
+Checked on minimal Debian 13 and Ubuntu 24.04 installs, up to a server that reaches `Game ready`. On a host without ICU, `./Quasar serve` stops with `Couldn't find a valid ICU package installed on the system`.
 
-`--install-dependencies` installs CA certificates, the SteamCMD 32-bit libraries and polkit with the detected package manager (`apt-get`, `dnf`, `yum`, `pacman` or `zypper`). It prints the commands and asks first unless `--yes` is given. Without the option, `install.sh` warns when `/etc/ssl/certs` is empty or `/lib/ld-linux.so.2` is missing, prints the `apt install` command, then installs as usual.
+`install.sh` checks every prerequisite before it changes anything and lists all missing ones together. Missing .NET 10, ICU, polkit (system services) or a C compiler (`--install-renice-helper`) stops the install. The run then ends with a block that starts with `ERROR: QUASAR INSTALLATION FAILED`, repeats the list with the command that installs the packages, and says `No Quasar files or services were changed.`
+
+`--install-dependencies` installs CA certificates, the SteamCMD 32-bit libraries, polkit and a missing ICU with the detected package manager (`apt-get`, `dnf`, `yum`, `pacman` or `zypper`). It prints the commands and asks first unless `--yes` is given. Without the option, `install.sh` warns when `/etc/ssl/certs` is empty or `/lib/ld-linux.so.2` is missing, prints the install command for your package manager, then installs as usual and repeats the warning at the end.
 
 ### What install.sh does when .NET is missing
 
 1. It detects the first available package manager in this order: `apt-get`, `dnf`, `yum`, `pacman`, `zypper`.
-2. It prints the exact commands it would run. Packages: `aspnetcore-runtime-10.0` (runtime) or `dotnet-sdk-10.0` (SDK); on `pacman` it uses `aspnet-runtime` and `dotnet-sdk aspnet-runtime`.
+2. It prints the exact commands it would run. Packages: `aspnetcore-runtime-10.0` (runtime) or `dotnet-sdk-10.0` (SDK); on `pacman` it uses `aspnet-runtime-10.0` (and `dotnet-sdk-10.0`), or the plain `aspnet-runtime` while that is still version 10. It never installs another major version.
 3. On Debian 13 the `apt` commands first add Microsoft's package feed (`packages-microsoft-prod.deb`).
 4. The last command links an existing `dotnet` binary from `/usr/share/dotnet`, `/usr/lib64/dotnet` or `/opt/dotnet` to `/usr/local/bin/dotnet`, only if `dotnet` is not on `PATH` after the package install.
-5. It asks `Run these commands now? [y/N]`. Any answer other than yes exits before files or services change.
+5. For a release package it asks `Run these commands now? [y/m/N]`: `y` runs them, `m` downloads the private runtime, anything else exits before files or services change. A source checkout has no `m`.
+6. If the package manager has no .NET 10 package, or the commands did not provide it, the script says so, names the packages to install by hand (on `pacman`: `dotnet-runtime-10.0 aspnet-runtime-10.0`) and asks whether to download the private runtime.
 
-Pass `--yes` (or `-y`) to run the commands without the prompt (it then uses `sudo -n`). Without `--yes` in a non-interactive shell the script refuses: `Non-interactive terminal; refusing automatic .NET installation.` If no supported package manager exists, install .NET 10 yourself from `https://dotnet.microsoft.com/download/dotnet/10.0` and rerun the script.
+Pass `--yes` (or `-y`) to run the commands without the prompt (it then uses `sudo -n`); if they can't provide .NET 10, `--yes` also downloads the private runtime. Without `--yes` or `--managed-runtime` in a non-interactive shell the script refuses: `Non-interactive terminal; refusing automatic .NET installation.` If no supported package manager exists, install .NET 10 yourself from `https://dotnet.microsoft.com/download/dotnet/10.0` and rerun the script, or use the private runtime.
+
+### Private .NET 10 runtime
+
+For distributions without a .NET 10 package, `install.sh` of a release package can download one for Quasar alone: answer `m` or `y` at its prompt, or run it with `--managed-runtime`.
+
+- It downloads the pinned ASP.NET Core runtime 10.0.16 (x64 or Arm64) from `builds.dotnet.microsoft.com`, checks its SHA-512 and that it runs, then puts it in `<install-dir>/ManagedRuntime/Tools/DotNetRuntime/10.0.16`. It needs `curl` or `wget`, CA certificates and ICU. System packages and the system `PATH` don't change.
+- Quasar uses it at startup only when the `dotnet` on its `PATH` has no .NET 10 ASP.NET Core runtime. It then passes the private copy to Magnetar, the local Host and the cluster tools. No unit file setting is needed, and a foreground run works the same way.
+- With .NET 10 on the system, `--managed-runtime` downloads nothing. If you install .NET 10 later, restart Quasar, the servers and the clusters; after that you can delete the `DotNetRuntime` folder.
+- Neither system updates nor Quasar updates replace the private copy. After a Quasar update, run the new `./install.sh --repair-supervision --managed-runtime` with the same `--install-dir`, `--service-name`, `--system` and `--user` as the installation, then restart Quasar and the servers. The download only happens when the release pins a version you don't have.
+- A source checkout needs the .NET 10 SDK and can't use it. Remote cluster host machines need their own .NET 10 runtime, see [Cluster setup](ClusterSetup.md).
 
 ## Run in the foreground
 
@@ -140,9 +154,10 @@ The UI is then at `http://localhost:8080` (or the port in `appsettings.json`). T
 | `--service-name <name>` | `quasar` | Unit names `<name>.service`, `<name>-updater.service` and `<name>-clusters.service`. |
 | `--no-enable` | off | Do not enable the units at boot. |
 | `--repair-supervision` | off | Rewrites the units and installation metadata of an already copied current package without copying files. Needs the same path, name and scope; a system service also needs its existing `--user`. |
-| `--install-dependencies` | off | Install CA certificates, SteamCMD 32-bit libraries and polkit through the package manager. |
+| `--install-dependencies` | off | Install CA certificates, SteamCMD 32-bit libraries, polkit and a missing ICU through the package manager. |
+| `--managed-runtime` | off | Release packages: download the [private .NET 10 runtime](#private-net-10-runtime) when the system has no .NET 10. |
 | `--install-renice-helper` | off | Builds `quasar-renice.c` with `cc` and installs `/usr/local/bin/quasar-renice` as setuid root. |
-| `--yes`, `-y` | off | Run package install commands without asking. |
+| `--yes`, `-y` | off | Run package install commands without asking, and download the private .NET runtime if they can't provide .NET 10. |
 | `--no-build` | automatic for release archives | Source checkouts: install an existing publish output instead of running `dotnet publish`. |
 | `--configuration <name>`, `--runtime <rid>` | `Release`, `linux-x64` | Source checkouts only: publish settings. |
 
@@ -233,7 +248,7 @@ On Linux the install directory is also the data directory, `QUASAR_INSTALL_DIR`.
 | `Clusters/<name>/` | Cluster definitions |
 | `LocalHost/` | The local Host executor's configuration, state (cluster deployments and saves) and log. See [Cluster hosts](ClusterHosts.md#the-local-host). |
 | `Backups/` | Configuration backup ZIPs. Override with `QUASAR_BACKUP_DIR` or the Backups page. |
-| `ManagedRuntime/Tools/` | Downloaded `Magnetar/`, `SteamCMD/`, `SteamCmdHome/` (private HOME for SteamCMD), `SpaceEngineersDedicatedServer/`, `DotNetSdk/` |
+| `ManagedRuntime/Tools/` | Downloaded `Magnetar/`, `SteamCMD/`, `SteamCmdHome/` (private HOME for SteamCMD), `SpaceEngineersDedicatedServer/`, `DotNetSdk/`, `DotNetRuntime/` ([private .NET runtime](#private-net-10-runtime)) |
 | `ManagedRuntime/WebService/<version>/` | Web worker releases left from a Bootstrap install |
 | `ManagedRuntime/Cache/` | Download cache |
 | `Updates/` | `operation.json` (update status), the package of a pending update in `Staged/`, the updater's own copy in `Package/` while it applies one, and `LauncherTransaction/previous/` (the complete previous application, kept for `Quasar rollback`). Packages and replaced files are removed once an update finishes, see [Updates](Updates.md#completed-update-cleanup). Older installers kept the updater's copy in a hidden `.update-cache/` folder; the current installer removes it. |
@@ -319,14 +334,16 @@ The package contains `Host/Quasar.Host`. On the Quasar machine, Quasar runs it a
 - `Replace the complete current package before repairing native services.`: `--repair-supervision` found no `Quasar`, `Updater/Quasar.Updater` or `launcher-files.txt` in the install directory. Copy the complete package first.
 - `A Quasar process from this installation is still running. Stop it before replacing files.`: stop the service or the foreground run, then rerun the installer.
 - `systemctl not found; systemd install cannot continue.`: the machine has no systemd. Run `./Quasar serve --foreground` instead, or use [Docker](Docker.md).
-- `.NET 10 ASP.NET Core runtime is still missing after installation attempt.`: the package install did not provide .NET 10. The script lists the SDKs and runtimes it found. Install .NET 10 manually and rerun.
+- `ERROR: QUASAR INSTALLATION FAILED`: the lines below it name the reason. `No Quasar files or services were changed.` means the install had not started. `The installation stopped halfway.` means some files were copied: fix the problem and rerun.
+- `pacman has no .NET 10 package here (aspnet-runtime is 11...)`, or the same for another package manager: the distribution only carries another major version, which doesn't work. Install the packages the message names, or rerun with `--managed-runtime`.
+- `The downloaded .NET runtime failed SHA-512 verification and was deleted.`: the download was damaged or altered on the way. Rerun; if it repeats, look for a proxy that changes downloads.
 - `Refusing unsafe install directory: <dir>`: pick a dedicated folder.
 - `Cannot read this installation: ... Use an elevated Windows shell or the configured Linux service account; repair installation metadata if needed.` (exit code 3): `Quasar` was started by a user that cannot read `service-installation.json` or the record it points to. Run commands as the service account.
 - The Updates page says Quasar can't restart itself and names a unit problem: the units don't match the installation metadata. Rerun the current `install.sh` with `--repair-supervision` and the existing path, name and scope.
 - The guided installer says `Graphical installation needs kdialog or zenity.` or `polkit (pkexec) is unavailable.`: install them, or use the manual commands.
 - The SteamCMD row of the Managed Runtime panel fails with `ExitCode=127` and `linux32/steamcmd: cannot execute: required file not found`: the host lacks SteamCMD's 32-bit libraries. Install them (see [Prerequisites](#prerequisites)) and click **Retry** on the SteamCMD row.
 - Quasar logs `The remote certificate is invalid because of errors in the certificate chain: PartialChain` for every download, or SteamCMD fails with `unable to load trusted SSL root certificates` and exit code 254: the host lacks `ca-certificates`. Install it (see [Prerequisites](#prerequisites)) and restart Quasar.
-- `./Quasar serve` stops with `Couldn't find a valid ICU package installed on the system`: install the .NET 10 runtime (see [Prerequisites](#prerequisites)), whose packages bring ICU.
+- `./Quasar serve` stops with `Couldn't find a valid ICU package installed on the system`: install ICU (see [Prerequisites](#prerequisites)).
 - The services don't start at boot: enable lingering for user services (`sudo loginctl enable-linger <user>`), or check that `--no-enable` was not used.
 - The UI doesn't come up after a port change: another program may use the port, or the port was changed only through an environment variable. Check `Logs/quasar.log`, set `Quasar:Port` in `appsettings.json`, and rerun the installer with `--repair-supervision`.
 
@@ -360,6 +377,7 @@ forwarding and enrollment. Reopen from **Security > Manage access setup**.
 - `Quasar/appsettings.json`
 - `Quasar/Program.cs`
 - `Quasar/Services/QuasarApplicationEntry.cs`
+- `Quasar/Services/PrivateDotNetRuntime.cs`
 - `Quasar.Bootstrap/UpdateCli.cs`
 - `Quasar/Services/WebServiceOptions.cs`
 - `Quasar/Services/WebServiceManifestHostedService.cs`

@@ -50,6 +50,7 @@ jobs:
       - name: Guided installer command and cancellation fixtures
         run: |
           python3 Tests/Updates/install_gui.py
+          python3 Tests/Updates/install_prerequisites.py
           pwsh -NoProfile -File Tests/Updates/install-gui.ps1
           pwsh -NoProfile -File Tests/Updates/install-copy.ps1
       - name: Start isolated user manager and test user-scope permissions

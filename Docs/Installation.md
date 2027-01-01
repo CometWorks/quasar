@@ -21,7 +21,9 @@ Open the extracted `Quasar` folder:
   agent. New installs use system services running as your desktop user, with files
   and data under `~/.local/share/Quasar`. Required .NET, CA certificate, SteamCMD
   32-bit and polkit packages are installed through the detected package manager.
-  Package availability depends on your distribution and enabled repositories.
+  Package availability depends on your distribution and enabled repositories. When
+  it has no .NET 10 package, the installer downloads a private .NET 10 runtime from
+  Microsoft for Quasar instead.
 
 Linux needs glibc 2.38 or newer for the game runtime, for example Debian 13 or
 Ubuntu 24.04. An existing Linux installation retains its service name, execution
@@ -62,7 +64,12 @@ sudo ./install.sh --system --user <account> --install-dir /path/to/Quasar --inst
 
 `--install-dependencies` opts into system package installation. Omit it to manage
 CA certificates, SteamCMD's 32-bit libraries and polkit yourself. Without `--yes`,
-the installer asks before installing packages. Use `./install.sh --help` for custom
+the installer asks before installing packages. It checks every prerequisite before it
+changes anything and lists all missing ones together. A failed run ends with a block
+that starts with `ERROR: QUASAR INSTALLATION FAILED` and repeats what is missing.
+
+When the distribution has no .NET 10 package, answer yes to the private download or
+add `--managed-runtime`. See [.NET 10](LinuxDeploymentAndUpdates.md#net-10). Use `./install.sh --help` for custom
 service names, user/system scope and repair options.
 
 Windows, from an elevated PowerShell in the extracted package:

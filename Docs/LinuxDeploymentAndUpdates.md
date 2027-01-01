@@ -50,12 +50,20 @@ Server need nothing beyond the .NET runtime.
 The manual installer leaves `ca-certificates` and `lib32gcc-s1` to the operator
 unless `--install-dependencies` is supplied. Guided system installation enables
 that option, including polkit. Without it, the installer warns when
-`/etc/ssl/certs` is empty or `/lib/ld-linux.so.2` is missing and prints the
-`apt install` command, then installs as usual. Without the 32-bit libraries
+`/etc/ssl/certs` is empty or `/lib/ld-linux.so.2` is missing, prints the
+install command for the detected package manager, then installs as usual and
+repeats the warning at the end. Without the 32-bit libraries
 Quasar marks only SteamCMD failed when a valid Dedicated Server is already in
 place (for example from `QUASAR_DS_INSTALL_DIR`); otherwise the Dedicated
 Server download fails and its error names `lib32gcc-s1`. The Docker image
 installs the 32-bit libraries.
+
+`install.sh` checks all prerequisites before it changes anything and lists every
+missing one at once. Three of them stop the install: .NET 10, ICU, and for a
+system service polkit (`/etc/polkit-1/rules.d`). `--install-renice-helper` also
+needs a C compiler. A failed run ends with a block that starts with
+`ERROR: QUASAR INSTALLATION FAILED`, repeats what is missing with the command that
+installs it, and says whether Quasar's files or services were changed.
 
 See [the unified application update and migration guide](QuasarUpdates.md) for
 native main/updater services, CLI commands, durable progress and recovery.
@@ -243,6 +251,8 @@ healthy; it does not rewrite its own service binaries during an application upda
 The first install uses the Linux installer flow from an extracted
 `quasar-linux-x64.tar.gz`:
 
+#### .NET 10
+
 If .NET 10 is missing, `install.sh` detects the available package manager (`apt`,
 `dnf`, `yum`, `pacman`, or `zypper`), prints the exact commands it would run, and
 asks before installing anything. The preview includes the package install command
@@ -254,6 +264,37 @@ prompt exits before files or services are changed. On Debian 13, the apt flow
 first adds Microsoft's Debian 13 package feed with
 `packages-microsoft-prod.deb`, then runs `apt-get update` and installs the
 selected .NET package.
+
+The installer never installs another major version. Arch's plain `aspnet-runtime`
+package follows the newest .NET, so on `pacman` it uses `aspnet-runtime-10.0` and
+takes the plain package only while that is version 10. When the package manager
+has no .NET 10 package, the installer says so, names the packages to install by
+hand and installs nothing.
+
+A release package can then run on a private copy instead. The installer offers it
+at the prompt, `--managed-runtime` selects it directly, and `--yes` falls back to
+it when the package manager can't provide .NET 10. It downloads the pinned ASP.NET
+Core runtime from `builds.dotnet.microsoft.com`, checks its SHA-512 and that it
+runs, and only then starts to install. The copy goes to
+`{Quasar data}/ManagedRuntime/Tools/DotNetRuntime/{version}` and needs ICU from the
+distribution. System packages, `PATH` and the service units stay unchanged.
+
+At startup Quasar looks at the `dotnet` on its `PATH`. If that has no .NET 10
+ASP.NET Core runtime and a private copy exists, Quasar puts the newest copy first
+on `PATH` and in `DOTNET_ROOT` of its own process (`PrivateDotNetRuntime`).
+Magnetar, the local Host, and the Gateway, nodes and world tools it starts inherit both.
+Quasar, its updater and the Host are self-contained and need neither. Once the
+system has .NET 10, a restarted Quasar uses that and the private folder can be
+deleted after the servers and the local Host have restarted too.
+
+System updates don't cover the private copy, and neither do Quasar updates. To
+bring it to the version pinned in the installed release, run that release's
+`./install.sh --repair-supervision --managed-runtime` with the installation's
+scope, account, path and service name, then restart Quasar and the servers.
+Remote Host machines need their own .NET 10 runtime.
+
+To update the pin, change `PRIVATE_RUNTIME_VERSION` and both SHA-512 values in
+`install.sh` together, from the `aspnetcore-runtime` entry of Microsoft's release metadata.
 
 Packaged installs can run Quasar with only the runtime. `install.sh` does not
 proactively install an SDK for Quasar Hub. When an administrator installs or
