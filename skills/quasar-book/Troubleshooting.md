@@ -81,6 +81,14 @@ A fatal startup error is logged as "Quasar terminated unexpectedly." and printed
 
 Since 1.5 Quasar runs as the service itself, next to a separate updater service, with no launcher in between. When an update or restart goes wrong, read both: `quasar.log` for Quasar and the updater's journal or event log for the replacement. Legacy Bootstrap output matters only for an installation not migrated yet.
 
+### Repeated antiforgery Cache-Control warning
+
+Quasar 1.8.32 and older write this line to `quasar.log` about once a minute for each open dashboard:
+
+`Microsoft.AspNetCore.Antiforgery.DefaultAntiforgery: The 'Cache-Control' and 'Pragma' headers have been overridden and set to 'no-cache, no-store' and 'no-cache' respectively to prevent caching of this response. Any response that uses antiforgery should not be cached.`
+
+It is harmless. The browser renews its request token every minute, and ASP.NET Core reports that it tightened the cache header Quasar had set. The response is not cached either way. Update Quasar to stop the line. Don't raise the log level to hide it, because that hides real warnings too.
+
 ### Startup warnings about system limits
 
 At every start Quasar checks limits that make it or its servers fail in ways that are hard to trace back, and writes one warning per limit into `quasar.log`. Each warning names the value, the expected minimum, what fails when it runs out and how to raise it.

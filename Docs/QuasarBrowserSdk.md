@@ -381,6 +381,12 @@ have an unknown result, so callers must not blindly replay it. Responses are
 private no-store. Use the streaming API for large binary data rather than
 base64-encoding bytes into control JSON.
 
+The client renews its request-verification token when the last one is a minute
+old. Responses from the SDK endpoint group therefore also carry `no-cache`:
+ASP.NET Core sets `no-cache, no-store` when it issues a token and logs a warning
+if the response already has a `Cache-Control` without `no-cache`. An endpoint
+that issues tokens must include `no-cache` when it sets the header itself.
+
 For a Razor plugin that opens a modeless dialog and polls an operation across
 page navigation, see the
 [Quasar plugin template](https://github.com/CometWorks/quasar-plugin-template).
