@@ -1,5 +1,8 @@
 extern alias Host;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Xunit;
 using Admin = CometWorks.ClusterGateway.AdminContract.V1;
@@ -21,7 +24,8 @@ public sealed class HostRollCandidateTests : IDisposable
 
     private sealed record Variant(string Revision, Dictionary<string, string> Installation, Dictionary<string, string> Plugins,
         Dictionary<string, string> Configuration, string[] ModIds, string Gc = "server",
-        Dictionary<string, string>? ModFiles = null, string ArtifactRoot = "/artifacts");
+        Dictionary<string, string>? ModFiles = null, string ArtifactRoot = "/artifacts", string? RegistrySeed = null,
+        Dictionary<string, string>? Provenance = null);
 
     // What every mod of a variant holds, by path inside its folder.
     private static readonly Dictionary<string, string> ModFiles = new()
@@ -55,7 +59,7 @@ public sealed class HostRollCandidateTests : IDisposable
         {
             string full = System.IO.Path.Combine(directory, relative);
             Directory.CreateDirectory(System.IO.Path.GetDirectoryName(full)!);
-            System.IO.File.WriteAllText(full, content);
+            System.IO.File.WriteAllBytes(full, Encoding.Latin1.GetBytes(content));
             configFiles.Add(new(relative, Convert.ToHexString(SHA256.HashData(System.IO.File.ReadAllBytes(full))).ToLowerInvariant()));
         }
         var nodes = new List<HostApp.NodeSpawnSpec>();
@@ -64,6 +68,8 @@ public sealed class HostRollCandidateTests : IDisposable
             foreach ((string folder, string dll) in variant.Plugins)
             {
                 File($"config/{slot}/Local/{folder}/{folder}.dll", dll);
+                if (variant.Provenance?.GetValueOrDefault(folder) is { } provenance)
+                    File($"config/{slot}/Local/{folder}/provenance.json", provenance);
                 // The manifest names absolute bundle paths, so it differs between any two bundles.
                 File($"config/{slot}/Local/{folder}/{folder}.xml",
                     $"<PluginData><Id>id.{folder}</Id><Path>{directory}</Path></PluginData>");
@@ -75,7 +81,7 @@ public sealed class HostRollCandidateTests : IDisposable
                 plugins = variant.Plugins.Select(plugin => new Dictionary<string, object>
                 {
                     ["id"] = "id." + plugin.Key,
-                    ["assemblySha256"] = plugin.Value,
+                    ["assemblySha256"] = Sha256(plugin.Value),
                     ["configuration"] = JsonDocument.Parse(variant.Configuration.GetValueOrDefault(plugin.Key, "{}")).RootElement,
                 }),
             }));
@@ -99,6 +105,8 @@ public sealed class HostRollCandidateTests : IDisposable
             foreach ((string file, string content) in variant.ModFiles ?? ModFiles)
                 File($"seed/world/Mods/{mod}.sbm/{file}", mod + content);
         File("seed/world/Sandbox.sbc", "<settings/>");
+        if (variant.RegistrySeed is { } registry)
+            File("seed/registry/registry.db", registry);
         var manifest = new HostApp.BundleManifest(1, variant.Revision,
             [.. variant.Installation.Select(file => new HostApp.BundleFile(file.Key, file.Value)),
                 new("inputs.json", variant.Revision)],
@@ -111,9 +119,12 @@ public sealed class HostRollCandidateTests : IDisposable
         return (manifest, path);
     }
 
-    private Quasar.Host.Contract.V1.HostRollCandidateStatus Classify(Variant candidate)
+    private static string Sha256(string content) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.Latin1.GetBytes(content))).ToLowerInvariant();
+
+    private Quasar.Host.Contract.V1.HostRollCandidateStatus Classify(Variant candidate, Variant? running = null)
     {
-        var active = Write("active-" + Guid.NewGuid().ToString("N"), Base());
+        var active = Write("active-" + Guid.NewGuid().ToString("N"), running ?? Base());
         var staged = Write("candidate-" + Guid.NewGuid().ToString("N"), candidate);
         return HostApp.RollCandidates.Classify("host-a", "demo", active.Manifest, active.Path, staged.Manifest, staged.Path, "sha");
     }
@@ -292,6 +303,90 @@ public sealed class HostRollCandidateTests : IDisposable
         Assert.Contains(Classify(Base() with { Revision = "rev-b", Gc = "workstation" }).Refusals,
             refusal => refusal.Contains("environment DOTNET_gcServer", StringComparison.Ordinal));
         Assert.Contains("the candidate changes nothing a roll carries", Classify(Base() with { Revision = "rev-b" }).Refusals);
+    }
+
+    // SE-3346: a real assembly, and what another SDK makes of the same source: other build IDs, the same code. The strings
+    // hold the bytes (Latin-1).
+    private static readonly byte[] Assembly = File.ReadAllBytes(typeof(HostApp.RollCandidates).Assembly.Location);
+
+    private static string Rebuilt(Action<byte[]>? change = null)
+    {
+        byte[] image = [.. Assembly];
+        using var pe = new PEReader(new MemoryStream(Assembly));
+        void Flip(int offset, int count)
+        {
+            for (int i = offset; i < offset + count; i++) image[i] ^= 0xFF;
+        }
+        Flip(pe.PEHeaders.CoffHeaderStartOffset + 4, 4);
+        MetadataReader metadata = pe.GetMetadataReader();
+        Flip(Assembly.AsSpan().IndexOf(metadata.GetGuid(metadata.GetModuleDefinition().Mvid).ToByteArray()), 16);
+        var debug = pe.ReadDebugDirectory();
+        var codeView = debug.Single(entry => entry.Type == DebugDirectoryEntryType.CodeView);
+        Flip(codeView.DataPointer + 4, 16);
+        foreach (var entry in debug.Where(entry => entry.Type == DebugDirectoryEntryType.PdbChecksum))
+            Flip(entry.DataPointer + "SHA256\0".Length, 32);
+        change?.Invoke(image);
+        return Encoding.Latin1.GetString(image);
+    }
+
+    private static Variant WithConcealment(string dll, string commit = "c1", string configuration = "{}", string cluster = "cluster-1") =>
+        Base() with
+        {
+            Plugins = new(Base().Plugins) { ["ClusterNode"] = cluster, ["Concealment"] = dll },
+            Configuration = new(Base().Configuration) { ["Concealment"] = configuration },
+            Provenance = new()
+            {
+                ["Concealment"] = $$"""{"commit":"{{commit}}","contract":3,"dllSha256":"{{Sha256(dll)}}"}""",
+            },
+        };
+
+    private string[] ConcealmentRoll(Variant candidate)
+    {
+        var status = Classify(candidate with { Revision = "rev-b" }, WithConcealment(Encoding.Latin1.GetString(Assembly)));
+        Assert.Empty(status.Refusals);
+        return status.Components;
+    }
+
+    [Fact]
+    public void ARebuildOfTheSamePluginCodeIsNoChange() =>
+        Assert.Equal(["cluster"], ConcealmentRoll(WithConcealment(Rebuilt(), cluster: "cluster-2")));
+
+    [Fact]
+    public void ARebuildAloneChangesNothing() =>
+        Assert.Contains("the candidate changes nothing a roll carries",
+            Classify(WithConcealment(Rebuilt()) with { Revision = "rev-b" },
+                WithConcealment(Encoding.Latin1.GetString(Assembly))).Refusals);
+
+    [Fact]
+    public void AChangeOfThePluginStaysItsOwnComponent()
+    {
+        string[] both = ["cluster", "plugin:id.Concealment"];
+        // One byte of the first method's code, on top of the other build IDs.
+        using var pe = new PEReader(new MemoryStream(Assembly));
+        MetadataReader metadata = pe.GetMetadataReader();
+        int method = metadata.MethodDefinitions.Select(handle => metadata.GetMethodDefinition(handle).RelativeVirtualAddress)
+            .First(address => address != 0);
+        var section = pe.PEHeaders.SectionHeaders[pe.PEHeaders.GetContainingSectionIndex(method)];
+        int code = method - section.VirtualAddress + section.PointerToRawData + 1;
+        Assert.Equal(both, ConcealmentRoll(WithConcealment(Rebuilt(image => image[code] ^= 1), cluster: "cluster-2")));
+        Assert.Equal(both, ConcealmentRoll(WithConcealment(Rebuilt() + "x", cluster: "cluster-2")));
+        Assert.Equal(both, ConcealmentRoll(WithConcealment("no assembly", cluster: "cluster-2")));
+        Assert.Equal(both, ConcealmentRoll(WithConcealment(Rebuilt(), commit: "c2", cluster: "cluster-2")));
+        Assert.Equal(both, ConcealmentRoll(WithConcealment(Rebuilt(), configuration: "{\"on\":true}", cluster: "cluster-2")));
+    }
+
+    // SE-3328: only the deployment prepared before the first start holds the registry's seed.
+    [Fact]
+    public void ARegistrySeedTheCandidateNoLongerHasIsNoChange()
+    {
+        var next = Base() with { Revision = "rev-b", Plugins = new(Base().Plugins) { ["ClusterNode"] = "cluster-2" } };
+        var status = Classify(next, Base() with { RegistrySeed = "units-1" });
+        Assert.Empty(status.Refusals);
+        Assert.Equal(["cluster"], status.Components);
+
+        string[] refused = ["configuration file seed/registry/registry.db differs"];
+        Assert.Equal(refused, Classify(next with { RegistrySeed = "units-2" }, Base() with { RegistrySeed = "units-1" }).Refusals);
+        Assert.Equal(refused, Classify(next with { RegistrySeed = "units-1" }).Refusals);
     }
 
     // SE-2154: a new build of one mod rolls when it changes only scripts and client assets.

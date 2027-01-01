@@ -9,7 +9,7 @@ namespace Quasar.Host;
 /// one at a time on the candidate while the Gateway and the World Authority keep running, so it can carry only what
 /// nodes on both bundles can run side by side with: plugin code and plugin configuration. Each changed plugin is a
 /// component; the cluster's own plugins (ClusterNode, WorldAuthority) and the rest of its package are one component,
-/// <c>cluster</c>. SE-2154: a new build of one world mod is a component too (<c>mod:ID</c>) when the world keeps its mod
+/// <c>cluster</c>. A rebuild of the same plugin code is no change (SE-3346, <see cref="PluginRebuild"/>). SE-2154: a new build of one world mod is a component too (<c>mod:ID</c>) when the world keeps its mod
 /// list and the build changes only scripts and assets; a respawning slot takes its revision's mods
 /// (<see cref="ProfileContentMigration.RefreshNodeMods"/>). Everything else is refused here and needs the full-stop
 /// update: the Dedicated Server, Magnetar, Direct Transport, the slot inventory and launch settings, the world seed and
@@ -121,6 +121,8 @@ internal static class RollCandidates
         var activeConfig = (active.ConfigFiles ?? []).ToDictionary(file => file.Path, file => file.Sha256, StringComparer.Ordinal);
         var candidateConfig = (candidate.ConfigFiles ?? []).ToDictionary(file => file.Path, file => file.Sha256, StringComparer.Ordinal);
         var changedFolders = new SortedSet<string>(StringComparer.Ordinal);
+        // SE-3346: the plugins, per node, whose assembly is a rebuild of the same code.
+        var rebuilt = new HashSet<(string Seed, string Id)>();
         foreach (string path in Differing(active.ConfigFiles ?? [], candidate.ConfigFiles ?? []))
         {
             string[] parts = path.Split('/');
@@ -138,13 +140,22 @@ internal static class RollCandidates
                     if (!activeConfig.Keys.Any(key => key.StartsWith(seed + "/Local/" + folder + "/", StringComparison.Ordinal))
                         || !candidateConfig.Keys.Any(key => key.StartsWith(seed + "/Local/" + folder + "/", StringComparison.Ordinal)))
                         refusals.Add($"the plugin set differs ({folder})");
-                    else if (local is not [_, _, var file] || file != folder + ".xml")
-                        changedFolders.Add(folder); // Its manifest names absolute bundle paths, so it always differs.
+                    else if (local is [_, _, var manifest] && manifest == folder + ".xml")
+                        continue; // Its manifest names absolute bundle paths, so it always differs.
+                    else if (!PluginRebuild.Same(Path.Combine(activeRoot, path), Path.Combine(candidateRoot, path)))
+                        changedFolders.Add(folder);
+                    else if (local is [_, _, var file] && file == folder + ".dll" && FolderId(seed, folder) is { } id)
+                        rebuilt.Add((seed, id));
                     continue;
                 }
                 refusals.Add("node configuration file " + path + " differs");
                 continue;
             }
+            // SE-3328: a deployment holds the registry of a new cluster until the first start has made the runtime's
+            // own. Nothing reads it after that, so a later candidate without one is no change.
+            if (parts is ["seed", "registry", ..]
+                && !candidateConfig.Keys.Any(key => key.StartsWith("seed/registry/", StringComparison.Ordinal)))
+                continue;
             if (parts is ["seed", _, "Mods", ".quasar-profile-mods"])
                 continue; // Names the revision.
             if (parts is ["seed", _, "Mods", var modFolder, .. var inside] && inside.Length != 0
@@ -171,7 +182,7 @@ internal static class RollCandidates
         }
         foreach (string seed in seeds)
             foreach (string id in CanonicalDifferences(Path.Combine(activeRoot, seed, "canonical.json"),
-                         Path.Combine(candidateRoot, seed, "canonical.json"), refusals))
+                         Path.Combine(candidateRoot, seed, "canonical.json"), id => rebuilt.Contains((seed, id)), refusals))
                 components.Add(Component(id));
 
         if (package)
@@ -278,7 +289,9 @@ internal static class RollCandidates
         && (a ?? []).All(item => (b ?? []).TryGetValue(item.Key, out string? value) && value == item.Value);
 
     /// <summary>The plugin IDs whose assembly or configuration differs between two canonical.json files.</summary>
-    private static IEnumerable<string> CanonicalDifferences(string active, string candidate, ISet<string> refusals)
+    /// <param name="rebuilt">Whether the plugin's assembly is a rebuild of the same code, so its hash doesn't count.</param>
+    private static IEnumerable<string> CanonicalDifferences(string active, string candidate, Func<string, bool> rebuilt,
+        ISet<string> refusals)
     {
         Dictionary<string, JsonNode> Plugins(string path) =>
             (JsonNode.Parse(File.ReadAllBytes(path))?["plugins"]?.AsArray() ?? [])
@@ -297,7 +310,11 @@ internal static class RollCandidates
             yield break;
         }
         foreach ((string id, JsonNode entry) in after)
+        {
+            if (rebuilt(id))
+                before[id]["assemblySha256"] = entry["assemblySha256"]?.DeepClone();
             if (!JsonNode.DeepEquals(entry, before[id]))
                 yield return id;
+        }
     }
 }
