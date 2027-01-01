@@ -8,8 +8,8 @@ namespace Quasar.Host;
 /// SE-2095: what differs between the active bundle and a roll candidate on this Host. A roll restarts the regular nodes
 /// one at a time on the candidate while the Gateway and the World Authority keep running, so it can carry only what
 /// nodes on both bundles can run side by side with: plugin code and plugin configuration. Each changed plugin is a
-/// component; the cluster's own plugins (ClusterNode, WorldAuthority) and the rest of its package are one component,
-/// <c>cluster</c>. SE-2154: a new build of one world mod is a component too (<c>mod:ID</c>) when the world keeps its mod
+/// component; the plugins of the cluster package (ClusterNode, WorldAuthority, Concealment) and the rest of it are one
+/// component, <c>cluster</c>. SE-2154: a new build of one world mod is a component too (<c>mod:ID</c>) when the world keeps its mod
 /// list and the build changes only scripts and assets; a respawning slot takes its revision's mods
 /// (<see cref="ProfileContentMigration.RefreshNodeMods"/>). Everything else is refused here and needs the full-stop
 /// update: the Dedicated Server, Magnetar, Direct Transport, the slot inventory and launch settings, the world seed and
@@ -19,8 +19,10 @@ namespace Quasar.Host;
 /// </summary>
 internal static class RollCandidates
 {
-    /// <summary>Package folders of the cluster's own plugins; their plugin IDs form the <c>cluster</c> component.</summary>
-    private static readonly string[] ClusterFolders = ["ClusterNode", "WorldAuthority"];
+    /// <summary>Plugin folders of the cluster package; their plugin IDs form the <c>cluster</c> component. SE-3346: the
+    /// package pins Concealment to one build, every node loads the package's copy, and the cluster's mixed build test
+    /// runs both packages whole, so a new Concealment is part of the pair that test covers.</summary>
+    private static readonly string[] ClusterFolders = ["ClusterNode", "WorldAuthority", "Concealment"];
 
     /// <summary>Node environment that names the bundle itself, so it differs for every revision.</summary>
     private static readonly string[] RevisionBound =
@@ -145,6 +147,11 @@ internal static class RollCandidates
                 refusals.Add("node configuration file " + path + " differs");
                 continue;
             }
+            // SE-3328: a deployment holds the registry of a new cluster until the first start has made the runtime's
+            // own. Nothing reads it after that, so a later candidate without one is no change.
+            if (parts is ["seed", "registry", ..]
+                && !candidateConfig.Keys.Any(key => key.StartsWith("seed/registry/", StringComparison.Ordinal)))
+                continue;
             if (parts is ["seed", _, "Mods", ".quasar-profile-mods"])
                 continue; // Names the revision.
             if (parts is ["seed", _, "Mods", var modFolder, .. var inside] && inside.Length != 0
