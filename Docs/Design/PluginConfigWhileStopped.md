@@ -1,6 +1,7 @@
 # Editing plugin configuration while the server is stopped
 
-Status: proposal, nothing here is implemented. Ticket: DIS-0110.
+Status: ticket 1 is implemented, see [What ticket 1 built](#what-ticket-1-built). The rest is a proposal.
+Ticket: DIS-0110.
 Checked against Quasar 1.8.32 (`22397c45`) and Magnetar 2.4.3.20 (`60a8665`).
 
 ## Goal
@@ -23,7 +24,7 @@ Clusters already use that export. It is a later, separate step.
 Edits are kept as a list of changed options, not as a whole document, and applied during the next
 start. An edit made in Quasar wins for the options it changed; the file wins for all others.
 
-## How it works today
+## How it worked before
 
 | Part | Behavior |
 | --- | --- |
@@ -242,11 +243,30 @@ No change to editing, staging or node startup:
 One point of contact: converting a server with pending edits would drop them, because conversion
 reads the snapshot. Conversion should refuse and ask the admin to apply or discard them first.
 
+## What ticket 1 built
+
+Where this differs from the design above, this section is right.
+
+- A stored plugin is dropped when a complete snapshot lacks it and the profile no longer selects it.
+  The agent marks a snapshot complete once the world is loading, which is after every plugin's `Init`.
+  Edits are applied only from then on. Source and plugin version are not recorded yet (tickets 5 and 6).
+- Edits are in `PluginConfigSnapshots/Edits/`, one file per server. It also keeps the last result per
+  plugin, with replaced values, until someone dismisses it. There is no `schemaVersion`.
+- The revision is per plugin: the capture time of the stored configuration and the ID of the pending edit.
+- Saving again starts from the stored configuration, so the baseline is the stored value, not the first one.
+- Before sending, Quasar records the server run and the values it is about to replace. The agent applies
+  a request ID once per run. Both are needed so that a lost answer never causes a second apply over a
+  later change; the model shows it.
+- This adds one case to the file-change table. An edit that reached an earlier run without an answer,
+  and whose option has changed since, is **not** applied again. The server's value stays and is reported.
+- The pending edit has its own model, [PluginConfigEdits](../StateMachines/models/PluginConfigEdits/README.md),
+  instead of a part of `QuasarLifecycle`. The lifecycle only contributes "saved while inactive".
+
 ## Proposed tickets
 
 In this order. Ticket 1 already meets the request for servers that have run before.
 
-**1. Quasar: edit a stopped server from its last run (Quasar and agent)**
+**1. Quasar: edit a stopped server from its last run (Quasar and agent)** (implemented)
 - Stopped servers with a stored configuration are listed and editable, including list, dictionary
   and struct options.
 - Snapshots merge per plugin; an incomplete one at startup doesn't remove other plugins.
@@ -256,7 +276,7 @@ In this order. Ticket 1 already meets the request for servers that have run befo
 - Live edits also report whether the plugin accepted them. An agent without results still accepts
   live edits. Pending edits always meet the matching agent, since every start deploys it.
 - Deleting a server, restoring a server backup and converting to a cluster behave as above.
-- The `QuasarLifecycle` model covers pending edits: never lost without a report, never applied over
+- A model covers pending edits: never lost without a report, never applied over
   a later change. `AgentConnection.md` and the handbook pages are updated.
 
 **2. Magnetar: apply pending edits in `ConfigStorage` (PluginSdk and loader)**

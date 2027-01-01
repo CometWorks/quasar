@@ -1,0 +1,56 @@
+@using Microsoft.JSInterop
+@using Quasar.Client.Fleet
+@inject DashboardSdk Sdk
+@inject IQuasarToastService Toasts
+
+@* Settings saved while a server was stopped: what still waits for a start, and what became of the rest. *@
+@foreach (var edit in Edits)
+{
+    <QuasarInlineNotice @key="(edit.PluginId, edit.Pending)" Class="quasar-mb-3" Severity="@SeverityOf(edit)">
+        <strong>@edit.Name:</strong>
+        @if (edit.Pending)
+        {
+            @if (edit.Error is not null) { <span>the settings saved while the server was stopped were not applied. @edit.Error The next start tries again.</span> }
+            else if (Live) { <span>saved settings are waiting for the plugin to load and apply them.</span> }
+            else { <span>changes are saved for the next start.</span> }
+            @if (edit.Options.Length > 0) { <span> Changed: @string.Join(", ", edit.Options).</span> }
+        }
+        else
+        {
+            <span>the settings saved while the server was stopped are done.</span>
+            @if (edit.Options.Length > 0) { <span> Applied after startup: @string.Join(", ", edit.Options). Restart once more if one of them is only read while the server starts.</span> }
+            @if (edit.Kept.Length > 0) { <span> Kept the server's value, which changed later: @string.Join(", ", edit.Kept).</span> }
+            @if (edit.Skipped.Length > 0) { <span> Skipped, the plugin no longer has them in this form: @string.Join(", ", edit.Skipped).</span> }
+            @foreach (var replaced in edit.Replaced)
+            {
+                <details><summary>@replaced.Option had been changed on the server. Replaced value</summary><code class="quasar-wrap-anywhere">@replaced.ValueJson</code></details>
+            }
+        }
+        @if (CanEdit)
+        {
+            <QuasarButton Variant="QuasarVariant.Text" OnClick="@(() => DiscardAsync(edit))">@(edit.Pending ? "Discard changes" : "Dismiss")</QuasarButton>
+        }
+    </QuasarInlineNotice>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<PluginConfigEditStatus> Edits { get; set; } = [];
+    [Parameter] public bool Live { get; set; }
+    [Parameter] public bool CanEdit { get; set; }
+    /// <summary>Raised with the plugin ID after its changes were discarded.</summary>
+    [Parameter] public EventCallback<string> Discarded { get; set; }
+
+    private static QuasarSeverity SeverityOf(PluginConfigEditStatus edit) =>
+        edit.Error is not null || edit.Kept.Length + edit.Skipped.Length + edit.Replaced.Length > 0 ? QuasarSeverity.Warning
+        : edit.Pending ? QuasarSeverity.Info : QuasarSeverity.Success;
+
+    private async Task DiscardAsync(PluginConfigEditStatus edit)
+    {
+        try
+        {
+            await Sdk.RequestAsync<bool>("liveplugins.stopped.discard", new StoppedPluginSelection(edit.Server, edit.PluginId));
+            await Discarded.InvokeAsync(edit.PluginId);
+        }
+        catch (JSException error) { Toasts.Add(error.Message, QuasarSeverity.Error); }
+    }
+}

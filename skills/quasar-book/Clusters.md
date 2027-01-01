@@ -526,6 +526,7 @@ Conversion is blocked when:
 - The online mode is not public: "This cluster package does not transfer non-public online modes."
 - The profile has plugins but no recorded settings: "No recorded plugin settings. Connect the source Agent once before stopping the server, then review again."
 - A plugin configuration has no clear SDK type (custom providers or conflicting live copies).
+- Plugin settings were saved while the server was stopped: "Plugin settings saved while the server was stopped are still pending. Start the server once to apply them, or discard them on the Plugins page."
 - The frozen plugin set does not match the source: "Frozen dependency snapshot does not contain every selected source plugin. Missing: …", "Frozen dependency snapshot contains additional common plugins; align it with the reviewed source selection." or, for a plugin pinned to a 40-character commit, "Frozen plugin commit differs from an explicitly pinned source plugin." `linux-compat`, `dotnet-compat`, `error-reporting` and `quasar-agent` may be present without being selected.
 - The destination already has a deployment, or the source cannot stop cleanly. Conversion never overwrites a deployed cluster.
 - A selected plugin has no source provenance: "Conversion cannot preserve plugins without source provenance: <names>".

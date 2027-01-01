@@ -11,5 +11,13 @@ public class PluginConfigSnapshot
 {
     public string AgentId { get; set; } = string.Empty;
 
+    /// <summary>Identifies this run of the server process. Empty from an agent that sends no
+    /// <see cref="PluginConfigUpdateResult"/>.</summary>
+    public string RunId { get; set; } = string.Empty;
+
+    /// <summary>False while plugins may still be initializing, so a missing plugin means nothing yet.
+    /// Older agents omit it.</summary>
+    public bool? Complete { get; set; }
+
     public List<PluginConfigData> Plugins { get; set; } = new();
 }

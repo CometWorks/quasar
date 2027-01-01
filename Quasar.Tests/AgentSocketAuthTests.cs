@@ -226,6 +226,23 @@ public sealed class AgentSocketAuthTests : IDisposable
         Assert.Equal(2, _registry.GetAgents().Count(a => a.IsConnected));
     }
 
+    private async Task ALiveConfigUpdateGetsItsAnswerAsync(WebApplication app, WebSocket agent, CancellationToken token)
+    {
+        var json = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        Task Send(AgentWireMessage message) => agent.SendAsync(JsonSerializer.SerializeToUtf8Bytes(message, json), WebSocketMessageType.Text, true, token);
+        var configs = app.Services.GetRequiredService<PluginConfigService>();
+        await Send(new() { Kind = WireMessageKind.PluginConfigSnapshot, PluginConfigSnapshot = new()
+            { AgentId = "alpha:1", RunId = "run", Complete = true, Plugins = [new() { PluginId = "plugin", ConfigJson = "{}" }] } });
+        while (!configs.HasConfigs("alpha:1")) await Task.Delay(10, token);
+        var update = configs.UpdatePluginConfigAsync("alpha:1", "plugin", "{}", _registry.GetAgents().Single().ConnectionId, token);
+        var buffer = new byte[4096];
+        var received = await agent.ReceiveAsync(buffer, token);
+        var request = JsonSerializer.Deserialize<AgentWireMessage>(buffer.AsSpan(0, received.Count), json)!.PluginConfigUpdateRequest!;
+        await Send(new() { Kind = WireMessageKind.PluginConfigUpdateResult,
+            PluginConfigUpdateResult = new() { RequestId = request.RequestId, PluginId = request.PluginId, Message = "refused" } });
+        Assert.Equal("refused", (await Assert.ThrowsAsync<InvalidOperationException>(() => update)).Message);
+    }
+
     private async Task<WebApplication> StartAppAsync(ILogger<AgentSocketHandler>? logger = null)
     {
         var builder = WebApplication.CreateBuilder();
@@ -325,6 +342,7 @@ public sealed class AgentSocketAuthTests : IDisposable
 
         var registered = _registry.GetAgents().Single();
         Assert.True(registered.IsConnected);
+        await ALiveConfigUpdateGetsItsAnswerAsync(app, agent, deadline.Token);
         Assert.Equal("alpha:1", registered.AgentId);
         var host = await _hosts.RegisterAsync("one", "One", "10.42.0.12", 18400, deadline.Token);
         await ActivateFleetAsync(host);

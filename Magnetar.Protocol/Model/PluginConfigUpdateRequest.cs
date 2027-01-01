@@ -8,6 +8,9 @@ namespace Magnetar.Protocol.Model;
 /// </summary>
 public class PluginConfigUpdateRequest
 {
+    /// <summary>The agent applies one ID once per run and answers a repeated one with the first result.</summary>
+    public string RequestId { get; set; } = string.Empty;
+
     public string PluginId { get; set; } = string.Empty;
 
     public string ValuesJson { get; set; } = string.Empty;
