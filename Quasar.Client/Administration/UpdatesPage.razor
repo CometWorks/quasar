@@ -218,7 +218,9 @@
                         <RowTemplate>
                             <QuasarTableCell Label="Cluster">@context.DisplayName</QuasarTableCell>
                             <QuasarTableCell Label="Selected package">@context.Version</QuasarTableCell>
-                            <QuasarTableCell Label="Status">@(_snapshot.Clusters.Version is null ? "Release check pending or unavailable" : context.UpdateAvailable ? "Latest release differs" : "Latest release selected")</QuasarTableCell>
+                            <QuasarTableCell Label="Status">@(_snapshot.Clusters.Version is null ? "Release check pending or unavailable" : _snapshot.Clusters.FromArchive
+                                ? context.UpdateAvailable ? "Set package differs" : "Set package selected"
+                                : context.UpdateAvailable ? "Latest release differs" : "Latest release selected")</QuasarTableCell>
                             <QuasarTableCell><QuasarButton Variant="QuasarVariant.Text" Href="@($"clusters/{Uri.EscapeDataString(context.UniqueName)}")">Open cluster</QuasarButton></QuasarTableCell>
                         </RowTemplate>
                     </QuasarTable>

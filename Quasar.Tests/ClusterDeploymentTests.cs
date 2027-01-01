@@ -1360,8 +1360,12 @@ public sealed class ClusterDeploymentTests : IDisposable
         // SE-3438: a release staged before the restart is applied, so the result must not say that the old one stays.
         ClusterReleaseSnapshot pinned = new(null, DateTimeOffset.UtcNow, null, FromArchive: true);
         ClusterContentSnapshot nothing = new("demo", revision, DateTimeOffset.UtcNow, [], [], null, null);
-        Assert.Contains("stays at", ClusterRestartUpdates.LeftOutNote(cluster, pinned, nothing));
-        Assert.Null(ClusterRestartUpdates.LeftOutNote(staged, pinned, nothing));
+        Assert.Contains("stays at", ClusterRestartUpdates.LeftOutNote(cluster, pinned, nothing, false));
+        Assert.Null(ClusterRestartUpdates.LeftOutNote(staged, pinned, nothing, false));
+        var found = nothing with { Items = [new("mod", "123", "Found mod", "100", null, "101", DateTimeOffset.UtcNow, null, null)] };
+        Assert.Equal("Updates found but not applied: Found mod.", ClusterRestartUpdates.LeftOutNote(staged, pinned, found, false));
+        Assert.Null(ClusterRestartUpdates.LeftOutNote(staged, pinned, found, true));
+        Assert.EndsWith("not applied: Found mod.", ClusterRestartUpdates.NothingStagedMessage(cluster, pinned, found));
         Assert.StartsWith("No updates found. The cluster release stays at", ClusterRestartUpdates.NothingStagedMessage(cluster, pinned, nothing));
 
         // A host that prepared something else must not leave the candidate selected.

@@ -66,7 +66,7 @@ public sealed class ClusterRestartUpdates(ClusterCatalog catalog, RestartSchedul
                 var (latest, snapshot) = result;
                 staged = await preparation.PrepareRestartAsync(cluster, latest.Release, snapshot, actor, token, progress);
                 if (staged is null) return (null, NothingStagedMessage(cluster, latest, snapshot));
-                note = LeftOutNote(cluster, latest, snapshot);
+                note = LeftOutNote(cluster, latest, snapshot, preparation.StagesContent(cluster, snapshot));
             }
             if (!Enabled()) return (null, "Restart update cancelled.");
             var operation = await updates.BeginRestartAsync(cluster, staged, scheduledId, key, actor, token);
@@ -81,16 +81,17 @@ public sealed class ClusterRestartUpdates(ClusterCatalog catalog, RestartSchedul
         latest.Error is not null || ClusterUpdatePreparationService.NewerRelease(cluster, latest.Release)
             || snapshot.CheckedAt is null || snapshot.CheckError is not null || snapshot.InventoryError is not null
             || snapshot.Items.Any(item => item.Error is not null || item.HasUpdate)
-            ? Join("Some updates could not be checked or staged. See Maintenance.", ReleaseNote(cluster, latest))
+            ? Join("Some updates could not be checked or staged. See Maintenance.", ReleaseNote(cluster, latest), NotApplied(snapshot))
             : Join("No updates found.", ReleaseNote(cluster, latest));
 
     /// <summary>What a restart that applies an update leaves out, null when nothing.</summary>
     internal static string? LeftOutNote(ClusterDefinition cluster, ClusterReleaseSnapshot latest,
-        ClusterContentSnapshot snapshot)
+        ClusterContentSnapshot snapshot, bool contentApplied)
     {
         bool failed = snapshot.CheckedAt is null || snapshot.CheckError is not null || snapshot.InventoryError is not null
             || snapshot.Items.Any(item => item.Error is not null);
-        string note = Join(ReleaseNote(cluster, latest), failed ? "Some mods or plugins could not be checked. See Maintenance." : null);
+        string note = Join(ReleaseNote(cluster, latest), failed ? "Some mods or plugins could not be checked. See Maintenance." : null,
+            contentApplied ? null : NotApplied(snapshot));
         return note.Length == 0 ? null : note;
     }
 
@@ -106,6 +107,9 @@ public sealed class ClusterRestartUpdates(ClusterCatalog catalog, RestartSchedul
             : latest.FromArchive ? stays + "QUASAR_CLUSTER_ARCHIVE_URL names the package, so Quasar does not look for published releases."
             : null;
     }
+
+    private static string? NotApplied(ClusterContentSnapshot snapshot) =>
+        snapshot.Updates() is { Length: > 0 } updates ? $"Updates found but not applied: {string.Join(", ", updates.Select(u => u.Name))}." : null;
 
     internal static string Join(params string?[] sentences) => string.Join(" ", sentences.Where(text => text is not null));
 }

@@ -968,6 +968,17 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
         return monitor.GetSnapshot(cluster);
     }
 
+    private (string Id, QuasarConfigProfile? Profile) RestartProfile(ClusterDefinition cluster)
+    {
+        string id = cluster.PreparedProfile?.ProfileId ?? cluster.ConfigProfileId;
+        return (id, string.IsNullOrEmpty(id) ? null : profiles.GetProfile(id));
+    }
+
+    /// <summary>Whether <see cref="PrepareRestartAsync"/> stages the content updates found, for example not when the
+    /// profile was edited after the deployment.</summary>
+    internal bool StagesContent(ClusterDefinition cluster, ClusterContentSnapshot content) =>
+        ScheduledContent(cluster, RestartProfile(cluster).Profile, content) is not null;
+
     // Caller holds the lifecycle gate. Neither the automatic queue nor the selected inputs
     // become admin staging if the job fails. RecordUpdateAsync publishes the accepted candidate.
     internal async Task<ClusterDefinition?> PrepareRestartAsync(ClusterDefinition cluster,
@@ -976,8 +987,7 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
     {
         if (!CanMergeRestart(cluster)) return null;
         bool upgrade = NewerRelease(cluster, release);
-        string profileId = cluster.PreparedProfile?.ProfileId ?? cluster.ConfigProfileId;
-        var profile = string.IsNullOrEmpty(profileId) ? null : profiles.GetProfile(profileId);
+        var (profileId, profile) = RestartProfile(cluster);
         if (cluster.PreparedProfile is { } prepared)
             ClusterDeploymentService.EnsurePreparedProfileCurrent(prepared, cluster.PreparedDeployment!.Revision, profile);
         var refresh = ScheduledContent(cluster, profile, content);

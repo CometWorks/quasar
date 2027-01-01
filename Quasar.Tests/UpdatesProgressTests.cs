@@ -86,6 +86,23 @@ public sealed class UpdatesProgressTests
         Assert.DoesNotContain(js.Calls, call => call.Identifier == "quasarConfigs.armUpdateCutover");
     }
 
+    // SE-3438: a package set by QUASAR_CLUSTER_ARCHIVE_URL is not the latest release, neither in the heading nor in a row.
+    [LinuxFact]
+    public async Task APackageFromAnArchiveIsNotCalledTheLatestRelease()
+    {
+        foreach (bool archive in new[] { true, false })
+        {
+            await using var context = Context(out var js);
+            js.Next = () => Snapshot(Running, "Queued") with { Clusters = new("1.0.3", DateTimeOffset.UtcNow, null,
+                [new("one", "One", "1.0.3", false), new("two", "Two", "1.0.2", true)], archive) };
+            var page = context.Render<UpdatesPage>();
+            Assert.Equal(!archive, page.Markup.Contains("Latest release"));
+            Assert.Contains(archive ? "Set package selected" : "Latest release selected", page.Markup);
+            Assert.Contains(archive ? "Set package differs" : "Latest release differs", page.Markup);
+            Assert.Equal(archive, page.Markup.Contains("Package set by QUASAR_CLUSTER_ARCHIVE_URL"));
+        }
+    }
+
     private static QuasarBunitContext Context(out UpdatesJsRuntime js)
     {
         var context = new QuasarBunitContext();
