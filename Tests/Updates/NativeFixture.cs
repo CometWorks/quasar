@@ -110,9 +110,12 @@ internal static class NativeFixture
             var exitFile = Path.Combine(data, "exit");
             while (!app.Lifetime.ApplicationStopping.IsCancellationRequested)
             {
-                if (File.Exists(exitFile))
+                string text = "";
+                try { if (File.Exists(exitFile)) text = File.ReadAllText(exitFile); }
+                catch (IOException) { } // Still being written: read it again.
+                if (int.TryParse(text, out var code))
                 {
-                    var code = int.Parse(File.ReadAllText(exitFile)); File.Delete(exitFile);
+                    File.Delete(exitFile);
                     if (code != 0) Environment.Exit(code);
                     app.Lifetime.StopApplication(); return;
                 }

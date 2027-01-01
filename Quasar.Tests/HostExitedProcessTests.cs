@@ -10,7 +10,7 @@ namespace Quasar.Tests;
 // big process takes seconds to release its memory). Its PID and start time still match the launch record, but
 // /proc/<pid>/exe is gone, and NodeActualizer called it "unmanaged_conflict:recorded process identity does not match":
 // a failed slot that stopped the online roll at the next errors gate. The zombie here is a forked child its parent
-// does not reap.
+// does not reap; WNOWAIT waits for its exit and leaves it a zombie.
 public sealed class HostExitedProcessTests
 {
     [Fact]
@@ -19,7 +19,7 @@ public sealed class HostExitedProcessTests
         if (!OperatingSystem.IsLinux())
             return;
         using var parent = Process.Start(new ProcessStartInfo("python3",
-            ["-c", "import os,time\npid=os.fork()\nif pid==0: os._exit(0)\nprint(pid,flush=True)\ntime.sleep(10)"])
+            ["-c", "import os,time\npid=os.fork()\nif pid==0: os._exit(0)\nos.waitid(os.P_PID,pid,os.WEXITED|os.WNOWAIT)\nprint(pid,flush=True)\ntime.sleep(10)"])
         {
             RedirectStandardOutput = true,
         })!;
