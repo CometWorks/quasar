@@ -6,10 +6,14 @@
 @inject DashboardSdk Sdk
 @inject ViewerTimeZone ViewerTime
 
+@if (Target is null)
+{
 <DashboardPageHeading Section="Operations">
     <Title>Plugin configuration</Title>
     <Description>Configuration of plugins that expose a Quasar config provider. Settings of a stopped server apply at its next start. A cluster is configured once for all its nodes.</Description>
 </DashboardPageHeading>
+}
+else { <h2 class="quasar-text quasar-type-h5 quasar-mb-2">Plugin settings</h2> }
 
 @if (_error is not null) { <QuasarInlineNotice Severity="QuasarSeverity.Error" Variant="QuasarInlineNoticeVariant.Text">@_error</QuasarInlineNotice> }
 @if (_state is null)
@@ -19,7 +23,9 @@
 else if (_state.Agents.Length == 0 && _state.Stopped.Length == 0 && _state.Clusters.Length == 0)
 {
     <QuasarInlineNotice Severity="QuasarSeverity.Info">
-        No server or deployed cluster is exposing editable plugin configuration.
+        @(Target is null ? "No server or deployed cluster is exposing editable plugin configuration."
+            : Target.IsCluster ? "The cluster has no editable plugin settings yet."
+            : "Plugin settings appear here after the server has run once, for plugins that have any.")
     </QuasarInlineNotice>
 }
 else
@@ -28,6 +34,8 @@ else
     var selectedStopped = SelectedStopped;
     var selectedCluster = SelectedCluster;
 
+    @if (Target is null)
+    {
     <QuasarSelect T="string"
                Label="Server"
                Value="@SelectedKey"
@@ -47,6 +55,7 @@ else
             <QuasarSelectItem T="string" Value="@ClusterKey(cluster)">@cluster.Name (cluster)</QuasarSelectItem>
         }
     </QuasarSelect>
+    }
 
     @if (selectedAgent is not null)
     {
@@ -169,12 +178,14 @@ else
     Structured logs emitted by plugins through the PluginSdk, captured from managed dedicated servers.
 </p>
 
-@if (_state is not null) { <LivePluginLogs Revision="_state.LogRevision" /> }
+@if (_state is not null) { <LivePluginLogs Revision="_state.LogRevision" Target="Target" /> }
 
 
 @code {
     /// <summary>Unique name of a cluster to select first, for links from the cluster page.</summary>
     [Parameter] public string? Cluster { get; set; }
+    /// <summary>Simple mode: shows only this server or cluster.</summary>
+    [Parameter] public ControlModeTarget? Target { get; set; }
 
     private readonly CancellationTokenSource _stop = new();
     private LivePlugins? _state;
@@ -229,7 +240,13 @@ else
         try
         {
             var previous = Selection;
-            _state = await Sdk.RequestAsync<LivePlugins>("liveplugins.list", token: _stop.Token);
+            var state = await Sdk.RequestAsync<LivePlugins>("liveplugins.list", token: _stop.Token);
+            _state = Target is not { } target ? state : state with
+            {
+                Agents = state.Agents.Where(agent => target.Is(ControlModes.Server, agent.UniqueName)).ToArray(),
+                Stopped = state.Stopped.Where(server => target.Is(ControlModes.Server, server.UniqueName)).ToArray(),
+                Clusters = state.Clusters.Where(cluster => target.Is(ControlModes.Cluster, cluster.UniqueName)).ToArray(),
+            };
             if (!Equals(previous, Selection)) _expandedConfigPluginId = null;
             _error = null;
         }

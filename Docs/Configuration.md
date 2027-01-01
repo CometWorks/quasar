@@ -21,6 +21,16 @@ Players run `/authorize` in Discord and authenticate through the shared
 can stay private. Private `player-access.json` stores policies and server authorizations. See [Player authentication](PlayerAuthentication.md), including
 migration from the removed code-based linking flow.
 
+## Dashboard mode
+
+`control-mode.json` in the Quasar directory holds the installation-wide dashboard
+mode: `mode` (`simple` or `advanced`), and for Simple mode `targetKind` (`server`
+or `cluster`) and `targetId`. Without the file, an installation with servers uses
+Advanced mode and a new one asks. With exactly one server or cluster and no file,
+the Dashboard offers Simple mode; either answer writes the file. The mode only selects what the dashboard shows;
+it is not an access control. The SDK operations are `control-mode.read` and
+`control-mode.save`. See the [handbook page](../skills/quasar-book/DashboardMode.md).
+
 ## Command aliases per configuration profile
 
 Open **Configs**, select a profile, then open **Command aliases**. Add a source
@@ -503,6 +513,7 @@ The **Logs** page (`/logs`) merges the logs of all servers and clusters, with
 filters for source, severity and text, older entries and a download of the
 selection. It reads the same files, plus the Gateway, relay and node logs of
 clusters on the local Host. Nodes on other machines provide plugin logs only.
+In Simple mode it shows only the managed server or cluster.
 It has no settings of its own; how far back it goes depends on the files that
 still exist. An export holds at most 50,000 entries or 16 MB of text.
 

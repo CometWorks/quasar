@@ -642,7 +642,7 @@
         _editor.MinimumSimulationProgressScore = (float)Math.Clamp(value, 0m, 1.1m);
     }
 
-    private static string? ValidateRestartSchedule(string? value)
+    internal static string? ValidateRestartSchedule(string? value)
     {
         if (string.IsNullOrWhiteSpace(value))
             return null;
@@ -666,7 +666,7 @@
         return null;
     }
 
-    private static string? ValidateMaximumUptime(string? value)
+    internal static string? ValidateMaximumUptime(string? value)
     {
         if (string.IsNullOrWhiteSpace(value))
             return null;

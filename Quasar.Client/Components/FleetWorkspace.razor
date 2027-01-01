@@ -16,7 +16,10 @@
 
 @if (!IsList)
 {
-    <div class="quasar-dashboard-heading"><h2>Fleet workspace</h2><div class="quasar-dashboard-actions">@HeaderActions</div></div>
+    @if (!Single)
+    {
+        <div class="quasar-dashboard-heading"><h2>Fleet workspace</h2><div class="quasar-dashboard-actions">@HeaderActions</div></div>
+    }
     @if (Dashboard.Rows.Length == 0)
     {
         <p class="quasar-notice">No servers configured yet. Create a server or import an existing installation.</p>
@@ -52,7 +55,7 @@
                                 <div><dt>World</dt><dd title="@r.WorldSaveName">@(r.WorldSaveName.Length > 0 ? r.WorldSaveName : "World pending")</dd></div>
                                 <div><dt>Host</dt><dd title="@r.Host">@(r.Host ?? "Local host")</dd></div>
                                 <div><dt>Connect</dt><dd><button class="quasar-table-link mono" title="@Address(r)" @onclick="@(() => Copy(r))">Port @r.Port <QuasarIcon Icon="@QuasarIcons.ContentCopy" /></button></dd></div>
-                                <div><dt>Profile</dt><dd>@Profile(r)</dd></div>
+                                @if (!Single) { <div><dt>Profile</dt><dd>@Profile(r)</dd></div> }
                             }
                         </dl>
                     </header>
@@ -167,6 +170,8 @@ else
 @code{
     [Parameter,EditorRequired] public FleetDashboard Dashboard {get;set;}=default!;
     [Parameter] public bool IsList {get;set;}
+    /// <summary>Simple mode: one card, without fleet and profile actions.</summary>
+    [Parameter] public bool Single {get;set;}
     [Parameter] public RenderFragment? HeaderActions {get;set;}
     [Parameter] public EventCallback Changed {get;set;}
     private readonly HashSet<(bool Cluster, string Name)> _expanded = [];
@@ -230,6 +235,7 @@ else
         {
             @if(Dashboard.ClusterManage && r.State != "Updating" && r.Goal=="Off"){<QuasarIconButton ShowLabel="card" Text="Start" Label="Start cluster" Class="quasar-text-success" Icon="@QuasarIcons.PlayArrow" Disabled="_busy" OnClick="@(()=>Lifecycle(r,"cluster.start"))" />}
             @if(Dashboard.ClusterManage && r.State != "Updating" && r.Goal!="Off"){<QuasarIconButton ShowLabel="card" Text="Stop" Label="Gracefully stop cluster" Class="quasar-text-error" Icon="@QuasarIcons.Stop" Disabled="_busy" OnClick="@(()=>Lifecycle(r,"cluster.stop"))" />}
+            @if(Single && Dashboard.ClusterManage && r.State != "Updating" && r.Goal!="Off"){<QuasarIconButton ShowLabel="card" Text="Restart" Label="Restart cluster" Icon="@QuasarIcons.RestartAlt" Disabled="_busy" OnClick="@(()=>Lifecycle(r,"cluster.restart"))" />}
             <QuasarIconButton ShowLabel="card" Label="@(card ? "Manage cluster" : "Open cluster details")" Class="@(card ? "quasar-tone-primary" : null)" Icon="@QuasarIcons.OpenInNew" Href="@ClusterHref(r)" />
             @if(Dashboard.ClusterQuery){<ClusterConsoleButton UniqueName="@r.UniqueName" DisplayName="@r.DisplayName" ShowLabel="card" />}
             @if(!card && Dashboard.ClusterManage){<ClusterDeleteButton UniqueName="@r.UniqueName" DisplayName="@r.DisplayName" />}
@@ -252,10 +258,10 @@ else
                 @if(Dashboard.ClusterManage){<QuasarIconButton Label="Convert to cluster" ShowLabel="true" Icon="@QuasarIcons.AccountTree" Href="@("servers/"+Uri.EscapeDataString(r.UniqueName)+"/convert-to-cluster")" />}
                 @if(Dashboard.EditServers){
                     <QuasarIconButton Label="Import world..." ShowLabel="true" ClosePopover="@Menu(r)" Icon="@QuasarIcons.Public" Disabled="@(!r.Importable)" OnClick="@(()=>Navigation.NavigateTo("worlds?server="+Uri.EscapeDataString(r.UniqueName)))" />
-                    <QuasarIconButton Label="Clone server" ShowLabel="true" ClosePopover="@Menu(r)" Icon="@QuasarIcons.ContentCopy" OnClick="@(()=>Editor(r,true))" />
+                    @if(!Single){<QuasarIconButton Label="Clone server" ShowLabel="true" ClosePopover="@Menu(r)" Icon="@QuasarIcons.ContentCopy" OnClick="@(()=>Editor(r,true))" />}
                     <QuasarIconButton Label="Edit server" ShowLabel="true" ClosePopover="@Menu(r)" Icon="@QuasarIcons.Edit" OnClick="@(()=>Editor(r,false))" />
                     <QuasarIconButton Label="Delete server" Class="quasar-text-error" ShowLabel="true" ClosePopover="@Menu(r)" Icon="@QuasarIcons.Delete" Disabled="@(r.Active||r.Goal!="Off"||_busy)" OnClick="@(()=>ExistingAction(r,true))" /> }
-                @if(Dashboard.EditConfigs){<QuasarIconButton Label="Create world template" ShowLabel="true" ClosePopover="@Menu(r)" Icon="@QuasarIcons.Public" Disabled="@(!r.Importable||!r.LaunchReady||_busy)" OnClick="@(()=>ExistingAction(r,false))" />}
+                @if(Dashboard.EditConfigs && !Single){<QuasarIconButton Label="Create world template" ShowLabel="true" ClosePopover="@Menu(r)" Icon="@QuasarIcons.Public" Disabled="@(!r.Importable||!r.LaunchReady||_busy)" OnClick="@(()=>ExistingAction(r,false))" />}
             </div>
             }
     </text>;
@@ -280,6 +286,7 @@ else
                 bool force=operation=="fleet.kill";
                 if(await Dialogs.ShowMessageBoxAsync(force?"Kill server?":"Gracefully stop?",force?$"Forcefully terminate {r.DisplayName}? Changes since its last save are lost.":$"Save and stop {r.DisplayName}?",yesText:force?"Kill process":"Stop",cancelText:"Cancel")!=true)return;
             }
+            if(operation=="cluster.restart" && await Dialogs.ShowMessageBoxAsync("Restart cluster?",$"Players disconnect while {r.DisplayName} saves and drains. It starts again with any update queued for restart.",yesText:"Restart",cancelText:"Cancel")!=true)return;
             var target=new {r.UniqueName};
             if(operation=="cluster.start" && !await Sdk.RequestAsync<bool>("cluster.start.available",target)) throw new InvalidOperationException("Wait for a stable stopped Gateway before starting.");
             await Sdk.RequestAsync<JsonElement>(operation,target);

@@ -1,5 +1,76 @@
 @inject QuasarUiPluginCatalog UiPlugins
+@inject ControlModeService ControlMode
 
+@if (ControlMode.IsSimple)
+{
+<nav class="quasar-nav" aria-label="Quasar sections">
+    <div class="quasar-nav-label">Server</div>
+    <div class="quasar-nav-group">
+        <NavLink class="quasar-nav-link" href="./" Match="NavLinkMatch.All"><QuasarIcon Icon="@QuasarIcons.Dashboard" />Server</NavLink>
+        <AuthorizeView Policy="@QuasarPolicyNames.CanView">
+            <NavLink class="quasar-nav-link" href="server-settings"><QuasarIcon Icon="@QuasarIcons.Tune" />Settings</NavLink>
+            <NavLink class="quasar-nav-link" href="server-mods"><QuasarIcon Icon="@QuasarIcons.ViewList" />Mods</NavLink>
+            <NavLink class="quasar-nav-link" href="server-plugins"><QuasarIcon Icon="@QuasarIcons.Extension" />Plugins</NavLink>
+            @* A cluster cannot import a world. *@
+            @if (ControlMode.Settings?.TargetKind != Quasar.Client.Fleet.ControlModes.Cluster)
+            {
+                <NavLink class="quasar-nav-link" href="server-world"><QuasarIcon Icon="@QuasarIcons.Public" />World</NavLink>
+            }
+            <NavLink class="quasar-nav-link" href="players"><QuasarIcon Icon="@QuasarIcons.Groups" />Players</NavLink>
+            <NavLink class="quasar-nav-link" href="chat"><QuasarIcon Icon="@QuasarIcons.Chat" />Chat</NavLink>
+            <NavLink class="quasar-nav-link" href="logs"><QuasarIcon Icon="@QuasarIcons.Description" />Logs</NavLink>
+        </AuthorizeView>
+        <AuthorizeView Policy="@QuasarPolicyNames.CanManageSecurity">
+            <NavLink class="quasar-nav-link" href="backup"><QuasarIcon Icon="@QuasarIcons.Backup" />Backups</NavLink>
+        </AuthorizeView>
+        <PluginNavItems Items="@UiPlugins.NavItems" Zone="@QuasarNavZones.Main" />
+    </div>
+
+    <hr />
+
+    <div class="quasar-nav-label">System</div>
+    <div class="quasar-nav-group">
+        <AuthorizeView Policy="@QuasarPolicyNames.CanManageSecurity">
+            <NavLink class="quasar-nav-link" href="settings/updates"><QuasarIcon Icon="@QuasarIcons.Upgrade" />Updates</NavLink>
+            <NavLink class="quasar-nav-link" href="settings/security"><QuasarIcon Icon="@QuasarIcons.Security" />Security</NavLink>
+        </AuthorizeView>
+        <AuthorizeView Policy="@QuasarPolicyNames.CanView">
+            <NavLink class="quasar-nav-link" href="settings/display"><QuasarIcon Icon="@QuasarIcons.Tune" />Display</NavLink>
+            <NavLink class="quasar-nav-link" href="notifications"><QuasarIcon Icon="@QuasarIcons.Notifications" />Notifications</NavLink>
+        </AuthorizeView>
+        <AuthorizeView Policy="@QuasarPolicyNames.CanManageAppearance">
+            <NavLink class="quasar-nav-link" href="settings/appearance"><QuasarIcon Icon="@QuasarIcons.Palette" />Appearance</NavLink>
+        </AuthorizeView>
+        <AuthorizeView Policy="@QuasarPolicyNames.CanView">
+            <NavLink class="quasar-nav-link" href="settings/mode"><QuasarIcon Icon="@QuasarIcons.Dashboard" />Dashboard mode</NavLink>
+        </AuthorizeView>
+        <PluginNavItems Items="@UiPlugins.NavItems" Zone="@QuasarNavZones.Tools" />
+        <PluginNavItems Items="@UiPlugins.NavItems" Zone="@QuasarNavZones.Settings" />
+        <PluginNavItems Items="@UiPlugins.NavItems" Zone="@QuasarNavZones.Admin" DefaultPolicy="@QuasarPolicyNames.CanManageSecurity" />
+    </div>
+
+    <hr />
+
+    <details>
+        <summary class="quasar-nav-label">More</summary>
+        <div class="quasar-nav-group">
+            <NavLink class="quasar-nav-link" href="analytics"><QuasarIcon Icon="@QuasarIcons.QueryStats" />Analytics</NavLink>
+        <AuthorizeView Policy="@QuasarPolicyNames.CanView">
+            <NavLink class="quasar-nav-link" href="access"><QuasarIcon Icon="@QuasarIcons.Security" />Access</NavLink>
+            <NavLink class="quasar-nav-link" href="entities"><QuasarIcon Icon="@QuasarIcons.ViewInAr" />Entities</NavLink>
+            <NavLink class="quasar-nav-link" href="discord"><QuasarIcon Icon="@QuasarIcons.Forum" />Discord</NavLink>
+            <NavLink class="quasar-nav-link" href="settings/server-list"><QuasarIcon Icon="@QuasarIcons.Public" />Listings</NavLink>
+        </AuthorizeView>
+        <AuthorizeView Policy="@QuasarPolicyNames.CanManageSecurity">
+            <NavLink class="quasar-nav-link" href="audit"><QuasarIcon Icon="@QuasarIcons.History" />Audit log</NavLink>
+            <NavLink class="quasar-nav-link" href="settings/ui-plugins"><QuasarIcon Icon="@QuasarIcons.Extension" />UI Plugins</NavLink>
+        </AuthorizeView>
+        </div>
+    </details>
+</nav>
+}
+else
+{
 <nav class="quasar-nav" aria-label="Quasar sections">
     <div class="quasar-nav-label">Control plane</div>
     <div class="quasar-nav-group">
@@ -71,6 +142,7 @@
     <div class="quasar-nav-label">Settings</div>
     <div class="quasar-nav-group">
         <AuthorizeView Policy="@QuasarPolicyNames.CanView">
+            <NavLink class="quasar-nav-link" href="settings/mode"><QuasarIcon Icon="@QuasarIcons.Dashboard" />Dashboard mode</NavLink>
             <NavLink class="quasar-nav-link" href="settings/display"><QuasarIcon Icon="@QuasarIcons.Tune" />Display</NavLink>
             <NavLink class="quasar-nav-link" href="notifications"><QuasarIcon Icon="@QuasarIcons.Notifications" />
                 Notifications
@@ -95,3 +167,4 @@
         </AuthorizeView>
     </div>
 </nav>
+}

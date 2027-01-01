@@ -417,12 +417,7 @@ else if (_readError is not null)
             await RunAsync("restore", document: _restore);
     }
 
-    private string? PreparedRevision()
-    {
-        if (Current?.PreparedActivation is null) return null;
-        using var parsed = JsonDocument.Parse(Current.PreparedActivation);
-        return parsed.RootElement.GetProperty("revision").GetString();
-    }
+    private string? PreparedRevision() => Current?.PreparedRevision();
     private Task StartPreparedUpdateAsync() => RunAsync("apply", new { UniqueName, revision = PreparedRevision() });
     private Task QueueRestartUpdateAsync() => RunAsync("queue-restart", new { UniqueName, revision = PreparedRevision() });
     private Task CancelRestartUpdateAsync() => RunAsync("cancel-restart-update", new { UniqueName, revision = PreparedRevision() });

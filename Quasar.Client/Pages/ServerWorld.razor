@@ -1,0 +1,21 @@
+@page "/server-world"
+@attribute [Authorize(Policy = QuasarPolicyNames.CanView)]
+
+<PageTitle>World</PageTitle>
+<SimpleTarget @ref="_scope" Title="World" Context="target">
+    <DashboardPageHeading Section="@target.Name">
+        <Title>World</Title>
+        <Description>The world this @(target.IsCluster ? "cluster" : "server") runs.</Description>
+    </DashboardPageHeading>
+    @if (target.IsCluster)
+    {
+        <QuasarInlineNotice Severity="QuasarSeverity.Info">
+            A save cannot be imported into a cluster. Restore an earlier state from a backup under <a href="@($"clusters/{Uri.EscapeDataString(target.Id)}")">cluster details</a>, or convert a server that has the world you want.
+        </QuasarInlineNotice>
+    }
+    else { <ServerWorldPanel @key="target.Id" Id="@target.Id" Changed="@(() => _scope!.RefreshAsync())" /> }
+</SimpleTarget>
+
+@code {
+    private SimpleTarget? _scope;
+}

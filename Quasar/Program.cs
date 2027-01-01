@@ -203,6 +203,7 @@ public class Program
                 services.GetRequiredService<QuasarOperationService>());
             builder.Services.AddQuasarMyOperations();
             builder.Services.AddSingleton(_ => Quasar.Services.Audit.QuasarAuditOptions.Create(builder.Configuration));
+            builder.Services.AddSingleton<ControlModeService>();
             builder.Services.AddSingleton<Quasar.Services.Audit.QuasarAuditLog>();
             builder.Services.AddSingleton<Quasar.Plugin.Abstractions.Operations.IQuasarAuditLog>(services =>
                 services.GetRequiredService<Quasar.Services.Audit.QuasarAuditLog>());

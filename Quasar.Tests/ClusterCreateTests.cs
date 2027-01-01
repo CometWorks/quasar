@@ -391,7 +391,16 @@ public sealed class ClusterCreateTests : IDisposable
         Assert.Equal(destination is null, buttons.Any(b => b.Markup.Contains("Resume conversion")));
         Assert.DoesNotContain(buttons, b => b.Markup.Contains("Back up and convert"));
         Assert.Contains(buttons, b => b.Markup.Contains("Edit as a new conversion"));
+        Assert.DoesNotContain("in Simple mode", page.Markup);
         Assert.Equal(destination is not null, buttons.Any(b => destination is not null && b.Instance.Href == (destination.TrimStart('/') is { Length: > 0 } relative ? relative : "./") && b.Markup.Contains("Review destination")));
+
+        // Simple mode keeps managing the source, so a finished conversion offers the destination.
+        await context.Services.GetRequiredService<ControlModeService>().SaveAsync(new(ControlModes.Simple));
+        page = context.Render<ConvertCluster>(p => p
+            .Add(c => c.ServerName, toCluster ? "source" : null)
+            .Add(c => c.ClusterName, toCluster ? null : "source")
+            .Add(c => c.ConversionId, id));
+        Assert.Equal(destination is not null, page.Markup.Contains($"Manage the new {(toCluster ? "cluster" : "server")} in Simple mode"));
     }
 
     [Theory]
@@ -490,6 +499,10 @@ public sealed class ClusterCreateTests : IDisposable
         context.Services.AddSingleton<Microsoft.Extensions.Hosting.IHostApplicationLifetime, Lifetime>();
         context.Services.AddQuasarHostDashboardOperations();
         context.Services.AddQuasarConversionDashboardOperations();
+        context.Services.AddQuasarControlMode();
+        context.Services.AddSingleton(new ControlModeService(NullLogger<ControlModeService>.Instance));
+        context.Services.AddSingleton(sp => new DedicatedServerSupervisor(sp.GetRequiredService<DedicatedServerCatalog>(),
+            new AgentRegistry(null!, null!, null!, null!), null!, null!, null!, new(), null!, NullLogger<DedicatedServerSupervisor>.Instance));
         context.Services.AddQuasarClusterSetupDashboardOperations();
         context.Services.AddSingleton(new ClusterOperationStore(Path.Combine(_root, "operations")));
         context.Services.AddSingleton(sp => new DashboardSdk(new FleetDashboardTestTransport(sp)));

@@ -12,11 +12,13 @@
 <div>
     <DashboardPageHeading Section="Operations">
     <Title>Known players</Title>
-    <Description>Known and historical players across servers and clusters. Each cluster appears as one server, regardless of which node hosts a player.</Description>
+    <Description>@(Target is null ? "Known and historical players across servers and clusters. Each cluster appears as one server, regardless of which node hosts a player." : $"Everyone who has played on {Target.Name}.")</Description>
 </DashboardPageHeading>
 </div>
 
 <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-fields quasar-gap-2 quasar-mb-4">
+        @if (Target is null)
+        {
         <QuasarSelect T="string"
                    Label="Server"
                    @bind-Value="_serverFilter"
@@ -27,6 +29,7 @@
                 <QuasarSelectItem T="string" Value="@option.Value">@option.Label</QuasarSelectItem>
             }
         </QuasarSelect>
+        }
 
         <QuasarSelect T="string"
                    Label="Type"
@@ -223,12 +226,15 @@
                 <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-gap-2">
                     <QuasarButton StartIcon="@QuasarIcons.DeleteSweep" Tone="QuasarTone.Error"
                                   OnClick="CleanSelectedServerAsync" Disabled="@(!CanCleanSelectedServer)">
-                        Clean selected server
+                        @(Target is null ? "Clean selected server" : "Clean known players")
                     </QuasarButton>
+                    @if (Target is null)
+                    {
                     <QuasarButton StartIcon="@QuasarIcons.DeleteSweep" Tone="QuasarTone.Error"
                                   OnClick="CleanAllAsync" Disabled="@(KnownPlayerViews.Count == 0)">
                         Clean all
                     </QuasarButton>
+                    }
                 </div>
             </div>
         }
@@ -259,7 +265,16 @@
             private int _retentionDays = 30;
             private int _savedRetentionDays = 30;
 
-            private IReadOnlyList<KnownPlayerView> KnownPlayerViews => _table?.Rows ?? [];
+            /// <summary>Simple mode: shows only the players of this server or cluster.</summary>
+            [Parameter] public Quasar.Client.Fleet.ControlModeTarget? Target { get; set; }
+
+            protected override void OnParametersSet()
+            {
+                if (Target is { } target) _serverFilter = target.IsCluster ? "cluster::" + target.Id : target.Id;
+            }
+
+            private IReadOnlyList<KnownPlayerView> KnownPlayerViews => Target is null ? _table?.Rows ?? []
+                : (_table?.Rows ?? []).Where(MatchesServerFilter).ToList();
 
             private IReadOnlyList<PlayerFilterOption> ServerFilterOptions => _table?.Filters ?? [];
 
@@ -268,7 +283,7 @@
                 .ToList();
 
             private bool HasActiveFilter =>
-                !string.IsNullOrWhiteSpace(_serverFilter) ||
+                Target is null && !string.IsNullOrWhiteSpace(_serverFilter) ||
                 !string.Equals(_typeFilter, PlayerTypeAll, StringComparison.OrdinalIgnoreCase) ||
                 !string.IsNullOrWhiteSpace(_searchText);
 

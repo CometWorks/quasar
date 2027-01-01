@@ -69,6 +69,11 @@
         <span class="quasar-text quasar-type-caption">Conversion ID: @_id</span>
         @if (_status.Error is not null) { <QuasarInlineNotice Severity="QuasarSeverity.Warning" Variant="QuasarInlineNoticeVariant.Text">@_status.Error</QuasarInlineNotice> }
         @if (_status.Destination is not null) { <QuasarButton Variant="QuasarVariant.Text" Href="@(_status.Destination?.TrimStart('/') is { Length: > 0 } destination ? destination : "./")">Review destination</QuasarButton> }
+        @if (_status.Destination is not null && _simple && !_switched)
+        {
+            <p>@(ToCluster ? "Simple mode still manages the stopped server. It keeps the world as it was before the conversion." : "Simple mode still manages the cluster.")</p>
+            <QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary" OnClick="ManageDestinationAsync">Manage the new @(ToCluster ? "cluster" : "server") in Simple mode</QuasarButton>
+        }
     }
 </section>
 
@@ -91,6 +96,30 @@
     private bool _busy, _confirmed, _ready;
     private Guid? _id;
     private string? _error;
+    private bool _simple, _switched;
+
+    /// <summary>In Simple mode, offers the converted cluster or server as the one to manage.</summary>
+    private async Task LoadModeAsync()
+    {
+        try { _simple = await Sdk.RequestAsync<ControlModeView>("control-mode.read", token: _stop.Token) is { IsSimple: true, CanSwitch: true }; }
+        catch (JSException) { /* The conversion does not depend on it. */ }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
+    }
+
+    private async Task ManageDestinationAsync()
+    {
+        try
+        {
+            // "/clusters/<id>" for a cluster. The dashboard is the destination of a new server.
+            var id = ToCluster ? Uri.UnescapeDataString(_status!.Destination!.TrimEnd('/').Split('/')[^1]) : _serverId;
+            await Sdk.RequestAsync<ControlModeSaved>("control-mode.save", new ControlModeChange(ControlModes.Simple, ToCluster ? ControlModes.Cluster : ControlModes.Server, id), _stop.Token);
+            _switched = true;
+            // The navigation is rendered by the server, so it needs a full load.
+            Navigation.NavigateTo("./", forceLoad: true);
+        }
+        catch (JSException error) { _error = error.Message; }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
+    }
     private ConversionSource Source => new(ServerName, ClusterName, _id);
 
     private void EnsureDestinationName()
@@ -104,6 +133,7 @@
     {
         _id = ConversionId;
         await LoadAsync();
+        if (IsComplete) await LoadModeAsync();
     }
 
     private async Task LoadAsync()
@@ -162,7 +192,11 @@
             await SetUrlAsync();
             _status = await Sdk.RequestAsync<ConversionProgress>("conversion.start", submission, _stop.Token);
             if (_status?.Running == true) await FollowAsync(_stop.Token);
-            else _error = _status?.Error;
+            else
+            {
+                _error = _status?.Error;
+                if (IsComplete) await LoadModeAsync();
+            }
         }
         catch (JSException error) { _error = error.Message; }
         catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
@@ -180,6 +214,7 @@
                 await InvokeAsync(StateHasChanged);
             }
             _error = _status?.Error;
+            if (IsComplete) await LoadModeAsync();
         }
         catch (JSException error) { _error = error.Message; }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }

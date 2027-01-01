@@ -1,0 +1,164 @@
+@using Microsoft.JSInterop
+@using Quasar.Client.Components
+@implements IDisposable
+@inject DashboardSdk Sdk
+@inject IJSRuntime JS
+@inject IQuasarDialogService Dialogs
+
+@* Simple mode's view of cluster maintenance: prepare saved settings, then apply them. *@
+@if (_message is not null) { <QuasarInlineNotice Severity="QuasarSeverity.Error" Class="quasar-mb-4" Role="alert">@_message</QuasarInlineNotice> }
+@if (_state is { } state)
+{
+    if (state.Job is { Complete: false, StartsUpdate: false } job)
+    {
+        <section class="quasar-panel quasar-card-content quasar-mb-4" aria-label="Preparing changes">
+            <StagedOperationProgress Title="@(job.Action == "stage-content" ? "Preparing changes" : "Cluster maintenance")" Message="@job.Message" Stage="job.Stage" StageCount="job.StageCount" />
+            <p class="quasar-muted">The cluster keeps running with its current settings.</p>
+        </section>
+    }
+    else if (Updating)
+    {
+        <section class="quasar-panel quasar-card-content quasar-mb-4" aria-label="Applying changes">
+            @if (state.Update is { } running && running.Phase != "Complete")
+            {
+                <StagedOperationProgress Title="@(running.Phase == "Reverting" ? "Restoring the previous settings" : "Applying changes")" Message="@(running.Activity ?? running.Phase)" Stage="running.Stage" StageCount="running.StageCount" />
+                @if (running.LastError is { } stuck) { <p class="quasar-text-error" role="alert">@stuck <a href="@Details">Cluster details</a></p> }
+            }
+            else { <StagedOperationProgress Title="Applying changes" Message="@state.Job!.Message" Stage="state.Job.Stage" StageCount="state.Job.StageCount" /> }
+        </section>
+    }
+    else if (state.ActiveRevision is null)
+    {
+        <QuasarInlineNotice Severity="QuasarSeverity.Info" Class="quasar-mb-4">This cluster has no deployment yet. Finish its setup under <a href="@Details">Cluster details</a>.</QuasarInlineNotice>
+    }
+    else
+    {
+        if (state.Job is { Failed: true } failed)
+        {
+            <QuasarInlineNotice Severity="QuasarSeverity.Error" Class="quasar-mb-4" Role="alert">
+                <p>@(failed.StartsUpdate ? "The changes were not applied." : failed.Action == "stage-content" ? "The changes were not prepared. The running cluster is unchanged." : "Cluster maintenance failed.")</p>
+                <p>@failed.Message</p>
+            </QuasarInlineNotice>
+        }
+        else if (state.Update?.LastError is { } updateError)
+        {
+            <QuasarInlineNotice Severity="QuasarSeverity.Error" Class="quasar-mb-4" Role="alert">The last change was not completed: @updateError <a href="@Details">Cluster details</a></QuasarInlineNotice>
+        }
+        if (NeedsPreparation(state))
+        {
+            <QuasarInlineNotice Severity="QuasarSeverity.Warning" Class="quasar-mb-4" Role="status">
+                <div class="quasar-row quasar-between">
+                    <span>@(state.HasPreparation ? "Saved settings are not in use yet. Prepare them on the cluster's hosts first." : "Saved settings are not in use yet. This cluster was not deployed by guided setup, so prepare them under Cluster details.")</span>
+                    @if (state.HasPreparation && state.MayEditConfigs) { <button type="button" class="quasar-button quasar-button-primary" disabled="@_sending" @onclick="PrepareAsync">Prepare changes</button> }
+                    else { <a class="quasar-button" href="@Details">Cluster details</a> }
+                </div>
+            </QuasarInlineNotice>
+        }
+        else if (state.Prepared)
+        {
+            <QuasarInlineNotice Severity="QuasarSeverity.Success" Class="quasar-mb-4" Role="status">
+                <div class="quasar-row quasar-between">
+                    <span>
+                        Changes are ready.
+                        @if (state.StagedRelease is { } release) { <text>They include cluster release @release. </text> }
+                        @(Unclean(state) ? "The cluster did not stop cleanly. Recover it before applying them." : state.Stopped ? "They apply without starting the cluster." : "The cluster restarts to use them.")
+                    </span>
+                    @if (Unclean(state) || state.PendingActivation) { <a class="quasar-button" href="@Details">Cluster details</a> }
+                    else { <button type="button" class="quasar-button quasar-button-primary" disabled="@_sending" @onclick="ApplyAsync">@(state.Stopped ? "Apply" : "Apply and restart")</button> }
+                </div>
+            </QuasarInlineNotice>
+        }
+    }
+}
+
+@code {
+    [Parameter, EditorRequired] public string UniqueName { get; set; } = "";
+    /// <summary>The profile Simple mode edits.</summary>
+    [Parameter, EditorRequired] public string ProfileId { get; set; } = "";
+
+    private readonly CancellationTokenSource _stop = new();
+    private ClusterMaintenance? _state;
+    private string? _message;
+    private bool _sending, _prepareWanted;
+    private string Details => $"clusters/{Uri.EscapeDataString(UniqueName)}#cluster-configuration";
+    private bool Updating => _state is { } state && (state.Update is { Phase: not "Complete" } || state.Job is { StartsUpdate: true, Complete: false });
+    private static bool Unclean(ClusterMaintenance state) => state is { Stopped: true, HasGateway: true, CleanStop: false };
+    private static bool NeedsPreparation(ClusterMaintenance state) =>
+        state.ProfileChanged == true && !state.ProfileStaged || state.StagedProfileStale || state.Queued is not null;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await RefreshAsync();
+        if (!_stop.IsCancellationRequested) _ = PollAsync(_stop.Token);
+    }
+
+    private async Task PollAsync(CancellationToken token)
+    {
+        try
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(3));
+            while (await timer.WaitForNextTickAsync(token))
+            {
+                await RefreshAsync();
+                if (_prepareWanted) await PrepareAsync();
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+    }
+
+    private async Task RefreshAsync()
+    {
+        try
+        {
+            _state = await JS.InvokeAsync<ClusterMaintenance>("quasarSdk.readJson", _stop.Token, "quasar.core", "cluster.maintenance.status", new { UniqueName });
+        }
+        catch (JSException error) { if (_state is null) _message = error.Message; }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
+    }
+
+    /// <summary>Prepares the saved settings on the hosts, after a running maintenance job or update when there is one.</summary>
+    public async Task PrepareAsync()
+    {
+        if (_sending) { _prepareWanted = true; return; }
+        _sending = true;
+        _message = null;
+        try
+        {
+            // Saving can have undone the change, or a job that started before the save can still be running.
+            await RefreshAsync();
+            if (_state is not { ActiveRevision: not null, HasPreparation: true, MayEditConfigs: true } state
+                || state.ProfileChanged == false && !state.Prepared && state.Queued is null
+                || state.ProfileStaged && !NeedsPreparation(state)) { _prepareWanted = false; return; }
+            _prepareWanted = state.Job is { Complete: false } || Updating;
+            if (_prepareWanted) return;
+            var job = await Sdk.RequestAsync<MaintenanceJob>("cluster.maintenance.stage-content", new { uniqueName = UniqueName, profileId = ProfileId }, _stop.Token);
+            _state = state with { Job = job };
+        }
+        catch (JSException error) { _message = error.Message; }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
+        finally { _sending = false; }
+        if (!_stop.IsCancellationRequested) StateHasChanged();
+    }
+
+    private async Task ApplyAsync()
+    {
+        if (_sending || _state is not { } state) return;
+        _sending = true;
+        _message = null;
+        try
+        {
+            if (!state.Stopped && await Dialogs.ShowMessageBoxAsync("Apply and restart?",
+                "The cluster saves, stops and starts again with the new settings. Players disconnect while it restarts.",
+                yesText: "Apply and restart", cancelText: "Cancel") != true) return;
+            // The revision the admin saw: a newer preparation asks again.
+            var job = await Sdk.RequestAsync<MaintenanceJob>("cluster.maintenance.apply", new { UniqueName, revision = state.PreparedRevision() }, _stop.Token);
+            _state = state with { Job = job };
+        }
+        catch (JSException error) { _message = error.Message; await RefreshAsync(); }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
+        finally { _sending = false; }
+    }
+
+    public void Dispose() { _stop.Cancel(); _stop.Dispose(); }
+}

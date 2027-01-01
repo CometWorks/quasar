@@ -62,6 +62,20 @@ public static class QuasarClusterProfileRules
     public static string ProvidedPluginMessage(IReadOnlyCollection<string> names) =>
         $"The cluster supplies its own {string.Join(", ", names)}. Remove {(names.Count == 1 ? "it" : "them")} from this cluster profile's plugins.";
 
+    /// <summary>Turns a profile read from a world into one a cluster can run: afterwards <see cref="Problems"/> is empty.</summary>
+    public static void MakeRunnable(QuasarConfigProfile profile)
+    {
+        profile.ClusterProfile = true;
+        EnsureRequiredMod(profile);
+        profile.Plugins.RemoveAll(plugin => IsProvidedPlugin(plugin.PluginId));
+        profile.RootSettings.ServerPassword = string.Empty;
+        profile.RootSettings.GroupId = 0;
+        profile.RootSettings.Reserved.Clear();
+        profile.RootSettings.Banned.Clear();
+        profile.SessionSettings.OnlineMode = 1;
+        profile.SessionSettings.MaxPlayers = Math.Max(2, profile.SessionSettings.MaxPlayers);
+    }
+
     /// <summary>What keeps this profile from running as a cluster; empty when nothing does.</summary>
     public static List<string> Problems(QuasarConfigProfile profile)
     {

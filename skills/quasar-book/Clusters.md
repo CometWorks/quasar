@@ -296,6 +296,8 @@ updates, separate from world backups. Hover or focus these labels for explanatio
 
 ## Cluster settings and configuration profile
 
+In [Simple mode](DashboardMode.md#applying-settings-to-a-cluster), saving stages the profile, and one button applies it.
+
 **Settings → Cluster settings** (needs configuration editing) has:
 
 - **Server name**: the name in Quasar lists.

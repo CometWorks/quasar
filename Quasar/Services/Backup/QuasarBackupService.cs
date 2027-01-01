@@ -57,6 +57,7 @@ public sealed class QuasarBackupService
         "discord.json",
         "death-messages.json",
         "branding.json",
+        "control-mode.json",
         "steam-workshop.json",
         "rbac.json",
         "dev-folders.json",

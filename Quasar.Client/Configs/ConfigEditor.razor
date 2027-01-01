@@ -19,9 +19,14 @@ else
 {
 <NavigationLock OnBeforeInternalNavigation="ConfirmNavigationAsync" ConfirmExternalNavigation="@HasPendingChanges()" />
 
+@if (!SingleProfile)
+{
 <DashboardPageHeading Section="Configuration"><Title>Configuration profiles</Title><Description>Edit server settings, Workshop mods, and plugin selections in one workspace.</Description></DashboardPageHeading>
+}
 
-<div class="configs-page-shell">
+<div class="@(SingleProfile ? null : "configs-page-shell")">
+    @if (!SingleProfile)
+    {
     <section class="quasar-panel configs-sidebar" aria-labelledby="config-profiles-heading">
         <div>
             <h2 id="config-profiles-heading" class="quasar-text quasar-type-h6">Profiles</h2>
@@ -70,12 +75,13 @@ else
             </ul>
         }
     </section>
+    }
 
     <div class="configs-main-column">
         @if (_editor is null)
         {
             <QuasarInlineNotice Severity="QuasarSeverity.Info">
-                Select profile or create new one to start editing.
+                @(SingleProfile ? "The settings of this server no longer exist. Switch to Advanced mode and choose a configuration profile for it." : "Select profile or create new one to start editing.")
             </QuasarInlineNotice>
         }
         else
@@ -84,6 +90,8 @@ else
             {
             <div class="quasar-layout quasar-gap-3">
                 <section class="quasar-panel server-card quasar-pa-4">
+                    @if (!SingleProfile)
+                    {
                     <div class="quasar-grid">
                         <div class="quasar-col-12 quasar-col-md-6">
                             <QuasarTooltip Class="config-tip-fill" Text="Name shown in the profile list and when assigning the profile to a server.">
@@ -103,7 +111,10 @@ else
                                             Hint="@ClusterProfileHint" />
                         </QuasarTooltip>
                     </div>
+                    }
 
+                    @if (!SingleProfile)
+                    {
                     <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-gap-1 quasar-mt-3">
                         @if (_editor.ClusterProfile)
                         {
@@ -117,8 +128,9 @@ else
                             <QuasarChip Tone="QuasarTone.Warning">Catalog stale</QuasarChip>
                         }
                     </div>
+                    }
 
-                    @if (GetAssignedServers(_editor.ConfigProfileId).Count > 0)
+                    @if (!SingleProfile && GetAssignedServers(_editor.ConfigProfileId).Count > 0)
                     {
                         <span class="quasar-text quasar-type-caption quasar-d-block quasar-mt-2 config-secondary">
                             Applied to: @string.Join(", ", GetAssignedServers(_editor.ConfigProfileId).Select(server => server.UniqueName))
@@ -135,7 +147,7 @@ else
                     @if (_editor.ClusterProfile && QuasarClusterProfileRules.Problems(_editor) is { Count: > 0 } clusterProblems)
                     {
                         <QuasarInlineNotice Severity="QuasarSeverity.Warning" Class="quasar-mt-3" aria-label="Cluster profile problems">
-                            <p>A cluster cannot run this profile yet:</p>
+                            <p>@(SingleProfile ? "The cluster cannot run these settings yet:" : "A cluster cannot run this profile yet:")</p>
                             <ul>
                                 @foreach (var problem in clusterProblems) { <li>@problem</li> }
                             </ul>
@@ -145,13 +157,19 @@ else
                     @if (HasInvalidSteamIdDrafts)
                     {
                         <QuasarInlineNotice Severity="QuasarSeverity.Error" Class="quasar-mt-3">
-                            Fix the SteamID64 values in Access before saving this profile.
+                            @(SingleProfile ? "Fix the SteamID64 values under Access on the Settings page before saving." : "Fix the SteamID64 values in Access before saving.")
                         </QuasarInlineNotice>
                     }
 
-                    <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-gap-1 quasar-mt-4">
-                        <QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary" OnClick="SaveTemplateAsync" Disabled="@HasInvalidSteamIdDrafts">Save profile</QuasarButton>
+                    <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-gap-1 config-save-row">
+                        <QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary" OnClick="SaveTemplateAsync" Disabled="@HasInvalidSteamIdDrafts">@(SingleProfile ? "Save settings" : "Save profile")</QuasarButton>
+                        @if (SaveAndApply.HasDelegate)
+                        {
+                            <QuasarButton OnClick="SaveAndApplyAsync" Tone="QuasarTone.Primary" StartIcon="@QuasarIcons.RestartAlt" Disabled="@HasInvalidSteamIdDrafts">Save and restart</QuasarButton>
+                        }
                         <QuasarButton OnClick="ResetEditorAsync" Tone="QuasarTone.Warning">Reset</QuasarButton>
+                        @if (Section is null or ConfigSection.Mods)
+                        {
                         <QuasarButton
                             StartIcon="@QuasarIcons.DeleteSweep"
                             Tone="QuasarTone.Warning"
@@ -159,6 +177,9 @@ else
                             Disabled="@(!_editor.Mods.Any(mod => !IsRequiredMod(mod.WorkshopId)))">
                             Clear mods
                         </QuasarButton>
+                        }
+                        @if (!SingleProfile)
+                        {
                         <QuasarButton
                             StartIcon="@QuasarIcons.ContentCopy"
                             Tone="QuasarTone.Secondary"
@@ -166,12 +187,22 @@ else
                             Disabled="@(HasInvalidSteamIdDrafts || _editor.ClusterProfile)">
                             Clone for Crossplay
                         </QuasarButton>
+                        }
                     </div>
                 </section>
 
+                @if (Section == ConfigSection.Mods && IsModsTabLocked)
+                {
+                    <QuasarInlineNotice Severity="QuasarSeverity.Info">@CrossplayModsDisabledWarning</QuasarInlineNotice>
+                }
+                else
+                {
                 <QuasarTabs
-                         ActiveIndex="_activeConfigTabIndex"
-                         ActiveIndexChanged="HandleConfigTabChangedAsync">
+                         Class="@(Tabs.Length == 1 ? "config-one-section" : null)"
+                         ActiveIndex="@Array.IndexOf(Tabs, _activeConfigTabIndex)"
+                         ActiveIndexChanged="@(index => HandleConfigTabChangedAsync(Tabs[index]))">
+                    @if (Tabs.Contains(WorldTabIndex))
+                    {
                     <QuasarTabPanel Title="World">
                         @if (IsConfigTabActive(WorldTabIndex))
                         {
@@ -200,7 +231,7 @@ else
                         else
                         {
                             <div class="quasar-disclosures configs-expansion-panels">
-                                @if (TryGetVisibleCategory(ServerCategoryKey, out var serverCategory))
+                                @if (TryGetVisibleCategory(LeadingCategoryKey, out var serverCategory))
                                 {
                                     var serverOptions = GetCategoryOptions(serverCategory.Key);
                                     <QuasarDisclosure Class="configs-expansion-panel" Open="@IsCategoryExpanded(serverCategory.Key)" OpenChanged="@(expanded => SetCategoryExpanded(serverCategory.Key, expanded))" @key="serverCategory.Key">
@@ -287,34 +318,47 @@ else
                                             <div class="quasar-layout quasar-layout-row quasar-align-center quasar-justify-spacebetween quasar-gap-3 w-100">
                                                 <div class="quasar-layout quasar-gap-0">
                                                     <h3 class="quasar-text quasar-type-subtitle1">Access</h3>
-                                                    <span class="quasar-text quasar-type-caption config-secondary">Group whitelist, reserved slots, admin IDs, and banned IDs.</span>
+                                                    <span class="quasar-text quasar-type-caption config-secondary">@(HidesClusterLimits ? "Admin IDs." : "Group whitelist, reserved slots, admin IDs, and banned IDs.")</span>
                                                 </div>
                                                 <QuasarChip Size="QuasarSize.Small">@GetAccessEntryCount()</QuasarChip>
                                             </div>
                                         </SummaryContent>
                                         <ChildContent>
                                             <div class="config-option-grid quasar-mt-2">
-                                                <QuasarTooltip Class="config-option-cell" Text="@(GetAccessTooltipText("Applies the dedicated server's Steam group restriction to servers using this profile."))">
+                                                @if (!HidesClusterLimits || _editor.RootSettings.GroupId != 0)
+                                                {
+                                                <QuasarTooltip Class="config-option-cell" Text="@(GetAccessTooltipText("Applies the dedicated server's Steam group restriction."))">
                                                         <QuasarNumberField T="ulong" Min="0" Value="_editor.RootSettings.GroupId" ValueChanged="SetGroupId" Label="Whitelist group ID" Hint="Native Steam group restriction. Use 0 to disable it. Manage the Discord whitelist under Server access." Id="@AccessGroupIdAnchorId"/>
                                                     
                                                 </QuasarTooltip>
+                                                }
                                                 <QuasarTooltip Class="config-option-cell" Text="@(GetAccessTooltipText("Steam IDs that receive administrator rights on this server."))">
                                                         <QuasarTextField Multiline Lines="4" Value="@(_administratorText)" ValueChanged="SetAdministratorText" Label="Admin user IDs" Immediate="true" Hint="Comma, space, or newline separated 17-digit SteamID64 values." Id="@AccessAdministratorsAnchorId" ErrorText="@((GetSteamIdListError(_administratorText) is not null) ? GetSteamIdListError(_administratorText) : null)"/>
                                                     
                                                 </QuasarTooltip>
+                                                @if (!HidesClusterLimits || _reservedText.Length > 0)
+                                                {
                                                 <QuasarTooltip Class="config-option-cell" Text="@(GetAccessTooltipText("Steam IDs allowed to use reserved player slots."))">
                                                         <QuasarTextField Multiline Lines="4" Value="@(_reservedText)" ValueChanged="SetReservedText" Label="Reserved Slot User IDs" Immediate="true" Hint="Comma, space, or newline separated 17-digit SteamID64 values." Id="@AccessReservedAnchorId" ErrorText="@((GetSteamIdListError(_reservedText) is not null) ? GetSteamIdListError(_reservedText) : null)"/>
                                                     
                                                 </QuasarTooltip>
+                                                }
+                                                @if (!HidesClusterLimits || _bannedText.Length > 0)
+                                                {
                                                 <QuasarTooltip Class="config-option-cell" Text="@(GetAccessTooltipText("Steam IDs blocked from joining this server."))">
                                                         <QuasarTextField Multiline Lines="4" Value="@(_bannedText)" ValueChanged="SetBannedText" Label="Banned / Blacklisted User IDs" Immediate="true" Hint="Comma, space, or newline separated 17-digit SteamID64 values." Id="@AccessBannedAnchorId" ErrorText="@((GetSteamIdListError(_bannedText) is not null) ? GetSteamIdListError(_bannedText) : null)"/>
                                                     
                                                 </QuasarTooltip>
+                                                }
                                             </div>
                                         </ChildContent>
                                     </QuasarDisclosure>
                                 }
 
+                                @if (ShowCommon && RemainingVisibleCategories.Count > 0)
+                                {
+                                    <h3 class="quasar-text quasar-type-subtitle1 quasar-mt-4 quasar-mb-2">More settings</h3>
+                                }
                                 @foreach (var category in RemainingVisibleCategories)
                                 {
                                     var categoryOptions = GetCategoryOptions(category.Key);
@@ -396,7 +440,10 @@ else
                         </section>
                         }
                     </QuasarTabPanel>
+                    }
 
+                    @if (Tabs.Contains(PluginsTabIndex))
+                    {
                     <QuasarTabPanel Title="Plugins">
                         @if (IsConfigTabActive(PluginsTabIndex))
                         {
@@ -599,7 +646,10 @@ else
                         </section>
                         }
                     </QuasarTabPanel>
+                    }
 
+                    @if (Tabs.Contains(ModsTabIndex))
+                    {
                     <QuasarTabPanel Title="Mods" Disabled="@IsModsTabLocked" Tooltip="@ModsTabTooltip">
                         @if (IsConfigTabActive(ModsTabIndex))
                         {
@@ -621,18 +671,21 @@ else
                                         Immediate="true"
                                         Class="configs-search-field" />
                                     <QuasarChip>Selected mods @FilteredMods.Count</QuasarChip>
+                                    @if (!SingleProfile)
+                                    {
                                     <QuasarButton
                                                StartIcon="@QuasarIcons.MergeType"
                                                Tone="QuasarTone.Primary"
                                                OnClick="MergeModsFromWorldTemplateAsync">
                                         Merge from World Template
                                     </QuasarButton>
+                                    }
                                     <QuasarButton
                                                StartIcon="@QuasarIcons.Sort"
                                                Tone="QuasarTone.Secondary"
                                                OnClick="AutoSortModDependenciesAsync"
                                                Disabled="@(_modDependencyCheckRunning || _editor?.Mods.Count == 0 || !_snapshot.HasWebApiKey)"
-                                               title="Sort dependencies and save all pending profile changes.">
+                                               title="Sort dependencies and save all pending changes.">
                                         @(_modDependencyCheckRunning ? "Checking dependencies..." : "Auto sort dependencies")
                                     </QuasarButton>
                                     <QuasarButton
@@ -789,7 +842,7 @@ else
                                             <QuasarChip Size="QuasarSize.Small">@excludedDependencies.Count</QuasarChip>
                                         </div>
                                         <span class="quasar-text quasar-type-caption config-secondary">
-                                            Workshop dependencies removed from this profile. Dependency checks skip them and do not report them as missing.
+                                            Workshop dependencies you removed. Dependency checks skip them and do not report them as missing.
                                             Restore one to let the next save or auto sort add it back.
                                         </span>
                                         <QuasarTable T="QuasarModSelection" Dense="true" NarrowLayout="QuasarTableNarrowLayout.Stack" Breakpoint="QuasarBreakpoint.Small" Items="excludedDependencies" Class="quasar-mt-2" ShowPager="false">
@@ -948,14 +1001,21 @@ else
                         </section>
                         }
                     </QuasarTabPanel>
+                    }
+                    @if (Tabs.Contains(CommandAliasesTabIndex))
+                    {
                     <QuasarTabPanel Title="Command aliases">
                         @if (IsConfigTabActive(CommandAliasesTabIndex))
                         {
                             <CommandAliasesEditor Profile="_editor" />
                         }
                     </QuasarTabPanel>
+                    }
                 </QuasarTabs>
+                }
 
+                @if (!SingleProfile)
+                {
                 <div class="quasar-disclosures configs-expansion-panels quasar-mt-4">
                     <QuasarDisclosure Class="configs-expansion-panel" Summary="Developer" Open="@_developerPanelExpanded" OpenChanged="SetDeveloperPanelExpanded">
                         <ChildContent>
@@ -1088,6 +1148,7 @@ else
                         </ChildContent>
                     </QuasarDisclosure>
                 </div>
+                }
             </div>
             }
             else
@@ -1104,6 +1165,19 @@ else
 {
     private const string AccessCategoryKey = "access";
     private const string ServerCategoryKey = "server";
+    private const string CommonCategoryKey = "common";
+    private static readonly QuasarConfigOptionCategory CommonCategory = new(CommonCategoryKey, "Common settings", 0, "What most servers change.");
+    /// <summary>The settings Simple mode shows first, in this order. The others keep their own category.</summary>
+    private static readonly string[] CommonOptions =
+    [
+        nameof(QuasarSessionSettings.MaxPlayers), nameof(QuasarWorldRootSettings.ServerPassword), nameof(QuasarSessionSettings.GameMode),
+        nameof(QuasarSessionSettings.OnlineMode), nameof(QuasarSessionSettings.ViewDistance), nameof(QuasarSessionSettings.AutoSaveInMinutes),
+        nameof(QuasarSessionSettings.InventorySizeMultiplier), nameof(QuasarSessionSettings.BlocksInventorySizeMultiplier),
+        nameof(QuasarSessionSettings.AssemblerSpeedMultiplier), nameof(QuasarSessionSettings.RefinerySpeedMultiplier),
+        nameof(QuasarSessionSettings.WelderSpeedMultiplier), nameof(QuasarSessionSettings.GrinderSpeedMultiplier),
+        nameof(QuasarSessionSettings.EnableIngameScripts), nameof(QuasarWorldRootSettings.ServerDescription),
+        nameof(QuasarWorldRootSettings.MessageOfTheDay),
+    ];
     private const string AccessGroupIdAnchorId = "config-access-group-id";
     private const string AccessAdministratorsAnchorId = "config-access-administrators";
     private const string AccessReservedAnchorId = "config-access-reserved";
@@ -1166,6 +1240,50 @@ else
     [Parameter]
     public string? RequestedProfileId { get; set; }
 
+    /// <summary>Simple mode: edit only <see cref="InitialProfileId"/>, without the profile list and profile-level actions.</summary>
+    [Parameter]
+    public bool SingleProfile { get; set; }
+
+    public enum ConfigSection { World, Mods, Plugins }
+    /// <summary>Shows only one part of the settings, for the Simple mode pages. Null shows every tab.</summary>
+    [Parameter] public ConfigSection? Section { get; set; }
+    /// <summary>Raised after every successful save.</summary>
+    [Parameter] public EventCallback Saved { get; set; }
+    /// <summary>Adds a "Save and restart" button, which raises this after saving.</summary>
+    [Parameter] public EventCallback SaveAndApply { get; set; }
+
+    private int[] Tabs => Section switch
+    {
+        ConfigSection.World => [WorldTabIndex, CommandAliasesTabIndex],
+        ConfigSection.Mods => [ModsTabIndex],
+        ConfigSection.Plugins => [PluginsTabIndex],
+        _ => [WorldTabIndex, PluginsTabIndex, ModsTabIndex, CommandAliasesTabIndex],
+    };
+    private string SaveHint => SingleProfile ? "Save settings to keep the change." : "Save the profile to keep the change.";
+    private bool ShowCommon => SingleProfile;
+    private string LeadingCategoryKey => ShowCommon ? CommonCategoryKey : ServerCategoryKey;
+    private string CategoryOf(QuasarConfigOptionDefinition option) =>
+        ShowCommon && CommonOptions.Contains(option.PropertyName) ? CommonCategoryKey : option.CategoryKey;
+    private int OrderOf(QuasarConfigOptionDefinition option) =>
+        CategoryOf(option) == CommonCategoryKey ? Array.IndexOf(CommonOptions, option.PropertyName) : option.Order;
+    private IEnumerable<QuasarConfigOptionCategory> Categories =>
+        ShowCommon ? QuasarConfigMetadata.Categories.Prepend(CommonCategory) : QuasarConfigMetadata.Categories;
+    /// <summary>Simple mode hides what a cluster refuses, unless a value still has to be cleared.</summary>
+    private bool HidesClusterLimits => SingleProfile && _editor?.ClusterProfile == true;
+    private bool IsRefusedByCluster(QuasarConfigOptionDefinition option) => HidesClusterLimits && option.PropertyName switch
+    {
+        nameof(QuasarWorldRootSettings.ServerPassword) => string.IsNullOrEmpty(_editor!.RootSettings.ServerPassword),
+        nameof(QuasarSessionSettings.OnlineMode) => _editor!.SessionSettings.OnlineMode == 1,
+        _ => false,
+    };
+
+    protected override void OnInitialized() => _activeConfigTabIndex = Tabs[0];
+
+    private async Task SaveAndApplyAsync()
+    {
+        if (await SaveTemplateInternalAsync(reselectAfterSave: true)) await SaveAndApply.InvokeAsync();
+    }
+
     private IReadOnlyList<QuasarConfigProfile> Templates => _snapshot.Profiles;
     private readonly StableRows<QuasarDevFolderSelection> _devFolderRows = new(folder => folder.FolderPath);
     private readonly StableRows<QuasarPluginCatalogEntry> _catalogRows = new(entry => entry.PluginId);
@@ -1201,18 +1319,19 @@ else
         .Where(option => !option.Hidden)
         // A cluster writes these itself on every node; the profile's values never reach it.
         .Where(option => _editor?.ClusterProfile != true || !QuasarClusterProfileRules.IsIgnored(option))
+        .Where(option => !IsRefusedByCluster(option))
         .Where(option => option.Matches(_worldSearch))
-        .OrderBy(option => QuasarConfigMetadata.Categories.First(category => category.Key == option.CategoryKey).Order)
-        .ThenBy(option => option.Order)
+        .OrderBy(option => Categories.First(category => category.Key == CategoryOf(option)).Order)
+        .ThenBy(OrderOf)
         .ToList();
 
-    private List<QuasarConfigOptionCategory> VisibleCategories => QuasarConfigMetadata.Categories
+    private List<QuasarConfigOptionCategory> VisibleCategories => Categories
         .Where(category => GetCategoryOptions(category.Key).Count > 0)
         .OrderBy(category => category.Order)
         .ToList();
 
     private List<QuasarConfigOptionCategory> RemainingVisibleCategories => VisibleCategories
-        .Where(category => !string.Equals(category.Key, ServerCategoryKey, StringComparison.OrdinalIgnoreCase))
+        .Where(category => !string.Equals(category.Key, LeadingCategoryKey, StringComparison.OrdinalIgnoreCase))
         .ToList();
 
     private bool IsAccessSectionVisible => string.IsNullOrWhiteSpace(_worldSearch)
@@ -1338,6 +1457,7 @@ else
             await RefreshAsync();
             SelectProfile(GetInitialProfileId());
             _loaded = true;
+            if (Section == ConfigSection.Mods) await RefreshModNamesAsync();
             if (!_watching) { _watching = true; _ = WatchAsync(); }
         }
         catch (Exception error) { _loadError = error.Message; }
@@ -1419,7 +1539,7 @@ else
 
         if (HasInvalidSteamIdDrafts)
         {
-            Toasts.Add("Fix the SteamID64 values in Access before saving this profile.", QuasarSeverity.Warning);
+            Toasts.Add("Fix the SteamID64 values in Access before saving.", QuasarSeverity.Warning);
             return false;
         }
 
@@ -1451,7 +1571,8 @@ else
         _modDependencyTreeRows = dependencyTreeRows;
 
         StateHasChanged();
-        Toasts.Add("Config profile saved.", QuasarSeverity.Success);
+        Toasts.Add(SingleProfile ? "Settings saved." : "Config profile saved.", QuasarSeverity.Success);
+        await Saved.InvokeAsync();
         return true;
     }
 
@@ -1481,7 +1602,7 @@ else
 
         var confirmed = await DialogService.ShowMessageBoxAsync(
             "Clear removable mods?",
-            $"{removable} mod(s) will be removed from the pending config profile changes. Save the profile to persist this change.",
+            $"{removable} mod(s) will be removed. {SaveHint}",
             yesText: "Clear mods",
             cancelText: "Cancel");
 
@@ -1492,7 +1613,7 @@ else
         _deadModCleanupSummary = string.Empty;
         _deadModCleanupRemoved = [];
         RefreshModList();
-        Toasts.Add("Selected mods cleared. Save the profile to apply the change.", QuasarSeverity.Success);
+        Toasts.Add("Selected mods cleared. " + SaveHint, QuasarSeverity.Success);
     }
 
     private void QueueSelectedProfileDependencyCheck()
@@ -1527,7 +1648,7 @@ else
 
             ShowModDependencyResult(result);
             if (result.AddedDependencyCount > 0)
-                Toasts.Add($"Found {result.AddedDependencyCount} missing dependency mod(s). Save or auto-sort the profile to add them.", QuasarSeverity.Info);
+                Toasts.Add($"Found {result.AddedDependencyCount} missing dependency mod(s). Save or auto-sort to add them.", QuasarSeverity.Info);
         }
         catch (Exception exception)
         {
@@ -1705,8 +1826,8 @@ else
     private async Task ResetEditorAsync()
     {
         var confirmed = await DialogService.ShowMessageBoxAsync(
-            "Reset config profile?",
-            "Pending editor changes will be discarded and the profile will be reloaded from disk.",
+            SingleProfile ? "Reset settings?" : "Reset config profile?",
+            "Unsaved changes will be discarded and the saved settings reloaded.",
             yesText: "Reset",
             cancelText: "Cancel");
 
@@ -1778,7 +1899,7 @@ else
             }
             catch (Exception error)
             {
-                Toasts.Add($"Could not save config profile: {error.Message}", QuasarSeverity.Error);
+                Toasts.Add($"Could not save: {error.Message}", QuasarSeverity.Error);
                 return false;
             }
         }
@@ -1797,7 +1918,8 @@ else
         _deadModCleanupSummary = string.Empty;
         _deadModCleanupRemoved = [];
         _hasExplicitCategoryExpansion = true;
-        _expandedCategoryKey = null;
+        // Simple mode opens the common settings, and keeps the open category after a save.
+        _expandedCategoryKey = ShowCommon ? _expandedCategoryKey ?? CommonCategoryKey : null;
         EnsureActiveConfigTabAllowed();
         RefreshModList(enableDependencyFallback: false);
         QueueSelectedProfileDependencyCheck();
@@ -1806,6 +1928,8 @@ else
     private string GetInitialProfileId()
     {
         var requested = FirstExistingProfileId(InitialProfileId) ?? FirstExistingProfileId(RequestedProfileId) ?? FirstExistingProfileId(ProfileAlias);
+        // Never fall back to a profile that belongs to another server.
+        if (SingleProfile) return FirstExistingProfileId(InitialProfileId) ?? string.Empty;
         return requested ?? Templates.FirstOrDefault()?.ConfigProfileId ?? string.Empty;
     }
 
@@ -1909,8 +2033,8 @@ else
     private List<QuasarConfigOptionDefinition> GetCategoryOptions(string categoryKey)
     {
         return VisibleWorldOptions
-            .Where(option => string.Equals(option.CategoryKey, categoryKey, StringComparison.OrdinalIgnoreCase))
-            .OrderBy(option => option.Order)
+            .Where(option => string.Equals(CategoryOf(option), categoryKey, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(OrderOf)
             .ToList();
     }
 
@@ -2015,7 +2139,7 @@ else
                     : row)
                 .ToList();
             RefreshModList(clearDependencyTree: false, enableDependencyFallback: false);
-            Toasts.Add($"Refreshed {updatedCount} mod name(s). Save profile to persist.", QuasarSeverity.Success);
+            Toasts.Add($"Refreshed {updatedCount} mod name(s). {SaveHint}", QuasarSeverity.Success);
         }
         catch (Exception exception)
         {
@@ -2030,7 +2154,7 @@ else
 
     private void EnsureActiveConfigTabAllowed()
     {
-        if (IsModsTabLocked && _activeConfigTabIndex == ModsTabIndex)
+        if (Section is null && IsModsTabLocked && _activeConfigTabIndex == ModsTabIndex)
             _activeConfigTabIndex = WorldTabIndex;
     }
 
@@ -2108,8 +2232,7 @@ else
         {
             AccessGroupIdAnchorId or AccessAdministratorsAnchorId or AccessReservedAnchorId or AccessBannedAnchorId => AccessCategoryKey,
             _ => VisibleWorldOptions
-                .FirstOrDefault(option => string.Equals(GetOptionAnchorId(option), anchorId, StringComparison.Ordinal))
-                ?.CategoryKey
+                .FirstOrDefault(option => string.Equals(GetOptionAnchorId(option), anchorId, StringComparison.Ordinal)) is { } found ? CategoryOf(found) : null
         };
 
         if (string.IsNullOrWhiteSpace(categoryKey))
@@ -2480,7 +2603,7 @@ else
         if (QuasarClusterProfileRules.EnsureRequiredMod(_editor)) RefreshModList();
         if (!value || QuasarClusterProfileRules.ProvidedPluginsIn(_editor) is not { Length: > 0 } provided) return;
         _editor.Plugins.RemoveAll(plugin => QuasarClusterProfileRules.IsProvidedPlugin(plugin.PluginId));
-        Toasts.Add($"Removed {string.Join(", ", provided)}: the cluster supplies {(provided.Length == 1 ? "it" : "them")} itself. Save the profile to keep the change.", QuasarSeverity.Info);
+        Toasts.Add($"Removed {string.Join(", ", provided)}: the cluster supplies {(provided.Length == 1 ? "it" : "them")} itself. {SaveHint}", QuasarSeverity.Info);
     }
 
     private void SetPluginSelection(QuasarPluginCatalogEntry entry, bool selected)
@@ -2509,7 +2632,7 @@ else
         if (selected && entry.Hidden)
         {
             var message = entry.IsLocalDevFolder
-                ? "Enable the dev folder source before selecting it in a config profile."
+                ? "Enable the dev folder source before selecting it."
                 : $"This plugin is hidden in {entry.HubName} and cannot be selected manually.";
             Toasts.Add(message, QuasarSeverity.Info);
             return;
@@ -2549,7 +2672,7 @@ else
         var name = string.IsNullOrWhiteSpace(displayName) ? pluginId : displayName.Trim();
         if (!await ConfirmDestructiveActionAsync(
                 "Remove plugin?",
-                $"Plugin '{name}' will be removed from the pending config profile changes.",
+                $"Plugin '{name}' will be removed. {SaveHint}",
                 "Remove"))
         {
             return;
@@ -2670,8 +2793,8 @@ else
             RefreshModList();
 
             _deadModCleanupSummary =
-                $"Removed {_deadModCleanupRemoved.Count} dead mod(s) from {result.CheckedCount} checked. Save the profile to persist the change.";
-            Toasts.Add($"Removed {_deadModCleanupRemoved.Count} dead mod(s). Save profile to persist.", QuasarSeverity.Success);
+                $"Removed {_deadModCleanupRemoved.Count} dead mod(s) from {result.CheckedCount} checked. {SaveHint}";
+            Toasts.Add($"Removed {_deadModCleanupRemoved.Count} dead mod(s). {SaveHint}", QuasarSeverity.Success);
         }
         catch (Exception exception)
         {
@@ -2851,7 +2974,7 @@ else
             return;
 
         RefreshModList();
-        Toasts.Add("Dependency restored. Save or auto-sort the profile to add it back.", QuasarSeverity.Success);
+        Toasts.Add("Dependency restored. Save or auto-sort to add it back.", QuasarSeverity.Success);
     }
 
     private long? _draggedModId;
@@ -2969,8 +3092,8 @@ else
         var modName = selected?.DisplayName;
         var name = string.IsNullOrWhiteSpace(modName) ? workshopId.ToString(System.Globalization.CultureInfo.InvariantCulture) : modName.Trim();
         var message = selected?.IsDependency == true
-            ? $"Mod '{name}' is a Workshop dependency of another selected mod. Removing it excludes it from this profile, so dependency checks do not add it back. You can restore it under Excluded dependencies."
-            : $"Mod '{name}' will be removed from the pending config profile changes.";
+            ? $"Mod '{name}' is a Workshop dependency of another selected mod. Removing it excludes it, so dependency checks do not add it back. You can restore it under Excluded dependencies."
+            : $"Mod '{name}' will be removed. {SaveHint}";
         if (!await ConfirmDestructiveActionAsync(
                 "Remove mod?",
                 message,

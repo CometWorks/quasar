@@ -30,6 +30,7 @@ Files and folders in the data directory:
 | `discord-status-messages.json` | IDs of the status embed messages Quasar edits, see [Monitoring](Monitoring.md#status-embed) |
 | `steam-workshop.json`, `github-updates.json` | Stored Workshop and GitHub credentials (encrypted) |
 | `branding.json`, `Branding/` | Appearance settings and uploaded logos |
+| `control-mode.json` | [Simple or Advanced dashboard mode](DashboardMode.md) |
 | `backup-settings.json`, `Backups/` | Backup settings and stored backups, see [Backups](Backups.md) |
 | `restart-schedules.json` | Daily restart schedules, runs in progress and measured start times, see [Daily restart](DailyRestart.md#files) |
 | `dev-folders.json` | Magnetar plugin dev folders, see [Plugins](Plugins.md) |

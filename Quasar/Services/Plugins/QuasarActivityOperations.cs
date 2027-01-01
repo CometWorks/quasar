@@ -220,12 +220,15 @@ public static class QuasarActivityOperations
                 );
         if (!known)
             throw new QuasarOperationException(404, $"Server or cluster '{name}' not found.");
-        // Filtered after the cut a cluster's operations get, so a busy fleet can't hide one server's events.
-        return Recent(caller.Services, caller.User, int.MaxValue)
+        return RecentOf(caller.Services, caller.User, name, limit);
+    }
+
+    // Filtered after the cut a cluster's operations get, so a busy fleet can't hide one server's events.
+    internal static ActivityItem[] RecentOf(IServiceProvider services, ClaimsPrincipal user, string name, int limit) =>
+        Recent(services, user, int.MaxValue)
             .Where(item => item.UniqueName.Equals(name, StringComparison.OrdinalIgnoreCase))
             .Take(limit)
             .ToArray();
-    }
 
     private static string ClusterActivityMessage(ClusterOperation operation)
     {

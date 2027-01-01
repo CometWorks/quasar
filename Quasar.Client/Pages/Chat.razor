@@ -2,4 +2,7 @@
 @attribute [Authorize(Policy = QuasarPolicyNames.CanView)]
 
 <PageTitle>Chat</PageTitle>
-<Quasar.Client.Components.ChatView />
+<SimpleTarget Title="Chat">
+    <ChildContent><ChatView @key="(context.Kind, context.Id)" Target="context" /></ChildContent>
+    <Advanced><ChatView /></Advanced>
+</SimpleTarget>

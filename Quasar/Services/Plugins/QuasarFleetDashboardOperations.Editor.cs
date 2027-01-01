@@ -310,6 +310,8 @@ internal static partial class QuasarFleetDashboardOperations
         if (before is not null && !input.Source.IsClone && !string.Equals(before.UniqueName, draft.UniqueName, StringComparison.OrdinalIgnoreCase)
             && caller.Services.GetService<SteamLoginTokenStore>() is { } steamLoginTokens)
             await steamLoginTokens.MoveAsync(SteamLoginTokenOwner.Server(before.UniqueName), SteamLoginTokenOwner.Server(draft.UniqueName), CancellationToken.None);
+        if (before is not null && !input.Source.IsClone && before.UniqueName != draft.UniqueName && caller.Services.GetService<ControlModeService>() is { } controlMode)
+            await controlMode.RenameServerAsync(before.UniqueName, draft.UniqueName);
         if (before is not null && !input.Source.IsClone && before.UniqueName == draft.UniqueName)
             await QuasarConfigOperations.RecordDefinitionUndoAsync(caller, before, catalog.GetServer(draft.UniqueName)!, token);
         return input.Source.IsClone ? copying ? "Server cloned with a copy of the source world." : "Server cloned with its selected save." : "Server saved.";

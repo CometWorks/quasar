@@ -1,0 +1,165 @@
+@using Microsoft.JSInterop
+@using Quasar.Client.Fleet
+@using Quasar.Services
+@implements IDisposable
+@inject DashboardSdk Sdk
+@inject NavigationManager Navigation
+@inject IQuasarToastService Toasts
+
+@* First setup in Simple mode: one form instead of template, profile and server definition. *@
+<div class="quasar-mb-6">
+    @if (CanCreateCluster)
+    {
+        <div class="quasar-segmented" role="group" aria-label="What to create">
+            <button type="button" aria-pressed="@Pressed(false)" disabled="@_deploying" @onclick="@(() => ChooseAsync(false))"><QuasarIcon Icon="@QuasarIcons.Storage" />Server</button>
+            <button type="button" aria-pressed="@Pressed(true)" disabled="@_deploying" @onclick="@(() => ChooseAsync(true))"><QuasarIcon Icon="@QuasarIcons.AccountTree" />Cluster</button>
+        </div>
+        <p class="quasar-muted quasar-mb-4">@(_cluster
+            ? "One world spread over several game processes. For many players, on a machine with several free cores and plenty of memory."
+            : "One world in one game process. The right choice for most servers. You can convert it to a cluster later.")</p>
+    }
+    @if (_error is not null) { <QuasarInlineNotice Severity="QuasarSeverity.Error" Class="quasar-mb-4" Role="alert">@_error</QuasarInlineNotice> }
+    @if (_inventory is null) { if (_error is null) { <QuasarProgress Label="Loading worlds" Indeterminate="true" /> } }
+    else if (_deploying) { <QuasarProgress Label="Starting cluster setup" Indeterminate="true" /> }
+    else if (!_cluster)
+    {
+        <WorldImportForm @key="@("server")" Simple="true" CreateServer="true" Inventory="_inventory" Values="_server" Saved="ServerCreatedAsync" />
+        <p class="quasar-mt-4">Moving an existing Dedicated Server or Torch installation? <button type="button" class="quasar-table-link" @onclick="@(() => ImportExisting.InvokeAsync())">Import it</button> with its world and settings.</p>
+    }
+    else if (_machines is null) { <QuasarProgress Label="Looking for host machines" Indeterminate="true" /> }
+    else if (!_machines.Any(machine => machine.Connected))
+    {
+        <QuasarInlineNotice Severity="QuasarSeverity.Warning">
+            <p>@(_hostError ?? "A cluster runs on a host machine, and none is connected yet. The host on this machine can take a moment to start.")</p>
+            @if (_enroll) { <p><a href="hosts/enroll">Add a host machine</a></p> }
+        </QuasarInlineNotice>
+    }
+    else
+    {
+        @if (_machines.Count(machine => machine.Connected) > 1)
+        {
+            <label class="quasar-field quasar-mb-4">Host machine
+                <select @bind="_host">
+                    @foreach (var machine in _machines.Where(machine => machine.Connected)) { <option value="@machine.Host.Id">@machine.Host.Name</option> }
+                </select>
+            </label>
+        }
+        @if (_setup?.Draft is { } draft)
+        {
+            <QuasarInlineNotice Severity="QuasarSeverity.Info" Class="quasar-mb-4">The guided setup has unfinished settings@(draft.Name is { Length: > 0 } name ? $" for {name}" : ""). Creating a cluster here replaces them.</QuasarInlineNotice>
+        }
+        <WorldImportForm @key="@("cluster")" Simple="true" ForCluster="true" Inventory="_inventory" Values="_clusterDraft" Saved="WorldReadyAsync" />
+        <p class="quasar-muted quasar-mt-4">The cluster gets two regular nodes and one hot spare on one host. Use the <a href="clusters/new">guided cluster setup</a> to choose hosts, nodes or regions yourself.</p>
+    }
+</div>
+
+@code {
+    [Parameter] public bool CanCreateCluster { get; set; }
+    [Parameter] public EventCallback ImportExisting { get; set; }
+    /// <summary>The server exists and Simple mode manages it.</summary>
+    [Parameter] public EventCallback Created { get; set; }
+
+    /// <summary>True while a cluster setup is being started, when the caller must keep this form.</summary>
+    [Parameter] public EventCallback<bool> Deploying { get; set; }
+
+    private readonly CancellationTokenSource _stop = new();
+    private readonly WorldImportForm.Draft _server = new(), _clusterDraft = new();
+    private WorldInventory? _inventory;
+    private SetupMachine[]? _machines;
+    private SetupSnapshot? _setup;
+    private string _host = "";
+    private string? _error, _hostError;
+    private bool _cluster, _enroll, _deploying;
+    private string Pressed(bool cluster) => _cluster == cluster ? "true" : "false";
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { _inventory = await Sdk.RequestAsync<WorldInventory>("worlds.inventory", token: _stop.Token); }
+        catch (JSException error) { _error = error.Message; }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
+    }
+
+    private async Task ChooseAsync(bool cluster)
+    {
+        if (_cluster == cluster) return;
+        _cluster = cluster;
+        _error = null;
+        if (!cluster || _machines is not null) return;
+        await LoadMachinesAsync();
+        if (!_stop.IsCancellationRequested) _ = PollMachinesAsync(_stop.Token);
+    }
+
+    private async Task LoadMachinesAsync()
+    {
+        try
+        {
+            _setup = await Sdk.RequestAsync<SetupSnapshot>("cluster.setup.page", new SetupLookup(), _stop.Token);
+            _machines = _setup.Machines; _hostError = _setup.HostError; _enroll = _setup.Enroll;
+            var connected = _machines.Where(machine => machine.Connected).Select(machine => machine.Host.Id).ToArray();
+            if (!connected.Contains(_host)) _host = connected.FirstOrDefault() ?? "";
+        }
+        catch (JSException error) { _machines ??= []; _hostError = error.Message; }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
+    }
+
+    // Asking for the setup page starts the host on this machine, which connects a little later.
+    private async Task PollMachinesAsync(CancellationToken token)
+    {
+        try
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(3));
+            while (_host.Length == 0 && await timer.WaitForNextTickAsync(token))
+            {
+                if (_cluster) await LoadMachinesAsync();
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+    }
+
+    private async Task ServerCreatedAsync(WorldSaved saved)
+    {
+        // Name it explicitly: an earlier choice can still point at a deleted server.
+        try { await Sdk.RequestAsync<ControlModeSaved>("control-mode.save", new ControlModeChange(ControlModes.Simple, ControlModes.Server, saved.Server), _stop.Token); }
+        catch (JSException error) { _error = $"The server was created. {error.Message}"; return; }
+        await Created.InvokeAsync();
+    }
+
+    private async Task WorldReadyAsync(WorldSaved saved)
+    {
+        var name = _clusterDraft.ServerName.Trim();
+        var port = _clusterDraft.ServerPort.GetValueOrDefault();
+        _deploying = true;
+        _error = null;
+        bool drafted = false;
+        await Deploying.InvokeAsync(true);
+        try
+        {
+            if (saved is not { Template: { } template, Profile: { } profile, Cluster: { } id })
+                throw new JSException(string.Join(" ", saved.Messages));
+            // No target yet: Simple mode picks up the cluster when setup registers it.
+            await Sdk.RequestAsync<ControlModeSaved>("control-mode.save", new ControlModeChange(ControlModes.Simple), _stop.Token);
+            // The shared draft keeps everything when deployment is refused, and guided setup can continue from it.
+            var draft = await Sdk.RequestAsync<SetupDraftResult>("cluster.setup.draft.save", new SetupDraftSave(
+                new(id, name, template, profile, _host, port, 1, true, [new(_host, true, 2)]), _setup?.Draft?.Revision ?? 0), _stop.Token);
+            // False when another admin changed the guided setup meanwhile. Their settings stay.
+            drafted = draft.Saved;
+            var attempt = Guid.NewGuid();
+            await Sdk.RequestAsync<bool>("cluster.setup.deploy", new SetupSubmission(
+                new(id, name, template, profile, _host, port, [new(_host, 2)], HotSpares: 1), attempt), _stop.Token);
+            Navigation.NavigateTo($"clusters/new?resume={Uri.EscapeDataString(id)}&attempt={attempt}");
+        }
+        catch (JSException error)
+        {
+            _error = "Cluster setup did not start: " + error.Message;
+            if (!drafted) return;
+            // The world and settings exist now. Guided setup shows them and can try again.
+            Toasts.Add(_error, QuasarSeverity.Error);
+            Navigation.NavigateTo("clusters/new");
+        }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
+        finally { _deploying = false; await Deploying.InvokeAsync(false); }
+    }
+
+    public void Dispose() { _stop.Cancel(); _stop.Dispose(); }
+}

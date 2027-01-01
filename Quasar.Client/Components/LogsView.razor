@@ -10,7 +10,7 @@
 
 <DashboardPageHeading>
     <Title>Logs</Title>
-    <Description>One feed of the logs of your servers and cluster nodes, live or back in time.</Description>
+    <Description>@(Target is null ? "One feed of the logs of your servers and cluster nodes, live or back in time." : $"The logs of {Target.Name}, live or back in time.")</Description>
     <Actions>
         <QuasarButton Variant="QuasarVariant.Outlined" StartIcon="@(_paused ? QuasarIcons.PlayArrow : QuasarIcons.Pause)" Disabled="@(_until is not null)" OnClick="TogglePauseAsync">@(_paused ? "Resume" : "Pause")</QuasarButton>
         <QuasarButton Variant="QuasarVariant.Outlined" StartIcon="@QuasarIcons.Refresh" Disabled="_loading" OnClick="RefreshAsync">Refresh</QuasarButton>
@@ -20,17 +20,20 @@
 
 <section class="quasar-panel quasar-pa-4">
     <div class="logs-filters">
-        <label class="quasar-field"><span>Server or cluster</span>
-            <select value="@_owner" @onchange="@(args => SelectAsync(owner: Value(args)))">
-                <option value="">All</option>
-                @foreach (var group in _sources.DistinctBy(source => source.Owner).GroupBy(source => source.Cluster))
-                {
-                    <optgroup label="@(group.Key ? "Clusters" : "Servers")">
-                        @foreach (var source in group) { <option value="@source.Owner">@source.OwnerName</option> }
-                    </optgroup>
-                }
-            </select>
-        </label>
+        @if (Target is null)
+        {
+            <label class="quasar-field"><span>Server or cluster</span>
+                <select value="@_owner" @onchange="@(args => SelectAsync(owner: Value(args)))">
+                    <option value="">All</option>
+                    @foreach (var group in _sources.DistinctBy(source => source.Owner).GroupBy(source => source.Cluster))
+                    {
+                        <optgroup label="@(group.Key ? "Clusters" : "Servers")">
+                            @foreach (var source in group) { <option value="@source.Owner">@source.OwnerName</option> }
+                        </optgroup>
+                    }
+                </select>
+            </label>
+        }
         @if (Nodes is { Length: > 0 } nodes)
         {
             <label class="quasar-field"><span>Node</span>
@@ -101,6 +104,9 @@
     private const int MaxRows = 5000;
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(5);
 
+    /// <summary>The only server or cluster whose logs are shown. Simple mode sets it.</summary>
+    [Parameter] public ControlModeTarget? Target { get; set; }
+
     private sealed record Row(long Id, LogEntry Entry);
 
     private readonly string _outputId = $"quasar-logs-{Guid.NewGuid():N}";
@@ -118,6 +124,8 @@
     private long _nextId;
     private Task? _loop;
 
+    // The owner the page falls back to, as the server names it.
+    private string DefaultOwner => Target is null ? "" : $"{Target.Kind}:{Target.Id}";
     private IEnumerable<LogSource> Owned => _sources.Where(source => _owner.Length == 0 || source.Owner == _owner);
     private IEnumerable<LogSource> OnNode => Owned.Where(source => _node.Length == 0 || source.Node == _node);
     private string[] Nodes => _owner.Length == 0 ? [] : [.. Owned.Select(source => source.Node).OfType<string>().Distinct()];
@@ -135,6 +143,7 @@
 
     protected override async Task OnInitializedAsync()
     {
+        _owner = DefaultOwner;
         await RefreshAsync();
         _loop = PollAsync();
     }
@@ -171,7 +180,7 @@
         {
             var result = await JS.InvokeAsync<LogSources>("quasarSdk.readJson", _shutdown.Token, "quasar.core", "logs.sources", new { });
             (_sources, _remoteNodes, _error) = (result.Sources, result.RemoteNodes, null);
-            if (!Owned.Any()) (_owner, _node, _kind, _file) = ("", "", "", "");
+            if (!Owned.Any()) (_owner, _node, _kind, _file) = (DefaultOwner, "", "", "");
             else if (_file.Length > 0 && !Files.Any(file => file.Name == _file)) _file = "";
         }
         catch (JSException error) { _error = error.Message; }

@@ -1,0 +1,49 @@
+@using Quasar.Client.Configs
+@using Quasar.Client.Fleet
+@using Quasar.Services.Auth
+@inject DashboardSdk Sdk
+
+@* One part of the settings of the server or cluster Simple mode manages. *@
+<PageTitle>@Title</PageTitle>
+<SimpleTarget @ref="_scope" Title="@Title" Context="target">
+    <DashboardPageHeading Section="@target.Name">
+        <Title>@Title</Title>
+        <Description>@Description @(target.IsCluster
+            ? "Saving prepares the changes on the cluster's hosts. The cluster keeps running until you apply them."
+            : "Changes apply the next time the server starts.")</Description>
+    </DashboardPageHeading>
+    <SimpleChanges @ref="_changes" @key="(target.Kind, target.Id)" Target="target" Changed="RefreshAsync" />
+    @if (target.SharedWith.Length > 0)
+    {
+        <QuasarInlineNotice Severity="QuasarSeverity.Warning" Class="quasar-mb-4">
+            These settings also apply to @string.Join(", ", target.SharedWith).
+            @if (!target.IsCluster) { <text>Save the <a href="settings/mode">dashboard mode</a> again to give this server its own copy.</text> }
+        </QuasarInlineNotice>
+    }
+    @if (_editServer && !target.IsCluster)
+    {
+        <ServerIdentityForm @key="target.Id" UniqueName="@target.Id" Saved="RefreshAsync" />
+    }
+    <ConfigEditor @key="target.ProfileId" SingleProfile="true" Section="Section" InitialProfileId="@target.ProfileId" Saved="SettingsSavedAsync"
+                  SaveAndApply="@(target is { IsCluster: false, Running: true } && _control ? EventCallback.Factory.Create(this, RestartAsync) : default)" />
+    @ChildContent?.Invoke(target)
+</SimpleTarget>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter, EditorRequired] public string Description { get; set; } = "";
+    [Parameter, EditorRequired] public ConfigEditor.ConfigSection Section { get; set; }
+    [Parameter] public RenderFragment<ControlModeTarget>? ChildContent { get; set; }
+    private SimpleTarget? _scope;
+    private SimpleChanges? _changes;
+    private bool _editServer, _control;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _control = await Sdk.AllowedAsync(QuasarPolicyNames.CanControlServers);
+        _editServer = Section == ConfigEditor.ConfigSection.World && await Sdk.AllowedAsync(QuasarPolicyNames.CanEditServers);
+    }
+    private Task RefreshAsync() => _scope?.RefreshAsync() ?? Task.CompletedTask;
+    private Task SettingsSavedAsync() => _changes?.SettingsSavedAsync() ?? Task.CompletedTask;
+    private Task RestartAsync() => _changes?.RestartAsync() ?? Task.CompletedTask;
+}

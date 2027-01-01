@@ -55,6 +55,7 @@ public static class QuasarCoreOperations
         services.AddQuasarSetupDashboard();
         services.AddQuasarListingDashboard();
         services.AddQuasarAppearance();
+        services.AddQuasarControlMode();
         services.AddQuasarSecurityDashboard();
         services.AddQuasarUpdatesDashboard();
         services.AddQuasarClusterDetail();

@@ -1,0 +1,35 @@
+@page "/settings/mode"
+@attribute [Authorize(Policy = QuasarPolicyNames.CanView)]
+@using Microsoft.JSInterop
+@using Quasar.Client
+@using Quasar.Client.Fleet
+@inject DashboardSdk Sdk
+@inject NavigationManager Navigation
+
+<PageTitle>Dashboard mode</PageTitle>
+<DashboardPageHeading Section="Settings">
+    <Title>Dashboard mode</Title>
+    <Description>Applies to everyone who uses this Quasar installation. Switching does not stop, start or convert anything.</Description>
+</DashboardPageHeading>
+
+@if (_error is not null) { <QuasarInlineNotice Severity="QuasarSeverity.Error">@_error <button type="button" class="quasar-button" @onclick="LoadAsync">Retry</button></QuasarInlineNotice> }
+else if (_view is null) { <QuasarProgress Label="Loading dashboard mode" Indeterminate="true" /> }
+else
+{
+    <section class="quasar-panel quasar-section">
+        @if (_view.Problem is { } problem) { <p class="quasar-notice quasar-notice-warning" role="status">@problem</p> }
+        <ControlModeEditor View="_view" Saved="@(() => Navigation.NavigateTo("./", forceLoad: true))" />
+    </section>
+}
+
+@code {
+    private ControlModeView? _view;
+    private string? _error;
+    protected override Task OnInitializedAsync() => LoadAsync();
+    private async Task LoadAsync()
+    {
+        _error = null;
+        try { _view = await Sdk.RequestAsync<ControlModeView>("control-mode.read"); }
+        catch (JSException error) { _error = error.Message; }
+    }
+}

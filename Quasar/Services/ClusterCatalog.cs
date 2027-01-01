@@ -109,8 +109,7 @@ public sealed class ClusterCatalog : IDisposable
                     && existing.GatewayAdminTokenEnvironmentVariable == candidate.GatewayAdminTokenEnvironmentVariable) return existing;
                 throw new InvalidOperationException("A different cluster already uses this name.");
             }
-            if (File.Exists(RemovedPath(candidate.UniqueName)) || Directory.Exists(Path.Combine(_directory, candidate.UniqueName, "History"))
-                && Directory.EnumerateFiles(Path.Combine(_directory, candidate.UniqueName, "History"), "*-deleted.json").Any())
+            if (WasRemoved(candidate.UniqueName))
                 throw new InvalidOperationException("This cluster ID was removed. Choose a new ID to avoid reusing retained Host state or operation history.");
             await SaveAsync(candidate, token);
             return candidate;
@@ -892,6 +891,13 @@ public sealed class ClusterCatalog : IDisposable
         Changed?.Invoke();
         return true;
     }
+
+    private bool WasRemoved(string uniqueName) => File.Exists(RemovedPath(uniqueName))
+        || Directory.Exists(Path.Combine(_directory, uniqueName, "History"))
+        && Directory.EnumerateFiles(Path.Combine(_directory, uniqueName, "History"), "*-deleted.json").Any();
+
+    /// <summary>True for the ID of a cluster, also of a removed one, whose ID stays reserved.</summary>
+    internal bool IsIdTaken(string uniqueName) => GetCluster(uniqueName) is not null || WasRemoved(uniqueName);
 
     private string RemovedPath(string uniqueName) => Path.Combine(_directory, ".removed", uniqueName.ToLowerInvariant());
 

@@ -109,15 +109,21 @@ internal static partial class QuasarFleetDashboardOperations
         var consent = services.GetRequiredService<DataHandlingConsentCatalog>().GetSettings();
         var warmup = services.GetRequiredService<ManagedRuntimeWarmupService>().GetSnapshot();
         if (!edit) warmup = warmup with { Components = warmup.Components.Select(c => c with { Path = "" }).ToArray() };
+        var mode = services.GetService<ControlModeService>() is null ? null : await QuasarControlModeOperations.ReadAsync(caller);
+        // Simple mode gets the newest entries of its own server or cluster, however busy the others are.
+        var activity = mode is { IsSimple: true, Target: { } target }
+            ? QuasarActivityOperations.RecentOf(services, caller.User, target.Id, 5)
+            : QuasarActivityOperations.Recent(services, caller.User, 5, includeClusters: query);
         return new(new(counts.ConfiguredServers, counts.RunningServers, counts.UnobservedClusters, counts.PlayersOnline, counts.PlayerCapacity, counts.ReportingServers,
             counts.AverageSimSpeed, counts.SimulationProcesses, counts.MemoryGiB, counts.MemoryProcesses, counts.HealthWarnings, counts.HealthErrors),
-            rows.ToArray(), unmanaged, sources, QuasarActivityOperations.Recent(services, caller.User, 5, includeClusters: query)
+            rows.ToArray(), unmanaged, sources, activity
                 .Select(a => new FleetActivity(a.At, a.DisplayName, a.Message, a.Level, a.ClusterDetails is { } d ? new(d.OperationId, d.Kind, d.StartedAt, d.ErrorCode) : null)).ToArray(),
             edit || config ? services.GetRequiredService<QuasarWorldTemplateCatalog>().GetTemplates().Select(t => new WorldTemplate(t.WorldTemplateId, t.Name, t.Description, t.UpdatedAtUtc, true, 0)).ToArray() : [],
             edit || config ? profiles.Where(p => !p.ClusterProfile).Select(p => new FleetProfile(p.ConfigProfileId, p.Name, p.SourceWorldTemplateId)).ToArray() : [],
             warmup, supervisor.HealthMonitoringDisabled, await Allowed(QuasarPolicyNames.CanManageSecurity) && consent.ConsentGranted is null,
             OperatingSystem.IsLinux(), edit, config, await Allowed(QuasarPolicyNames.CanControlServers), manage, query,
-            manage && config ? SharedClusterSetup(caller) : null);
+            manage && config ? SharedClusterSetup(caller) : null,
+            mode);
     }
 
     /// <summary>The cluster setup every admin shares: an unfinished deployment first, else the settings being prepared.

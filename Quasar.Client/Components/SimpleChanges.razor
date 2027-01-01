@@ -1,0 +1,56 @@
+@using System.Text.Json
+@using Microsoft.JSInterop
+@using Quasar.Client.Clusters
+@using Quasar.Client.Fleet
+@using Quasar.Services.Auth
+@inject DashboardSdk Sdk
+@inject IQuasarDialogService Dialogs
+@inject IQuasarToastService Toasts
+
+@* Tells the admin when saved settings are not in use yet, and applies them. *@
+@if (Target.IsCluster)
+{
+    if (_mayApply) { <ClusterChanges @ref="_cluster" @key="Target.Id" UniqueName="@Target.Id" ProfileId="@Target.ProfileId" /> }
+}
+else if (Target.RestartNeeded)
+{
+    <QuasarInlineNotice Severity="QuasarSeverity.Warning" Class="quasar-mb-4" Role="status">
+        <div class="quasar-row quasar-between">
+            <span>Saved settings apply after a restart.</span>
+            @if (_mayApply) { <button type="button" class="quasar-button quasar-button-primary" disabled="@_busy" @onclick="RestartAsync">Restart now</button> }
+        </div>
+    </QuasarInlineNotice>
+}
+
+@code {
+    [Parameter, EditorRequired] public ControlModeTarget Target { get; set; } = null!;
+    [Parameter] public EventCallback Changed { get; set; }
+    private ClusterChanges? _cluster;
+    private bool _busy, _mayApply;
+
+    protected override async Task OnInitializedAsync() =>
+        _mayApply = await Sdk.AllowedAsync(Target.IsCluster ? QuasarPolicyNames.ClusterManage : QuasarPolicyNames.CanControlServers);
+
+    /// <summary>A cluster takes new settings only from a prepared deployment, so every save prepares one.</summary>
+    public async Task SettingsSavedAsync()
+    {
+        if (_cluster is not null) await _cluster.PrepareAsync();
+        await Changed.InvokeAsync();
+    }
+
+    public async Task RestartAsync()
+    {
+        if (_busy || Target.IsCluster) return;
+        _busy = true;
+        try
+        {
+            if (await Dialogs.ShowMessageBoxAsync("Restart server?", $"{Target.Name} saves its world and restarts. Players disconnect.",
+                yesText: "Restart", cancelText: "Cancel") != true) return;
+            await Sdk.RequestAsync<JsonElement>("servers.restart", new { uniqueName = Target.Id });
+            Toasts.Add("Restarting the server.", QuasarSeverity.Success);
+            await Changed.InvokeAsync();
+        }
+        catch (JSException error) { Toasts.Add(error.Message, QuasarSeverity.Error); }
+        finally { _busy = false; }
+    }
+}

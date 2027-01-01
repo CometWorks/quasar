@@ -1,0 +1,88 @@
+@using Microsoft.JSInterop
+@using Quasar.Client.Fleet
+@inject DashboardSdk Sdk
+
+<div class="quasar-stack">
+    <div class="quasar-stack" role="radiogroup" aria-label="Dashboard mode">
+        <label><input type="radio" name="control-mode" checked="@_simple" disabled="@Locked" @onchange="@(() => _simple = true)" />
+            <strong>Simple</strong> · One server or one cluster, with its own settings. Best when you run a single world.</label>
+        <label><input type="radio" name="control-mode" checked="@(!_simple)" disabled="@Locked" @onchange="@(() => _simple = false)" />
+            <strong>Advanced</strong> · Several servers and clusters, shared configuration profiles, world templates and hosts.</label>
+    </div>
+
+    @if (_simple && View.Choices.Length > 0)
+    {
+        <label class="quasar-field">Server or cluster to manage
+            <select @bind="_target" disabled="@Locked">
+                <option value="">Choose…</option>
+                @foreach (var choice in View.Choices)
+                {
+                    <option value="@Key(choice)">@choice.Name (@(choice.IsCluster ? "cluster" : "server"))</option>
+                }
+            </select>
+        </label>
+        @if (Selected is { } selected)
+        {
+            @if (selected.SharedWith.Length > 0)
+            {
+                var shared = string.Join(", ", selected.SharedWith);
+                <p class="quasar-notice @(selected.IsCluster ? "quasar-notice-warning" : "quasar-notice-info")" role="status">
+                    @(selected.IsCluster
+                        ? $"{selected.Name} shares its configuration profile with {shared}. Stage a separate cluster profile in its cluster settings first."
+                        : $"{selected.Name} shares its settings with {shared}. It gets its own copy, so later changes do not affect them.")
+                </p>
+            }
+            @if (View.Choices.Length > 1)
+            {
+                <p class="quasar-muted">The others keep running and keep their schedules. Switch to Advanced mode to manage them.</p>
+            }
+        }
+    }
+
+    @if (_error is not null) { <p class="quasar-notice quasar-notice-error" role="alert">@_error</p> }
+    @if (View.CanSwitch)
+    {
+        <div class="quasar-row">
+            <button type="button" class="quasar-button quasar-button-primary" disabled="@(_saving || !CanSave)" @onclick="SaveAsync">
+                @(_saving ? "Saving…" : _simple ? "Use Simple mode" : "Use Advanced mode")
+            </button>
+        </div>
+    }
+    else { <p class="quasar-muted">Changing the mode needs permission to edit servers and configurations.</p> }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public ControlModeView View { get; set; } = null!;
+    [Parameter] public EventCallback Saved { get; set; }
+    private bool _simple, _saving, _loaded;
+    private string _target = "";
+    private string? _error;
+    private bool Locked => _saving || !View.CanSwitch;
+    private ControlModeTarget? Selected => View.Choices.FirstOrDefault(choice => Key(choice) == _target);
+    private bool CanSave => !_simple || View.Choices.Length == 0 || Selected is { } selected && !(selected.IsCluster && selected.SharedWith.Length > 0);
+    private static string Key(ControlModeTarget target) => target.Kind + ":" + target.Id;
+
+    protected override void OnParametersSet()
+    {
+        // The dashboard refreshes every few seconds; keep what the admin is choosing.
+        if (_loaded) return;
+        _loaded = true;
+        _simple = View.Mode is ControlModes.Simple or ControlModes.Unset;
+        _target = (View.Target ?? (View.Choices.Length == 1 ? View.Choices[0] : null)) is { } target ? Key(target) : "";
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_saving) return;
+        _saving = true;
+        _error = null;
+        try
+        {
+            await Sdk.RequestAsync<ControlModeSaved>("control-mode.save", _simple
+                ? new ControlModeChange(ControlModes.Simple, Selected?.Kind, Selected?.Id) : new ControlModeChange(ControlModes.Advanced));
+            await Saved.InvokeAsync();
+        }
+        catch (JSException error) { _error = error.Message; }
+        finally { _saving = false; }
+    }
+}

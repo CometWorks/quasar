@@ -2,6 +2,7 @@
 @using Microsoft.AspNetCore.Components.Web
 @using Microsoft.JSInterop
 @using Quasar.Client.Fleet
+@using Quasar.Services
 @implements IAsyncDisposable
 @inject DashboardSdk Sdk
 @inject IJSRuntime JS
@@ -41,13 +42,13 @@ else
     <section class="quasar-panel quasar-card-content quasar-stack" aria-label="@Title">
         <h2 class="quasar-text quasar-type-h6">@Title</h2>
         @ImportFields
-        <QuasarButton Variant="QuasarVariant.Text" OnClick="CloseAsync" Disabled="_busy">Close</QuasarButton>
+        @if (Closed.HasDelegate) { <QuasarButton Variant="QuasarVariant.Text" OnClick="CloseAsync" Disabled="_busy">Close</QuasarButton> }
     </section>
 }
 
 @code {
     private RenderFragment CommitButton => @<QuasarButton Variant="QuasarVariant.Filled" Tone="QuasarTone.Primary" Disabled="@(!CanCommit)" OnClick="CommitAsync">
-        @(CreateServer ? "Create server and import" : ProfileOnly ? "Create profile" : Server is null ? "Create world template" : "Import and select save")
+        @(ForCluster ? "Create cluster" : Simple && CreateServer ? "Create server" : Simple ? "Use this world" : CreateServer ? "Create server and import" : ProfileOnly ? "Create profile" : Server is null ? "Create world template" : "Import and select save")
     </QuasarButton>;
 
     private RenderFragment ImportFields => @<div class="quasar-stack">
@@ -55,10 +56,20 @@ else
         {
             <p><strong>@Server.Name</strong> currently uses <strong>@Server.Save</strong>. Importing keeps the previous save on disk and leaves the server stopped.</p>
         }
+        @if (SimpleNew)
+        {
+            <div class="quasar-grid">
+                <QuasarTextField Class="quasar-col-12 quasar-col-sm-6" Label="@(ForCluster ? "Cluster name" : "Server name")" @bind-Value="_serverName" Immediate="true" Required="true" Disabled="_busy"
+                                 Hint="Players see this name in the server browser." />
+                <QuasarNumberField T="int?" Class="quasar-col-12 quasar-col-sm-6" Label="Public port" @bind-Value="_serverPort" Min="@(ForCluster ? "1024" : "1")" Max="@(ForCluster ? "64000" : "65535")" Required="true" Disabled="_busy"
+                                   Hint="UDP port players connect to. Forward it in your router and firewall." />
+            </div>
+            <h3 class="quasar-text quasar-type-subtitle1">World</h3>
+        }
         @if (_world is null && Existing is null)
         {
             <div aria-label="World source" class="world-source-tabs" role="group">
-                @if (!IsServerImport)
+                @if (OffersInstalled)
                 {
                     <QuasarButton OnClick='() => SetModeAsync("installed")' Disabled="_busy" aria-pressed='@SourcePressed("installed")'>Predefined worlds</QuasarButton>
                 }
@@ -77,13 +88,15 @@ else
                     {
                         <p>@(installed.RuntimeReady ? "No starting worlds found. Check Dedicated Server content in Updates, or import a completed save." : "Waiting for the Dedicated Server installation. Custom folders and ZIP files can be used now.")</p>
                     }
+                    <div class="@(Simple ? "quasar-stack world-list" : "quasar-stack")">
                     @foreach (var item in installed.Worlds.Where(Matches))
                     {
                         <div class="quasar-row quasar-between">
-                            <span><strong>@item.Name</strong><br />@item.Category · @item.DisplayPath</span>
+                            <span><strong>@item.Name</strong><br />@(Simple ? item.Category : $"{item.Category} · {item.DisplayPath}")</span>
                             <QuasarButton Variant="QuasarVariant.Text" OnClick="@(() => ChooseInstalledAsync(item))" Disabled="_busy">Select world</QuasarButton>
                         </div>
                     }
+                    </div>
                 }
             }
             else if (_mode == "folder")
@@ -122,11 +135,18 @@ else
         }
         @if (!InDialog && _world is null && Existing is null && _mode is ("folder" or "zip"))
         {
-            <QuasarButton Variant="QuasarVariant.Text" OnClick="ReadSourceAsync" Disabled="@(!CanRead)">Read world</QuasarButton>
+            <QuasarButton Variant="@(Simple ? QuasarVariant.Outlined : QuasarVariant.Text)" OnClick="ReadSourceAsync" Disabled="@(!CanRead)">Read world</QuasarButton>
         }
         @if (_world is { } world)
         {
-            @if (CreateServer)
+            @if (SimpleNew)
+            {
+                <div class="quasar-row quasar-between">
+                    <strong>@world.Name</strong>
+                    <QuasarButton Variant="QuasarVariant.Text" OnClick="BackAsync" Disabled="_busy">Choose another world</QuasarButton>
+                </div>
+            }
+            else if (CreateServer)
             {
                 <p>The new standalone server will be created with this save and remain stopped.</p>
                 <div class="quasar-grid">
@@ -150,8 +170,21 @@ else
                     <details><summary>World mods</summary><ul class="quasar-pl-4">@foreach (var mod in world.Mods) { <li>@mod.Name (@mod.Id)</li> }</ul></details>
                 }
             }
-            else { <QuasarInlineNotice Severity="QuasarSeverity.Warning" Variant="QuasarInlineNoticeVariant.Text">World settings could not be read. @world.ConfigError</QuasarInlineNotice> }
-            @if (!TemplateOnly && !ProfileOnly)
+            else { <QuasarInlineNotice Severity="QuasarSeverity.Warning" Variant="QuasarInlineNoticeVariant.Text">World settings could not be read. @world.ConfigError@(ForCluster ? " Choose another world." : SimpleNew ? " The server starts with default settings." : "")</QuasarInlineNotice> }
+            @if (Simple && Server is not null)
+            {
+                <QuasarButton Variant="QuasarVariant.Text" OnClick="BackAsync" Disabled="_busy">Choose another world</QuasarButton>
+                <QuasarSelect T="string" Label="Settings and mods" @bind-Value="_action" Disabled="_busy">
+                    <QuasarSelectItem Value="@string.Empty" Disabled="true">Choose…</QuasarSelectItem>
+                    <QuasarSelectItem Value="@("keep")">Keep this server's settings and mods</QuasarSelectItem>
+                    @if (Inventory.EditConfigs && world.ConfigError is null)
+                    {
+                        <QuasarSelectItem Value="@("new")">Use the settings and mods of the new world</QuasarSelectItem>
+                    }
+                </QuasarSelect>
+                <p class="quasar-muted">Plugins, access lists and Online Mode stay as they are either way.</p>
+            }
+            @if (!Simple && !TemplateOnly && !ProfileOnly)
             {
                 <QuasarSelect T="string" Label="Configuration" @bind-Value="_action" Disabled="_busy">
                     @if (IsServerImport)
@@ -179,9 +212,9 @@ else
                     }
                 </QuasarSelect>
             }
-            @if (IsServerImport && _action is ("keep" or "default"))
+            @if (!Simple && IsServerImport && _action is ("keep" or "default"))
             { <p>The selected profile's settings and mod list replace the imported world's settings and mods at startup.</p> }
-            @if (Server is null && _action is ("new" or "default"))
+            @if (!Simple && Server is null && _action is ("new" or "default"))
             {
                 <QuasarTextField Label="New profile name" @bind-Value="_profileName" Immediate="true" Disabled="_busy" />
                 @if (!CreateServer)
@@ -189,7 +222,7 @@ else
                     <QuasarTextField Label="Profile description" @bind-Value="_profileDescription" Disabled="_busy" />
                 }
             }
-            @if (_action == "new" && Server is not null)
+            @if (!Simple && _action == "new" && Server is not null)
             { <p>The new profile preserves existing plugins, access settings and Online Mode. Other servers keep their current profile.</p> }
             @if (_action == "existing" || CreateServer && _action == "keep")
             {
@@ -220,6 +253,11 @@ else
     [Parameter] public bool ProfileOnly { get; set; }
     [Parameter] public bool TemplateOnly { get; set; }
     [Parameter] public bool CreateServer { get; set; }
+    /// <summary>Simple mode: asks for a name, a port and a world, and creates the settings behind the scenes.</summary>
+    [Parameter] public bool Simple { get; set; }
+    /// <summary>With <see cref="Simple"/>: prepares the world and settings of a new cluster. The caller deploys it,
+    /// with the name and port from <see cref="Values"/>.</summary>
+    [Parameter] public bool ForCluster { get; set; }
     [Parameter] public EventCallback BackToDestination { get; set; }
     [Parameter] public EventCallback<WorldSaved> Saved { get; set; }
     [Parameter] public EventCallback Closed { get; set; }
@@ -251,7 +289,9 @@ else
 
     private Draft _d = new();
 
-    private string Title => Server is { } s ? "Import world to " + s.Name : ProfileOnly ? "Create profile from template" : Existing is null ? "Add world template" : "Clone world template";
+    private bool SimpleNew => Simple && (CreateServer || ForCluster);
+    private bool OffersInstalled => !IsServerImport || Simple && Inventory.EditConfigs;
+    private string Title => ForCluster ? "New cluster" : Simple ? CreateServer ? "New server" : "Change world" : Server is { } s ? "Import world to " + s.Name : ProfileOnly ? "Create profile from template" : Existing is null ? "Add world template" : "Clone world template";
     private bool InDialog => BackToDestination.HasDelegate;
     private bool IsServerImport => Server is not null || CreateServer;
     private string KeepProfileLabel => CreateServer ? "Use an existing profile" : Server is { } server ? $"Keep current profile ({server.Profile})" : "Create template only";
@@ -283,7 +323,7 @@ else
     private string _serverName { get => _d.ServerName; set => _d.ServerName = value; }
     private string _serverId { get => _d.ServerId; set => _d.ServerId = value; }
     private int? _serverPort { get => _d.ServerPort; set => _d.ServerPort = value; }
-    private string ContextKey => CreateServer ? "new-server" : Server?.Id ?? (ProfileOnly ? "profile" : "template");
+    private string ContextKey => ForCluster ? "new-cluster" : CreateServer ? "new-server" : Server?.Id ?? (ProfileOnly ? "profile" : "template");
     private string? _error;
     private bool CanRead => !_busy && _module is not null && (_mode switch
     {
@@ -295,7 +335,8 @@ else
         && (_action != "new" || _world.ConfigError is null)
         && (_action is not ("new" or "default") || Server is not null || !string.IsNullOrWhiteSpace(_profileName))
         && (_action != "existing" && !(CreateServer && _action == "keep") || _profile.Length > 0)
-        && (!CreateServer || !string.IsNullOrWhiteSpace(_serverName) && !string.IsNullOrWhiteSpace(_serverId) && _serverPort is >= 1 and <= 65535);
+        && (!CreateServer || !string.IsNullOrWhiteSpace(_serverName) && !string.IsNullOrWhiteSpace(_serverId) && _serverPort is >= 1 and <= 65535)
+        && (!ForCluster || !string.IsNullOrWhiteSpace(_serverName) && _serverPort is >= 1024 and <= 64000);
 
     protected override async Task OnInitializedAsync()
     {
@@ -304,10 +345,10 @@ else
         if (_d.Context != ContextKey)
         {
             // A configuration choice made for another destination means something else here.
-            _d.Context = ContextKey; _action = "";
+            _d.Context = ContextKey; _action = ""; _serverPort = ForCluster ? 28000 : null;
         }
         if (!Inventory.Profiles.Any(profile => profile.Id == _profile)) _profile = Inventory.Profiles.FirstOrDefault()?.Id ?? "";
-        if (_mode.Length == 0 || IsServerImport && _mode == "installed") _mode = IsServerImport ? "folder" : "installed";
+        if (_mode.Length == 0 || !OffersInstalled && _mode == "installed") _mode = OffersInstalled ? "installed" : "folder";
         try
         {
             if (CreateServer && (_serverId.Length == 0 || _serverPort is null))
@@ -318,7 +359,7 @@ else
             }
             _module = await JS.InvokeAsync<IJSObjectReference>("import", _stop.Token, new Uri(new Uri(Navigation.BaseUri), "_content/Quasar.Client/worldTransfers.js").AbsoluteUri);
             if (Existing is not null) await ReadAsync(new(Template: Existing.Id));
-            else if (!IsServerImport) await DiscoverAsync();
+            else if (OffersInstalled) await DiscoverAsync();
             else if (_path.Length == 0) await LoadStoredPathAsync();
             if (!_disposed) _ = PollAsync(_stop.Token);
         }
@@ -412,15 +453,28 @@ else
                 _name = suggestedName ?? _world.Name;
                 if (!sameSource) _description = suggestedDescription ?? "";
             }
-            if (CreateServer && (!sameSource || string.IsNullOrWhiteSpace(_serverName))) _serverName = _world.Name;
+            if (IsNameSuggested(sameSource)) _serverName = _world.Name;
             if (!sameSource || string.IsNullOrWhiteSpace(_profileName)) _profileName = _world.Name + " Config";
+            if (Simple) _name = SaveFolderName(_name);
             if (ProfileOnly) _action = "new";
+            else if (SimpleNew) _action = _world.ConfigError is null ? "new" : CreateServer ? "default" : "";
             else if (!IsActionAvailable(_action, _world)) _action = IsServerImport ? "" : "keep";
             _focusStep = InDialog;
         }
         catch (JSException error) { _error = error.Message; }
         catch (OperationCanceledException) when (_disposed) { }
         finally { _busy = _transferActive = false; }
+    }
+
+    // Simple mode asks for the name before the world, so it never replaces one the admin typed.
+    private bool IsNameSuggested(bool sameSource) =>
+        string.IsNullOrWhiteSpace(_serverName) ? CreateServer || ForCluster : CreateServer && !Simple && !sameSource;
+
+    /// <summary>A name the server accepts as a save folder.</summary>
+    private static string SaveFolderName(string name)
+    {
+        var safe = string.Concat(name.Select(c => char.IsControl(c) || "/\\:*?\"<>|".Contains(c) ? '-' : c)).Trim().Trim('.').Trim();
+        return safe.Length == 0 ? "World" : safe;
     }
 
     // Mirrors the choices the Configuration select offers for this world.
@@ -459,11 +513,16 @@ else
     {
         if (!CanCommit || _module is null) return;
         _busy = _transferActive = true; _error = null; _progress = null; _phase = "Importing world";
+        if (SimpleNew)
+        {
+            if (ForCluster) _name = _serverName.Trim();
+            _profileName = _serverName.Trim() + " settings";
+        }
         try
         {
             var saved = await _module.InvokeAsync<WorldSaved>("write", _stop.Token, _target.Id, Prefix + "commit", _target,
                 new WorldCommit(_name, _description, _action, _profile, _profileName, _profileDescription, ProfileOnly,
-                    CreateServer ? new(_serverName, _serverId, _serverPort.GetValueOrDefault()) : null), null, null, null);
+                    CreateServer ? new(_serverName, Simple ? "" : _serverId, _serverPort.GetValueOrDefault()) : null, ForCluster), null, null, null);
             await Saved.InvokeAsync(saved);
         }
         catch (JSException error) { _error = error.Message; }

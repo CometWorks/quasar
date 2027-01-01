@@ -16,4 +16,13 @@ public sealed record ClusterMaintenance(string? ActiveRevision, bool Latest, str
     bool LatestSelected = false, bool? ProfileChanged = null, bool ProfileStaged = false,
     ClusterProfileChoice[]? Profiles = null, string? PendingProfile = null,
     string? StagedRelease = null, string? StagedProfile = null, bool StagedProfileStale = false,
-    bool? RestartUpdateQueued = null);
+    bool? RestartUpdateQueued = null)
+{
+    /// <summary>Revision of the prepared deployment, which apply and queue requests must name.</summary>
+    internal string? PreparedRevision()
+    {
+        if (PreparedActivation is null) return null;
+        using var parsed = System.Text.Json.JsonDocument.Parse(PreparedActivation);
+        return parsed.RootElement.GetProperty("revision").GetString();
+    }
+}

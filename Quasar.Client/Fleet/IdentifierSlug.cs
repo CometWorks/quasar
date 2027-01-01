@@ -7,6 +7,13 @@ public static class IdentifierSlug
     /// <summary>Suggests an editable name that is also valid as a new entity's identifier.</summary>
     internal static string SuggestName(string entity) => $"{entity}-{Guid.NewGuid().ToString("N")[..12]}";
 
+    /// <summary>A free identifier for a new server or cluster. Those accept only ASCII letters and digits.</summary>
+    internal static string CreateFree(string name, string fallback, Func<string, bool> taken)
+    {
+        var ascii = string.Concat(name.Where(char.IsAscii));
+        return CreateUnique(ascii.Length > 48 ? ascii[..48] : ascii, fallback, taken);
+    }
+
     /// <summary>
     /// Converts a human-readable name into a lowercase identifier slug containing
     /// only letters, digits, and single hyphens. Whitespace, underscores, and
