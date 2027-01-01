@@ -629,6 +629,40 @@ public sealed class NativeAppearanceTests : IDisposable
         page.Find("select").Change("__latest__");
         page.FindAll("button").Single(x => x.TextContent == "Errors").Click();
         page.WaitForAssertion(() => Assert.Contains("sample failure", page.Markup));
+        // An error excerpt opens the full log at its line, which stops following the log until asked.
+        page.Find("button[aria-label='Open line 2 in the full log']").Click();
+        page.WaitForAssertion(() => Assert.Equal("Live server output", page.Find(".quasar-log-line .quasar-log-text").TextContent));
+        Assert.Equal("2", page.Find(".quasar-log-line-current").GetAttribute("data-line"));
+        page.FindAll("button").Single(x => x.TextContent == "Jump to latest").Click();
+        page.WaitForAssertion(() => Assert.Empty(page.FindAll(".quasar-log-line-current")));
+
+        // Following finishes a line that was still being written, and adds the next one.
+        await File.AppendAllTextAsync(Path.Combine(ds, "SpaceEngineersDedicated.log"), "Followed");
+        page.WaitForAssertion(() => Assert.Equal("Followed", page.FindAll(".quasar-log-text")[^1].TextContent), TimeSpan.FromSeconds(15));
+        await File.AppendAllTextAsync(Path.Combine(ds, "SpaceEngineersDedicated.log"), " line\nNewest line\n");
+        page.WaitForAssertion(() => Assert.Equal(["Live server output", "Exception: sample failure", "Followed line", "Newest line"],
+            page.FindAll(".quasar-log-text").Select(line => line.TextContent)), TimeSpan.FromSeconds(15));
+
+        var search = page.Find("input[aria-label='Search Server log']");
+        search.Input("ample FAIL");
+        page.WaitForAssertion(() => Assert.Equal("1 of 1", page.Find(".quasar-console-count").TextContent));
+        Assert.Equal("ample fail", page.Find("mark").TextContent);
+        page.Find("button[aria-label='Match case']").Click();
+        page.WaitForAssertion(() => Assert.Equal("0 lines", page.Find(".quasar-console-count").TextContent));
+        page.Find("button[aria-label='Match case']").Click();
+        page.Find("button[aria-label='Use regex']").Click();
+        page.Find("input[aria-label='Search Server log']").Input("out(");
+        page.WaitForAssertion(() => Assert.Contains("Invalid regex", page.Find(".quasar-console-search-error").TextContent));
+        page.Find("input[aria-label='Search Server log']").Input("^live|failure$");
+        page.WaitForAssertion(() => Assert.Equal("2 of 2", page.Find(".quasar-console-count").TextContent));
+        page.Find("input[aria-label='Search Server log']").KeyDown("Enter");
+        page.WaitForAssertion(() => Assert.Equal("1 of 2", page.Find(".quasar-console-count").TextContent));
+        page.FindAll("button").Single(x => x.TextContent == "Only matches").Click();
+        page.WaitForAssertion(() => Assert.Equal(2, page.FindAll("button.quasar-log-number").Count));
+        page.Find("button[aria-label='Open line 2 in the full log']").Click();
+        page.WaitForAssertion(() => Assert.Equal("2 of 2", page.Find(".quasar-console-count").TextContent));
+        page.Find("input[aria-label='Search Server log']").KeyDown("Escape");
+        page.WaitForAssertion(() => Assert.Empty(page.FindAll("mark")));
         if (Environment.GetEnvironmentVariable("QUASAR_UI_PREVIEW_OUTPUT") is { Length: > 0 } preview)
             await File.WriteAllTextAsync(preview + ".console", $"<div style=\"{QuasarTheme.BuildCss(ThemePalette.QuasarDark(), true)}\">{page.Markup}</div>");
     }

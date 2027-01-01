@@ -1,0 +1,66 @@
+@using Quasar.Client.Fleet
+@* The rows of a log viewer. Renders only when its input changes, so typing a search doesn't redraw hundreds of lines. *@
+@foreach (var row in Rows)
+{
+    if (row.Line is { } line)
+    {
+        <div @key="line" class="@(line == CurrentLine ? "quasar-log-line quasar-log-line-current" : "quasar-log-line")" data-line="@(line + 1)">
+            @if (OnOpen.HasDelegate)
+            {
+                <button type="button" class="quasar-log-number" data-number="@(line + 1)" aria-label="@($"Open line {line + 1} in the full log")" @onclick="() => OnOpen.InvokeAsync(line)"></button>
+            }
+            else
+            {
+                <span class="quasar-log-number" data-number="@(line + 1)" aria-hidden="true"></span>
+            }
+            <span class="quasar-log-text">@Text(row.Text)</span>
+        </div>
+    }
+    else
+    {
+        <div class="quasar-log-heading">@row.Text</div>
+    }
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<LogRow> Rows { get; set; } = [];
+    [Parameter] public LogMatcher? Matcher { get; set; }
+    [Parameter] public int? CurrentLine { get; set; }
+
+    /// <summary>Set for excerpts and match lists, whose rows open the full log at their line.</summary>
+    [Parameter] public EventCallback<int> OnOpen { get; set; }
+
+    private (IReadOnlyList<LogRow>, LogMatcher?, int?, bool) _rendered;
+    private bool _changed = true;
+
+    protected override void OnParametersSet()
+    {
+        var current = (Rows, Matcher, CurrentLine, OnOpen.HasDelegate);
+        _changed = current != _rendered;
+        _rendered = current;
+    }
+
+    protected override bool ShouldRender() => _changed;
+
+    private RenderFragment Text(string text) => builder =>
+    {
+        if (Matcher is null)
+        {
+            builder.AddContent(0, text);
+            return;
+        }
+        foreach (var (part, match) in Matcher.Split(text))
+        {
+            if (match)
+            {
+                builder.OpenElement(1, "mark");
+                builder.AddContent(2, part);
+                builder.CloseElement();
+            }
+            else
+            {
+                builder.AddContent(3, part);
+            }
+        }
+    };
+}

@@ -597,8 +597,41 @@ body { font-family: "DM Sans", system-ui, sans-serif; }
 .quasar-console-meta .copyable-path { font-size: 10px; }
 .quasar-console-output, .cluster-console-output { overflow: auto; background: var(--quasar-palette-background); border: 1px solid var(--quasar-palette-lines-default); }
 .quasar-console-output { height: 60vh; border-radius: 0 0 5px 5px; padding: 12px 16px; font: 12px/1.7 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-.quasar-info-log-pre, .quasar-log-line { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--quasar-palette-text-primary); font: inherit; }
+.quasar-info-log-pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.quasar-info-log-pre, .quasar-log-line { margin: 0; color: var(--quasar-palette-text-primary); font: inherit; }
 .quasar-console-output-discord { border-color: var(--quasar-palette-divider); border-radius: 4px; padding: 8px 12px; font-size: 0.8125rem; line-height: 1.45; white-space: normal; word-break: break-word; }
+.quasar-console-search { flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 8px 14px; border: 1px solid var(--quasar-palette-lines-default); border-bottom: 0; background: var(--quasar-palette-surface); }
+.quasar-console-search input { min-width: 0; min-height: 32px; border: 0; background: transparent; color: var(--quasar-palette-text-primary); font: inherit; }
+.quasar-console-search-box { display: flex; flex: 1 1 260px; align-items: center; gap: 4px; min-width: 0; padding: 0 4px 0 8px; border: 1px solid var(--quasar-palette-lines-inputs); border-radius: 4px; background: var(--quasar-palette-background); }
+.quasar-console-search-box:focus-within { border-color: var(--quasar-palette-primary); }
+.quasar-console-search-box input { flex: 1; }
+/* The box around the input shows the focus. */
+.quasar-shell .quasar-console-search-box input:focus-visible { outline: none; }
+.quasar-console-search-box:has(input[aria-invalid]) { border-color: var(--quasar-palette-error); }
+.quasar-console-toggle { min-width: 28px; height: 24px; border: 0; border-radius: 3px; background: transparent; color: var(--quasar-palette-text-secondary); font: 600 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; cursor: pointer; }
+.quasar-console-toggle:hover { background: var(--quasar-palette-hover-background); color: var(--quasar-palette-hover-contrast-text); }
+.quasar-console-toggle[aria-pressed="true"] { background: var(--quasar-palette-primary); color: var(--quasar-palette-primary-contrast-text); }
+.quasar-console-count { min-width: 84px; color: var(--quasar-palette-text-secondary); font-size: 12px; text-align: end; }
+.quasar-console-time { gap: 6px; margin: 0; }
+.quasar-console-time input { width: 190px; padding: 0 8px; border: 1px solid var(--quasar-palette-lines-inputs); border-radius: 4px; background: var(--quasar-palette-background); }
+.quasar-console-time input[aria-invalid] { border-color: var(--quasar-palette-error); }
+.quasar-console-search-error { flex: 1 0 100%; margin: 0; color: var(--quasar-palette-error); font-size: 12px; }
+.quasar-console-search-error:empty { display: none; }
+.quasar-console-search .quasar-button[aria-pressed="true"], .quasar-console-toolbar .quasar-button[aria-pressed="true"] { border-color: var(--quasar-palette-primary); color: var(--quasar-palette-primary); }
+.quasar-console-frame { position: relative; }
+.quasar-console-frame .quasar-console-output { height: calc(60vh - 56px); }
+.quasar-console-latest { position: absolute; right: 28px; bottom: 14px; }
+/* The number is drawn by CSS, so selecting and copying lines leaves it out. */
+.quasar-log-line { position: relative; padding-inline-start: calc(var(--quasar-log-digits, 4) * 1ch + 16px); }
+.quasar-log-number { position: absolute; inset-block-start: 0; inset-inline-start: 0; width: calc(var(--quasar-log-digits, 4) * 1ch); padding: 0; border: 0; background: transparent; color: var(--quasar-palette-text-secondary); font: inherit; text-align: end; user-select: none; }
+.quasar-log-number::before { content: attr(data-number); }
+button.quasar-log-number { color: var(--quasar-palette-primary); cursor: pointer; }
+.quasar-log-line:has(button.quasar-log-number) { cursor: pointer; }
+.quasar-log-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.quasar-log-line mark { border-radius: 2px; background: color-mix(in srgb, var(--quasar-palette-warning) 38%, transparent); color: inherit; }
+.quasar-log-line-current { background: color-mix(in srgb, var(--quasar-palette-primary) 16%, transparent); box-shadow: inset 2px 0 var(--quasar-palette-primary); }
+.quasar-log-line-current mark { background: var(--quasar-palette-warning); color: var(--quasar-palette-warning-contrast-text); }
+.quasar-log-heading { padding: 10px 0 4px; color: var(--quasar-palette-text-secondary); }
 .quasar-log-line { min-height: 1.7em; border-bottom: 1px solid color-mix(in srgb, var(--quasar-palette-divider) 30%, transparent); }
 .quasar-log-line:hover { background: var(--quasar-palette-hover-background); color: var(--quasar-palette-hover-contrast-text); }
 .quasar-console-hint { margin: 10px 0 0; color: var(--quasar-palette-text-secondary); font-size: 10px; }

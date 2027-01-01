@@ -257,7 +257,19 @@ When Quasar's bundled Quasar.Agent differs from the one deployed in a running se
 - **Server log**: the DS `SpaceEngineersDedicated*.log` files from the DS app-data folder.
 - **Magnetar info log**: Magnetar's `info_*.log` files from the Magnetar app-data folder. Plugin log lines captured by Quasar.Agent are also written here.
 
-Each tab has a file selector (**Most recent** or an older file), **Errors** (searches the log for error lines), **Refresh** and a download button. Refresh and auto-refresh work only for **Most recent**.
+Each tab has a file selector (**Most recent** or an older file), **Errors**, **Refresh** and a download button. Refresh and auto-refresh work only for **Most recent**. The viewer shows 500 numbered lines at a time and loads more as you scroll. Copied text leaves the line numbers out.
+
+Both tabs search the whole selected file, not only the lines on screen:
+
+- **Search the whole log** finds text anywhere in a line, also in the middle of a word, and goes to the nearest match. Press Enter or Shift+Enter, or use the arrows, for the next or previous matching line. **Aa** matches case.
+- **.\*** treats the search as a .NET regex, for example `Thread:\s+77 .*SeMcp`. Lookarounds, backreferences and atomic groups aren't supported, so that no pattern can keep Quasar busy.
+- **Only matches** lists the matching lines alone. Click one to open it in the full log.
+- **Go to time** goes to the first line at or after a time, read as written in the log: `15:33`, `15:33:27`, `2027-01-01` or `2027-01-01 15:33`. A time without a date means the last time the log passed it.
+- **Errors** shows the newest 10 error lines of the file, each with up to 50 lines after it, and highlights the newest. Click a line to open it in the full log, or **Errors** again to go back.
+
+The count shows `5000+` when more than 5,000 lines match; the newest 5,000 are then listed. A search that takes over 20 seconds stops with a message.
+
+While you look at a match, a time or older lines, new lines don't move the view. **Jump to latest** follows the log again. Ctrl+F goes to the search box, and Escape there clears the search before a second Escape closes the console.
 
 Server-console full log downloads use Quasar browser SDK v1. The
 `quasar.core/logs.server.read` and `logs.magnetar.read` operations require
@@ -486,6 +498,9 @@ collisions, limits and the required Magnetar version.
 - `Quasar.Client/Components/FleetServerEditor.razor`
 - `Quasar.Client/Pages/ServerDeleteDialog.razor`
 - `Quasar.Client/Pages/ServerConsoleDialog.razor`
+- `Quasar.Client/Components/LogFileView.razor`
+- `Quasar.Client/Fleet/LogMatcher.cs`
+- `Quasar/Services/ConsoleLogReader.cs`
 - `Quasar.Client/Configs/ConfigEditor.razor`
 - `Quasar.Client/Administration/UpdatesPage.razor`
 - `Quasar.Client/Components/AnalyticsView.razor`

@@ -497,6 +497,7 @@ reason; Quasar emits an explicit warning for that delivery limitation.
 The server console dialog can view **Most recent** or a specific older DS /
 Magnetar log file. Auto-refresh and the Refresh button are active only for
 **Most recent**; selecting an older file keeps that snapshot fixed for review.
+Text and regex search and **Go to time** cover the whole selected file.
 
 ## Steam game server login token (GSLT)
 

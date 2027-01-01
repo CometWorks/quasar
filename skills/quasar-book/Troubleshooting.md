@@ -105,7 +105,7 @@ The checks only warn; a small setup may work with less. A limit Quasar can't rea
 
 ### Server logs in the UI
 
-**Console** on a server card opens the log viewer with **Server log** and **Magnetar info log** tabs, a **Log file** selector, **Errors** (finds error lines with context), **Refresh** and a download button. It is read-only. Details are in [Servers](Servers.md#the-server-console). Quasar keeps the newest 5 `SpaceEngineersDedicated*.log` files per server by default (**Space Engineers DS logs to keep**, 1 to 1000) and deletes older ones at each start and stop. It does not delete Magnetar `info*.log` files.
+**Console** on a server card opens the log viewer with **Server log** and **Magnetar info log** tabs, a **Log file** selector, a search over the whole file (text or regex), **Go to time**, **Errors** (finds error lines with context), **Refresh** and a download button. It is read-only. Details are in [Servers](Servers.md#the-server-console). Quasar keeps the newest 5 `SpaceEngineersDedicated*.log` files per server by default (**Space Engineers DS logs to keep**, 1 to 1000) and deletes older ones at each start and stop. It does not delete Magnetar `info*.log` files.
 
 For a crashed or faulted server, the Dashboard card shows the latest error line from these logs. Click it to jump there. See [Monitoring](Monitoring.md#latest-error-line).
 
@@ -322,6 +322,7 @@ Each server's agent connects to the Quasar that launched it, because that Quasar
 - `Quasar/Services/Auth/PublicAccessSecurity.cs`
 - `Quasar/Models/DedicatedServerDefinition.cs`
 - `Quasar.Client/Pages/ServerConsoleDialog.razor`
+- `Quasar.Client/Components/LogFileView.razor`
 - `Quasar.Client/Components/FleetServerEditor.razor`
 - `Quasar/Services/Plugins/QuasarFleetDashboardOperations.cs`
 - `Quasar/Components/App.razor`

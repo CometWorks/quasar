@@ -2702,7 +2702,7 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
         return Regex.Replace(text, @"\s+", " ").Trim();
     }
 
-    private static bool IsErrorLogLine(string line)
+    internal static bool IsErrorLogLine(string line)
     {
         if (string.IsNullOrWhiteSpace(line))
             return false;

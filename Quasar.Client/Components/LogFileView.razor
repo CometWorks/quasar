@@ -1,0 +1,734 @@
+@using Microsoft.JSInterop
+@using Quasar.Client.Fleet
+@using Quasar.Services
+@implements IAsyncDisposable
+@inject DashboardSdk Sdk
+@inject IJSRuntime JS
+@inject ViewerTimeZone ViewerTime
+
+@* One log of a server: a window of the selected file, its error excerpts or its search matches.
+   Quasar reads and searches the file; the browser holds only the lines it shows. *@
+@if (Active)
+{
+    <div class="quasar-row quasar-console-toolbar">
+        <label class="quasar-field">Log file
+            <select value="@_selection" @onchange="@(args => SelectFileAsync(args.Value?.ToString()))">
+                <option value="@LatestSelection">Most recent</option>
+                @foreach (var file in _files) { <option value="@file.FileName">@file.Label</option> }
+            </select>
+        </label>
+        <div class="quasar-console-meta"><p class="quasar-text quasar-caption quasar-muted">@StatusText()</p><button type="button" class="quasar-table-link" @onclick="CopyPathAsync">@_path</button></div>
+        <div class="quasar-row">
+            <QuasarIconButton Label="@DownloadLabel" Icon="@QuasarIcons.Download" OnClick="DownloadAsync" Disabled="@(!_loaded || _missing)" />
+            <button type="button" class="quasar-button" aria-pressed="@Pressed(_view == View.Errors)" @onclick="ToggleErrorsAsync"><QuasarIcon Icon="@QuasarIcons.ReportProblem" />Errors</button>
+            <button type="button" class="quasar-button" @onclick="@(() => LoadAsync())" disabled="@(!WatchingLatest)"><QuasarIcon Icon="@QuasarIcons.Refresh" />Refresh</button>
+        </div>
+    </div>
+    <div class="quasar-row quasar-console-search" role="search">
+        @* quasar-ui.js keeps the dialog open on Escape while the mark is set, so the first Escape clears the search. *@
+        <div class="quasar-console-search-box" data-quasar-editing="@(_query.Length > 0 ? "true" : null)">
+            <QuasarIcon Icon="@QuasarIcons.Search" />
+            <input id="@_searchId" type="text" autocomplete="off" spellcheck="false" maxlength="@LogMatcher.MaxQueryLength" placeholder="Search the whole log" aria-label="@($"Search {LogName}")" aria-invalid="@(_searchError is null ? null : "true")" aria-describedby="@_messageId" value="@_query" @oninput="@(args => TypeAsync(args.Value?.ToString()))" @onkeydown="SearchKeyAsync" />
+            <button type="button" class="quasar-console-toggle" title="Match case" aria-label="Match case" aria-pressed="@Pressed(_caseSensitive)" @onclick="@(() => { _caseSensitive = !_caseSensitive; return SearchAsync(true); })">Aa</button>
+            <button type="button" class="quasar-console-toggle" title="Use regex" aria-label="Use regex" aria-pressed="@Pressed(_regex)" @onclick="@(() => { _regex = !_regex; return SearchAsync(true); })">.*</button>
+        </div>
+        <span class="quasar-console-count" role="status">@MatchText()</span>
+        <QuasarIconButton Label="Previous match" Icon="@QuasarIcons.KeyboardArrowUp" OnClick="@(() => StepAsync(-1))" Disabled="@(_matches.Count == 0)" />
+        <QuasarIconButton Label="Next match" Icon="@QuasarIcons.KeyboardArrowDown" OnClick="@(() => StepAsync(1))" Disabled="@(_matches.Count == 0)" />
+        <button type="button" class="quasar-button" aria-pressed="@Pressed(_view == View.Matches)" disabled="@(_matches.Count == 0 && _view != View.Matches)" @onclick="ToggleMatchesAsync">Only matches</button>
+        <form class="quasar-row quasar-console-time" @onsubmit="GoToTimeAsync">
+            <input type="text" autocomplete="off" placeholder="15:33 or 2027-01-01 15:33" aria-label="Go to time, as written in the log" title="Time as written in the log, with or without a date" aria-invalid="@(_timeError is null ? null : "true")" aria-describedby="@_messageId" @bind="_time" @bind:event="oninput" />
+            <button type="submit" class="quasar-button" disabled="@(_missing || string.IsNullOrWhiteSpace(_time))">Go to time</button>
+        </form>
+        <p id="@_messageId" class="quasar-console-search-error" role="alert">@(_searchError ?? _timeError)</p>
+    </div>
+    @if (_missing)
+    {
+        <div class="quasar-notice" role="status">@MissingText</div>
+    }
+    else if (_error is not null)
+    {
+        <div class="quasar-notice quasar-notice-error" role="alert">@_error</div>
+    }
+    else
+    {
+        <div class="quasar-console-frame">
+            <div id="@_containerId" class="quasar-console-output" role="region" aria-label="@($"{LogName} output")" tabindex="0" style="@NumberWidth()">
+                <LogLines Rows="_rows" Matcher="_matcher" CurrentLine="_anchor" OnOpen="@(_view == View.Log ? default : EventCallback.Factory.Create<int>(this, line => OpenLineAsync(line)))" />
+            </div>
+            @if (Paused)
+            {
+                <button type="button" class="quasar-button quasar-button-primary quasar-console-latest" @onclick="@(() => LoadAsync())"><QuasarIcon Icon="@QuasarIcons.ArrowDownward" />Jump to latest</button>
+            }
+        </div>
+    }
+    <p class="quasar-console-hint"><QuasarIcon Icon="@QuasarIcons.Keyboard" /> Ctrl + F: search · Enter / Shift + Enter: next / previous match · Ctrl or Alt + PageUp / PageDown: 250 lines · Ctrl or Alt + Home / End: oldest / newest lines</p>
+}
+
+@code {
+    private enum View { Log, Errors, Matches }
+
+    private const int WindowLines = 500;
+    private const int RolloverLines = 250;
+    private const int RolloverThresholdPx = 96;
+    // Lines kept around a target, so that centring it doesn't scroll into the next window.
+    private const int TargetMargin = 100;
+    private const int MaxMatches = 5000;
+    private const string LatestSelection = "__latest__";
+    private static readonly TimeSpan RefreshInterval = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan TypingDelay = TimeSpan.FromMilliseconds(300);
+
+    [Parameter, EditorRequired] public string UniqueName { get; set; } = "";
+    /// <summary>"server" or "magnetar".</summary>
+    [Parameter, EditorRequired] public string Kind { get; set; } = "";
+    [Parameter, EditorRequired] public string LogName { get; set; } = "";
+    [Parameter, EditorRequired] public string DownloadLabel { get; set; } = "";
+    [Parameter, EditorRequired] public string MissingText { get; set; } = "";
+    /// <summary>Whether its tab is open. A closed tab keeps its search and position.</summary>
+    [Parameter] public bool Active { get; set; }
+    [Parameter] public bool StartWithErrors { get; set; }
+
+    private readonly string _containerId = $"quasar-console-{Guid.NewGuid():N}";
+    private readonly string _searchId = $"quasar-console-search-{Guid.NewGuid():N}";
+    private readonly string _messageId = $"quasar-console-message-{Guid.NewGuid():N}";
+    private readonly CancellationTokenSource _shutdown = new();
+    private DotNetObjectReference<LogFileView>? _self;
+    private Task? _refreshLoop;
+
+    private IReadOnlyList<LogFileOption> _files = [];
+    private string _selection = LatestSelection;
+    private LogFileOption? _file;
+    private string _path = "";
+    private bool _loading, _loaded, _missing;
+    private string? _error;
+
+    private View _view;
+    private IReadOnlyList<LogRow> _rows = [];
+    private int _windowStart, _lineCount;
+    private long _readOffset;
+    private bool _openLine;
+    private int _matchStart;
+
+    private string _query = "";
+    private bool _caseSensitive, _regex, _searchPending, _searching, _matchesCapped;
+    private string? _searchError;
+    private LogMatcher? _matcher;
+    private List<int> _matches = [];
+    private int _match = -1;
+    private string _time = "";
+    private string? _timeError;
+
+    // The line the viewer went to. New lines don't move the view while it is set.
+    private int? _anchor;
+    private bool _nearBottom = true;
+
+    // A newer load or search makes an older one that is still running drop its result.
+    private int _loadVersion, _searchVersion;
+
+    private bool _shown, _attached, _attachPending, _scrollPending;
+
+    private bool WatchingLatest => _selection == LatestSelection;
+    private bool AtNewestWindow => _windowStart + _rows.Count >= _lineCount;
+    private bool Paused => _view == View.Log && WatchingLatest && _loaded && (_anchor is not null || !AtNewestWindow || !_nearBottom);
+
+    private bool CanLoadOlder => _view switch
+    {
+        View.Log => _windowStart > 0,
+        View.Matches => _matchStart > 0,
+        _ => false,
+    };
+
+    private bool CanLoadNewer => _view switch
+    {
+        View.Log => !AtNewestWindow,
+        View.Matches => _matchStart + _rows.Count < _matches.Count,
+        _ => false,
+    };
+
+    protected override void OnInitialized()
+    {
+        if (StartWithErrors)
+            _view = View.Errors;
+        _refreshLoop = RefreshLoopAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!Active)
+        {
+            _shown = false;
+            await DetachAsync();
+            return;
+        }
+        if (!_loaded)
+        {
+            if (!_loading)
+                await LoadAsync(_view);
+            return;
+        }
+        if (_missing || _error is not null)
+        {
+            await DetachAsync();
+            return;
+        }
+
+        var scroll = _scrollPending || !_shown;
+        var attach = _attachPending || !_attached;
+        _shown = true;
+        _scrollPending = _attachPending = false;
+        try
+        {
+            // Scroll first: once attached with new lines to load, the old scroll position could ask for them.
+            if (scroll && _anchor is { } line)
+                await JS.InvokeVoidAsync("quasarConfigs.scrollToLogLine", _containerId, line + 1);
+            else if (scroll)
+                await JS.InvokeVoidAsync("quasarConfigs.scrollToBottom", _containerId);
+            if (attach)
+            {
+                _attached = true;
+                _self ??= DotNetObjectReference.Create(this);
+                await JS.InvokeVoidAsync("quasarConfigs.attachRolloverLog", _containerId, _self,
+                    new { Threshold = RolloverThresholdPx, CanLoadOlder, CanLoadNewer, SearchId = _searchId, OpensLines = _view != View.Log });
+            }
+        }
+        catch (JSDisconnectedException) { }
+    }
+
+    private async Task DetachAsync()
+    {
+        if (!_attached)
+            return;
+        _attached = false;
+        try { await JS.InvokeVoidAsync("quasarConfigs.detachRolloverLog", _containerId); }
+        catch (JSDisconnectedException) { }
+    }
+
+    // ---- Loading ----
+
+    /// <summary>Opens the selected file at its newest lines, or its error excerpts.</summary>
+    private async Task LoadAsync(View view = View.Log)
+    {
+        var version = ++_loadVersion;
+        // The search runs again once the lines are there. One still running could match another file.
+        _searchVersion++;
+        _searching = _searchPending = false;
+        _timeError = null;
+        _loading = true;
+        _anchor = null;
+        _match = -1;
+        try
+        {
+            if (!await ReadFilesAsync(version))
+                return;
+            _missing = _file is null;
+            if (_file is null)
+                ShowLog(new([], 0, 0, 0));
+            else if (view == View.Errors)
+                ShowErrors(await ReadAsync<LogErrorExcerpts>("errors"), version);
+            else if (await ReadAsync<ServerLogLineWindow>("latest") is var window && version == _loadVersion)
+                ShowLog(window);
+            if (version != _loadVersion)
+                return;
+            _nearBottom = true;
+            _error = null;
+        }
+        catch (JSException exception)
+        {
+            if (version != _loadVersion)
+                return;
+            Fail(exception);
+        }
+        finally
+        {
+            if (version == _loadVersion)
+            {
+                _loading = false;
+                _loaded = true;
+            }
+        }
+        StateHasChanged();
+        if (_query.Length > 0 && _error is null && !_missing)
+            await SearchAsync(false);
+    }
+
+    private async Task<bool> ReadFilesAsync(int version)
+    {
+        var result = await Sdk.RequestAsync<ConsoleFiles>("fleet.console.files", new ConsoleLogRequest(UniqueName, Kind));
+        if (version != _loadVersion)
+            return false;
+        _files = result.Files.Select(f => new LogFileOption(f.Path, f.FileName, $"{f.FileName} · {ViewerTime.Format(f.LastWriteTimeUtc)} · {FormatByteCount(f.Bytes)}")).ToArray();
+        _file = WatchingLatest ? _files.FirstOrDefault() : _files.FirstOrDefault(f => f.FileName == _selection);
+        _path = _file?.Path ?? result.Directory;
+        return true;
+    }
+
+    private async Task<T> ReadAsync<T>(string mode, long offset = 0, int start = 0, string? query = null, int[]? lines = null) =>
+        await JS.InvokeAsync<T>("quasarSdk.readJson", _shutdown.Token, "quasar.core", "fleet.console.read",
+            new ConsoleLogRequest(UniqueName, Kind, _file!.FileName, mode, offset, start, query, _regex, _caseSensitive, lines));
+
+    private void ShowLog(ServerLogLineWindow window)
+    {
+        _view = View.Log;
+        _rows = window.Lines.Select((text, i) => new LogRow(window.StartLine + i, text)).ToArray();
+        _windowStart = window.StartLine;
+        _lineCount = window.TotalLineCount;
+        _readOffset = window.FileLength;
+        _openLine = window.OpenLine;
+        _scrollPending = _attachPending = true;
+    }
+
+    private void ShowErrors(LogErrorExcerpts errors, int version)
+    {
+        if (version != _loadVersion)
+            return;
+        _view = View.Errors;
+        _rows = errors.Excerpts.Length == 0
+            ? [new(null, "No error lines found in this log.")]
+            : errors.Excerpts.SelectMany(excerpt => excerpt.Lines
+                .Select((text, i) => new LogRow(excerpt.StartLine + i, text))
+                .Prepend(new(null, $"Error at line {excerpt.StartLine + 1}"))).ToArray();
+        _anchor = errors.NewestError;
+        _scrollPending = _attachPending = true;
+    }
+
+    private void Fail(JSException exception)
+    {
+        _error = exception.Message;
+        _missing = false;
+        _rows = [];
+        StateHasChanged();
+    }
+
+    private async Task SelectFileAsync(string? selection)
+    {
+        _selection = string.IsNullOrWhiteSpace(selection) ? LatestSelection : selection;
+        await LoadAsync();
+    }
+
+    private Task ToggleErrorsAsync() => LoadAsync(_view == View.Errors ? View.Log : View.Errors);
+
+    // ---- Following new lines ----
+
+    private async Task RefreshLoopAsync()
+    {
+        try
+        {
+            using var timer = new PeriodicTimer(RefreshInterval);
+            while (await timer.WaitForNextTickAsync(_shutdown.Token))
+                await InvokeAsync(FollowAsync);
+        }
+        catch (OperationCanceledException) { }
+        catch (ObjectDisposedException) { }
+    }
+
+    private async Task FollowAsync()
+    {
+        if (!Active || !_loaded || _loading || _searching || !WatchingLatest || _view != View.Log || Paused && _error is null)
+            return;
+
+        var version = _loadVersion;
+        try
+        {
+            var previous = _file;
+            if (!await ReadFilesAsync(version))
+                return;
+            if (_error is not null || _missing || _file?.Path != previous?.Path)
+            {
+                if (_file is not null || previous is not null || _error is not null)
+                    await LoadAsync();
+                return;
+            }
+
+            var update = await ReadAsync<ServerLogAppend>("lines", _readOffset);
+            // The viewer may have moved on while the lines were read.
+            if (version != _loadVersion || Paused || _searching)
+                return;
+            if (update.Reset)
+            {
+                await LoadAsync();
+                return;
+            }
+            if (update.Lines.Count > 0 && Append(update))
+                StateHasChanged();
+        }
+        catch (JSException exception)
+        {
+            if (version != _loadVersion)
+                return;
+            Fail(exception);
+        }
+    }
+
+    private bool Append(ServerLogAppend update)
+    {
+        // A last line without a line break is read again, and replaces itself.
+        var kept = _openLine ? _rows.SkipLast(1) : _rows;
+        var first = _openLine ? _lineCount - 1 : _lineCount;
+        if (_openLine && update.Lines.Count == 1 && update.Lines[0] == _rows[^1].Text && update.OpenLine)
+            return false;
+
+        _rows = kept.Concat(update.Lines.Select((text, i) => new LogRow(first + i, text))).TakeLast(WindowLines).ToArray();
+        _lineCount = first + update.Lines.Count;
+        _windowStart = _lineCount - _rows.Count;
+        _readOffset = update.FileLength;
+        _openLine = update.OpenLine;
+        _scrollPending = _attachPending = true;
+
+        if (_matcher is not null)
+        {
+            _matches.RemoveAll(line => line >= first);
+            _matches.AddRange(Enumerable.Range(first, update.Lines.Count).Where(line => Matches(update.Lines[line - first])));
+            if (_matches.Count > MaxMatches)
+            {
+                _matches.RemoveRange(0, _matches.Count - MaxMatches);
+                _matchesCapped = true;
+            }
+        }
+        return true;
+    }
+
+    private bool Matches(string line)
+    {
+        try { return _matcher!.IsMatch(line); }
+        catch (System.Text.RegularExpressions.RegexMatchTimeoutException) { return false; }
+    }
+
+    // ---- Moving through the log ----
+
+    /// <summary>Shows a line in the full log, in the middle of the view.</summary>
+    private async Task OpenLineAsync(int line)
+    {
+        var version = ++_loadVersion;
+        _loading = false;
+        _timeError = null;
+        var inWindow = _view == View.Log && line < _windowStart + _rows.Count && line >= _windowStart &&
+            (!CanLoadOlder || line >= _windowStart + TargetMargin) &&
+            (!CanLoadNewer || line < _windowStart + _rows.Count - TargetMargin);
+        if (!inWindow)
+        {
+            try
+            {
+                var window = await ReadAsync<ServerLogLineWindow>("window", start: Math.Max(0, line - WindowLines / 2));
+                if (version != _loadVersion)
+                    return;
+                ShowLog(window);
+            }
+            catch (JSException exception)
+            {
+                if (version == _loadVersion)
+                    Fail(exception);
+                return;
+            }
+        }
+        _anchor = line;
+        _match = _matches.BinarySearch(line) is >= 0 and var index ? index : -1;
+        _scrollPending = true;
+        StateHasChanged();
+    }
+
+    private async Task GoToTimeAsync()
+    {
+        _timeError = null;
+        if (_file is null || string.IsNullOrWhiteSpace(_time))
+            return;
+        var version = _loadVersion;
+        try
+        {
+            var result = await ReadAsync<LogTimeResult>("time", query: _time);
+            if (version != _loadVersion)
+                return;
+            _timeError = result.Error;
+            if (result.Error is null)
+                await OpenLineAsync(result.Line);
+        }
+        catch (JSException exception) { _timeError = exception.Message; }
+    }
+
+    [JSInvokable]
+    public async Task<WindowMove> RequestWindowShiftAsync(int direction)
+    {
+        if (direction < 0 ? !CanLoadOlder : !CanLoadNewer)
+            return Moved(false, 0.5);
+        return await MoveWindowAsync((_view == View.Log ? _windowStart : _matchStart) + (direction < 0 ? -RolloverLines : RolloverLines), 0.5);
+    }
+
+    [JSInvokable]
+    public async Task<WindowMove> RequestWindowJumpAsync(int direction)
+    {
+        var ratio = direction < 0 ? 0 : 1;
+        if (direction > 0 && _view == View.Log)
+        {
+            // Going to the newest lines follows the log again.
+            _anchor = null;
+            _match = -1;
+            StateHasChanged();
+        }
+        if (direction < 0 ? CanLoadOlder : CanLoadNewer)
+            return await MoveWindowAsync(direction < 0 ? 0 : int.MaxValue, ratio);
+        return Moved(true, ratio);
+    }
+
+    private async Task<WindowMove> MoveWindowAsync(int start, double ratio)
+    {
+        var version = ++_loadVersion;
+        _loading = false;
+        try
+        {
+            if (_view == View.Matches)
+            {
+                if (!await ShowMatchesAsync(start, version))
+                    return Moved(false, ratio);
+            }
+            else
+            {
+                var window = await ReadAsync<ServerLogLineWindow>("window", start: Math.Max(0, start));
+                if (version != _loadVersion)
+                    return Moved(false, ratio);
+                ShowLog(window);
+            }
+        }
+        catch (JSException exception)
+        {
+            if (version == _loadVersion)
+                Fail(exception);
+            return Moved(false, ratio);
+        }
+        // The script scrolls to the ratio after this render.
+        _scrollPending = false;
+        StateHasChanged();
+        return Moved(true, ratio);
+    }
+
+    private WindowMove Moved(bool shifted, double ratio) => new(shifted, CanLoadOlder, CanLoadNewer, ratio);
+
+    [JSInvokable]
+    public void ReportNearBottom(bool nearBottom)
+    {
+        var paused = Paused;
+        _nearBottom = nearBottom;
+        if (Paused != paused)
+            StateHasChanged();
+    }
+
+    [JSInvokable]
+    public Task OpenLogLineAsync(int number) => _view == View.Log ? Task.CompletedTask : OpenLineAsync(number - 1);
+
+    // ---- Search ----
+
+    private async Task TypeAsync(string? query)
+    {
+        _query = query ?? "";
+        var version = ++_searchVersion;
+        _searchPending = _query.Length > 0;
+        if (_query.Length > 0)
+        {
+            try { await Task.Delay(TypingDelay, _shutdown.Token); }
+            catch (OperationCanceledException) { return; }
+            if (version != _searchVersion)
+                return;
+        }
+        await SearchAsync(true);
+    }
+
+    private async Task SearchKeyAsync(KeyboardEventArgs args)
+    {
+        if (args.Key == "Escape" && _query.Length > 0)
+        {
+            _query = "";
+            await SearchAsync(false);
+        }
+        else if (args.Key == "Enter")
+        {
+            if (_searchPending)
+                await SearchAsync(true);
+            else
+                await StepAsync(args.ShiftKey ? -1 : 1);
+        }
+    }
+
+    /// <summary>Finds the matches in the whole file and, when asked, goes to the nearest one.</summary>
+    private async Task SearchAsync(bool select)
+    {
+        var version = ++_searchVersion;
+        _searchPending = false;
+        _searchError = null;
+        _matcher = null;
+        if (_file is null || _query.Length == 0 || !LogMatcher.TryCreate(_query, _regex, _caseSensitive, out _matcher, out _searchError))
+        {
+            _searching = false;
+            SetMatches([], false);
+            // An unfinished regex keeps the list open while it is typed.
+            if (_view == View.Matches)
+                await (_query.Length == 0 ? LeaveMatchesAsync() : ShowMatchesAsync(0));
+            return;
+        }
+
+        _searching = true;
+        StateHasChanged();
+        LogSearchResult result;
+        try { result = await ReadAsync<LogSearchResult>("search", query: _query); }
+        catch (JSException exception) { result = new([], false, exception.Message); }
+        if (version != _searchVersion)
+            return;
+
+        _searching = false;
+        _searchError = result.Error;
+        SetMatches(result.Lines, result.Capped);
+        StateHasChanged();
+        if (_view == View.Matches)
+            await ShowMatchesAsync(_matches.Count == 0 ? 0 : Nearest());
+        else if (select && _matches.Count > 0)
+            await SelectMatchAsync(Nearest());
+    }
+
+    private void SetMatches(int[] lines, bool capped)
+    {
+        _matches = [.. lines];
+        _matchesCapped = capped;
+        _match = _anchor is { } line && _matches.BinarySearch(line) is >= 0 and var index ? index : -1;
+    }
+
+    /// <summary>The match to start from: at or after the viewer's line, else the newest one in view of the log's end.</summary>
+    private int Nearest()
+    {
+        if (_anchor is null && (_view != View.Log || AtNewestWindow))
+            return _matches.Count - 1;
+        var index = _matches.FindIndex(line => line >= (_anchor ?? _windowStart));
+        return index < 0 ? _matches.Count - 1 : index;
+    }
+
+    private async Task StepAsync(int direction)
+    {
+        if (_matches.Count == 0)
+            return;
+        int index;
+        if (_match >= 0)
+            index = (_match + direction + _matches.Count) % _matches.Count;
+        else if (direction < 0 && _anchor is { } line && _matches.FindLastIndex(match => match < line) is >= 0 and var previous)
+            index = previous;
+        else
+            index = Nearest();
+        await SelectMatchAsync(index);
+    }
+
+    private async Task SelectMatchAsync(int index)
+    {
+        // Set before the lines load, so that quick key presses each move one match further.
+        _match = index;
+        if (_view != View.Matches)
+        {
+            await OpenLineAsync(_matches[index]);
+            return;
+        }
+        if (index < _matchStart || index >= _matchStart + _rows.Count)
+            await ShowMatchesAsync(index);
+        if (_match != index)
+            return;
+        _anchor = _matches[index];
+        _scrollPending = true;
+    }
+
+    private async Task ToggleMatchesAsync()
+    {
+        if (_view == View.Matches)
+            await LeaveMatchesAsync();
+        else if (_matches.Count > 0)
+            await ShowMatchesAsync(Nearest());
+    }
+
+    private Task LeaveMatchesAsync() => _anchor is { } line ? OpenLineAsync(line) : LoadAsync();
+
+    private async Task ShowMatchesAsync(int index)
+    {
+        var version = ++_loadVersion;
+        _loading = false;
+        try { await ShowMatchesAsync(index - WindowLines / 2, version); }
+        catch (JSException exception)
+        {
+            if (version == _loadVersion)
+                Fail(exception);
+        }
+    }
+
+    private async Task<bool> ShowMatchesAsync(int start, int version)
+    {
+        start = Math.Clamp(start, 0, Math.Max(0, _matches.Count - WindowLines));
+        var numbers = _matches.Skip(start).Take(WindowLines).ToArray();
+        var texts = numbers.Length == 0 ? [] : await ReadAsync<string[]>("pick", lines: numbers);
+        if (version != _loadVersion)
+            return false;
+        _view = View.Matches;
+        _matchStart = start;
+        _rows = numbers.Length == 0
+            ? [new(null, "No lines match this search.")]
+            : numbers.Zip(texts, (line, text) => new LogRow(line, text)).ToArray();
+        _scrollPending = _attachPending = true;
+        return true;
+    }
+
+    // ---- Text ----
+
+    private string MatchText()
+    {
+        if (_query.Length == 0 || _searchError is not null)
+            return "";
+        if (_searching || _searchPending)
+            return "Searching…";
+        var count = _matchesCapped ? $"{MaxMatches}+" : _matches.Count.ToString();
+        return _match >= 0 ? $"{_match + 1} of {count}" : _matches.Count == 1 ? "1 line" : $"{count} lines";
+    }
+
+    private string StatusText()
+    {
+        if (_missing)
+            return $"{LogName} not found yet.";
+        var errorLines = _rows.Count(row => row.Line is not null);
+        var status = _view switch
+        {
+            View.Errors => $"{errorLines} line(s) from error excerpts",
+            View.Matches => _matches.Count == 0 ? "0 matching line(s)" : $"Showing {_matchStart + 1}-{_matchStart + _rows.Count} of {_matches.Count} matching line(s)",
+            _ when _rows.Count == 0 => "0 line(s)",
+            _ => $"Showing {_windowStart + 1}-{_windowStart + _rows.Count} of {_lineCount} line(s)",
+        };
+        return WatchingLatest ? status : $"Viewing archived file; refresh disabled. {status}";
+    }
+
+    private string NumberWidth() => $"--quasar-log-digits: {Math.Max(4, (_rows.LastOrDefault(row => row.Line is not null)?.Line + 1 ?? 0).ToString().Length)}";
+
+    private static string Pressed(bool pressed) => pressed ? "true" : "false";
+
+    private static string FormatByteCount(long bytes)
+    {
+        const double KiB = 1024;
+        const double MiB = KiB * 1024;
+        return bytes >= MiB ? $"{bytes / MiB:0.0} MiB" : bytes >= KiB ? $"{bytes / KiB:0.0} KiB" : $"{bytes} B";
+    }
+
+    private async Task CopyPathAsync() => await JS.InvokeVoidAsync("quasarConfigs.copyText", _path);
+
+    private async Task DownloadAsync()
+    {
+        if (_file is null)
+            return;
+        try
+        {
+            await JS.InvokeVoidAsync("quasarSdk.download", "quasar.core", $"logs.{Kind}.read",
+                new { uniqueName = UniqueName, name = WatchingLatest ? null : _selection }, new { fileName = _file.FileName });
+        }
+        catch (JSException exception) { _error = exception.Message; }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await _shutdown.CancelAsync();
+        if (_refreshLoop is not null)
+            await _refreshLoop;
+        await DetachAsync();
+        _self?.Dispose();
+        _shutdown.Dispose();
+    }
+
+    private sealed record LogFileOption(string Path, string FileName, string Label);
+
+    public sealed record WindowMove(bool Shifted, bool CanLoadOlder, bool CanLoadNewer, double ScrollRatio);
+}

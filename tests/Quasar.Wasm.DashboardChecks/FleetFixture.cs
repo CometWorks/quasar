@@ -72,7 +72,11 @@ internal static class FleetFixture
         var server = app.Services.GetRequiredService<DedicatedServerCatalog>().GetServer("fleet-sample")!;
         var paths = DedicatedServerPathResolver.Resolve(server);
         Directory.CreateDirectory(paths.DedicatedServerAppDataPath);
-        await File.WriteAllTextAsync(Path.Combine(paths.DedicatedServerAppDataPath, "SpaceEngineersDedicated.log"), "Fixture server log entry\n");
+        // console.test.mjs searches these lines: one every ten seconds, and a needle in lines 1, 701 and 1401.
+        var logStart = new DateTime(2027, 1, 1, 12, 0, 0);
+        await File.WriteAllLinesAsync(Path.Combine(paths.DedicatedServerAppDataPath, "SpaceEngineersDedicated.log"),
+            Enumerable.Range(0, 2000).Select(i => $"{logStart.AddSeconds(i * 10):yyyy-MM-dd HH:mm:ss.fff} - Thread:   1 ->  "
+                + (i % 700 == 0 ? $"Exception: haystackNeedle{i}" : $"Initialized large grid {i}")).Append("Fixture server log entry"));
         Directory.CreateDirectory(paths.WorldSavePath);
         await File.WriteAllTextAsync(Path.Combine(paths.WorldSavePath, "Sandbox.sbc"), "<MyObjectBuilder_Checkpoint />");
         await app.Services.GetRequiredService<RbacConfigCatalog>().UpdateAsync(config =>

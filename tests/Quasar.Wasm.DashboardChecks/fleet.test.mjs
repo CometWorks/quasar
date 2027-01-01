@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import {join} from "node:path";
+import {checkConsole} from "./console.test.mjs";
 
 export async function checkFleet(browser, base) {
     const context = await browser.newContext({ignoreHTTPSErrors: true});
@@ -45,6 +46,7 @@ export async function checkFleet(browser, base) {
         await page.getByRole("heading", {name: "Recent chat", exact: true}).waitFor();
         await page.getByRole("button", {name: "Show console output"}).click();
         await page.getByRole("region", {name: "Server log output"}).getByText("Fixture server log entry").waitFor();
+        await checkConsole(page);
         await page.keyboard.press("Escape");
         await page.getByRole("button", {name: "More actions for Europa fleet fixture"}).click();
         await page.getByRole("button", {name: "Edit server", exact:true}).click();
