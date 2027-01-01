@@ -68,7 +68,8 @@ public sealed class QuasarConfigProfileCatalog : IDisposable
         }
     }
 
-    public async Task UpsertAsync(QuasarConfigProfile profile, CancellationToken cancellationToken = default)
+    /// <param name="keepUpdatedAt">Stores the profile's own <see cref="QuasarConfigProfile.UpdatedAtUtc"/>, for an unchanged copy.</param>
+    public async Task UpsertAsync(QuasarConfigProfile profile, CancellationToken cancellationToken = default, bool keepUpdatedAt = false)
     {
         ArgumentNullException.ThrowIfNull(profile);
 
@@ -77,7 +78,7 @@ public sealed class QuasarConfigProfileCatalog : IDisposable
 
         QuasarCommandAliases.Validate(profile.CommandAliases);
         var normalized = Normalize(Clone(profile));
-        normalized.UpdatedAtUtc = DateTimeOffset.UtcNow;
+        if (!keepUpdatedAt) normalized.UpdatedAtUtc = DateTimeOffset.UtcNow;
 
         lock (_sync)
         {

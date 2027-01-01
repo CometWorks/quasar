@@ -28,7 +28,7 @@ public static class QuasarLivePluginDashboardOperations
             // Cluster nodes share one staged configuration, so the cluster is listed once instead of once per node.
             var agents = connected.Where(a => !a.IsCluster && configs.HasConfigs(a.AgentId))
                 .Select(a => new ConfigAgent(a.AgentId, a.ConnectionId, AgentName(servers, a), a.HostDisplayName,
-                    configs.GetConfigsForAgent(a.AgentId).Select(p => new AgentPlugin(p.PluginId, p.DisplayName)).ToArray())).ToArray();
+                    configs.GetConfigsForAgent(a.AgentId).Select(p => new AgentPlugin(p.PluginId, p.DisplayName)).ToArray(), a.UniqueNameKey)).ToArray();
             var auth = caller.Services.GetRequiredService<IAuthorizationService>();
             bool canEdit = (await auth.AuthorizeAsync(caller.User, null, QuasarPolicyNames.CanEditConfigs)).Succeeded;
             bool canManageClusters = (await auth.AuthorizeAsync(caller.User, null, QuasarPolicyNames.ClusterQuery)).Succeeded
@@ -79,9 +79,11 @@ public static class QuasarLivePluginDashboardOperations
             var servers = caller.Services.GetRequiredService<DedicatedServerCatalog>();
             var labels = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             var agents = registry.GetAgents().ToLookup(a => a.TelemetryKey, StringComparer.OrdinalIgnoreCase);
+            string? cluster = input.Server.StartsWith("cluster:", StringComparison.Ordinal) ? input.Server["cluster:".Length..] : null;
             foreach (var key in logs.GetUniqueNames())
             {
                 var agent = agents[key].FirstOrDefault();
+                if (cluster is not null && !string.Equals(agent?.ClusterId, cluster, StringComparison.OrdinalIgnoreCase)) continue;
                 if (agent?.IsCluster == true && !caller.User.CanQueryCluster(agent.ClusterId)) continue;
                 labels[key] = agent is null ? servers.GetServer(key)?.DisplayName ?? key : AgentName(servers, agent);
             }
@@ -89,7 +91,7 @@ public static class QuasarLivePluginDashboardOperations
             {
                 "all" => null, "7d" => DateTimeOffset.UtcNow.AddDays(-7), "1h" => DateTimeOffset.UtcNow.AddHours(-1), _ => DateTimeOffset.UtcNow.AddDays(-1),
             };
-            var entries = logs.Query(new() { UniqueName = input.Server, Plugin = input.Plugin, Level = input.Level, Text = input.Text, FromUtc = from, Limit = input.Limit })
+            var entries = logs.Query(new() { UniqueName = cluster is null ? input.Server : "", Plugin = input.Plugin, Level = input.Level, Text = input.Text, FromUtc = from, Limit = input.Limit })
                 .Where(e => labels.ContainsKey(e.UniqueName)).ToArray();
             Func<PluginLogEntry, object> by = input.Sort switch
             { "server" => e => labels[e.UniqueName], "plugin" => e => e.Plugin, "level" => e => e.Level, _ => e => e.TimestampUtc };

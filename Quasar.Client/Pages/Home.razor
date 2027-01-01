@@ -14,7 +14,7 @@
 @inject NavigationManager Navigation
 @inject IQuasarDialogService DialogService
 @inject IQuasarToastService Toasts
-<PageTitle>Fleet overview</PageTitle>
+<PageTitle>@(SimpleTarget?.Name ?? (IsSimple ? "Server" : "Fleet overview"))</PageTitle>
 @if (_error is not null) { <QuasarInlineNotice Severity="QuasarSeverity.Error" Variant="QuasarInlineNoticeVariant.Text">@_error <button class="quasar-button" @onclick="Refresh">Retry</button></QuasarInlineNotice> }
 @if (_data is null && _error is null) { <QuasarProgress Label="Loading fleet" Indeterminate="true" /> }
 @if (_data is {} data)
@@ -43,23 +43,59 @@
 }
 
 <div class="quasar-page-heading">
-    <div><div class="quasar-eyebrow">Infrastructure / overview</div><h1>Fleet overview</h1><p>Server health, live telemetry, and lifecycle controls.</p></div>
+    @if (SimpleTarget is { } managed)
+    {
+        <div><div class="quasar-eyebrow">@(managed.IsCluster ? "Cluster" : "Server")</div><h1>@managed.Name</h1><p>Status, players and controls.</p></div>
+    }
+    else if (IsSimple)
+    {
+        <div><div class="quasar-eyebrow">Server</div><h1>@(NeedsSimpleSetup ? "Set up your server" : "Your server")</h1>@if (NeedsSimpleSetup) { <p>Name it, choose a world, and start playing.</p> }</div>
+    }
+    else
+    {
+        <div><div class="quasar-eyebrow">Infrastructure / overview</div><h1>Fleet overview</h1><p>Server health, live telemetry, and lifecycle controls.</p></div>
+    }
     <div class="quasar-dashboard-actions">
         <button type="button" class="quasar-button" aria-label="Refresh fleet" @onclick="Refresh"><QuasarIcon Icon="@QuasarIcons.Refresh" />Refresh</button>
-        @if (data.EditServers && data.EditConfigs)
+        @if (!IsSimple && data.EditServers && data.EditConfigs)
         {
             <button type="button" class="quasar-button" disabled="@ShowSetupWizard" @onclick="ShowSetupWizardAgain"><QuasarIcon Icon="@QuasarIcons.RestartAlt" />Setup guide</button>
         }
-        @if (data.EditServers)
+        @if (!IsSimple && data.EditServers)
         {
             <button type="button" class="quasar-button" @onclick="OpenExistingServerImportDialogAsync"><QuasarIcon Icon="@QuasarIcons.MoveToInbox" />Import server</button>
         }
-        @if (data.EditServers || data.ClusterManage)
+        @if (!IsSimple && (data.EditServers || data.ClusterManage))
         {
             <button type="button" class="quasar-button quasar-button-primary" @onclick="OpenCreateServerDialogAsync"><QuasarIcon Icon="@QuasarIcons.Add" />New server</button>
         }
     </div>
 </div>
+
+@if (NeedsModeChoice)
+{
+    <section class="quasar-panel quasar-section quasar-mb-6" aria-label="Choose how to use Quasar">
+        <h2>How will you use Quasar?</h2>
+        <ControlModeEditor View="data.ControlMode!" Saved="ReloadDashboard" />
+    </section>
+}
+else if (data.ControlMode is { IsSimple: true } mode)
+{
+    if (mode.Problem is { } problem)
+    {
+        <div class="quasar-mb-4 quasar-notice quasar-notice-warning" role="status">
+            @problem <a href="settings/mode">Dashboard mode</a>
+        </div>
+    }
+    else if (mode.Target is not null && mode.Others.ToArray() is { Length: > 0 } others)
+    {
+        <div class="quasar-mb-4 quasar-notice quasar-notice-info" role="status">
+            @(others.Length == 1 ? "1 other server or cluster is" : $"{others.Length} other servers or clusters are") not shown here, @others.Count(other => other.Running) running.
+            <a href="settings/mode">Dashboard mode</a>
+        </div>
+    }
+    @if (mode.Target is { } changing) { <SimpleChanges @key="(changing.Kind, changing.Id)" Target="changing" Changed="Refresh" /> }
+}
 
 @if (data.HealthDisabled)
 {
@@ -91,7 +127,7 @@
         </div>
     </section>
 }
-else if (_firstSetupFlow == FirstSetupFlow.Cluster)
+else if (!IsSimple && _firstSetupFlow == FirstSetupFlow.Cluster)
 {
     var cluster = Clusters.FirstOrDefault();
     var deployed = cluster?.Deployed == true;
@@ -486,6 +522,14 @@ else if (_firstSetupFlow == FirstSetupFlow.Cluster)
 {
     <WorldImportForm @key="_profileForm" Inventory="worlds" TemplateOnly="@(!_profileForm)" ProfileOnly="_profileForm" Existing="@(_profileForm ? SetupWorldTemplate : null)" Saved="WorldSavedAsync" Closed="CloseWorld" />
 }
+@* Settings someone only prepared (no ID yet) do not block a server. An unfinished deployment does. *@
+@if (NeedsSimpleSetup && (data.ClusterSetup?.Id is null || _startingCluster))
+{
+    <SimpleSetup CanCreateCluster="@(data.Linux && data.ClusterManage)"
+                 ImportExisting="ImportForSimpleAsync" Created="ReloadDashboard" Deploying="@((bool starting) => _startingCluster = starting)" />
+}
+    @if (!IsSimple)
+    {
     var fleet = data.Counts;
 <section class="quasar-summary" aria-label="Fleet summary">
     <div class="quasar-metric">
@@ -509,7 +553,14 @@ else if (_firstSetupFlow == FirstSetupFlow.Cluster)
         <span class="quasar-metric-note">@fleet.MemoryProcesses server and node processes reporting</span>
     </div>
 </section>
-<FleetWorkspace Dashboard="data" IsList="IsListView" HeaderActions="FleetViewActions" Changed="Refresh" />
+    }
+@if (IsSimple && SimpleTarget is null && !NeedsSimpleSetup && data.ControlMode!.Problem is null && data.ClusterSetup is null)
+{
+    <p class="quasar-notice" role="status">No server yet. An admin who may edit servers and configurations can create it here.</p>
+}
+@if (!IsSimple || SimpleTarget is not null)
+{
+<FleetWorkspace Dashboard="data" IsList="@(IsListView && SimpleTarget is null)" Single="@(SimpleTarget is not null)" HeaderActions="FleetViewActions" Changed="Refresh" />
 <div class="quasar-insights">
     <BrowserFleetChart Sources="data.Sources" />
     <section class="quasar-panel">
@@ -563,6 +614,8 @@ else if (_firstSetupFlow == FirstSetupFlow.Cluster)
     </section>
 </div>
 }
+}
+
 @code
 {
     private RenderFragment FleetViewActions => @<text>
@@ -571,6 +624,15 @@ else if (_firstSetupFlow == FirstSetupFlow.Cluster)
             <button type="button" aria-pressed="@(IsListView ? "true" : "false")" @onclick="@(() => SetServerViewAsync(DashboardServerView.List))"><QuasarIcon Icon="@QuasarIcons.ViewList" />List</button>
         </div>
     </text>;
+
+    private ControlModeTarget? SimpleTarget => _data?.ControlMode is { IsSimple: true } mode ? mode.Target : null;
+    private bool IsSimple => _data?.ControlMode is { IsSimple: true };
+    /// <summary>Simple mode with nothing to manage yet, for someone who may create it.</summary>
+    private bool NeedsSimpleSetup => _data is { EditServers: true, EditConfigs: true, ControlMode: { IsSimple: true, Target: null, Problem: null } };
+    private bool _startingCluster;
+    private bool NeedsModeChoice => _data?.ControlMode is { Mode: ControlModes.Unset, CanSwitch: true };
+    // The navigation is rendered by the server, so it needs a full load.
+    private void ReloadDashboard() => Navigation.NavigateTo("./", forceLoad: true);
 
     private const string ServerViewStorageKey = "quasar.dashboard.serverView";
     private const string FirstSetupStorageKey = "quasar.dashboard.firstSetup";
@@ -668,7 +730,7 @@ else if (_firstSetupFlow == FirstSetupFlow.Cluster)
         await SetFirstSetupFlowAsync(FirstSetupFlow.SingleMagnetar);
     }
 
-    private bool ShowSetupWizard => _data is {EditServers:true, EditConfigs:true} && _firstSetupFlow == FirstSetupFlow.SingleMagnetar;
+    private bool ShowSetupWizard => !IsSimple && _data is {EditServers:true, EditConfigs:true} && _firstSetupFlow == FirstSetupFlow.SingleMagnetar;
 
     private Task ShowSetupWizardAgain() => OpenFirstServerSetupDialogAsync();
 
@@ -755,6 +817,9 @@ else if (_firstSetupFlow == FirstSetupFlow.Cluster)
                 return;
             }
         }
+
+        // Simple mode has its own setup form, and an unfinished first setup must not cover an existing server.
+        if (IsSimple) return;
 
         await OpenServerSetupDialogCoreAsync(offerCreateNew: true, startInImport: _firstSetupFlow == FirstSetupFlow.Import);
     }
@@ -951,13 +1016,13 @@ else if (_firstSetupFlow == FirstSetupFlow.Cluster)
     }
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (_data is not null && !_firstSetupChoiceAttempted) await ShowFirstSetupChoiceOnceAsync();
+        if (_data is not null && !NeedsModeChoice && !_firstSetupChoiceAttempted) await ShowFirstSetupChoiceOnceAsync();
     }
     private async Task Refresh()
     {
         if (_refreshing || _disposed) return;
         _refreshing = true;
-        try { _data = await JS.InvokeAsync<FleetDashboard>("quasarSdk.readJson",_lifetime.Token,"quasar.core","fleet.overview",new {}); _error=null; }
+        try { _data = (await JS.InvokeAsync<FleetDashboard>("quasarSdk.readJson",_lifetime.Token,"quasar.core","fleet.overview",new {})).ForMode(); _error=null; }
         catch (OperationCanceledException) when (_disposed) { }
         catch (Exception e) { _data=null; _error=e.Message; }
         finally { _refreshing=false; }
@@ -1033,6 +1098,13 @@ else if (_firstSetupFlow == FirstSetupFlow.Cluster)
             await HideSetupWizard(); await Refresh(); StateHasChanged();
         }
         finally { _serverSetupDialogOpen=false; }
+    }
+    private async Task ImportForSimpleAsync()
+    {
+        // Forget an earlier choice that points at a deleted server, so the imported one is picked up.
+        try { await Sdk.RequestAsync<ControlModeSaved>("control-mode.save", new ControlModeChange(ControlModes.Simple)); }
+        catch (JSException error) { Toasts.Add(error.Message, QuasarSeverity.Error); return; }
+        await OpenExistingServerImportDialogAsync();
     }
     private async Task OpenCreateServerDialogAsync()
     {

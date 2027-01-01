@@ -11,6 +11,8 @@
     </div>
 
     <div class="quasar-grid quasar-mb-3">
+        @if (Target is null)
+        {
         <div class="quasar-col-12 quasar-col-sm-6 quasar-col-lg-2">
             <QuasarSelect T="string" Label="Server" Value="_uniqueNameFilter" ValueChanged="HandleUniqueNameChanged">
                 <QuasarSelectItem T="string" Value="@string.Empty">All</QuasarSelectItem>
@@ -20,6 +22,7 @@
                 }
             </QuasarSelect>
         </div>
+        }
         <div class="quasar-col-12 quasar-col-sm-6 quasar-col-lg-2">
             <QuasarSelect T="string" Label="Plugin" Value="_pluginFilter" ValueChanged="HandlePluginChanged">
                 <QuasarSelectItem T="string" Value="@string.Empty">All</QuasarSelectItem>
@@ -86,6 +89,8 @@
 
 @code {
     [Parameter] public long Revision { get; set; }
+    /// <summary>Simple mode: shows only the logs of this server, or of every node of this cluster.</summary>
+    [Parameter] public ControlModeTarget? Target { get; set; }
     private long _previous = -1;
     private QuasarTable<PluginLogLine>? _table;
     private ConversionDestination[] _servers = [];
@@ -106,7 +111,7 @@
     {
         try
         {
-            var query = new PluginLogRequest(_uniqueNameFilter, _pluginFilter, _levelFilter, _textFilter, _rangeKey, _limit,
+            var query = new PluginLogRequest(Target is not { } target ? _uniqueNameFilter : target.IsCluster ? "cluster:" + target.Id : target.Id, _pluginFilter, _levelFilter, _textFilter, _rangeKey, _limit,
                 state.Page - 1, state.PageSize, state.SortKey, state.Descending);
             var result = await JS.InvokeAsync<PluginLogResult>("quasarSdk.readJson", token, "quasar.core", "liveplugins.logs", query);
             token.ThrowIfCancellationRequested();

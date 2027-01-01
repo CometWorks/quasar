@@ -104,7 +104,7 @@ export async function checkFleet(browser, base) {
             "", "access", "analytics", "settings/appearance", "audit", "backup", "chat", "clusters/new",
             "configs", "discord", "settings/display", "entities", "hosts", "hosts/enroll", "notifications",
             "players", "plugins", "analytics/plugin-history", "setup", "settings/security",
-            "settings/server-list", "settings/ui-plugins", "settings/updates", "world-templates", "worlds"
+            "server-settings", "server-mods", "server-plugins", "server-world", "settings/mode", "settings/server-list", "settings/ui-plugins", "settings/updates", "world-templates", "worlds"
         ];
         // Each direct visit starts with its own sessionStorage and no requests from the last page.
         async function checkRoute(route) {
@@ -224,8 +224,105 @@ export async function checkFleet(browser, base) {
         }
         console.log(browser.browserType().name() + " checked the base reset and three widths at " + base);
 
+        await checkSimple(context, base);
+
         assert.deepEqual(errors, []);
         assert.deepEqual(circuits, []);
         console.log(browser.browserType().name() + " switched fleet layouts, opened standalone live data, the log console and the server editor, resumed the setup guide, and visited every route at " + base);
     } finally { await context.close(); }
+}
+
+export async function checkSimple(context, base) {
+    // Simple mode: the server-rendered menu follows the switch, and the way back works.
+    const simple = await context.newPage();
+    await simple.setViewportSize({width: 1440, height: 900});
+    const shoot = async name => {
+        if (!process.env.QUASAR_SHOTS) return;
+        await simple.evaluate(() => window.scrollTo(0, 0));
+        await simple.screenshot({path: join(process.env.QUASAR_SHOTS,
+            `simple-${context.browser().browserType().name()}-${name}.png`), fullPage: true});
+    };
+    const menu = simple.getByRole("navigation", {name: "Quasar sections"});
+    await simple.goto(base + "settings/mode");
+    await simple.getByRole("radio", {name: "Simple"}).check();
+    assert.equal(await simple.getByLabel("Server or cluster to manage").inputValue(), "server:fleet-sample");
+    await shoot("switch");
+    await simple.getByRole("button", {name: "Use Simple mode"}).click();
+    await simple.getByRole("heading", {name: "Europa fleet fixture", level: 1}).waitFor();
+    await simple.locator(".quasar-card-grid .quasar-server-identity").filter({hasText: "Europa fleet fixture"}).waitFor();
+    assert.equal(await menu.getByRole("link", {name: "Configs"}).count(), 0);
+    await shoot("server");
+    const open = async name => {
+        await menu.getByRole("link", {name, exact: true}).click();
+        await simple.getByRole("heading", {name, level: 1}).waitFor();
+    };
+    await open("Settings");
+    await simple.getByRole("button", {name: "Save settings"}).waitFor();
+    await simple.getByRole("button", {name: "Save server"}).waitFor();
+    assert.equal(await simple.getByText("Survival test").count(), 0, "Simple mode shows only its own settings");
+    await shoot("settings");
+    await open("Mods");
+    await simple.getByRole("button", {name: "Save settings"}).waitFor();
+    await shoot("mods");
+    await open("Plugins");
+    await simple.getByRole("button", {name: "Save settings"}).waitFor();
+    await shoot("plugins");
+    await open("World");
+    await simple.getByText("Europa Station").first().waitFor();
+    await simple.getByRole("button", {name: "Server folder"}).waitFor();
+    await shoot("world");
+    await open("Players");
+    await shoot("players");
+    await open("Chat");
+    await shoot("chat");
+
+    // A fresh installation: one form creates the server, and Simple mode manages it.
+    const world = await (await context.request.post(base + "fixture/fleet/empty")).text();
+    await simple.goto(base);
+    await simple.getByLabel("Server name").fill("First server");
+    await simple.getByLabel("Server name").blur();
+    await shoot("setup");
+    await simple.getByRole("button", {name: "Server folder"}).click();
+    await simple.getByLabel("Source folder on Quasar").fill(world);
+    await simple.getByLabel("Source folder on Quasar").blur();
+    await simple.getByRole("checkbox", {name: "The source world is stopped"}).check();
+    await simple.getByRole("button", {name: "Read world"}).click();
+    const create = simple.getByRole("button", {name: "Create server"});
+    await create.waitFor();
+    assert.equal(await simple.getByLabel("Server name").inputValue(), "First server");
+    await shoot("setup-ready");
+    await create.click();
+    await simple.getByRole("heading", {name: "First server", level: 1}).waitFor();
+    await simple.locator(".quasar-card-grid .quasar-server-identity").filter({hasText: "First server"}).waitFor();
+
+    // One cluster: the same pages, without a World page.
+    const manageCluster = async content => {
+        const cluster = await (await context.request.post(base + "fixture/fleet/" + content)).text();
+        // The previous target is gone, so the admin has to choose again.
+        await simple.goto(base + "settings/mode");
+        await simple.getByLabel("Server or cluster to manage").selectOption("cluster:" + cluster);
+        await simple.getByRole("button", {name: "Use Simple mode"}).click();
+        await simple.getByRole("heading", {name: "Io cluster fixture", level: 1}).waitFor();
+        await simple.locator(".quasar-card-grid .quasar-server-identity").filter({hasText: "Io cluster fixture"}).waitFor();
+    };
+    await manageCluster("cluster");
+    await simple.getByRole("button", {name: "Prepare changes"}).waitFor();
+    await menu.getByRole("link", {name: "Mods", exact: true}).waitFor();
+    assert.equal(await menu.getByRole("link", {name: "World", exact: true}).count(), 0);
+    await shoot("cluster");
+    await open("Settings");
+    await simple.getByRole("button", {name: "Save settings"}).waitFor();
+    assert.equal(await simple.getByRole("button", {name: "Save server"}).count(), 0);
+    await shoot("cluster-settings");
+    await manageCluster("cluster-ready");
+    await simple.getByText("Changes are ready.").waitFor();
+    await simple.getByRole("button", {name: "Apply", exact: true}).waitFor();
+    await shoot("cluster-ready");
+    assert.ok((await context.request.post(base + "fixture/fleet/server")).ok());
+    await menu.getByRole("link", {name: "Dashboard mode"}).click();
+    await simple.getByRole("radio", {name: "Advanced"}).check();
+    await simple.getByRole("button", {name: "Use Advanced mode"}).click();
+    await simple.getByRole("heading", {name: "Fleet overview"}).waitFor();
+    await menu.getByRole("link", {name: "Configs"}).waitFor();
+    await simple.close();
 }

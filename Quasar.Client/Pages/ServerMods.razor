@@ -1,0 +1,5 @@
+@page "/server-mods"
+@attribute [Authorize(Policy = QuasarPolicyNames.CanView)]
+@using Quasar.Client.Configs
+
+<SimpleSettings Title="Mods" Description="Steam Workshop mods, in load order." Section="ConfigEditor.ConfigSection.Mods" />

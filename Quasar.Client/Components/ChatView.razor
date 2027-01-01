@@ -12,14 +12,17 @@
     <div>
         <DashboardPageHeading Section="Operations">
     <Title>Chat</Title>
-    <Description>Select a server or cluster, watch its recent chat, and send messages through the agent. A cluster shows the chat of all its nodes. Cluster saves and restarts are managed from <a href="servers">cluster details</a>.</Description>
+    <Description>
+        @if (Target is not null) { @("Watch recent chat and send messages or commands.") }
+        else { <text>Select a server or cluster, watch its recent chat, and send messages through the agent. A cluster shows the chat of all its nodes. Cluster saves and restarts are managed from <a href="servers">cluster details</a>.</text> }
+    </Description>
 </DashboardPageHeading>
     </div>
-    <QuasarChip>@($"{_table?.ConnectedCount ?? 0} connected")</QuasarChip>
+    @if (Target is null) { <QuasarChip>@($"{_table?.ConnectedCount ?? 0} connected")</QuasarChip> }
 </div>
 
 @if (_error is not null) { <QuasarInlineNotice Severity="QuasarSeverity.Error" Variant="QuasarInlineNoticeVariant.Text">@_error</QuasarInlineNotice> }
-@if (_table is not null && ServerOptions.Count == 0)
+@if (Target is null && _table is not null && ServerOptions.Count == 0)
 {
     @* Nothing to select, watch or send to: point at where servers are created instead. *@
     <QuasarInlineNotice Severity="QuasarSeverity.Info">
@@ -31,6 +34,8 @@ else
 <section class="quasar-panel quasar-pa-4 server-card chat-console-card">
     <div class="quasar-layout quasar-gap-3">
         <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-fields quasar-gap-2">
+            @if (Target is null)
+            {
             <QuasarSelect T="string"
                        Label="Server"
                        Value="_selectedUniqueName"
@@ -41,6 +46,7 @@ else
                     <QuasarSelectItem T="string" Value="@server.UniqueName">@server.DisplayName</QuasarSelectItem>
                 }
             </QuasarSelect>
+            }
 
             <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-gap-1">
                 <QuasarButton StartIcon="@QuasarIcons.Refresh" Tone="QuasarTone.Primary" OnClick="RefreshNodeAsync" Disabled="@(_table?.Connected != true)">
@@ -61,7 +67,7 @@ else
         @if (_table?.HasSnapshot != true)
         {
             <QuasarInlineNotice Severity="QuasarSeverity.Info">
-                Selected server has no connected agent snapshot yet.
+                @(Target is null ? "Selected server has no connected agent snapshot yet." : "Chat appears here when the " + (Target.IsCluster ? "cluster" : "server") + " is running.")
             </QuasarInlineNotice>
         }
         else
@@ -164,8 +170,13 @@ else
         ? "Select a suggestion or type the full command."
         : "Broadcasts to selected server chat. Start with ! to run a server command.";
 
+    /// <summary>Simple mode: shows only the chat of this server or cluster.</summary>
+    [Parameter] public Quasar.Client.Fleet.ControlModeTarget? Target { get; set; }
+    private string? TargetKey => Target is { } target ? target.IsCluster ? "cluster:" + target.Id : target.Id : null;
+
     protected override async Task OnInitializedAsync()
     {
+        _selectedUniqueName = TargetKey ?? string.Empty;
         await LoadAsync();
         if (!_lifetime.IsCancellationRequested) _ = PollAsync();
     }
@@ -185,6 +196,9 @@ else
         {
             var table = await JS.InvokeAsync<DashboardChat>("quasarSdk.readJson", _lifetime.Token, "quasar.core", "chat.table", new { UniqueName = _selectedUniqueName });
             if (version != _requestVersion) return;
+            // A cluster without a connected node is no chat target, and the server then answers for another one.
+            if (TargetKey is { } key && !key.Equals(table.Selected, StringComparison.OrdinalIgnoreCase))
+                table = new([], 0, key, false, false, null, 0, 0, table.CanControl, false, false, false, [], [], []);
             _table = table;
             _selectedUniqueName = table.Selected;
             _error = null;

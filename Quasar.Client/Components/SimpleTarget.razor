@@ -1,0 +1,61 @@
+@using Microsoft.JSInterop
+@using Quasar.Client.Fleet
+@implements IDisposable
+@inject DashboardSdk Sdk
+
+@if (_view is null)
+{
+    @if (_error is not null) { <QuasarInlineNotice Severity="QuasarSeverity.Error">@_error <button type="button" class="quasar-button" @onclick="RefreshAsync">Retry</button></QuasarInlineNotice> }
+    else { <QuasarProgress Label="@("Loading " + Title.ToLowerInvariant())" Indeterminate="true" /> }
+}
+else if (_view.Target is { } target) { @ChildContent(target) }
+else if (!_view.IsSimple && Advanced is not null) { @Advanced }
+else
+{
+    <DashboardPageHeading Section="Server"><Title>@Title</Title></DashboardPageHeading>
+    <QuasarInlineNotice Severity="QuasarSeverity.Info">
+        @if (!_view.IsSimple) { <text>This page belongs to Simple mode. Edit settings under <a href="configs">Configs</a>, or change the <a href="settings/mode">dashboard mode</a>.</text> }
+        else if (_view.Problem is { } problem) { <text>@problem <a href="settings/mode">Dashboard mode</a></text> }
+        else { <text>Create a server first. Start on the <a href="./">Server</a> page.</text> }
+    </QuasarInlineNotice>
+}
+
+@code {
+    /// <summary>Shows its content for the server or cluster Simple mode manages, and follows it when it changes.</summary>
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter, EditorRequired] public RenderFragment<ControlModeTarget> ChildContent { get; set; } = null!;
+    /// <summary>What Advanced mode shows. Null explains that the page belongs to Simple mode.</summary>
+    [Parameter] public RenderFragment? Advanced { get; set; }
+
+    private readonly CancellationTokenSource _stop = new();
+    private ControlModeView? _view;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await RefreshAsync();
+        if (!_stop.IsCancellationRequested) _ = PollAsync(_stop.Token);
+    }
+
+    public async Task RefreshAsync()
+    {
+        _error = null;
+        try { _view = await Sdk.RequestAsync<ControlModeView>("control-mode.read", token: _stop.Token); }
+        // A failed poll keeps the page, so an edit in progress is not lost.
+        catch (JSException error) { _error = error.Message; }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested) { return; }
+        StateHasChanged();
+    }
+
+    private async Task PollAsync(CancellationToken token)
+    {
+        try
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(5));
+            while (await timer.WaitForNextTickAsync(token)) await RefreshAsync();
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+    }
+
+    public void Dispose() { _stop.Cancel(); _stop.Dispose(); }
+}

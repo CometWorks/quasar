@@ -12,6 +12,8 @@ Each server definition points to one profile (**Configuration profile**) and one
 
 ## Config profiles
 
+In [Simple mode](DashboardMode.md#what-simple-mode-shows) the same editor is split over **Settings**, **Mods** and **Plugins** and shows only the managed server's profile.
+
 Open **Configs** in the navigation menu (page title "Configuration profiles"). The dashboard links to the selected profile. Both `configs?profileId=<id>` and `configs?profile=<id>` open the same browser editor. A viewer can browse the profile, including the password-configured indicator. Quasar checks edit permissions on the worker before applying changes. Workshop Web API keys and Steam passwords stay on the worker.
 
 The left column lists profiles. Type a name in **New profile name** and click **Create profile** to add an empty profile. Each profile has **Clone <name>** and **Delete <name>** buttons.

@@ -21,6 +21,15 @@ Players run `/authorize` in Discord and authenticate through the shared
 can stay private. Private `player-access.json` stores policies and server authorizations. See [Player authentication](PlayerAuthentication.md), including
 migration from the removed code-based linking flow.
 
+## Dashboard mode
+
+`control-mode.json` in the Quasar directory holds the installation-wide dashboard
+mode: `mode` (`simple` or `advanced`), and for Simple mode `targetKind` (`server`
+or `cluster`) and `targetId`. Without the file, an installation with servers uses
+Advanced mode and a new one asks. The mode only selects what the dashboard shows;
+it is not an access control. The SDK operations are `control-mode.read` and
+`control-mode.save`. See the [handbook page](../skills/quasar-book/DashboardMode.md).
+
 ## Command aliases per configuration profile
 
 Open **Configs**, select a profile, then open **Command aliases**. Add a source

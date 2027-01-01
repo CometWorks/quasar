@@ -69,11 +69,12 @@ public sealed class ControlPlaneViewerTests : IDisposable
         using var context = Context();
         context.Services.AddSingleton(QuasarUiPluginCatalog.Create(new ConfigurationBuilder().Build(),
             new HostingEnvironment { ContentRootPath = _root }, loadPluginAssemblies: false));
+        context.Services.AddSingleton(new ControlModeService(NullLogger<ControlModeService>.Instance));
         var navigation = new PrefixNavigation("https://dash.test" + prefix);
         context.Services.AddSingleton<Microsoft.AspNetCore.Components.NavigationManager>(navigation);
         var page = context.Render<NavMenu>();
         var links = page.FindAll("a").Select(a => new Uri(new Uri(navigation.BaseUri), a.GetAttribute("href")!).AbsolutePath).ToArray();
-        foreach (var route in new[] { "/", "/configs", "/world-templates", "/plugins", "/players", "/access", "/chat", "/entities", "/analytics", "/discord", "/settings/server-list", "/settings/display", "/hosts", "/notifications" })
+        foreach (var route in new[] { "/", "/configs", "/world-templates", "/plugins", "/players", "/access", "/chat", "/entities", "/analytics", "/discord", "/settings/server-list", "/settings/display", "/hosts", "/notifications", "/settings/mode" })
             Assert.Contains(prefix + route.TrimStart('/'), links);
         foreach (var route in new[] { "/settings/security", "/settings/ui-plugins", "/backup", "/settings/updates", "/settings/appearance" })
             Assert.DoesNotContain(prefix + route.TrimStart('/'), links);
@@ -116,6 +117,24 @@ public sealed class ControlPlaneViewerTests : IDisposable
             Assert.Contains("Configured (hidden)", page.Markup);
             page.Find("input[type=search]").Input("max players");
         }
+    }
+
+    [Fact]
+    public async Task SingleProfileEditorNeverShowsOrFallsBackToAnotherProfile()
+    {
+        await using var context = Context(editor: true, browser: true);
+        using var profiles = new QuasarConfigProfileCatalog(NullLogger<QuasarConfigProfileCatalog>.Instance);
+        var own = new QuasarConfigProfile { Name = "Own profile" };
+        await profiles.UpsertAsync(own);
+        await profiles.UpsertAsync(new QuasarConfigProfile { Name = "Another server" });
+        ConfigureConfigServices(context, profiles);
+        var page = context.Render<Quasar.Client.Configs.ConfigEditor>(p => p.Add(x => x.SingleProfile, true).Add(x => x.InitialProfileId, own.ConfigProfileId));
+        Assert.Contains(page.FindAll("button"), b => b.TextContent.Trim() == "Save settings");
+        Assert.DoesNotContain("Another server", page.Markup);
+        Assert.DoesNotContain("Clone for Crossplay", page.Markup);
+        var missing = context.Render<Quasar.Client.Configs.ConfigEditor>(p => p.Add(x => x.SingleProfile, true).Add(x => x.InitialProfileId, "missing"));
+        Assert.Contains("no longer exist", missing.Markup);
+        Assert.DoesNotContain(missing.FindAll("button"), b => b.TextContent.Trim() == "Save settings");
     }
 
     [Fact]

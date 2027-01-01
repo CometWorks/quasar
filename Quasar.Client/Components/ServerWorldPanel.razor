@@ -1,0 +1,78 @@
+@using Microsoft.JSInterop
+@using Quasar.Client.Fleet
+@implements IDisposable
+@inject DashboardSdk Sdk
+@inject IQuasarToastService Toasts
+
+@if (_error is not null) { <QuasarInlineNotice Severity="QuasarSeverity.Error">@_error</QuasarInlineNotice> }
+@if (Server is not { } server) { if (_error is null) { <QuasarProgress Label="Loading world" Indeterminate="true" /> } }
+else
+{
+    <section class="quasar-panel quasar-card-content quasar-mb-4" aria-label="Current world">
+        <h2>Current world</h2>
+        <p>@(server.Save.Length > 0 ? server.Save : "No world selected yet.")</p>
+        <p class="quasar-muted">Changing the world keeps this save on disk. A backup of the whole server is under <a href="backup">Backups</a>.</p>
+    </section>
+    @if (!_inventory!.EditServers) { <p class="quasar-muted">Changing the world needs permission to edit servers.</p> }
+    else if (_importing is not null || server.Importable)
+    {
+        @* Keep the revision the form started from: the server refuses the import when the definition changed. *@
+        <WorldImportForm @key="_form" Simple="true" Inventory="_inventory" Server="@(_importing ??= server)" Saved="SavedAsync" />
+    }
+    else
+    {
+        <QuasarInlineNotice Severity="QuasarSeverity.Info">
+            @(server.Goal == "Off" ? "Wait until the server has stopped and any backup or import has finished." : "Stop the server on the Server page before you change its world.")
+            <a href="./">Server</a>
+        </QuasarInlineNotice>
+    }
+}
+
+@code {
+    [Parameter, EditorRequired] public string Id { get; set; } = "";
+    [Parameter] public EventCallback Changed { get; set; }
+    private readonly CancellationTokenSource _stop = new();
+    private WorldInventory? _inventory;
+    private WorldServer? _importing;
+    private string? _error;
+    private int _form;
+    private WorldServer? Server => _inventory?.Servers.FirstOrDefault(s => s.Id.Equals(Id, StringComparison.OrdinalIgnoreCase));
+
+    protected override async Task OnInitializedAsync()
+    {
+        await RefreshAsync();
+        if (!_stop.IsCancellationRequested) _ = PollAsync(_stop.Token);
+    }
+
+    private async Task RefreshAsync()
+    {
+        try { _inventory = await Sdk.RequestAsync<WorldInventory>("worlds.inventory", token: _stop.Token); _error = Server is null ? "The server no longer exists." : null; }
+        catch (JSException error) { _error = error.Message; }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
+    }
+
+    // Shows the form when the server has stopped, and hides it when someone starts the server.
+    private async Task PollAsync(CancellationToken token)
+    {
+        try
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(5));
+            while (await timer.WaitForNextTickAsync(token))
+            {
+                await RefreshAsync();
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+    }
+
+    private async Task SavedAsync(WorldSaved saved)
+    {
+        Toasts.Add("World changed. Start the server to use it.", QuasarSeverity.Success);
+        _importing = null; ++_form;
+        await RefreshAsync();
+        await Changed.InvokeAsync();
+    }
+
+    public void Dispose() { _stop.Cancel(); _stop.Dispose(); }
+}

@@ -109,6 +109,7 @@ static async Task<int> RunFixtureAsync()
     // Playwright routing disables the browser cache for every request, including the WASM assemblies.
     builder.Services.AddSingleton(new WebServiceOptions { LoadExternalFonts = false });
     builder.Services.AddSingleton<BrandingService>();
+    builder.Services.AddSingleton<ControlModeService>();
     builder.Services.AddSingleton<QuasarConfigProfileCatalog>();
     var catalog = ViewerFixture.CreateCatalog(builder);
     builder.Services.AddSingleton(catalog);
@@ -123,6 +124,12 @@ static async Task<int> RunFixtureAsync()
     {
         ServerPassword = "fixture-hidden-password", Reserved = [76561198000000003]
     } });
+    if (checkFleet)
+    {
+        var io = new Quasar.Models.QuasarConfigProfile { Name = "Io cluster", ConfigProfileId = "io" };
+        QuasarClusterProfileRules.MakeRunnable(io);
+        await profiles.UpsertAsync(io);
+    }
     // This fixture has no push delivery worker. Model a panel with these optional operations disabled.
     await app.Services.GetRequiredService<RbacConfigCatalog>().UpdateAsync(config =>
     {

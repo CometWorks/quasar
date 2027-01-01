@@ -29,7 +29,23 @@ public sealed record FleetOperation(string OperationId, string Kind, DateTimeOff
 public sealed record FleetDashboard(FleetCounts Counts, FleetRow[] Rows, FleetAgent[] UnmanagedAgents, Dictionary<string, string> Sources,
     FleetActivity[] Activity, WorldTemplate[] Templates, FleetProfile[] Profiles, ManagedRuntimeWarmupSnapshot Warmup,
     bool HealthDisabled, bool ConsentNeeded, bool Linux, bool EditServers, bool EditConfigs, bool Control, bool ClusterManage, bool ClusterQuery,
-    FleetClusterSetup? ClusterSetup = null);
+    FleetClusterSetup? ClusterSetup = null, ControlModeView? ControlMode = null)
+{
+    /// <summary>In Simple mode with a selected target, only what belongs to that server or cluster.
+    /// <see cref="Activity"/> already arrives that way.</summary>
+    internal FleetDashboard ForMode()
+    {
+        if (ControlMode is not { IsSimple: true, Target: { } target }) return this;
+        // Cluster sources are its nodes, labelled "<cluster> / <slot>".
+        return this with
+        {
+            Rows = Rows.Where(row => row.IsCluster == target.IsCluster && target.Is(target.Kind, row.UniqueName)).ToArray(),
+            Sources = Sources.Where(source => target.IsCluster ? source.Value.StartsWith(target.Name + " / ", StringComparison.Ordinal)
+                : source.Key.Equals(target.Id, StringComparison.OrdinalIgnoreCase)).ToDictionary(),
+            UnmanagedAgents = []
+        };
+    }
+}
 /// <summary>The shared cluster setup that has not finished yet, shown on every admin's dashboard. <paramref name="Id"/> is
 /// null while its settings are still being prepared; <paramref name="Running"/> is true while deployment is in progress.</summary>
 public sealed record FleetClusterSetup(string? Id, string Name, bool Running, string? Progress, string? Error,

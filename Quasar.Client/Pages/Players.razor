@@ -2,4 +2,7 @@
 @attribute [Authorize(Policy = QuasarPolicyNames.CanView)]
 
 <PageTitle>Players</PageTitle>
-<Quasar.Client.Components.PlayersView />
+<SimpleTarget Title="Players">
+    <ChildContent><PlayersView @key="(context.Kind, context.Id)" Target="context" /></ChildContent>
+    <Advanced><PlayersView /></Advanced>
+</SimpleTarget>

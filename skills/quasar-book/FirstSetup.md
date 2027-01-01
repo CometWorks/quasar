@@ -104,7 +104,8 @@ The guide runs in the browser. The **Refresh** button updates fleet status immed
 
 ## The first-server dialog
 
-When no server or cluster exists, the Dashboard opens **Set up first server**. It
+A new installation first asks for the [dashboard mode](DashboardMode.md#choosing-and-switching). Simple mode replaces the first-server dialog with [one form](DashboardMode.md#first-setup-in-simple-mode).
+When no server or cluster exists, the Dashboard then opens **Set up first server**. It
 remembers the chosen flow in this browser and resumes it after refresh, including
 after a server has been created. Clicking outside the dialog or pressing Escape
 does not dismiss it. Use **Skip setup**, **Cancel**, or the close button to stop;

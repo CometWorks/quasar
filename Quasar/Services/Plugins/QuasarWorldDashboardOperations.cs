@@ -218,6 +218,8 @@ public static class QuasarWorldDashboardOperations
 
             if (input.ProfileAction is not ("keep" or "existing" or "new") || input.ProfileOnly && (input.ProfileAction != "new" || entry.Stage.TemplateId is null))
                 throw new QuasarOperationException(400, "Select a valid template profile action.");
+            if (input.ClusterProfile && input.ProfileAction != "new")
+                throw new QuasarOperationException(400, "A cluster profile is created together with the world.");
             if (input.ProfileAction == "new" && string.IsNullOrWhiteSpace(input.ProfileName) || !input.ProfileOnly && string.IsNullOrWhiteSpace(input.Name))
                 throw new QuasarOperationException(400, "A name is required.");
             var profiles = caller.Services.GetRequiredService<QuasarConfigProfileCatalog>();
@@ -233,6 +235,7 @@ public static class QuasarWorldDashboardOperations
                     profileToSave.Name = input.ProfileName!.Trim();
                     profileToSave.Description = input.ProfileDescription?.Trim() ?? "";
                     QuasarDefaultPlugins.Apply(profileToSave, enable: true);
+                    if (input.ClusterProfile) QuasarClusterProfileRules.MakeRunnable(profileToSave);
                 }
                 else
                 {
@@ -280,7 +283,8 @@ public static class QuasarWorldDashboardOperations
                 }
             }
             discard = true;
-            return new(templateId, profileToSave?.ConfigProfileId, null, messages.ToArray());
+            return new(templateId, profileToSave?.ConfigProfileId, null, messages.ToArray(),
+                input.ClusterProfile ? FreeClusterId(caller.Services, input.Name) : null);
         }
         catch (Exception error) when (error is InvalidOperationException or InvalidDataException or IOException or ArgumentException)
         { throw new QuasarOperationException(409, error.Message); }
@@ -309,12 +313,23 @@ public static class QuasarWorldDashboardOperations
         }
 
         var definition = QuasarFleetDashboardOperations.CreateEditorDraft(caller.Services, server.Port, input.ProfileId ?? "", "");
-        definition.UniqueName = server.Id;
+        // A deleted server leaves its folder behind, which keeps its ID taken.
+        definition.UniqueName = !string.IsNullOrWhiteSpace(server.Id) ? server.Id : IdentifierSlug.CreateFree(server.Name, "server",
+            id => caller.Services.GetRequiredService<DedicatedServerCatalog>().GetServer(id) is not null
+                || Path.Exists(MagnetarPaths.GetQuasarServerDirectory(id)));
         definition.DisplayName = server.Name;
         await caller.EnsureAuthorizedAsync(token);
         entry.Progress = new("Creating the stopped server", 0, Stage: 2, StageCount: 2);
         return await caller.Services.GetRequiredService<ServerWorldImportService>()
             .CreateAsync(definition, entry.Stage.Files!, input.Name, newProfile, token);
+    }
+
+    private static string FreeClusterId(IServiceProvider services, string name)
+    {
+        var unfinished = services.GetRequiredService<ClusterSetupService>().GetUnfinished()
+            .Select(status => status.Request.UniqueName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var clusters = services.GetRequiredService<ClusterCatalog>();
+        return IdentifierSlug.CreateFree(name, "cluster", id => unfinished.Contains(id) || clusters.IsIdTaken(id));
     }
 
     private static async Task<bool> Allowed(QuasarOperationContext caller, string policy) =>

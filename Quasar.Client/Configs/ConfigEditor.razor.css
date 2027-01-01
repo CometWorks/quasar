@@ -432,3 +432,11 @@
         grid-row: 1 / span 3;
     }
 }
+
+/* A page with one section (Simple mode) needs no tab bar. */
+.configs-main-column ::deep .config-one-section > .quasar-tablist {
+    display: none;
+}
+
+.config-save-row { margin-top: 16px; }
+.config-save-row:first-child { margin-top: 0; }

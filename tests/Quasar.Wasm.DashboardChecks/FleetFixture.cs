@@ -32,6 +32,22 @@ internal static class FleetFixture
         services.AddSingleton<DataHandlingConsentCatalog>();
         services.AddSingleton<ServerRestoreCoordinator>();
         services.AddSingleton<ServerWorldImportService>();
+        services.AddSingleton<FileBrowserService>();
+        services.AddScoped<WorldTemplateImportLocationService>();
+        services.AddSingleton(new ManagedRuntimeOptions());
+        services.AddSingleton<Quasar.Services.PluginSdk.PluginConfigService>();
+        services.AddSingleton<ClusterOperationStore>();
+        // Only their stored state is read. No check reaches a Gateway or a host.
+        services.AddSingleton(sp => new ClusterReleaseMonitor(sp.GetRequiredService<ClusterCatalog>(), null!, new(), sp.GetRequiredService<ILogger<ClusterReleaseMonitor>>()));
+        services.AddSingleton(new ClusterGatewayClient(new HttpClient { Timeout = TimeSpan.FromSeconds(2) }));
+        services.AddSingleton<Quasar.Services.PluginSdk.PluginLogStream>();
+        services.AddSingleton<ClusterFleetService>();
+        services.AddSingleton(sp => new ClusterReconciler(sp.GetRequiredService<ClusterCatalog>(), sp.GetRequiredService<ClusterGatewayClient>(),
+            null!, sp.GetRequiredService<ClusterOperationStore>(), sp.GetRequiredService<ILogger<ClusterReconciler>>()));
+        services.AddSingleton(sp => new ClusterSetupService(sp.GetRequiredService<ClusterCatalog>(), null!, null!, null!, null!, null!, null!,
+            null!, null!, null!, null!, null!, null!, null!));
+        services.AddSingleton(sp => new ClusterBackupService(sp.GetRequiredService<ClusterCatalog>(), null!, null!, null!,
+            sp.GetRequiredService<WebServiceOptions>(), null!, null!));
         // These services are snapshots only. The fixture never launches a server or installs a runtime.
         services.AddSingleton(sp => new ManagedDedicatedServerRuntimeResolver(sp.GetRequiredService<ILogger<ManagedDedicatedServerRuntimeResolver>>(),
             null!, new(), null!, sp.GetRequiredService<IHostApplicationLifetime>()));
@@ -46,6 +62,12 @@ internal static class FleetFixture
         services.AddSingleton<PluginStatsStoreService>();
         services.AddSingleton<AnalyticsSeriesService>();
     }
+
+    private static DedicatedServerDefinition Sample() => new()
+    {
+        UniqueName = "fleet-sample", DisplayName = "Europa fleet fixture", ConfigProfileId = "alpha",
+        WorldSaveName = "Europa Station", ServerPort = 27991
+    };
 
     internal static async Task SeedAsync(WebApplication app)
     {
@@ -64,11 +86,7 @@ internal static class FleetFixture
             Entry("DedicatedServer64/engine.dll", new byte[2 * 1024 * 1024]);
         }
         await app.Services.GetRequiredService<DataHandlingConsentCatalog>().SaveAsync(false);
-        await app.Services.GetRequiredService<DedicatedServerCatalog>().UpsertAsync(new DedicatedServerDefinition
-        {
-            UniqueName = "fleet-sample", DisplayName = "Europa fleet fixture", ConfigProfileId = "alpha",
-            WorldSaveName = "Europa Station", ServerPort = 27991
-        });
+        await app.Services.GetRequiredService<DedicatedServerCatalog>().UpsertAsync(Sample());
         var server = app.Services.GetRequiredService<DedicatedServerCatalog>().GetServer("fleet-sample")!;
         var paths = DedicatedServerPathResolver.Resolve(server);
         Directory.CreateDirectory(paths.DedicatedServerAppDataPath);
@@ -82,5 +100,30 @@ internal static class FleetFixture
         });
         app.MapGet("/fixture/fleet-login", (HttpContext http, QuasarRoleMapper mapper) =>
             http.SignInAsync("fixture", mapper.CreateSteamPrincipal(Operator)));
+        // Simple mode depends on what exists, so its checks choose: nothing, one cluster with saved or prepared settings, or the seeded server.
+        app.MapPost("/fixture/fleet/{content}", async (string content, DedicatedServerCatalog servers, ClusterCatalog clusters, QuasarConfigProfileCatalog profiles) =>
+        {
+            foreach (var existing in servers.GetServers()) await servers.DeleteAsync(existing.UniqueName);
+            foreach (var existing in clusters.GetClusters()) await clusters.DeleteDefinitionAsync(existing, default, forget: true);
+            if (content == "server") await servers.UpsertAsync(Sample());
+            // The ID of a deleted cluster stays reserved.
+            string cluster = "io-" + Guid.NewGuid().ToString("N")[..8];
+            if (content.StartsWith("cluster"))
+            {
+                await clusters.RecordConversionProfileAsync(await clusters.CreateAsync(new(cluster, "Io cluster fixture", "http://127.0.0.1:1", ""), default), "io", default);
+                // A deployment needs hosts. Set the state one leaves: settings saved since, and prepared for "cluster-ready".
+                var stored = clusters.GetCluster(cluster)!;
+                stored.ActiveDeployment = new("r1", [], DateTimeOffset.UtcNow) { ProfileSha256 = "earlier settings" };
+                stored.Preparation = new("", "{}", "", []);
+                if (content == "cluster-ready")
+                {
+                    stored.PreparedDeployment = new("r1", "r2", []);
+                    stored.PreparedProfile = new("io", "r2", ClusterUpdatePreparationService.ProfileHash(profiles.GetProfile("io")!));
+                }
+                await (Task)typeof(ClusterCatalog).GetMethod("SaveAsync", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                    .Invoke(clusters, [stored, CancellationToken.None])!;
+            }
+            return Results.Text(content.StartsWith("cluster") ? cluster : paths.WorldSavePath);
+        });
     }
 }

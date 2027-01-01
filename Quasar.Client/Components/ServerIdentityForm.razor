@@ -1,0 +1,120 @@
+@using System.Text.Json
+@using Microsoft.AspNetCore.Components.Routing
+@using Microsoft.JSInterop
+@using Quasar.Client.Fleet
+@using Quasar.Models
+@implements IDisposable
+@inject IJSRuntime JS
+@inject IQuasarDialogService Dialogs
+@inject IQuasarToastService Toasts
+
+@* The few server definition fields Simple mode edits. The rest stay in the full server editor. *@
+<NavigationLock OnBeforeInternalNavigation="ConfirmLeaveAsync" ConfirmExternalNavigation="@Dirty" />
+<section class="quasar-panel quasar-section quasar-mb-4" aria-label="Server">
+    @if (_setup is null)
+    {
+        if (_error is null) { <QuasarProgress Label="Loading server" Indeterminate="true" /> }
+        else { <p class="quasar-notice quasar-notice-error" role="alert">@_error <button type="button" class="quasar-button" @onclick="LoadAsync">Retry</button></p> }
+    }
+    else
+    {
+        var server = _setup.Definition;
+        <div class="quasar-stack">
+            <h2>Server</h2>
+            <div class="quasar-grid">
+                <QuasarTextField Class="quasar-col-12 quasar-col-md-6" Label="Server name" @bind-Value="server.DisplayName" Immediate="true" Required="true" Disabled="_busy"
+                                 Hint="@(_ownBrowserName ? "Name in this dashboard." : "Name in this dashboard and in the server browser.")" />
+                @if (_ownBrowserName)
+                {
+                    <QuasarTextField Class="quasar-col-12 quasar-col-md-6" Label="Name in the server browser" @bind-Value="server.InGameServerName" Immediate="true" Disabled="_busy" />
+                }
+                <QuasarTextField Class="quasar-col-12 quasar-col-md-6" Label="World name" @bind-Value="server.InGameWorldName" Immediate="true" Disabled="_busy" Hint="World name players see. Leave blank for a default." />
+                <QuasarNumberField T="int" Class="quasar-col-12 quasar-col-md-6" Label="Public server port" Min="1" Max="65535" @bind-Value="server.ServerPort" Immediate="true" Disabled="_busy" Hint="UDP port players connect to. Default 27016." />
+                <QuasarTextField Class="quasar-col-12 quasar-col-md-6" Label="Restart every day at" Placeholder="04:00 16:00" @bind-Value="server.DailyRestartTimeLocal" Immediate="true" Disabled="_busy"
+                                 Hint="Server local time, HH:mm. Separate several times with spaces. Blank for none." ErrorText="@FleetServerEditor.ValidateRestartSchedule(server.DailyRestartTimeLocal)" />
+                <QuasarTextField Class="quasar-col-12 quasar-col-md-6" Label="Restart after running for" Placeholder="08:00" @bind-Value="server.MaximumUptime" Immediate="true" Disabled="_busy"
+                                 Hint="Hours and minutes, HH:mm. Blank for none." ErrorText="@FleetServerEditor.ValidateMaximumUptime(server.MaximumUptime)" />
+            </div>
+            <QuasarCheckbox @bind-Value="server.AutoStart" Disabled="_busy" Label="Start the server when Quasar starts" />
+            @if (HasAdvancedSettings(server))
+            {
+                <p class="quasar-notice quasar-notice-info" role="status">This server has advanced settings, such as launch arguments, CPU affinity or custom folders. They stay in force. Open <strong>All server settings</strong> to see them.</p>
+            }
+            @if (_error is not null) { <p class="quasar-notice quasar-notice-error" role="alert">@_error</p> }
+            <div class="quasar-row">
+                <button type="button" class="quasar-button quasar-button-primary" disabled="@(_busy || !Dirty || !Valid)" @onclick="SaveAsync">@(_busy ? "Saving…" : "Save server")</button>
+                <button type="button" class="quasar-button" disabled="@(_busy || Dirty)" @onclick="OpenEditorAsync">All server settings</button>
+            </div>
+        </div>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public string UniqueName { get; set; } = "";
+    [Parameter] public EventCallback Saved { get; set; }
+    private readonly CancellationTokenSource _stop = new();
+    private ServerEditorSetup? _setup;
+    private string _stored = "";
+    private string? _error;
+    private bool _busy, _ownBrowserName;
+    private bool Dirty => _setup is not null && _stored != JsonSerializer.Serialize(_setup.Definition);
+    private bool Valid => _setup is { Definition: { } d } && !string.IsNullOrWhiteSpace(d.DisplayName) && d.ServerPort is >= 1 and <= 65535
+        && FleetServerEditor.ValidateRestartSchedule(d.DailyRestartTimeLocal) is null && FleetServerEditor.ValidateMaximumUptime(d.MaximumUptime) is null;
+
+    private static bool HasAdvancedSettings(EditableServerDefinition d) => new[] { d.LaunchArguments, d.CpuAffinity, d.ExecutablePath, d.WorkingDirectory,
+        d.DedicatedServerAppDataPath, d.MagnetarAppDataPath, d.WorldPath, d.ConfigFilePath }.Any(value => !string.IsNullOrWhiteSpace(value));
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _error = null;
+        try
+        {
+            _setup = await JS.InvokeAsync<ServerEditorSetup>("quasarSdk.readJson", _stop.Token, "quasar.core", "fleet.editor", new EditorSelection(UniqueName));
+            _stored = JsonSerializer.Serialize(_setup.Definition);
+            _ownBrowserName = _setup.Definition is { InGameServerName: { Length: > 0 } browser } d && browser != d.DisplayName;
+        }
+        catch (JSException error) { _error = error.Message; }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_busy || !Valid || _setup is not { } setup) return;
+        _busy = true;
+        _error = null;
+        try
+        {
+            var definition = setup.Definition;
+            definition.DisplayName = definition.DisplayName.Trim();
+            // One name until someone sets a separate one in the full editor.
+            if (!_ownBrowserName && definition.InGameServerName.Length > 0) definition.InGameServerName = definition.DisplayName;
+            await JS.InvokeAsync<string>("quasarSdk.uploadJson", _stop.Token, "quasar.core", "fleet.editor.update", new { },
+                JsonSerializer.Serialize(new ServerEditorCommit(new(UniqueName), setup.Revision, definition, false, null)));
+            Toasts.Add(setup.Active ? "Server saved. A new name or port applies after a restart." : "Server saved.", QuasarSeverity.Success);
+            await LoadAsync();
+            await Saved.InvokeAsync();
+        }
+        catch (JSException error) { _error = error.Message; }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
+        finally { _busy = false; }
+    }
+
+    private async Task OpenEditorAsync()
+    {
+        var dialog = await Dialogs.ShowAsync<FleetServerEditor>("Edit server", new QuasarDialogParameters<FleetServerEditor> { { d => d.UniqueName, UniqueName } },
+            new QuasarDialogOptions { FullWidth = true, MaxWidth = QuasarDialogWidth.Large, CloseOnEscapeKey = true });
+        if (await dialog.Result is not { Canceled: false }) return;
+        await LoadAsync();
+        await Saved.InvokeAsync();
+    }
+
+    private async Task ConfirmLeaveAsync(LocationChangingContext context)
+    {
+        if (Dirty && await Dialogs.ShowMessageBoxAsync("Discard changes?", "The server name, port or restart times have unsaved changes.",
+            yesText: "Discard", cancelText: "Stay") != true) context.PreventNavigation();
+    }
+
+    public void Dispose() { _stop.Cancel(); _stop.Dispose(); }
+}

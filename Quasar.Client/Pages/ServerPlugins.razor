@@ -1,0 +1,7 @@
+@page "/server-plugins"
+@attribute [Authorize(Policy = QuasarPolicyNames.CanView)]
+@using Quasar.Client.Configs
+
+<SimpleSettings Title="Plugins" Description="Server plugins and their settings." Section="ConfigEditor.ConfigSection.Plugins">
+    <div class="quasar-mt-8"><ServerPluginSettings Target="context" /></div>
+</SimpleSettings>

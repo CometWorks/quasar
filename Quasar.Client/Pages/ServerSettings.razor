@@ -1,0 +1,5 @@
+@page "/server-settings"
+@attribute [Authorize(Policy = QuasarPolicyNames.CanView)]
+@using Quasar.Client.Configs
+
+<SimpleSettings Title="Settings" Description="World options and access lists." Section="ConfigEditor.ConfigSection.World" />

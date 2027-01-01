@@ -60,6 +60,7 @@ to choose self-hosted access or Nebula hosting. Completed setup is remembered.
 | --- | --- |
 | [Quick Start](Docs/QuickStart.md) | Download, run from the terminal, and install as a background service (systemd / Windows Services). |
 | [Docker Deployment](Docs/Docker.md) | Run the versioned GHCR image with Compose, persistent state, environment configuration, and upgrades. |
+| [Dashboard mode](skills/quasar-book/DashboardMode.md) | Simple mode for one server or cluster, Advanced mode for everything, and switching between them. |
 | [World import](Docs/WorldImport.md) | Folder and ZIP imports to new or existing servers, configuration choices and safety limits. |
 | [Architecture](Docs/QuasarArchitecture.md) | Supervisor design, runtime ownership, process supervision, configuration model, and self-update. |
 | [Hosted panel](Docs/HostedPanel.md) | Optional Nebula enrollment, public path URLs, connector lifecycle and current launch gates. |
