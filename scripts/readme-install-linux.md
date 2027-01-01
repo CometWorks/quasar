@@ -21,6 +21,11 @@ also needs CA certificates and SteamCMD's 32-bit libraries; on Debian/Ubuntu:
 sudo apt install ca-certificates lib32gcc-s1
 ```
 
+`install.sh` checks all of this first and offers to install .NET 10. If your
+distribution has no .NET 10 package, `./install.sh --managed-runtime --start`
+downloads a private copy for Quasar. A failed install ends with an `ERROR` block
+that lists what is missing.
+
 A .NET 10 SDK is needed for source-built UI plugins; Quasar can offer its pinned
 private SDK when no suitable SDK is installed.
 

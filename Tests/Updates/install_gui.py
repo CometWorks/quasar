@@ -149,6 +149,15 @@ class GuidedInstaller(unittest.TestCase):
         self.assertFalse((self.root / 'browser').exists())
         self.assertEqual(len(list((self.root / 'state/Quasar').glob('install-*.log'))), 1)
 
+    def test_failure_shows_the_installers_closing_error_block(self):
+        rule = '=' * 70
+        self.executable(self.bin / 'pkexec', f"#!/bin/sh\nprintf '%s\\n' 'Checking prerequisites...' '{rule}' 'ERROR: QUASAR INSTALLATION FAILED' 'pacman has no .NET 10 package here' 'No Quasar files or services were changed.' '{rule}' >&2\nexit 1\n")
+        self.assertEqual(self.run_gui().returncode, 1)
+        dialogs = (self.root / 'dialogs').read_text()
+        self.assertIn('pacman has no .NET 10 package here\\nNo Quasar files or services were changed.', dialogs)
+        self.assertNotIn('Checking prerequisites', dialogs)
+        self.assertNotIn('=====', dialogs)
+
     def test_polkit_cancel_never_reports_success(self):
         self.assertEqual(self.run_gui(BACKEND_EXIT='126').returncode, 0)
         self.assertNotIn('are installed.', (self.root / 'dialogs').read_text())

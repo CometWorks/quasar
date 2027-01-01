@@ -246,6 +246,8 @@ Running Quasar needs only the ASP.NET Core runtime, but building UI plugins from
 1. `dotnet` on `PATH` with any 10.x SDK. If found, Quasar uses it and never downloads its own.
 2. Quasar's private SDK in `{Quasar install directory}/ManagedRuntime/Tools/DotNetSdk/10.0.111`.
 
+The [private .NET 10 runtime](InstallLinux.md#private-net-10-runtime) that the Linux installer can download is not an SDK and can't build plugins.
+
 If neither exists, the page shows ".NET SDK not currently available." and **Install** asks what to do:
 
 - **Download private SDK**: Quasar downloads the pinned .NET SDK 10.0.111 from `builds.dotnet.microsoft.com`, checks its SHA-512, extracts it into the managed folder and continues the install. It does not change system packages or `PATH`. Downloads are staged under `{Quasar install directory}/ManagedRuntime/Cache/DotNetSdk`. Supported on Linux and Windows, x64 and Arm64.

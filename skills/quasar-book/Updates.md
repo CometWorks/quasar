@@ -369,7 +369,7 @@ Don't delete `operation.json`, `application-maintenance` or `Updates/LauncherTra
 - **"No GitHub release found."** The check found no release with your platform's asset. Check `Owner`, `Repository` and the asset names, and whether the release is a prerelease while prereleases are off.
 - **Update checks fail with HTTP 403 or 429.** GitHub rate limit. Add a GitHub token.
 - **"Update checks disabled."** `Quasar:Updates:Enabled` or `QUASAR_UPDATES_ENABLED` is `false` (always the case in Docker).
-- **"Space Engineers Dedicated Server is not installed and could not be downloaded."** SteamCMD failed three times. Check disk space and network, then press **Retry** on the Dashboard.
+- **"Space Engineers Dedicated Server is not installed and could not be downloaded."** SteamCMD failed three times. `quasar.log` has SteamCMD's output with the error at its end (see [Troubleshooting](Troubleshooting.md#dedicated-server-download-fails)). Check disk space and network, then press **Retry** on the Dashboard.
 - **"SteamCMD is not installed and could not be downloaded."** Quasar could not fetch SteamCMD from Valve's CDN.
 - **A server shows "Bundled Quasar.Agent differs from the deployed Magnetar local DLL..."** Restart that server after a Quasar update.
 

@@ -14,11 +14,13 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Quasar.Components.Shared;
 using Quasar.Plugin.Abstractions.Operations;
 using Quasar.Services.Auth;
 using Quasar.Services.Plugins;
+using Quasar.Tests.Ui;
 using Xunit;
 
 namespace Quasar.Tests;
@@ -154,6 +156,30 @@ public sealed partial class QuasarSdkTests : IDisposable
             using var denied = await client.GetAsync(Prefix + alias + "/api/restricted");
             Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
         }
+    }
+
+    // Every open dashboard renews its tokens here once a minute, so a warning per request floods quasar.log (DIS-0261).
+    [Fact]
+    public async Task SessionTokensStayUncachedWithoutAntiforgeryWarnings()
+    {
+        await using var app = await StartAsync();
+        using var log = new QuasarLogCapture();
+        var loggers = app.Services.GetRequiredService<ILoggerFactory>();
+        loggers.AddProvider(log);
+        using var client = app.GetTestClient();
+        client.DefaultRequestHeaders.Add("X-Test-Role", QuasarRoles.Viewer);
+        for (var renewal = 0; renewal < 2; renewal++)
+        {
+            using var session = await client.GetAsync(Sdk + "/session");
+            Assert.Equal(HttpStatusCode.OK, session.StatusCode);
+            Assert.True(session.Headers.CacheControl?.NoStore);
+            Assert.True(session.Headers.CacheControl?.NoCache);
+        }
+        // The category itself stays enabled, so real antiforgery problems still reach the log.
+        loggers.CreateLogger("Microsoft.AspNetCore.Antiforgery.DefaultAntiforgery").LogWarning("real problem");
+        var warning = Assert.Single(log.Entries, entry => entry.Level >= LogLevel.Warning
+            && entry.Category.StartsWith("Microsoft.AspNetCore.Antiforgery", StringComparison.Ordinal));
+        Assert.Equal("real problem", warning.Message);
     }
 
     [Fact]

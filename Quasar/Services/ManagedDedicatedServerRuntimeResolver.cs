@@ -5,7 +5,6 @@ using System.IO.Compression;
 using System.Reflection;
 using System.Net.Http.Headers;
 using System.Text.Json;
-using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
@@ -1360,8 +1359,8 @@ public sealed class ManagedDedicatedServerRuntimeResolver
                         attempt,
                         DedicatedServerInstallMaxAttempts,
                         result.ExitCode,
-                        TrimForLog(result.Stdout),
-                        TrimForLog(result.Stderr),
+                        result.Stdout,
+                        result.Stderr,
                         DescribeMissingSteamCmdLibraries(result.ExitCode));
                     failure = $"SteamCMD failed updating the Dedicated Server (exit code {result.ExitCode}, {DedicatedServerInstallMaxAttempts} attempts)."
                         + DescribeMissingSteamCmdLibraries(result.ExitCode);
@@ -1374,10 +1373,12 @@ public sealed class ManagedDedicatedServerRuntimeResolver
                 if (!IsValidDedicatedServer64Directory(dedicatedServer64Path))
                 {
                     _logger.LogWarning(
-                        "steamcmd completed but DedicatedServer64 not found under {Path} on attempt {Attempt}/{MaxAttempts}.",
+                        "steamcmd completed but DedicatedServer64 not found under {Path} on attempt {Attempt}/{MaxAttempts}. Stdout={Stdout}. Stderr={Stderr}",
                         _options.DedicatedServerInstallDirectory,
                         attempt,
-                        DedicatedServerInstallMaxAttempts);
+                        DedicatedServerInstallMaxAttempts,
+                        result.Stdout,
+                        result.Stderr);
                     failure = $"SteamCMD finished, but there is no Dedicated Server under {_options.DedicatedServerInstallDirectory}.";
                     if (attempt < DedicatedServerInstallMaxAttempts)
                         continue;
@@ -1580,8 +1581,17 @@ public sealed class ManagedDedicatedServerRuntimeResolver
 
         if (result.ExitCode != 0)
         {
+            _logger.LogWarning(
+                "steamcmd failed while {Action}. ExitCode={ExitCode}. Stdout={Stdout}. Stderr={Stderr}",
+                action,
+                result.ExitCode,
+                result.Stdout,
+                result.Stderr);
+            // The message is shown on the SteamCMD row, so it gets a shorter form.
+            var stdout = SteamCmdOutput.Condense(result.Stdout, SteamCmdOutput.MessageLength);
+            var stderr = SteamCmdOutput.Condense(result.Stderr, SteamCmdOutput.MessageLength);
             throw new InvalidOperationException(
-                $"steamcmd failed while {action}. ExitCode={result.ExitCode}. Stdout={TrimForLog(result.Stdout)}. Stderr={TrimForLog(result.Stderr)}"
+                $"steamcmd failed while {action}. ExitCode={result.ExitCode}. Stdout={stdout}. Stderr={stderr}"
                     + DescribeMissingSteamCmdLibraries(result.ExitCode));
         }
     }
@@ -1626,19 +1636,18 @@ public sealed class ManagedDedicatedServerRuntimeResolver
 
         var stdout = await stdoutTask;
         var stderr = await stderrTask;
-        return new SteamCmdProcessResult(process.ExitCode, stdout, stderr);
+        return new SteamCmdProcessResult(process.ExitCode, stdout, SteamCmdOutput.Condense(stderr));
     }
 
     private static async Task<string> ReadSteamCmdOutputAsync(StreamReader reader, Action<string>? outputLine)
     {
-        var output = new StringBuilder();
+        var output = new SteamCmdOutput();
         while (await reader.ReadLineAsync() is { } line)
         {
             outputLine?.Invoke(line);
-            output.AppendLine(line);
-            if (output.Length > 65536) output.Remove(0, output.Length - 65536);
+            output.Add(line);
         }
-        return output.ToString();
+        return output.Complete();
     }
 
     internal static ManagedRuntimeInstallProgress? ParseDedicatedServerInstallProgress(string line, string path)
@@ -2335,17 +2344,6 @@ public sealed class ManagedDedicatedServerRuntimeResolver
 
     private static string QuoteArgument(string value) => $"\"{value.Replace("\"", "\\\"", StringComparison.Ordinal)}\"";
 
-    private static string TrimForLog(string value)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-            return string.Empty;
-
-        const int maxLength = 1200;
-        return value.Length <= maxLength
-            ? value
-            : value[..maxLength] + "...";
-    }
-
     private sealed class GitHubRelease
     {
         [JsonPropertyName("tag_name")]
@@ -2366,6 +2364,7 @@ public sealed class ManagedDedicatedServerRuntimeResolver
         public string BrowserDownloadUrl { get; set; } = string.Empty;
     }
 
+    /// <summary>Stdout and Stderr are collapsed and bounded for the log, see <see cref="SteamCmdOutput"/>.</summary>
     private sealed record SteamCmdProcessResult(int ExitCode, string Stdout, string Stderr);
 }
 

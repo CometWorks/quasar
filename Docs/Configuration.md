@@ -68,7 +68,10 @@ blocked until those prerequisites are ready; on Linux this also prepares
 SteamCMD's `linux64` native runtime directory so Quasar can pass it through
 `LD_LIBRARY_PATH`. The Dedicated Server download is attempted up to three times
 before it is marked failed; the Dashboard then shows a retry button on the
-Dedicated Server row.
+Dedicated Server row. `quasar.log` gets the exit code and SteamCMD's output for each
+failed attempt. Runs of progress lines are reduced to their first and last line, and
+output over 16384 characters loses its middle, never its end, where SteamCMD prints
+the error. Every cut is marked with `[... <n> lines omitted ...]`.
 
 SteamCMD is needed only to download or update the Dedicated Server (and on Linux
 for its `linux64` runtime). When a valid Dedicated Server is already in place and
@@ -392,7 +395,9 @@ private staging, trying anonymous access first. If an item needs an account, sav
 Steam username and password with the **SteamCMD account** control on the config
 profile's Workshop panel. Quasar encrypts these values with its local Data Protection
 keyring and keeps the temporary SteamCMD login script private. Steam Guard may require
-an interactive SteamCMD login before the account can fetch protected items. The
+an interactive SteamCMD login before the account can fetch protected items. A failed
+download logs SteamCMD's output to `quasar.log` with the account name and password
+replaced by `***`. The
 profile update is prepared offline and applied during a full cluster downtime after
 a verified backup, unless the update skips it; a failed download never changes active nodes.
 For rollback, stop the cluster and select the pre-migration backup under Maintenance.

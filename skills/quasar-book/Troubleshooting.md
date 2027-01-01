@@ -81,6 +81,14 @@ A fatal startup error is logged as "Quasar terminated unexpectedly." and printed
 
 Since 1.5 Quasar runs as the service itself, next to a separate updater service, with no launcher in between. When an update or restart goes wrong, read both: `quasar.log` for Quasar and the updater's journal or event log for the replacement. Legacy Bootstrap output matters only for an installation not migrated yet.
 
+### Repeated antiforgery Cache-Control warning
+
+Quasar 1.8.32 and older write this line to `quasar.log` about once a minute for each open dashboard:
+
+`Microsoft.AspNetCore.Antiforgery.DefaultAntiforgery: The 'Cache-Control' and 'Pragma' headers have been overridden and set to 'no-cache, no-store' and 'no-cache' respectively to prevent caching of this response. Any response that uses antiforgery should not be cached.`
+
+It is harmless. The browser renews its request token every minute, and ASP.NET Core reports that it tightened the cache header Quasar had set. The response is not cached either way. Update Quasar to stop the line. Don't raise the log level to hide it, because that hides real warnings too.
+
 ### Startup warnings about system limits
 
 At every start Quasar checks limits that make it or its servers fail in ways that are hard to trace back, and writes one warning per limit into `quasar.log`. Each warning names the value, the expected minimum, what fails when it runs out and how to raise it.
@@ -179,7 +187,8 @@ Update Quasar and restart the affected game server so it loads the new agent DLL
 The managed DS comes from SteamCMD (`+login anonymous +app_update 298740`, up to 3 attempts at first install).
 
 - "SteamCMD is not installed and could not be downloaded.": Quasar could not fetch SteamCMD from Valve. Check internet access from the machine.
-- "Space Engineers Dedicated Server is not installed and could not be downloaded.": SteamCMD failed 3 times. Check free disk space and network, then **Retry** on the Dashboard.
+- "Space Engineers Dedicated Server is not installed and could not be downloaded.": SteamCMD failed 3 times. `quasar.log` has the reason, see below. Check free disk space and network, then **Retry** on the Dashboard.
+- To see why SteamCMD failed, find `steamcmd failed installing/updating managed DS` in `quasar.log`. There is one entry per attempt, with the exit code and SteamCMD's output. SteamCMD prints its error last, so read the end of `Stdout=`. Quasar reduces the repeated download progress lines to the first and last one, and removes lines from the middle when the output is still longer than about 16,000 characters. Each cut shows as `[... <n> progress lines omitted ...]` or `[... <n> lines omitted ...]`. Quasar 1.8.32 and older logged only the first 1200 characters, usually without the error.
 - On Linux a message ending in "SteamCMD is a 32-bit program and this host can't run it. Install its 32-bit libraries, on Debian and Ubuntu: sudo apt install lib32gcc-s1": SteamCMD exited with code 127, or the 32-bit loader `/lib/ld-linux.so.2` is missing. Install the package, then **Retry**. See [Install on Linux](InstallLinux.md#prerequisites).
 - Only the SteamCMD row failed and the panel says "Magnetar and Dedicated Server ready. SteamCMD failed, so Quasar can't download or update the Dedicated Server.": a valid DS is already in place, for example through `QUASAR_DS_INSTALL_DIR`. Servers still start, but Quasar can't update the DS until SteamCMD works. Fix SteamCMD and click **Retry** on its row, or set **Dedicated Server update on launch** to **Skip**.
 - "DedicatedServer64 path not found. Set QUASAR_DS64_PATH, ...": the DS install is missing and no override is set.
@@ -196,10 +205,12 @@ See [Servers](Servers.md#steam-workshop-mods).
 
 ## .NET 10 missing
 
-On Linux, `install.sh` checks for the .NET 10 runtime and the ASP.NET Core runtime and offers to install them with the system package manager:
+On Linux, `install.sh` checks for the .NET 10 runtime and the ASP.NET Core runtime and offers to install them with the system package manager. A failed install ends with a block that starts with `ERROR: QUASAR INSTALLATION FAILED` and lists everything that is missing and how to get it:
 
-- `.NET 10 ASP.NET Core runtime is required before installing Quasar.` followed by `No supported package manager found. ...`: install the runtime by hand first. See [Install on Linux](InstallLinux.md#prerequisites).
-- `.NET 10 ASP.NET Core runtime is still missing after installation attempt.`: the package install did not provide it. The script prints the runtimes it found.
+- `<package manager> has no .NET 10 package here`, often with the version it has instead, such as 11: another major version doesn't work. Install the packages the message names, or rerun `install.sh` with `--managed-runtime` to download a [private .NET 10 runtime](InstallLinux.md#private-net-10-runtime) for Quasar.
+- `<package manager> did not provide .NET 10 ASP.NET Core runtime (found: ...)`: the package commands ran but .NET 10 is still missing. The same two ways out apply.
+- `No supported package manager was found.`: install the runtime by hand, or use `--managed-runtime`.
+- A server start that says `You must install or update .NET to run this application.`: .NET 10 was removed after the install. Install it again, or rerun `install.sh` with `--managed-runtime`, then restart Quasar.
 
 On Windows the packaged programs need no .NET installation, and `install.ps1` does not check for one. See [Install on Windows](InstallWindows.md#prerequisites).
 

@@ -58,7 +58,7 @@ Application and data: $install_dir
 Execution account: $account
 Service: $service
 
-System installation requests administrator approval through polkit. Required runtime packages may be installed. After installation, choose self-deploy or Nebula hosting in the browser. Manual install offers custom paths and service options."
+System installation requests administrator approval through polkit. Required runtime packages may be installed; if the distribution has no .NET 10 package, a private .NET 10 runtime is downloaded from Microsoft. After installation, choose self-deploy or Nebula hosting in the browser. Manual install offers custom paths and service options."
 if [[ "$dialog" == kdialog ]]; then
     if "$dialog" --yesnocancel "$text" --yes-label Install --no-label 'Manual install' --title 'Install Quasar'; then choice=0; else choice=$?; fi
 else
@@ -119,8 +119,11 @@ Installation log: $log"
 else
     code=$?
     if (( code == 126 )); then exit 0; fi # polkit cancellation.
+    # install.sh ends a failed run with a block that says why.
+    reason="$(awk '/^ERROR: QUASAR INSTALLATION FAILED/ { found = 1; text = ""; next } /^=+$/ { next } found { text = text $0 "\n" } END { printf "%s", text }' "$log")"
     message error "Installation did not complete (exit $code). No success was reported.
-
+${reason:+
+$reason}
 Read the installation log: $log
 
 Use Manual install for custom accounts, scope or migration."
