@@ -42,7 +42,7 @@ Files and folders in the data directory:
 | `Magnetars/<server>/` | One folder per server: `server.json`, `DedicatedServer/`, `Magnetar/`, `History/`, `analytics.jsonl` |
 | `ConfigProfiles/`, `WorldTemplates/` | Config profiles and world templates, see [Config profiles](ConfigProfiles.md) |
 | `Clusters/`, `Operations/` | Cluster definitions and durable cluster operations, see [Clusters](Clusters.md) |
-| `ManagedRuntime/Tools/` | Downloaded `SteamCMD`, `SteamCmdHome`, `SpaceEngineersDedicatedServer` and `Magnetar` |
+| `ManagedRuntime/Tools/` | Downloaded `SteamCMD`, `SteamCmdHome`, `SpaceEngineersDedicatedServer` and `Magnetar`, and on Linux the private .NET runtime `DotNetRuntime` if the installer downloaded it |
 | `ManagedRuntime/WebService/<version>/` | Web worker releases left from a Bootstrap install |
 | `Updates/` | Update status (`operation.json`), staged packages, see [Updates](Updates.md) |
 | `Logs/` | `quasar.log` and `discord.log` |
@@ -239,7 +239,7 @@ Short `QUASAR_*` variables for admins. Each wins over the matching `appsettings.
 | `QUASAR_GITHUB_TOKEN`, `GITHUB_TOKEN` | GitHub token for release checks, managed runtime downloads, registered plugin hubs and Magnetar starts. `QUASAR_GITHUB_TOKEN` wins over the token saved on [Updates](Updates.md#github-token-for-update-checks), `GITHUB_TOKEN` comes last. For a service install, set it for the updater service too. |
 | `QUASAR_URL`, `QUASAR_API_TOKEN` | Used by the `Quasar cluster` CLI |
 
-A service install reads its installation record at start and sets `QUASAR_INSTALL_DIR` (to the data directory), `QUASAR_MODE=service`, `QUASAR_OPEN_BROWSER_ON_START=false` and `QUASAR_LAUNCHER_TOKEN` (the updater's health token). The Linux unit also sets `QUASAR_INSTALL_DIR`, `QUASAR_HOST_STOP_UNIT` and `QUASAR_CONSOLE_LOGGING=true`, with stdout and stderr routed to the journal. The Docker image sets `QUASAR_INSTALL_DIR=/data`, `QUASAR_MODE=service`, `QUASAR_PRESERVE_SERVERS_ON_SHUTDOWN=false`, `QUASAR_UPDATES_ENABLED=false`, `QUASAR_CONSOLE_LOGGING=true`, `DOTNET_RUNNING_IN_CONTAINER=true` and `ASPNETCORE_URLS=http://+:8080`. Don't set `QUASAR_LAUNCHER_TOKEN`, `QUASAR_BOOTSTRAP_VERSION` or `QUASAR_HOST_STOP_UNIT` by hand, nor the variables Quasar sets for each server.
+A service install reads its installation record at start and sets `QUASAR_INSTALL_DIR` (to the data directory), `QUASAR_MODE=service`, `QUASAR_OPEN_BROWSER_ON_START=false` and `QUASAR_LAUNCHER_TOKEN` (the updater's health token). The Linux unit also sets `QUASAR_INSTALL_DIR`, `QUASAR_HOST_STOP_UNIT` and `QUASAR_CONSOLE_LOGGING=true`, with stdout and stderr routed to the journal. On Linux, when Quasar uses the [private .NET runtime](InstallLinux.md#private-net-10-runtime), it sets `DOTNET_ROOT` and puts that folder first on `PATH` for itself and everything it starts. The Docker image sets `QUASAR_INSTALL_DIR=/data`, `QUASAR_MODE=service`, `QUASAR_PRESERVE_SERVERS_ON_SHUTDOWN=false`, `QUASAR_UPDATES_ENABLED=false`, `QUASAR_CONSOLE_LOGGING=true`, `DOTNET_RUNNING_IN_CONTAINER=true` and `ASPNETCORE_URLS=http://+:8080`. Don't set `QUASAR_LAUNCHER_TOKEN`, `QUASAR_BOOTSTRAP_VERSION` or `QUASAR_HOST_STOP_UNIT` by hand, nor the variables Quasar sets for each server.
 
 ## Command line
 
