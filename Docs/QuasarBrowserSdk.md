@@ -381,6 +381,12 @@ have an unknown result, so callers must not blindly replay it. Responses are
 private no-store. Use the streaming API for large binary data rather than
 base64-encoding bytes into control JSON.
 
+The client renews its request-verification token when the last one is a minute
+old. Responses from the SDK endpoint group therefore also carry `no-cache`:
+ASP.NET Core sets `no-cache, no-store` when it issues a token and logs a warning
+if the response already has a `Cache-Control` without `no-cache`. An endpoint
+that issues tokens must include `no-cache` when it sets the header itself.
+
 For a Razor plugin that opens a modeless dialog and polls an operation across
 page navigation, see the
 [Quasar plugin template](https://github.com/CometWorks/quasar-plugin-template).
@@ -583,6 +589,8 @@ explicitly with `uniqueName` (a standalone server or cluster) or `profileId`.
 | `servers.start`, `servers.stop` | `CanControlServers` | undo restores the goal while it is unchanged; 120 s deadline |
 | `servers.restart`, `servers.save` | `CanControlServers` | nothing to reverse; 300 s deadline |
 | `logs.server.tail`, `logs.magnetar.tail` | `CanView` | read: `lines` (200, at most 2000) from the `tail` or `head`, an optional case-insensitive `filter`, at most `maxBytes` (16 KiB, at most 64 KiB) |
+| `logs.sources`, `logs.query` | `CanView` | read, denied to agents: the logs of all standalone servers and, with `ClusterQuery` and the cluster's scope, of clusters. A query filters by `owner`, `node`, `kind`, `file`, `level`, `text` and `until`, and continues from the `newer` or `older` cursor of the previous page. At most 500 entries per page, or 2,000 when it follows `newer` |
+| `logs.export` | `CanView` | download of a query as text, denied to agents: at most 50,000 entries or 16 MB |
 | `servers.definition.get` | `CanView` | read, without paths or executables |
 | `servers.definition.set` | `CanEditServers` | one allow-listed field per call; undo |
 | `servers.definition.save` | `CanEditServers` | whole definition, no rename, denied to agents; undo |

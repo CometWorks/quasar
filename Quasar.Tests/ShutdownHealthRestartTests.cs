@@ -1,4 +1,5 @@
 using Quasar.Models;
+using Quasar.Services;
 using Xunit;
 
 namespace Quasar.Tests;
@@ -16,7 +17,7 @@ public sealed class ShutdownHealthRestartTests
     [Fact]
     public Task AgentDisconnectDuringQuasarShutdownDoesNotTriggerHealthRestart() => WithRunningServer(async server =>
     {
-        server.Set("LastAgentTelemetryUtc", DateTimeOffset.UtcNow.AddMinutes(-5));
+        server.Set("LastAgentTelemetryAwake", AwakeClock.Now - TimeSpan.FromMinutes(5));
         server.Lifetime.StopApplication();
         await server.ReconcileAsync();
 
@@ -30,14 +31,14 @@ public sealed class ShutdownHealthRestartTests
     [Fact]
     public Task BriefAgentDisconnectIsAWarningUntilTheHeartbeatTimeout() => WithRunningServer(async server =>
     {
-        server.Set("LastAgentTelemetryUtc", DateTimeOffset.UtcNow.AddSeconds(-5));
+        server.Set("LastAgentTelemetryAwake", AwakeClock.Now - TimeSpan.FromSeconds(5));
         await server.ReconcileAsync();
         var waiting = server.Snapshot();
         Assert.Equal(DedicatedServerHealthState.Warning, waiting.HealthState);
         Assert.Contains("waiting for it to reconnect", waiting.HealthSummary);
         Assert.Null(waiting.LastRestart);
 
-        server.Set("LastAgentTelemetryUtc", DateTimeOffset.UtcNow.AddSeconds(-25));
+        server.Set("LastAgentTelemetryAwake", AwakeClock.Now - TimeSpan.FromSeconds(25));
         await server.ReconcileAsync();
         var gone = server.Snapshot();
         Assert.Equal(DedicatedServerHealthState.Unhealthy, gone.HealthState);
@@ -50,7 +51,7 @@ public sealed class ShutdownHealthRestartTests
         var times = (List<DateTimeOffset>)server.Get("HealthRestartTimesUtc")!;
         for (var i = 0; i < 3; i++)
             times.Add(DateTimeOffset.UtcNow.AddMinutes(-10 + i));
-        server.Set("LastAgentTelemetryUtc", DateTimeOffset.UtcNow.AddMinutes(-5));
+        server.Set("LastAgentTelemetryAwake", AwakeClock.Now - TimeSpan.FromMinutes(5));
 
         await server.ReconcileAsync();
 

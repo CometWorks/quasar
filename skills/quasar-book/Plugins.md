@@ -123,7 +123,7 @@ The **Plugin logs** section on the **Plugins** page shows structured log lines t
 - Quasar keeps the newest 10,000 entries per server in memory. They are gone after a Quasar restart.
 - While Quasar is unreachable, the agent buffers up to 10,000 lines and sends them after it reconnects.
 - The agent also writes these lines into the server's Magnetar log (`info_*.log` in the server's Magnetar folder, `info.current` points at the active file), with the time in the server machine's local time zone like the rest of that log.
-- Lines from Magnetar itself are not shown in this panel.
+- Lines from Magnetar itself are not shown in this panel. The [Logs page](Monitoring.md#logs) has them.
 
 Plugin logs and chat can contain player or server information, so think before sharing screenshots.
 

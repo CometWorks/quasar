@@ -68,7 +68,10 @@ blocked until those prerequisites are ready; on Linux this also prepares
 SteamCMD's `linux64` native runtime directory so Quasar can pass it through
 `LD_LIBRARY_PATH`. The Dedicated Server download is attempted up to three times
 before it is marked failed; the Dashboard then shows a retry button on the
-Dedicated Server row.
+Dedicated Server row. `quasar.log` gets the exit code and SteamCMD's output for each
+failed attempt. Runs of progress lines are reduced to their first and last line, and
+output over 16384 characters loses its middle, never its end, where SteamCMD prints
+the error. Every cut is marked with `[... <n> lines omitted ...]`.
 
 SteamCMD is needed only to download or update the Dedicated Server (and on Linux
 for its `linux64` runtime). When a valid Dedicated Server is already in place and
@@ -392,7 +395,9 @@ private staging, trying anonymous access first. If an item needs an account, sav
 Steam username and password with the **SteamCMD account** control on the config
 profile's Workshop panel. Quasar encrypts these values with its local Data Protection
 keyring and keeps the temporary SteamCMD login script private. Steam Guard may require
-an interactive SteamCMD login before the account can fetch protected items. The
+an interactive SteamCMD login before the account can fetch protected items. A failed
+download logs SteamCMD's output to `quasar.log` with the account name and password
+replaced by `***`. The
 profile update is prepared offline and applied during a full cluster downtime after
 a verified backup, unless the update skips it; a failed download never changes active nodes.
 For rollback, stop the cluster and select the pre-migration backup under Maintenance.
@@ -493,6 +498,13 @@ The server console dialog can view **Most recent** or a specific older DS /
 Magnetar log file. Auto-refresh and the Refresh button are active only for
 **Most recent**; selecting an older file keeps that snapshot fixed for review.
 
+The **Logs** page (`/logs`) merges the logs of all servers and clusters, with
+filters for source, severity and text, older entries and a download of the
+selection. It reads the same files, plus the Gateway, relay and node logs of
+clusters on the local Host. Nodes on other machines provide plugin logs only.
+It has no settings of its own; how far back it goes depends on the files that
+still exist. An export holds at most 50,000 entries or 16 MB of text.
+
 ## Steam game server login token (GSLT)
 
 A standalone server and a cluster can each have a Steam game server login token.
@@ -576,7 +588,9 @@ Each server has two agent-startup limits under **Edit server -> Runtime**:
 
 Log files last written before the startup/adoption watch began do not count as
 progress. Reaching either limit makes the server unhealthy and follows the
-existing agent-attach retry and automatic-recovery policy.
+existing agent-attach retry and automatic-recovery policy. Time the host spent
+asleep counts toward neither limit, nor toward the heartbeat timeout and the
+simulation frame window.
 
 Legacy server definitions that still contain the former default
 `AgentStartupGraceSeconds = 180` and do not contain the hard-limit field are
@@ -1399,12 +1413,13 @@ Viewing uses `CanView`; it does not grant the corresponding write policy:
 | Players | Search/filter known players and their status | `CanControlServers` |
 | Chat | Read recent chat and request refreshed snapshots | `CanControlServers` for sending chat/commands, saves, and restarts |
 | Entities | Query and inspect entities | `CanControlServers` for deletion |
+| Logs | Read and download server logs, and cluster logs within the cluster scope (`ClusterQuery`) | read-only |
 | Analytics | Read charts and profiler status | `CanControlServers` for changing profiler mode |
 | Discord | Read bot status and channel bindings; token and console logs hidden | `CanManageDiscord` |
 | Listings | Read publication settings and destinations | `CanManageSecurity` |
 
 Workshop credentials and raw plugin settings are never included in Viewer page
-markup. Chat and plugin logs can contain player or operational information;
+markup. Chat and logs can contain player or operational information;
 assign Viewer only to users allowed to read that information. Appearance, backups,
 updates, and security retain their existing editor/admin page restrictions.
 
@@ -2579,7 +2594,8 @@ types, with dark text on filled success buttons.
 
 The terminal icon opens the cluster console: recent Gateway events and node plugin
 logs, refreshed every five seconds. It preserves displayed entries during an outage
-and marks them stale; full server/launcher process logs remain on their Hosts. Console
+and marks them stale. Full process logs remain on their Hosts; the Logs page reads
+those of clusters on the local Host. Console
 access requires cluster query permission and the caller's cluster scope. Deployment
 configuration is available from the cluster details page. The card's **Cluster details**
 icon is a regular page link and supports opening in a new tab from the browser.

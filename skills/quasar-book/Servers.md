@@ -34,7 +34,7 @@ Each server has a stable **Server ID** (internally `UniqueName`). It is also the
 | `ManagedRuntime/Tools/SteamCMD/` | Managed SteamCMD. |
 | `ManagedRuntime/Tools/SteamCmdHome/` | Private `HOME` for SteamCMD on Linux. |
 | `ManagedRuntime/Tools/SpaceEngineersDedicatedServer/` | Managed DS install (shared by all servers). |
-| `ManagedRuntime/Tools/Magnetar/` | Managed Magnetar install (shared by all servers). |
+| `ManagedRuntime/Tools/Magnetar/` | Managed Magnetar install (shared by all servers). A downloaded update waits in `Magnetar.next/` beside it until no server runs, see [Magnetar updates](Updates.md#magnetar-updates). |
 
 The server editor's **Paths** section can override the DS app-data path, Magnetar app-data path, saves path and rendered DS config path. Blank means the managed default above. Relative values resolve from `<quasar-root>`. Absolute values stay where they are when the Quasar root moves. **Use managed defaults** clears the overrides in the editor only; it does not copy or delete files.
 
@@ -238,6 +238,8 @@ What makes a server `Unhealthy`:
 - A connected agent's heartbeat is older than the heartbeat timeout.
 - The simulation rate over the window is below the minimum. A save in progress resets the window instead of counting as a stall.
 
+These timeouts and the simulation window count only time the host is awake. When the PC wakes from sleep, a healthy server keeps running. A server that hung is still caught, after the normal timeout. Older versions counted the sleep and often restarted healthy servers right after the PC woke, with "Quasar.Agent heartbeat stale ..." or a "Simulation frame progress score ..." over a window of hours (DIS-0277). Uptime settings (**Warn after uptime**, **Maximum uptime**) still include time asleep.
+
 What happens then, with **Auto-restart when unhealthy** on and the goal On:
 
 - During `Starting`, Quasar kills the process, waits the retry delay and launches again ("Quasar.Agent attach timed out (1/3). Retrying in 5s."). After the last attempt the server becomes `Faulted`.
@@ -265,6 +267,8 @@ Server-console full log downloads use Quasar browser SDK v1. The
 URLs. Download selection remains restricted to the chosen server's log files;
 missing files report an error. Streams stop on cancellation, logout or expiry.
 
+
+To read the logs of several servers together, filter them or go back to a point in time, use the [Logs page](Monitoring.md#logs).
 
 The console is read-only. To talk to players, use the **Chat** page or the chat box in a server's expanded live data on the Dashboard (see [Monitoring](Monitoring.md)).
 

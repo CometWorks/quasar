@@ -22,7 +22,9 @@ public static class QuasarSdkEndpoints
         var sdk = app.MapGroup(Prefix).RequireAuthorization();
         sdk.AddEndpointFilter(async (context, next) =>
         {
-            context.HttpContext.Response.Headers.CacheControl = "private, no-store";
+            // /session issues antiforgery tokens, and ASP.NET Core logs a warning for each response whose
+            // Cache-Control lacks no-cache by then. Browsers renew their tokens every minute.
+            context.HttpContext.Response.Headers.CacheControl = "private, no-cache, no-store";
             try { return await next(context); }
             catch (UnauthorizedAccessException) { return Results.Problem(statusCode: 403, detail: "Security administration permission is required."); }
             catch (ArgumentException) { return Results.Problem(statusCode: 400, detail: "Invalid SDK settings or request."); }

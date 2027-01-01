@@ -1,16 +1,17 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO.Compression;
 using System.Reflection;
 using System.Net.Http.Headers;
 using System.Text.Json;
-using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Magnetar.Protocol.Runtime;
 using Quasar.Models;
 using SharpCompress.Archives;
+using SharpCompress.Common;
 using SharpCompress.Readers;
 
 namespace Quasar.Services;
@@ -25,6 +26,9 @@ public sealed class ManagedDedicatedServerRuntimeResolver
     // Apphost at the root of the pulsar-based Linux bundle (next to Libraries/).
     private const string LinuxMagnetarLauncherFileName = "MagnetarInterim.bin";
     private const string MagnetarReleaseMarkerFileName = ".quasar-magnetar-release.json";
+    // Folders beside the Magnetar install: the release that replaces it, and the one just replaced.
+    internal const string StagedMagnetarSuffix = ".next";
+    internal const string PreviousMagnetarSuffix = ".old";
     private const string DedicatedServerAppId = "298740";
     private const string DedicatedServerExecutableName = "SpaceEngineersDedicated";
     private const int DedicatedServerInstallMaxAttempts = 3;
@@ -97,8 +101,8 @@ public sealed class ManagedDedicatedServerRuntimeResolver
 
     /// <summary>
     /// Tells the resolver which managed servers, other than the named one, run from the shared
-    /// Dedicated Server install or are starting on it. SteamCMD never updates the install under
-    /// them (SE-2360). The supervisor registers this.
+    /// Dedicated Server and Magnetar installs or are starting on them. Neither install is updated
+    /// under them (SE-2360, DIS-0171). The supervisor registers this.
     /// </summary>
     public void UseInstallUsers(Func<string?, IReadOnlyList<string>> installUsers) => _installUsers = installUsers;
 
@@ -122,7 +126,11 @@ public sealed class ManagedDedicatedServerRuntimeResolver
         string launcherExecutablePath;
         if (LooksLikeDedicatedServerExecutable(configuredExecutablePath) || string.IsNullOrWhiteSpace(configuredExecutablePath))
         {
-            launcherExecutablePath = await EnsureManagedMagnetarInstallAsync(runtimeFlavor, progress: null, cancellationToken);
+            launcherExecutablePath = await EnsureManagedMagnetarInstallAsync(
+                runtimeFlavor,
+                progress: null,
+                cancellationToken,
+                definition.UniqueName);
         }
         else
         {
@@ -400,220 +408,79 @@ public sealed class ManagedDedicatedServerRuntimeResolver
             DedicatedServerVersion: GetDedicatedServerVersion(dedicatedServer64Path));
     }
 
-    private Task<string> EnsureManagedMagnetarInstallAsync(
+    /// <summary>
+    /// Keeps the shared Magnetar install on the latest release. A new release is prepared in a folder
+    /// beside the install, its marker written last, and takes the install's place by rename once no
+    /// server runs from it (DIS-0171). Until then, and when anything fails, the installed release stays
+    /// whole and in use.
+    /// </summary>
+    private async Task<string> EnsureManagedMagnetarInstallAsync(
         ManagedServerRuntime runtime,
         IProgress<ManagedRuntimeInstallProgress>? progress,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? launchingServer = null)
     {
-        // Windows ships both Magnetar builds side-by-side (exes + per-runtime Libraries
-        // subfolders); Linux ships a single Interim build as MagnetarInterim.bin at the
-        // archive root next to Libraries/ (older archives wrapped the apphost under Bin/).
-        // The two layouts need different install logic, but both paths compare the
-        // installed marker against latest first.
-        return OperatingSystem.IsWindows()
-            ? EnsureWindowsManagedMagnetarInstallAsync(runtime, progress, cancellationToken)
-            : EnsureLinuxManagedMagnetarInstallAsync(progress, cancellationToken);
-    }
+        // No trailing separator: the folders next to it are named after it.
+        var installDirectory = Path.TrimEndingDirectorySeparator(_options.MagnetarInstallDirectory);
+        var stagedDirectory = installDirectory + StagedMagnetarSuffix;
 
-    private async Task<string> EnsureLinuxManagedMagnetarInstallAsync(
-        IProgress<ManagedRuntimeInstallProgress>? progress,
-        CancellationToken cancellationToken)
-    {
-        var installDirectory = _options.MagnetarInstallDirectory;
+        void Report(ManagedRuntimeInstallPhase phase, string message, string path, string version = "") =>
+            progress?.Report(new ManagedRuntimeInstallProgress(
+                ManagedRuntimeInstallComponent.Magnetar, phase, message, Path: path, Version: version));
 
         await _magnetarInstallLock.WaitAsync(cancellationToken);
         try
         {
-            progress?.Report(new ManagedRuntimeInstallProgress(
-                ManagedRuntimeInstallComponent.Magnetar,
-                ManagedRuntimeInstallPhase.Checking,
-                "Checking Magnetar runtime install.",
-                Path: installDirectory));
+            Report(ManagedRuntimeInstallPhase.Checking, "Checking Magnetar runtime install.", installDirectory);
+            RecoverInterruptedMagnetarSwap(installDirectory);
 
-            // Resolve to the apphost binary itself: MagnetarInterim.bin at the install root
-            // for the current layout, or the Bin/ apphost of an older install that has not
-            // been migrated yet. Quasar runs the binary directly with its own directory as
-            // the working directory (Path.GetDirectoryName of the returned path), so no
-            // wrapper shell is involved and the tracked PID is the server's.
-            var binaryLauncherPath = FindInstalledLinuxMagnetarLauncherPath(installDirectory);
-            var archive = await ResolveMagnetarArchiveReferenceOrUseExistingAsync(
-                binaryLauncherPath ?? string.Empty,
-                cancellationToken);
-            if (!string.IsNullOrWhiteSpace(binaryLauncherPath) && IsCurrentMagnetarInstall(installDirectory, archive))
+            // The launcher's own folder is the server's working directory, so no wrapper script is
+            // involved and the tracked PID is the server's.
+            var launcherPath = FindInstalledMagnetarLauncherPath(installDirectory, runtime);
+            var archive = await ResolveMagnetarArchiveReferenceOrUseExistingAsync(launcherPath ?? string.Empty, cancellationToken);
+            if (launcherPath is not null && IsCurrentMagnetarInstall(installDirectory, archive))
             {
-                progress?.Report(new ManagedRuntimeInstallProgress(
-                    ManagedRuntimeInstallComponent.Magnetar,
-                    ManagedRuntimeInstallPhase.Ready,
-                    BuildMagnetarReadyMessage(archive),
-                    Path: binaryLauncherPath,
-                    Version: GetMagnetarVersion(archive)));
-                return binaryLauncherPath;
-            }
-
-            if (!string.IsNullOrWhiteSpace(binaryLauncherPath))
-            {
-                _logger.LogInformation(
-                    "Updating managed Magnetar runtime from {InstalledRelease} to {LatestRelease}.",
-                    DescribeInstalledMagnetarRelease(installDirectory),
-                    archive.DisplayName);
-            }
-
-            Directory.CreateDirectory(MagnetarPaths.GetQuasarManagedRuntimeCacheDirectory());
-            var extractRoot = Path.Combine(MagnetarPaths.GetQuasarManagedRuntimeCacheDirectory(), $"magnetar-{Guid.NewGuid():N}");
-            Directory.CreateDirectory(extractRoot);
-
-            try
-            {
-                await DownloadAndExtractMagnetarArchiveAsync(archive, extractRoot, progress, cancellationToken);
-
-                var source = FindMagnetarSource(extractRoot)
-                             ?? throw new InvalidOperationException(
-                                 "Downloaded Magnetar archive did not contain MagnetarInterim with a Libraries or Bin payload.");
-
-                if (!File.Exists(source.LauncherPath))
-                    throw new InvalidOperationException($"Magnetar launcher not found in extracted archive: {source.LauncherPath}");
-                if (!Directory.Exists(source.PayloadDirectory))
-                    throw new InvalidOperationException($"Magnetar payload directory not found in extracted archive: {source.PayloadDirectory}");
-
-                // Deleting the whole install root also removes any wrapper script or Bin/
-                // tree left behind by an older layout, so the migration needs no special case.
-                if (Directory.Exists(installDirectory))
-                    Directory.Delete(installDirectory, recursive: true);
-
-                progress?.Report(new ManagedRuntimeInstallProgress(
-                    ManagedRuntimeInstallComponent.Magnetar,
-                    ManagedRuntimeInstallPhase.Installing,
-                    $"Installing Magnetar runtime {archive.DisplayName}.",
-                    Path: installDirectory));
-                Directory.CreateDirectory(installDirectory);
-                var installPayloadDirectory = source.Layout == MagnetarSourceLayout.Root
-                    ? installDirectory
-                    : Path.Combine(installDirectory, "Bin");
-                CopyDirectory(source.PayloadDirectory, installPayloadDirectory);
-                binaryLauncherPath = FindInstalledLinuxMagnetarLauncherPath(installDirectory)
-                    ?? throw new InvalidOperationException(
-                        $"Magnetar apphost binary not found under {installDirectory} after install.");
-                EnsureLinuxMagnetarExecutableBits(installDirectory, binaryLauncherPath);
-                await WriteInstalledMagnetarReleaseAsync(installDirectory, archive, cancellationToken);
-
-                _logger.LogInformation("Installed managed Magnetar runtime {Release} into {Path}.", archive.DisplayName, installDirectory);
-                progress?.Report(new ManagedRuntimeInstallProgress(
-                    ManagedRuntimeInstallComponent.Magnetar,
-                    ManagedRuntimeInstallPhase.Ready,
-                    BuildMagnetarReadyMessage(archive),
-                    Path: binaryLauncherPath,
-                    Version: GetMagnetarVersion(archive)));
-                return binaryLauncherPath;
-            }
-            catch (Exception exception) when (!cancellationToken.IsCancellationRequested &&
-                                             !string.IsNullOrWhiteSpace(binaryLauncherPath) &&
-                                             File.Exists(binaryLauncherPath))
-            {
-                _logger.LogWarning(
-                    exception,
-                    "Failed updating managed Magnetar runtime to {Release}. Continuing with existing runtime at {Path}.",
-                    archive.DisplayName,
-                    binaryLauncherPath);
-                progress?.Report(new ManagedRuntimeInstallProgress(
-                    ManagedRuntimeInstallComponent.Magnetar,
-                    ManagedRuntimeInstallPhase.Ready,
-                    "Using existing Magnetar runtime after update failure.",
-                    Path: binaryLauncherPath,
-                    Version: DescribeInstalledMagnetarRelease(installDirectory)));
-                return binaryLauncherPath;
-            }
-            finally
-            {
-                TryDeleteDirectory(extractRoot);
-            }
-        }
-        finally
-        {
-            _magnetarInstallLock.Release();
-        }
-    }
-
-    private async Task<string> EnsureWindowsManagedMagnetarInstallAsync(
-        ManagedServerRuntime runtime,
-        IProgress<ManagedRuntimeInstallProgress>? progress,
-        CancellationToken cancellationToken)
-    {
-        var installDirectory = _options.MagnetarInstallDirectory;
-        var launcherFileName = GetWindowsMagnetarLauncherFileName(runtime);
-
-        await _magnetarInstallLock.WaitAsync(cancellationToken);
-        try
-        {
-            progress?.Report(new ManagedRuntimeInstallProgress(
-                ManagedRuntimeInstallComponent.Magnetar,
-                ManagedRuntimeInstallPhase.Checking,
-                "Checking Magnetar runtime install.",
-                Path: installDirectory));
-
-            // Both builds (Interim + Legacy) install together into a single folder. Resolve
-            // to the requested exe; its containing folder is the working directory (where
-            // the Libraries payload lives).
-            var launcherPath = Path.Combine(installDirectory, launcherFileName);
-            var archive = await ResolveMagnetarArchiveReferenceOrUseExistingAsync(
-                File.Exists(launcherPath) ? launcherPath : string.Empty,
-                cancellationToken);
-            if (File.Exists(launcherPath) && IsCurrentMagnetarInstall(installDirectory, archive))
-            {
-                progress?.Report(new ManagedRuntimeInstallProgress(
-                    ManagedRuntimeInstallComponent.Magnetar,
-                    ManagedRuntimeInstallPhase.Ready,
-                    BuildMagnetarReadyMessage(archive),
-                    Path: launcherPath,
-                    Version: GetMagnetarVersion(archive)));
+                TryDeleteDirectory(stagedDirectory);
+                Report(ManagedRuntimeInstallPhase.Ready, BuildMagnetarReadyMessage(archive), launcherPath, GetMagnetarVersion(archive));
                 return launcherPath;
             }
 
-            if (File.Exists(launcherPath))
-            {
-                _logger.LogInformation(
-                    "Updating managed Magnetar runtime from {InstalledRelease} to {LatestRelease}.",
-                    DescribeInstalledMagnetarRelease(installDirectory),
-                    archive.DisplayName);
-            }
-
-            Directory.CreateDirectory(MagnetarPaths.GetQuasarManagedRuntimeCacheDirectory());
-            var extractRoot = Path.Combine(MagnetarPaths.GetQuasarManagedRuntimeCacheDirectory(), $"magnetar-{Guid.NewGuid():N}");
-            Directory.CreateDirectory(extractRoot);
-
             try
             {
-                await DownloadAndExtractMagnetarArchiveAsync(archive, extractRoot, progress, cancellationToken);
+                if (!IsCurrentMagnetarInstall(stagedDirectory, archive))
+                {
+                    if (launcherPath is not null)
+                    {
+                        _logger.LogInformation(
+                            "Updating managed Magnetar runtime from {InstalledRelease} to {LatestRelease}.",
+                            DescribeInstalledMagnetarRelease(installDirectory),
+                            archive.DisplayName);
+                    }
 
-                var source = FindWindowsMagnetarSource(extractRoot)
-                             ?? throw new InvalidOperationException(
-                                 "Downloaded Magnetar archive did not contain MagnetarInterim.exe with a Libraries payload.");
+                    await StageMagnetarAsync(archive, stagedDirectory, progress, cancellationToken);
+                }
 
-                if (Directory.Exists(installDirectory))
-                    Directory.Delete(installDirectory, recursive: true);
+                // Checked under the install lock: a start that comes later waits here for the swap,
+                // and one that got past here first is counted as a user (StartInProgress).
+                var users = launcherPath is null ? [] : GetMagnetarInstallUsers(installDirectory, launchingServer);
+                if (users.Count > 0)
+                {
+                    var postponed = $"Magnetar {archive.DisplayName} is downloaded, but {string.Join(", ", users)} "
+                        + $"{(users.Count == 1 ? "runs" : "run")} from the installed {DescribeInstalledMagnetarRelease(installDirectory)}. "
+                        + "It is installed at the next server start with no other server running, or check again once they are stopped.";
+                    _logger.LogInformation("{Message}", postponed);
+                    Report(ManagedRuntimeInstallPhase.Ready, postponed, launcherPath!, DescribeInstalledMagnetarRelease(installDirectory));
+                    return launcherPath!;
+                }
 
-                progress?.Report(new ManagedRuntimeInstallProgress(
-                    ManagedRuntimeInstallComponent.Magnetar,
-                    ManagedRuntimeInstallPhase.Installing,
-                    $"Installing Magnetar runtime {archive.DisplayName}.",
-                    Path: installDirectory));
-                Directory.CreateDirectory(installDirectory);
-                CopyDirectory(source, installDirectory);
-
-                launcherPath = Path.Combine(installDirectory, launcherFileName);
-                if (!File.Exists(launcherPath))
-                    throw new InvalidOperationException(
-                        $"Magnetar launcher {launcherFileName} not found under {installDirectory} after install.");
-
-                await WriteInstalledMagnetarReleaseAsync(installDirectory, archive, cancellationToken);
+                Report(ManagedRuntimeInstallPhase.Installing, $"Installing Magnetar runtime {archive.DisplayName}.", installDirectory);
+                await ActivateStagedMagnetarAsync(stagedDirectory, installDirectory, cancellationToken);
+                var installedPath = FindInstalledMagnetarLauncherPath(installDirectory, runtime)
+                    ?? throw new InvalidOperationException($"Magnetar launcher not found under {installDirectory} after install.");
 
                 _logger.LogInformation("Installed managed Magnetar runtime {Release} into {Path}.", archive.DisplayName, installDirectory);
-                progress?.Report(new ManagedRuntimeInstallProgress(
-                    ManagedRuntimeInstallComponent.Magnetar,
-                    ManagedRuntimeInstallPhase.Ready,
-                    BuildMagnetarReadyMessage(archive),
-                    Path: launcherPath,
-                    Version: GetMagnetarVersion(archive)));
-                return launcherPath;
+                Report(ManagedRuntimeInstallPhase.Ready, BuildMagnetarReadyMessage(archive), installedPath, GetMagnetarVersion(archive));
+                return installedPath;
             }
             catch (Exception exception) when (!cancellationToken.IsCancellationRequested && File.Exists(launcherPath))
             {
@@ -622,23 +489,175 @@ public sealed class ManagedDedicatedServerRuntimeResolver
                     "Failed updating managed Magnetar runtime to {Release}. Continuing with existing runtime at {Path}.",
                     archive.DisplayName,
                     launcherPath);
-                progress?.Report(new ManagedRuntimeInstallProgress(
-                    ManagedRuntimeInstallComponent.Magnetar,
+                Report(
                     ManagedRuntimeInstallPhase.Ready,
                     "Using existing Magnetar runtime after update failure.",
-                    Path: launcherPath,
-                    Version: DescribeInstalledMagnetarRelease(installDirectory)));
+                    launcherPath,
+                    DescribeInstalledMagnetarRelease(installDirectory));
                 return launcherPath;
-            }
-            finally
-            {
-                TryDeleteDirectory(extractRoot);
             }
         }
         finally
         {
             _magnetarInstallLock.Release();
         }
+    }
+
+    // Windows ships both Magnetar builds side by side (exes + per-runtime Libraries subfolders);
+    // Linux ships a single Interim build.
+    private static string? FindInstalledMagnetarLauncherPath(string installDirectory, ManagedServerRuntime runtime)
+    {
+        if (!OperatingSystem.IsWindows())
+            return FindInstalledLinuxMagnetarLauncherPath(installDirectory);
+
+        var launcherPath = Path.Combine(installDirectory, GetWindowsMagnetarLauncherFileName(runtime));
+        return File.Exists(launcherPath) ? launcherPath : null;
+    }
+
+    /// <summary>Downloads a release into <paramref name="stagedDirectory"/>. Only a complete one has a release marker.</summary>
+    private async Task StageMagnetarAsync(
+        MagnetarArchiveReference archive,
+        string stagedDirectory,
+        IProgress<ManagedRuntimeInstallProgress>? progress,
+        CancellationToken cancellationToken)
+    {
+        var extractRoot = Path.Combine(MagnetarPaths.GetQuasarManagedRuntimeCacheDirectory(), $"magnetar-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(extractRoot);
+        try
+        {
+            await DownloadAndExtractMagnetarArchiveAsync(archive, extractRoot, progress, cancellationToken);
+
+            if (Directory.Exists(stagedDirectory))
+                Directory.Delete(stagedDirectory, recursive: true);
+
+            if (OperatingSystem.IsWindows())
+            {
+                var source = FindWindowsMagnetarSource(extractRoot)
+                             ?? throw new InvalidOperationException(
+                                 "Downloaded Magnetar archive did not contain MagnetarInterim.exe with a Libraries payload.");
+                CopyDirectory(source, stagedDirectory);
+            }
+            else
+            {
+                var source = FindMagnetarSource(extractRoot)
+                             ?? throw new InvalidOperationException(
+                                 "Downloaded Magnetar archive did not contain MagnetarInterim with a Libraries or Bin payload.");
+                CopyDirectory(
+                    source.PayloadDirectory,
+                    source.Layout == MagnetarSourceLayout.Root ? stagedDirectory : Path.Combine(stagedDirectory, "Bin"));
+                var launcherPath = FindInstalledLinuxMagnetarLauncherPath(stagedDirectory)
+                    ?? throw new InvalidOperationException("Magnetar apphost binary not found in the downloaded archive.");
+                EnsureLinuxMagnetarExecutableBits(stagedDirectory, launcherPath);
+            }
+
+            await WriteInstalledMagnetarReleaseAsync(stagedDirectory, archive, cancellationToken);
+        }
+        finally
+        {
+            TryDeleteDirectory(extractRoot);
+        }
+    }
+
+    /// <summary>
+    /// Swaps the staged release in by rename. Windows refuses to rename a folder a process runs from,
+    /// so an unknown user of the install fails the swap with every installed file still in place.
+    /// </summary>
+    private static async Task ActivateStagedMagnetarAsync(
+        string stagedDirectory,
+        string installDirectory,
+        CancellationToken cancellationToken)
+    {
+        var previousDirectory = installDirectory + PreviousMagnetarSuffix;
+        if (Directory.Exists(previousDirectory))
+            Directory.Delete(previousDirectory, recursive: true);
+
+        var hadInstall = Directory.Exists(installDirectory);
+        if (hadInstall)
+            Directory.Move(installDirectory, previousDirectory);
+
+        try
+        {
+            // A virus scanner may still hold files of the folder that was just written.
+            for (var attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    Directory.Move(stagedDirectory, installDirectory);
+                    break;
+                }
+                catch (Exception exception) when (attempt < 5 && exception is IOException or UnauthorizedAccessException)
+                {
+                    await Task.Delay(TimeSpan.FromMilliseconds(200 * attempt), cancellationToken);
+                }
+            }
+        }
+        catch when (hadInstall)
+        {
+            Directory.Move(previousDirectory, installDirectory);
+            throw;
+        }
+
+        TryDeleteDirectory(previousDirectory);
+    }
+
+    // Quasar stopped between the two renames: finish the swap, or undo it.
+    private void RecoverInterruptedMagnetarSwap(string installDirectory)
+    {
+        if (Directory.Exists(installDirectory))
+            return;
+
+        var stagedDirectory = installDirectory + StagedMagnetarSuffix;
+        var previousDirectory = installDirectory + PreviousMagnetarSuffix;
+        var source = ReadInstalledMagnetarRelease(stagedDirectory) is not null ? stagedDirectory : previousDirectory;
+        if (!Directory.Exists(source))
+            return;
+
+        _logger.LogWarning("Finishing an interrupted Magnetar update: {Source} becomes {Path}.", source, installDirectory);
+        Directory.Move(source, installDirectory);
+    }
+
+    /// <summary>
+    /// Who runs from the shared Magnetar install: this Quasar's other servers, or else any process
+    /// started from the folder. The latter covers servers Quasar has not adopted yet after a restart
+    /// and those of another Quasar that shares the folder.
+    /// </summary>
+    private IReadOnlyList<string> GetMagnetarInstallUsers(string installDirectory, string? launchingServer)
+    {
+        var servers = _installUsers?.Invoke(launchingServer) ?? [];
+        return servers.Count > 0 ? servers : FindProcessesRunningFrom(installDirectory);
+    }
+
+    internal static IReadOnlyList<string> FindProcessesRunningFrom(string directory)
+    {
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
+        string[] prefixes =
+        [
+            root + Path.DirectorySeparatorChar,
+            (new DirectoryInfo(root).ResolveLinkTarget(returnFinalTarget: true)?.FullName ?? root) + Path.DirectorySeparatorChar,
+        ];
+        var found = new List<string>();
+        foreach (var process in Process.GetProcesses())
+        {
+            using (process)
+            {
+                try
+                {
+                    var path = OperatingSystem.IsLinux()
+                        ? new FileInfo($"/proc/{process.Id}/exe").LinkTarget
+                        : process.MainModule?.FileName;
+                    if (path is not null && prefixes.Any(prefix => path.StartsWith(prefix, comparison)))
+                        found.Add($"{process.ProcessName} (PID {process.Id})");
+                }
+                catch (Exception exception) when (exception is Win32Exception or InvalidOperationException
+                    or IOException or UnauthorizedAccessException or NotSupportedException)
+                {
+                    // It exited, or belongs to another account and can't be inspected.
+                }
+            }
+        }
+
+        return found;
     }
 
     private async Task DownloadAndExtractMagnetarArchiveAsync(
@@ -1340,8 +1359,8 @@ public sealed class ManagedDedicatedServerRuntimeResolver
                         attempt,
                         DedicatedServerInstallMaxAttempts,
                         result.ExitCode,
-                        TrimForLog(result.Stdout),
-                        TrimForLog(result.Stderr),
+                        result.Stdout,
+                        result.Stderr,
                         DescribeMissingSteamCmdLibraries(result.ExitCode));
                     failure = $"SteamCMD failed updating the Dedicated Server (exit code {result.ExitCode}, {DedicatedServerInstallMaxAttempts} attempts)."
                         + DescribeMissingSteamCmdLibraries(result.ExitCode);
@@ -1354,10 +1373,12 @@ public sealed class ManagedDedicatedServerRuntimeResolver
                 if (!IsValidDedicatedServer64Directory(dedicatedServer64Path))
                 {
                     _logger.LogWarning(
-                        "steamcmd completed but DedicatedServer64 not found under {Path} on attempt {Attempt}/{MaxAttempts}.",
+                        "steamcmd completed but DedicatedServer64 not found under {Path} on attempt {Attempt}/{MaxAttempts}. Stdout={Stdout}. Stderr={Stderr}",
                         _options.DedicatedServerInstallDirectory,
                         attempt,
-                        DedicatedServerInstallMaxAttempts);
+                        DedicatedServerInstallMaxAttempts,
+                        result.Stdout,
+                        result.Stderr);
                     failure = $"SteamCMD finished, but there is no Dedicated Server under {_options.DedicatedServerInstallDirectory}.";
                     if (attempt < DedicatedServerInstallMaxAttempts)
                         continue;
@@ -1560,8 +1581,17 @@ public sealed class ManagedDedicatedServerRuntimeResolver
 
         if (result.ExitCode != 0)
         {
+            _logger.LogWarning(
+                "steamcmd failed while {Action}. ExitCode={ExitCode}. Stdout={Stdout}. Stderr={Stderr}",
+                action,
+                result.ExitCode,
+                result.Stdout,
+                result.Stderr);
+            // The message is shown on the SteamCMD row, so it gets a shorter form.
+            var stdout = SteamCmdOutput.Condense(result.Stdout, SteamCmdOutput.MessageLength);
+            var stderr = SteamCmdOutput.Condense(result.Stderr, SteamCmdOutput.MessageLength);
             throw new InvalidOperationException(
-                $"steamcmd failed while {action}. ExitCode={result.ExitCode}. Stdout={TrimForLog(result.Stdout)}. Stderr={TrimForLog(result.Stderr)}"
+                $"steamcmd failed while {action}. ExitCode={result.ExitCode}. Stdout={stdout}. Stderr={stderr}"
                     + DescribeMissingSteamCmdLibraries(result.ExitCode));
         }
     }
@@ -1606,19 +1636,18 @@ public sealed class ManagedDedicatedServerRuntimeResolver
 
         var stdout = await stdoutTask;
         var stderr = await stderrTask;
-        return new SteamCmdProcessResult(process.ExitCode, stdout, stderr);
+        return new SteamCmdProcessResult(process.ExitCode, stdout, SteamCmdOutput.Condense(stderr));
     }
 
     private static async Task<string> ReadSteamCmdOutputAsync(StreamReader reader, Action<string>? outputLine)
     {
-        var output = new StringBuilder();
+        var output = new SteamCmdOutput();
         while (await reader.ReadLineAsync() is { } line)
         {
             outputLine?.Invoke(line);
-            output.AppendLine(line);
-            if (output.Length > 65536) output.Remove(0, output.Length - 65536);
+            output.Add(line);
         }
-        return output.ToString();
+        return output.Complete();
     }
 
     internal static ManagedRuntimeInstallProgress? ParseDedicatedServerInstallProgress(string line, string path)
@@ -1908,7 +1937,7 @@ public sealed class ManagedDedicatedServerRuntimeResolver
         reportProgress(100);
     }
 
-    private static void ExtractArchive(string archivePath, string destinationRoot)
+    internal static void ExtractArchive(string archivePath, string destinationRoot)
     {
         var kind = DetectArchiveKind(archivePath);
         switch (kind)
@@ -1930,10 +1959,18 @@ public sealed class ManagedDedicatedServerRuntimeResolver
     private static void ExtractSharpCompressArchive(string archivePath, string destinationRoot)
     {
         using var archive = ArchiveFactory.OpenArchive(archivePath, new ReaderOptions());
-        foreach (var entry in archive.Entries)
+        if (archive.IsSolid || archive.Type == ArchiveType.SevenZip)
         {
-            ExtractSharpCompressEntry(entry, destinationRoot);
+            // Opening a single entry of a solid archive decompresses everything before it again, which
+            // took a minute for the Magnetar archive (DIS-0292). The reader goes through it once.
+            using var reader = archive.ExtractAllEntries();
+            while (reader.MoveToNextEntry())
+                ExtractSharpCompressEntry(reader.Entry, reader.OpenEntryStream, destinationRoot);
+            return;
         }
+
+        foreach (var entry in archive.Entries)
+            ExtractSharpCompressEntry(entry, entry.OpenEntryStream, destinationRoot);
     }
 
     private static void ExtractZipArchive(string archivePath, string destinationRoot)
@@ -1946,7 +1983,7 @@ public sealed class ManagedDedicatedServerRuntimeResolver
         }
     }
 
-    private static void ExtractSharpCompressEntry(IArchiveEntry entry, string destinationRoot)
+    private static void ExtractSharpCompressEntry(IEntry entry, Func<Stream> openEntryStream, string destinationRoot)
     {
         if (string.IsNullOrWhiteSpace(entry.Key))
             return;
@@ -1959,7 +1996,7 @@ public sealed class ManagedDedicatedServerRuntimeResolver
         }
 
         Directory.CreateDirectory(Path.GetDirectoryName(destinationPath)!);
-        using var entryStream = entry.OpenEntryStream();
+        using var entryStream = openEntryStream();
         using var destinationStream = File.Create(destinationPath);
         entryStream.CopyTo(destinationStream);
     }
@@ -2307,17 +2344,6 @@ public sealed class ManagedDedicatedServerRuntimeResolver
 
     private static string QuoteArgument(string value) => $"\"{value.Replace("\"", "\\\"", StringComparison.Ordinal)}\"";
 
-    private static string TrimForLog(string value)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-            return string.Empty;
-
-        const int maxLength = 1200;
-        return value.Length <= maxLength
-            ? value
-            : value[..maxLength] + "...";
-    }
-
     private sealed class GitHubRelease
     {
         [JsonPropertyName("tag_name")]
@@ -2338,6 +2364,7 @@ public sealed class ManagedDedicatedServerRuntimeResolver
         public string BrowserDownloadUrl { get; set; } = string.Empty;
     }
 
+    /// <summary>Stdout and Stderr are collapsed and bounded for the log, see <see cref="SteamCmdOutput"/>.</summary>
     private sealed record SteamCmdProcessResult(int ExitCode, string Stdout, string Stderr);
 }
 

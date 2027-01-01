@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Reflection;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Quasar.Services;
 using Xunit;
@@ -334,10 +335,68 @@ public sealed class ManagedRuntimeSteamCmdFailureTests : IDisposable
         Assert.Contains("postponed while Alpha, Beta run from this install", server.Message);
     }
 
+    // DIS-0262: the log kept the first 1200 characters, all progress lines, and lost the error at the end.
+    [Theory]
+    [InlineData(7)]
+    [InlineData(0)] // SteamCMD can also end without an error code and without an install.
+    public async Task FailedInstallLogsTheErrorAfterTheProgressLines(int exitCode)
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        var log = new List<string>();
+        var resolver = CreateResolver(
+            "#!/bin/sh\ni=0\nwhile [ $i -lt 2000 ]; do i=$((i+1)); echo \" Update state (0x61) downloading, progress: 18.$i ($i / 8722022773)\"; done\n"
+            + $"echo \"Error! App '298740' state is 0x602 after update job.\"\nexit {exitCode}\n",
+            withDedicatedServer: false, log: log);
+
+        await resolver.EnsureManagedRuntimeReadyAsync();
+
+        var attempts = log.Where(line => line.Contains("Update state")).ToList();
+        Assert.Equal(3, attempts.Count);
+        Assert.All(attempts, line =>
+        {
+            Assert.Contains("Error! App '298740' state is 0x602 after update job.", line);
+            Assert.Contains("(1 / 8722022773)", line);
+            Assert.Contains("[... 1998 progress lines omitted ...]", line);
+            Assert.Contains("(2000 / 8722022773)", line);
+            Assert.True(line.Length < 1000, line);
+        });
+    }
+
+    [Fact]
+    public async Task FailedRuntimePreparationLogsAllOfTheOutputAndShortensTheMessage()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        var log = new List<string>();
+        var resolver = CreateResolver(
+            "#!/bin/sh\ni=0\nwhile [ $i -lt 100 ]; do i=$((i+1)); echo \"Loading Steam API step $i...\"; done\necho 'FATAL: the reason'\nexit 1\n",
+            withDedicatedServer: true, log: log);
+
+        var readiness = await resolver.EnsureManagedRuntimeReadyAsync();
+
+        Assert.Contains("FATAL: the reason", readiness.SteamCmdFailure);
+        Assert.Contains("lines omitted ...]", readiness.SteamCmdFailure);
+        Assert.Contains(log, line => line.Contains("Loading Steam API step 50...") && line.Contains("FATAL: the reason"));
+    }
+
+    private sealed class ListLogger(List<string> lines) : ILogger<ManagedDedicatedServerRuntimeResolver>
+    {
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter) => lines.Add(formatter(state, exception));
+    }
+
     private ManagedDedicatedServerRuntimeResolver CreateResolver(
         string steamCmdScript,
         bool withDedicatedServer,
-        DedicatedServerLaunchUpdateMode launchUpdateMode = DedicatedServerLaunchUpdateMode.Update
+        DedicatedServerLaunchUpdateMode launchUpdateMode = DedicatedServerLaunchUpdateMode.Update,
+        List<string>? log = null
     )
     {
         var steamCmdDirectory = Path.Combine(_root, "SteamCMD");
@@ -377,7 +436,7 @@ public sealed class ManagedRuntimeSteamCmdFailureTests : IDisposable
         };
 
         return new ManagedDedicatedServerRuntimeResolver(
-            NullLogger<ManagedDedicatedServerRuntimeResolver>.Instance,
+            log is null ? NullLogger<ManagedDedicatedServerRuntimeResolver>.Instance : new ListLogger(log),
             new OfflineHttpClientFactory(),
             options,
             _credentials,

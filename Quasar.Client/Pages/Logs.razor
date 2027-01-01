@@ -1,0 +1,4 @@
+@page "/logs"
+@attribute [Authorize(Policy = QuasarPolicyNames.CanView)]
+
+<Quasar.Client.Components.LogsView />

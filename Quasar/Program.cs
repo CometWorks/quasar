@@ -48,6 +48,7 @@ public class Program
         try { Directory.CreateDirectory(Path.GetTempPath()); }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
         if (QuasarApplicationEntry.TryRunCommand(args, out var exitCode)) { Environment.ExitCode = exitCode; return; }
+        PrivateDotNetRuntime.Apply();
         if (args.Any(arg => arg is "--foreground" or "--console"))
         {
             Environment.SetEnvironmentVariable("QUASAR_MODE", "Console");

@@ -81,6 +81,14 @@ A fatal startup error is logged as "Quasar terminated unexpectedly." and printed
 
 Since 1.5 Quasar runs as the service itself, next to a separate updater service, with no launcher in between. When an update or restart goes wrong, read both: `quasar.log` for Quasar and the updater's journal or event log for the replacement. Legacy Bootstrap output matters only for an installation not migrated yet.
 
+### Repeated antiforgery Cache-Control warning
+
+Quasar 1.8.32 and older write this line to `quasar.log` about once a minute for each open dashboard:
+
+`Microsoft.AspNetCore.Antiforgery.DefaultAntiforgery: The 'Cache-Control' and 'Pragma' headers have been overridden and set to 'no-cache, no-store' and 'no-cache' respectively to prevent caching of this response. Any response that uses antiforgery should not be cached.`
+
+It is harmless. The browser renews its request token every minute, and ASP.NET Core reports that it tightened the cache header Quasar had set. The response is not cached either way. Update Quasar to stop the line. Don't raise the log level to hide it, because that hides real warnings too.
+
 ### Startup warnings about system limits
 
 At every start Quasar checks limits that make it or its servers fail in ways that are hard to trace back, and writes one warning per limit into `quasar.log`. Each warning names the value, the expected minimum, what fails when it runs out and how to raise it.
@@ -98,6 +106,8 @@ The checks only warn; a small setup may work with less. A limit Quasar can't rea
 ### Server logs in the UI
 
 **Console** on a server card opens the log viewer with **Server log** and **Magnetar info log** tabs, a **Log file** selector, **Errors** (finds error lines with context), **Refresh** and a download button. It is read-only. Details are in [Servers](Servers.md#the-server-console). Quasar keeps the newest 5 `SpaceEngineersDedicated*.log` files per server by default (**Space Engineers DS logs to keep**, 1 to 1000) and deletes older ones at each start and stop. It does not delete Magnetar `info*.log` files.
+
+**Logs** in the navigation shows the logs of all servers and clusters in one list, with filters, older entries and a download. See [Monitoring](Monitoring.md#logs).
 
 For a crashed or faulted server, the Dashboard card shows the latest error line from these logs. Click it to jump there. See [Monitoring](Monitoring.md#latest-error-line).
 
@@ -136,7 +146,7 @@ If Quasar itself stays down, a server that had connected keeps running and its a
 - **Crashes, restarts, and ends Faulted with "Process exited with code N. Restart attempt limit (3) reached."**: the server crashes within a minute of each start. Read the DS log and the Magnetar info log of the last run. Quasar does not retry a Faulted server; click **Start** after fixing the cause, or **Clear error status**.
 - **"Start failed: process exited with code N before the world was ready"**: the DS gave up loading the world and exited on its own. Quasar treats it like a crash: it restarts within the restart budget, then ends **Faulted** with "... Restart attempt limit (3) reached.", or **Crashed** when **Restart on crash** is off. The card shows the error line from the DS log, usually right above "Session can not start" in it. "Unable to download mods" means a Workshop mod of the world couldn't be downloaded; without Steam (DirectTransport, for example) turn on **Disable implicit Magnetar mod load** so Magnetar doesn't add its MagnetarMod companion to the world. Fix the cause, then click **Start**.
 - **High process priority shows a warning and does nothing on Linux**: install or reinstall `/usr/local/bin/quasar-renice`. See [Servers](Servers.md#process-priority-and-cpu-affinity).
-- **Restarts with cause "Health policy"**: health went Unhealthy (stale heartbeat, low simulation frame rate, agent disconnected). The health summary on the card says which. See [Servers](Servers.md#health-checks-and-the-watchdog).
+- **Restarts with cause "Health policy"**: health went Unhealthy (stale heartbeat, low simulation frame rate, agent disconnected). The health summary on the card says which. If it happens right after the PC wakes from sleep, update Quasar: older versions counted the time asleep as silence (DIS-0277). See [Servers](Servers.md#health-checks-and-the-watchdog).
 - **Restarts every 8 hours**: **Maximum uptime** defaults to `08:00`. See [Servers](Servers.md#crash-detection-and-automatic-restart).
 - **Server stops by itself and stays stopped**: someone used `!stop` or `!quit` in game, or a Discord `stop`. Both set the goal Off.
 
@@ -179,7 +189,8 @@ Update Quasar and restart the affected game server so it loads the new agent DLL
 The managed DS comes from SteamCMD (`+login anonymous +app_update 298740`, up to 3 attempts at first install).
 
 - "SteamCMD is not installed and could not be downloaded.": Quasar could not fetch SteamCMD from Valve. Check internet access from the machine.
-- "Space Engineers Dedicated Server is not installed and could not be downloaded.": SteamCMD failed 3 times. Check free disk space and network, then **Retry** on the Dashboard.
+- "Space Engineers Dedicated Server is not installed and could not be downloaded.": SteamCMD failed 3 times. `quasar.log` has the reason, see below. Check free disk space and network, then **Retry** on the Dashboard.
+- To see why SteamCMD failed, find `steamcmd failed installing/updating managed DS` in `quasar.log`. There is one entry per attempt, with the exit code and SteamCMD's output. SteamCMD prints its error last, so read the end of `Stdout=`. Quasar reduces the repeated download progress lines to the first and last one, and removes lines from the middle when the output is still longer than about 16,000 characters. Each cut shows as `[... <n> progress lines omitted ...]` or `[... <n> lines omitted ...]`. Quasar 1.8.32 and older logged only the first 1200 characters, usually without the error.
 - On Linux a message ending in "SteamCMD is a 32-bit program and this host can't run it. Install its 32-bit libraries, on Debian and Ubuntu: sudo apt install lib32gcc-s1": SteamCMD exited with code 127, or the 32-bit loader `/lib/ld-linux.so.2` is missing. Install the package, then **Retry**. See [Install on Linux](InstallLinux.md#prerequisites).
 - Only the SteamCMD row failed and the panel says "Magnetar and Dedicated Server ready. SteamCMD failed, so Quasar can't download or update the Dedicated Server.": a valid DS is already in place, for example through `QUASAR_DS_INSTALL_DIR`. Servers still start, but Quasar can't update the DS until SteamCMD works. Fix SteamCMD and click **Retry** on its row, or set **Dedicated Server update on launch** to **Skip**.
 - "DedicatedServer64 path not found. Set QUASAR_DS64_PATH, ...": the DS install is missing and no override is set.
@@ -196,10 +207,12 @@ See [Servers](Servers.md#steam-workshop-mods).
 
 ## .NET 10 missing
 
-On Linux, `install.sh` checks for the .NET 10 runtime and the ASP.NET Core runtime and offers to install them with the system package manager:
+On Linux, `install.sh` checks for the .NET 10 runtime and the ASP.NET Core runtime and offers to install them with the system package manager. A failed install ends with a block that starts with `ERROR: QUASAR INSTALLATION FAILED` and lists everything that is missing and how to get it:
 
-- `.NET 10 ASP.NET Core runtime is required before installing Quasar.` followed by `No supported package manager found. ...`: install the runtime by hand first. See [Install on Linux](InstallLinux.md#prerequisites).
-- `.NET 10 ASP.NET Core runtime is still missing after installation attempt.`: the package install did not provide it. The script prints the runtimes it found.
+- `<package manager> has no .NET 10 package here`, often with the version it has instead, such as 11: another major version doesn't work. Install the packages the message names, or rerun `install.sh` with `--managed-runtime` to download a [private .NET 10 runtime](InstallLinux.md#private-net-10-runtime) for Quasar.
+- `<package manager> did not provide .NET 10 ASP.NET Core runtime (found: ...)`: the package commands ran but .NET 10 is still missing. The same two ways out apply.
+- `No supported package manager was found.`: install the runtime by hand, or use `--managed-runtime`.
+- A server start that says `You must install or update .NET to run this application.`: .NET 10 was removed after the install. Install it again, or rerun `install.sh` with `--managed-runtime`, then restart Quasar.
 
 On Windows the packaged programs need no .NET installation, and `install.ps1` does not check for one. See [Install on Windows](InstallWindows.md#prerequisites).
 
@@ -311,6 +324,7 @@ Each server's agent connects to the Quasar that launched it, because that Quasar
 - `Quasar/Services/Auth/PublicAccessSecurity.cs`
 - `Quasar/Models/DedicatedServerDefinition.cs`
 - `Quasar.Client/Pages/ServerConsoleDialog.razor`
+- `Quasar.Client/Components/LogsView.razor`
 - `Quasar.Client/Components/FleetServerEditor.razor`
 - `Quasar/Services/Plugins/QuasarFleetDashboardOperations.cs`
 - `Quasar/Components/App.razor`

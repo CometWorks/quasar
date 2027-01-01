@@ -83,7 +83,7 @@ stateDiagram-v2
 | `Refused` | Closed with policy violation and never registered. `AgentSocketAuthenticator` checks the token against the Hello: a standalone token is an HMAC of the unique name under Quasar's key, a cluster token an HMAC under the enrollment credential of the Host named by `HostId`. A connection is also refused while another connection for the same `AgentId`, or the same standalone unique name, was seen in the last 30 s; a quieter holder is dropped as a dead socket. |
 | `Attached` | `Hello` registered the agent (`IsConnected = true`, sender callback cached). |
 | `Active` | Snapshots are flowing; `LastSeenUtc` is fresh. |
-| `Stale` | `LastSeenUtc` older than `AgentHeartbeatTimeoutSeconds` — health monitoring marks the server `Unhealthy`, but the socket may still be open. |
+| `Stale` | Nothing received for `AgentHeartbeatTimeoutSeconds` while the host was awake (`LastSeenAwake`) — health monitoring marks the server `Unhealthy`, but the socket may still be open. |
 | `Disconnected` | Socket closed/error; `MarkDisconnected` clears the sender and fails pending command awaiters. A running server stays `Warning` while the agent reconnects, and turns `Unhealthy` only after `AgentHeartbeatTimeoutSeconds` without telemetry. |
 | `Pruned` | Removed from the registry (server definition removed / GC). |
 

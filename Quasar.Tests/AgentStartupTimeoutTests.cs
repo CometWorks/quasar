@@ -41,28 +41,28 @@ public sealed class AgentStartupTimeoutTests : IDisposable
     [Fact]
     public void LogActivityExtendsSoftTimeoutButNotHardLimit()
     {
-        var started = DateTimeOffset.Parse("2026-09-11T10:00:00Z");
+        var started = TimeSpan.FromHours(3);
 
         Assert.Equal(
             DedicatedServerSupervisor.AgentStartupTimeoutKind.Waiting,
-            DedicatedServerSupervisor.EvaluateAgentStartupTimeout(started, null, started.AddSeconds(59), 60, 600));
+            DedicatedServerSupervisor.EvaluateAgentStartupTimeout(started, null, started + TimeSpan.FromSeconds(59), 60, 600));
         Assert.Equal(
             DedicatedServerSupervisor.AgentStartupTimeoutKind.InactivityExpired,
-            DedicatedServerSupervisor.EvaluateAgentStartupTimeout(started, null, started.AddSeconds(60), 60, 600));
+            DedicatedServerSupervisor.EvaluateAgentStartupTimeout(started, null, started + TimeSpan.FromSeconds(60), 60, 600));
         Assert.Equal(
             DedicatedServerSupervisor.AgentStartupTimeoutKind.Waiting,
             DedicatedServerSupervisor.EvaluateAgentStartupTimeout(
                 started,
-                started.AddSeconds(570),
-                started.AddSeconds(599),
+                started + TimeSpan.FromSeconds(570),
+                started + TimeSpan.FromSeconds(599),
                 60,
                 600));
         Assert.Equal(
             DedicatedServerSupervisor.AgentStartupTimeoutKind.HardLimitExpired,
             DedicatedServerSupervisor.EvaluateAgentStartupTimeout(
                 started,
-                started.AddSeconds(599),
-                started.AddSeconds(600),
+                started + TimeSpan.FromSeconds(599),
+                started + TimeSpan.FromSeconds(600),
                 60,
                 600));
     }

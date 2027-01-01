@@ -81,6 +81,22 @@ postponed and the component goes `Ready` with "Dedicated Server update postponed
 while ... run from this install" (SE-2360). A start that comes later waits on the
 lock until the update ends; one that got past it earlier counts as a user.
 
+Updating an installed Magnetar (every hour, **Check Magnetar**, each server start)
+never touches the install in place (DIS-0171). Under `_magnetarInstallLock`:
+
+1. The new release is downloaded and extracted into `<install>.next`. Its release
+   marker is written last, so a folder without one is incomplete and made again.
+2. The same question as for the DS decides whether it can be installed now. Quasar also
+   looks for any process that runs from the folder: a server it has not adopted yet after
+   its own restart, or one of another Quasar. With a user the component goes `Ready` with
+   "Magnetar ... is downloaded, but ... runs from the installed ...", and a starting server
+   uses the installed release.
+3. Otherwise the install is renamed to `<install>.old` and `<install>.next` to the
+   install. If the second rename fails, the first is undone. `<install>.old` is deleted.
+
+If Quasar stops between the renames, the next check finds no install folder and finishes
+the swap from a complete `<install>.next`, or else brings `<install>.old` back.
+
 ---
 
 ## Related

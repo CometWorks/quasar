@@ -226,7 +226,7 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
 
             return IsProcessActive(state.Process)
                 || state.StartInProgress
-                || state.OrphanWatchUntilUtc is not null
+                || state.OrphanWatchUntilAwake is not null
                 || state.State is DedicatedServerProcessState.Starting
                     or DedicatedServerProcessState.Running
                     or DedicatedServerProcessState.Restarting
@@ -290,7 +290,7 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
                 return;
 
             // Reconcile first adopts a process launched before Quasar stopped, or gives up on it.
-            if (state.OrphanWatchUntilUtc is not null)
+            if (state.OrphanWatchUntilAwake is not null)
                 return;
 
             // A restore rewrites files and a world backup may stop the server;
@@ -486,7 +486,7 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
     /// </summary>
     private async Task WatchStopAsync(string uniqueName, Process process, string agentLifecycleMessage)
     {
-        var startedAtUtc = DateTimeOffset.UtcNow;
+        var startedAt = AwakeClock.Now;
         string? deliveredConnectionId = null;
         var reportedMissingAgent = false;
         var raisedAttention = false;
@@ -542,8 +542,7 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
                 SetLastMessageIfStopping(uniqueName, process, "Waiting for Quasar.Agent to reconnect to save and stop.");
             }
 
-            var now = DateTimeOffset.UtcNow;
-            if (!raisedAttention && now - startedAtUtc >= StopAttentionDelay)
+            if (!raisedAttention && AwakeClock.Now - startedAt >= StopAttentionDelay)
             {
                 raisedAttention = true;
                 var reason = deliveredConnectionId is null
@@ -917,6 +916,8 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
         List<(string UniqueName, string Message)> pausedHealthRestarts = new();
         var agents = BuildAgentLookup();
         var now = DateTimeOffset.UtcNow;
+        // Timeouts use this one: a host that wakes from sleep must not find every server silent.
+        var awakeNow = AwakeClock.Now;
         RefreshStartupLogActivity(agents, now);
         var healthChanged = false;
 
@@ -935,7 +936,7 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
 
                 // A process launched just before Quasar stopped, without a saved pid: its agent's
                 // hello names it. Adopt it, or give up waiting once the window has passed (SE-2359).
-                if (state.OrphanWatchUntilUtc is { } orphanWatchUntil && !processActive && !state.StartInProgress)
+                if (state.OrphanWatchUntilAwake is { } orphanWatchUntil && !processActive && !state.StartInProgress)
                 {
                     if (agent?.Hello?.ProcessId is int orphanPid and > 0 && TryAdoptProcess(orphanPid, out var orphan))
                     {
@@ -944,9 +945,9 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
                         processActive = true;
                         healthChanged = true;
                     }
-                    else if (now >= orphanWatchUntil)
+                    else if (awakeNow >= orphanWatchUntil)
                     {
-                        state.OrphanWatchUntilUtc = null;
+                        state.OrphanWatchUntilAwake = null;
                         state.LaunchingSinceUtc = null;
                         healthChanged = true;
                     }
@@ -980,9 +981,9 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
                 }
 
                 if (agent?.Snapshot is not null)
-                    state.LastAgentTelemetryUtc = agent.LastSnapshotReceivedUtc;
+                    state.LastAgentTelemetryAwake = agent.LastSnapshotReceivedAwake;
                 else if (processActive && state.State == DedicatedServerProcessState.Running)
-                    state.LastAgentTelemetryUtc ??= now;
+                    state.LastAgentTelemetryAwake ??= awakeNow;
 
                 // An admin stopping the server is the acknowledgement that resumes paused restarts.
                 if (!processActive && goalState == DedicatedServerGoalState.Off)
@@ -992,6 +993,7 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
                     state,
                     agent,
                     now,
+                    awakeNow,
                     _options.DisableServerHealthMonitoring);
                 if (state.HealthRestartsPaused && health.State == DedicatedServerHealthState.Unhealthy)
                     health = health with { Summary = health.Summary + " " + HealthRestartsPausedText };
@@ -1072,7 +1074,7 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
                     }
                     else if (!processActive &&
                              state.State == DedicatedServerProcessState.Stopped &&
-                             state.OrphanWatchUntilUtc is null)
+                             state.OrphanWatchUntilAwake is null)
                     {
                         actions.Add(new(state.UniqueName, ReconcileAction.Start, "goal state is on"));
                     }
@@ -1539,6 +1541,7 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
         }
 
         var processStartedAtUtc = DateTimeOffset.UtcNow;
+        var processStartedAwake = AwakeClock.Now;
         try
         {
             if (!process.Start())
@@ -1580,6 +1583,7 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
                 current.ProcessId = process.Id;
                 current.StartedAtUtc = processStartedAtUtc;
                 current.AgentWatchSinceUtc = current.StartedAtUtc;
+                current.AgentWatchSinceAwake = processStartedAwake;
                 current.AwaitingAdoptedAgent = false;
                 current.LastStartupLogActivityUtc = null;
                 current.LastStartupLogActivityKind = string.Empty;
@@ -1727,6 +1731,10 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
     private static string? RedactEnvironmentValue(string name, string? value) =>
         (SecretEnvironmentVariableNames.Contains(name) || name.StartsWith("QSR_MANAGED_", StringComparison.OrdinalIgnoreCase))
             && !string.IsNullOrEmpty(value) ? RedactedValue : value;
+
+    /// <summary>Masks a launch token in log text, which can hold a server's command line.</summary>
+    internal static string RedactLogText(string text) =>
+        text.Contains("token", StringComparison.OrdinalIgnoreCase) ? RedactLaunchArguments(text) : text;
 
     // Quasar strips -github-token from user-supplied arguments, but the LEGACY-MAGNETAR-COMPAT
     // path still emits it for pre-2.3.3.0 builds, so it must stay redacted in this log. Keep
@@ -2481,7 +2489,7 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
                     if (persistedState.LaunchingSinceUtc is { } launchedAt)
                     {
                         state.LaunchingSinceUtc = launchedAt;
-                        state.OrphanWatchUntilUtc = DateTimeOffset.UtcNow.AddSeconds(OrphanWatchSeconds(state.Definition));
+                        state.OrphanWatchUntilAwake = AwakeClock.Now + TimeSpan.FromSeconds(OrphanWatchSeconds(state.Definition));
                         state.LastMessage = OrphanWatchMessage;
                     }
                 }
@@ -2714,7 +2722,7 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
         return Regex.Replace(text, @"\s+", " ").Trim();
     }
 
-    private static bool IsErrorLogLine(string line)
+    internal static bool IsErrorLogLine(string line)
     {
         if (string.IsNullOrWhiteSpace(line))
             return false;
@@ -3062,6 +3070,8 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
                 }
 
                 state.LastStartupLogActivityUtc = activity.Value.ObservedAtUtc;
+                // The write's own age would include host sleep; reconcile sees a write within seconds.
+                state.LastStartupLogActivityAwake = AwakeClock.Now;
                 state.LastStartupLogActivityKind = activity.Value.Kind;
             }
         }
@@ -3177,6 +3187,7 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
         ManagedServerState state,
         AgentRuntimeState? agent,
         DateTimeOffset now,
+        TimeSpan awakeNow,
         bool disableHealthMonitoring)
     {
         var processActive = IsProcessActive(state.Process);
@@ -3201,7 +3212,7 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
             // flight (crashed, faulted, or otherwise stopped while the goal is ON)
             // warrants an alert.
             var transitioning = state.StartInProgress
-                || state.OrphanWatchUntilUtc is not null
+                || state.OrphanWatchUntilAwake is not null
                 || state.StopRequested
                 || state.State is DedicatedServerProcessState.Starting
                     or DedicatedServerProcessState.Restarting;
@@ -3230,14 +3241,14 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
         if (agent is null || !agent.IsConnected)
         {
             if (!state.AgentWatchSinceUtc.HasValue && state.State == DedicatedServerProcessState.Running)
-                return EvaluateMissingTelemetry(state, now,
+                return EvaluateMissingTelemetry(state, awakeNow,
                     "Quasar.Agent disconnected; waiting for it to reconnect.",
                     "Quasar.Agent disconnected.");
 
             // Count startup monitoring from when we started watching for the agent
             // (adoption time for a re-adopted process), not the original start. An
             // adopted long-running server receives a fresh activity-aware window.
-            var startup = EvaluateAgentStartupHealth(state, now, "attach", "Waiting for Quasar.Agent to attach.");
+            var startup = EvaluateAgentStartupHealth(state, now, awakeNow, "attach", "Waiting for Quasar.Agent to attach.");
             return state.AwaitingAdoptedAgent && startup.State == DedicatedServerHealthState.Unhealthy
                 ? startup with { Summary = startup.Summary + " Automatic recovery is paused for this adopted process. Save in game before a manual restart." }
                 : startup;
@@ -3246,7 +3257,7 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
         if (agent.Snapshot is null)
         {
             if (!state.AgentWatchSinceUtc.HasValue && state.State == DedicatedServerProcessState.Running)
-                return EvaluateMissingTelemetry(state, now,
+                return EvaluateMissingTelemetry(state, awakeNow,
                     "Waiting for Quasar.Agent telemetry after it reconnected.",
                     "Quasar.Agent telemetry snapshot unavailable.");
 
@@ -3256,11 +3267,12 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
             return EvaluateAgentStartupHealth(
                 state,
                 now,
+                awakeNow,
                 "send a telemetry snapshot",
                 "Waiting for Quasar.Agent telemetry snapshot.");
         }
 
-        var silence = now - agent.LastSeenUtc;
+        var silence = awakeNow - agent.LastSeenAwake;
         if (silence > TimeSpan.FromSeconds(state.Definition.AgentHeartbeatTimeoutSeconds))
         {
             return new ServerHealthAssessment(
@@ -3307,12 +3319,12 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
     // server gets the heartbeat timeout to come back before a missing agent counts against it.
     private static ServerHealthAssessment EvaluateMissingTelemetry(
         ManagedServerState state,
-        DateTimeOffset now,
+        TimeSpan awakeNow,
         string waitingSummary,
         string unhealthySummary)
     {
         var timeout = TimeSpan.FromSeconds(state.Definition.AgentHeartbeatTimeoutSeconds);
-        var silence = now - (state.LastAgentTelemetryUtc ?? now);
+        var silence = awakeNow - (state.LastAgentTelemetryAwake ?? awakeNow);
         return silence <= timeout
             ? new ServerHealthAssessment(DedicatedServerHealthState.Warning, waitingSummary)
             : new ServerHealthAssessment(
@@ -3323,24 +3335,32 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
     private static ServerHealthAssessment EvaluateAgentStartupHealth(
         ManagedServerState state,
         DateTimeOffset now,
+        TimeSpan awakeNow,
         string expectedAction,
         string waitingSummary)
     {
-        var watchStartedAtUtc = state.AgentWatchSinceUtc ?? state.StartedAtUtc;
-        if (!watchStartedAtUtc.HasValue)
+        TimeSpan watchStarted;
+        if (state.AgentWatchSinceUtc.HasValue)
+            watchStarted = state.AgentWatchSinceAwake;
+        else if (state.StartedAtUtc.HasValue)
+            watchStarted = awakeNow - (now - state.StartedAtUtc.Value);
+        else
             return new ServerHealthAssessment(DedicatedServerHealthState.Warning, waitingSummary);
 
+        TimeSpan? lastLogActivity = state.LastStartupLogActivityUtc.HasValue
+            ? state.LastStartupLogActivityAwake
+            : null;
         var timeout = EvaluateAgentStartupTimeout(
-            watchStartedAtUtc.Value,
-            state.LastStartupLogActivityUtc,
-            now,
+            watchStarted,
+            lastLogActivity,
+            awakeNow,
             state.Definition.AgentStartupGraceSeconds,
             state.Definition.AgentStartupHardLimitSeconds);
         if (timeout == AgentStartupTimeoutKind.Waiting)
         {
-            if (state.LastStartupLogActivityUtc.HasValue)
+            if (lastLogActivity.HasValue)
             {
-                var idleSeconds = Math.Max(0, (int)(now - state.LastStartupLogActivityUtc.Value).TotalSeconds);
+                var idleSeconds = Math.Max(0, (int)(awakeNow - lastLogActivity.Value).TotalSeconds);
                 return new ServerHealthAssessment(
                     DedicatedServerHealthState.Warning,
                     $"{waitingSummary} {state.LastStartupLogActivityKind} log activity observed {idleSeconds}s ago; hard limit {state.Definition.AgentStartupHardLimitSeconds}s.");
@@ -3384,22 +3404,23 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
         restart is { Outcome: DedicatedServerRestartOutcome.Pending } &&
         processStartedAtUtc < restart.RequestedAtUtc;
 
+    // All times are AwakeClock readings.
     internal static AgentStartupTimeoutKind EvaluateAgentStartupTimeout(
-        DateTimeOffset watchStartedAtUtc,
-        DateTimeOffset? lastLogActivityUtc,
-        DateTimeOffset now,
+        TimeSpan watchStarted,
+        TimeSpan? lastLogActivity,
+        TimeSpan now,
         int inactivityTimeoutSeconds,
         int hardLimitSeconds)
     {
         var inactivityTimeout = TimeSpan.FromSeconds(Math.Max(0, inactivityTimeoutSeconds));
         var hardLimit = TimeSpan.FromSeconds(Math.Max(0, Math.Max(inactivityTimeoutSeconds, hardLimitSeconds)));
-        if (now - watchStartedAtUtc >= hardLimit)
+        if (now - watchStarted >= hardLimit)
             return AgentStartupTimeoutKind.HardLimitExpired;
 
-        var lastProgressUtc = lastLogActivityUtc.HasValue && lastLogActivityUtc.Value > watchStartedAtUtc
-            ? lastLogActivityUtc.Value
-            : watchStartedAtUtc;
-        return now - lastProgressUtc >= inactivityTimeout
+        var lastProgress = lastLogActivity.HasValue && lastLogActivity.Value > watchStarted
+            ? lastLogActivity.Value
+            : watchStarted;
+        return now - lastProgress >= inactivityTimeout
             ? AgentStartupTimeoutKind.InactivityExpired
             : AgentStartupTimeoutKind.Waiting;
     }
@@ -3423,18 +3444,23 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
             capturedAt <= state.LastSimulationFrameObservedAtUtc.Value ||
             metrics.SimulationFrameCounter < state.LastSimulationFrameCounter.Value)
         {
-            SetSimulationBaseline(state, capturedAt, metrics.SimulationFrameCounter);
+            SetSimulationBaseline(state, capturedAt, agent.LastSnapshotReceivedAwake, metrics.SimulationFrameCounter);
             return BuildExistingSimulationAssessment(state, "Collecting simulation progress baseline.");
         }
 
         if (metrics.IsSaveInProgress)
         {
-            SetSimulationBaseline(state, capturedAt, metrics.SimulationFrameCounter);
+            SetSimulationBaseline(state, capturedAt, agent.LastSnapshotReceivedAwake, metrics.SimulationFrameCounter);
             return BuildExistingSimulationAssessment(state, "Collecting simulation progress baseline.");
         }
 
         var requiredWindow = TimeSpan.FromSeconds(Math.Max(1, state.Definition.SimulationProgressWindowSeconds));
+        // The agent's capture times are wall clock and include host sleep; the receive times on the
+        // AwakeClock don't. The shorter span also keeps a late delivery from lowering the score.
         var elapsed = capturedAt - state.LastSimulationFrameObservedAtUtc.Value;
+        var awakeElapsed = agent.LastSnapshotReceivedAwake - state.LastSimulationFrameReceivedAwake;
+        if (awakeElapsed < elapsed)
+            elapsed = awakeElapsed;
         if (elapsed < requiredWindow)
             return BuildExistingSimulationAssessment(state, "Collecting simulation progress baseline.");
 
@@ -3446,7 +3472,7 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
         state.SimulationFramesAdvanced = frameDelta;
         state.LastSimulationProgressEvaluatedAtUtc = capturedAt;
 
-        SetSimulationBaseline(state, capturedAt, metrics.SimulationFrameCounter);
+        SetSimulationBaseline(state, capturedAt, agent.LastSnapshotReceivedAwake, metrics.SimulationFrameCounter);
 
         if (score < state.Definition.MinimumSimulationProgressScore)
         {
@@ -3499,9 +3525,14 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
             state.SimulationFramesAdvanced);
     }
 
-    private static void SetSimulationBaseline(ManagedServerState state, DateTimeOffset observedAtUtc, ulong simulationFrameCounter)
+    private static void SetSimulationBaseline(
+        ManagedServerState state,
+        DateTimeOffset observedAtUtc,
+        TimeSpan receivedAwake,
+        ulong simulationFrameCounter)
     {
         state.LastSimulationFrameObservedAtUtc = observedAtUtc;
+        state.LastSimulationFrameReceivedAwake = receivedAwake;
         state.LastSimulationFrameCounter = simulationFrameCounter;
     }
 
@@ -3516,7 +3547,7 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
         state.SimulationFramesAdvanced = null;
         state.LastSimulationProgressEvaluatedAtUtc = null;
         state.LastHealthySummary = string.Empty;
-        state.LastAgentTelemetryUtc = null;
+        state.LastAgentTelemetryAwake = null;
     }
 
     private const string HealthRestartsPausedText = "Automatic health restarts are paused until an admin restarts or stops this server.";
@@ -3900,6 +3931,7 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
         // Give the agent a fresh grace window. If an old agent is refused,
         // recovery remains paused until authenticated telemetry returns.
         state.AgentWatchSinceUtc = DateTimeOffset.UtcNow;
+        state.AgentWatchSinceAwake = AwakeClock.Now;
         state.LastStartupLogActivityUtc = null;
         state.LastStartupLogActivityKind = string.Empty;
         state.AwaitingAdoptedAgent = true;
@@ -3907,7 +3939,7 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
         state.LastMessage = "Process adopted after Quasar worker turnover.";
         state.StoppedAtUtc = null;
         state.LaunchingSinceUtc = null;
-        state.OrphanWatchUntilUtc = null;
+        state.OrphanWatchUntilAwake = null;
         // The adopted process was already pinned by the previous worker from the
         // same persisted config, so treat the current affinity as applied. This
         // keeps reconcile a no-op and honours "no need to set after reconnect".
@@ -4032,9 +4064,13 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
         // monitoring counts from adoption, not the (possibly hours-old) original start.
         public DateTimeOffset? AgentWatchSinceUtc { get; set; }
 
+        // The properties ending in Awake are AwakeClock readings, which leave out host sleep.
+        // This one is the same moment as AgentWatchSinceUtc and only valid while that is set.
+        public TimeSpan AgentWatchSinceAwake { get; set; }
+
         // When the supervisor last had telemetry from this server's agent. A running server
         // without an agent counts as unhealthy only once this is older than the heartbeat timeout.
-        public DateTimeOffset? LastAgentTelemetryUtc { get; set; }
+        public TimeSpan? LastAgentTelemetryAwake { get; set; }
 
         public List<DateTimeOffset> HealthRestartTimesUtc { get; } = [];
 
@@ -4046,6 +4082,9 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
         public DateTimeOffset? AttentionAtUtc { get; set; }
 
         public DateTimeOffset? LastStartupLogActivityUtc { get; set; }
+
+        // When reconcile noticed that activity; only valid while LastStartupLogActivityUtc is set.
+        public TimeSpan LastStartupLogActivityAwake { get; set; }
 
         public string LastStartupLogActivityKind { get; set; } = string.Empty;
 
@@ -4080,6 +4119,8 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
 
         public DateTimeOffset? LastSimulationFrameObservedAtUtc { get; set; }
 
+        public TimeSpan LastSimulationFrameReceivedAwake { get; set; }
+
         public float? SimulationProgressScore { get; set; }
 
         public int? SimulationProgressWindowSeconds { get; set; }
@@ -4097,7 +4138,7 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
         public DateTimeOffset? LaunchingSinceUtc { get; set; }
 
         // Until then reconcile waits for the agent of such a process to adopt it, and starts nothing.
-        public DateTimeOffset? OrphanWatchUntilUtc { get; set; }
+        public TimeSpan? OrphanWatchUntilAwake { get; set; }
 
         public string LastAgentDeploymentMismatchKey { get; set; } = string.Empty;
 
