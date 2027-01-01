@@ -36,6 +36,7 @@ internal static class FleetFixture
         services.AddSingleton(sp => new ManagedDedicatedServerRuntimeResolver(sp.GetRequiredService<ILogger<ManagedDedicatedServerRuntimeResolver>>(),
             null!, new(), null!, sp.GetRequiredService<IHostApplicationLifetime>()));
         services.AddSingleton<ManagedRuntimeWarmupService>();
+        services.AddSingleton<Quasar.Services.PluginSdk.PluginLogStream>();
         services.AddSingleton(sp => new DedicatedServerSupervisor(sp.GetRequiredService<DedicatedServerCatalog>(), sp.GetRequiredService<AgentRegistry>(),
             null!, sp.GetRequiredService<ManagedDedicatedServerRuntimeResolver>(), sp.GetRequiredService<ManagedRuntimeWarmupService>(),
             sp.GetRequiredService<WebServiceOptions>(), sp.GetRequiredService<ServerRestoreCoordinator>(), sp.GetRequiredService<ILogger<DedicatedServerSupervisor>>()));

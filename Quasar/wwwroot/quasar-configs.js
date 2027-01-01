@@ -122,6 +122,14 @@ window.quasarConfigs = window.quasarConfigs || {
         const margin = Math.max(0, (element.clientHeight - row.offsetHeight) / 2);
         element.scrollTop += row.getBoundingClientRect().top - element.getBoundingClientRect().top - margin;
     },
+    isScrolledNearBottom(id, threshold) {
+        const element = document.getElementById(id);
+        if (!element) {
+            return true;
+        }
+        const slack = typeof threshold === "number" ? threshold : 32;
+        return element.scrollHeight - element.scrollTop - element.clientHeight <= slack;
+    },
     getScrollEdgeState(id, threshold) {
         const element = document.getElementById(id);
         if (!element) {

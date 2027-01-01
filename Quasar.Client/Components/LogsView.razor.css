@@ -1,0 +1,43 @@
+.logs-filters {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: 12px;
+    margin-bottom: 12px;
+}
+
+.logs-filters .quasar-field {
+    min-width: 0;
+}
+
+.logs-filters select,
+.logs-filters input {
+    width: 100%;
+    min-width: 0;
+}
+
+.logs-output {
+    margin-top: 12px;
+    border-radius: 5px;
+}
+
+.logs-line {
+    display: grid;
+    grid-template-columns: max-content 5.5em minmax(8em, 14em) minmax(0, 1fr);
+    gap: 0 1em;
+}
+
+.logs-line time,
+.logs-source {
+    color: var(--quasar-palette-text-secondary);
+}
+
+@media (max-width: 800px) {
+    .logs-line {
+        display: flex;
+        flex-wrap: wrap;
+    }
+
+    .logs-text {
+        flex-basis: 100%;
+    }
+}

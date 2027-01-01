@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Magnetar.Protocol.Model;
 using Magnetar.Protocol.Transport;
 using Microsoft.AspNetCore.Authorization;
@@ -28,7 +29,7 @@ public static class QuasarLivePluginDashboardOperations
             // Cluster nodes share one staged configuration, so the cluster is listed once instead of once per node.
             var agents = connected.Where(a => !a.IsCluster && configs.HasConfigs(a.AgentId))
                 .Select(a => new ConfigAgent(a.AgentId, a.ConnectionId, AgentName(servers, a), a.HostDisplayName,
-                    configs.GetConfigsForAgent(a.AgentId).Select(p => new AgentPlugin(p.PluginId, p.DisplayName)).ToArray())).ToArray();
+                    configs.GetConfigsForAgent(a.AgentId).Select(p => new AgentPlugin(p.PluginId, p.DisplayName)).ToArray(), a.UniqueNameKey)).ToArray();
             var auth = caller.Services.GetRequiredService<IAuthorizationService>();
             bool canEdit = (await auth.AuthorizeAsync(caller.User, null, QuasarPolicyNames.CanEditConfigs)).Succeeded;
             bool canManageClusters = (await auth.AuthorizeAsync(caller.User, null, QuasarPolicyNames.ClusterQuery)).Succeeded
@@ -41,8 +42,18 @@ public static class QuasarLivePluginDashboardOperations
                     c.Preparation is { } prepared ? c.PreparedDeployment?.Revision ?? c.StagedRevision ?? ClusterDependencyService.DeploymentRevision(prepared) : null,
                     QuasarClusterDetailOperations.PreparedPlugins(c, profiles).Select(p => new ClusterPlugin(p.PluginId, p.ConfigType, p.DisplayName)).ToArray()))
                 .ToArray();
-            return new(agents, clusters, canEdit, configs.Revision, caller.Services.GetRequiredService<PluginLogStream>().Revision);
-        }, Read with { Description = "Lists connected standalone configuration providers and deployed clusters with their plugin names for the dashboard." });
+            var supervisor = caller.Services.GetRequiredService<DedicatedServerSupervisor>();
+            var standalone = servers.GetServers();
+            var stopped = standalone.Where(s => !connected.Any(a => !a.IsCluster && string.Equals(a.UniqueNameKey, s.UniqueName, StringComparison.OrdinalIgnoreCase)))
+                .Select(s =>
+                {
+                    var (captured, plugins) = configs.GetStored(s.UniqueName);
+                    return new StoppedConfigServer(s.UniqueName, string.IsNullOrWhiteSpace(s.DisplayName) ? s.UniqueName : s.DisplayName,
+                        supervisor.IsServerProcessActive(s.UniqueName), captured, plugins.Select(p => new AgentPlugin(p.PluginId, p.DisplayName)).ToArray());
+                }).ToArray();
+            return new(agents, clusters, canEdit, configs.Revision, caller.Services.GetRequiredService<PluginLogStream>().Revision, stopped,
+                standalone.SelectMany(s => EditStatus(configs.GetEdits(s.UniqueName), s.UniqueName, canEdit)).ToArray());
+        }, Read with { Description = "Lists connected and stopped standalone configuration providers, settings saved for stopped servers, and deployed clusters with their plugin names for the dashboard." });
         services.AddQuasarRead<PluginSelection>(PluginId, "liveplugins.schema", Edit, (caller, input, _) =>
         {
             var config = FindPlugin(caller, input);
@@ -61,10 +72,41 @@ public static class QuasarLivePluginDashboardOperations
                 if (document.RootElement.ValueKind != JsonValueKind.Object) throw new QuasarOperationException(400, "Plugin values must be a JSON object.");
                 await caller.EnsureAuthorizedAsync(token);
                 FindPlugin(caller, input);
-                await caller.Services.GetRequiredService<PluginConfigService>().UpdatePluginConfigAsync(input.AgentId, input.PluginId, values, input.ConnectionId, token);
+                try { await caller.Services.GetRequiredService<PluginConfigService>().UpdatePluginConfigAsync(input.AgentId, input.PluginId, values, input.ConnectionId, token); }
+                catch (TimeoutException) { throw new QuasarOperationException(504, "The server has not confirmed the settings yet. It applies them once it is less busy; reload the page to check."); }
+                catch (InvalidOperationException error) { throw new QuasarOperationException(409, error.Message); }
                 return true;
             }));
         }, Read with { Effect = QuasarOperationEffect.Change, Description = "Applies new values to the selected standalone plugin on its original live connection." });
+        services.AddQuasarRead<StoppedPluginSelection>(PluginId, "liveplugins.stopped.schema", Edit, (caller, input, _) =>
+        {
+            var (revision, config) = Stopped(() => caller.Services.GetRequiredService<PluginConfigService>()
+                .GetStoppedConfig(StoppedServer(caller, input.UniqueName), input.PluginId));
+            using var document = JsonDocument.Parse(config);
+            byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(new StoppedPluginConfig(revision, document.RootElement), Json);
+            return Task.FromResult(new QuasarRead(_ => Task.FromResult<Stream>(new MemoryStream(bytes, writable: false)), "application/json",
+                Length: bytes.Length));
+        }, Read with { Description = "Reads the schema, last known configuration and pending changes of a plugin on a stopped standalone server." });
+        services.AddQuasarUpload<StoppedPluginSave, bool>(PluginId, "liveplugins.stopped.save", Edit, AgentMessageLimits.MessageBytes, (caller, input, staged, _) =>
+            Task.FromResult(new QuasarUpload<bool>(async token =>
+            {
+                JsonNode? values;
+                try { values = await JsonNode.ParseAsync(staged, cancellationToken: token); }
+                catch (JsonException) { throw new QuasarOperationException(400, "Plugin values must be a JSON object."); }
+                if (values is not JsonObject document) throw new QuasarOperationException(400, "Plugin values must be a JSON object.");
+                await caller.EnsureAuthorizedAsync(token);
+                string server = StoppedServer(caller, input.UniqueName), user = caller.User.Identity?.Name ?? "web-ui";
+                var configs = caller.Services.GetRequiredService<PluginConfigService>();
+                if (!Stopped(() => caller.Services.GetRequiredService<DedicatedServerSupervisor>().TryWhileInactive(server,
+                        () => configs.SavePending(server, input.PluginId, input.Revision, document, user))))
+                    throw new QuasarOperationException(409, "The server is starting or running. Edit its live settings once it is connected.");
+                return true;
+            })), Read with { Effect = QuasarOperationEffect.Change, Description = "Saves plugin settings of a stopped standalone server for its next start." });
+        services.AddQuasarOperation<StoppedPluginSelection, bool>(PluginId, "liveplugins.stopped.discard", Edit, (caller, input, _) =>
+        {
+            Stopped(() => { caller.Services.GetRequiredService<PluginConfigService>().Discard(StoppedServer(caller, input.UniqueName), input.PluginId); return true; });
+            return Task.FromResult(true);
+        }, Read with { Effect = QuasarOperationEffect.Change, Description = "Discards plugin settings saved for a server's next start, or dismisses their result." });
         services.AddQuasarOperation<PluginLookupRequest, PluginLookupResult>(PluginId, "liveplugins.lookup", Edit, async (caller, input, token) =>
         {
             var config = FindPlugin(caller, new PluginSelection(input.AgentId, input.ConnectionId, input.PluginId));
@@ -101,6 +143,26 @@ public static class QuasarLivePluginDashboardOperations
             return Task.FromResult(new QuasarRead(_ => Task.FromResult<Stream>(new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(result, Json), writable: false)), "application/json"));
         }, Read with { Description = "Reads a filtered page of structured plugin logs from the worker." });
     }
+
+    private static string StoppedServer(QuasarOperationContext caller, string uniqueName) =>
+        caller.Services.GetRequiredService<DedicatedServerCatalog>().GetServer(uniqueName)?.UniqueName
+            ?? throw new QuasarOperationException(404, "The server was not found.");
+
+    private static T Stopped<T>(Func<T> action)
+    {
+        try { return action(); }
+        catch (KeyNotFoundException error) { throw new QuasarOperationException(404, error.Message); }
+        catch (ArgumentException error) { throw new QuasarOperationException(400, error.Message); }
+        catch (InvalidOperationException error) { throw new QuasarOperationException(409, error.Message); }
+    }
+
+    private static IEnumerable<PluginConfigEditStatus> EditStatus(ServerPluginConfigEdits edits, string server, bool canEdit) =>
+        edits.Pending.Select(p => new PluginConfigEditStatus(server, p.PluginId, p.DisplayName, true,
+                canEdit ? [.. p.Options.Keys] : [], p.Error, [], [], []))
+            .Concat(edits.Results.Select(r => new PluginConfigEditStatus(server, r.PluginId, r.DisplayName, false,
+                canEdit ? r.Applied : [], null,
+                canEdit ? [.. r.Replaced.Select(v => new PluginConfigReplacedValue(v.Key, v.Value?.ToJsonString() ?? "null"))] : [],
+                canEdit ? r.Kept : [], canEdit ? r.Skipped : [])));
 
     private const int MaxLookupItems = 200;
     private static readonly TimeSpan LookupTimeout = TimeSpan.FromSeconds(10);

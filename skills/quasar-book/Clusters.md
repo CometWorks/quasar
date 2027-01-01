@@ -164,7 +164,7 @@ Older cluster packages without the `offlinePartitions=v1` capability keep ordina
 On wide screens, Registry event details and their JSON payload share a row to use
 the console width. On narrow screens they stack; payloads wrap without clipping.
 
-The terminal icon on the card or page opens the cluster console. It has two tabs, **Cluster Registry events** and **Node plugin logs** (up to 1000 most recent entries), and refreshes every five seconds. If the Registry cannot be reached it keeps the shown entries and says "Live feed unavailable. Retained entries may be stale." Full Gateway and node process logs stay on the host machines; see [Cluster hosts](ClusterHosts.md#logs).
+The terminal icon on the card or page opens the cluster console. It has two tabs, **Cluster Registry events** and **Node plugin logs** (up to 1000 most recent entries), and refreshes every five seconds. If the Registry cannot be reached it keeps the shown entries and says "Live feed unavailable. Retained entries may be stale." The [Logs page](Monitoring.md#logs) has the same entries with filters, older entries and downloads. For a cluster on the Quasar machine it also has the Gateway log and the nodes' log files. Other machines keep those logs; see [Cluster hosts](ClusterHosts.md#logs).
 
 Plugins and their AI agents read the same entries with `cluster.events.tail` and `cluster.logs.tail` (optionally one node, by the name `cluster.status` reports), with the line count, head or tail and filter options of `logs.magnetar.tail`.
 
@@ -526,6 +526,7 @@ Conversion is blocked when:
 - The online mode is not public: "This cluster package does not transfer non-public online modes."
 - The profile has plugins but no recorded settings: "No recorded plugin settings. Connect the source Agent once before stopping the server, then review again."
 - A plugin configuration has no clear SDK type (custom providers or conflicting live copies).
+- Plugin settings were saved while the server was stopped: "Plugin settings saved while the server was stopped are still pending. Start the server once to apply them, or discard them on the Plugins page."
 - The frozen plugin set does not match the source: "Frozen dependency snapshot does not contain every selected source plugin. Missing: …", "Frozen dependency snapshot contains additional common plugins; align it with the reviewed source selection." or, for a plugin pinned to a 40-character commit, "Frozen plugin commit differs from an explicitly pinned source plugin." `linux-compat`, `dotnet-compat`, `error-reporting` and `quasar-agent` may be present without being selected.
 - The destination already has a deployment, or the source cannot stop cleanly. Conversion never overwrites a deployed cluster.
 - A selected plugin has no source provenance: "Conversion cannot preserve plugins without source provenance: <names>".

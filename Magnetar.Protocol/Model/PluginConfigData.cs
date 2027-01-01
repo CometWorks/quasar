@@ -16,6 +16,9 @@ public class PluginConfigData
 
     public string ConfigJson { get; set; } = string.Empty;
 
+    /// <summary>The plugin keeps its configuration private, so values sent back are refused.</summary>
+    public bool ReadOnly { get; set; }
+
     /// <summary>Other SDK configuration types owned by the plugin. Older Agents omit this.</summary>
     public PluginConfigurationData[] AdditionalConfigurations { get; set; } = [];
 }

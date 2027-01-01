@@ -1014,6 +1014,13 @@ As of this document:
   settings include DS log retention, defaulting to 5 newest
   `SpaceEngineersDedicated*.log` files, with oldest files pruned on start and
   stop.
+- the Logs page merges the DS and Magnetar logs of standalone servers, the
+  in-memory plugin logs, Cluster Registry events and, for clusters on the local
+  Host, the Gateway, relay and node log files (`Quasar/Services/CentralLogs`). Reads
+  are stateless: each page returns a file name and byte offset per source, and
+  scanning, page size and concurrent reads are bounded. The local Host's launch
+  records name the run directories. Files on enrolled Hosts are out of reach
+  until the Quasar.Host contract can list and read them.
 - plugin logs now relay through the Quasar Agent outbox over the existing
   WebSocket; entries from the `Magnetar` logger are dropped before control-plane
   transport and are also rejected by the in-memory plugin log stream. The

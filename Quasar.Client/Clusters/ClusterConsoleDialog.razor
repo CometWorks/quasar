@@ -5,7 +5,7 @@
 <QuasarDialogFrame ShowClose="true">
     <ChildContent>
         <div class="quasar-layout quasar-gap-3">
-            <p class="quasar-text quasar-type-body2">Recent Cluster Registry events and node plugin logs. Full process logs remain on each host machine.</p>
+            <p class="quasar-text quasar-type-body2">Recent Cluster Registry events and node plugin logs. The Logs page has filters, history and downloads.</p>
             @if (_error is not null) { <QuasarInlineNotice Severity="QuasarSeverity.Warning">@_error</QuasarInlineNotice> }
             <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-justify-spacebetween quasar-gap-3">
                 <span class="quasar-text quasar-type-caption">@(_observed is { } at ? $"Updated {ViewerTime.Format(at)} · refreshes every 5 seconds" : "Waiting for observations")</span>

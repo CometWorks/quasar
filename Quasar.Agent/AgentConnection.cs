@@ -447,11 +447,9 @@ namespace Quasar.Agent
                         Log("Rejected per-node plugin configuration update for a managed cluster.");
                         continue;
                     }
-                    await _bridge.ApplyPluginConfigAsync(request.PluginId, request.ValuesJson).ConfigureAwait(false);
-
-                    // Push the post-apply state so the editor reflects exactly
-                    // what the plugin accepted (clamped / normalized values).
-                    await SendPluginConfigsAsync(socket, force: true, cancellationToken).ConfigureAwait(false);
+                    // Like a command: the game thread answers only after the world has loaded, and the
+                    // loop must keep receiving save and stop meanwhile.
+                    _ = ApplyPluginConfigAsync(socket, request, cancellationToken);
                 }
                 else if (message.Kind == WireMessageKind.ChatCommands && message.ChatCommands != null)
                 {
@@ -534,6 +532,31 @@ namespace Quasar.Agent
             finally
             {
                 _companionSlots.Release();
+            }
+        }
+
+        private async Task ApplyPluginConfigAsync(ClientWebSocket socket, PluginConfigUpdateRequest request, CancellationToken cancellationToken)
+        {
+            try
+            {
+                var result = await _bridge.ApplyPluginConfigAsync(request).ConfigureAwait(false);
+
+                // Push the post-apply state so the editor reflects exactly
+                // what the plugin accepted (clamped / normalized values).
+                await SendPluginConfigsAsync(socket, force: true, cancellationToken).ConfigureAwait(false);
+                await SendAsync(socket, new AgentWireMessage
+                {
+                    Kind = WireMessageKind.PluginConfigUpdateResult,
+                    PluginConfigUpdateResult = result,
+                }, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                // The connection ended. Quasar asks again on the next one.
+            }
+            catch (Exception exception)
+            {
+                Log($"Failed answering a plugin configuration update: {exception.Message}");
             }
         }
 
