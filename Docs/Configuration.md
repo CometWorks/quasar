@@ -2093,6 +2093,10 @@ profile needs staging again. If a new plugin schema cannot carry over custom sta
 values, preparation fails and the pending settings stay available for review.
 Incomplete selections and raw imports need manual review.
 
+The restart result names the release that runs afterwards and anything left out. If the
+release check failed, or `QUASAR_CLUSTER_ARCHIVE_URL` names the package so that Quasar
+does not look for published releases, the result says that the release stays and why.
+
 **Maintenance → Pending update → Queue for next restart** also includes the prepared
 deployment on a full manual cluster restart, or on a daily restart with checks off.
 When checks are off it applies the prepared revision directly. A Gateway restart or

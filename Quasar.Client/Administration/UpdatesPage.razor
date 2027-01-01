@@ -205,7 +205,7 @@
                     <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-align-center quasar-justify-spacebetween quasar-gap-3">
                         <div>
                             <h2 class="quasar-text quasar-type-h6">Cluster packages</h2>
-                            <p class="quasar-text quasar-type-body2">Latest release: @(_snapshot.Clusters.Version ?? "Unknown") · Last check: @FormatTimestamp(_snapshot.Clusters.LastCheckedUtc)</p>
+                            <p class="quasar-text quasar-type-body2">@(_snapshot.Clusters.FromArchive ? "Package set by QUASAR_CLUSTER_ARCHIVE_URL, published releases are not checked" : "Latest release"): @(_snapshot.Clusters.Version ?? "Unknown") · Last check: @FormatTimestamp(_snapshot.Clusters.LastCheckedUtc)</p>
                         </div>
                         <QuasarButton StartIcon="@QuasarIcons.Refresh" Tone="QuasarTone.Primary" Disabled="_clusterBusy" OnClick="CheckClusterNowAsync">Check cluster release</QuasarButton>
                     </div>

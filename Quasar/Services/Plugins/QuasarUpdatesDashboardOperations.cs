@@ -100,7 +100,7 @@ internal static class QuasarUpdatesDashboardOperations
                 web.BootstrapVersion, !string.IsNullOrWhiteSpace(web.LauncherToken), web.BootstrapUpdateUnavailableReason,
                 Path.GetFileName(MagnetarPaths.GetQuasarGitHubUpdateCredentialsPath()), ManagedRuntimeWarmupService.MagnetarUpdateCheckPeriod.TotalMinutes),
             provider.GetRequiredService<ManagedDedicatedServerRuntimeResolver>().DedicatedServerLaunchUpdateMode,
-            provider.GetRequiredService<ManagedRuntimeWarmupService>().GetSnapshot(), new(release.Release?.Version, release.LastCheckedUtc, release.Error, clusters));
+            provider.GetRequiredService<ManagedRuntimeWarmupService>().GetSnapshot(), new(release.Release?.Version, release.LastCheckedUtc, release.Error, clusters, release.FromArchive));
     }
 
     private static UpdateRelease Release(QuasarUpdateCandidate release) =>

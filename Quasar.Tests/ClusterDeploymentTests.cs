@@ -1,6 +1,7 @@
 extern alias Updater;
 using System.Net.Http.Json;
 using System.Net;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
@@ -1302,7 +1303,10 @@ public sealed class ClusterDeploymentTests : IDisposable
     [InlineData(true, false, true)]
     [InlineData(true, true, true)]
     [InlineData(true, true, false)]
-    public async Task ScheduledUpdateCommitsAfterPreviewBacksUpOnceAndWaitsForScheduledStart(bool pending, bool queue, bool upgrade)
+    [InlineData(true, true, false, "archive")]
+    [InlineData(true, true, false, "offline")]
+    public async Task ScheduledUpdateCommitsAfterPreviewBacksUpOnceAndWaitsForScheduledStart(bool pending, bool queue, bool upgrade,
+        string source = "published")
     {
         using var catalog = Catalog();
         var handler = new Handler(credential);
@@ -1353,6 +1357,12 @@ public sealed class ClusterDeploymentTests : IDisposable
         staged.PreparedForSelectedRelease = true;
         staged.StagedRevision = next;
         Assert.True(ClusterUpdatePreparationService.CanMergeRestart(staged));
+        // SE-3438: a release staged before the restart is applied, so the result must not say that the old one stays.
+        ClusterReleaseSnapshot pinned = new(null, DateTimeOffset.UtcNow, null, FromArchive: true);
+        ClusterContentSnapshot nothing = new("demo", revision, DateTimeOffset.UtcNow, [], [], null, null);
+        Assert.Contains("stays at", ClusterRestartUpdates.LeftOutNote(cluster, pinned, nothing));
+        Assert.Null(ClusterRestartUpdates.LeftOutNote(staged, pinned, nothing));
+        Assert.StartsWith("No updates found. The cluster release stays at", ClusterRestartUpdates.NothingStagedMessage(cluster, pinned, nothing));
 
         // A host that prepared something else must not leave the candidate selected.
         await Assert.ThrowsAsync<InvalidDataException>(() =>
@@ -1372,7 +1382,18 @@ public sealed class ClusterDeploymentTests : IDisposable
         // Run the real background job, using a local release archive and the two test Hosts.
         string version = upgrade ? "1.0.4" : selection.Version;
         using var latest = new ClusterPackageTests.Fixture(ClusterPackageTests.CreateArchive(version: version), version);
-        var packages = new ClusterPackageService(latest, () => latest.Token, fixture.Root);
+        string? archive = null;
+        if (source == "archive")
+        {
+            archive = Path.Combine(root, $"ClusterForLinux-{version}.tar.gz");
+            byte[] bytes = ClusterPackageTests.CreateArchive(version: version);
+            await File.WriteAllBytesAsync(archive, bytes);
+            await File.WriteAllTextAsync(Path.Combine(root, "SHA256SUMS"),
+                $"{Convert.ToHexStringLower(SHA256.HashData(bytes))}  {Path.GetFileName(archive)}\n");
+        }
+        // The release check fails: the archive it names is missing.
+        if (source == "offline") archive = Path.Combine(root, "missing", $"ClusterForLinux-{version}.tar.gz");
+        var packages = new ClusterPackageService(latest, () => latest.Token, fixture.Root, archive is null ? null : "file://" + archive);
         using var releases = new ClusterReleaseMonitor(catalog, packages, new(), NullLogger<ClusterReleaseMonitor>.Instance);
         using var content = new ClusterContentMonitor(catalog.GetClusters, _ => [], fixture.Service.ReadActivePluginPinsAsync,
             (_, _) => throw new InvalidOperationException(), _ => Task.FromResult<IReadOnlyList<QuasarPluginCatalogEntry>>([]),
@@ -1434,6 +1455,16 @@ public sealed class ClusterDeploymentTests : IDisposable
         Assert.Equal(cluster.DependencyManifestSha256, cluster.ActiveDeployment.Provenance.DependencyManifestSha256);
         string expected = upgrade ? version : "Applied the cluster update";
         Assert.Contains(expected, target.UpdateStatus(id).Message);
+        if (!upgrade) Assert.Contains($"on release {version}.", target.UpdateStatus(id).Message);
+        // SE-3438: the result names a release that was left out and why.
+        string? left = source switch
+        {
+            "archive" => $"The cluster release stays at {version}: QUASAR_CLUSTER_ARCHIVE_URL names the package",
+            "offline" => $"The cluster release stays at {version}: the release check failed.",
+            _ => null,
+        };
+        if (left is null) Assert.DoesNotContain("stays at", target.UpdateStatus(id).Message);
+        else Assert.Contains(left, target.UpdateStatus(id).Message);
         Assert.True(cluster.HasActivationProof());
         Assert.Equal(0, handler.GatewayStops);
 
