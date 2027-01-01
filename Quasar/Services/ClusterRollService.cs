@@ -6,6 +6,8 @@ namespace Quasar.Services;
 
 public sealed record ClusterRollRequest(Guid Id);
 
+public sealed record ClusterRollCheck(string Candidate, string[] Components);
+
 /// <summary>
 /// SE-2095: rolls a running cluster onto the prepared deployment without stopping it. Every Host stages the candidate
 /// next to the active bundle and says what differs; the roll needs no refusal and exactly one changed component over
@@ -210,6 +212,32 @@ public sealed class ClusterRollService(ClusterCatalog catalog, ClusterGatewayCli
     {
         if (request.Id == Guid.Empty) throw new ArgumentException("A roll needs an operation ID.");
         if (cluster.Roll is { } recorded && recorded.Id == request.Id) return recorded;
+        var (active, candidate, components) = await RequireRollableAsync(cluster, token);
+        foreach (var host in active.Hosts)
+            await ClassifyAsync(cluster, host, candidate, preview: false, token);
+        await gateway.MutateAsync(cluster, "roll", HttpMethod.Post, new Admin.RollRequest(candidate.Revision),
+            "quasar-roll-" + request.Id.ToString("N"), token);
+        var roll = new ClusterRoll(request.Id, candidate.Revision, candidate, components, DateTimeOffset.UtcNow, actor);
+        await catalog.RecordRollAsync(cluster.UniqueName, roll, token);
+        logger.LogWarning("Cluster {Cluster} rolls online from {Active} onto {Candidate} ({Components}), started by {Actor}",
+            cluster.UniqueName, active.Revision, candidate.Revision, string.Join(", ", components), actor);
+        return roll;
+    }
+
+    /// <summary>What a roll onto the prepared deployment would change, without starting it: the component, or an
+    /// exception with every reason against the roll. Changes nothing, so an update can ask before it warns players.</summary>
+    public Task<ClusterRollCheck> CheckAsync(string clusterId, CancellationToken token) =>
+        CheckAsync(catalog.GetCluster(clusterId) ?? throw new KeyNotFoundException(clusterId), token);
+
+    internal async Task<ClusterRollCheck> CheckAsync(ClusterDefinition cluster, CancellationToken token)
+    {
+        var (_, candidate, components) = await RequireRollableAsync(cluster, token);
+        return new(candidate.Revision, components);
+    }
+
+    private async Task<(ClusterActiveRevision Active, ClusterDeploymentRequest Candidate, string[] Components)>
+        RequireRollableAsync(ClusterDefinition cluster, CancellationToken token)
+    {
         if (cluster.ActiveDeployment is not { } active || cluster.Gateway is null)
             throw new InvalidOperationException("A roll needs a complete managed deployment.");
         if (cluster.GoalState != DedicatedServerGoalState.On)
@@ -234,36 +262,35 @@ public sealed class ClusterRollService(ClusterCatalog catalog, ClusterGatewayCli
         // Every Host classifies before any stages, so a refusal stages nothing.
         var components = new SortedSet<string>(StringComparer.Ordinal);
         var refusals = new List<string>();
-        foreach (bool preview in new[] { true, false })
-            foreach (var host in active.Hosts)
-            {
-                var target = cluster.Clone();
-                target.HostCommandUrl = host.CommandUrl;
-                target.HostCommandTokenEnvironmentVariable = host.TokenEnvironmentVariable;
-                var activation = candidate.Hosts.Single(h => h.HostId == host.HostId).Activation;
-                var status = (await hosts.StageRollCandidateAsync(target, new(cluster.UniqueName,
-                    host.Deployment.BundleManifestSha256, activation.BundleManifestPath, activation.BundleManifestSha256),
-                    preview, token)).Data;
-                if (status.HostId != host.HostId || status.CandidateRevision != candidate.Revision)
-                    throw new InvalidOperationException($"Host {host.HostId} staged a different candidate.");
-                if (!preview) continue;
-                components.UnionWith(status.Components);
-                refusals.AddRange(status.Refusals.Select(refusal => $"{host.HostId}: {refusal}"));
-                if (host == active.Hosts[^1] && (refusals.Count != 0 || components.Count != 1))
-                    throw new InvalidOperationException(refusals.Count != 0
-                        ? "A roll cannot carry this change: " + string.Join("; ", refusals)
-                        : $"A roll carries one component at a time; this change has {components.Count}: "
-                            + string.Join(", ", components) + ". Update with a stop, or stage them one by one.");
-                if (host == active.Hosts[^1] && components.Contains("gateway"))
-                    throw new InvalidOperationException(
-                        "This change is the Gateway's alone: no node restarts for it. Swap the Gateway instead (gateway-swap).");
-            }
-        await gateway.MutateAsync(cluster, "roll", HttpMethod.Post, new Admin.RollRequest(candidate.Revision),
-            "quasar-roll-" + request.Id.ToString("N"), token);
-        var roll = new ClusterRoll(request.Id, candidate.Revision, candidate, [.. components], DateTimeOffset.UtcNow, actor);
-        await catalog.RecordRollAsync(cluster.UniqueName, roll, token);
-        logger.LogWarning("Cluster {Cluster} rolls online from {Active} onto {Candidate} ({Components}), started by {Actor}",
-            cluster.UniqueName, active.Revision, candidate.Revision, string.Join(", ", components), actor);
-        return roll;
+        foreach (var host in active.Hosts)
+        {
+            var status = await ClassifyAsync(cluster, host, candidate, preview: true, token);
+            components.UnionWith(status.Components);
+            refusals.AddRange(status.Refusals.Select(refusal => $"{host.HostId}: {refusal}"));
+        }
+        if (refusals.Count != 0 || components.Count != 1)
+            throw new InvalidOperationException(refusals.Count != 0
+                ? "A roll cannot carry this change: " + string.Join("; ", refusals)
+                : $"A roll carries one component at a time; this change has {components.Count}: "
+                    + string.Join(", ", components) + ". Update with a stop, or stage them one by one.");
+        if (components.Contains("gateway"))
+            throw new InvalidOperationException(
+                "This change is the Gateway's alone: no node restarts for it. Swap the Gateway instead (gateway-swap).");
+        return (active, candidate, [.. components]);
+    }
+
+    private async Task<HostContract.HostRollCandidateStatus> ClassifyAsync(ClusterDefinition cluster,
+        ClusterHostRevision host, ClusterDeploymentRequest candidate, bool preview, CancellationToken token)
+    {
+        var target = cluster.Clone();
+        target.HostCommandUrl = host.CommandUrl;
+        target.HostCommandTokenEnvironmentVariable = host.TokenEnvironmentVariable;
+        var activation = candidate.Hosts.Single(h => h.HostId == host.HostId).Activation;
+        var status = (await hosts.StageRollCandidateAsync(target, new(cluster.UniqueName,
+            host.Deployment.BundleManifestSha256, activation.BundleManifestPath, activation.BundleManifestSha256),
+            preview, token)).Data;
+        if (status.HostId != host.HostId || status.CandidateRevision != candidate.Revision)
+            throw new InvalidOperationException($"Host {host.HostId} staged a different candidate.");
+        return status;
     }
 }

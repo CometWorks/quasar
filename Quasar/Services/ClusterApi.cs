@@ -272,6 +272,18 @@ internal static class ClusterApi
             catch (KeyNotFoundException) { return Error(404, "unknown_cluster", "Cluster was not found."); }
             catch (ClusterGatewayException error) { return Error(502, "roll_unavailable", error.Message); }
         });
+        // What the roll would change, or why Quasar would refuse it, before anything starts.
+        routes.MapGet("/{uniqueName}/roll/check", async (string uniqueName, HttpContext context,
+            [FromServices] ClusterRollService rolls, CancellationToken token) =>
+        {
+            SetProtocolHeader(context);
+            if (!context.User.CanQueryCluster(uniqueName)) return Error(403, "cluster_forbidden", "The credential cannot access this cluster.");
+            try { return Results.Json(Envelope(await rolls.CheckAsync(uniqueName, token)), JsonOptions); }
+            catch (KeyNotFoundException) { return Error(404, "unknown_cluster", "Cluster was not found."); }
+            catch (Exception error) when (error is InvalidDataException or InvalidOperationException or ArgumentException
+                or IOException or ClusterGatewayException)
+            { return Error(409, "roll_refused", error.Message); }
+        });
         RouteHandlerBuilder beginRoll = routes.MapPost("/{uniqueName}/roll", (string uniqueName, ClusterRollRequest request,
             HttpContext context, [FromServices] ClusterRollService rolls, CancellationToken token) => RunRoll(uniqueName, context,
                 () => rolls.BeginAsync(uniqueName, request, context.Request.Headers["Idempotency-Key"].ToString(),

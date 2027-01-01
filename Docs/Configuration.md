@@ -2639,6 +2639,9 @@ and all of them report the same single component, stages the candidate on every 
 cluster's `roll` and starts the Gateway's roll (`POST /admin/v1/roll`, feature `roll=v1`). Hosts keep both bundles
 staged and start each slot from the revision the Gateway's plan names. `GET .../roll` returns the Gateway's round
 state; `POST .../roll/abort` with `{"reason"}` stops it. Applying an update clears the recorded roll.
+`GET .../roll/check` asks the Hosts the same question without starting or staging anything: it answers the candidate
+and its one component, or `409 roll_refused` with every reason (SE-3067). It hashes the whole candidate on every Host,
+so it can take minutes.
 A pending update whose only change is the cluster package without its node plugins is the `gateway` component: it
 does not roll the nodes (the roll refuses it) but swaps the Gateway by a quick reconnect (SE-2104):
 `POST /api/v1/clusters/{uniqueName}/gateway/swap` with `{"id"}` (`{"id", "back": true}` for the swap back), or
