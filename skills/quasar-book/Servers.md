@@ -238,6 +238,8 @@ What makes a server `Unhealthy`:
 - A connected agent's heartbeat is older than the heartbeat timeout.
 - The simulation rate over the window is below the minimum. A save in progress resets the window instead of counting as a stall.
 
+These timeouts and the simulation window count only time the host is awake. When the PC wakes from sleep, a healthy server keeps running. A server that hung is still caught, after the normal timeout. Older versions counted the sleep and often restarted healthy servers right after the PC woke, with "Quasar.Agent heartbeat stale ..." or a "Simulation frame progress score ..." over a window of hours (DIS-0277). Uptime settings (**Warn after uptime**, **Maximum uptime**) still include time asleep.
+
 What happens then, with **Auto-restart when unhealthy** on and the goal On:
 
 - During `Starting`, Quasar kills the process, waits the retry delay and launches again ("Quasar.Agent attach timed out (1/3). Retrying in 5s."). After the last attempt the server becomes `Faulted`.

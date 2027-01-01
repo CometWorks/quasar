@@ -27,6 +27,9 @@ sends no stop or start to a standalone server: `RestartTargets` resolves cluster
 API refuses kind `Server`. It is modeled in QuasarUpdate.
 On 2026-12-09 (`main` at `75405524`, unchanged files) the fixes of SE-2355, SE-2356, SE-2359 and
 SE-2361 went into the code and the model together.
+On 2027-01-01 (DIS-0277) the supervisor's timeouts moved to `AwakeClock`, which leaves out host
+sleep. The model has no clock: a timeout is an action that can fire at any time its guard allows,
+so no action or property changed. Only the `orphanWait` row and the `OrphanTimeout` assumption did.
 
 Where the pages and the code differed (the model follows the code; the pages were corrected with
 this model unless noted):
@@ -53,7 +56,7 @@ this model unless noted):
 | `proc`, `stopReq`, `restartPending`, `startInProgress` | Supervisor fields of the server | Lifecycle | `ManagedServerState.Process`, `StopRequested`, `IsRestartPending`, `StartInProgress` |
 | `persistDue` | A launch (or adoption) whose pid is not saved yet | | end of `StartProcessAsync`; `NotifyChanged` after an adoption |
 | `intent` | The launch saved before the process starts, until its pid is saved (SE-2359) | | `ManagedServerState.LaunchingSinceUtc`, saved in `supervisor-state.json` |
-| `orphanWait` | After a Quasar restart: a saved launch without a pid; reconcile waits for its agent | | `ManagedServerState.OrphanWatchUntilUtc` |
+| `orphanWait` | After a Quasar restart: a saved launch without a pid; reconcile waits for its agent | | `ManagedServerState.OrphanWatchUntilAwake` |
 | `relaunch` | The exit handler's delayed start | Lifecycle, Crash detection | tail of `HandleProcessExitedAsync` |
 | `queuedRestart` | A restart reconcile decided and has not run yet | Lifecycle, Planned restarts | `ReconcileAction.Restart` in `ReconcileAsync` |
 | `restartRec`, `restartOf` | A pending restart record and the process it asked to exit | Lifecycle | `LastRestart`, `IsAwaitingRestartExit` |
@@ -124,7 +127,8 @@ SE-2324 (Quasar and cluster integration) builds on these names in `QuasarLifecyc
   the pid.
 - `OrphanTimeout` fires only when no process of the server runs: a process that runs has its agent
   connected within `OrphanWatchSeconds` (at least the startup hard limit and three reconnect
-  intervals), since Quasar.Agent connects at plugin init, before the world loads.
+  intervals), since Quasar.Agent connects at plugin init, before the world loads. The window counts
+  only time the host was awake, so a host sleep can't end it early (DIS-0277).
 - The agent's hello carries the pid of the process Quasar launched: Magnetar runs the Dedicated
   Server in its own process. `AgentHello.ProcessId` 0 (an agent too old to send it) is not fenced.
 
