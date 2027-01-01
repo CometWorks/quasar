@@ -130,10 +130,10 @@ public sealed class ManagedMagnetarUpdateTests : IDisposable
 
         WriteInstall(Install, "old");
         WriteArchive("new");
-        var program = Path.Combine(Install, "server.bin");
-        File.Copy(new FileInfo("/bin/sleep").ResolveLinkTarget(true)?.FullName ?? "/bin/sleep", program);
-        // argv[0] keeps "sleep" for systems where it is one multi-call binary.
-        using var process = Process.Start(new ProcessStartInfo("/bin/bash") { ArgumentList = { "-c", $"exec -a sleep '{program}' 60" } })!;
+        // Named sleep: on uutils coreutils (Ubuntu 26.04) a copy under another name exits at once.
+        var program = Path.Combine(Install, "sleep");
+        File.Copy("/bin/sleep", program);
+        using var process = Process.Start(program, "60");
         try
         {
             for (var i = 0; i < 100 && ManagedDedicatedServerRuntimeResolver.FindProcessesRunningFrom(Install).Count == 0; i++)
