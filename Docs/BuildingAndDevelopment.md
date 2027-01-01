@@ -507,6 +507,8 @@ Cluster archive rules:
 
 - The version comes from the file name and is the only version offered; asking for another one
   fails with a message naming the override.
+- Quasar does not look for published releases while it is set, so a daily restart never installs
+  one. The restart result and the Updates page say so.
 - Verification is unchanged: the archive must match the SHA-256 in `SHA256SUMS`, carry a valid
   `manifest.json` for that version and contain every required file. An HTTP server must answer
   `HEAD` with a `Content-Length` (`python3 -m http.server` does).

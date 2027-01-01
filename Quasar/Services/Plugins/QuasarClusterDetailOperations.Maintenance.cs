@@ -25,7 +25,8 @@ internal static partial class QuasarClusterDetailOperations
             var monitor = sp.GetRequiredService<ClusterReleaseMonitor>();
             // The periodic check runs every 15 minutes; a page visit asks for a fresh one, picked up by the next poll.
             if (input.RefreshRelease) monitor.RefreshIfStale(TimeSpan.FromMinutes(1));
-            var latest = monitor.GetSnapshot().Release;
+            var observed = monitor.GetSnapshot();
+            var latest = observed.Release;
             var profiles = sp.GetRequiredService<QuasarConfigProfileCatalog>();
             var profile = string.IsNullOrEmpty(cluster.ConfigProfileId) ? null : profiles.GetProfile(cluster.ConfigProfileId);
             var (profileChanged, profileStaged) = ProfileState(cluster, profile);
@@ -41,7 +42,7 @@ internal static partial class QuasarClusterDetailOperations
                 sp.GetRequiredService<ClusterBackupService>().List(cluster.UniqueName).Select(b => new MaintenanceBackup(b.SnapshotId, b.CreatedAt, b.Consistency.ToString(), b.Online)).ToArray(),
                 job, latest is not null && !ClusterReleaseMonitor.IsUpdateAvailable(cluster, latest), profileChanged, profileStaged,
                 mayEdit ? ProfileChoices(profiles, cluster) : null, cluster.PreparedProfile?.ProfileId,
-                stagedRelease, stagedProfile, stagedProfileStale, cluster.RestartUpdateQueued);
+                stagedRelease, stagedProfile, stagedProfileStale, cluster.RestartUpdateQueued, observed.FromArchive);
             return MaintenanceRead(state);
         }, Read with { Description = "Returns deployment state and latest maintenance job progress." });
         services.AddQuasarRead<MaintenanceInput>(Plugin, "cluster.maintenance.preparation", Manage, (caller, input, _) =>

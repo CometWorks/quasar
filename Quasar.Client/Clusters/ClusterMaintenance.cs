@@ -16,4 +16,4 @@ public sealed record ClusterMaintenance(string? ActiveRevision, bool Latest, str
     bool LatestSelected = false, bool? ProfileChanged = null, bool ProfileStaged = false,
     ClusterProfileChoice[]? Profiles = null, string? PendingProfile = null,
     string? StagedRelease = null, string? StagedProfile = null, bool StagedProfileStale = false,
-    bool? RestartUpdateQueued = null);
+    bool? RestartUpdateQueued = null, bool FromArchive = false);

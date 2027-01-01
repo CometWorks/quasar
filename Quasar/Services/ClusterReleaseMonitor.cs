@@ -67,13 +67,13 @@ public sealed class ClusterReleaseMonitor(ClusterCatalog catalog, ClusterPackage
             try
             {
                 var release = await packages.GetReleaseAsync(null, token);
-                SetSnapshot(new(release, DateTimeOffset.UtcNow, null));
+                SetSnapshot(new(release, DateTimeOffset.UtcNow, null, packages.UsesArchiveOverride));
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
             catch (Exception error)
             {
                 logger.LogWarning(error, "Cluster release check failed.");
-                SetSnapshot(new(null, DateTimeOffset.UtcNow, error.Message));
+                SetSnapshot(new(null, DateTimeOffset.UtcNow, error.Message, packages.UsesArchiveOverride));
             }
         }
         finally { _gate.Release(); }
@@ -101,5 +101,6 @@ public sealed class ClusterReleaseMonitor(ClusterCatalog catalog, ClusterPackage
     }
 }
 
+/// <param name="FromArchive">The release is the package QUASAR_CLUSTER_ARCHIVE_URL names, not the latest published one.</param>
 public sealed record ClusterReleaseSnapshot(ClusterPackageRelease? Release,
-    DateTimeOffset? LastCheckedUtc, string? Error);
+    DateTimeOffset? LastCheckedUtc, string? Error, bool FromArchive = false);

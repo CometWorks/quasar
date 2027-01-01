@@ -17,5 +17,5 @@ public sealed record UpdateProgress(Guid Id, string Version, string Stage, strin
     bool ActivateWhenReady = true);
 public sealed record RestartStatus(bool CanRestart, string Supervisor, string Detail, string Repair);
 public sealed record UpdateCluster(string UniqueName, string DisplayName, string Version, bool UpdateAvailable);
-public sealed record ClusterReleasesView(string? Version, DateTimeOffset? LastCheckedUtc, string? Error, UpdateCluster[] Rows);
+public sealed record ClusterReleasesView(string? Version, DateTimeOffset? LastCheckedUtc, string? Error, UpdateCluster[] Rows, bool FromArchive = false);
 public sealed record ConflictDocuments(string Current, string Incoming);

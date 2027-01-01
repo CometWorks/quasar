@@ -83,8 +83,8 @@
         {
             <div class="quasar-layout quasar-gap-2">
                 <h2 class="quasar-text quasar-type-h6">Release update</h2>
-                <p class="quasar-text quasar-type-body1">Latest release: @(Current.LatestVersion ?? "Unknown")</p>
-                <QuasarButton OnClick="PrepareLatestUpdateAsync" Tone="QuasarTone.Primary" Disabled="@(_busy || UpdateLocked || !Current.HasPreparation)" StartIcon="@QuasarIcons.SystemUpdateAlt">Stage latest release</QuasarButton>
+                <p class="quasar-text quasar-type-body1">@(Current.FromArchive ? "Package set by QUASAR_CLUSTER_ARCHIVE_URL" : "Latest release"): @(Current.LatestVersion ?? "Unknown")</p>
+                <QuasarButton OnClick="PrepareLatestUpdateAsync" Tone="QuasarTone.Primary" Disabled="@(_busy || UpdateLocked || !Current.HasPreparation)" StartIcon="@QuasarIcons.SystemUpdateAlt">@(Current.FromArchive ? "Stage set package" : "Stage latest release")</QuasarButton>
                 <span class="quasar-text quasar-type-caption">Quasar stages the release together with any staged profile changes and queued mod or plugin updates, in either order: a profile staged before the release is staged again on the new release. Unchanged pinned files are reused. The cluster stays online until you apply the combined update.</span>
                 @if (!Current.HasPreparation)
                 {
@@ -247,7 +247,7 @@
                 <div class="quasar-layout quasar-gap-3 quasar-py-2 cluster-form-section">
                     <p class="quasar-text quasar-type-body2">Normal updates generate these requests automatically. Use these overrides only for custom installation or topology inputs.</p>
                     <div class="quasar-layout quasar-layout-row quasar-wrap-wrap quasar-gap-2">
-                        <QuasarButton OnClick="StageLatestAsync" Tone="QuasarTone.Primary" Disabled="@(_busy || UpdateLocked)">Select latest release only</QuasarButton>
+                        <QuasarButton OnClick="StageLatestAsync" Tone="QuasarTone.Primary" Disabled="@(_busy || UpdateLocked)">@(Current.FromArchive ? "Select set package only" : "Select latest release only")</QuasarButton>
                         <QuasarButton OnClick="FreezeDependenciesAsync" Tone="QuasarTone.Primary" Disabled="@(_busy || UpdateLocked || !Current.HasSelection)">Freeze selected dependencies</QuasarButton>
                         <QuasarButton OnClick="PrepareSelectedAsync" Tone="QuasarTone.Primary" Disabled="@(_busy || UpdateLocked || !Current.HasFrozenDependencies || !Current.HasPreparation)">Stage selected release</QuasarButton>
                     </div>

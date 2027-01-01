@@ -11,6 +11,22 @@ namespace Quasar.Tests;
 public sealed class ClusterMaintenanceProgressTests
 {
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void APackageFromAnArchiveIsNotCalledTheLatestRelease(bool archive)
+    {
+        using var context = new QuasarBunitContext();
+        context.Services.AddScoped<DashboardSdk>();
+        context.JSInterop.Mode = JSRuntimeMode.Loose;
+        context.JSInterop.Setup<ClusterMaintenance>("quasarSdk.readJson", call => Equals(call.Arguments[1], "cluster.maintenance.status"))
+            .SetResult(new("old", false, "1.0.3", true, true, true, null, null, false, false,
+                true, false, false, false, false, null, null, [], null, FromArchive: archive));
+        var panel = context.Render<ClusterDeploymentPanel>(p => p.Add(c => c.UniqueName, "cluster"));
+        Assert.Equal(!archive, panel.Markup.Contains("latest release", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains((archive ? "Package set by QUASAR_CLUSTER_ARCHIVE_URL" : "Latest release") + ": 1.0.3", panel.Markup);
+    }
+
+    [Theory]
     [InlineData(true, 5)]
     [InlineData(false, 4)]
     public void MaintenanceFollowsTheDurableUpdateAfterTheSubmissionJobFinishes(bool restart, int total)

@@ -271,8 +271,10 @@ internal sealed class RestartTargets(IServiceProvider services) : IRestartTarget
                 if (update.LastError is not null)
                     return new("Cluster update failed. See Maintenance for details.", Started: started);
                 var version = cluster.ActiveDeployment?.PackageVersion;
-                return new(version == update.Previous.PackageVersion
-                    ? "Applied the cluster update." : $"Updated the cluster to {version}.", Started: started);
+                // The note is in memory: after a Quasar restart only the applied part is named.
+                var note = Jobs.Get(uniqueName) is { Action: "scheduled-update" } done && done.Id == id ? done.Document : null;
+                return new(ClusterRestartUpdates.Join(version != update.Previous.PackageVersion ? $"Updated the cluster to {version}."
+                    : version is null ? "Applied the cluster update." : $"Applied the cluster update on release {version}.", note), Started: started);
             }
             if (Jobs.Get(uniqueName) is not { Action: "scheduled-update" } job || job.Id != id)
                 return new("Restart update interrupted before activation.");
