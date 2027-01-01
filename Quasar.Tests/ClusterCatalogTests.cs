@@ -405,6 +405,36 @@ public sealed class ClusterCatalogTests : IDisposable
         Assert.Equal(running.Ports, started.Ports);
     }
 
+    // SE-3067: a roll of Octahedron alone is confirmed while the Gateway stays on the bundle before it. The next Gateway
+    // swap goes back, and a refused Gateway falls back, onto the confirmed bundle, not onto the old one under its revision.
+    [Fact]
+    public async Task AGatewaySwapAfterAConfirmedRollGoesBackOntoTheConfirmedBundle()
+    {
+        Directory.CreateDirectory(Path.Combine(_directory, "demo"));
+        File.WriteAllText(Path.Combine(_directory, "demo", "cluster.json"),
+            """{ "uniqueName": "demo", "gatewayUrl": "http://gateway.test" }""");
+        using var catalog = CreateCatalog();
+        await catalog.RecordActiveDeploymentAsync(catalog.GetCluster("demo")!, Bundle("first", 'a'), default);
+        GatewaySpec running = (await catalog.SetGoalStateAsync("demo", DedicatedServerGoalState.On)).Gateway!;
+
+        // The Host answers the promotion with the spec of the live Gateway, still on the old bundle.
+        ClusterActiveRevision second = Bundle("second", 'b');
+        await catalog.RecordRollConfirmedAsync("demo", second with
+        {
+            Hosts = [.. second.Hosts.Select(host => host with { Deployment = host.Deployment with { Gateway = running } })],
+        }, default);
+        GatewaySpec swapped = running with
+        {
+            BundleManifestPath = "/third/bundle.json", BundleManifestSha256 = new string('c', 64), ConfigRevision = "third",
+        };
+
+        GatewaySpec back = ClusterGatewaySwapService.SpecFor(catalog.GetCluster("demo")!, swapped, "second")!;
+        Assert.Equal("second", back.ConfigRevision);
+        Assert.Equal("/second/bundle.json", back.BundleManifestPath);
+        Assert.Equal(new string('b', 64), back.BundleManifestSha256);
+        Assert.Equal(running.StartGeneration, back.StartGeneration);
+    }
+
     // SE-3036: so does the relay, the main one beside the Gateway and a region's.
     [Fact]
     public async Task TheRelaysStartOnTheConfirmedBundleAfterAnOnlineRoll()
