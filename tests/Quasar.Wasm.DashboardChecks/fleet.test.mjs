@@ -34,6 +34,13 @@ export async function checkFleet(browser, base) {
         await page.goto(base);
         const fleet = page.getByRole("heading", {name: "Fleet overview"});
         await fleet.waitFor();
+        // The only server is offered Simple mode until someone answers; the browsers checked after that are not asked.
+        if (await page.evaluate(async () => (await quasarSdk.request("quasar.core", "control-mode.read", {})).offer)) {
+            await page.getByText("You only have one server to manage, Europa fleet fixture.").waitFor();
+            if (process.env.QUASAR_SHOTS) await page.screenshot({path: join(process.env.QUASAR_SHOTS, "simple-offer.png")});
+            await page.getByRole("button", {name: "Keep Advanced mode"}).click();
+            await page.getByRole("dialog").waitFor({state: "detached"});
+        }
         const fonts = page.locator('link[href^="https://fonts.googleapis.com"], link[href^="https://fonts.gstatic.com"]');
         assert.equal(await fonts.count(), 0, "The fixture must use fallback fonts");
         await page.locator(".quasar-server-name-cell").filter({hasText: "Europa fleet fixture"}).waitFor();
@@ -297,6 +304,10 @@ export async function checkSimple(context, base) {
     await shoot("players");
     await open("Chat");
     await shoot("chat");
+    await open("Logs");
+    await simple.getByRole("region", {name: "Log entries"}).getByText("Fixture server log entry").waitFor();
+    assert.equal(await simple.getByLabel("Server or cluster").count(), 0, "Simple mode shows only its own logs");
+    await shoot("logs");
 
     // A fresh installation: one form creates the server, and Simple mode manages it.
     const world = await (await context.request.post(base + "fixture/fleet/empty")).text();

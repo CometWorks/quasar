@@ -38,7 +38,8 @@ internal static class QuasarControlModeOperations
         }).ToArray();
         var settings = caller.Services.GetRequiredService<ControlModeService>().Settings;
         string mode = settings?.Mode ?? (all.Length == 0 ? ControlModes.Unset : ControlModes.Advanced);
-        if (mode != ControlModes.Simple) return new(mode, null, null, visible, canSwitch);
+        if (mode != ControlModes.Simple) return new(mode, null, null, visible, canSwitch,
+            Offer: settings is null && canSwitch && all.Length == 1 && visible.Length == 1);
 
         var selected = Resolve(settings!, all);
         var target = selected is null ? null : visible.FirstOrDefault(t => t.Is(selected.Kind, selected.Id));

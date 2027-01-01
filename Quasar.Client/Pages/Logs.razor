@@ -1,4 +1,7 @@
 @page "/logs"
 @attribute [Authorize(Policy = QuasarPolicyNames.CanView)]
 
-<Quasar.Client.Components.LogsView />
+<SimpleTarget Title="Logs">
+    <ChildContent><LogsView @key="(context.Kind, context.Id)" Target="context" /></ChildContent>
+    <Advanced><LogsView /></Advanced>
+</SimpleTarget>

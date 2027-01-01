@@ -186,6 +186,77 @@ public sealed partial class ControlModeTests : IDisposable
         Assert.Equal("Server started", Assert.Single((await Overview()).ForMode().Activity).Message);
     }
 
+    [Theory]
+    [InlineData("Use Simple mode", ControlModes.Simple)]
+    [InlineData("Keep Advanced mode", ControlModes.Advanced)]
+    public async Task TheOnlyServerIsOfferedSimpleModeOnce(string answer, string mode)
+    {
+        await using var context = Context();
+        await AddServer(context, "only", "a");
+        var dialogs = context.Render<QuasarDialogHost>();
+        context.Render<Home>();
+        await dialogs.WaitForAssertionAsync(() => Assert.Contains("You only have one server to manage, only.", dialogs.Markup));
+        await dialogs.FindAll("button").Single(button => button.TextContent.Trim() == answer).ClickAsync(new());
+        var settings = context.Services.GetRequiredService<ControlModeService>();
+        await dialogs.WaitForAssertionAsync(() => Assert.Equal(mode, settings.Settings?.Mode));
+        var view = await Read(context);
+        Assert.False(view.Offer);
+        Assert.Equal(mode == ControlModes.Simple ? "only" : null, view.Target?.Id);
+    }
+
+    [Fact]
+    public async Task ClosingTheOfferChangesNothingAndIsRememberedInTheBrowser()
+    {
+        await using var context = Context();
+        await AddServer(context, "only", "a");
+        var dialogs = context.Render<QuasarDialogHost>();
+        context.Render<Home>();
+        await dialogs.WaitForAssertionAsync(() => Assert.Contains("Switch to Simple mode?", dialogs.Markup));
+        await dialogs.Find(".quasar-dialog-close").ClickAsync(new());
+        await dialogs.WaitForAssertionAsync(() => Assert.Contains(context.JSInterop.Invocations, call =>
+            call.Identifier == "quasarConfigs.setLocalStorage" && Equals(call.Arguments[0], "quasar.dashboard.simpleOffer")));
+        Assert.Null(context.Services.GetRequiredService<ControlModeService>().Settings);
+    }
+
+    [Fact]
+    public async Task SimpleModeIsOfferedOnlyForOneServerAndOnlyToThoseWhoMaySwitch()
+    {
+        await using var context = Context();
+        Assert.False((await Read(context)).Offer); // No server yet: setup asks instead.
+        await AddServer(context, "only", "a");
+        Assert.True((await Read(context)).Offer);
+        var auth = context.Services.GetRequiredService<BunitAuthorizationContext>();
+        auth.SetPolicies(QuasarPolicyNames.CanView, QuasarPolicyNames.ClusterQuery);
+        Assert.False((await Read(context)).Offer);
+        auth.SetPolicies(QuasarPolicyNames.CanView, QuasarPolicyNames.CanEditServers, QuasarPolicyNames.CanEditConfigs);
+        await AddCluster(context, "hidden", "b"); // The caller may not see it, but it exists.
+        Assert.False((await Read(context)).Offer);
+    }
+
+    [Fact]
+    public async Task SimpleModeShowsOnlyItsOwnLogs()
+    {
+        await using var context = Context();
+        context.Services.AddSingleton(new Quasar.Services.PluginSdk.PluginLogStream());
+        context.Services.AddSingleton<ViewerTimeZone>();
+        foreach (var (id, port) in new[] { ("mine", 27016), ("other", 27017) })
+        {
+            await AddServer(context, id, id, port);
+            var folder = DedicatedServerPathResolver.Resolve(context.Services.GetRequiredService<DedicatedServerCatalog>().GetServer(id)!).DedicatedServerAppDataPath;
+            Directory.CreateDirectory(folder);
+            await File.WriteAllTextAsync(Path.Combine(folder, "SpaceEngineersDedicated_1.log"), $"2026-12-30 10:00:00.000 - Thread:   1 ->  line of {id}\n");
+        }
+        await Switch(context, ControlModes.Simple, ControlModes.Server, "mine");
+        var page = context.Render<Logs>();
+        await page.WaitForAssertionAsync(() => Assert.Contains("line of mine", page.Markup));
+        Assert.DoesNotContain("line of other", page.Markup);
+        Assert.DoesNotContain("Server or cluster", page.Markup);
+
+        await context.Services.GetRequiredService<ControlModeService>().SaveAsync(new(ControlModes.Advanced));
+        page = context.Render<Logs>();
+        await page.WaitForAssertionAsync(() => Assert.Contains("line of other", page.Markup));
+    }
+
     [Fact]
     public async Task TheTargetFollowsARenameAndADeletedOneAsksAgain()
     {
@@ -226,6 +297,7 @@ public sealed partial class ControlModeTests : IDisposable
         await context.Services.GetRequiredService<ControlModeService>().SaveAsync(new(ControlModes.Simple));
         var links = context.Render<NavMenu>().FindAll("a").Select(link => link.GetAttribute("href")).ToArray();
         Assert.Contains("server-settings", links);
+        Assert.Contains("logs", links);
         Assert.Contains("settings/mode", links);
         foreach (var hidden in new[] { "configs", "world-templates", "hosts" }) Assert.DoesNotContain(hidden, links);
     }

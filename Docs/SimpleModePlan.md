@@ -58,7 +58,7 @@ Navigation in Simple mode:
 | Mods | Existing mod list and Workshop search |
 | Plugins | Existing plugin selection and plugin settings |
 | World | Current save, import a world, start from a shipped world |
-| Players, Chat | Existing pages, fixed to the target |
+| Players, Chat, Logs | Existing pages, fixed to the target |
 | Backups | Existing page |
 | System | Updates, Security, Notifications, Appearance, mode switch, and a link for each installed UI plugin |
 
@@ -97,8 +97,8 @@ shipped worlds only for templates, so enable them for new servers too.
 **To Advanced** changes only the mode. The profile appears under Configs as
 "<server name> settings".
 
-**Defaults:** existing installations stay in Advanced. A fresh installation gets
-the choice. If the target is deleted, Simple mode shows target selection or
+**Defaults:** existing installations stay in Advanced. One with a single server or
+cluster is asked once whether to switch. A fresh installation gets the choice. If the target is deleted, Simple mode shows target selection or
 setup. It does not silently switch mode.
 
 ## Implementation

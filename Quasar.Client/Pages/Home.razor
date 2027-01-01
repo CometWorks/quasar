@@ -636,6 +636,7 @@ else if (!IsSimple && _firstSetupFlow == FirstSetupFlow.Cluster)
 
     private const string ServerViewStorageKey = "quasar.dashboard.serverView";
     private const string FirstSetupStorageKey = "quasar.dashboard.firstSetup";
+    private const string SimpleOfferStorageKey = "quasar.dashboard.simpleOffer";
     private enum FirstSetupFlow { Choice, SingleMagnetar, Import, Cluster, Dismissed }
     private sealed record FirstSetupProgress(FirstSetupFlow Flow, string? WorldTemplateId, int? StepOverride = null, bool ProfileSkipped = false);
     private FirstSetupFlow _firstSetupFlow = FirstSetupFlow.Choice;
@@ -1016,7 +1017,37 @@ else if (!IsSimple && _firstSetupFlow == FirstSetupFlow.Cluster)
     }
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (_data is not null && !NeedsModeChoice && !_firstSetupChoiceAttempted) await ShowFirstSetupChoiceOnceAsync();
+        if (_data is not null && !NeedsModeChoice && !_firstSetupChoiceAttempted)
+        {
+            await ShowFirstSetupChoiceOnceAsync();
+            await OfferSimpleModeAsync();
+        }
+    }
+    /// <summary>Asks once whether the only server or cluster should be managed in Simple mode.</summary>
+    private async Task OfferSimpleModeAsync()
+    {
+        if (_disposed || _serverSetupDialogOpen || ShowSetupWizard || _data is not { ClusterSetup: null, ControlMode: { Offer: true, Choices: [var only] } }) return;
+        try
+        {
+            if (await JS.InvokeAsync<string?>("quasarConfigs.getLocalStorage", SimpleOfferStorageKey) is not null) return;
+            // The administrator prompt opens on the same visit and matters more.
+            if (await JS.InvokeAsync<string?>("quasarConfigs.getSessionStorage", Quasar.Client.Administration.DashboardSetupPrompt.DismissedKey) != "1"
+                && await Sdk.RequestAsync<bool>("setup.prompt") || _disposed) return;
+            var simple = await DialogService.ShowMessageBoxAsync("Switch to Simple mode?",
+                $"You only have one {(only.IsCluster ? "cluster" : "server")} to manage, {only.Name}. Simple mode shows just its status, settings, mods, plugins and players, "
+                + "without config profiles, world templates and hosts. This applies to everyone who uses this dashboard. "
+                + "Nothing is stopped or converted, and you can change it at any time under Dashboard mode.",
+                "Use Simple mode", "Keep Advanced mode");
+            if (_disposed) return; // Left the page without an answer: ask again on the next visit.
+            if (simple is null) await JS.InvokeVoidAsync("quasarConfigs.setLocalStorage", SimpleOfferStorageKey, "1");
+            else await Sdk.RequestAsync<ControlModeSaved>("control-mode.save", simple.Value
+                ? new ControlModeChange(ControlModes.Simple, only.Kind, only.Id) : new ControlModeChange(ControlModes.Advanced));
+            if (simple == true) ReloadDashboard();
+        }
+        catch (Exception error) when (error is JSException or OperationCanceledException)
+        {
+            if (!_disposed) Toasts.Add(error.Message, QuasarSeverity.Error);
+        }
     }
     private async Task Refresh()
     {

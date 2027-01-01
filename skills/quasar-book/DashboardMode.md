@@ -13,6 +13,14 @@ The mode applies to everyone who uses the Quasar installation. It changes only w
 
 A new installation asks **How will you use Quasar?** on the Dashboard before the [first-server dialog](FirstSetup.md#the-first-server-dialog), with **Simple** preselected. Simple mode then manages the first server or cluster you create. An installation that already has servers stays in Advanced mode until you switch.
 
+If such an installation has only one server or cluster, the Dashboard asks **Switch to Simple mode?** when you open it:
+
+- **Use Simple mode** switches and manages that server or cluster.
+- **Keep Advanced mode** keeps everything as it is. Quasar does not ask anyone again.
+- Closing the question changes nothing. It is not shown again in this browser, but other admins are still asked.
+
+Only someone who may switch the mode sees the question. It waits while a first setup, a cluster setup or the administrator access setup is unfinished.
+
 To switch later, open **Dashboard mode** in the menu:
 
 1. Choose **Simple** or **Advanced**.
@@ -49,9 +57,9 @@ A new cluster gets two regular nodes and one hot spare on one connected [host](C
 
 - **Server**: status, players, start, stop, restart and console. For a server, the menu on the card has **Edit server**, **Import world...** and **Convert to cluster**. For a cluster, **Manage cluster** opens the full [cluster page](Clusters.md#cluster-pages).
 - **Settings**: for a server its name, port and restart times first. Then the world options, with the ones most servers change under **Common settings** and the rest under **More settings**, access lists and command aliases. **All server settings** opens the full server editor.
-- **Mods** and **Plugins**: the mod list and plugin selection. Plugins also shows the plugins' own settings and logs while the server runs.
+- **Mods** and **Plugins**: the mod list and plugin selection. Plugins also shows the plugins' own settings, and their logs while the server runs.
 - **World** (servers only): the current save, and changing it to another world.
-- **Players** and **Chat**: only the managed server or cluster.
+- **Players**, **Chat** and [**Logs**](Monitoring.md#logs): only the managed server or cluster.
 - **Backups**: the same page as in Advanced mode. It still lists every server.
 - **System**: updates, security, display, notifications, appearance, dashboard mode and pages from [UI plugins](UiPlugins.md).
 - **More**: Analytics, Access, Entities, Discord, Listings, Audit log and UI Plugins.
@@ -99,6 +107,7 @@ Stop the server, open **World** and choose another world. Then choose whether to
 | "You do not have access to the cluster this dashboard manages." | Your account cannot view that cluster. See [Access control](AccessControl.md). |
 | **World** is missing from the menu | Simple mode manages a cluster. A save cannot be imported into a cluster. |
 | "Stop the server on the Server page before you change its world." | The world changes only while the server is stopped. |
+| The dashboard no longer asks to switch to Simple mode | Someone already chose a mode, or you closed the question in this browser. Switch under **Dashboard mode**. |
 | **Use Simple mode** is disabled | Choose a server or cluster. A cluster that shares its profile cannot be chosen until it has its own. |
 
 ## Sources
@@ -115,6 +124,7 @@ Stop the server, open **World** and choose another world. Then choose whether to
 - `Quasar.Client/Components/WorldImportForm.razor`
 - `Quasar.Client/Clusters/ClusterChanges.razor`
 - `Quasar.Client/Pages/Home.razor`
+- `Quasar.Client/Pages/Logs.razor`
 - `Quasar/Components/Layout/NavMenu.razor`
 - `Quasar/Services/ControlModeService.cs`
 - `Quasar/Services/Plugins/QuasarControlModeOperations.cs`

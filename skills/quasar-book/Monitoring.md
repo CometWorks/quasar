@@ -248,7 +248,7 @@ Unavailable entities show a disabled, crossed-out viewer eye with a fixed muted 
 
 ## Logs
 
-**Logs** (`/logs`) shows the logs of all your servers and cluster nodes in one list, sorted by time. Each line has its time, severity, source and text. A cluster line names its cluster and node, for example `My cluster / slot-1`. The page needs `CanView`. Cluster logs also need cluster query permission and access to that cluster.
+**Logs** (`/logs`) shows the logs of all your servers and cluster nodes in one list, sorted by time. Each line has its time, severity, source and text. A cluster line names its cluster and node, for example `My cluster / slot-1`. The page needs `CanView`. Cluster logs also need cluster query permission and access to that cluster. In [Simple mode](DashboardMode.md#what-simple-mode-shows) it shows only the managed server or cluster.
 
 What it reads:
 

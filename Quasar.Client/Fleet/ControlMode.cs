@@ -21,8 +21,10 @@ public sealed record ControlModeTarget(string Kind, string Id, string Name, stri
     internal bool Is(string? kind, string? id) => Kind == kind && Id.Equals(id, StringComparison.OrdinalIgnoreCase);
 }
 
-/// <summary><paramref name="Problem"/> says why Simple mode has no <paramref name="Target"/> although servers exist.</summary>
-public sealed record ControlModeView(string Mode, ControlModeTarget? Target, string? Problem, ControlModeTarget[] Choices, bool CanSwitch)
+/// <summary><paramref name="Problem"/> says why Simple mode has no <paramref name="Target"/> although servers exist.
+/// <paramref name="Offer"/>: nobody chose a mode yet, and the caller may switch to Simple mode for the only server or cluster.</summary>
+public sealed record ControlModeView(string Mode, ControlModeTarget? Target, string? Problem, ControlModeTarget[] Choices, bool CanSwitch,
+    bool Offer = false)
 {
     internal bool IsSimple => Mode == ControlModes.Simple;
     internal IEnumerable<ControlModeTarget> Others => Choices.Where(choice => Target is null || !choice.Is(Target.Kind, Target.Id));
