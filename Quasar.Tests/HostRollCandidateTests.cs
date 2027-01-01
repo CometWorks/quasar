@@ -21,7 +21,7 @@ public sealed class HostRollCandidateTests : IDisposable
 
     private sealed record Variant(string Revision, Dictionary<string, string> Installation, Dictionary<string, string> Plugins,
         Dictionary<string, string> Configuration, string[] ModIds, string Gc = "server",
-        Dictionary<string, string>? ModFiles = null, string ArtifactRoot = "/artifacts");
+        Dictionary<string, string>? ModFiles = null, string ArtifactRoot = "/artifacts", string? RegistrySeed = null);
 
     // What every mod of a variant holds, by path inside its folder.
     private static readonly Dictionary<string, string> ModFiles = new()
@@ -99,6 +99,8 @@ public sealed class HostRollCandidateTests : IDisposable
             foreach ((string file, string content) in variant.ModFiles ?? ModFiles)
                 File($"seed/world/Mods/{mod}.sbm/{file}", mod + content);
         File("seed/world/Sandbox.sbc", "<settings/>");
+        if (variant.RegistrySeed is { } registry)
+            File("seed/registry/registry.db", registry);
         var manifest = new HostApp.BundleManifest(1, variant.Revision,
             [.. variant.Installation.Select(file => new HostApp.BundleFile(file.Key, file.Value)),
                 new("inputs.json", variant.Revision)],
@@ -111,9 +113,9 @@ public sealed class HostRollCandidateTests : IDisposable
         return (manifest, path);
     }
 
-    private Quasar.Host.Contract.V1.HostRollCandidateStatus Classify(Variant candidate)
+    private Quasar.Host.Contract.V1.HostRollCandidateStatus Classify(Variant candidate, Variant? running = null)
     {
-        var active = Write("active-" + Guid.NewGuid().ToString("N"), Base());
+        var active = Write("active-" + Guid.NewGuid().ToString("N"), running ?? Base());
         var staged = Write("candidate-" + Guid.NewGuid().ToString("N"), candidate);
         return HostApp.RollCandidates.Classify("host-a", "demo", active.Manifest, active.Path, staged.Manifest, staged.Path, "sha");
     }
@@ -366,5 +368,47 @@ public sealed class HostRollCandidateTests : IDisposable
         Assert.True(HostApp.ProfileContentMigration.RefreshNodeMods(activeBundle.Path,
             activeBundle.Manifest with { RuntimeRoot = runtime }, node));
         Assert.Equal("111script-1", System.IO.File.ReadAllText(script));
+    }
+
+    // SE-3346: the cluster package ships Concealment, so a new build of it is part of the package's change.
+    [Theory]
+    [InlineData("cluster-2", "conceal-2", "{}")]
+    [InlineData("cluster-1", "conceal-2", "{}")]
+    [InlineData("cluster-2", "conceal-1", "{\"on\":true}")]
+    public void ConcealmentIsPartOfTheClusterPackage(string cluster, string concealment, string configuration)
+    {
+        Variant With(string node, string dll, string settings) => Base() with
+        {
+            Installation = new(Base().Installation)
+            {
+                ["Package/plugins/ClusterNode/ClusterNode.dll"] = node,
+                ["Package/plugins/Concealment/Concealment.dll"] = dll,
+            },
+            Plugins = new(Base().Plugins) { ["ClusterNode"] = node, ["Concealment"] = dll },
+            Configuration = new(Base().Configuration) { ["Concealment"] = settings },
+        };
+        var running = With("cluster-1", "conceal-1", "{}");
+        var status = Classify(With(cluster, concealment, configuration) with { Revision = "rev-b" }, running);
+        Assert.Empty(status.Refusals);
+        Assert.Equal(["cluster"], status.Components);
+
+        // A hub plugin that changed with it is still a component of its own.
+        var both = With(cluster, concealment, configuration) with { Revision = "rev-c" };
+        both.Plugins["Hangar"] = "hangar-2";
+        Assert.Equal(["cluster", "plugin:id.Hangar"], Classify(both, running).Components);
+    }
+
+    // SE-3328: only the deployment prepared before the first start holds the registry's seed.
+    [Fact]
+    public void ARegistrySeedTheCandidateNoLongerHasIsNoChange()
+    {
+        var next = Base() with { Revision = "rev-b", Plugins = new(Base().Plugins) { ["ClusterNode"] = "cluster-2" } };
+        var status = Classify(next, Base() with { RegistrySeed = "units-1" });
+        Assert.Empty(status.Refusals);
+        Assert.Equal(["cluster"], status.Components);
+
+        string[] refused = ["configuration file seed/registry/registry.db differs"];
+        Assert.Equal(refused, Classify(next with { RegistrySeed = "units-2" }, Base() with { RegistrySeed = "units-1" }).Refusals);
+        Assert.Equal(refused, Classify(next with { RegistrySeed = "units-1" }).Refusals);
     }
 }
