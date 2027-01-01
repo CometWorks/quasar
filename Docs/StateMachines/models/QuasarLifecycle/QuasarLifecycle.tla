@@ -19,7 +19,7 @@ CONSTANTS
     MaxRestores,        \* world restore jobs
     RestartOnCrash,     \* the server definition's RestartOnCrash
     HasSnapshot,        \* the world has a game-made Backup snapshot to archive
-    OtherServerRuns     \* another server runs from the shared Dedicated Server install
+    OtherServerRuns     \* another server runs from the shared Dedicated Server and Magnetar installs
 
 VARIABLES
     \* durable (files)
@@ -154,13 +154,26 @@ StartLaunch ==
             /\ proc' = nextPid /\ st' = "Starting"
             /\ restartPending' = FALSE /\ stopReq' = FALSE
             /\ persistDue' = TRUE
-            \* ResolveDedicatedServer64PathAsync runs app_update on the shared install only
+            \* ResolveDedicatedServer64PathAsync runs app_update on the shared install, and
+            \* EnsureManagedMagnetarInstallAsync swaps in a new Magnetar (DIS-0171), only
             \* while no other server runs from it or is starting (GetServersUsingInstall)
             /\ LET updates == ~OtherServerRuns
                IN updatedWhileUp' = (updatedWhileUp \/ (updates /\ OtherServerRuns))
             /\ UNCHANGED <<crashed, restartRec, restartOf>>
     /\ UNCHANGED <<dur, relaunch, queuedRestart, restartStage, agt, wanted, misdelivered,
                    cnt, qUp, gate, orphanWait>>
+
+\* The hourly and the manual Magnetar check swap a downloaded release into the shared install,
+\* seen from this server alone (another one blocks it the same way). Quasar's own view misses
+\* the process of a launch it has not adopted after a restart; FindProcessesRunningFrom sees it
+\* (DIS-0171). A swap refused is tried again, so it changes nothing here.
+MagnetarCheck ==
+    /\ qUp
+    /\ LET quasarsView == Active \/ startInProgress
+           running == alive # {}
+       IN /\ ~quasarsView /\ ~running
+          /\ updatedWhileUp' = (updatedWhileUp \/ alive # {})
+    /\ UNCHANGED <<dur, os, sup, rst, agt, wanted, misdelivered, cnt, qUp, gate, persistDue, lw>>
 
 \* PersistStateSnapshotAsync right after the launch or an adoption; the launch's intent goes
 PersistPid ==
@@ -502,7 +515,7 @@ Crash == \E p \in Pids : ProcCrash(p)
 Goal == \E g \in {"On", "Off"} : SetGoal(g)
 
 Next ==
-    \/ StartLaunch \/ PersistPid
+    \/ StartLaunch \/ PersistPid \/ MagnetarCheck
     \/ Connect \/ AgentDrop \/ WatchDeliver \/ AgentStop \/ Crash
     \/ HandleProcessExited \/ Relaunch
     \/ RcStoppingDone \/ RcRestartCancelled \/ RcOnline \/ RcStart \/ RcStop \/ RcDecideRestart
@@ -564,7 +577,7 @@ RestoreExclusive == gate \in {"rsKeep", "rsWrite"} => (alive = {} /\ ~startInPro
 \* S5. No server process runs on a world a restore left half written.
 NoRunOnTornWorld == world = "torn" => alive = {}
 
-\* S6. The shared Dedicated Server install is not updated under a running server.
+\* S6. The shared Dedicated Server and Magnetar installs are not updated under a running server.
 NoUpdateWhileUp == ~updatedWhileUp
 
 \* S7. The goal on disk is the one the operator asked for last.

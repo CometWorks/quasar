@@ -274,9 +274,13 @@ At startup Quasar downloads the DS only when `DedicatedServer64` is missing or i
 
 ## Magnetar updates
 
-Quasar asks `https://api.github.com/repos/CometWorks/magnetar/releases/latest` for the latest full release and picks the one asset matching `MagnetarForLinux-*.7z` (Linux) or `MagnetarForWindows-*.7z` (Windows). It compares the release tag and asset name with the marker file `.quasar-magnetar-release.json` in the Magnetar install folder. If they differ, it downloads the archive, deletes the install folder and installs the new build.
+Quasar asks `https://api.github.com/repos/CometWorks/magnetar/releases/latest` for the latest full release and picks the one asset matching `MagnetarForLinux-*.7z` (Linux) or `MagnetarForWindows-*.7z` (Windows). It compares the release tag and asset name with the marker file `.quasar-magnetar-release.json` in the Magnetar install folder. If they differ, it prepares the new build in `Magnetar.next` beside the install folder. It then swaps the two folders by renaming them, and deletes the old build.
 
-Checks run at startup, every hour, when you press **Check Magnetar**, and when a managed server starts (a release lookup is reused for 5 minutes). If the lookup or the install fails while an older Magnetar is installed, Quasar keeps the old one and shows "Using existing Magnetar runtime after update failure." Quasar does not restart running servers after a Magnetar update.
+All servers of one Quasar share this install, so the swap waits while any of them runs or starts, or while another process runs from the folder (for example a server of a second Quasar that uses the same folder). Meanwhile the Magnetar row on the Updates page says "Magnetar <release> is downloaded, but <servers> run from the installed <release>. It is installed at the next server start with no other server running, or check again once they are stopped." Servers that start in the meantime use the installed build. If your servers never stop all at once, stop them together to get the new Magnetar, then press **Check Magnetar** or start one.
+
+Quasar 1.8.32 and older deleted the install folder first, even under running servers. On Windows that failed with "Access to the path '0Harmony.dll' is denied", left a partial install behind, and could end a restarting server in **Faulted**. To repair such an install, update Quasar, stop all servers and press **Check Magnetar**.
+
+Checks run at startup, every hour, when you press **Check Magnetar**, and when a managed server starts (a release lookup is reused for 5 minutes). If the lookup or the install fails while an older Magnetar is installed, Quasar keeps the old one, which stays complete, and shows "Using existing Magnetar runtime after update failure." Quasar does not restart running servers after a Magnetar update.
 
 Overrides (env var, or key under `Quasar:ManagedRuntime`):
 
