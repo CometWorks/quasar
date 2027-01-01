@@ -34,7 +34,7 @@ Each server has a stable **Server ID** (internally `UniqueName`). It is also the
 | `ManagedRuntime/Tools/SteamCMD/` | Managed SteamCMD. |
 | `ManagedRuntime/Tools/SteamCmdHome/` | Private `HOME` for SteamCMD on Linux. |
 | `ManagedRuntime/Tools/SpaceEngineersDedicatedServer/` | Managed DS install (shared by all servers). |
-| `ManagedRuntime/Tools/Magnetar/` | Managed Magnetar install (shared by all servers). |
+| `ManagedRuntime/Tools/Magnetar/` | Managed Magnetar install (shared by all servers). A downloaded update waits in `Magnetar.next/` beside it until no server runs, see [Magnetar updates](Updates.md#magnetar-updates). |
 
 The server editor's **Paths** section can override the DS app-data path, Magnetar app-data path, saves path and rendered DS config path. Blank means the managed default above. Relative values resolve from `<quasar-root>`. Absolute values stay where they are when the Quasar root moves. **Use managed defaults** clears the overrides in the editor only; it does not copy or delete files.
 

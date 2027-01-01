@@ -30,6 +30,7 @@ SE-2361 went into the code and the model together.
 On 2027-01-01 (DIS-0277) the supervisor's timeouts moved to `AwakeClock`, which leaves out host
 sleep. The model has no clock: a timeout is an action that can fire at any time its guard allows,
 so no action or property changed. Only the `orphanWait` row and the `OrphanTimeout` assumption did.
+On 2027-01-01 the Magnetar swap of DIS-0171 went into both; the other files were not compared again.
 
 Where the pages and the code differed (the model follows the code; the pages were corrected with
 this model unless noted):
@@ -72,7 +73,8 @@ this model unless noted):
 | --- | --- | --- |
 | `Claim` (definition) | Locked block of a start: refuse while stopping, active, starting; defer while the slot is held, and a deferred relaunch falls back to `Stopped` | `StartServerAsync` |
 | `Stop` (definition) | Locked block of a stop, starts the watch | `StopServerAsync` |
-| `StartLaunch` | Launch, or give up a cancelled or refused start (an interrupted restore's marker faults it); launch-time update of the shared install | `StartProcessAsync`, `ResolveDedicatedServer64PathAsync` |
+| `StartLaunch` | Launch, or give up a cancelled or refused start (an interrupted restore's marker faults it); launch-time update of the shared installs | `StartProcessAsync`, `ResolveDedicatedServer64PathAsync`, `EnsureManagedMagnetarInstallAsync` |
+| `MagnetarCheck` | The hourly or manual check swaps a new Magnetar release into the shared install, only while no process runs from it | `EnsureManagedMagnetarInstallAsync`, `GetMagnetarInstallUsers`, `FindProcessesRunningFrom` |
 | `PersistPid` | Save the pid; the launch's `intent` goes with it | `PersistStateSnapshotAsync` |
 | `AgentConnect`, `AgentDrop` | Hello accepted; socket lost, its queued commands cancelled | `AgentRegistry.TryUpsertHello`, `MarkDisconnected` |
 | `WatchDeliver`, `AgentStop` | Save and stop sent to the connected agent if its hello names the process being stopped; the process saves and exits | `WatchStopAsync`, `RequestGracefulStopAsync`, Quasar.Agent `GameThreadCommandQueue` |
@@ -108,7 +110,7 @@ SE-2324 (Quasar and cluster integration) builds on these names in `QuasarLifecyc
 - One server. A standalone server's own schedule (`DailyRestartTimeLocal`), maximum uptime and the
   health policy are the three causes behind `RcDecideRestart`; the model does not tell them apart.
   The stagger of these restarts across servers is left out; another server on the
-  shared Dedicated Server install is the constant `OtherServerRuns`.
+  shared Dedicated Server and Magnetar installs is the constant `OtherServerRuns`.
 - `Faulted` is `Crashed`: both wait for the operator. Restart budgets and the health-restart cap
   are left out; the failure bounds stand in for them.
 - The agent connects when the session is ready; hello without telemetry is not a separate state.
@@ -141,7 +143,7 @@ SE-2324 (Quasar and cluster integration) builds on these names in `QuasarLifecyc
 | S3 | `BackupReadsQuiet` | A backup archives the live world folder only while nothing can write it | backup against start |
 | S4 | `RestoreExclusive` | While a restore rewrites the world, no start is claimed and no process runs | one job at a time |
 | S5 | `NoRunOnTornWorld` | No process runs on a world a restore left half written | backup against restore/start |
-| S6 | `NoUpdateWhileUp` | The shared install is not updated under a running server | update with the server up |
+| S6 | `NoUpdateWhileUp` | The shared Dedicated Server and Magnetar installs are not updated under a running server | update with the server up |
 | S7 | `GoalKept` | The goal on disk is the one the operator asked for last | goal change never lost |
 | S8 | `RestartHasOwner` | A server waiting in `Restarting` without a process has something that will start it | (short trace for L1) |
 | L1 | `Converges` | Once failures and operator actions stop: no process for Off; for On a running one or an error state | reconciler converges |
@@ -187,6 +189,7 @@ Fixed and modeled as built (the constant and its `Main...` configuration are gon
 | Ticket | Fix | What TLC found before |
 | --- | --- | --- |
 | SE-2360 | `UpdateManagedDedicatedServerAsync` asks, under `_dedicatedServerInstallLock`, which other servers have a claimed start or a live process (`DedicatedServerSupervisor.GetServersUsingInstall`) and postpones `app_update` while there are any, at launch and for the manual check and cluster setup; the Updates page shows the postponement. `StartLaunch` updates only when `OtherServerRuns` is off. The model has one server, so the race of two launches is argued in the code: a later start waits on the install lock, an earlier one counts through `StartInProgress` | The launch-time `app_update` of the shared install runs while another server runs from it |
+| DIS-0171 | A new Magnetar is prepared beside the shared install and swapped in by rename, under `_magnetarInstallLock`, only while `GetServersUsingInstall` names no server and no process runs from the folder (`FindProcessesRunningFrom`). `StartLaunch` covers the launch, `MagnetarCheck` the hourly and manual check | The install was deleted and written again under running servers. With only Quasar's own view of its servers, TLC finds S6 violated in 7 steps: Quasar stops before it saved a launch's pid, comes back, and swaps the install before it adopts that server |
 | SE-2358 | `ServerRestoreMarker`: the world and server restores write `Magnetars/<server>/restore-in-progress` before the first file and delete it after the last. `StartProcessAsync` checks it first and faults with "Restore was interrupted". In the model `RestoreRecheck` sets `marker`, `RestoreDone` clears it, `StartLaunch` faults on it | A restore cut off by a Quasar stop leaves a half-written world; nothing remembers it and the server starts on it |
 | SE-2357 | `WriteWorldBackupFileAsync` claims the slot, then fails a backup whose source is the live world folder while `IsServerProcessActive`; the automatic rule skips that server. `BackupLatest` carries the same guard | A `LatestSave` backup of a world without a snapshot archives the live folder while a start is in flight or the server runs |
 
