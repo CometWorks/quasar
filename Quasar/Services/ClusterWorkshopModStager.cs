@@ -12,11 +12,13 @@ namespace Quasar.Services;
 
 /// <summary>Downloads exact Workshop bytes into a private, disposable deployment input.</summary>
 public sealed class ClusterWorkshopModStager(ManagedDedicatedServerRuntimeResolver runtime,
-    SteamWorkshopCredentialsCatalog credentials, ManagedRuntimeOptions options, QuasarWorkshopModResolver workshop)
+    SteamWorkshopCredentialsCatalog credentials, ManagedRuntimeOptions options, QuasarWorkshopModResolver workshop,
+    ILogger<ClusterWorkshopModStager> logger)
 {
     private const string WorkshopAppId = "244850";
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly SemaphoreSlim gate = new(1, 1);
+    internal TimeSpan DownloadTimeout { get; init; } = TimeSpan.FromMinutes(15);
     internal static string StorageDirectory => Path.Combine(MagnetarPaths.GetQuasarManagedRuntimeToolsDirectory(), "ClusterModVersions");
     internal sealed record Receipt(long Id, long Version, Dictionary<string, DeploymentFile> Files);
     public sealed record StagedMods(string Directory, IReadOnlyDictionary<long, long> Versions);
@@ -213,12 +215,13 @@ public sealed class ClusterWorkshopModStager(ManagedDedicatedServerRuntimeResolv
         ClusterWorldFiles.Private(install);
         Directory.CreateDirectory(options.SteamCmdHomeDirectory);
         ClusterWorldFiles.Private(options.SteamCmdHomeDirectory);
-        if (!await DownloadAsync(steamCmd, install, id, null, token))
+        var account = credentials.GetCredentials();
+        bool hasAccount = !string.IsNullOrWhiteSpace(account.SteamUsername) && !string.IsNullOrEmpty(account.SteamPassword);
+        if (!await DownloadAsync(steamCmd, install, id, null, hasAccount, token))
         {
-            var account = credentials.GetCredentials();
-            if (string.IsNullOrWhiteSpace(account.SteamUsername) || string.IsNullOrEmpty(account.SteamPassword))
+            if (!hasAccount)
                 throw new InvalidOperationException($"SteamCMD could not download Workshop item {id} anonymously. Configure Steam credentials in Steam Workshop settings and stage again.");
-            if (!await DownloadAsync(steamCmd, install, id, account, token))
+            if (!await DownloadAsync(steamCmd, install, id, account, false, token))
                 throw new InvalidOperationException($"SteamCMD could not download Workshop item {id} with the configured account. Check its Workshop access and Steam Guard authentication.");
         }
         string workshopRoot = new[] { install, Path.Combine(options.SteamCmdHomeDirectory, ".steam", "steamcmd"), Path.GetDirectoryName(steamCmd)! }
@@ -240,8 +243,10 @@ public sealed class ClusterWorkshopModStager(ManagedDedicatedServerRuntimeResolv
             ? version : null;
     }
 
-    private async Task<bool> DownloadAsync(string steamCmd, string install, string id,
-        SteamWorkshopCredentials? account, CancellationToken token)
+    /// <param name="canRetry">The caller retries with the account: private items fail anonymously every time, so
+    /// that failure is logged below the default log level.</param>
+    internal async Task<bool> DownloadAsync(string steamCmd, string install, string id,
+        SteamWorkshopCredentials? account, bool canRetry, CancellationToken token)
     {
         // A private runscript keeps the password out of process arguments and diagnostic logs.
         string script = Path.Combine(install, ".steamcmd-" + Guid.NewGuid().ToString("N") + ".txt");
@@ -262,20 +267,42 @@ public sealed class ClusterWorkshopModStager(ManagedDedicatedServerRuntimeResolv
             Task<string> output = process.StandardOutput.ReadToEndAsync(token);
             Task<string> error = process.StandardError.ReadToEndAsync(token);
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-            deadline.CancelAfter(TimeSpan.FromMinutes(15));
+            deadline.CancelAfter(DownloadTimeout);
             try { await process.WaitForExitAsync(deadline.Token); }
             catch (OperationCanceledException)
             {
                 if (!process.HasExited) process.Kill(entireProcessTree: true);
+                if (!token.IsCancellationRequested) await LogTimeoutAsync(id, account, output, error);
                 throw;
             }
             await Task.WhenAll(output, error);
-            return process.ExitCode == 0 &&
+            if (process.ExitCode == 0 &&
                 (output.Result.Contains("Success. Downloaded item", StringComparison.OrdinalIgnoreCase)
-                 || error.Result.Contains("Success. Downloaded item", StringComparison.OrdinalIgnoreCase));
+                 || error.Result.Contains("Success. Downloaded item", StringComparison.OrdinalIgnoreCase)))
+                return true;
+            logger.Log(canRetry ? LogLevel.Information : LogLevel.Warning,
+                "steamcmd failed downloading Workshop item {Id} ({Login}). ExitCode={ExitCode}. Stdout={Stdout}. Stderr={Stderr}",
+                id, Login(account), process.ExitCode, ForLog(output.Result, account), ForLog(error.Result, account));
+            return false;
         }
         finally { File.Delete(script); }
     }
+
+    /// <summary>A SteamCMD that waits for a Steam Guard code ends here, and its output shows the prompt.</summary>
+    private async Task LogTimeoutAsync(string id, SteamWorkshopCredentials? account, Task<string> output, Task<string> error)
+    {
+        try { await Task.WhenAll(output, error).WaitAsync(TimeSpan.FromSeconds(10)); }
+        catch (Exception exception) when (exception is TimeoutException or IOException or OperationCanceledException) { }
+        logger.LogWarning("steamcmd timed out downloading Workshop item {Id} ({Login}) and was stopped. Stdout={Stdout}. Stderr={Stderr}",
+            id, Login(account), Read(output), Read(error));
+
+        string Read(Task<string> text) => text.IsCompletedSuccessfully ? ForLog(text.Result, account) : "(not available)";
+    }
+
+    private static string Login(SteamWorkshopCredentials? account) => account is null ? "anonymous" : "configured account";
+
+    private static string ForLog(string text, SteamWorkshopCredentials? account) =>
+        SteamCmdOutput.Condense(SteamCmdOutput.Redact(text, account));
 
     private static string ScriptToken(string value)
     {
