@@ -55,7 +55,7 @@ public sealed class ClusterGatewaySwapService(ClusterCatalog catalog, ClusterGat
         string path, sha256;
         if (revision == active.Revision)
             // A roll confirmed without a Gateway swap leaves the deployment's Gateway spec on the bundle before it, which
-            // the Host refuses under the new revision (SE-3067).
+            // the Host refuses under the new revision (SE-3482).
             (path, sha256) = host.Deployment.Attachment.BundleManifestPath is { } promoted
                 ? (promoted, host.Deployment.BundleManifestSha256)
                 : (host.Deployment.Gateway!.BundleManifestPath, host.Deployment.Gateway.BundleManifestSha256);

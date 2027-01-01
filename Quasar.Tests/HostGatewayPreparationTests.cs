@@ -217,6 +217,69 @@ public sealed class HostGatewayPreparationTests : IDisposable
         Assert.True(idle.IsSuccessStatusCode, await idle.Content.ReadAsStringAsync());
     }
 
+    // SE-3485: two confirmed rolls in a row took the relay's and the storage service's bundle out of Quasar's references
+    // while both still ran from it. The collection deleted it, and the Host no longer knew its own processes.
+    [Theory]
+    [InlineData("gateways")]
+    [InlineData("relays")]
+    [InlineData("storages")]
+    public async Task CollectionKeepsTheBundleAProcessOfTheHostStartedFrom(string kind)
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        string state = Path.Combine(_root, "state");
+        (string Directory, string Manifest, string Sha256, string Installation) Prepared(string name)
+        {
+            const UnixFileMode Private = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+            byte[] program = System.Text.Encoding.UTF8.GetBytes(name);
+            byte[] inputs = JsonSerializer.SerializeToUtf8Bytes(new ClusterDeploymentInputs("demo", 1, "0.1.0", new string('a', 64),
+                name, new string('b', 64), "/package", "/dependencies",
+                new() { ["Package/program"] = new(HostApp.ExecutionBundle.Hash(program), program.Length, false) }),
+                new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            string installation = Path.Combine(state, "conversions/installations", HostApp.ExecutionBundle.Hash(inputs));
+            Directory.CreateDirectory(Path.Combine(installation, "Package"), Private);
+            File.WriteAllBytes(Path.Combine(installation, "inputs.json"), inputs);
+            File.WriteAllBytes(Path.Combine(installation, "Package/program"), program);
+            string directory = Path.Combine(state, "conversions", "work", name);
+            string path = Path.Combine(directory, "bundle.json");
+            Directory.CreateDirectory(directory, Private);
+            var manifest = new HostApp.BundleManifest(1, name, [], [], RuntimeRoot: Path.Combine(_root, "runtime"),
+                ClusterId: "demo", HostId: "host", ArtifactRoot: installation);
+            File.WriteAllBytes(path, JsonSerializer.SerializeToUtf8Bytes(manifest, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+            HostApp.DeploymentConfigurationReferences.Track(state, "demo", directory);
+            return (directory, path, HostApp.ExecutionBundle.Hash(File.ReadAllBytes(path)), installation);
+        }
+        var running = Prepared("running");
+        var unused = Prepared("unused");
+
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        listener.Stop();
+        string url = $"http://127.0.0.1:{port}";
+        string tokenVariable = "HOST_COLLECTION_TEST_" + Guid.NewGuid().ToString("N");
+        Environment.SetEnvironmentVariable(tokenVariable, "test-token");
+        var stores = new[] { "gateways", "relays", "storages" }.ToDictionary(name => name, name => new HostApp.GatewaySpecStore(state, name));
+        stores[kind].Apply(new GatewaySpec("demo", GatewayGoal.On, running.Manifest, running.Sha256, "running", [29416],
+            Path.Combine(_root, "runtime", kind), StartGeneration: Guid.NewGuid()));
+        var config = new HostApp.HostExecutorConfig("executor", "host", 2, [], state, new(url, tokenVariable));
+        using var shutdown = new CancellationTokenSource();
+        using var server = new HostApp.HostCommandServer(config.Command!, config, new HostApp.AttachmentStore(state, []),
+            stores["gateways"], new HostApp.GatewayActualizer(state, "host"), relays: stores["relays"], storages: stores["storages"]);
+        server.Start(shutdown.Token);
+        using var client = new HttpClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
+
+        using var answer = await client.PostAsync(url + HostProtocol.RoutePrefix + "/deployment-references/demo",
+            System.Net.Http.Json.JsonContent.Create(new HostDeploymentReferences([], [], [], [])));
+
+        Assert.True(answer.IsSuccessStatusCode, await answer.Content.ReadAsStringAsync());
+        Assert.True(File.Exists(running.Manifest));
+        Assert.True(File.Exists(Path.Combine(running.Installation, "Package/program")));
+        Assert.False(Directory.Exists(unused.Directory));
+        Assert.False(Directory.Exists(unused.Installation));
+        Environment.SetEnvironmentVariable(tokenVariable, null);
+    }
+
     // A respawn between Quasar's status read and its write must not leave a live Gateway under goal Off.
     [Fact]
     public async Task HostRefusesAnOffThatCannotStopTheLiveGatewayBeforePersistingIt()

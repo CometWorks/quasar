@@ -405,7 +405,7 @@ public sealed class ClusterCatalogTests : IDisposable
         Assert.Equal(running.Ports, started.Ports);
     }
 
-    // SE-3067: a roll of Octahedron alone is confirmed while the Gateway stays on the bundle before it. The next Gateway
+    // SE-3482: a roll of Octahedron alone is confirmed while the Gateway stays on the bundle before it. The next Gateway
     // swap goes back, and a refused Gateway falls back, onto the confirmed bundle, not onto the old one under its revision.
     [Fact]
     public async Task AGatewaySwapAfterAConfirmedRollGoesBackOntoTheConfirmedBundle()
