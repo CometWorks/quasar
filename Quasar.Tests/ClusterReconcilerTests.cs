@@ -1159,21 +1159,24 @@ public sealed class ClusterReconcilerTests : IDisposable
         Assert.Equal("gateway_start_failed", reconciler.GetStatus("demo").ErrorCode);
     }
 
-    [Fact]
-    public async Task ACandidateGatewayTheRegistryNoLongerAdmitsFallsBackOntoTheActiveBundle()
+    [Theory]
+    [InlineData("r2")]
+    [InlineData("r1")] // the active revision on the other bundle, as Quasar recorded it before SE-3482
+    public async Task ACandidateGatewayTheRegistryNoLongerAdmitsFallsBackOntoTheActiveBundle(string recorded)
     {
         // A Gateway restart on the active bundle cleared the swap's authorization, then the catalog took the candidate
         // spec again: every launch of this generation exits 3 and nothing would move the catalog back.
         Environment.SetEnvironmentVariable(_tokenVariable, "test-token");
         using ClusterCatalog catalog = CreateCatalog(DedicatedServerGoalState.On, managed: true);
         await RecordCandidateRollAsync(catalog);
-        await catalog.RecordGatewaySwapAsync("demo", Candidate(), catalog.GetCluster("demo")!.Roll, default);
+        await catalog.RecordGatewaySwapAsync("demo", Candidate() with { ConfigRevision = recorded },
+            catalog.GetCluster("demo")!.Roll, default);
         var puts = new List<GatewaySpec>();
         var host = new ContractHandler((request, _) =>
         {
             if (request.Method != HttpMethod.Put)
                 return HostResponse(Host([new GatewayStatus("demo", GatewayGoal.On, GatewayObservedState.Failed,
-                    new string('b', 64), "r2", [28000, 28016], "/runs/demo", 42, DateTimeOffset.UnixEpoch,
+                    new string('b', 64), recorded, [28000, 28016], "/runs/demo", 42, DateTimeOffset.UnixEpoch,
                     "process_exited:exit_code=3", Output: [ClusterReconciler.StartGenerationRefusal])]));
             var spec = JsonSerializer.Deserialize<GatewaySpec>(
                 request.Content!.ReadAsStringAsync().GetAwaiter().GetResult(), JsonOptions)!;
