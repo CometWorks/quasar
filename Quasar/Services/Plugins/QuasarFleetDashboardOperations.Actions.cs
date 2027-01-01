@@ -35,6 +35,7 @@ internal static partial class QuasarFleetDashboardOperations
                 await caller.Services.GetRequiredService<DedicatedServerCatalog>().DeleteAsync(server.UniqueName, input.Revision,
                     current => current.GoalState == DedicatedServerGoalState.Off && !supervisor.IsServerProcessActive(current.UniqueName), token);
                 caller.Services.GetRequiredService<AgentRegistry>().PruneDisconnectedByUniqueName(server.UniqueName);
+                caller.Services.GetService<PluginSdk.PluginConfigService>()?.Forget(server.UniqueName);
             }
             if (caller.Services.GetService<SteamLoginTokenStore>() is { } steamLoginTokens)
                 await steamLoginTokens.ClearAsync(SteamLoginTokenOwner.Server(server.UniqueName), CancellationToken.None);

@@ -531,8 +531,16 @@ public sealed class FirstSetupTests : IDisposable
         auth.SetPolicies(QuasarPolicyNames.CanView, QuasarPolicyNames.CanEditServers);
         var review = await sdk.RequestAsync<Quasar.Client.Fleet.FleetPaths>("fleet.delete.review", current);
         Assert.Equal(MagnetarPaths.GetQuasarServerDirectory("kept"), review.Directory);
+        var pluginConfigs = context.Services.GetRequiredService<Quasar.Services.PluginSdk.PluginConfigService>();
+        var agents = context.Services.GetRequiredService<AgentRegistry>();
+        agents.UpsertHello(new() { AgentId = "agent", UniqueName = "kept" }, "connection", (_, _) => Task.CompletedTask);
+        pluginConfigs.IngestSnapshot(new() { AgentId = "agent", Plugins = [new() { PluginId = "plugin", ConfigJson = "{}" }] }, "connection");
+        agents.MarkDisconnected("connection");
+        Assert.Single(pluginConfigs.GetStored("kept").Plugins);
         Assert.True(await sdk.RequestAsync<bool>("fleet.delete", current));
         Assert.Null(catalog.GetServer("kept"));
+        Assert.Empty(pluginConfigs.GetStored("kept").Plugins);
+        Assert.Null(pluginConfigs.GetLastKnownConfigsForServer("kept"));
         Assert.True(File.Exists(checkpoint));
     }
 
@@ -580,6 +588,7 @@ public sealed class FirstSetupTests : IDisposable
         context.Services.AddSingleton(worlds);
         context.Services.AddSingleton(profiles);
         context.Services.AddSingleton(registry);
+        context.Services.AddSingleton(new Quasar.Services.PluginSdk.PluginConfigService(registry, NullLogger<Quasar.Services.PluginSdk.PluginConfigService>.Instance));
         context.Services.AddSingleton(warmup);
         context.Services.AddSingleton(new DedicatedServerSupervisor(servers, registry, null!, resolver, warmup, new(), null!, NullLogger<DedicatedServerSupervisor>.Instance));
         context.Services.AddSingleton(new ClusterCatalog(NullLogger<ClusterCatalog>.Instance, new ConfigurationBuilder().Build()));

@@ -136,7 +136,7 @@ The same dialog opens for a stored server backup, **Restore latest server backup
 - **Latest backed-up world** uses the newest save from the same server's full or world-only ZIPs, including the selected ZIP.
 - **Choose a world save point** lists those saves by time and file name. For older files without a save timestamp, Quasar shows the archive creation time.
 
-World choices overwrite files in the server's selected save folder. Make a separate backup first if you need the current state. World-only sources preserve `Sandbox_config.sbc`. A full source includes its world configuration. The server settings always come from the server backup you opened. If a selected archive disappears or fails the version check, Quasar refuses the restore.
+World choices overwrite files in the server's selected save folder. Make a separate backup first if you need the current state. World-only sources preserve `Sandbox_config.sbc`. A full source includes its world configuration. The server settings always come from the server backup you opened. A server restore replaces the plugin files, so it discards [plugin settings saved for the next start](Plugins.md#editing-a-stopped-server); the dialog says so. If a selected archive disappears or fails the version check, Quasar refuses the restore.
 
 ### Server must be stopped
 

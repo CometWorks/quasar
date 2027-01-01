@@ -253,6 +253,11 @@ public sealed class AgentSocketHandler
                 _registry.TouchConnection(connectionId);
                 break;
 
+            case WireMessageKind.PluginConfigUpdateResult when message.PluginConfigUpdateResult is not null:
+                _pluginConfigService.IngestUpdateResult(message.PluginConfigUpdateResult, connectionId);
+                _registry.TouchConnection(connectionId);
+                break;
+
             case WireMessageKind.PluginLogs when message.PluginLogs is not null:
                 IngestPluginLogs(message.PluginLogs, connectionId);
                 _registry.TouchConnection(connectionId);

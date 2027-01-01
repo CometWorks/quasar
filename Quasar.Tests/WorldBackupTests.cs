@@ -32,6 +32,7 @@ public sealed class WorldBackupTests : IDisposable
     private readonly ServerRestoreCoordinator operations = new();
     private readonly DedicatedServerSupervisor supervisor;
     private readonly QuasarBackupService backups;
+    private readonly Quasar.Services.PluginSdk.PluginConfigService pluginConfigs;
     private readonly WebServiceOptions options;
     private readonly QuasarBackupSettingsService settings;
     private readonly AutomaticBackupService queue;
@@ -49,7 +50,8 @@ public sealed class WorldBackupTests : IDisposable
         supervisor = new(servers, registry, null!, null!, null!, options, operations, NullLogger<DedicatedServerSupervisor>.Instance);
         servers.Changed += typeof(DedicatedServerSupervisor)
             .GetMethod("SyncDefinitions", BindingFlags.NonPublic | BindingFlags.Instance)!.CreateDelegate<Action>(supervisor);
-        backups = new(NullLogger<QuasarBackupService>.Instance, options, players, null!, servers, supervisor, operations);
+        pluginConfigs = new(registry, NullLogger<Quasar.Services.PluginSdk.PluginConfigService>.Instance);
+        backups = new(NullLogger<QuasarBackupService>.Instance, options, players, null!, servers, supervisor, operations, pluginConfigs: pluginConfigs);
         settings = new(NullLogger<QuasarBackupSettingsService>.Instance, options);
         queue = new(backups, settings, servers, NullLogger<AutomaticBackupService>.Instance);
         registry.UpsertHello(new AgentHello { AgentId = "agent", UniqueName = "test", ServerId = "test" }, "connection",
@@ -553,12 +555,22 @@ public sealed class WorldBackupTests : IDisposable
         await File.WriteAllTextAsync(save, "live");
         await File.WriteAllTextAsync(config, "live config");
         await File.WriteAllTextAsync(app, "changed");
+        registry.UpsertHello(new() { AgentId = "agent", UniqueName = "test", ServerId = "test" }, "plugins", (_, _) => Task.CompletedTask);
+        pluginConfigs.IngestSnapshot(new() { AgentId = "agent", Plugins = [new() { PluginId = "plugin",
+            ConfigJson = """{"schema":{"properties":[{"name":"Rate","type":"int"}]},"values":{"rate":1}}""" }] }, "plugins");
+        registry.MarkDisconnected("plugins");
+        pluginConfigs.SavePending("test", "plugin", pluginConfigs.GetStoppedConfig("test", "plugin").Revision, new() { ["rate"] = 2 }, "admin");
+        // A world restore leaves the plugin files alone, so the edits stay.
+        Assert.True((await backups.RestoreFromFileAsync(alternate)).Success);
+        Assert.Single(pluginConfigs.GetEdits("test").Pending);
+        await File.WriteAllTextAsync(save, "live");
         var report = await backups.RestoreFromFileAsync(server, choice: new(mode, mode == ServerRestoreWorld.Stored ? alternate : null));
         Assert.True(report.Success, report.Message);
         Assert.Equal("archived", await File.ReadAllTextAsync(app));
         Assert.Equal(expected, await File.ReadAllTextAsync(save));
         Assert.Equal(expectedConfig, await File.ReadAllTextAsync(config));
         Assert.False(File.Exists(ServerRestoreMarker.GetPath("test")));
+        Assert.Empty(pluginConfigs.GetEdits("test").Pending);
     }
 
     [Fact]

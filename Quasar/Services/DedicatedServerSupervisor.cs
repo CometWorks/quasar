@@ -234,6 +234,18 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
         }
     }
 
+    /// <summary>Runs a short <paramref name="action"/> only if the server is not active, and keeps a start
+    /// from being claimed until it is done. Returns false without running it otherwise.</summary>
+    internal bool TryWhileInactive(string uniqueName, Action action)
+    {
+        lock (_sync)
+        {
+            if (IsServerProcessActive(uniqueName)) return false;
+            action();
+            return true;
+        }
+    }
+
     /// <summary>
     /// Servers other than <paramref name="exceptUniqueName"/> with a live process or a claimed start:
     /// what may run from the shared Dedicated Server install. Over-counts servers that use another

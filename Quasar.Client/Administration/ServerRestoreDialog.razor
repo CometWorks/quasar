@@ -5,7 +5,8 @@
     <ChildContent>
         <div class="quasar-layout quasar-gap-3">
             <p>Restore settings and app data for <strong>@(Backup.ServerDisplayName ?? Backup.ServerUniqueName)</strong>
-                from <code>@Backup.Name</code>. The server will stay stopped.</p>
+                from <code>@Backup.Name</code>. The server will stay stopped.
+                Plugin settings saved for its next start are discarded.</p>
             @if (!Backup.HasWorld)
             {
                 <QuasarInlineNotice Severity="QuasarSeverity.Info">This server backup contains no world save.</QuasarInlineNotice>
