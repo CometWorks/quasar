@@ -164,7 +164,7 @@ With authentication on, every UI page requires at least `viewer`.
 
 ### What viewers can and cannot do
 
-Viewers see all pages under **Control plane** in the navigation: **Dashboard**, **Configs**, **Worlds**, **Plugins**, **Players**, **Access**, **Chat**, **Entities**, **Analytics**, **Discord** and **Listings**, plus **Hosts**, **Notifications** and cluster status. They cannot change anything.
+Viewers see all pages under **Control plane** in the navigation: **Dashboard**, **Configs**, **Worlds**, **Plugins**, **Players**, **Access**, **Chat**, **Entities**, **Logs**, **Analytics**, **Discord** and **Listings**, plus **Hosts**, **Notifications** and cluster status. They cannot change anything.
 
 | Page | Viewer sees | Change needs |
 | --- | --- | --- |
@@ -175,11 +175,12 @@ Viewers see all pages under **Control plane** in the navigation: **Dashboard**, 
 | Access | Linked Steam/Discord accounts; setup and policies restricted to admins | `CanManageSecurity` for settings; `CanControlServers` to remove a link |
 | Chat | Recent chat, refresh | `CanControlServers` to send chat or commands, save, restart |
 | Entities | Entity queries and details | `CanControlServers` to delete, stop, depower, power on or remove owners |
+| Logs | Server logs, and the logs of clusters they have access to, with downloads | None, the page is read-only |
 | Analytics | Charts and profiler status | `CanControlServers` to change profiler mode |
 | Discord | Bot status and channel bindings; token and console log hidden | `CanManageDiscord` |
 | Listings | Publication settings | `CanManageSecurity` |
 
-Viewers do not see **Security**, **UI Plugins**, **Backups**, **Updates** or **Appearance** in the navigation. Chat and plugin logs can contain player names and private messages, so give `viewer` only to people allowed to read them.
+Viewers do not see **Security**, **UI Plugins**, **Backups**, **Updates** or **Appearance** in the navigation. Chat and logs can contain player names and private messages, so give `viewer` only to people allowed to read them.
 
 The dashboard loads your page permissions once when you open it. Switching pages uses that list immediately. Each page still fetches its own data, and the worker checks your current access on each operation. Changing role mappings, endpoint rules or trusted-network settings reloads open dashboards. Signing out also ends access in other tabs using the same panel sign-in.
 
@@ -535,6 +536,7 @@ asset transfers continue through the tunnel. Each SDK operation checks current p
 - `Quasar.Client/Administration/DashboardSetupDialog.razor`
 - `Quasar/Services/Plugins/QuasarCoreOperations.cs`
 - `Quasar/Services/Plugins/QuasarServerOperations.cs`
+- `Quasar/Services/Plugins/QuasarLogOperations.cs`
 - `Quasar/Services/Plugins/QuasarConfigOperations.cs`
 - `Quasar/Services/Plugins/QuasarPlayerOperations.cs`
 - `Quasar/Services/Plugins/QuasarBackupOperations.cs`

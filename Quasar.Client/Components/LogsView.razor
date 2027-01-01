@@ -1,0 +1,310 @@
+@implements IAsyncDisposable
+@using Microsoft.JSInterop
+@using Quasar.Client.Fleet
+@using Quasar.Services
+@inject DashboardSdk Sdk
+@inject IJSRuntime JS
+@inject ViewerTimeZone ViewerTime
+
+<PageTitle>Logs</PageTitle>
+
+<DashboardPageHeading>
+    <Title>Logs</Title>
+    <Description>One feed of the logs of your servers and cluster nodes, live or back in time.</Description>
+    <Actions>
+        <QuasarButton Variant="QuasarVariant.Outlined" StartIcon="@(_paused ? QuasarIcons.PlayArrow : QuasarIcons.Pause)" Disabled="@(_until is not null)" OnClick="TogglePauseAsync">@(_paused ? "Resume" : "Pause")</QuasarButton>
+        <QuasarButton Variant="QuasarVariant.Outlined" StartIcon="@QuasarIcons.Refresh" Disabled="_loading" OnClick="RefreshAsync">Refresh</QuasarButton>
+        <QuasarButton Variant="QuasarVariant.Outlined" StartIcon="@QuasarIcons.Download" Disabled="@(_exporting || _entries.Count == 0)" OnClick="DownloadAsync">@(_exporting ? "Preparing..." : "Download")</QuasarButton>
+    </Actions>
+</DashboardPageHeading>
+
+<section class="quasar-panel quasar-pa-4">
+    <div class="logs-filters">
+        <label class="quasar-field"><span>Server or cluster</span>
+            <select value="@_owner" @onchange="@(args => SelectAsync(owner: Value(args)))">
+                <option value="">All</option>
+                @foreach (var group in _sources.DistinctBy(source => source.Owner).GroupBy(source => source.Cluster))
+                {
+                    <optgroup label="@(group.Key ? "Clusters" : "Servers")">
+                        @foreach (var source in group) { <option value="@source.Owner">@source.OwnerName</option> }
+                    </optgroup>
+                }
+            </select>
+        </label>
+        @if (Nodes is { Length: > 0 } nodes)
+        {
+            <label class="quasar-field"><span>Node</span>
+                <select value="@_node" @onchange="@(args => SelectAsync(node: Value(args)))">
+                    <option value="">All</option>
+                    @foreach (var node in nodes) { <option value="@node">@node</option> }
+                </select>
+            </label>
+        }
+        <label class="quasar-field"><span>Log</span>
+            <select value="@_kind" @onchange="@(args => SelectAsync(kind: Value(args)))">
+                <option value="">All</option>
+                @foreach (var kind in Kinds) { <option value="@kind">@LogKinds.Name(kind)</option> }
+            </select>
+        </label>
+        @if (Files is { Length: > 0 } files)
+        {
+            <label class="quasar-field"><span>File</span>
+                <select value="@_file" @onchange="@(args => SelectAsync(file: Value(args)))">
+                    <option value="">All, newest first</option>
+                    @foreach (var file in files) { <option value="@file.Name">@file.Name (@Size(file.Bytes), @ViewerTime.Format(file.LastWrite))</option> }
+                </select>
+            </label>
+        }
+        <label class="quasar-field"><span>Severity</span>
+            <select @bind="_level" @bind:after="ReloadAsync">
+                <option value="">All</option>
+                <option value="Info">Info and above</option>
+                <option value="Warning">Warning and above</option>
+                <option value="Error">Error and above</option>
+            </select>
+        </label>
+        <label class="quasar-field"><span>Contains</span><input type="search" maxlength="200" @bind="_text" @bind:after="ReloadAsync" /></label>
+        <label class="quasar-field"><span>Until</span><input type="datetime-local" @bind="_until" @bind:after="ReloadAsync" /></label>
+    </div>
+
+    <p class="quasar-text quasar-type-caption quasar-text-secondary" role="status">@Status</p>
+    @if (_error is not null) { <QuasarInlineNotice Severity="QuasarSeverity.Error">@_error</QuasarInlineNotice> }
+    @foreach (var notice in _notices) { <QuasarInlineNotice Severity="QuasarSeverity.Warning">@notice</QuasarInlineNotice> }
+    @if (RemoteNodes is { Length: > 0 } remote)
+    {
+        <QuasarInlineNotice Severity="QuasarSeverity.Info">Only plugin logs are available for nodes on other machines: @(string.Join(", ", remote)). Their other logs stay on those machines.</QuasarInlineNotice>
+    }
+
+    <div id="@_outputId" class="quasar-console-output logs-output" role="region" aria-label="Log entries" tabindex="0">
+        @if (_more && (_older is not null || _entries.Count > 0))
+        {
+            <QuasarButton Variant="QuasarVariant.Text" Disabled="_loading" OnClick="LoadOlderAsync">Load older entries</QuasarButton>
+        }
+        @if (_entries.Count == 0)
+        {
+            <p>@(_loading ? "Loading logs..." : "No log entries match this selection.")</p>
+        }
+        @foreach (var row in _entries)
+        {
+            <div @key="row.Id" class="quasar-log-line logs-line">
+                <time datetime="@row.Entry.Time.ToString("O")">@ViewerTime.Format(row.Entry.Time)</time>
+                <span class="logs-level @Tone(row.Entry.Level)">@row.Entry.Level</span>
+                <span class="logs-source" title="@LogKinds.Name(row.Entry.Kind)">@row.Entry.Source</span>
+                <span class="logs-text">@row.Entry.Text</span>
+            </div>
+        }
+    </div>
+</section>
+
+@code {
+    private const int LiveRows = 2000;
+    private const int MaxRows = 5000;
+    private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(5);
+
+    private sealed record Row(long Id, LogEntry Entry);
+
+    private readonly string _outputId = $"quasar-logs-{Guid.NewGuid():N}";
+    private readonly CancellationTokenSource _shutdown = new();
+    private CancellationTokenSource? _request;
+    private LogSource[] _sources = [];
+    private string[] _remoteNodes = [];
+    private List<Row> _entries = [];
+    private string[] _notices = [];
+    private LogCursor? _newer, _older;
+    private string _owner = "", _node = "", _kind = "", _file = "", _level = "", _text = "";
+    private DateTime? _until;
+    private bool _more, _paused, _loading, _exporting, _scrollPending;
+    private string? _error;
+    private long _nextId;
+    private Task? _loop;
+
+    private IEnumerable<LogSource> Owned => _sources.Where(source => _owner.Length == 0 || source.Owner == _owner);
+    private IEnumerable<LogSource> OnNode => Owned.Where(source => _node.Length == 0 || source.Node == _node);
+    private string[] Nodes => _owner.Length == 0 ? [] : [.. Owned.Select(source => source.Node).OfType<string>().Distinct()];
+    private string[] Kinds => [.. OnNode.Select(source => source.Kind).Distinct()];
+    // A file can be chosen once the selection is down to one log.
+    private LogFileOption[] Files => _owner.Length > 0 && _kind.Length > 0
+        && OnNode.Where(source => source.Kind == _kind).ToArray() is [{ Files: var files }] ? files : [];
+    private string[] RemoteNodes => _owner.Length == 0 ? _remoteNodes
+        : [.. _remoteNodes.Intersect(Owned.Where(source => source.Cluster).Select(source => $"{source.OwnerName} / {source.Node}"))];
+
+    private string Count => _entries.Count == 1 ? "1 entry" : $"{_entries.Count} entries";
+    private string Status => _until is not null ? $"{Count}, not live. Clear Until to follow the logs."
+        : _paused ? $"{Count}, paused."
+        : $"{Count}, updated every {PollInterval.TotalSeconds:0} seconds.";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await RefreshAsync();
+        _loop = PollAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_scrollPending) return;
+        _scrollPending = false;
+        await JS.InvokeVoidAsync("quasarConfigs.scrollToBottom", _outputId);
+    }
+
+    private static string Value(ChangeEventArgs args) => args.Value?.ToString() ?? "";
+
+    // A wider choice resets the narrower ones it may no longer contain.
+    private async Task SelectAsync(string? owner = null, string? node = null, string? kind = null, string? file = null)
+    {
+        if (owner is not null) (_owner, _node, _kind) = (owner, "", "");
+        if (node is not null) _node = node;
+        if (kind is not null) _kind = kind;
+        if (!Kinds.Contains(_kind)) _kind = "";
+        _file = file ?? "";
+        await ReloadAsync();
+    }
+
+    private async Task RefreshAsync()
+    {
+        await LoadSourcesAsync();
+        await ReloadAsync();
+    }
+
+    private async Task LoadSourcesAsync()
+    {
+        try
+        {
+            var result = await JS.InvokeAsync<LogSources>("quasarSdk.readJson", _shutdown.Token, "quasar.core", "logs.sources", new { });
+            (_sources, _remoteNodes, _error) = (result.Sources, result.RemoteNodes, null);
+            if (!Owned.Any()) (_owner, _node, _kind, _file) = ("", "", "", "");
+            else if (_file.Length > 0 && !Files.Any(file => file.Name == _file)) _file = "";
+        }
+        catch (JSException error) { _error = error.Message; }
+        catch (OperationCanceledException) { }
+    }
+
+    private LogQuery Query(LogCursor? after = null, LogCursor? before = null) => new(_owner, _node, _kind, _file, _level, _text.Trim(),
+        _until is { } until ? ViewerTime.FromViewer(until) : null, after, before);
+
+    private async Task<LogPage?> ReadAsync(LogQuery query)
+    {
+        // Only the latest request may change the page.
+        _request?.Cancel();
+        var request = _request = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token);
+        _loading = true;
+        try
+        {
+            var page = await JS.InvokeAsync<LogPage>("quasarSdk.readJson", request.Token, "quasar.core", "logs.query", query);
+            if (request != _request) return null;
+            (_error, _notices) = (null, page.Notices);
+            return page;
+        }
+        catch (JSException error)
+        {
+            if (request == _request) _error = error.Message;
+            return null;
+        }
+        catch (OperationCanceledException) { return null; }
+        finally
+        {
+            if (request == _request) (_request, _loading) = (null, false);
+            request.Dispose();
+        }
+    }
+
+    private async Task ReloadAsync()
+    {
+        (_entries, _newer, _older, _more) = ([], null, null, false);
+        if (await ReadAsync(Query()) is { } page) Show(page);
+    }
+
+    private void Show(LogPage page)
+    {
+        _entries = [.. page.Entries.Select(NewRow)];
+        (_newer, _older, _more, _scrollPending) = (page.Newer, page.Older, page.More, true);
+    }
+
+    private Row NewRow(LogEntry entry) => new(_nextId++, entry);
+
+    private async Task LoadOlderAsync()
+    {
+        if (_until is null) _paused = true;
+        // Without a cursor the live view dropped old entries: read up to the oldest one shown.
+        var query = _older is not null ? Query(before: _older) : Query() with { Until = _entries[0].Entry.Time };
+        if (await ReadAsync(query) is not { } page) return;
+        var shown = _older is not null ? [] : _entries.Take(page.Entries.Length).Select(row => row.Entry).ToHashSet();
+        _entries = [.. page.Entries.Where(entry => !shown.Contains(entry)).Select(NewRow).Concat(_entries).OrderBy(row => row.Entry.Time)];
+        (_older, _more) = (page.Older, page.More);
+        if (_entries.Count <= MaxRows) return;
+        // The newest entries make room; resuming starts again at the end.
+        _entries.RemoveRange(MaxRows, _entries.Count - MaxRows);
+        _newer = null;
+    }
+
+    private async Task TogglePauseAsync()
+    {
+        _paused = !_paused;
+        if (!_paused) await FollowAsync();
+    }
+
+    private async Task FollowAsync()
+    {
+        if (_newer is null)
+        {
+            await ReloadAsync();
+            return;
+        }
+        if (await ReadAsync(Query(after: _newer)) is not { } page) return;
+        if (page.Reset)
+        {
+            await LoadSourcesAsync();
+            Show(page);
+            return;
+        }
+        _newer = page.Newer;
+        if (page.Entries.Length == 0) return;
+        _scrollPending = await JS.InvokeAsync<bool>("quasarConfigs.isScrolledNearBottom", _outputId, 48);
+        _entries = [.. _entries.Concat(page.Entries.Select(NewRow)).OrderBy(row => row.Entry.Time)];
+        if (_entries.Count <= LiveRows) return;
+        _entries.RemoveRange(0, _entries.Count - LiveRows);
+        (_older, _more) = (null, true);
+    }
+
+    private async Task PollAsync()
+    {
+        try
+        {
+            while (true)
+            {
+                await Task.Delay(PollInterval, _shutdown.Token);
+                await InvokeAsync(async () =>
+                {
+                    if (_paused || _loading || _until is not null) return;
+                    await FollowAsync();
+                    StateHasChanged();
+                });
+            }
+        }
+        catch (Exception exception) when (exception is OperationCanceledException or JSDisconnectedException or ObjectDisposedException) { }
+    }
+
+    private async Task DownloadAsync()
+    {
+        _exporting = true;
+        try { await Sdk.DownloadAsync("logs.export", Query(), _shutdown.Token); }
+        catch (JSException error) { _error = error.Message; }
+        catch (OperationCanceledException) { }
+        finally { _exporting = false; }
+    }
+
+    private static string Tone(string level) => level switch
+    {
+        "Critical" or "Error" => "quasar-tone-error",
+        "Warning" => "quasar-tone-warning",
+        _ => "quasar-text-secondary",
+    };
+
+    private static string Size(long bytes) => bytes < 1024 * 1024 ? $"{Math.Max(1, bytes / 1024)} KB" : $"{bytes / (1024.0 * 1024):0.0} MB";
+
+    public async ValueTask DisposeAsync()
+    {
+        await _shutdown.CancelAsync();
+        if (_loop is not null) await _loop;
+        _shutdown.Dispose();
+    }
+}

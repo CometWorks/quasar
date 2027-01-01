@@ -250,7 +250,7 @@ The Host writes to stdout/stderr, which systemd stores in the user journal (`jou
 - `[gateway <cluster>] …`: Gateway output.
 - `Quasar connection interrupted (…); retrying.` / `Quasar connection stopped (…)`: the tunnel to Quasar.
 
-The cluster console in Quasar shows Registry events and node plugin logs, not these process logs. See [Clusters](Clusters.md#cluster-console).
+The cluster console in Quasar shows Registry events and node plugin logs, not these process logs. See [Clusters](Clusters.md#cluster-console). For clusters that the local Host runs, the [Logs page](Monitoring.md#logs) also shows the Gateway and relay logs and the log files of the nodes, but not `host.log`. Other Hosts do not send their log files to Quasar.
 
 ## Troubleshooting connection problems
 

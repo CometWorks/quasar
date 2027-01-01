@@ -164,7 +164,7 @@ Older cluster packages without the `offlinePartitions=v1` capability keep ordina
 On wide screens, Registry event details and their JSON payload share a row to use
 the console width. On narrow screens they stack; payloads wrap without clipping.
 
-The terminal icon on the card or page opens the cluster console. It has two tabs, **Cluster Registry events** and **Node plugin logs** (up to 1000 most recent entries), and refreshes every five seconds. If the Registry cannot be reached it keeps the shown entries and says "Live feed unavailable. Retained entries may be stale." Full Gateway and node process logs stay on the host machines; see [Cluster hosts](ClusterHosts.md#logs).
+The terminal icon on the card or page opens the cluster console. It has two tabs, **Cluster Registry events** and **Node plugin logs** (up to 1000 most recent entries), and refreshes every five seconds. If the Registry cannot be reached it keeps the shown entries and says "Live feed unavailable. Retained entries may be stale." The [Logs page](Monitoring.md#logs) has the same entries with filters, older entries and downloads. For a cluster on the Quasar machine it also has the Gateway log and the nodes' log files. Other machines keep those logs; see [Cluster hosts](ClusterHosts.md#logs).
 
 Plugins and their AI agents read the same entries with `cluster.events.tail` and `cluster.logs.tail` (optionally one node, by the name `cluster.status` reports), with the line count, head or tail and filter options of `logs.magnetar.tail`.
 

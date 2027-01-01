@@ -1716,6 +1716,10 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
         (SecretEnvironmentVariableNames.Contains(name) || name.StartsWith("QSR_MANAGED_", StringComparison.OrdinalIgnoreCase))
             && !string.IsNullOrEmpty(value) ? RedactedValue : value;
 
+    /// <summary>Masks a launch token in log text, which can hold a server's command line.</summary>
+    internal static string RedactLogText(string text) =>
+        text.Contains("token", StringComparison.OrdinalIgnoreCase) ? RedactLaunchArguments(text) : text;
+
     // Quasar strips -github-token from user-supplied arguments, but the LEGACY-MAGNETAR-COMPAT
     // path still emits it for pre-2.3.3.0 builds, so it must stay redacted in this log. Keep
     // the redaction even after the compat code is removed, as a safety net.
@@ -2702,7 +2706,7 @@ public sealed class DedicatedServerSupervisor : IHostedService, IDisposable
         return Regex.Replace(text, @"\s+", " ").Trim();
     }
 
-    private static bool IsErrorLogLine(string line)
+    internal static bool IsErrorLogLine(string line)
     {
         if (string.IsNullOrWhiteSpace(line))
             return false;

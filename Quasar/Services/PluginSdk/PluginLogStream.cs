@@ -18,6 +18,8 @@ public sealed class PluginLogStream
     private readonly object _sync = new();
     private readonly Dictionary<string, Queue<PluginLogEntry>> _byUniqueName =
         new(StringComparer.OrdinalIgnoreCase);
+    // Counts every entry a server ever appended, so a reader can ask for the ones since its last read.
+    private readonly Dictionary<string, long> _appended = new(StringComparer.OrdinalIgnoreCase);
 
     public event Action? Changed;
     private long _revision;
@@ -42,6 +44,7 @@ public sealed class PluginLogStream
             }
 
             queue.Enqueue(entry);
+            _appended[entry.UniqueName] = _appended.GetValueOrDefault(entry.UniqueName) + 1;
             Interlocked.Increment(ref _revision);
             while (queue.Count > MaxEntriesPerServer)
                 queue.Dequeue();
@@ -61,6 +64,16 @@ public sealed class PluginLogStream
             return _byUniqueName.TryGetValue(uniqueName, out var queue)
                 ? queue.Where(IsVisibleEntry).ToArray()
                 : Array.Empty<PluginLogEntry>();
+        }
+    }
+
+    /// <summary>One server's entries, oldest first, and the number of the last one. They are numbered without gaps.</summary>
+    public (IReadOnlyList<PluginLogEntry> Entries, long Last) GetNumberedEntries(string uniqueName)
+    {
+        lock (_sync)
+        {
+            return (_byUniqueName.TryGetValue(uniqueName, out var queue) ? queue.ToArray() : [],
+                _appended.GetValueOrDefault(uniqueName));
         }
     }
 

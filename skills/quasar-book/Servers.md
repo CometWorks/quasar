@@ -266,6 +266,8 @@ URLs. Download selection remains restricted to the chosen server's log files;
 missing files report an error. Streams stop on cancellation, logout or expiry.
 
 
+To read the logs of several servers together, filter them or go back to a point in time, use the [Logs page](Monitoring.md#logs).
+
 The console is read-only. To talk to players, use the **Chat** page or the chat box in a server's expanded live data on the Dashboard (see [Monitoring](Monitoring.md)).
 
 **Space Engineers DS logs to keep** (Runtime section, default 5, range 1 to 1000) controls how many `SpaceEngineersDedicated*.log` files Quasar keeps. It deletes older ones on every start and stop.

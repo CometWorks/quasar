@@ -1,6 +1,6 @@
 # Monitoring
 
-This page covers the pages Quasar has for watching and running live servers: the Dashboard, Analytics, Players, Chat, Entities, Notifications and the Discord integration, plus the Appearance page. Server lifecycle, health checks and restart policy are in [Servers](Servers.md). Error reporting and the public server listing are in [Diagnostics](Diagnostics.md).
+This page covers the pages Quasar has for watching and running live servers: the Dashboard, Analytics, Players, Chat, Entities, Logs, Notifications and the Discord integration, plus the Appearance page. Server lifecycle, health checks and restart policy are in [Servers](Servers.md). Error reporting and the public server listing are in [Diagnostics](Diagnostics.md).
 
 ## Where the data comes from
 
@@ -245,6 +245,40 @@ In the table layout, text and action buttons align to the top of each row. On na
 The Entity Viewer is a separate UI plugin from Quasar Hub. It adds a viewer button on the Entities page for grids and asteroid voxels and opens a fullscreen metadata-only viewer. It can use a local Space Engineers `Content` folder or assets that a server administrator explicitly enables for streaming. Its browser components load on the Entities page, and its Magnetar companion supplies the scene. A hosted dashboard starts over the tunnel and switches new SDK asset reads to a confirmed direct peer when available. See [UI plugins](UiPlugins.md#companion-plugins).
 
 Unavailable entities show a disabled, crossed-out viewer eye with a fixed muted color, including when the row is hovered or selected. Its tooltip explains the reason; planets are not supported. Supported grids and asteroids keep the normal eye button. This behavior requires the updated Entity Viewer UI plugin.
+
+## Logs
+
+**Logs** (`/logs`) shows the logs of all your servers and cluster nodes in one list, sorted by time. Each line has its time, severity, source and text. A cluster line names its cluster and node, for example `My cluster / slot-1`. The page needs `CanView`. Cluster logs also need cluster query permission and access to that cluster.
+
+What it reads:
+
+| Log | Where it comes from |
+| --- | --- |
+| **Server log** | The Dedicated Server's `SpaceEngineersDedicated*.log` files |
+| **Magnetar info log** | Magnetar's `info*.log` files, which also contain plugin lines |
+| **Plugin logs** | The newest 10,000 plugin entries per server or node that Quasar keeps in memory. They are gone after a Quasar restart. |
+| **Cluster Registry events** | The cluster's Registry |
+| **Cluster Gateway log**, **Region relay log** | The `gateway.log` and `relay.log` files of a cluster that runs on the Quasar machine |
+
+Log files are only available for standalone servers and for clusters that run on the Quasar machine. For nodes on other machines the page shows plugin logs and Registry events and says which nodes are affected. Read their other logs on those machines, see [Cluster hosts](ClusterHosts.md#logs).
+
+How to use it:
+
+- Choose a **Server or cluster**, then a **Node** and a **Log** to narrow the list. Once one log is left, **File** offers its older files, from before a restart for example.
+- **Severity** hides everything below the chosen level. Dedicated Server and Gateway lines carry no severity, so Quasar goes by words: lines with "error", "exception", "failed" and similar count as errors, lines with "warn" as warnings and the rest as information.
+- **Contains** finds text in any case, up to 200 characters.
+- **Until** shows the entries up to that time and stops the live view. Clear it to go live again.
+- The list adds new lines every 5 seconds and keeps the newest 2,000. **Pause** holds it still so you can read, and **Resume** adds what you missed.
+- **Load older entries** at the top goes back through the older files. It pauses the live view.
+- **Download** saves the current selection, with its filters, as a text file. It holds the newest 50,000 matching entries at most, or 16 MB of text. Lines at the top of the file say when something was left out.
+
+When a selection is large, Quasar reads only part of it at a time and shows a notice. Narrow the selection, or load older entries to go on.
+
+Without a choice under **Log**, plugin lines come from the Magnetar info log when its files are available, so they don't show twice. Gateway and relay logs store only the time of day. Quasar works out the date from when the file was last written, so dates can be wrong for a log with gaps of more than a day.
+
+If a server's launch command with a Steam or GitHub login token ends up in a log, Quasar hides the token in the list and in downloads. It does not look for other secrets, and logs contain player names and Steam IDs, so check a file before you share it.
+
+Plugins with the needed permissions can use the `logs.sources`, `logs.query` and `logs.export` operations. AI agents can't; they have the smaller `logs.server.tail`, `logs.magnetar.tail` and `cluster.logs.tail` operations.
 
 ## Notifications
 
@@ -533,6 +567,12 @@ collisions, limits and the required Magnetar version.
 - `Docs/QuasarArchitecture.md`
 - `Quasar/appsettings.json`
 - `Quasar.Client/Pages/Home.razor`
+- `Quasar.Client/Components/LogsView.razor`
+- `Quasar.Client/Fleet/CentralLogs.cs`
+- `Quasar/Services/CentralLogs/CentralLogSources.cs`
+- `Quasar/Services/CentralLogs/CentralLogReader.cs`
+- `Quasar/Services/CentralLogs/LogFileReader.cs`
+- `Quasar/Services/Plugins/QuasarLogOperations.cs`
 - `Quasar.Client/Components/QuasarThemeProvider.razor`
 - `Quasar.Client/Components/FleetClusterOverview.razor`
 - `Quasar.Client/Components/FleetRuntimeDetails.razor`
