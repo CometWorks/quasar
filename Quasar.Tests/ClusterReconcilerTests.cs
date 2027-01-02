@@ -1196,6 +1196,43 @@ public sealed class ClusterReconcilerTests : IDisposable
         Assert.Equal("gateway_swap_fallback", reconciler.GetStatus("demo").ErrorCode);
     }
 
+    [Theory]
+    [InlineData("r2")]
+    [InlineData("r1")] // the active revision on the other bundle, as Quasar recorded it before SE-3482
+    public async Task AStopBetweenTheCrashAndTheFallbackStillGetsTheActiveBundle(string recorded)
+    {
+        // The stop came in while the Host still launched the refused bundle: without the fallback the stop never finds
+        // its Gateway, and gateway-recover starts the same bundle again.
+        Environment.SetEnvironmentVariable(_tokenVariable, "test-token");
+        using ClusterCatalog catalog = CreateCatalog(DedicatedServerGoalState.Off, managed: true);
+        await RecordCandidateRollAsync(catalog);
+        await catalog.RecordGatewaySwapAsync("demo", Candidate() with { ConfigRevision = recorded },
+            catalog.GetCluster("demo")!.Roll, default);
+        var puts = new List<GatewaySpec>();
+        var host = new ContractHandler((request, _) =>
+        {
+            if (request.Method != HttpMethod.Put)
+                return HostResponse(Host([new GatewayStatus("demo", GatewayGoal.On, GatewayObservedState.Failed,
+                    new string('b', 64), recorded, [28000, 28016], "/runs/demo", 42, DateTimeOffset.UnixEpoch,
+                    "process_exited:exit_code=3", Output: [ClusterReconciler.StartGenerationRefusal])]));
+            var spec = JsonSerializer.Deserialize<GatewaySpec>(
+                request.Content!.ReadAsStringAsync().GetAwaiter().GetResult(), JsonOptions)!;
+            puts.Add(spec);
+            return HostResponse(new GatewayStatus("demo", GatewayGoal.On, GatewayObservedState.Missing,
+                spec.BundleManifestSha256, spec.ConfigRevision, [.. spec.Ports], spec.RunRoot, null, null, null));
+        });
+        var reconciler = CreateReconciler(catalog, SwapGateway(null, Admin.ClusterPhase.Serving), host);
+
+        await reconciler.ReconcileAllAsync(default);
+
+        var cluster = catalog.GetCluster("demo")!;
+        Assert.Equal("r1", cluster.Gateway!.ConfigRevision);
+        Assert.Equal(new string('a', 64), cluster.Gateway.BundleManifestSha256);
+        Assert.Equal("r2", cluster.Roll?.Revision);
+        Assert.Equal("r1", Assert.Single(puts).ConfigRevision);
+        Assert.Equal("gateway_swap_fallback", reconciler.GetStatus("demo").ErrorCode);
+    }
+
     public void Dispose()
     {
         Environment.SetEnvironmentVariable(_tokenVariable, null);

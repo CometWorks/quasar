@@ -149,9 +149,9 @@ public sealed class ClusterReconciler : BackgroundService
         }
         // SE-2420: a swapped bundle that the Registry no longer admits (a Gateway restart on the deployment's own bundle
         // cleared its authorization) refuses every launch of this generation. The active bundle is admitted by all.
-        if (cluster.GoalState == DedicatedServerGoalState.On
-            && cluster.ActiveDeployment is { } deployment
-            && current is { Observed: HostContract.GatewayObservedState.Failed, Output: { } output }
+        // Goal Off as well while the Host still respawns it: a stop needs its Gateway, and gateway-recover starts this record.
+        if (cluster.ActiveDeployment is { } deployment
+            && current is { Goal: HostContract.GatewayGoal.On, Observed: HostContract.GatewayObservedState.Failed, Output: { } output }
             && output.Any(line => line.Contains(StartGenerationRefusal, StringComparison.Ordinal))
             && ClusterGatewaySwapService.SpecFor(cluster, on, deployment.Revision) is { } fallback
             // The bundle as well: before SE-3482 a fallback recorded the active revision with the bundle before it.
