@@ -389,6 +389,7 @@ internal static class ClusterApi
         RouteHandlerBuilder setConfig = routes.MapPut("/{uniqueName}/config", SetPolicy);
         RouteHandlerBuilder setAdministration = routes.MapPut("/{uniqueName}/administration", SetAdministration);
         RouteHandlerBuilder stageProfile = routes.MapPost("/{uniqueName}/config-profile-preparation", StageProfile);
+        RouteHandlerBuilder stagePlugin = routes.MapPost("/{uniqueName}/plugin-preparation", StagePlugin);
         RouteHandlerBuilder stageHotSpares = routes.MapPost("/{uniqueName}/hot-spares-preparation", StageHotSpares);
         RouteHandlerBuilder stageRegions = routes.MapPost("/{uniqueName}/regions-preparation", StageRegions);
         RouteHandlerBuilder stageHosts = routes.MapPost("/{uniqueName}/hosts-preparation", StageHosts);
@@ -448,6 +449,7 @@ internal static class ClusterApi
             setRotation.RequireAuthorization(QuasarPolicyNames.ClusterManage);
             setAdministration.RequireAuthorization(QuasarPolicyNames.ClusterManage, QuasarPolicyNames.CanEditConfigs);
             stageProfile.RequireAuthorization(QuasarPolicyNames.ClusterManage, QuasarPolicyNames.CanEditConfigs);
+            stagePlugin.RequireAuthorization(QuasarPolicyNames.ClusterManage, QuasarPolicyNames.CanEditConfigs);
             stageHotSpares.RequireAuthorization(QuasarPolicyNames.ClusterManage, QuasarPolicyNames.CanEditConfigs);
             stageRegions.RequireAuthorization(QuasarPolicyNames.ClusterManage, QuasarPolicyNames.CanEditConfigs);
             stageHosts.RequireAuthorization(QuasarPolicyNames.ClusterManage, QuasarPolicyNames.CanEditConfigs);
@@ -1019,6 +1021,19 @@ internal static class ClusterApi
         { return Error(409, "profile_preparation_conflict", error.Message); }
     }
 
+    private static async Task<IResult> StagePlugin(string uniqueName, ClusterPluginSelection request,
+        HttpContext context, ClusterUpdatePreparationService preparation, CancellationToken token)
+    {
+        SetProtocolHeader(context);
+        if (!context.User.CanQueryCluster(uniqueName))
+            return Error(403, "cluster_forbidden", "The credential cannot access this cluster.");
+        try { return AcceptedOperation(uniqueName, context, await preparation.StagePluginAsync(uniqueName,
+            request.PluginId, context.User.Identity?.Name ?? "anonymous", token)); }
+        catch (KeyNotFoundException) { return Error(404, "unknown_cluster", "Cluster was not found."); }
+        catch (Exception error) when (error is InvalidDataException or InvalidOperationException or ArgumentException)
+        { return Error(409, "plugin_preparation_conflict", error.Message); }
+    }
+
     /// <summary>SE-2631: stages a new host machine inventory for the next (stopped-fleet) update.</summary>
     private static async Task<IResult> StageHosts(string uniqueName, ClusterHostsSelection request,
         HttpContext context, [FromServices] ClusterHostInventoryService inventory, CancellationToken token)
@@ -1442,6 +1457,7 @@ internal static class ClusterApi
 
 public sealed record ClusterRecoveryRequest(Guid Generation);
 public sealed record ClusterProfileSelection(string ConfigProfileId);
+public sealed record ClusterPluginSelection(string PluginId);
 public sealed record ClusterHotSparesSelection(int HotSpares);
 public sealed record ClusterRegionsSelection(ClusterRegionPlan? Regions);
 public sealed record ClusterStandbyWorldAuthoritySelection(bool StandbyWorldAuthority);

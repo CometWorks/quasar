@@ -23,6 +23,92 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
         catalog.WithLifecycleAsync(clusterId, cluster =>
             StageProfileCoreAsync(cluster, profileId, actor, token, progress), token);
 
+    /// <summary>SE-3067: stages the running deployment with the current build of one of its plugins, for an online roll.
+    /// Staging the profile takes every newer plugin, mod and Magnetar along, and a roll carries one component. Changes
+    /// staged before stay out, because this builds on the active deployment.</summary>
+    public Task<ClusterOperation> StagePluginAsync(string clusterId, string pluginId, string actor,
+        CancellationToken token, IProgress<string>? progress = null) =>
+        catalog.WithLifecycleAsync(clusterId, async cluster =>
+        {
+            if (string.IsNullOrWhiteSpace(pluginId)) throw new ArgumentException("Name the plugin to stage.");
+            if (cluster.ActiveDeployment is null || cluster.Update is { Phase: not ClusterUpdatePhase.Complete }
+                || cluster.PendingDeploymentHash is not null || cluster.PendingRestoreHash is not null || cluster.Roll is not null)
+                throw new InvalidOperationException(cluster.BusyMessage("staging a plugin"));
+            if (cluster.QueuedContentUpdates is not null)
+                throw new InvalidOperationException("Content updates are queued. Stage or clear them before staging one plugin.");
+            if (cluster.ActiveDeployment.Provenance is not { Preparation: { } active } provenance)
+                throw new InvalidOperationException("The running deployment has no recorded preparation. Stage the profile instead.");
+            if (cluster.PackageSelection is not { } package || package.Version != provenance.PackageSelection.Version
+                || package.Sha256 != provenance.PackageSelection.Sha256)
+                throw new InvalidOperationException("Another cluster package than the running one is selected. Stage that release instead.");
+            var profile = profiles.GetProfile(cluster.ConfigProfileId)
+                ?? throw new InvalidOperationException("The cluster's configuration profile is unavailable.");
+            var sources = await dependencies.RunningSourcesAsync(provenance, token);
+            string sdk = ClusterDeploymentFiles.Hash(await File.ReadAllBytesAsync(Path.Combine(sources["Magnetar"], PluginSdkPath), token));
+            const string otherMagnetar = "The installed Magnetar is not the one the cluster runs, so a plugin built by it can't be staged alone. Stage the profile instead.";
+            if (ClusterDeploymentFiles.Hash(await File.ReadAllBytesAsync(
+                    Path.Combine(runtime.ResolveInstalledMagnetarInstallDirectory(), PluginSdkPath), token)) != sdk)
+                throw new InvalidOperationException(otherMagnetar);
+            string work = Path.Combine(MagnetarPaths.GetQuasarDirectory(), "ClusterUpdates", Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(work);
+            ClusterWorldFiles.Private(work);
+            try
+            {
+                progress?.Report("Preparing the plugin...");
+                string world = Path.Combine(work, "profile-source"), exported = Path.Combine(work, "exported");
+                await ClusterWorkshopModStager.ProfileSettingsXmlAsync(world, profile, cluster.DisplayName, token);
+                // Every plugin is built, as for a profile staging, because one may reference another. Only this one is taken.
+                await setup.ExportProfilePluginsAsync(clusterId, cluster.DisplayName, profile.ConfigProfileId, world, profile,
+                    work, exported, token);
+                var data = JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(exported, "preparation.json"), token))!.AsObject();
+                if (data["pluginSdkSha256"]?.GetValue<string>() != sdk) throw new InvalidOperationException(otherMagnetar);
+                string plugins = Path.Combine(work, "plugins");
+                ReplacePlugin(Path.Combine(exported, "CommonPlugins"), sources["CommonPlugins"], pluginId, plugins);
+                sources["CommonPlugins"] = plugins;
+                var specification = JsonNode.Parse(active.SpecificationJson)!.AsObject();
+                ReplacePluginConfiguration(specification, data["pluginConfigurations"] as JsonObject, pluginId);
+                await catalog.SelectDependenciesAsync(clusterId, await StageDependenciesAsync(cluster, sources, token, progress), token);
+                return await PrepareReleaseCoreAsync(catalog.GetCluster(clusterId)!, actor, token, progress,
+                    plugin: (active, specification));
+            }
+            finally { Directory.Delete(work, true); }
+        }, token);
+
+    /// <summary>Copies the <paramref name="running"/> plugins to <paramref name="target"/> with the exported build of one of them.</summary>
+    internal static void ReplacePlugin(string exported, string running, string pluginId, string target)
+    {
+        string? Folder(string plugins) => Directory.EnumerateDirectories(plugins)
+            .SingleOrDefault(folder => string.Equals(PluginId(folder), pluginId, StringComparison.OrdinalIgnoreCase));
+        string old = Folder(running) ?? throw new InvalidOperationException($"The cluster doesn't run the plugin {pluginId}. Adding one needs a profile staging.");
+        string next = Folder(exported) ?? throw new InvalidOperationException($"The cluster's profile has no plugin {pluginId} with a pinned source.");
+        if (SameSource(next, old)) throw new InvalidOperationException($"The cluster runs the current version of the plugin {pluginId} already.");
+        foreach (string folder in Directory.EnumerateDirectories(running).Where(folder => folder != old).Append(next))
+            CopyFiles(folder, Path.Combine(target, Path.GetFileName(folder)));
+    }
+
+    /// <summary>Gives the specification one plugin's exported configuration, with the values the running one has.</summary>
+    internal static void ReplacePluginConfiguration(JsonObject specification, JsonObject? exported, string pluginId)
+    {
+        var configurations = specification["pluginConfigurations"] as JsonObject
+            ?? throw new InvalidDataException("The running deployment has no plugin configuration.");
+        bool Matches(KeyValuePair<string, JsonNode?> entry) => string.Equals(entry.Key, pluginId, StringComparison.OrdinalIgnoreCase);
+        var old = new JsonObject(configurations.Where(Matches).Select(entry => KeyValuePair.Create(entry.Key, entry.Value?.DeepClone())));
+        var next = new JsonObject((exported ?? []).Where(Matches).Select(entry => KeyValuePair.Create(entry.Key, entry.Value?.DeepClone())));
+        PreservePluginValues(old, next, requireCompatible: false);
+        foreach (var (id, _) in old) configurations.Remove(id);
+        foreach (var (id, value) in next) configurations[id] = value?.DeepClone();
+    }
+
+    private static void CopyFiles(string from, string to)
+    {
+        foreach (string file in Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories))
+        {
+            string copy = Path.Combine(to, Path.GetRelativePath(from, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+            File.Copy(file, copy);
+        }
+    }
+
     private async Task<ClusterOperation> StageProfileCoreAsync(ClusterDefinition cluster, string profileId,
         string actor, CancellationToken token, IProgress<string>? progress,
         (ClusterContentUpdateQueue Targets, ClusterContentSnapshot Observed)? scheduled = null)
@@ -219,12 +305,7 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
                 : Path.Combine(from["CommonPlugins"], Path.GetFileName(folder));
             if (!SameSource(folder, old)) continue;
             Directory.Delete(folder, true);
-            foreach (string file in Directory.EnumerateFiles(old, "*", SearchOption.AllDirectories))
-            {
-                string copy = Path.Combine(folder, Path.GetRelativePath(old, file));
-                Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
-                File.Copy(file, copy);
-            }
+            CopyFiles(old, folder);
         }
     }
 
@@ -1132,10 +1213,11 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
     }
 
     private async Task<ClusterOperation> PrepareReleaseCoreAsync(ClusterDefinition cluster, string actor,
-        CancellationToken token, IProgress<string>? progress, bool scheduled = false)
+        CancellationToken token, IProgress<string>? progress, bool scheduled = false,
+        (ClusterPreparationRequest Base, JsonObject Specification)? plugin = null)
     {
         string clusterId = cluster.UniqueName;
-        var previous = BasePreparation(cluster, progress) ?? throw new InvalidOperationException("No saved preparation exists. Import a deployment request first.");
+        var previous = plugin?.Base ?? BasePreparation(cluster, progress) ?? throw new InvalidOperationException("No saved preparation exists. Import a deployment request first.");
         if (cluster.ActiveDeployment is null || cluster.PackageSelection is null || cluster.DependencyManifestSha256 is null)
             throw new InvalidOperationException("Select a cluster package and freeze its dependencies first.");
         if (cluster.Update is { Phase: not ClusterUpdatePhase.Complete }
@@ -1156,6 +1238,11 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
         {
             Directory.CreateDirectory(workspace);
             ClusterWorldFiles.Private(workspace);
+            var specification = plugin?.Specification ?? JsonNode.Parse(previous.SpecificationJson)!.AsObject();
+            if (plugin is null) ClusterConversionService.AddSharedStorage(specification);
+            string json = specification.ToJsonString(Json);
+            // The profile whose staging this release goes out with; one plugin alone leaves the running profile's hash.
+            var profile = plugin is null ? cluster.PreparedProfile : null;
             var transfer = Guid.NewGuid();
             OperationStageProgress.Report(progress, 3, 5, "Transferring deployment files to the hosts…");
             // SE-2868: to every Host at once, each from its own archive.
@@ -1170,11 +1257,10 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
                 if (remote.HostId != old.HostId) throw new InvalidDataException("Transfer returned another Host identity.");
                 return old with { CommandUrl = active.CommandUrl,
                     TokenEnvironmentVariable = active.TokenEnvironmentVariable,
-                    InstallationDirectory = remote.Directory, ConfigurationDirectory = remote.ConfigurationDirectory };
+                    InstallationDirectory = remote.Directory, ConfigurationDirectory = plugin is null
+                        ? remote.ConfigurationDirectory : ConfigurationDirectory(old.ConfigurationDirectory, json, hash) };
             }));
-            var specification = JsonNode.Parse(previous.SpecificationJson)!.AsObject();
-            ClusterConversionService.AddSharedStorage(specification);
-            var request = previous with { InputsSha256 = hash, SpecificationJson = specification.ToJsonString(Json),
+            var request = previous with { InputsSha256 = hash, SpecificationJson = json,
                 Hosts = preparationHosts };
             if (!scheduled && (catalog.GetCluster(clusterId)?.PackageSelection != cluster.PackageSelection
                 || catalog.GetCluster(clusterId)?.DependencyManifestSha256 != cluster.DependencyManifestSha256))
@@ -1188,10 +1274,10 @@ public sealed class ClusterUpdatePreparationService(ClusterCatalog catalog, Clus
                     ?? throw new InvalidDataException("Host preparation returned no deployment.");
                 OperationStageProgress.Report(progress, 5, 5, "Recording the prepared deployment…");
                 if (scheduled)
-                    ClusterCatalog.MarkPreparedForSelectedRelease(cluster, deployment, cluster.PreparedProfile?.ProfileId, cluster.PreparedProfile?.ProfileSha256);
+                    ClusterCatalog.MarkPreparedForSelectedRelease(cluster, deployment, profile?.ProfileId, profile?.ProfileSha256);
                 else
                     await catalog.RecordSelectedReleasePreparationAsync(cluster, deployment, token,
-                        cluster.PreparedProfile?.ProfileId, cluster.PreparedProfile?.ProfileSha256);
+                        profile?.ProfileId, profile?.ProfileSha256);
             }
             return result;
         }

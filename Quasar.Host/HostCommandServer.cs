@@ -681,12 +681,19 @@ internal sealed class HostCommandServer : IDisposable
             using var collection = await Quasar.ClusterDeployment.ClusterStorageActivity.TryCollectAsync(CollectionWait, cancellationToken)
                 ?? throw new InvalidOperationException("Cluster storage is in use (an online backup or a preparation); collection is deferred.");
             long retaining = System.Diagnostics.Stopwatch.GetTimestamp();
-            var activeRoots = _attachments.GetAll().Where(a => a.BundleManifestPath is not null).Select(a =>
-                ExecutionBundle.ReadManifest(a.BundleManifestPath!, a.BundleManifestSha256!).ArtifactRoot
-                    ?? Path.GetDirectoryName(a.BundleManifestPath!)!).ToArray();
+            // SE-3485: confirmed rolls leave the relay, the storage service and sometimes the Gateway on the bundle they
+            // started from. Quasar names only the last two deployments, so the Host keeps what its own processes run.
+            var used = _attachments.GetAll().Where(a => a.BundleManifestPath is not null)
+                .Select(a => (Path: a.BundleManifestPath!, Sha256: a.BundleManifestSha256!))
+                .Concat(new[] { _gateways, _relays, _storages }.SelectMany(store => store.GetAll())
+                    .Where(spec => File.Exists(spec.BundleManifestPath))
+                    .Select(spec => (Path: spec.BundleManifestPath, Sha256: spec.BundleManifestSha256)))
+                .Distinct().ToArray();
+            var activeRoots = used.Select(bundle => ExecutionBundle.ReadManifest(bundle.Path, bundle.Sha256).ArtifactRoot
+                ?? Path.GetDirectoryName(bundle.Path)!).ToArray();
             using (var content = await Quasar.ClusterDeployment.ClusterContentStore.OpenAsync(Path.Combine(_config.StateDirectory, "conversions"), cancellationToken, prune: false))
                 DeploymentConfigurationReferences.Retain(_config.StateDirectory, clusterId, references.Configurations,
-                    _attachments.GetAll().Where(a => a.BundleManifestPath is not null).Select(a => Path.GetDirectoryName(a.BundleManifestPath!)!));
+                    used.Select(bundle => Path.GetDirectoryName(bundle.Path)!));
             int removed = await Quasar.ClusterDeployment.ClusterDeploymentFiles.CollectInstallationsAsync(
                 Path.Combine(_config.StateDirectory, "conversions/installations"), clusterId,
                 references.Installations.ToHashSet(StringComparer.Ordinal), activeRoots, cancellationToken, prune: false);

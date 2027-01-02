@@ -135,4 +135,54 @@ public sealed class ClusterFrozenBuildTests : IDisposable
         ClusterUpdatePreparationService.KeepFrozenBuilds(exported, frozen, Sdk("sdk-1"), Running());
         Assert.Equal(("build-1", "build-1"), Builds(exported));
     }
+
+    // SE-3067: an online roll of one plugin. A newer build of another plugin in the same export stays out.
+    private (string Exported, string Running, string Target) OnePlugin(string commit)
+    {
+        string exported = Path.Combine(_root, "exported"), running = Path.Combine(_root, "running");
+        Plugin(Path.Combine(running, "octahedron"), "octahedron", "old");
+        Plugin(Path.Combine(running, "essentials"), "essentials", "old");
+        Plugin(Path.Combine(exported, "octahedron"), "octahedron", "new", commit);
+        Plugin(Path.Combine(exported, "essentials"), "essentials", "new", "c2");
+        Plugin(Path.Combine(exported, "added"), "added", "new");
+        return (exported, running, Path.Combine(_root, "target"));
+    }
+
+    [Fact]
+    public void OnlyTheNamedPluginIsReplaced()
+    {
+        var (exported, running, target) = OnePlugin("c2");
+        ClusterUpdatePreparationService.ReplacePlugin(exported, running, "OCTAHEDRON", target);
+        Assert.Equal(["essentials", "octahedron"], Directory.GetDirectories(target).Select(Path.GetFileName).Order());
+        Assert.Equal("new", File.ReadAllText(Path.Combine(target, "octahedron/octahedron.dll")));
+        Assert.Equal("old", File.ReadAllText(Path.Combine(target, "essentials/essentials.dll")));
+    }
+
+    [Theory]
+    [InlineData("c1", "octahedron", "already")]
+    [InlineData("c2", "added", "doesn't run")]
+    [InlineData("c2", "unknown", "doesn't run")]
+    public void OnePluginIsRefusedWhenNothingCanBeReplaced(string commit, string id, string why)
+    {
+        var (exported, running, target) = OnePlugin(commit);
+        Assert.Contains(why, Assert.Throws<InvalidOperationException>(() =>
+            ClusterUpdatePreparationService.ReplacePlugin(exported, running, id, target)).Message);
+    }
+
+    [Theory]
+    [InlineData("s1", "mine")]
+    [InlineData("s2", "default")]
+    public void OnlyTheNamedPluginsConfigurationIsReplaced(string schema, string value)
+    {
+        static System.Text.Json.Nodes.JsonObject Config(string schema, string value) => System.Text.Json.Nodes.JsonNode.Parse(
+            $$$"""{"configType":"C","configuration":{"schema":"{{{schema}}}","values":{"v":"{{{value}}}"} } }""")!.AsObject();
+        var spec = new System.Text.Json.Nodes.JsonObject { ["memberLimit"] = 5, ["pluginConfigurations"] =
+            new System.Text.Json.Nodes.JsonObject { ["octahedron"] = Config("s1", "mine"), ["essentials"] = Config("s1", "mine") } };
+        ClusterUpdatePreparationService.ReplacePluginConfiguration(spec, new() { ["octahedron"] = Config(schema, "default"),
+            ["essentials"] = Config("s2", "default"), ["added"] = Config("s1", "default") }, "OCTAHEDRON");
+        var configs = spec["pluginConfigurations"]!.AsObject();
+        Assert.Equal(["essentials", "octahedron"], configs.Select(c => c.Key).Order());
+        Assert.Equal(Config(schema, value).ToJsonString(), configs["octahedron"]!.ToJsonString());
+        Assert.Equal(Config("s1", "mine").ToJsonString(), configs["essentials"]!.ToJsonString());
+    }
 }

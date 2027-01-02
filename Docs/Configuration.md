@@ -1956,6 +1956,16 @@ config editing permissions. A profile's plugin selection can be read and replace
 (`[{"pluginId":"...","displayName":"...","selectedVersion":""}]`; an empty version is
 the hub's current commit). Reading needs view access, changing needs config editing.
 
+`POST /api/v1/clusters/{uniqueName}/plugin-preparation` with `{"pluginId":"..."}` prepares
+the running deployment with the current version of one of its plugins, for an online roll
+(SE-3067). Everything else stays as it runs: the other plugins, the mods, Magnetar, the
+cluster package and the settings. Changes staged before are left out. The plugin keeps its
+settings when its settings schema is unchanged, and otherwise starts from the new version's
+defaults, so stage its configuration again then. Quasar refuses it when the cluster doesn't
+run the plugin, already runs this version, or has content updates queued, and when another
+cluster package is selected or another Magnetar installed than the cluster runs. It needs
+the permissions of a profile staging.
+
 Guided setup (`POST /api/v1/clusters/setup`, `"defaultPlugins"` defaults to `true`)
 adds the default server plugins Bugfixes (`bugfixes`) and Performance
 (`454B0F55-C727-4DAB-B1A9-5AE6050A0932`) from Magnetar Hub, with their default
